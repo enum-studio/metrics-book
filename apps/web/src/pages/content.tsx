@@ -1,5 +1,10 @@
 import { valueName } from "@metrics-book/charts";
-import { GUIDE_FIGURES, GUIDE_WORDS } from "@metrics-book/charts/block-view";
+import {
+  GUIDE_FIGURES,
+  GUIDE_WORDS,
+  onlyExplained,
+  onlyGuidePeriod,
+} from "@metrics-book/charts/block-view";
 import { useQuery } from "@tanstack/react-query";
 import {
   Fragment,
@@ -46,11 +51,13 @@ import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
+import { guidePeriodWords, wholeWords } from "./blocks/guide/value";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
 import { PictureEntity } from "./page-head";
 import { placement } from "./layout/placement";
+import { BlockReachScope } from "./reach";
 import { useLayoutWidth } from "./layout/width";
 import { TitlePart } from "./layout/title-part";
 import { PreviewIdentity } from "./preview-context";
@@ -368,6 +375,7 @@ function PageBlock({
       // An export that finds this block still loading names it by this id.
       data-block-id={id}
       data-width={width}
+      data-drawing={draw === undefined ? undefined : ""}
       tabIndex={-1}
       data-statement-size={
         name === "statement"
@@ -407,7 +415,9 @@ function PageBlock({
                 <ToolsHint.Provider
                   value={inTools ? { about, hint } : undefined}
                 >
-                  <Block {...shared} inputs={blockInputs} width={width} />
+                  <BlockReachScope inputs={inputs}>
+                    <Block {...shared} inputs={blockInputs} width={width} />
+                  </BlockReachScope>
                 </ToolsHint.Provider>
               </BlockCsv>
             </ReportRenderer>
@@ -734,18 +744,20 @@ function PageBody({
     period,
   ].filter((part) => part !== null && part !== undefined && part !== "");
   const anchors = sectionAnchors(sections);
-  const contents = guide
-    ? sections.flatMap(({ title: heading, index }) =>
-        heading
-          ? [
-              {
-                title: heading,
-                anchor: anchors.get(index) ?? sectionAnchor(heading),
-              },
-            ]
-          : [],
-      )
-    : [];
+  // A file has no window to scroll and cannot unfold a list.
+  const contents =
+    guide && exportFormat === undefined && print === null
+      ? sections.flatMap(({ title: heading, index }) =>
+          heading
+            ? [
+                {
+                  title: heading,
+                  anchor: anchors.get(index) ?? sectionAnchor(heading),
+                },
+              ]
+            : [],
+        )
+      : [];
   // Where the layout puts the parts, at the window's width. The block fills the
   // window on the live page alone: an export, Present and a preview have no
   // window to fill, draw it at its own height, and take the desktop's rows.
@@ -760,10 +772,15 @@ function PageBody({
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
-  const dates = pageDates(
-    sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
-    waiting || guide || !parameter ? undefined : page,
+  const shownBlocks = sections.flatMap(({ blocks }) =>
+    blocks.map(({ block }) => block),
   );
+  const dates =
+    pageDates(shownBlocks, waiting || guide || !parameter ? undefined : page) ??
+    // A guide's figures read their own period, as the caption under each says.
+    (onlyGuidePeriod(shownBlocks, page.filters.length > 0)
+      ? [guidePeriodWords(page.reference_date)]
+      : undefined);
   // The page's period and comparison, then its dimension filters and currency,
   // in the words of its filter chips. A block's picture says them above it.
   // Dates as the filter bar writes them: "1 Jan – 20 Dec 2026".
@@ -774,6 +791,17 @@ function PageBody({
   });
   const dateWords = (start: string, end: string) =>
     periodText(start, end, brand?.locale ?? "en-GB", "short");
+  const narrowed = [
+    ...Object.entries(filters.dimensions)
+      .filter(([, values]) => values.length > 0)
+      .map(
+        ([name, values]) =>
+          `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
+      ),
+  ];
+  // A bridge and drivers read the whole metric, so a file of them alone names
+  // no market or partner its numbers do not keep to.
+  const whole = onlyExplained(shownBlocks);
   const filterWords = [
     ...(dates ?? [
       `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
@@ -781,12 +809,7 @@ function PageBody({
         ? "No comparison"
         : `${sentence(filters.compare)}: ${dateWords(filters.comparison.start, filters.comparison.end)}`,
     ]),
-    ...Object.entries(filters.dimensions)
-      .filter(([, values]) => values.length > 0)
-      .map(
-        ([name, values]) =>
-          `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
-      ),
+    ...(whole ? wholeWords(filters, parameter) : narrowed),
     ...(filters.currency === null ? [] : [`Currency: ${filters.currency}`]),
   ];
   const picture =
@@ -797,7 +820,7 @@ function PageBody({
           width: pictureWidth,
           // An entity page's picture says which entity, as its title does.
           entity:
-            parameter === null ? undefined : (
+            parameter === null || whole ? undefined : (
               <PictureEntity page={page} filters={filters} />
             ),
         };

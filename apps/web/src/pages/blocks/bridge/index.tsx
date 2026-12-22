@@ -8,12 +8,13 @@ import { shownName } from "../../../shell/text";
 import { bridgeQuery } from "../guide/queries";
 import {
   answerRanges,
-  currentGuideRanges,
   isHidden,
   NOT_VISIBLE,
   NotVisible,
   PeriodCaption,
+  useGuideRanges,
   useMetricFormat,
+  wholeWords,
 } from "../guide/value";
 import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
@@ -23,7 +24,7 @@ type Bridge = NonNullable<ReturnType<typeof useBridge>["data"]>;
 type Line = Extract<Bridge["lines"][number], { visible: true }>;
 
 function useBridge(ref: { dataset: string; metric: string }) {
-  return useQuery(bridgeQuery(ref, currentGuideRanges()));
+  return useQuery(bridgeQuery(ref, useGuideRanges()));
 }
 
 /** Where each bar sits on a 0 to 100 track: from the running total, or from zero for the start and a subtotal. */
@@ -93,7 +94,7 @@ function Row({
 }) {
   if (!line.visible)
     return (
-      <li data-bridge-row data-hidden className="py-2">
+      <li data-bridge-row data-hidden className="py-2 lg:col-span-4">
         <NotVisible />
       </li>
     );
@@ -102,7 +103,7 @@ function Row({
     <li
       data-bridge-row
       data-kind={line.kind}
-      className={`grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 py-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto_auto] ${strong ? "font-semibold" : ""}`}
+      className={`grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 py-2 lg:col-span-4 lg:grid-cols-subgrid ${strong ? "font-semibold" : ""}`}
     >
       <MetricLink
         dataset={line.dataset}
@@ -150,7 +151,15 @@ function Row({
   );
 }
 
-function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
+function Waterfall({
+  data,
+  brand,
+  also,
+}: {
+  data: Bridge;
+  brand: NumberBrand;
+  also: readonly string[];
+}) {
   const start = data.lines.find(
     (line): line is Line => line.visible && line.kind === "start",
   );
@@ -181,7 +190,8 @@ function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
           </span>
         )}
       </figcaption>
-      <ol className="divide-y divide-border">
+      {/* The rows share the list's columns, so every bar is drawn on one scale. */}
+      <ol className="divide-y divide-border lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto_auto] lg:gap-x-3">
         {data.lines.map((line, index) => (
           <Row
             key={
@@ -196,7 +206,7 @@ function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
         ))}
       </ol>
       <div className="mt-3">
-        <PeriodCaption {...answerRanges(data.period)} />
+        <PeriodCaption {...answerRanges(data.period)} also={also} />
       </div>
       {truncated && (
         <p data-bridge-truncated className="mt-3 text-meta text-ink-muted">
@@ -207,17 +217,23 @@ function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
   );
 }
 
-export default function BridgeBlock({ inputs }: BlockProps) {
+export default function BridgeBlock({
+  inputs,
+  filters,
+  parameter,
+}: BlockProps) {
   const reference = metricRef(inputs.metric);
   if (reference === undefined)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
-  return <Loaded reference={reference} />;
+  return <Loaded reference={reference} also={wholeWords(filters, parameter)} />;
 }
 
 function Loaded({
   reference,
+  also,
 }: {
   reference: { dataset: string; metric: string };
+  also: readonly string[];
 }) {
   const bridge = useBridge(reference);
   const brand = useQuery(brandQuery);
@@ -227,5 +243,5 @@ function Loaded({
     return <Loading what="the bridge" />;
   if (bridge.data.lines.length === 0)
     return <BlockEmpty>This metric has no sum to bridge.</BlockEmpty>;
-  return <Waterfall data={bridge.data} brand={brand.data} />;
+  return <Waterfall data={bridge.data} brand={brand.data} also={also} />;
 }

@@ -1,0 +1,80 @@
+"""mb dev clean brings a real build cache to its cap, and says when it cannot.
+
+dev_clean_security_test.py proves what the clean may touch with a stand-in for
+Docker that removes whatever it is told to. What a prune really frees is
+Docker's own rule, so this asks a daemon of the test's own: on a test server
+the clean reported the same records as removed again and again while the cache
+stayed far over its cap, because images still held its layers.
+"""
+
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from dind_support import Docker, own_daemon
+
+from metrics_book.dev import clean
+
+MB = 1000**2
+LAYER_BYTES = 20 * MB
+COMMIT = "c" * 40
+BUILT = f"shop-jobs:{COMMIT}"
+STAYS = "base:1"
+
+
+def test_a_clean_brings_a_real_cache_under_its_cap_and_says_when_it_cannot(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with own_daemon(docker, f"--label={clean.TEST_HOST}=true") as daemon:
+
+        def build(tag: str, layers: int) -> None:
+            folder = tmp_path / tag.split(":")[0]
+            folder.mkdir()
+            for index in range(layers):
+                (folder / f"layer{index}").write_bytes(os.urandom(LAYER_BYTES))
+            copies = "".join(f"COPY layer{i} /layer{i}\n" for i in range(layers))
+            (folder / "Dockerfile").write_text(f"FROM scratch\n{copies}")
+            docker("cp", str(folder), f"{daemon.name}:/{folder.name}")
+            daemon.run("docker", "build", "--quiet", "--tag", tag, f"/{folder.name}")
+
+        def inner(*arguments: str) -> str:
+            return subprocess.run(
+                ["docker", "exec", daemon.name, "docker", *arguments],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+
+        def settings(cap: int) -> clean.Settings:
+            return clean.Settings(older_than_hours=0, build_cache_cap_bytes=cap)
+
+        monkeypatch.setattr(clean, "_docker", inner)
+        build(BUILT, 3)
+        build(STAYS, 1)
+        # The shortest idle time a prune can ask for is a minute.
+        time.sleep(62)
+
+        # What the clean used to do alone: the layers stay while the images do.
+        inner("builder", "prune", "--force", "--filter=until=1m")
+        assert clean._usage()[3] >= 4 * LAYER_BYTES
+
+        outcome = clean.clean(settings(30 * MB), dry_run=False)
+
+        assert not outcome.kept
+        assert [i.name for i in outcome.items if i.kind == "image"] == [BUILT]
+        pruned = [i.bytes for i in outcome.items if i.kind == "build_cache"]
+        assert sum(pruned) >= 3 * LAYER_BYTES
+        assert outcome.over_cap_bytes == 0
+        assert clean._usage()[3] <= 30 * MB
+        assert STAYS in inner("image", "ls", "--format={{.Repository}}:{{.Tag}}")
+
+        # The other image holds its layer, so a lower cap is out of reach: the
+        # clean removes nothing, claims nothing and says what holds it.
+        outcome = clean.clean(settings(5 * MB), dry_run=False)
+
+        assert [i for i in outcome.items if i.bytes] == []
+        assert outcome.build_cache_left is not None
+        assert outcome.build_cache_left.held_by_images >= LAYER_BYTES
+        assert outcome.over_cap_bytes >= LAYER_BYTES - 5 * MB

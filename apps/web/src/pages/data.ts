@@ -25,6 +25,7 @@ import {
   type Chosen,
 } from "./narrowing";
 import type { QueryAnswer } from "./page-read";
+import type { TileLink } from "./blocks/tile-link";
 import type { PageViewer } from "./viewer";
 import { shellQueryKey } from "./shell-key";
 import { preloadRenderers } from "./blocks/renderers";
@@ -189,6 +190,8 @@ export type MetricRef = Figure & {
   dataset: string;
   /** The page's own label for the figure, in place of the metric's name. */
   heading?: string;
+  /** The page a tile's number opens. */
+  link?: TileLink;
 };
 
 export const metricDefinition = (

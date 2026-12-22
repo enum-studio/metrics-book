@@ -2578,6 +2578,47 @@
         }
       ],
       "queries": 3
+    },
+    {
+      "name": "tiles without the period read each figure alone, an undated dataset's too",
+      "compare": true,
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "kpi_tiles": {
+                "period": false,
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "units",
+                    "dataset": "stock"
+                  }
+                ]
+              }
+            },
+            {
+              "kpi_tiles": {
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 4
     }
   ]
 }

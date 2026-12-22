@@ -127,6 +127,21 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
   Upgrade before you use `where`. A browser tab opened before the upgrade does not know it and can show the whole metric's number in a limited table column. Add `where` in a later deploy, after open tabs were reloaded.
 
+- To let a tile's number open the page that lists what it counts, give its metric entry `link:` and the page's path. A press on the number opens that page with the same group as the number; the metric's name still opens its definition. The number looks like a link and names the page when a reader points at it or tabs to it, and wears a small chevron on a phone.
+
+  ```yaml
+  - kpi_tiles:
+      metrics:
+        - metric: members_at_risk
+          where: { risk_status: at_risk }
+          label: At risk
+          link: retention/at-risk
+  ```
+
+  The opened page gets every filter it lists. A filter on a `where` field gets the tile's values, and of them only those the reader's own filter on that field keeps. A filter on a field this page also filters gets this page's value. The period and the comparison come along. Every other filter is cleared, so a default cannot narrow the page. While a reader has set a filter that the opened page does not have, the number is no link, because the list would hold more than the number counts. On an entity page, the key goes to the opened page's filter on the parameter's dimension. A `where` and a filter are matched by their field, not their name. A link without `where` is allowed: only the `where` fields are promised to match.
+
+  `mb check` refuses a link to the tile's own page (`pages.link_self`) and one beside `draw` (`pages.link_draw`). A tile that unfolds by a breakdown keeps its link, folded and unfolded, and its parts open nothing. The opened page must list a period filter for a dated metric (`pages.link_period_missing`), a block with `period: false` when the tiles have it, since they count every date (`pages.link_period_differs`), and exactly one filter on each `where` field and on an entity page's parameter (`pages.link_filter_missing`, `pages.link_field_repeated`). A list cannot fill a filter marked `needed: one` (`pages.link_needed_one`), and a needed filter must get a value from the tile or this page (`pages.link_needed_open`). The link names a page of the project (`pages.unknown_page`), not one of the app's own (`pages.reserved_path`), with no entity parameter (`pages.link_parameter`). A reader who may not open the page gets the tile without the link. A file, print, a preview and Present show the number alone.
+
 - Use a `waterfall` to show how a balance changed. For example, start with stock on hand, add deliveries and subtract shipments.
 
   ```yaml
@@ -200,8 +215,8 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`, the file's word for a data app.
 - For entity details, say who or what it is in the Page's `header:`, and use `records` to show attached notes and their history. Use `statement` on a Page people export as a PDF.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action, `mb.records(type, keys)` reads a type the block lists under `records:`, and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. `mb.valueName(value, "orders.channel")` gives the name Pages show for a stored value, for a label in your own drawing; keep the stored value in queries, filters and `mb.open`. The host checks reads and only bridges actions declared on that Page.
-- A `table` with `draw` always keeps its download menu, its (?) and the large view. When its script listens with `mb.onData(draw)`, the table keeps everything else it has too: its split buttons or segments, a sort control, search, notes, the Total row and the row count stand around the drawing, which gets every row the table would list, in its order. A script that never calls `mb.onData` stands alone, as it did before: it sorts and totals its own rows, `mb.choose` refuses it, and nothing of the table repeats what it draws. Its rows come in no set order. Write new scripts to listen, and always for a table with several `rows`, `segments`, `search` or a `breakdown`, whose controls nobody has otherwise. Call `mb.fit()` when the script has drawn, listening or not: a table's frame is otherwise 320 pixels high, so a short drawing leaves empty space below it. On a `custom` block, `height` does the same. A script that listens reads the reader's choices in `Anfra.block.chosen`, makes one from a click with `mb.choose(name, value)` (`mb.choose("split", "orders.campaign")`, `mb.choose("open", key)`), sets its height to what it drew with `mb.fit()`, and draws each new answer in place with `mb.onData(draw)`, so a filter or a switch never reloads it; `Anfra.block.pending` says a newer answer is on its way, and the table dims the last drawing meanwhile. Where `draw` fails on an answer, an error stands in place of the drawing, and the next answer starts the script again. One click in the drawing makes one choice. With the keyboard, Tab stops beside the drawing, the next Tab goes in, and there Enter, Space or an arrow key makes one choice, where the script answers that key; the script taking the focus does not count as the reader going in. The rows arrive in the order the table shows them, the reader's sort included. Each column says what it is: `heading` and `full_name`, and for a metric `format`, `unit`, `rollup`, `direction` and `adds_up`, which is true for a count or amount that adds up and false for a rate or average, so the script never guesses from a name. `mb.format(value, name)` writes a number in full, and `mb.meaning(name)` gives a name's governed sentence. A column withheld from the reader is left out and named in `Anfra.block.data.withheld`. Where the parts of open rows overlap, do not add up or cannot be checked, the table says so beside the drawing, once for all the rows that overlap. `mb help reports` and `mb blocks list --json` have the whole list.
-- To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `mb.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `mb.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
+- A `table` with `draw` always keeps its download menu, its (?) and the large view. When its script listens with `mb.onData(draw)`, the table keeps everything else it has too: its split buttons or segments, search, notes and the Total row stand around the drawing, and a sort control when the table says `sortable: true`, which gets every row the table would list, in its order. A script that never calls `mb.onData` stands alone, as it did before: it sorts and totals its own rows, `mb.choose` refuses it, and nothing of the table repeats what it draws. Its rows come in no set order. Write new scripts to listen, and always for a table with several `rows`, `segments`, `search` or a `breakdown`, whose controls nobody has otherwise. Call `mb.fit()` when the script has drawn, listening or not: a table's frame is otherwise 320 pixels high, so a short drawing leaves empty space below it. A drawing fits from 24 to 2,000 pixels. On a `custom` block, `height` does the same. A script that listens reads the reader's choices in `Anfra.block.chosen`, makes one from a click with `mb.choose(name, value)` (`mb.choose("split", "orders.campaign")`, `mb.choose("open", key)`), sets its height to what it drew with `mb.fit()`, and draws each new answer in place with `mb.onData(draw)`, so a filter or a switch never reloads it; `Anfra.block.pending` says a newer answer is on its way, and the table dims the last drawing meanwhile. Where `draw` fails on an answer, an error stands in place of the drawing, and the next answer starts the script again. One click in the drawing makes one choice. With the keyboard, Tab stops beside the drawing, the next Tab goes in, and there Enter, Space or an arrow key makes one choice, where the script answers that key; the script taking the focus does not count as the reader going in. The rows arrive in the order the table shows them, the reader's sort included. Each column says what it is: `heading` and `full_name`, and for a metric `format`, `unit`, `rollup`, `direction` and `adds_up`, which is true for a count or amount that adds up and false for a rate or average, so the script never guesses from a name. `mb.format(value, name)` writes a number in full, and `mb.meaning(name)` gives a name's governed sentence. A column withheld from the reader is left out and named in `Anfra.block.data.withheld`. Where the parts of open rows overlap, do not add up or cannot be checked, the table says so beside the drawing, once for all the rows that overlap. `mb help reports` and `mb blocks list --json` have the whole list.
+- To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `mb.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. The Page opens only on the person's own click or key in that drawing, one Page for each, and never on the click that brought them to the page while the drawing loads. To open more than one kind of Page, list the others in `links:` and call `mb.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
 - Every query a `custom` block sends is narrowed to the Page's period and comparison. When the script sets its own days, such as deliveries due in the next 30 days, write `period: false` on the block. The period is then left off its queries, and the Page's other filters still apply. Let the drawing say which days it covers. When nothing else on the Page follows the period, the Page leaves out the period and comparison filters.
 - A drawn block can read what the semantic layer says of the metrics it uses, with no request. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics; a `custom` block names its own in `metrics: [sales.net_sales, sales.number_of_orders]` (at most 30, each once, each from a dataset the block lists in `datasets`: `mb check` refuses another, and a name the project does not have, with the nearest). `await mb.metric(name)` answers the governed name, short name, first sentence, number format, unit, direction and whether groups add up, or `undefined` for a metric the reader may not see; `mb.format(value, name)` and `mb.meaning(name)` use the same, and `await mb.change(name, value, base)` writes a change as the table does. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series. A block that names none is told of none.
 - To draw several `custom` blocks with one script, give each block its own `settings`: up to 16 plain values the script reads as data in `Anfra.block.inputs.settings`. A value is text, a number, true or false, or a list of up to 12 of them. Text written as a model or dataset, a dot and a name must name a field or metric it has, or `mb check` refuses it with `blocks.unknown_field`. Everyone who may see the block can read its settings, so write no secret there. A dataset the script queries still goes in `datasets`. A program that reads the Page from the API gets the settings as a list of `name` and `value`.
@@ -264,6 +279,30 @@ A dimension filter can open on one value: `{name: country, dimension: customers.
 
 One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
+### Figures a filter does not reach
+
+A metric that counts a model with no join to a filter's model is not narrowed by that filter. Its figure is still the total of everything. In a table, a pivot or a map whose rows do not reach a metric, every row repeats that total.
+
+`mb check` refuses both. It asks anfra, for every metric of every block, whether each dimension filter the Page lists and an entity Page's parameter reach it (`pages.filter_unreached`), and whether the block's rows split it (`pages.rows_unreached`). The refusal names the Page, the block, the metric and the filter. Move the metric to a Page without the filter, or join the models in the dataset.
+
+When a figure is meant to stay whole, such as all partners beside the partners of one market, say so on that block:
+
+```yaml
+- kpi_tiles:
+    metrics: [number_of_orders, number_of_partners]
+    ignores:
+      number_of_partners: [market]
+```
+
+- `ignores` names a metric of the block and what it does not follow: a filter's name, the entity's parameter, or the field the rows are, as `model.field`. An entity Page's `header` takes it too.
+- It covers that block, that metric and that name alone. `mb check` refuses a name that does reach the metric (`pages.ignores_unused`), so it goes away when the join arrives.
+- A `custom` block lists the metrics its script may ask about, and the script chooses how. There `ignores` also covers a filter that anfra refuses for the metric. In any other block that figure cannot be drawn, so move it or add the join.
+- A sub page of an entity Page shows its parent's `header`. When only the sub page lists the filter, `mb check` still refuses the header, and `ignores` goes there.
+- The check does not see a filter that reaches a metric only through the calendar, such as a market that only picks the days it was active. Open such a Page with the filter on, and compare the figure with what you expect.
+- For the period, write `period: false` on a table, `kpi_tiles` or a `custom` block, as before.
+
+The Page still marks such a figure, meant or not: a small mark beside it gives the reason on hover, focus or tap, such as "Not filtered by Market." Print, the PDF and the PowerPoint write the reason under the block, and so do Markdown and `get_page`. A filter with no value marks nothing. The CSV holds the numbers alone. A figure the api cannot decide for itself, such as one defined with `keep_grains`, is not marked, and `mb check` still decides it.
+
 ### Filters narrow each other's lists
 
 Once a reader chooses a category, the subcategory filter lists that category's subcategories. A list is narrowed by the chosen filters whose fields describe the same rows: a field on its own model, or on a model reached by many-to-one joins. A choice never travels from the many side to the one side, and the period narrows nothing. It is worked out from the dataset's relationships, with nothing to set.
@@ -313,15 +352,15 @@ Nothing the reader has seen moves while the Page loads. Sections appear from the
 
 The PDF prints no line, and leaves out every section with nothing to print: also while a filter is set, without a title, or with a table of all dates. A block that failed or holds something the reader may not see still prints. Present, PowerPoint, Markdown and `get_page` keep every section. A section the reader may not see at all is in none of them, and the line never names it.
 
-A table on such a Page shows 0 for a count that is missing beside another count in its row, since there was none of that kind. A count here is a metric tagged `unit:count` with `rollup:sum` or `rollup:distinct`. An amount, a rate, a balance and a row with no count at all still say "No value", because the value may be unknown. A count that shows its change (`change`) says that its row was counted, but its own cell keeps the rule for a change. The parts of an opened row and the Total row follow the same rule. The PDF, Present and PowerPoint show the same 0, but the PDF leaves out a count column that is empty in every row, where the screen shows 0. Markdown, `get_page` and the CSV keep what the query returned, and a script that does not listen gets its rows and totals unchanged.
+A table on such a Page shows 0 for a count that is missing beside another count in its row, since there was none of that kind. A count here is a metric tagged `unit:count` with `rollup:sum` or `rollup:distinct`. An amount, a rate, a balance and a row with no count at all stay empty, drawn as an en dash (–) that a screen reader says as "No value", because the value may be unknown. A count that shows its change (`change`) says that its row was counted, but its own cell keeps the rule for a change. The parts of an opened row and the Total row follow the same rule. The PDF, Present and PowerPoint show the same 0, but the PDF leaves out a count column that is empty in every row, where the screen shows 0. Markdown, `get_page` and the CSV keep what the query returned, and a script that does not listen gets its rows and totals unchanged.
 
 Present mode, Markdown, PDF, PowerPoint, a picture of one block (`png`) and CSV downloads are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables, pivots and maps have their own `csv` switch; every other block follows the page's. The reader's permissions apply to exported data.
 
-A block's Download icon opens a menu. Download CSV saves its numbers or rows. A table's CSV has all its rows; its picture shows the search and segment on screen. Download image saves a PNG of the block as the reader sees it, with the Page's filters and theme, at the block's own width on the reader's screen with an even margin around it, and twice as sharp. A picture does not scroll, so a table, a pivot or a statement with more columns than fit is drawn as wide as its columns. It shows the block as the reader has it: the metric they chose, the chart or the table, a table's sort, search and page, a tile's open breakdowns and a statement's closed groups. A map opens at its place, not where the reader moved it, and a table's rows of one person's own (`mine`) cannot be drawn. What only a screen can press, such as a search box or the switch between chart and table, is left out, and the name of a chosen metric stays as text. A block too large to draw says so: narrow the filters, or download the CSV. A header above the block holds what a reader needs to read the picture alone: the block's title, or its section's title when the block has none, the filters as the filter chips say them, such as `Market: UAE`, and the period with its comparison. The server draws it as the signed-in person, the same way it draws a PDF, so a value you see masked stays masked in the picture, and a demo visitor gets no picture. The image is offered where the Page's `exports` and the block's own hold `png`; set `exports: [pdf]` on a block to leave it out. A project or Page that sets `exports` explicitly lists `png` too, or its blocks have no picture. With `csv: false` the menu offers the image alone, and where there is no image either the block has no icon. A block that has no numbers of its own, such as a statement of facts or a drawing without `mb.csv`, offers the image alone. A guide's blocks have no picture, as they read as part of its text: `equation`, `bridge`, `drivers`, `metric_card`, `areas`, `metrics`, `metric_list`, `glossary`, `naming` and `prose`. A block with nothing to show offers neither, and Present shows no icon on any block. Tiles that several blocks share in one dashboard row have no picture, as the row is no one block; give a block its own row of tiles, or its own section, to offer one.
+A block's Download icon opens a menu. Download CSV saves its numbers or rows. A table's CSV has all its rows; its picture shows the search and segment on screen. Download image saves a PNG of the block as the reader sees it, with the Page's filters and theme, at the block's own width on the reader's screen with an even margin around it, and twice as sharp. A picture does not scroll, so a table, a pivot or a statement with more columns than fit is drawn as wide as its columns. It shows the block as the reader has it: the metric they chose, the chart or the table, a table's sort, search and page, a tile's open breakdowns and a statement's closed groups. A map opens at its place, not where the reader moved it, and a table's rows of one person's own (`mine`) cannot be drawn. What only a screen can press, such as a search box or the switch between chart and table, is left out, and the name of a chosen metric stays as text. A block too large to draw says so: narrow the filters, or download the CSV. A header above the block holds what a reader needs to read the picture alone: the block's title, or its section's title when the block has none, the filters as the filter chips say them, such as `Market: UAE`, and the period with its comparison. The server draws it as the signed-in person, the same way it draws a PDF, so a value you see masked stays masked in the picture, and a demo visitor gets no picture. The image is offered where the Page's `exports` and the block's own hold `png`; set `exports: [pdf]` on a block to leave it out. A project or Page that sets `exports` explicitly lists `png` too, or its blocks have no picture. With `csv: false` the menu offers the image alone, and where there is no image either the block has no icon. A block that has no numbers of its own, such as a statement of facts or a drawing without `mb.csv`, offers the image alone. A guide's words and lists have no picture, as they read as part of its text: `areas`, `metrics`, `metric_list`, `glossary`, `naming` and `prose`. Its figures do: `equation`, `bridge`, `drivers` and `metric_card`. A `bridge` or `drivers` picture, and any of the four on a Page with no filters, names the period the figure reads, the last 90 days against last year. A `bridge` and `drivers` read the whole metric whatever the Page is filtered to, so their picture names no filter or entity and says `Page filters not applied`. A block with nothing to show offers neither, and Present shows no icon on any block. Tiles that several blocks share in one dashboard row have no picture, as the row is no one block; give a block its own row of tiles, or its own section, to offer one.
 
 ## Add tabs with sub pages
 
-A page's sub pages are the files in the folder named after it, shown as tabs under its title. `pages/sales/overview.yml` lists them in tab order with `subpages: [by-country]`, and `pages/sales/overview/by-country.yml` is one. A tab reads the sub page's `tab:` label, or its `page:` title; the parent's tab reads Overview. `mb page add sales/overview/by-country --title "By country"` writes the file and lists it in the parent.
+A page's sub pages are the files in the folder named after it, shown as tabs under its title. `pages/sales/overview.yml` lists them in tab order with `subpages: [by-country]`, and `pages/sales/overview/by-country.yml` is one. A tab reads the sub page's `tab:` label, or its `page:` title; the parent's tab reads Overview. In the sidebar the sub pages fold under their page. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it. `mb page add sales/overview/by-country --title "By country"` writes the file and lists it in the parent.
 
 An entity page has tabs the same way. `pages/partners/[partner].yml` lists `subpages: [usage, agreement]`, and `pages/partners/[partner]/usage.yml` is the Usage tab. A tab is read for the same entity: `/pages/partners/P-1/usage` scopes every block to partner `P-1`, exactly as `/pages/partners/P-1` does, and its tab links keep the key. Export one with `mb page export partners/[partner]/usage --markdown --parameter P-1`.
 
@@ -338,7 +377,7 @@ groups:
     pages: [sales/overview]
 ```
 
-Groups without `teams` appear under every team selection. The team switcher filters groups using their `teams` names. Its choices include team names attached to visible groups and curated homes available to the reader. Use `{page: sales/overview, badge: number_of_orders}` as a group entry to show a metric count when the reader can query it. The Page's `audience` controls who can open it under the default Page policy. It defaults to `everyone`. Set `audience: [sales_viewer]` to restrict it to that role and admins. Dataset and row permissions still apply to each read. See [access policies](/docs/guides/access-policies/).
+Groups without `teams` appear under every team selection. The team switcher filters groups using their `teams` names. Switching to a team keeps the open page when it is in a group without `teams`, a group that names the team or the Metrics Book. Otherwise it opens the team's home, when it is curated or has key numbers of its own, or the first page of the team's first group when the team has no home. Its choices include team names attached to visible groups and curated homes available to the reader. Use `{page: sales/overview, badge: number_of_orders}` as a group entry to show a metric count when the reader can query it. The Page's `audience` controls who can open it under the default Page policy. It defaults to `everyone`. Set `audience: [sales_viewer]` to restrict it to that role and admins. Dataset and row permissions still apply to each read. See [access policies](/docs/guides/access-policies/).
 
 Name the icon in front of a page with `icon`, as in `{page: sales/overview, icon: circle-dollar-sign, badge: number_of_orders}`. The value is a [lucide](https://lucide.dev/icons) icon name in kebab-case. The sidebar and the home draw only the curated set in `apps/cli/src/metrics_book/assets/shell_icons.json`, and `mb check` refuses another name with `pages.unknown_icon` and the nearest allowed names. A page without `icon` keeps the icon guessed from its path. Sub pages and guides keep theirs. A badge whose number cannot be read shows a small dash, and the page still opens.
 
@@ -362,6 +401,31 @@ header:
 - A field with a policy tag shows masked to a reader who may not see it. A reader who may not query the dataset gets no line.
 - The Markdown export, `get_page` and the PDF show the same line. `mb check` refuses a field or metric the dataset cannot answer for this entity with `pages.header`.
 - On the screen a `statement` block is left out where the top of the Page already says what it would. The PDF keeps it.
+
+An entity page opened for a key that no row has answers "Page not found", as a page that does not exist does. So do its tabs, `get_page` and `mb page export --parameter`. Metrics Book looks the key up as the reader, in a dataset that holds the entities, so a key the reader may not see, through a row rule, a policy tag or a dataset they may not query, answers the same. The period and the Page's filters play no part: an entity with nothing in the period still opens.
+
+A table or map links to an entity page through a dimension named like the page's parameter. A list whose key has another name, such as late orders by `customer_id`, can link to `customers/[customer]` once `semantic/metric_values.yml` declares it:
+
+```yaml
+entity_keys:
+  fct_late_orders.customer_id: customer
+```
+
+`mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`), because the key is written in the page's address.
+
+A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key:
+
+```yaml
+- table:
+    rows: fct_contracts.contract_number
+    columns:
+      - dimension: dim_customers.customer_name
+        link: customers/[customer]
+        key: dim_customers.customer
+      - contract_value
+```
+
+The column shows the name and opens the customer. Leave `key` out when the column is the key itself. The key follows the rules above, and the row can have a `link` of its own beside it. A masked or missing key opens nothing. A drawn table shows its own names, so it takes no column link (`pages.link_draw`).
 
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 
@@ -392,7 +456,20 @@ home:
 
 A reader sees only the numbers their access lets them see: a metric whose value is hidden from them is left out, and the next one moves up, so no tile is empty. A person who has chosen key numbers of their own sees those instead, with "Hidden for you" on one whose value is hidden from them. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
 
-A team's own numbers lead its members' home instead. Where [the home of a team](#curate-a-teams-home) holds metrics, those are its members' key numbers, in the team's order, under a title that names the team, such as "Key numbers · Sales and marketing". Someone in two teams sees the team the Team switcher shows, or the first in `shell.yml` when none is picked. `home.metrics` is for everyone else: a reader in no team, a team whose home holds no metric the reader may see, and the demo's visitor.
+A team can lead with its own numbers. List them under `home.teams` in `shell.yml`, one entry per team, with the same rules as `home.metrics`: `dataset.metric` names in the order they show, at most 8. The team is a role named on `teams:` of a group.
+
+```yaml
+home:
+  metrics:
+    - ecommerce_sales.total_net_sales_excl_vat
+  teams:
+    - team: marketing
+      metrics:
+        - ecommerce_marketing.total_marketing_spend_excl_vat
+        - ecommerce_marketing.marketing_efficiency_ratio
+```
+
+A team's numbers lead the home of whoever picks the team in the Team switcher, under a title that names it, such as "Key numbers · Marketing". With no team picked, a person sees the numbers of their first team in `shell.yml`'s order, and never another team's: where that team has none, the project's lead. Switching team changes the numbers, the title and the team's pages on the home at once. Where an admin [curated the team's home](#curate-a-teams-home) with metrics, those lead instead, in the team's order. A person's own pins lead before both. `home.metrics` is for everyone else: a reader in no team, a team with no list, a team none of whose numbers the reader may see, and the demo's visitor. A reader gets a team's list only when they can see a group that names the team. `mb check` refuses a team no group names, with a close team name or how to declare it, and a team listed twice.
 
 ## Choose what the web app serves
 
@@ -439,6 +516,7 @@ A table shows one row per entity, with metric columns from more than one dataset
 - `mb check` warns with `pages.table_period` about such a table on a Page that lists a period filter, and names a metric to add. If the table is meant to list every date, write `period: false` on it.
 - `period: false` reads the whole table without a period, also when its metrics have a date: the rows, the columns of other datasets, the totals and the rows a reader opens. Use it for a list of how things stand now, such as open orders. The screen, the CSV, `get_page` and every export agree, the table says "All dates" unless a script that does not listen draws it, and the Page's other filters still narrow it. `mb check` refuses `change` on such a table with `pages.table_change`, because a change compares two periods.
 - A Page that lists no period filter still narrows its tables to the shell's default period. Write `period: false` on a table there that should not follow it.
+- `kpi_tiles` take `period: false` too, for a few figures that sum up such a list. Each figure and breakdown then covers every date: a snapshot metric (`latest_`) reads its latest loaded day, and a count or amount equals the Total row of a `period: false` table of the same metric. The tiles say "Latest", show no change and offer no rows behind their numbers, and the Page's other filters still narrow them. The screen, `get_page`, `mb pages plan` and every export read them without a date bound. `mb check` refuses `sparkline` beside it with `pages.tiles_period`, because a sparkline draws the period's weeks.
 - When nothing on a Page follows the period, the Page leaves out the period and comparison filters. A saved view or a link that still carries a period opens the Page as usual.
 - Each other dataset is one more query toward the Page's limit of 40. A table one dataset answers runs one query, as before.
 - A reader who may not open one of the other datasets sees the table without its columns, and nothing says they were there: not the screen, the CSV, an export or `get_page`. Without the dataset that decides the rows there is no table.
@@ -534,6 +612,29 @@ It refuses what it cannot prove:
 - `pages.table_breakdown_same`: the finer dimension is the rows' own.
 - `pages.where_is_breakdown`: a column's `where` is on the finer dimension itself, so every other part would be empty.
 - `pages.table_breakdown_unsupported`: `segments`, `actions`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
+
+## Narrow the Page from a table row
+
+Give a table `filter:` with the name of a filter of `shell.yml`, and a press on a row's name narrows the whole Page to that row, as choosing it in the filter bar would:
+
+```yaml
+filters: [market, period]
+sections:
+  - blocks:
+      - table:
+          rows: dim_markets.market_name
+          columns: [net_sales]
+          filter: market
+```
+
+- The press sets the filter to the row's value, the stored one and not its label, and a second press on the same row takes the filter off. The row that holds the filter is marked pressed.
+- It is the filter bar's own value. The chip shows it and can change or remove it, every block of the Page reads it, a link or a saved view carries it, and Back undoes the press. Every other value in the address stays.
+- The Page must list the filter, and `rows` must be the filter's dimension. `mb check` refuses a filter the Page does not list (`pages.click_filter_unknown`) and one on another dimension (`pages.click_filter_dimension`), and suggests the one that fits.
+- With a list of `rows`, write `filter` in the entry it belongs to, such as `{dimension: dim_markets.market_name, button: Market, filter: market}`.
+- A row either opens an entity Page or narrows this one: `filter` beside `link` is refused (`pages.click_filter_with_link`).
+- A press only narrows, to a row the reader already sees. A row with no value, or whose value is masked for the reader, has no button. The rows behind a number still open as before.
+- A drawn table (`draw`) does not offer it yet. One that listens with `mb.onData` and has a `link` opens a row's Page with `mb.open(key)` (`Anfra.block.open(key)` in the SDK) when the reader presses.
+- In an HTML report the same idea is `app.mapCrossFilter`, as `mb help reports` describes.
 
 ## Show places on a map
 

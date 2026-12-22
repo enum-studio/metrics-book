@@ -1,5 +1,6 @@
 import { PictureChoice } from "../block-image";
 import { DownloadCsv, DownloadText } from "../download-csv";
+import { NoValue } from "../no-value";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
@@ -83,6 +84,13 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
 import { BlockToolsHint } from "../../hint";
+import {
+  BlockReach,
+  reachLine,
+  ReachMark,
+  useReach,
+  useReachClaim,
+} from "../../reach";
 import { gridValue } from "../../../charts/compact-value";
 import { Figure, RowPage } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
@@ -132,6 +140,7 @@ import {
   type Offered,
 } from "../drawn-marks";
 import { DrawnTable } from "./drawn";
+import { RowFilterButton, rowFilterValue, useRowFilter } from "./row-filter";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -185,6 +194,8 @@ const UNSEEN = "invisible h-0 overflow-hidden";
  * that stood when it started; one chosen later is read by the table alone.
  */
 export default function Table(given: BlockProps) {
+  // Each column has its own mark; a drawn table's stands in its row of controls.
+  useReachClaim();
   const split = useTableSplit(given.inputs, given.place);
   const read = useChosenRead(split.at, text(split.inputs.rows), (asked) =>
     text(withTableSplit(given.inputs, asked).rows),
@@ -243,6 +254,9 @@ function SplitTable({
   // A page drawn as a printed document: the table prints as a table, whole and in order.
   const print = usePrintMode();
   const preview = useContext(PreviewIdentity);
+  // `screen: collapsed` keeps the table behind a button on screen only.
+  const [viewing, setViewing] = useState(false);
+  const panel = useId();
   const staticGrouped = preview !== undefined && splits.length > 0;
   const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
@@ -328,7 +342,9 @@ function SplitTable({
   const shownLabel = tableLabel(inputs);
   const nameOf = usePageNameOf();
   const labelOf = usePageLabelOf();
+  const reach = useReach();
   const valueNames = usePageValueNames();
+  const filterRow = useRowFilter(inputs.filter, filters);
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
@@ -347,7 +363,12 @@ function SplitTable({
     if (column.change !== undefined)
       return `${heading(column.change.of, index)} ${against(filters.compare)}`;
     if (column.label !== undefined) return column.label;
-    if (column.kind !== "metric") return label(sortName(column, index));
+    if (column.kind !== "metric") {
+      // The dimension's own label, as the governed model gives it, then the
+      // field's name in words.
+      const shown = sortName(column, index);
+      return meanings.label(fieldOf(shown)) ?? label(shown);
+    }
     const metric = figureMetric(column.name);
     const governed = descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label;
     return shownName({ label: governed ?? null }, metric);
@@ -931,7 +952,7 @@ function SplitTable({
       const name = text(row[shownLabel]);
       // A row that opens a page has a link around it, which holds the keyboard
       // and a held finger; any other row's name is a button of its own.
-      const alone = rowPage(row) === null;
+      const alone = rowPage(row) === null && pressing(row) === undefined;
       return name === ""
         ? labelOf(text(row[column.name]), fieldOf(column.name), { alone })
         : labelOf(name, fieldOf(shownLabel), { alone });
@@ -1007,7 +1028,7 @@ function SplitTable({
         undefined
     )
       return labelOf(String(value), fieldOf(column.name), {
-        alone: rowPage(row) === null,
+        alone: rowPage(row) === null && pressing(row) === undefined,
       });
     if (column.bar && !asText) {
       const maximum = Math.max(
@@ -1044,9 +1065,11 @@ function SplitTable({
           </svg>
           <span className="shrink-0 whitespace-nowrap">
             <StatusChip status={formatStatus(number, format)}>
-              {number === null
-                ? formatted
-                : opens(row, column, index, drawn, groups)}
+              {number === null ? (
+                <NoValue />
+              ) : (
+                opens(row, column, index, drawn, groups)
+              )}
             </StatusChip>
           </span>
         </div>
@@ -1063,9 +1086,11 @@ function SplitTable({
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
         <StatusChip status={formatStatus(number, format)}>
-          {number === null
-            ? formatted
-            : opens(row, column, index, drawn, groups)}
+          {number === null ? (
+            <NoValue />
+          ) : (
+            opens(row, column, index, drawn, groups)
+          )}
         </StatusChip>
       </span>
     ) : index === 0 && formatted === "" ? (
@@ -1144,6 +1169,52 @@ function SplitTable({
     typeof inputs.link === "string"
       ? linkedPage(inputs.link, text(row[key]))
       : null;
+  /** The page a column's value opens in this row: none on paper, and none for a masked or missing key. */
+  const columnPage = (row: TableRow, { opens }: TableColumn) =>
+    opens === undefined ||
+    print !== null ||
+    answer.data.masked?.includes(opens.key) === true
+      ? null
+      : linkedPage(opens.link, text(row[opens.key]));
+  /**
+   * What a press on a row's name does where the table narrows the page by it.
+   * A row that opens a page keeps its link, a drawing and a file offer no
+   * button, and a row without a value of its own, or whose value came masked,
+   * is no choice.
+   */
+  const pressing = (row: TableRow) => {
+    const rowsName = text(inputs.rows);
+    if (
+      typeof inputs.filter !== "string" ||
+      typeof inputs.link === "string" ||
+      script !== undefined ||
+      print !== null ||
+      pdf ||
+      preview !== undefined ||
+      answer.data.masked?.includes(rowsName) === true ||
+      withheld(declared[0]) !== undefined
+    )
+      return undefined;
+    return filterRow(rowFilterValue(row[rowsName]));
+  };
+  /** A cell whose column opens a page is a link to it; one with no text would be a link nobody can see. */
+  const linkedCell = (row: TableRow, column: TableColumn, index: number) => {
+    const path = columnPage(row, column);
+    const shownCell = cell(row, column, index);
+    return path === null || text(row[column.name]) === ""
+      ? shownCell
+      : rowLink(path, shownCell);
+  };
+  /** A row's cell, its name in the first column pressable where the table filters. */
+  const rowCell = (row: TableRow, column: TableColumn, index: number) => {
+    const shownCell = linkedCell(row, column, index);
+    const filtering = index === 0 ? pressing(row) : undefined;
+    return filtering === undefined ? (
+      shownCell
+    ) : (
+      <RowFilterButton filter={filtering}>{shownCell}</RowFilterButton>
+    );
+  };
   const rowLink = (path: string, value: ReactNode, card = false) => (
     <Link
       className={card ? `link ${LINK_CARD_TARGET}` : "link"}
@@ -2031,6 +2102,25 @@ function SplitTable({
       const name = sortName(column, index);
       const meaning =
         withheld(column) === undefined ? meaningOf(column, index) : undefined;
+      // A drawn table's one mark names its metrics; it has no headings.
+      const unfollowed =
+        drawing === null &&
+        column.kind === "metric" &&
+        withheld(column) === undefined
+          ? reach(
+              column.dataset ?? answer.data.dataset,
+              figureMetric(column.name),
+            )
+          : [];
+      const mark = (side: "before" | "after") => (
+        <ReachMark
+          name={heading(column, index)}
+          entries={unfollowed}
+          side={side}
+          // A card repeats the heading, out of a screen reader's way.
+          repeated={side === "after"}
+        />
+      );
       const sortOn = () => {
         set({
           sort: name,
@@ -2040,11 +2130,19 @@ function SplitTable({
       };
       return {
         label: heading(column, index),
-        card: meaning && (
-          <Explained alone meaning={meaning} note={limit(column)}>
-            {heading(column, index)}
-          </Explained>
-        ),
+        said:
+          unfollowed.length === 0
+            ? undefined
+            : reachLine(heading(column, index), unfollowed),
+        card:
+          meaning === undefined && unfollowed.length === 0 ? undefined : (
+            <>
+              <Explained alone meaning={meaning} note={limit(column)}>
+                {heading(column, index)}
+              </Explained>
+              {mark("after")}
+            </>
+          ),
         className: column.bar
           ? "whitespace-nowrap"
           : column.kind === "metric" ||
@@ -2056,50 +2154,56 @@ function SplitTable({
               : undefined,
         sort:
           sort === name ? (descending ? "descending" : "ascending") : undefined,
-        heading:
-          withheld(column) !== undefined ? (
-            <span title={withheldTitle(withheld(column))}>
-              {heading(column, index)}
-            </span>
-          ) : meaning === undefined ? (
-            <button
-              className="data-sort-plain"
-              // A change column stands beside its own metric: it reads
-              // only the comparison, and says the whole name to a screen
-              // reader and on hover.
-              aria-label={
-                column.change === undefined ? undefined : heading(column, index)
-              }
-              title={
-                column.change !== undefined
-                  ? [heading(column, index), about(column)]
-                      .filter((line) => line !== undefined)
-                      .join(". ")
-                  : about(column)
-              }
-              onClick={sortOn}
-            >
-              {column.change === undefined
-                ? heading(column, index)
-                : against(filters.compare)}
-            </button>
-          ) : (
-            // The name and the sort are two controls side by side: a press
-            // on the name opens what it means (a card with the metric's page),
-            // a press on the arrow or the room beside the name sorts.
-            <span className="data-head">
-              <Explained alone meaning={meaning} note={limit(column)}>
+        heading: (
+          <>
+            {mark("before")}
+            {withheld(column) !== undefined ? (
+              <span title={withheldTitle(withheld(column))}>
+                {heading(column, index)}
+              </span>
+            ) : meaning === undefined ? (
+              <button
+                className="data-sort-plain"
+                // A change column stands beside its own metric: it reads
+                // only the comparison, and says the whole name to a screen
+                // reader and on hover.
+                aria-label={
+                  column.change === undefined
+                    ? undefined
+                    : heading(column, index)
+                }
+                title={
+                  column.change !== undefined
+                    ? [heading(column, index), about(column)]
+                        .filter((line) => line !== undefined)
+                        .join(". ")
+                    : about(column)
+                }
+                onClick={sortOn}
+              >
                 {column.change === undefined
                   ? heading(column, index)
                   : against(filters.compare)}
-              </Explained>
-              <button
-                className="data-sort"
-                aria-label={`Sort by ${heading(column, index)}`}
-                onClick={sortOn}
-              />
-            </span>
-          ),
+              </button>
+            ) : (
+              // The name and the sort are two controls side by side: a press
+              // on the name opens what it means (a card with the metric's page),
+              // a press on the arrow or the room beside the name sorts.
+              <span className="data-head">
+                <Explained alone meaning={meaning} note={limit(column)}>
+                  {column.change === undefined
+                    ? heading(column, index)
+                    : against(filters.compare)}
+                </Explained>
+                <button
+                  className="data-sort"
+                  aria-label={`Sort by ${heading(column, index)}`}
+                  onClick={sortOn}
+                />
+              </span>
+            )}
+          </>
+        ),
       };
     }),
     ...(actions.length ? ["Actions"] : []),
@@ -2226,7 +2330,7 @@ function SplitTable({
               )}
               {drawing !== null &&
                 !staticGrouped &&
-                inputs.sortable !== false &&
+                inputs.sortable === true &&
                 sortBy}
               {inputs.search === true && (
                 <input
@@ -2243,6 +2347,7 @@ function SplitTable({
             </>,
           )}
           <div className="ml-auto flex items-center gap-2 empty:hidden">
+            {drawing !== null && <BlockReach />}
             {refusal !== false ? null : !csv ? (
               <DownloadCsv />
             ) : answer.data.csv === null ||
@@ -2328,12 +2433,15 @@ function SplitTable({
                 </p>
               )}
               {loadingRecords && <Loading what="row records" />}
-              {stale === undefined ? (
-                <p className="text-meta text-ink-muted tabular-nums">
-                  {rowCount}
-                </p>
-              ) : (
+              {/* The drawing shows its own rows; only a search says how many match. */}
+              {stale !== undefined ? (
                 <Loading what="the table" />
+              ) : (
+                term !== "" && (
+                  <p className="text-meta text-ink-muted tabular-nums">
+                    {rowCount}
+                  </p>
+                )
               )}
             </>,
           )}
@@ -2376,10 +2484,10 @@ function SplitTable({
                   index === 0 && page !== null ? (
                     rowLink(page, cell(row, column, index), true)
                   ) : page === null ? (
-                    cell(row, column, index)
+                    rowCell(row, column, index)
                   ) : (
                     <RowPage key={column.name} value={page}>
-                      {cell(row, column, index)}
+                      {linkedCell(row, column, index)}
                     </RowPage>
                   ),
                 )}
@@ -2464,11 +2572,39 @@ function SplitTable({
       )}
     </div>
   );
+  // A page drawn as a printed document returned above, so this is the screen;
+  // a picture of the page (`preview`) shows the table whole.
+  const collapsed = inputs.screen === "collapsed" && preview === undefined;
   return (
     <LargeBlock {...frame}>
       {(whole) => (
         <>
-          {view(whole)}
+          {collapsed && !whole ? (
+            <div className="space-y-3">
+              <button
+                type="button"
+                className="mb-button print:hidden"
+                aria-expanded={viewing}
+                aria-controls={panel}
+                // Named by the block's own heading, which starts with the words
+                // the button shows.
+                aria-label={`${viewing ? "Hide" : "View"} table: ${frame.title}`}
+                onClick={() => {
+                  setViewing(!viewing);
+                }}
+              >
+                {viewing ? "Hide table" : "View table"}
+              </button>
+              <div
+                id={panel}
+                className={viewing ? undefined : "hidden print:block"}
+              >
+                {view(whole)}
+              </div>
+            </div>
+          ) : (
+            view(whole)
+          )}
           {!whole && action !== null && action.viewer === privateViewer && (
             <ActionDrawer
               viewer={action.viewer}

@@ -413,8 +413,15 @@ WEB_DIST = "web-dist"
 # every file no other part names.
 STACK_TESTS = Path("stack/tests")
 STACK_TEST_SHARDS = (
-    # The API image's file cases and the Cerbos restart proof, the two longest.
-    Shard("images", ("api_image_files_security_test.py", "cerbos_restart_test.py")),
+    # The API image's file cases and the two proofs in a Docker of their own.
+    Shard(
+        "images",
+        (
+            "api_image_files_security_test.py",
+            "cerbos_restart_test.py",
+            "test_dev_clean_real_cache.py",
+        ),
+    ),
     # The cloud images and the warehouse gateway and relay stacks.
     Shard(
         "gateways",

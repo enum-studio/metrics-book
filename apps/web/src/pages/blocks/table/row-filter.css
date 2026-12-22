@@ -1,0 +1,28 @@
+/* A table row's name that narrows the page: it reads as the row's link does,
+   and wears the keyboard ring the kit gives every control. */
+.row-filter {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+/* The one a press holds is the one the filter has: ink, underlined, bold. */
+.row-filter[aria-pressed="true"] {
+  color: var(--mb-ink);
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
+}
+
+/* A finger gets a 44 px target, as a link in a list of them does. */
+@media (pointer: coarse), (width < 640px) {
+  .row-filter {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--tap);
+    min-inline-size: var(--tap);
+  }
+}

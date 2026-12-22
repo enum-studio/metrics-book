@@ -25,7 +25,7 @@ from metrics_book.checks.builtin import is_linted_dbt_sql
 from metrics_book.checks.registry import AGENT_EVALS_CHECK
 from metrics_book.checks.tools import CONFIG
 from metrics_book.conventions import GENERATED
-from metrics_book.dbt_rules.harness import HarnessError
+from metrics_book.dbt_rules.harness import SEALED_ENVIRONMENT, HarnessError
 from metrics_book.dbt_rules.lint import main as lint
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError
@@ -47,7 +47,7 @@ AGENT_CHECKS = (
 FILE_CHECKS = (
     "conventions ruff_check ruff_format sqlfmt yamllint cerbos_compile "
     "dbt_project_layout dbt_rules project_files definition_files semantic_rules "
-    "anfra_validate anfra_config metric_values value_descriptions "
+    "anfra_validate anfra_config metric_values value_descriptions entity_keys "
     "palettes brand kit "
     "assignments_retired access_admin_guard anonymous_access declared_apps "
     "preview_attributes "
@@ -56,7 +56,7 @@ FILE_CHECKS = (
     "monitoring_config perf_rules sync_definitions python_packages "
     "gitleaks_tree gitleaks_history osv_scanner osv_python_packages "
     "trivy_config trivy_image zizmor semgrep semgrep_core_rules "
-    "shellcheck shfmt_check hadolint query_names"
+    "shellcheck shfmt_check hadolint query_names page_reach"
 )
 # The captured lint lints every dbt SQL file after mb check, sealed, so the
 # grader's mb check does not run sqlfluff_lint a second time in either phase.
@@ -294,6 +294,12 @@ def check_phases(root: Path) -> bool:
                 ANFRA_NO_UPDATE_NOTIFIER="1",
                 MB_CHECK_STATE_DIR=str(work / "check-state"),
             )
+            if not agent_code:
+                # The snapshot sees only the graded tree. Some file checks read
+                # private copies under this phase's HOME and TMPDIR instead, so
+                # every dbt harness here runs sealed: no Jinja in this phase can
+                # find or rewrite a file, wherever the file lies.
+                environment[SEALED_ENVIRONMENT] = "1"
             (home / ".anfra").mkdir(parents=True)
             (home / ".anfra/sidecars").symlink_to("/opt/anfra-runtime/sidecars")
             result = run_command(

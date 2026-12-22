@@ -83,18 +83,18 @@ Both providers preserve inherited names absent from their files or folders, so a
 Compose merges it last, and provisioning leaves it alone.
 Keep both overrides outside the project: `mb check` refuses an override beside `compose.yml`.
 
-Size the stack from this VM. Jobs is where dlt and dbt build the warehouse; anfra answers every query.
+Size the stack from this VM, in the project's checkout. Jobs is where dlt and dbt build the warehouse; anfra answers every query; on a `postgres` warehouse the build runs in Postgres instead.
 
 ```bash
 mb sizing apply --to /etc/metrics-book/acme.sizing.env --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json
 ```
 
-It reads the VM's memory and CPUs from `docker info` and the containers already running outside `acme_metrics`, keeps a reserve for the OS, Docker and Caddy and every other service's limit, and gives jobs and anfra the rest, never less than they need on an 8 GiB VM.
-Expect exit 0 and `services.jobs.memory_mib.value` near three quarters of what the other services leave; `--dry-run` shows the file as a diff first, and `mb sizing show` the same numbers with no file.
+It reads the VM's memory and CPUs from `docker info` and the containers already running outside `acme_metrics`, and the warehouse from `stack.yml`. It keeps a reserve for the OS, Docker and Caddy and every other service's limit, and gives jobs, anfra and Postgres the rest, never less than they need on an 8 GiB VM. Postgres's memory settings, such as `shared_buffers` and `work_mem`, follow its limit.
+Expect exit 0, `warehouse.value` your warehouse, and `services.jobs.memory_mib.value` near three quarters of what the other services leave, or on `postgres` `services.postgres.memory_mib.value` near three quarters; `--dry-run` shows the file as a diff first, and `mb sizing show` the same numbers with no file.
 `sizing.host_too_small` means the VM has less than 8 GiB or 2 CPUs.
 The file is the command's own and holds no secret; it refuses to write over any file it did not write, such as `acme.env`.
 Run it as root so the file stays root-owned beside `acme.env`: compose reads it after `acme.env`, so a name written into it would override that file.
-Run it again after every upgrade and after resizing the VM, then recreate both with `dc up -d jobs anfra`.
+Run it again after every upgrade and after resizing the VM, then recreate them with `dc up -d jobs anfra postgres`. Recreating Postgres stops the api's reads for the seconds it takes to start.
 
 Use the host file, the sized file and both overrides for every Compose invocation below:
 
@@ -104,11 +104,13 @@ prep() { VICTORIAMETRICS_PASSWORD=configuration-only VICTORIAMETRICS_ADMIN_KEY=c
 ```
 
 To change the sizing, set a setting in `acme.env` with `mb sizing set`, such as `mb sizing set MB_STACK_MEMORY 50% --env-file /etc/metrics-book/acme.env --project-name acme_metrics --dry-run --json`, then rerun `mb sizing apply`.
-`MB_STACK_MEMORY` and `MB_STACK_CPUS` set the whole stack's budget, `MB_STACK_CPU_MODE` is `share` or `cap`, and `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS` pin one service. The API defaults to a quarter of the budget's cores, from 1 to 4, and to a sixteenth of the memory budget, up to 2 GiB; with more memory it runs more warehouse queries at once. Postgres and Cerbos get a quarter of the budget's cores, up to 4 and 2.
+`MB_STACK_MEMORY` and `MB_STACK_CPUS` set the whole stack's budget, `MB_STACK_CPU_MODE` is `share` or `cap`, and `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_MEMORY`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS` pin one service. The API defaults to a quarter of the budget's cores, from 1 to 4, and to a sixteenth of the memory budget, up to 2 GiB; with more memory it runs more warehouse queries at once. Postgres and Cerbos get a quarter of the budget's cores, up to 4 and 2. Postgres gets a sixteenth of the memory budget, from 1 to 16 GiB, or on a `postgres` warehouse what an eighth each for jobs and anfra leaves.
 `mb sizing set` refuses a value out of bounds and names one that passes; `mb sizing show --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json` gives each value's source, rule and bounds.
 Never set a memory to `0` or a negative number: `0` makes Compose drop that container's memory limit entirely, and every service must keep a limit.
 A dbt build on DuckDB gives DuckDB the jobs limit, whatever set it, less `DUCKDB_HEADROOM_BYTES` (default 1 GiB). The headroom holds dbt itself and memory DuckDB does not count; it must be at least 512 MiB and leave DuckDB 512 MiB, or the build stops with `build.duckdb_headroom`. Raise it only if a build is killed for memory while DuckDB stays inside its budget.
-Recreate the container with `dc up -d jobs anfra` after changing it. Under `mb dev up`, which sizes its own stack on every start, set an override in the shell or `.env.local`.
+A step the kernel kills for memory fails with `step.out_of_memory`, not `exited with code -9`. It names jobs' limit, the step's peak and DuckDB's limit, and suggests `mb sizing set MB_JOBS_MEMORY` with twice the current limit, rounded up to a whole GiB. If `mb sizing set` refuses that as `sizing.pins_exceed_budget`, raise `MB_STACK_MEMORY` instead, then `mb sizing apply` and `dc up -d jobs anfra`.
+A step the host's out-of-memory killer takes while jobs stays under its own limit fails with `step.host_out_of_memory` instead: the VM ran out, and a larger `MB_JOBS_MEMORY` would make it worse. Free memory on the VM, or rerun `mb sizing apply`, which leaves room for what else runs there, and `dc up -d jobs anfra`.
+Recreate the containers with `dc up -d jobs anfra postgres` after changing it. Under `mb dev up`, which sizes its own stack on every start, set an override in the shell or `.env.local`.
 
 dlt keeps its working files on the build volume's disk while a pipeline loads, never in memory, and deletes them when the pipeline is done. Two settings in the same file bound that disk:
 `LOAD_SCRATCH_CEILING_BYTES` is the most one pipeline's files may take, and `BUILD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space every build step leaves: a load, the dbt build and the lake's own steps.

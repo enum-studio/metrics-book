@@ -551,6 +551,59 @@ it.each([
   },
 );
 
+it.each([true, false])(
+  "says under a block which figures its filters and rows miss, naming the fields: %s",
+  async (named) => {
+    const { dependencies } = reader();
+    const fieldsMissed = (
+      _reader: unknown,
+      _dataset: string,
+      metrics: readonly string[],
+      fields: readonly string[],
+    ) =>
+      Promise.resolve(
+        metrics.flatMap((metric) =>
+          fields
+            .filter((field) => field !== "partners.partner_id")
+            .map((field) => ({ metric, field, named })),
+        ),
+      );
+    const text = await createPageMarkdown({
+      ...dependencies,
+      queries: { ...dependencies.queries, fieldsMissed },
+    })(
+      principal,
+      {
+        ...page,
+        sections: [
+          {
+            blocks: [
+              { kpi_tiles: { metrics: [ref] } },
+              { prose: { text: "Nothing to say here." } },
+              {
+                table: { rows: "orders.date", columns: [ref], period: false },
+              },
+            ],
+          },
+        ],
+      },
+      { country: ["DK"] },
+    );
+    const [tiles = "", rest = ""] = text.split("Nothing to say here.");
+    const filter = named ? "country" : "one of the page's filters";
+    const rows = named
+      ? "does not split by orders.date: every row repeats one total."
+      : "repeats one total in every row.";
+    expect(tiles).toContain(`is not filtered by ${filter}._`);
+    expect(tiles).not.toContain("one total");
+    expect(rest).toContain(`is not filtered by ${filter}.`);
+    expect(rest).toContain(rows);
+    expect(text).not.toContain("filtered by partner.");
+    if (!named)
+      expect(text).not.toMatch(/filtered by country|split by orders/u);
+  },
+);
+
 it("lists a repeated metric only once across blocks", async () => {
   const { markdown } = reader();
   const text = await markdown(principal, {
@@ -2395,6 +2448,70 @@ it("orders a table's rows by its declared sort and shows its label in the first 
   expect(text).toContain("| Zest Foods |");
 });
 
+it("heads a table's dimension columns with their governed labels, the page's own words first", async () => {
+  const { markdown, dependencies, table } = recordTableReader();
+  const query = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (...args) => ({
+    ...(await query(...args)),
+    total_rows: 1,
+    result: {
+      fields: ["column_0", "column_2", "record_key", "row_label"],
+      records: [["p-1", "123.4500", "stable-1", "Zest Foods"]],
+    },
+  });
+  const [section] = table.sections;
+  const block = section?.blocks[0]?.table;
+  if (block === undefined) throw new Error("Missing table");
+  const shown = (
+    descriptions?: Record<string, { label: string | null; text: string }>,
+  ) =>
+    markdown(principal, {
+      ...table,
+      ...(descriptions && {
+        descriptions: {
+          viewer: "person:viewer",
+          metrics: {},
+          dimensions: descriptions,
+        },
+      }),
+      sections: [
+        {
+          blocks: [
+            {
+              table: {
+                ...block,
+                label: "partners.trading_name",
+                columns: [
+                  ...(Array.isArray(block.columns) ? block.columns : []),
+                  { dimension: "partners.sales_region", label: "Where" },
+                  "partners.sign_up_date",
+                ],
+                sort: "net_sales",
+                direction: "asc",
+              },
+            },
+          ],
+        },
+      ],
+    });
+  const governed = await shown({
+    "partners.trading_name": {
+      label: "Heard from",
+      text: "How they found us.",
+    },
+    "partners.sales_region": { label: "Region", text: "Where they sell." },
+    "partners.sign_up_date": { label: null, text: "When they joined." },
+  });
+  // The label where the model gives one; the page's own words over it; the
+  // name in words where neither is there.
+  expect(governed).toContain(
+    "| Heard from | Partner note | net_sales | Partner note count | Where | Sign up date |",
+  );
+  expect(await shown()).toContain(
+    "| Trading name | Partner note | net_sales | Partner note count | Where | Sign up date |",
+  );
+});
+
 it("writes a pivot as a grid per metric, a missing cell left empty", async () => {
   const { markdown, reads, dependencies } = reader();
   dependencies.queries.queryDataset = (as, input) => {
@@ -3411,6 +3528,34 @@ it("takes an alerts block's rules from the read, and evaluates them itself when 
   expect(
     ["0.0", "0.3"].map((block) => shared.calls.options?.alerts?.(block)),
   ).toEqual([true, false]);
+});
+
+it("reads tiles with period: false over every date, with no change (#917)", async () => {
+  const { markdown, reads } = reader();
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            kpi_tiles: {
+              period: false,
+              metrics: ["net_sales", "orders"].map((metric) => ({
+                ...ref,
+                metric,
+              })),
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| Metric | Latest |");
+  expect(text).not.toContain("| Change |");
+  expect(reads.map(({ input }) => input.aql).sort()).toEqual([
+    "explore { measures { value: net_sales } }",
+    "explore { measures { value: orders } }",
+  ]);
 });
 
 it("writes what a tile unfolds into as a table per dimension, and names a metric it does not split", async () => {

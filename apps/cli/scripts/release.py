@@ -6,7 +6,7 @@ security-runs reads the result folders of those proofs and refuses while a
 security test file the release needs has not run whole and green.
 
 checks-run is a step before tagging: it asks GitHub whether the release check
-set (release-checks.yml: lint, types and the fast suite) has a green newest run
+set (release-checks.yml: lint, types and the fast suites) has a green newest run
 on this commit, so a lint or type error costs a minute before the tag and not a
 lost version after it. Nothing in release.yml calls it.
 

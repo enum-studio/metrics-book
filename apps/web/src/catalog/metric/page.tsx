@@ -41,6 +41,7 @@ import { Completeness, MetricSection, MovesWith, ReadItBy } from "./sections";
 import { linked, metricQuery, operands, type Metric } from "./queries";
 import { utcDateTime } from "../../shell/dates";
 import { Fact, SideGroup } from "../../shell/facts";
+import { allFrozen } from "../../pages/freshness";
 import { NotVisible } from "../../pages/blocks/guide/value";
 import { PolicyTags, PolicyTagsNotes } from "../../shell/policy-tags";
 import { BudgetOwner, ExplainedIn, TestsFact } from "./side-facts";
@@ -491,12 +492,14 @@ function MetricContent({
         sideLabel="Details"
         main={
           <>
-            {stale && through && (
+            {stale && (
               <p
                 role="status"
                 className="mb-4 rounded-card border border-warning bg-warning-soft px-4 py-2 text-ink"
               >
-                {knownLate ? (
+                {!through ? (
+                  "Data may be late. No input has a recorded load time."
+                ) : knownLate ? (
                   <>
                     Data is late. {partial ? "Known data runs" : "It runs"}{" "}
                     through <Timestamp value={through} short /> UTC, past the{" "}
@@ -682,7 +685,9 @@ function MetricContent({
                         ? ` \u00b7 loaded past the ${String(metric.freshness_target_hours)} h target`
                         : unrecorded
                           ? " \u00b7 an input's load time is unknown"
-                          : ` \u00b7 loaded within the ${String(metric.freshness_target_hours)} h target`)}
+                          : allFrozen(metric.data_freshness.inputs)
+                            ? " \u00b7 every input is frozen"
+                            : ` \u00b7 loaded within the ${String(metric.freshness_target_hours)} h target`)}
                   </p>
                   <details className="mt-1">
                     <summary className="cursor-pointer text-meta text-ink-secondary">

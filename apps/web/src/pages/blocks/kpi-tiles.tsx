@@ -11,9 +11,14 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { partNames, tilesBreakDown } from "@metrics-book/charts/page-queries";
+import {
+  partNames,
+  tilesBreakDown,
+  tilesUndated,
+} from "@metrics-book/charts/page-queries";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -54,7 +59,12 @@ import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
 import { useBlockViews, usePicturedViews } from "../block-choices";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
-import { PreviewIdentity } from "../preview-context";
+import { TileReach, useReach, useReachClaim } from "../reach";
+import { Presenting, PreviewIdentity } from "../preview-context";
+import { usePdfLayout, usePrintMode } from "../print-mode";
+import { ShellFiltersContext } from "./shell-filters";
+import { otherPageSearch } from "../../url-state";
+import { tileLinkSearch, type TileLink } from "./tile-link";
 import {
   usePageMetricDescriptors,
   usePageMetricRead,
@@ -101,6 +111,7 @@ export const tileData = (
     descriptor,
     source,
     deferComparisonSpark,
+    tilesUndated(props.inputs),
   );
 
 /**
@@ -214,6 +225,7 @@ function Tile({
           ? comparisonSparkQuery(source)
           : undefined
       }
+      latest={tilesUndated(props.inputs)}
       data={descriptor === null ? undefined : data}
       error={descriptor === null ? null : error}
       brand={brand}
@@ -241,6 +253,27 @@ function LockedName({ metric }: { metric: MetricRef }) {
   );
 }
 
+/**
+ * Where a tile's number goes: the page its link names, with the same group as
+ * the number. None in a file, a preview, print or Present, and none until the
+ * shell's filters are known.
+ */
+function useNumberLink(
+  link: TileLink | undefined,
+  filters: PageFilters,
+  parameter: Parameter,
+) {
+  const file = useContext(PreviewIdentity) !== undefined;
+  const print = usePrintMode() !== null;
+  const pdf = usePdfLayout();
+  const presenting = useContext(Presenting);
+  const offered = link !== undefined && !file && !print && !pdf && !presenting;
+  const shell = useContext(ShellFiltersContext);
+  if (!offered || shell === undefined) return null;
+  const search = tileLinkSearch(link, shell, filters, parameter?.value ?? null);
+  return search === null ? null : { link, search };
+}
+
 function TileView({
   metric,
   filters,
@@ -251,8 +284,11 @@ function TileView({
   comparisonRead,
   unfold: { breakdown, shown },
   order,
+  latest = false,
 }: {
   order: number;
+  /** The block reads without the page's period: the figure is the latest. */
+  latest?: boolean;
   metric: MetricRef;
   filters: PageFilters;
   parameter: Parameter;
@@ -263,6 +299,7 @@ function TileView({
   unfold: Unfold;
 }) {
   const nameOf = usePageNameOf();
+  const reach = useReach();
   // The file keeps the stored value, as a table's does.
   useCsvLines(
     ["metric", "value", "comparison"],
@@ -295,6 +332,7 @@ function TileView({
     name: metric.metric,
   });
   const link = useRef<HTMLAnchorElement>(null);
+  const opens = useNumberLink(metric.link, filters, parameter);
   const hintId = useId();
   const hover = useHoveredPoint();
   const { period, range, compare, weekStarts } = filters;
@@ -434,6 +472,112 @@ function TileView({
     renamed !== undefined ||
     meaning !== undefined;
   const describedBy = described ? hintId : undefined;
+  const name = (
+    <p data-kpi-label data-morph="name" className="mb-kpi-label">
+      <Explained meaning={meaning} alone={unlinked} focus={unlinked} over>
+        {label}
+      </Explained>
+    </p>
+  );
+  const figures = (
+    <div className="kpi-figures">
+      <Figures {...reading} value={value} comparison={comparison}>
+        {(described || opens !== null) && (
+          <span
+            role="tooltip"
+            aria-hidden="true"
+            aria-busy={weekly?.isFetching || undefined}
+            data-kpi-hint
+          >
+            {/* The link's own name says it to a screen reader. */}
+            {opens !== null && (
+              <span data-kpi-goes>Open {opens.link.title}</span>
+            )}
+            <span id={hintId} data-kpi-said>
+              {/* The keyboard reads the name's text and the change's in one. */}
+              {meaning !== undefined && (
+                <span data-kpi-meaning>
+                  <span className="explained-title">{meaning.name}</span>{" "}
+                  {meaning.text}{" "}
+                </span>
+              )}
+              {renamed !== undefined && (
+                <>
+                  <span className="block">{renamed}</span>{" "}
+                </>
+              )}
+              {changed && hint}
+            </span>
+          </span>
+        )}
+      </Figures>
+      {/* While a week is pointed at, the tile's own figures keep their
+          room unseen: a tile that changed its height would push the chart
+          that names the week from under the pointer. */}
+      {at !== null && (
+        <Figures
+          {...reading}
+          value={data.value}
+          comparison={data.comparison}
+          unseen
+        />
+      )}
+    </div>
+  );
+  const aboutLine = (
+    <>
+      {latest && (
+        <span data-kpi-latest className="text-meta text-ink-secondary">
+          Latest
+        </span>
+      )}
+      {limited && about !== undefined && (
+        <span
+          data-figure-about
+          data-behind-hint={drawn ? "" : undefined}
+          className="text-meta text-ink-secondary wrap-anywhere"
+        >
+          {about}
+        </span>
+      )}
+    </>
+  );
+  // The metric's name opens its definition; a tile without a link opens it
+  // from all of the tile.
+  const definition = (inside: ReactNode) => (
+    <KindLink
+      kind="metric"
+      values={{ dataset: metric.dataset, name: metric.metric }}
+      className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
+      aria-describedby={describedBy}
+      render={(content) => (
+        <Link
+          ref={link}
+          to="/catalog/metrics/$dataset/$metric"
+          params={{ dataset: metric.dataset, metric: metric.metric }}
+          data-kpi-link
+          aria-describedby={describedBy}
+          className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
+          onClick={(event) => {
+            if (
+              event.defaultPrevented ||
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            startMorph(key, event.currentTarget);
+          }}
+        >
+          {content}
+        </Link>
+      )}
+    >
+      {inside}
+    </KindLink>
+  );
   return (
     <div
       data-kpi-tile
@@ -442,89 +586,45 @@ function TileView({
       className="mb-kpi relative"
       {...inspectionEvents}
     >
-      <KindLink
-        kind="metric"
-        values={{ dataset: metric.dataset, name: metric.metric }}
-        className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
-        aria-describedby={describedBy}
-        render={(content) => (
+      {opens === null ? (
+        definition(
+          <>
+            {name}
+            {figures}
+            {aboutLine}
+          </>,
+        )
+      ) : (
+        <>
+          {definition(name)}
+          {/* The number opens what it counts; the name still opens its
+              definition. A link holds no other link, so they are two. */}
           <Link
-            ref={link}
-            to="/catalog/metrics/$dataset/$metric"
-            params={{ dataset: metric.dataset, metric: metric.metric }}
-            data-kpi-link
+            to="/pages/$"
+            params={{ _splat: opens.link.page }}
+            search={(previous) => ({
+              ...otherPageSearch(previous),
+              ...opens.search,
+            })}
             aria-describedby={describedBy}
+            data-kpi-opens
             className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
-            onClick={(event) => {
-              if (
-                event.defaultPrevented ||
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
-              startMorph(key, event.currentTarget);
-            }}
           >
-            {content}
-          </Link>
-        )}
-      >
-        <p data-kpi-label data-morph="name" className="mb-kpi-label">
-          <Explained meaning={meaning} alone={unlinked} focus={unlinked} over>
-            {label}
-          </Explained>
-        </p>
-        <div className="kpi-figures">
-          <Figures {...reading} value={value} comparison={comparison}>
-            {described && (
-              <span
-                id={hintId}
-                role="tooltip"
-                aria-hidden="true"
-                aria-busy={weekly?.isFetching || undefined}
-                data-kpi-hint
-              >
-                {/* The keyboard reads the name's text and the change's in one. */}
-                {meaning !== undefined && (
-                  <span data-kpi-meaning>
-                    <span className="explained-title">{meaning.name}</span>{" "}
-                    {meaning.text}{" "}
-                  </span>
-                )}
-                {renamed !== undefined && (
-                  <>
-                    <span className="block">{renamed}</span>{" "}
-                  </>
-                )}
-                {changed && hint}
-              </span>
-            )}
-          </Figures>
-          {/* While a week is pointed at, the tile's own figures keep their
-              room unseen: a tile that changed its height would push the chart
-              that names the week from under the pointer. */}
-          {at !== null && (
-            <Figures
-              {...reading}
-              value={data.value}
-              comparison={data.comparison}
-              unseen
+            {/* Before the figures, not an aria-label, which would hide them
+                from a screen reader. */}
+            <span className="sr-only">{`Open ${opens.link.title}: ${label}`}</span>
+            {figures}
+            <ChevronRight
+              size={16}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="kpi-opens-mark"
             />
-          )}
-        </div>
-        {limited && about !== undefined && (
-          <span
-            data-figure-about
-            data-behind-hint={drawn ? "" : undefined}
-            className="text-meta text-ink-secondary wrap-anywhere"
-          >
-            {about}
-          </span>
-        )}
-      </KindLink>
+          </Link>
+          {aboutLine}
+        </>
+      )}
+      <TileReach name={label} entries={reach(metric.dataset, metric.metric)} />
       {lastPoint !== undefined && drawn && (
         // Its room is kept while no week is pointed at: a tile that grew
         // would push the chart that names the week from under the pointer.
@@ -544,7 +644,9 @@ function TileView({
           toDate={toDate}
         />
       )}
-      {data.value !== null && (
+      {/* The rows behind a number are the period's: a figure of every date
+          has none the page can name exactly. */}
+      {data.value !== null && !latest && (
         <SeeRowsButton
           target={pageTarget(metric, { label, filters, parameter })}
         />
@@ -780,6 +882,7 @@ function GroupedTiles({
             ({ dataset, metric }) =>
               descriptors[`${dataset}.${metric}`] ?? null,
           ),
+      tilesUndated(props.inputs),
     ),
     enabled: viewer != null,
   });
@@ -795,12 +898,15 @@ function GroupedTiles({
       brand={brand}
       unfold={unfold(index)}
       order={index}
+      latest={tilesUndated(props.inputs)}
     />
   ));
 }
 
 /** The metrics' values over the period, against the comparison, in the look's layout. */
 export default function KpiTiles(props: BlockProps) {
+  // Each tile has its own mark.
+  useReachClaim();
   const { data: brand, error: brandError } = useQuery(brandQuery);
   const previewIdentity = useContext(PreviewIdentity);
   const viewer = usePageViewer(true);

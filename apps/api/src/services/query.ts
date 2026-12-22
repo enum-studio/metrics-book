@@ -8,6 +8,7 @@ import {
   type QueryMasking,
   recheckStoredMasking,
   createPlacementReader,
+  dimensionTags,
   placementCacheCatalogs,
   readTagDecisions,
   requestMasking,
@@ -20,6 +21,8 @@ import {
   type MetricReading,
   withheldMetric,
 } from "./query-masking.js";
+import { hiddenFields } from "./page-figures.js";
+import { readSnapshot } from "./read-snapshot.js";
 import {
   publishedRowPolicies,
   resolvedRowRules,
@@ -198,6 +201,8 @@ export interface DatasetCatalog {
   /** A dataset's own compile digest (compiled-sql.ts, compileDigest). */
   datasetDigest?(dataset: string): string | undefined;
   fixedCalendarSource?: boolean;
+  /** Whether a `model.dimension` is declared `type: 'text'` (compiled-sql.ts). */
+  textField?(field: string): boolean;
   rowRules?(dataset: string): readonly RowRule[];
   rowJoins?(dataset: string): readonly RowJoin[];
   /** Built documentation only; never used to authorize a request. */
@@ -381,6 +386,22 @@ export interface QueryService {
     record(requestId: string): Promise<void>;
     adopt(prepaid: PrepaidRead): void;
   };
+  /**
+   * Which of these fields, `model.field`, do not reach which of these metrics:
+   * what `filter_not_applied` says of a query (`filterReaches`), for a page's
+   * figures, whose own queries put a metric under `where` and cannot be
+   * checked. A pair it cannot decide is left out. `named` is false for a field
+   * this reader sees masked, and for every field when that cannot be decided:
+   * the caller then says that something is missed and not what. The caller has
+   * already decided which metrics the reader may see.
+   */
+  fieldsMissed?(
+    principal: Principal,
+    dataset: string,
+    metrics: readonly string[],
+    fields: readonly string[],
+    signal: AbortSignal,
+  ): Promise<{ metric: string; field: string; named: boolean }[]>;
   /**
    * Whether this reader may see a dataset metric's own value, decided as a
    * query of the metric is, without running one (`metricReading`). The caller
@@ -2735,6 +2756,55 @@ export function createQueryService(deps: QueryDeps): QueryService {
       governedReads.clear();
       definitionsSeen += 1;
       definitionSql.clear();
+    },
+    async fieldsMissed(principal, dataset, metrics, fields, signal) {
+      if (metrics.length === 0 || fields.length === 0) return [];
+      const relationships = datasetRelationships(dataset);
+      const [{ definition }] = await Promise.all([
+        governedMetricNames(dataset, signal),
+        untilAborted(relationships.done, signal),
+      ]);
+      const joins = relationships.value;
+      if (definition === undefined || joins === undefined) {
+        logger.warn("Could not check which filters reach a page's figures", {
+          dataset,
+        });
+        return [];
+      }
+      const missed = metrics.flatMap((metric) =>
+        fields
+          .filter(
+            (field) =>
+              filterReaches(
+                definition,
+                joins,
+                relationships.fields ?? new Map(),
+                metric,
+                field,
+                relationships.uncatalogued,
+              ) === false,
+          )
+          .map((field) => ({ metric, field })),
+      );
+      if (missed.length === 0) return [];
+      const asked = [...new Set(missed.map(({ field }) => field))];
+      const hidden = await (async () => {
+        const kept = await placements("", await readRunsInForce(pool));
+        const tags = await readSnapshot(pool, (db) =>
+          dimensionTags(db, asked, kept),
+        );
+        return (await hiddenFields(authorizer, principal, asked, tags)).hidden;
+      })().catch((error: unknown) => {
+        logger.warn("Could not check which fields a page may name", {
+          dataset,
+          error: error instanceof Error ? error.name : typeof error,
+        });
+        return new Set(asked);
+      });
+      return missed.map((each) => ({
+        ...each,
+        named: !hidden.has(each.field),
+      }));
     },
     metricWithholding(principal) {
       const tags = readTagDecisions(authorizer, principal, tagPolicies);

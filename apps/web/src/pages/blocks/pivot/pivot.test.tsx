@@ -67,7 +67,11 @@ it.each([2, 4])(
             values: null,
           },
         }}
-        meanings={{ metric: () => undefined, dimension: () => undefined }}
+        meanings={{
+          metric: () => undefined,
+          dimension: () => undefined,
+          label: () => undefined,
+        }}
       />,
     );
     expect(html).toContain(">Revenue<");
@@ -217,7 +221,7 @@ describe("the pivot grid", () => {
         html,
       )?.[1];
     expect(norway).toBe(
-      '<td role="cell" data-label="Brand" data-step="4">25.5</td><td role="cell" data-label="Retail" data-empty="" aria-label="No value"><span aria-hidden="true">-</span></td>',
+      '<td role="cell" data-label="Brand" data-step="4">25.5</td><td role="cell" data-label="Retail" data-empty="" aria-label="No value"><span aria-hidden="true">–</span></td>',
     );
     expect(html).toContain('data-heat="on"');
     expect(html).toContain(
@@ -269,7 +273,7 @@ describe("the pivot grid", () => {
         expect(cell).toContain('aria-label="No value"');
         expect(cell).not.toContain("data-step");
         expect(cell).not.toContain("data-text");
-        expect(cell).toContain('<span aria-hidden="true">-</span>');
+        expect(cell).toContain('<span aria-hidden="true">–</span>');
       }
     }
   });

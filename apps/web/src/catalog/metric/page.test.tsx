@@ -998,6 +998,55 @@ it("says Data may be late, with no past or within claim, when every load time is
   expect(document.body.textContent).not.toContain("Data is late");
 });
 
+it("is not late when the only old input is frozen", async () => {
+  const recent = new Date(Date.now() - 3_600_000).toISOString();
+  const old = new Date(Date.now() - 480 * 3_600_000).toISOString();
+  const input = fresh(recent).inputs[0] as ReturnType<
+    typeof fresh
+  >["inputs"][0];
+  const frozen = {
+    ...input,
+    node_id: "raw_table:old.orders",
+    loaded_at: old,
+    frozen: true as const,
+  };
+  for (const inputs of [[input, frozen], [frozen]]) {
+    document.body.replaceChildren();
+    await show({
+      ...metric,
+      freshness_target_hours: 36,
+      data_freshness: { ...fresh(recent), inputs },
+    });
+    expect(document.body.textContent).not.toContain("Data is late");
+    expect(document.body.textContent).not.toContain("Data may be late");
+    expect(document.body.textContent).toContain("Frozen, through");
+    // Only a load that is really recent is said to be within the target.
+    const text = document.body.textContent;
+    expect(text.includes("loaded within the 36 h target")).toBe(
+      inputs.length === 2,
+    );
+    expect(text.includes("every input is frozen")).toBe(inputs.length === 1);
+  }
+});
+
+it("warns when no input and no source has any recorded time", async () => {
+  const input = fresh("2026-11-28T09:00:00Z").inputs[0] as ReturnType<
+    typeof fresh
+  >["inputs"][0];
+  await show({
+    ...metric,
+    freshness_target_hours: 36,
+    data_freshness: {
+      transformed_at: null,
+      complete: false,
+      inputs: [{ ...input, loaded_at: null, source_updated_at: null }],
+    },
+  });
+  expect(document.body.textContent).toContain(
+    "Data may be late. No input has a recorded load time.",
+  );
+});
+
 it("says Unknown, not a dash, for an upstream input with no load or source update time", async () => {
   await show({
     ...metric,

@@ -274,6 +274,8 @@ export const dataFreshness = z.object({
       label: z.string(),
       loaded_at: timestamp.nullable(),
       source_updated_at: timestamp.nullable(),
+      /** Its source's pipeline.yml says it brings no new rows, such as a one-time copy: its age is no fault. */
+      frozen: z.literal(true).optional(),
     }),
   ),
   complete: z.boolean(),

@@ -426,6 +426,48 @@ it("lists only the key numbers whose dataset the reader may describe, the demo's
   expect(JSON.stringify(visitor)).not.toContain('"dataset":"margins"');
 });
 
+it("lists a team's own key numbers only for a team of a group the reader sees, and only numbers they may see", async () => {
+  const built = build([]);
+  const keyed: PageCatalog = {
+    ...catalog,
+    shell: {
+      ...catalog.shell,
+      home: {
+        teams: [
+          { team: "finance_viewer", metrics: [metric, hiddenMetric] },
+          { team: "other_lens", metrics: [metric] },
+        ],
+      },
+    },
+  };
+  const app = application(built.auth, real, keyed);
+  const shellOf = async (roles: string[]) =>
+    body(await get(app, "/shell", await signIn(built, roles)));
+  const teamNumbers = async (roles: string[]) => {
+    const shell = await shellOf(roles);
+    expect(shell).not.toHaveProperty("home");
+    return shell.home_teams;
+  };
+  // The Finance group, the one naming these teams, is hidden from a viewer:
+  // no list of its teams arrives, not even other_lens's, whose number the
+  // viewer may read, and no name of a team or of a metric in those lists.
+  const viewer = JSON.stringify(await shellOf(["viewer"]));
+  expect(viewer).not.toContain("home_teams");
+  for (const name of ["finance_viewer", "other_lens", "margin"])
+    expect(viewer).not.toContain(name);
+  // finance_viewer alone may not describe orders: other_lens is left empty,
+  // and the orders metric is named nowhere in the answer.
+  const finance = await shellOf(["finance_viewer"]);
+  expect(finance.home_teams).toEqual([
+    { team: "finance_viewer", metrics: [hiddenMetric], member: true },
+  ]);
+  expect(JSON.stringify(finance)).not.toContain('"metric":"net_sales"');
+  expect(await teamNumbers(["admin"])).toEqual([
+    { team: "finance_viewer", metrics: [metric, hiddenMetric], member: false },
+    { team: "other_lens", metrics: [metric], member: false },
+  ]);
+});
+
 it("answers a hidden page, exact or by value, exactly like a missing one", async () => {
   const built = build([]);
   const app = application(built.auth);

@@ -30,7 +30,24 @@ def test_read_sources_gives_each_package_its_resources_tables_and_columns(
     # A package that has never loaded: it has a source and nothing else.
     write_package(job_project.root, "pending", "import dlt\n")
 
+    settings = job_project.root / "pipelines/shop/pipeline.yml"
+    settings.write_text("frozen: One-time copy of the old shop.\n")
+
     graph = read_sources(job_project.root, warehouse)
+
+    assert {
+        id for id, node in graph.nodes.items() if node.attrs.get("frozen") is True
+    } == {
+        "raw_table:raw_shop.customers",
+        "raw_table:raw_shop.orders",
+        "raw_table:raw_shop.orders__lines",
+    }
+    # A file mb check would refuse marks nothing and fails nothing here.
+    settings.write_text("frozen: true\n")
+    ignored: list[str] = []
+    unmarked = read_sources(job_project.root, warehouse, ignored=ignored)
+    assert not any("frozen" in node.attrs for node in unmarked.nodes.values())
+    assert ["pipelines/shop/pipeline.yml" in line for line in ignored] == [True]
 
     assert kind_ids(graph, "source") == [
         "source:fixture_orders",

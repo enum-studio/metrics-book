@@ -8,7 +8,7 @@ import { meQuery } from "../../../shell/theme";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import { useDialogs } from "../../../shell/dialog-test";
-import { close, openAt, seedRead, SHELL, TODAY } from "../../test-open";
+import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "../../test-open";
 import { tileQuery } from "../data";
 import { barsOf } from "../bridge";
 import { pointsText } from "../../../shell/text";
@@ -344,6 +344,32 @@ it("says Not visible to you for a hidden line, with no visible sibling drawn bes
     block("bridge").querySelector("[data-guide-period]")?.textContent,
   ).toBe("Last 90 days against last year");
 });
+
+it.each([
+  ["", "Last 90 days against last year"],
+  ["?country=DK", "Last 90 days against last year · Page filters not applied"],
+])(
+  "says under a bridge on a page at %s which numbers it holds",
+  async (search, words) => {
+    await openAt(`/pages/sales/overview${search}`, (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        filters: ["period", "country"],
+        sections: [
+          {
+            blocks: [
+              { bridge: { metric: { dataset: "shop", metric: "profit" } } },
+            ],
+          },
+        ],
+      });
+      seedBridge(client, BRIDGE);
+    });
+    expect(
+      block("bridge").querySelector("[data-guide-period]")?.textContent,
+    ).toBe(words);
+  },
+);
 
 it("notes a truncated bridge", async () => {
   await show(

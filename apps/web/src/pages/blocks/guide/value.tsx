@@ -5,11 +5,12 @@ import {
 } from "@metrics-book/charts";
 import { figureRanges, partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { ApiError } from "../../../api/client";
 import { changeArrow, verdict } from "../../../charts/change";
 import { brandQuery } from "../../../shell/brand";
 import { metricDefinition, type MetricRef, type Page } from "../../data";
+import { PageDefinition } from "../../definition-context";
 import { guideRanges, type PageFilters, type Range } from "../../filters";
 import {
   usePageMetricRead,
@@ -23,21 +24,35 @@ import { partSource, useBlockRead, type BlockRead } from "../../page-read";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * The day a guide's period ends on. An export carries the day it was asked
+ * for, which its credential's dates are pinned to: one drawn after midnight
+ * UTC still reads that day's 90. Everywhere else it is today.
+ */
+export const useGuideDay = () =>
+  useContext(PageDefinition)?.reference_date ?? today();
+
 /** The page's filters with a guide's period: a guide has no filter bar. */
-export function guideFilters(filters: PageFilters): PageFilters {
-  const { range, comparison } = figureRanges(filters, false, today());
+export function guideFilters(
+  filters: PageFilters,
+  on: string = today(),
+): PageFilters {
+  const { range, comparison } = figureRanges(filters, false, on);
   return { ...filters, compare: "prior_year", range, comparison };
 }
 
 /** The ranges a guide block asks the api for. */
-export const currentGuideRanges = () => guideRanges(today());
+export const useGuideRanges = () => guideRanges(useGuideDay());
 
 /**
  * The filters a guide block reads values under: the guide period on a page
  * with no filter bar, the page's own filters on one that has a bar.
  */
-export const figureFilters = (filters: PageFilters, filtered: boolean) =>
-  filtered ? filters : guideFilters(filters);
+export const figureFilters = (
+  filters: PageFilters,
+  filtered: boolean,
+  on?: string,
+) => (filtered ? filters : guideFilters(filters, on));
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -51,8 +66,12 @@ const same = (left: Range, right: Range) =>
   left.start === right.start && left.end === right.end;
 
 /** "Last 90 days against last year" for the guide period; dates for any other. */
-export function periodWords(range: Range, comparison: Range | null) {
-  const guide = currentGuideRanges();
+export function periodWords(
+  range: Range,
+  comparison: Range | null,
+  on: string = today(),
+) {
+  const guide = guideRanges(on);
   if (
     same(range, guide.range) &&
     comparison !== null &&
@@ -64,17 +83,40 @@ export function periodWords(range: Range, comparison: Range | null) {
     : `${span(range)} against ${span(comparison)}`;
 }
 
+/** The guide period, as every guide figure's caption words it. */
+export function guidePeriodWords(on?: string) {
+  const { range, comparison } = guideRanges(on ?? today());
+  return periodWords(range, comparison, on);
+}
+
+/**
+ * What a bridge and drivers say on a page that is narrowed: they read the whole
+ * metric, so no chosen value and no entity holds for their numbers.
+ */
+export const wholeWords = (
+  filters: PageFilters,
+  parameter: Page["parameter"],
+) =>
+  parameter !== null ||
+  Object.values(filters.dimensions).some((values) => values.length > 0)
+    ? ["Page filters not applied"]
+    : [];
+
 /** One caption under a guide block with values, naming the period they cover. */
 export function PeriodCaption({
   range,
   comparison,
+  also = [],
 }: {
   range: Range;
   comparison: Range | null;
+  /** What else holds for the block's numbers (`wholeWords`). */
+  also?: readonly string[];
 }) {
+  const on = useGuideDay();
   return (
     <p data-guide-period className="text-meta text-ink-muted">
-      {periodWords(range, comparison)}
+      {[periodWords(range, comparison, on), ...also].join(" · ")}
     </p>
   );
 }
@@ -87,7 +129,8 @@ export function FiguresCaption({
   filters: PageFilters;
   filtered: boolean | undefined;
 }) {
-  const { range, comparison } = figureFilters(filters, filtered === true);
+  const on = useGuideDay();
+  const { range, comparison } = figureFilters(filters, filtered === true, on);
   return <PeriodCaption range={range} comparison={comparison} />;
 }
 
@@ -182,7 +225,7 @@ export function GuideFigure({
   onHidden?: () => void;
 }) {
   const brand = useQuery(brandQuery);
-  const filters = figureFilters(page, filtered);
+  const filters = figureFilters(page, filtered, useGuideDay());
   const viewer = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
   const descriptor = usePageMetricRead(viewer, metric);

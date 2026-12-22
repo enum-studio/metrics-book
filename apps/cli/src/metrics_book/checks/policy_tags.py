@@ -46,6 +46,7 @@ from metrics_book.project.column_tags import (
     trace_lineage,
     upward_text,
 )
+from metrics_book.project.entity_keys import KEY as ENTITY_KEYS
 from metrics_book.project.metric_values import FILE as METRIC_VALUES
 from metrics_book.project.metric_values import read_metric_values
 from metrics_book.project.package_hooks import (
@@ -341,6 +342,7 @@ def findings(root: Path) -> Iterator[Finding]:
     fields = tagged_fields(names, columns, blocks, lineage)
     yield from _narrow_by_tagged(root, names, fields.dimension_tags)
     yield from _values_tagged(root, fields.dimension_tags)
+    yield from _entity_keys_tagged(root, fields.dimension_tags)
     yield from _column_values_tagged(root, columns, fields)
     yield from _unplaced_dimensions(root, names, blocks, fields)
     yield from _targets_untagged(root, declared, fields)
@@ -476,6 +478,33 @@ def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[F
                 "a policy tag masks.",
                 f"Remove {setting}.{dimension}; {after}.",
             )
+
+
+def _entity_keys_tagged(
+    root: Path, tags_of: Callable[[str], set[str]]
+) -> Iterator[Finding]:
+    """Refuses an entity key whose column carries a policy tag: its value goes
+    into the address of the page a row opens, and a masked one opens nothing."""
+    path = root / "semantic" / METRIC_VALUES
+    declared = read_metric_values(root / "semantic").get(ENTITY_KEYS)
+    file = path.relative_to(root).as_posix()
+    for dimension in sorted(declared) if isinstance(declared, dict) else ():
+        tags = sorted(tags_of(dimension))
+        if not tags:
+            continue
+        yield _finding(
+            root,
+            file,
+            _line_under(path.read_text(), ENTITY_KEYS, dimension),
+            codes.POLICY_TAGS_ENTITY_KEY_TAGGED,
+            f"{dimension} is an entity key and carries the policy "
+            f"tag{'s' if len(tags) > 1 else ''} {', '.join(tags)}",
+            f"{file}:{ENTITY_KEYS}.{dimension}",
+            dimension,
+            "An entity key is written in the address of the page a row opens, "
+            "where no mask reaches it, so its column carries no policy tag.",
+            f"Remove {ENTITY_KEYS}.{dimension}, or declare a key without a tag.",
+        )
 
 
 def _column_values_tagged(

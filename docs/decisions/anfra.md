@@ -1564,13 +1564,46 @@ What the core does:
    `format` is a legitimate date function; dollar-quoted strings and calls written without a parenthesis; and a table with so many rows that
    a short constant still adds up. A list of the functions a caller may use
    would close the first two, and is the better design if AQL grows one.
-2. The anfra health check restarts a worker nobody can repair. After anfra has
-   answered once, four failed `anfra status` checks in a row (about a minute)
-   send SIGTERM to PID 1, and `restart: unless-stopped` starts anfra again with
-   its workers. A failure before the first answer never does, so a slow start
-   is not cut short. A check that hangs past its 10 second timeout is not
-   counted, and the Railway target has no health check, so neither of those
-   recovers by itself.
+2. The anfra health check restarts a sidecar nobody can repair. It runs every
+   5 seconds. After anfra has answered once, failed checks in a row add up,
+   and at 12 the check sends SIGTERM to PID 1. `restart: unless-stopped` then
+   starts anfra again with its sidecars. A good check clears the count. An
+   anfra still running 5 seconds after TERM is killed with SIGKILL: anfra ends
+   its answers in flight on TERM, and under traffic that stop took 25 seconds
+   and more, during which no new query could compile. A failure before the
+   first answer never stops it, so a slow start is not cut short. A check that
+   hangs past its 10 second timeout is not counted, and the Railway target has
+   no health check, so neither of those recovers by itself.
+
+   A failed check counts by what `anfra status --json` says:
+
+   | `server.state` | What anfra 0.26.0 says it for | Counts | Checks until the stop |
+   | --- | --- | --- | --- |
+   | `degraded` | the server answers and a sidecar does not, such as a killed one | 3 | 4, about 20 seconds |
+   | anything else, such as `not_running` | the server missed the 500 ms its `/health` gets, or is gone | 1 | 12, about a minute |
+
+   The weighting is there because a missed `/health` does not say anfra is
+   broken. A healthy anfra starved of CPU, as during a build on a 2 CPU host,
+   can miss it several times in a row. Stopping it after 20 seconds would end
+   every answer in flight for nothing. A dead sidecar never comes back, so
+   waiting longer for it only lengthens the outage. A stopped sidecar is not
+   `degraded`: `anfra status` then hangs, and the check is not counted.
+
+   Until 22 December 2026 the check ran every 15 seconds and sent only TERM. In
+   a measurement that day at the 8 GiB host's size, an ordinary CSV export of
+   50,000 rows, during a full chain, ran anfra out of memory four times in 14
+   minutes. No wide literal and no abusive query was needed. Exports failed for
+   65 to 86 seconds until anfra was back (the fourth outage was still on when
+   the chain ended), and passed again in between (#962). With the current check,
+   anfra compiled again 23 to 28 seconds after a sidecar was killed under
+   traffic, in three runs each for `anfra-canal` and `anfra-node`. A server
+   that stopped answering altogether was killed and started again after 72 to
+   76 seconds (`semantic/engine-oversized.test.ts`). That is a test on a small fixture, not
+   a repeat of the 8 GiB run.
+
+   This shortens each outage and prevents none. The next large export can kill
+   anfra again, and while anfra restarts, reads that need it fail too.
+   Preventing the kill is open in #962.
 
    Measured on the Linux test host on 12 December 2026, with the host at load
    5 to 14: a busy or starved anfra still passes the check. At 0.25 CPU,
@@ -1587,8 +1620,8 @@ What the core does:
    with two). Six 21 MB answers on a 2 GiB worker peaked at about 1 GB. The
    widest answer the api admits, a 4 KiB constant, is the test of
    `engine-oversized.test.ts` that reaches anfra and is refused at the answer
-   cap without killing the worker. So a restart by this check is a real
-   out-of-memory kill.
+   cap without killing the worker. So a restart by this check follows a dead
+   sidecar, such as an out-of-memory kill, or about a minute without an answer.
 
 This record stops being right when a pinned anfra restarts a dead sidecar
 itself, or builds a result in a bounded way: then the health check's kill and

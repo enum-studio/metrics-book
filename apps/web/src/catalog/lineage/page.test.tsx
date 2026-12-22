@@ -233,6 +233,33 @@ it("labels known input loads without making up a source update", () => {
   expect(html).not.toContain("source update");
 });
 
+it("names the oldest live load when it leaves a frozen copy out", () => {
+  const input = { label: "A", source_updated_at: null };
+  const html = renderToStaticMarkup(
+    <FreshnessCardFacts
+      freshness={{
+        transformed_at: null,
+        complete: true,
+        inputs: [
+          {
+            ...input,
+            node_id: "raw_table:shop.a",
+            loaded_at: "2026-11-26T08:00:00Z",
+          },
+          {
+            ...input,
+            node_id: "raw_table:old.a",
+            loaded_at: "2025-11-24T06:00:00Z",
+            frozen: true,
+          },
+        ],
+      }}
+    />,
+  );
+  expect(html).toContain("Oldest live input load");
+  expect(html).toContain("26 Nov");
+});
+
 it("shows the oldest load, not a source update, when only one input reports one", () => {
   const html = renderToStaticMarkup(
     <FreshnessCardFacts

@@ -237,6 +237,7 @@ def catalog_json(project_root: Path, *, anonymous: bool = False) -> str:
                 else {}
             ),
             **({"calendar_replay_version": 1} if source.fixed_calendar_source else {}),
+            **({"text_fields": list(source.text_fields)} if source.text_fields else {}),
             "datasets": datasets,
             "metrics": metric_documentation(project_root, history=not anonymous),
             **({"sync_examples": examples} if examples else {}),

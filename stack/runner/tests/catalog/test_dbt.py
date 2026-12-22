@@ -1400,6 +1400,8 @@ def test_only_a_compile_without_a_run_may_attach_a_stand_in(
         project=SimpleNamespace(root=tmp_path),
         run_id="00000000-0000-0000-0000-000000000001",
         git_sha=GIT_SHA,
+        benchmark_environment=None,
+        secret_values=(),
         connection=SimpleNamespace(execute=lambda *_: no_current_build),
         warehouse=SimpleNamespace(
             dbt_catalog_environment=lambda run_id=None: {},

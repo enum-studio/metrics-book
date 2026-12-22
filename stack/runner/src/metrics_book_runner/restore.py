@@ -1123,6 +1123,9 @@ def selected_toc(data: bytes) -> bytes:
                 # restored horizon rows make every earlier mark stale, and
                 # every later fold writes them anew.
                 "change_record",
+                # Counts of a warehouse this restore does not bring back; an
+                # archive from 0.5.31 still holds them.
+                "record_publish_change",
             }
         ):
             continue

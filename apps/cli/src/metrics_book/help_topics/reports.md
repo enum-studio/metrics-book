@@ -284,6 +284,16 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
 - `mb.contract` and `Anfra.block.contract` name the version of all this. It
   only grows: a key is never renamed, removed or given another meaning.
 
+## What a drawn trend compares with
+
+A page's `draw:` function reads each metric of a trend in
+`Anfra.block.data[i]`. Each trend also says what it drew: `grain`, `range` (`start` and `end`) and
+`comparison`, with its own `start` and `end` and the `name` the built-in trend
+gives it, `Last year` or `Previous period`. It is null when nothing is compared.
+Name the comparison from there, not from `filters.compare`: a trend by month
+compares with a year earlier whatever the page's comparison is. A drawing of the
+period's totals reads `kpi_tiles`, whose `value` and `comparison` follow the page.
+
 ## Notes on a trend in a custom draw
 
 A page's `draw:` function reads a trend's notes in
@@ -350,7 +360,7 @@ pages, and the `build-data-app` skill documents the calls named below.
 | split a number another way | break down | a control that swaps the query's dimension |
 | change a trend from months to days | date drill | `app.createDateDrill`, mapped to the field itself |
 | see the rows behind a number | underlying data | your own second query, see below |
-| narrow the rest of the report | cross-filter | `app.mapCrossFilter`, with the selection shown and removable |
+| narrow the rest of the report | cross-filter | on a Page: `filter:` on a table; in an HTML report: `app.mapCrossFilter`, with the selection shown and removable |
 | compare a group with everyone else | selection cohort | one query for the group, one for all, side by side |
 | study one customer, product or place | drill-through | an entity page, linked from a `table` or `map` block |
 

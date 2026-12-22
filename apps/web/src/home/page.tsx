@@ -109,9 +109,7 @@ export default function Home() {
     return <Loading what="your home" />;
   return (
     <>
-      <h1 className="page-title" data-home-heading>
-        Home
-      </h1>
+      <h1 className="page-title">Home</h1>
       {own ? (
         <PersonHome email={me.data.email} />
       ) : (
@@ -485,33 +483,38 @@ function useStandard() {
     shell.isPending ||
     me === undefined ||
     (me.kind === "person" && home.isPending);
-  const { leads, team } = waiting
-    ? { leads: undefined, team: undefined }
+  const {
+    leads,
+    team,
+    curated: fromCuration,
+  } = waiting
+    ? { leads: undefined, team: undefined, curated: false }
     : standardLead([...where.values()], shell.data, curated, selected);
   return {
     where,
     leads,
     team,
+    fromCuration,
     title:
       team === undefined
         ? "Key numbers"
-        : `Key numbers · ${choices.get(team.role) ?? sentence(team.role)}`,
+        : `Key numbers · ${choices.get(team) ?? sentence(team)}`,
   };
 }
 
 /**
- * Your team's pages. Where its numbers lead the home, their name cards go: the
- * tiles above name them. A person's own pins lead instead of them.
+ * Your team's pages. Where its curated numbers lead the home, their name cards
+ * go: the tiles above name them. A person's own pins lead instead of them.
  */
 function TeamPages({ pinned }: { pinned: boolean }) {
-  const { leads = [], team } = useStandard();
+  const { leads = [], team, fromCuration } = useStandard();
   return (
     <TeamSection
       led={
-        pinned || team === undefined
+        pinned || team === undefined || !fromCuration
           ? undefined
           : {
-              role: team.role,
+              role: team,
               targets: new Set(
                 leads.map((metric) => `${metric.dataset}.${metric.name}`),
               ),

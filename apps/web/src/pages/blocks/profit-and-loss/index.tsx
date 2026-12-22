@@ -24,9 +24,11 @@ import { useBlockView } from "../../block-choices";
 import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { BlockToolsHint } from "../../hint";
+import { BlockReach } from "../../reach";
 import { statementCsv } from "../csv";
 import { DownloadText, useCsvOffered } from "../download-csv";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
+import { NO_VALUE_MARK, NoValue } from "../no-value";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { statementQuery, type LineView, type StatementData } from "./data";
@@ -89,6 +91,7 @@ export default function ProfitAndLoss(props: BlockProps) {
       <Statement
         data={data}
         brand={numbers}
+        short={inputs.amounts === "short"}
         filters={filters}
         folded={
           new Set(
@@ -106,6 +109,7 @@ export default function ProfitAndLoss(props: BlockProps) {
         tools={
           offersCsv || (!whole && large.offered) ? (
             <>
+              <BlockReach />
               <DownloadText
                 name="Profit and loss.csv"
                 text={offersCsv ? () => statementCsv(data) : undefined}
@@ -136,44 +140,74 @@ const groupsOf = (data: StatementData) =>
 /** A statement's minus is the true minus sign, as wide as a digit, not a hyphen. */
 const minus = (text: string) => text.replace("-", "\u2212");
 
-/** A cell's amount in whole units once it reaches a thousand; the exact amount is its title. */
-function amount(value: number, format: string | null, brand: NumberBrand) {
+/**
+ * A cell's amount in whole units once it reaches a thousand; the exact amount
+ * is its title. A short statement (`amounts: short`) writes a million with two
+ * decimals and a thousand with one, 13.58M and 56.7K, where the brand's
+ * language has a short form for the size: otherwise whole units.
+ */
+function amount(
+  value: number,
+  format: string | null,
+  brand: NumberBrand,
+  short = false,
+) {
   const exact = minus(formatValue(value, format, brand));
-  const whole =
-    Math.abs(value) >= 1000
-      ? minus(
+  if (Math.abs(value) < 1000) return { text: exact, exact };
+  const digits = Math.abs(value) >= 1_000_000 ? 2 : 1;
+  const written =
+    short && hasShortForm(value, brand.locale)
+      ? capitals(
           formatValue(value, format, {
             ...brand,
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0,
+            notation: "compact",
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits,
           }),
+          brand.locale,
         )
-      : exact;
-  return { text: whole, exact };
+      : formatValue(value, format, {
+          ...brand,
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        });
+  return { text: minus(written), exact };
 }
+
+/** English writes the short forms K, M and B, where en-GB has k, m and bn. */
+const capitals = (text: string, locale: string) =>
+  locale.startsWith("en")
+    ? text
+        .replace(/(\d)k(?![a-z])/g, "$1K")
+        .replace(/(\d)m(?![a-z])/g, "$1M")
+        .replace(/(\d)bn(?![a-z])/g, "$1B")
+    : text;
+
+/** Whether the language has a word or letter for a number of this size. */
+const hasShortForm = (value: number, locale: string) =>
+  new Intl.NumberFormat(locale, { notation: "compact" })
+    .formatToParts(value)
+    .some(({ type }) => type === "compact");
 
 function Amount({
   value,
   format,
   brand,
+  short,
 }: {
   value: number | null;
   format: string | null;
   brand: NumberBrand;
+  short: boolean;
 }) {
-  if (value === null)
-    return (
-      <span className="mb-pl-none" aria-label="No value">
-        <span aria-hidden="true">-</span>
-      </span>
-    );
-  const { text, exact } = amount(value, format, brand);
+  if (value === null) return <NoValue className="mb-pl-none" />;
+  const { text, exact } = amount(value, format, brand, short);
   // An amount that rounds to nothing prints as nil, as a statement writes it,
   // never as "-€0.00".
   if (!/[1-9]/.test(text))
     return (
       <span className="mb-pl-none" aria-label="Nil">
-        <span aria-hidden="true">-</span>
+        <span aria-hidden="true">{NO_VALUE_MARK}</span>
       </span>
     );
   return <span title={text === exact ? undefined : exact}>{text}</span>;
@@ -193,9 +227,12 @@ export function Statement({
   fold,
   meanings,
   tools,
+  short = false,
 }: {
   data: StatementData;
   brand: NumberBrand;
+  /** Amounts in millions and thousands, 13.58M and 56.7K (`amounts: short`). */
+  short?: boolean;
   filters: Pick<PageFilters, "compare" | "range">;
   folded: ReadonlySet<number>;
   fold: (folded: ReadonlySet<number>) => void;
@@ -356,6 +393,7 @@ export function Statement({
                   }
                   compareName={compareName}
                   brand={brand}
+                  short={short}
                 />
               ))}
             </tbody>
@@ -383,6 +421,7 @@ function Row({
   share,
   compareName,
   brand,
+  short,
 }: {
   id: string;
   line: LineView;
@@ -403,6 +442,7 @@ function Row({
   share: number | null | undefined;
   compareName: string;
   brand: NumberBrand;
+  short: boolean;
 }) {
   const ui = useUi();
   if (kind === "section")
@@ -506,18 +546,16 @@ function Row({
       </th>
       {steps.map((value, column) => (
         <td key={column} role="cell" data-step>
-          <Amount value={value} format={format} brand={brand} />
+          <Amount value={value} format={format} brand={brand} short={short} />
         </td>
       ))}
       <td role="cell" data-total>
-        <Amount value={current} format={format} brand={brand} />
+        <Amount value={current} format={format} brand={brand} short={short} />
       </td>
       {share !== undefined && (
         <td role="cell" data-share>
           {ratio ? null : share === null ? (
-            <span className="mb-pl-none" aria-label="No value">
-              <span aria-hidden="true">-</span>
-            </span>
+            <NoValue className="mb-pl-none" />
           ) : (
             percent(share, brand)
           )}

@@ -91,6 +91,7 @@ export function createPageExportRender(auth: Auth) {
           row.page,
           catalog.query_datasets,
           row.connection.kind === "session" ? catalog.owner_metrics : [],
+          catalog.explained_metrics,
         )
       )
         throw refused();

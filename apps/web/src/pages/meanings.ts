@@ -14,6 +14,12 @@ export type Meanings = {
     shown: string,
   ) => Meaning | undefined;
   dimension: (field: string, shown: string) => Meaning | undefined;
+  /**
+   * The words the dimension is governed under, as a column of a table heads
+   * itself. Unlike a meaning it is read wherever the page is shown, in an
+   * export, a print and a preview too.
+   */
+  label: (field: string) => string | undefined;
 };
 
 /**
@@ -31,8 +37,12 @@ export function useMeanings(
   const drawn = useContext(HintsDrawn);
   const previewed = useContext(PreviewIdentity) !== undefined;
   const open = drawn && !previewed && found?.viewer === viewer;
+  const mine = found?.viewer === viewer;
   return useMemo<Meanings>(() => {
-    if (found === undefined || !open) return { metric: NONE, dimension: NONE };
+    const label = (field: string) =>
+      mine ? (found?.dimensions[field]?.label ?? undefined) : undefined;
+    if (found === undefined || !open)
+      return { metric: NONE, dimension: NONE, label };
     const meaning = (
       entry: { label: string | null; text: string } | undefined,
       shown: string,
@@ -45,6 +55,7 @@ export function useMeanings(
           : said;
       },
       dimension: (field, shown) => meaning(found.dimensions[field], shown),
+      label,
     };
-  }, [found, open, opens]);
+  }, [found, mine, open, opens]);
 }

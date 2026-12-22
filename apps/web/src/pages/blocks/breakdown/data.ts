@@ -41,6 +41,8 @@ export const breakdownRead = (
       "pages",
       "breakdown",
       inputs.metrics,
+      // Tiles with `period: false` break down every date (`breakdownGroups`).
+      inputs.period === false,
       dataset,
       by,
       filters.range,

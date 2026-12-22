@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 import psycopg
 import pytest
@@ -19,10 +20,16 @@ from testkit.postgres import Database
 from metrics_book_runner import records
 from metrics_book_runner.artifacts import read_run_manifest
 from metrics_book_runner.cli import take_and_run
+from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs import rollback
 from metrics_book_runner.lock import take_build_lock
-from metrics_book_runner.warehouses import Warehouse, WarehouseError
-from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
+    Warehouse,
+    WarehouseError,
+    WarehouseRefusal,
+)
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse, copy_refusal
 from metrics_book_runner.warehouses.lake_generation import CATALOG_COPY
 
 
@@ -832,3 +839,108 @@ def test_a_rollback_the_warehouse_refuses_without_switching_clears_its_intent(
     assert runs.warehouse.current_run() == current
     assert intents_of(database, target) == 0
     assert pending(database) == []
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_rollback_whose_copy_fails_before_the_switch_clears_its_intent(
+    runs: Runs, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#565: a failed copy is a plain WarehouseError, not a refusal. It never
+    switched, so it leaves no pending intent behind."""
+    _, target, current = three_runs(runs)
+
+    def fail(warehouse: Warehouse, **kwargs: object) -> str:
+        raise copy_refusal("export_disk_full", "copy_bytes", 1)
+
+    monkeypatch.setattr(type(runs.warehouse), "rollback", fail)
+    status, _, _ = attempt(runs, current)
+    # It never switched, so it failed: it cannot have landed.
+    assert status == "RollbackError: rollback_failed", status
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 0
+    assert pending(database) == []
+
+
+# What BigQuery's driver raises for a view job past its deadline.
+VIEW_TIMED_OUT = WarehouseRefusal(
+    "warehouse_query_timeout",
+    field="warehouse.settings.job_timeout_seconds",
+    value=300,
+    rule="The warehouse query exceeded its deadline.",
+    suggestion="Narrow the query or raise job_timeout_seconds.",
+)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        SwitchOutcomeUnknownError("prune_locks"),
+        SwitchOutcomeUnknownError.after(VIEW_TIMED_OUT),
+    ],
+    ids=["lock_between_views_and_marker", "view_timed_out"],
+)
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_rollback_that_failed_part_way_through_its_switch_keeps_its_intent(
+    runs: Runs,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: SwitchOutcomeUnknownError,
+) -> None:
+    """A warehouse that switches view by view (BigQuery) can serve the target
+    while it still reports the current run. Its intent stays pending."""
+    _, target, current = three_runs(runs)
+
+    def fail(warehouse: Warehouse, **kwargs: object) -> str:
+        raise failure
+
+    monkeypatch.setattr(type(runs.warehouse), "rollback", fail)
+    status, _, _ = attempt(runs, current)
+    assert status == f"RollbackError: {records.ROLLBACK_SWITCH_UNCERTAIN}", status
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 1
+    assert pending(database) == [target]
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_rollback_refused_before_its_switch_never_says_it_may_have_landed(
+    runs: Runs, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, target, current = three_runs(runs)
+
+    def refuse(warehouse: Warehouse, **kwargs: object) -> str:
+        raise VIEW_TIMED_OUT
+
+    monkeypatch.setattr(type(runs.warehouse), "rollback", refuse)
+    status, _, _ = attempt(runs, current)
+    assert status == "RollbackError: rollback_failed", status
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 0
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_lock_lost_after_a_cleared_refusal_is_reported_as_a_lost_lock(
+    runs: Runs, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal's result confirms the locks again. The intent is cleared by
+    then, so nothing switched and nothing may have landed."""
+    _, target, current = three_runs(runs)
+    assert isinstance(runs.warehouse, DuckdbWarehouse)
+    (runs.warehouse.marts / target).chmod(0o2770)
+    abandon = rollback.abandon_unless_switched
+    cleared: list[bool] = []
+
+    def then_lose_the_lock(context: JobContext, *rest: Any) -> bool:
+        cleared.append(abandon(context, *rest))
+        context.connection.execute("select pg_advisory_unlock_all()")
+        return cleared[-1]
+
+    monkeypatch.setattr(rollback, "abandon_unless_switched", then_lose_the_lock)
+    status, _, _ = attempt(runs, current)
+    assert cleared == [True]
+    assert status == str(LockLost("result")), status
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 0

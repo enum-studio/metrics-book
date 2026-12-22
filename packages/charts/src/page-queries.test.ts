@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   pageDates,
+  tilesUndated,
+  undatedScalarAql,
   tableDatesText,
   pageReadRequest,
   ANONYMOUS_PIVOT_CELLS,
@@ -128,6 +130,19 @@ describe("page block queries", () => {
     expect(tableDatesText(table.table)).toBe("All dates");
     expect(tableDatesText({ ...table.table, dates: "rows" })).toBe("All dates");
     expect(tableDatesText({ rows: "shop.name" })).toBeUndefined();
+  });
+
+  it("says Latest for tiles with period: false and reads each over every date (#917)", () => {
+    const tiles = { kpi_tiles: { metrics: ["stock"], period: false } };
+    expect(pageDates([tiles])).toEqual(["Latest"]);
+    expect(
+      pageDates([tiles, { kpi_tiles: { metrics: ["sales"] } }]),
+    ).toBeUndefined();
+    expect(tilesUndated(tiles.kpi_tiles)).toBe(true);
+    expect(tilesUndated({ metrics: ["sales"] })).toBe(false);
+    expect(undatedScalarAql("latest_units")).toBe(
+      "explore { measures { value: latest_units } }",
+    );
   });
 
   it("keeps the period beside an own-days drawing when another shown block follows it", () => {
@@ -351,6 +366,90 @@ describe("table queries", () => {
       page_size: 1000,
     });
   });
+
+  it("reads the key a column opens its page by, once and after the shown columns", () => {
+    const table = (key?: string) =>
+      tableQuery(
+        {
+          rows: "contracts.number",
+          columns: [
+            {
+              dimension: "customers.name",
+              link: "customers/[customer]",
+              ...(key !== undefined && { key }),
+            },
+          ],
+        },
+        {
+          models: [],
+          dimensions: ["contracts.number", "customers.name"].map((name) => ({
+            name,
+          })),
+        },
+        { entity: false, anonymous: false, date: null, range: RANGE },
+      )?.aliases.map(({ name }) => name);
+    expect(table("customers.customer")).toEqual([
+      "contracts.number",
+      "customers.name",
+      "customers.customer",
+    ]);
+    expect(table()).toEqual(["contracts.number", "customers.name"]);
+  });
+
+  it.each([true, false])(
+    "keys rows that hold another page's key by it, not by the primary key beside it (entity page: %s)",
+    (entity) => {
+      const SCHEMA = {
+        models: [
+          {
+            name: "late_orders",
+            fields: [
+              { name: "order_id", primary_key: true },
+              { name: "customer_id" },
+              { name: "order" },
+            ],
+          },
+        ],
+        dimensions: [],
+      };
+      const table = (rows: string, link: string) =>
+        tableQuery({ rows, link }, SCHEMA, {
+          entity,
+          anonymous: false,
+          date: null,
+          range: RANGE,
+        });
+      // Declared under entity_keys: one row per customer, opened by customer.
+      const declared = table("late_orders.customer_id", "customers/[customer]");
+      expect(declared?.key).toBe("late_orders.customer_id");
+      expect(declared?.aliases.map(({ name }) => name)).toEqual([
+        "late_orders.customer_id",
+      ]);
+      expect(
+        table("late_orders.customer_id", "customers/[customer]/orders")?.key,
+      ).toBe("late_orders.customer_id");
+      // The same when the column that shows the customer holds the link.
+      expect(
+        tableQuery(
+          {
+            rows: "late_orders.customer_id",
+            columns: [
+              {
+                dimension: "late_orders.customer_id",
+                link: "customers/[customer]",
+              },
+            ],
+          },
+          SCHEMA,
+          { entity, anonymous: false, date: null, range: RANGE },
+        )?.aliases.map(({ name }) => name),
+      ).toEqual(["late_orders.customer_id"]);
+      // Named like the page's parameter: keyed as before.
+      expect(table("late_orders.order", "orders/[order]")?.key).toBe(
+        "late_orders.order_id",
+      );
+    },
+  );
 
   it("builds an anonymous reader's cut table, sorted to keep the same rows, as the web did", () => {
     expect(
@@ -1193,6 +1292,29 @@ describe("tile breakdowns", () => {
     if (first === undefined) throw new Error("no group");
     expect(breakdownAql(first, RANGE)).toBe(
       `explore { dimensions { category: countries.country } measures { value_0: orders, value_2: net_sales } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } sorts { category asc } }`,
+    );
+  });
+
+  it("breaks down tiles with period: false over every date, a metric without a date too (#917)", () => {
+    const groups = breakdownGroups(
+      { ...inputs, period: false },
+      ({ metric }) => (metric === "undated" ? null : DATE),
+    );
+    expect(
+      groups.map(({ by, tiles, date }) => [
+        by,
+        tiles.map((tile) => tile.index),
+        date,
+      ]),
+    ).toEqual([
+      [COUNTRY, [0, 2, 4], null],
+      ["reasons.reason", [1], null],
+      [COUNTRY, [3], null],
+    ]);
+    const [first] = groups;
+    if (first === undefined) throw new Error("no group");
+    expect(breakdownAql(first, RANGE)).toBe(
+      "explore { dimensions { category: countries.country } measures { value_0: orders, value_2: net_sales, value_4: undated } sorts { category asc } }",
     );
   });
 

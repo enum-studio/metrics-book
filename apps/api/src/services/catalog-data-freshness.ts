@@ -16,6 +16,7 @@ const observation = z.object({
   transformed_at: z.iso.datetime().optional(),
   ingested_at: z.iso.datetime().optional(),
   freshness_inputs_incomplete: z.boolean().optional(),
+  frozen: z.boolean().optional(),
 });
 
 type Observation = {
@@ -95,7 +96,8 @@ export const DATA_FRESHNESS_STATEMENT = `with recursive visible as materialized 
            'freshness_run_id', n.attrs->'freshness_run_id',
            'transformed_at', n.attrs->'transformed_at',
            'ingested_at', n.attrs->'ingested_at',
-           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete'
+           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete',
+           'frozen', n.attrs->'frozen'
          )) as evidence,
          coalesce(array_agg(reached_input.id order by reached_input.id)
            filter (where reached_input.id is not null), '{}') as parents,
@@ -120,11 +122,76 @@ const temporalKinds = new Set([
 ]);
 export const hasDataFreshness = (kind: string) => temporalKinds.has(kind);
 
+/**
+ * A frozen input whose load is on record: its age is no fault. Without a date
+ * nothing says how far its data goes, so it warns like any other.
+ */
+export const isSettled = (input: {
+  frozen?: true | undefined;
+  loaded_at: string | null;
+}): boolean => input.frozen === true && input.loaded_at !== null;
+
+/** An unknown time comes first, so a cut list never drops it for a known one. */
 function oldestFirst(left: string | null, right: string | null): number {
   return (
-    (left === null ? Number.MAX_SAFE_INTEGER : Date.parse(left)) -
-    (right === null ? Number.MAX_SAFE_INTEGER : Date.parse(right))
+    (left === null ? Number.MIN_SAFE_INTEGER : Date.parse(left)) -
+    (right === null ? Number.MIN_SAFE_INTEGER : Date.parse(right))
   );
+}
+
+/** The order a list is cut in: undated, then oldest, then settled inputs. */
+export function byUrgency(
+  left: DataFreshness["inputs"][number],
+  right: DataFreshness["inputs"][number],
+): number {
+  return (
+    Number(isSettled(left)) - Number(isSettled(right)) ||
+    oldestFirst(left.loaded_at, right.loaded_at) ||
+    left.node_id.localeCompare(right.node_id)
+  );
+}
+
+const BUILT_AFTER = `with published as (
+  select coalesce(s.detail->>'run_id', s.run_id::text) as run_id, max(s.started_at) as at
+    from run_step s join run r on r.id = s.run_id
+   where r.trigger <> 'bench' and s.status = 'passed' and s.kind = 'publish'
+     and coalesce(s.detail->>'run_id', s.run_id::text) in ($1, $2)
+   group by 1
+)
+select exists (
+  select from published served, published recorded
+   where served.run_id = $1 and recorded.run_id = $2 and served.at > recorded.at
+     and not exists (
+       select from run_step s join run r on r.id = s.run_id
+        where r.trigger <> 'bench' and s.status = 'passed' and s.kind = 'rollback'
+          and s.started_at > recorded.at and s.started_at <= served.at)
+) as after`;
+
+/**
+ * The run whose recorded dates describe what is served: the served run once
+ * the catalog has recorded it, else the run the catalog recorded last if the
+ * served one was published after it. A chain between publish and catalog, a
+ * records_refresh and a chain whose catalog job failed all leave such dates,
+ * and they can only be too old. Null when no recorded date can be trusted: the
+ * catalog holds none, a rollback serves an older run than it recorded, or any
+ * rollback lies between the two publishes, since a partial build after one may
+ * still serve an older run's rows.
+ */
+export async function recordedRun(
+  db: Queryable,
+  served: string,
+): Promise<string | null> {
+  const graph = await catalogGraph(db);
+  const recorded = graph.kept(
+    "freshness-run",
+    () => graph.nodes.find((node) => node.run !== null)?.run ?? null,
+  );
+  if (recorded === null || recorded === served) return recorded;
+  const { rows } = await db.query<{ after: boolean }>(BUILT_AFTER, [
+    served,
+    recorded,
+  ]);
+  return rows[0]?.after === true ? recorded : null;
 }
 
 const FRESHNESS_KINDS = new Set([
@@ -150,7 +217,7 @@ function freshnessGraph(
   graph: CatalogGraph,
   allowed: CatalogVisibility,
   unrestricted: readonly string[],
-  publication: string,
+  publication: string | null,
   hiddenMetrics: boolean,
 ): FreshnessGraph {
   const visible = new Map(
@@ -164,9 +231,9 @@ function freshnessGraph(
       .map((node) => [node.id, node]),
   );
   const eligible = new Map<string, GraphNode>();
-  const published = [...visible.values()].some(
-    (node) => node.run === publication,
-  );
+  const published =
+    publication === null ||
+    [...visible.values()].some((node) => node.run === publication);
   if (published) {
     const open = new Set(unrestricted);
     for (const node of visible.values()) {
@@ -226,7 +293,9 @@ function freshnessGraph(
  * The rows DATA_FRESHNESS_STATEMENT answers, walked on the kept graph.
  * catalog-graph_security_test.ts holds the two to the same rows.
  * `hiddenMetrics` also reads the metrics the catalog does not list, under the
- * same visibility: for an answer that names inputs and never a metric.
+ * same visibility: for an answer that names inputs and never a metric. With a
+ * null `publication` the walk asks for no evidence of any run, so the inputs
+ * of a catalog that recorded no date are still found, under the same access.
  */
 export function freshnessRows(
   graph: CatalogGraph,
@@ -234,11 +303,11 @@ export function freshnessRows(
   roots: readonly string[],
   unrestricted: readonly string[],
   limit: number,
-  publication: string,
+  publication: string | null,
   hiddenMetrics = false,
 ): Observation[] {
   const { eligible, inputs } = graph.kept(
-    `freshness\u0000${visibilityKey(allowed)}\u0000${JSON.stringify([...unrestricted].sort())}\u0000${publication}\u0000${String(hiddenMetrics)}`,
+    `freshness\u0000${visibilityKey(allowed)}\u0000${JSON.stringify([...unrestricted].sort())}\u0000${String(publication)}\u0000${String(hiddenMetrics)}`,
     () =>
       freshnessGraph(graph, allowed, unrestricted, publication, hiddenMetrics),
   );
@@ -273,12 +342,17 @@ export function freshnessRows(
   });
 }
 
+/**
+ * What each root reads and when it was loaded, by the dates `run` recorded
+ * (recordedRun). An input with no such date is still listed, with a null
+ * `loaded_at`: a missing record is said, and never looks like a fresh input.
+ */
 export async function readDataFreshness(
   db: Queryable,
   allowed: CatalogVisibility,
   roots: string[],
   unrestricted: string[],
-  publication: string,
+  run: string | null,
   hiddenMetrics = false,
 ): Promise<Map<string, DataFreshness>> {
   const result = new Map<string, DataFreshness>();
@@ -289,7 +363,7 @@ export async function readDataFreshness(
     roots,
     unrestricted,
     NODE_LIMIT + 1,
-    publication,
+    null,
     hiddenMetrics,
   );
   if (rows.length > NODE_LIMIT) return result;
@@ -297,7 +371,7 @@ export async function readDataFreshness(
     rows.map((row) => {
       const parsed = observation.safeParse(row.evidence);
       const evidence =
-        parsed.success && parsed.data.freshness_run_id === publication
+        parsed.success && run !== null && parsed.data.freshness_run_id === run
           ? parsed.data
           : undefined;
       return [
@@ -306,6 +380,7 @@ export async function readDataFreshness(
           ...row,
           evidence,
           incomplete: parsed.data?.freshness_inputs_incomplete === true,
+          frozen: parsed.data?.frozen === true,
         },
       ];
     }),
@@ -338,6 +413,7 @@ export async function readDataFreshness(
           label: node.label,
           loaded_at: node.evidence?.ingested_at ?? null,
           source_updated_at: null,
+          ...(node.frozen && { frozen: true }),
         });
       } else if (!node.parents.length || node.withheld || node.incomplete) {
         unknownInputs = true;
@@ -355,19 +431,11 @@ export async function readDataFreshness(
         });
       }
     }
-    const ordered = [...inputs.values()].sort(
-      (left, right) =>
-        oldestFirst(left.loaded_at, right.loaded_at) ||
-        left.node_id.localeCompare(right.node_id),
-    );
+    const ordered = [...inputs.values()].sort(byUrgency);
     const transformedAt = unknownTransform
       ? null
       : (transforms.sort(oldestFirst)[0] ?? null);
-    if (
-      transformedAt === null &&
-      !ordered.some((input) => input.loaded_at !== null)
-    )
-      continue;
+    if (transformedAt === null && ordered.length === 0) continue;
     result.set(id, {
       transformed_at: transformedAt,
       inputs: ordered.slice(0, INPUT_LIMIT),

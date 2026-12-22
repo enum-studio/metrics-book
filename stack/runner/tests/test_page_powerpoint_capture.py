@@ -40,7 +40,9 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                   </div>
                   <div data-block="kpi_tiles"><h3 data-kpi-title>Scale</h3>
                   <div data-kpi-tile><p>Orders</p>
-                    <p data-kpi-value>42</p><p data-kpi-change>↑ 2</p></div></div>
+                    <p data-kpi-value>42</p><p data-kpi-change>↑ 2</p></div>
+                  <div data-reach-note><p>Orders is not filtered by Country.</p>
+                    <p>Visits is not limited to the period.</p></div></div>
                   <div data-block="trend"
                     style="width:200px;height:100px;background:#cc4422">Trend</div>
                 </div></section></div></div></div></main></body></html>""")
@@ -61,6 +63,11 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             assert table.csv == "/api/v1/query-results/stored.csv"
             assert tiles.tiles == (Tile("Orders", "42", "↑ 2"),)
             assert tiles.title == "Scale"
+            assert tiles.note == (
+                "Orders is not filtered by Country.\n"
+                "Visits is not limited to the period."
+            )
+            assert table.note == ""
             assert table.png == tiles.png == b""
             with Image.open(BytesIO(trend.png)) as image:
                 assert image.size == (400, 200)
@@ -121,6 +128,14 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             )
             assert capture_page(page).parameter == (
                 "Product details\nIn season; Brand: Fjord; Net sales: 48,200"
+            )
+            page.locator("header").evaluate(
+                """top => top.insertAdjacentHTML('afterend', `
+                  <div data-reach-note><p>Net sales is not filtered by Brand.</p>
+                  </div>`)"""
+            )
+            assert capture_page(page).parameter.splitlines()[-1] == (
+                "Net sales is not filtered by Brand."
             )
             one_x = browser.new_page(device_scale_factor=1)
             one_x.set_content("<main></main>")

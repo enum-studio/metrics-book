@@ -43,6 +43,54 @@ def test_the_dbt_build_stays_under_its_memory_bound(
         "memory": memory_mib(sized["MB_HOST_JOBS_MEMORY"], field="jobs") * 2**20,
         "oom_killed": False,
     }
+    if stack.warehouse == "postgres":
+        # The build ran in Postgres, at the 8 GiB host's 1 GiB the scale_1 group
+        # pins, with the memory settings mb sizing derived from that limit.
+        postgres = stack.compose("ps", "--quiet", "postgres").strip()
+        server = json.loads(
+            run(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    '{"memory":{{.HostConfig.Memory}},'
+                    '"oom_killed":{{.State.OOMKilled}},'
+                    '"shm_size":{{.HostConfig.ShmSize}}}',
+                    postgres,
+                ]
+            )
+        )
+        assert server == {
+            "memory": memory_mib(sized["MB_HOST_POSTGRES_MEMORY"], field="pg") * 2**20,
+            "oom_killed": False,
+            "shm_size": memory_mib(sized["MB_HOST_POSTGRES_SHM_SIZE"], field="shm")
+            * 2**20,
+        }
+        settings = stack.sql(
+            "warehouse",
+            "warehouse",
+            "select name, current_setting(name) as value from unnest("
+            "array['shared_buffers', 'effective_cache_size', "
+            "'maintenance_work_mem', 'work_mem']) as name",
+        )
+        assert {row["name"]: row["value"] for row in settings} == {
+            name: sized[f"MB_HOST_POSTGRES_{name.upper()}"]
+            for name in (
+                "shared_buffers",
+                "effective_cache_size",
+                "maintenance_work_mem",
+                "work_mem",
+            )
+        }
+        events = stack.compose(
+            "exec", "-T", "postgres", "cat", "/sys/fs/cgroup/memory.events"
+        )
+        assert "oom_kill 0" in events.splitlines(), events
+        peak = stack.compose(
+            "exec", "-T", "postgres", "cat", "/sys/fs/cgroup/memory.peak"
+        ).strip()
+        # Recorded for docs/decisions/runner.md; it counts the page cache too.
+        print(json.dumps({"postgres_peak_bytes": int(peak), **server}))
     if stack.warehouse == "duckdb":
         memory_limit = stack.jobs_python("""
 import io, json, os, shutil, tempfile

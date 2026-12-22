@@ -26,8 +26,13 @@ from metrics_book_runner.disk_floor import floor_refusal
 from metrics_book_runner.jobs import publish, rollback, transform
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.refusals import StepRefusal
-from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
-from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
+    Warehouse,
+    WarehouseError,
+    WarehouseRefusal,
+)
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse, copy_refusal
 
 
 def test_a_view_in_the_marts_folder_is_not_served_as_a_mart(
@@ -600,18 +605,20 @@ def test_publish_survives_an_enqueue_refusal(runs: Runs, database: "Database") -
             suggestion="Use distinct lower snake case aliases in the dbt manifest.",
         ),
         floor_refusal(1, 2),
+        copy_refusal("export_disk_full", "copy_bytes", 1),
+        copy_refusal("export_stalled", "copy_seconds", 300),
     ],
-    ids=["warehouse", "disk_floor"],
+    ids=["warehouse", "disk_floor", "copy_disk_full", "copy_stalled"],
 )
 def test_a_publish_the_warehouse_refuses_without_switching_clears_its_intent(
     runs: Runs,
     monkeypatch: pytest.MonkeyPatch,
     database: "Database",
-    refusal: WarehouseRefusal | StepRefusal,
+    refusal: WarehouseError | StepRefusal,
 ) -> None:
     """Round 6 general L2: a refused publish that never switched leaves no
     pending intent, so data exits are not over-masked or refused until the
-    next run."""
+    next run. A failed copy of the marts is a plain WarehouseError (#565)."""
     import psycopg
 
     previous = build_and_publish(runs)
@@ -633,3 +640,63 @@ def test_a_publish_the_warehouse_refuses_without_switching_clears_its_intent(
         assert db.execute(
             "select count(*) from publish_intent where run_id=%s", (context.run_id,)
         ).fetchone() == (0,)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        SwitchOutcomeUnknownError("prune_locks"),
+        SwitchOutcomeUnknownError.after(
+            WarehouseRefusal(
+                "warehouse_query_timeout",
+                field="warehouse.settings.job_timeout_seconds",
+                value=300,
+                rule="The warehouse query exceeded its deadline.",
+                suggestion="Narrow the query or raise job_timeout_seconds.",
+            )
+        ),
+    ],
+    ids=["lock_between_views_and_marker", "view_timed_out"],
+)
+def test_a_publish_that_failed_part_way_through_its_switch_keeps_its_intent(
+    runs: Runs,
+    monkeypatch: pytest.MonkeyPatch,
+    database: "Database",
+    failure: SwitchOutcomeUnknownError,
+) -> None:
+    """A warehouse that switches view by view (BigQuery) can serve the new run
+    while it still reports the old one. Its intent stays pending."""
+    previous = build_and_publish(runs)
+    context = runs.start("chain")
+    transform.run(context)
+
+    def fail(self: Warehouse, *positional: object, **named: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(type(context.warehouse), "publish", fail)
+    with pytest.raises(SwitchOutcomeUnknownError):
+        publish.run(context)
+    assert served_run(runs.warehouse) == previous
+    assert pending_intents(database) == [context.run_id]
+
+
+def test_a_lock_lost_while_clearing_the_intent_keeps_it_and_the_first_error(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch, database: "Database"
+) -> None:
+    """LockLost is a BaseException. It must not replace the error that failed
+    the publish, and a run without its locks may not clear an intent."""
+    previous = build_and_publish(runs)
+    context = runs.start("chain")
+    transform.run(context)
+    failure = copy_refusal("export_disk_full", "copy_bytes", 1)
+
+    def fail(self: Warehouse, *positional: object, **named: object) -> None:
+        context.connection.execute("select pg_advisory_unlock_all()")
+        raise failure
+
+    monkeypatch.setattr(type(context.warehouse), "publish", fail)
+    with pytest.raises(WarehouseError) as caught:
+        publish.run(context)
+    assert caught.value is failure
+    assert served_run(runs.warehouse) == previous
+    assert pending_intents(database) == [context.run_id]

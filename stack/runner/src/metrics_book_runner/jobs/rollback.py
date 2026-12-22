@@ -18,7 +18,11 @@ from metrics_book_runner.jobs.publish import (
 )
 from metrics_book_runner.ops.results import record_result
 from metrics_book_runner.records import ROLLBACK_SWITCH_UNCERTAIN
-from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal
+from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
+    WarehouseError,
+    WarehouseRefusal,
+)
 from metrics_book_runner.warehouses.run_schemas import ReplayPublication
 
 
@@ -106,9 +110,10 @@ def run(context: JobContext) -> None:
         try:
             served = context.warehouse.rollback(expected=(current, target))
         except WarehouseRefusal as error:
-            abandon_unless_switched(context, target, started_at, actual)
             # The warehouse refused before switching: say why, never that the
-            # switch may have landed.
+            # switch may have landed, also when the lock is lost below.
+            if abandon_unless_switched(context, target, started_at, actual, error):
+                switch_started = False
             if error.code not in {EXPORT_UNSEALED_GENERATION, ROLLBACK_BEFORE_UPGRADE}:
                 raise
             record_result(
@@ -127,6 +132,14 @@ def run(context: JobContext) -> None:
                 ],
             )
             raise RollbackError(error.code) from None
+        except WarehouseError as error:
+            # A failed copy is a plain warehouse error. The intent is cleared
+            # only while the warehouse still serves what it served before, and
+            # then the rollback failed rather than may have landed.
+            if abandon_unless_switched(context, target, started_at, actual, error):
+                switch_started = False
+            raise
+
         with context.connection.transaction():
             context.record_step(
                 "rollback",
@@ -178,6 +191,8 @@ def run(context: JobContext) -> None:
             "rollback_unavailable",
         }:
             code = ROLLBACK_SWITCH_UNCERTAIN if switch_started else "rollback_failed"
+        if isinstance(error, SwitchOutcomeUnknownError):
+            code = ROLLBACK_SWITCH_UNCERTAIN
         raise RollbackError(code) from None
     except Exception:
         code = ROLLBACK_SWITCH_UNCERTAIN if switch_started else "rollback_failed"

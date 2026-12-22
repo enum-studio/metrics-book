@@ -535,10 +535,25 @@ export const tilesBreakDown = (inputs: Readonly<Record<string, unknown>>) =>
   Array.isArray(inputs.metrics) &&
   inputs.metrics.some((_, index) => tileBreakdown(inputs, index) !== null);
 
-/** Tiles one query breaks down: the same dataset, date field and dimension, all whole or all limited. */
+/**
+ * Whether a kpi_tiles block reads without the page's period (`period: false`):
+ * its figures and breakdowns cover every date, with no comparison and no
+ * sparkline, so a snapshot metric reads its latest loaded day.
+ */
+export const tilesUndated = (inputs: Readonly<Record<string, unknown>>) =>
+  inputs.period === false;
+
+/** One metric over every date: a tile of a block with `period: false`. */
+export const undatedScalarAql = (metric: string) =>
+  `explore { measures { value: ${metric} } }`;
+
+/**
+ * Tiles one query breaks down: the same dataset, date field and dimension, all
+ * whole or all limited. No date on a block that reads without the period.
+ */
 export type BreakdownGroup = {
   dataset: string;
-  date: string;
+  date: string | null;
   by: string;
   tiles: ({ index: number } & Figure)[];
 };
@@ -566,8 +581,9 @@ export function breakdownGroups(
     if (breakdown === null || typeof dataset !== "string" || figure === null)
       continue;
     const { metric, where } = figure;
-    const date = dateOf({ dataset, metric });
-    if (date === null) continue;
+    // A block without the period reads every date, so its date does not matter.
+    const date = tilesUndated(inputs) ? null : dateOf({ dataset, metric });
+    if (date === null && !tilesUndated(inputs)) continue;
     const key = JSON.stringify([
       dataset,
       date,
@@ -590,9 +606,9 @@ export function breakdownGroups(
 export const breakdownAql = (group: BreakdownGroup, range: Range) =>
   `explore { dimensions { category: ${group.by} } measures { ${group.tiles
     .map((tile) => `value_${String(tile.index)}: ${figureAql(tile)}`)
-    .join(
-      ", ",
-    )} } filters { ${rangeFilter(group.date, range)} } sorts { category asc } }`;
+    .join(", ")} }${
+    group.date === null ? "" : ` filters { ${rangeFilter(group.date, range)} }`
+  } sorts { category asc } }`;
 
 /** A breakdown's category as its row reads it. An empty text and a missing value are two rows of the query, so they keep two names. */
 export const breakdownLabel = (value: unknown) =>
@@ -798,6 +814,8 @@ export type TableColumn = {
   label?: string;
   /** What the column is to the script that draws the table, when the page says. */
   role?: ColumnRole;
+  /** The entity page a dimension column's value opens, and the field that holds that page's key. */
+  opens?: { link: string; key: string };
   /** What a metric column is limited by, when it is not the whole metric. */
   where?: FigureFilter[];
   /** A printed table leaves the column out when every row is zero (or has no value). */
@@ -891,6 +909,13 @@ const declaredColumns = (
           bar: false,
           ...headingOf(column.label),
           ...roleOf(column.role),
+          ...(typeof column.link === "string" && {
+            opens: {
+              link: column.link,
+              key:
+                typeof column.key === "string" ? column.key : column.dimension,
+            },
+          }),
         },
       ];
     if (typeof column.record === "string")
@@ -1143,6 +1168,7 @@ export function tableHolds(
     ...columns
       .filter((column) => column.kind === "dimension")
       .map((column) => qualify(column.name)),
+    ...columns.flatMap(({ opens }) => (opens ? [qualify(opens.key)] : [])),
     ...(label === undefined ? [] : [label]),
     ...segments.map(qualify),
     ...filterFields,
@@ -1218,6 +1244,7 @@ function blockDates(block: Readonly<Record<string, unknown>>) {
     )
       return "drawing";
     if (kind === "table" && inputs.period === false) return "all";
+    if (kind === "kpi_tiles" && tilesUndated(inputs)) return "latest";
     if (drawnByScript(inputs)) return "period";
     if (kind === "table" && inputs.dates === "all") return "all";
   }
@@ -1252,6 +1279,7 @@ export const pageDates = (
   if (dates.has("period")) return undefined;
   if (dates.has("drawing")) return ["Dates shown in the drawing"];
   if (dates.has("all")) return ["All dates"];
+  if (dates.has("latest")) return ["Latest"];
   return [];
 };
 
@@ -1260,6 +1288,28 @@ export type TableField = {
   alias: string;
   expr: string;
   declaration?: string;
+};
+
+/**
+ * Whether a table's rows are a key declared for the linked page under another
+ * name (`entity_keys`), such as late orders by customer: the rows are then
+ * customers, and the primary key beside them is an order's. The row's own link
+ * can say so, or that of a column that opens its page by the same field.
+ */
+const opensByRows = (inputs: Readonly<Record<string, unknown>>): boolean => {
+  const { rows, link } = inputs;
+  if (typeof rows !== "string") return false;
+  const named = rows.slice(rows.lastIndexOf(".") + 1);
+  return [
+    link,
+    ...columnsOf(inputs).flatMap(({ opens }) =>
+      opens?.key === rows ? [opens.link] : [],
+    ),
+  ].some((page) => {
+    const parameter =
+      typeof page === "string" ? /\[([^\]]+)\]/u.exec(page)?.[1] : undefined;
+    return parameter !== undefined && named !== parameter;
+  });
 };
 
 /**
@@ -1300,9 +1350,11 @@ export function tableQuery(
     return null;
   const qualify = (name: string) =>
     name.includes(".") || !model ? name : `${model.name}.${name}`;
-  // A table that offers several splits groups by the chosen one alone.
+  // A table that offers several splits groups by the chosen one alone, and one
+  // whose rows hold another page's key opens that page by it, not by its own.
   const entityRows =
     tableSplitsOf(inputs).length === 0 &&
+    !opensByRows(inputs) &&
     (options.entity ||
       typeof inputs.link === "string" ||
       (Array.isArray(inputs.actions) && inputs.actions.length > 0) ||
@@ -1321,6 +1373,7 @@ export function tableQuery(
         .map((column) => column.name),
       key,
       ...(label === undefined ? [] : [label]),
+      ...columns.flatMap(({ opens }) => (opens ? [opens.key] : [])),
       ...Object.keys(segments).filter((name) => name !== "mine"),
       ...(typeof mine === "string" ? [mine] : []),
     ]),

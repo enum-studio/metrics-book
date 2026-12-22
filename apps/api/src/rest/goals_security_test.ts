@@ -2268,6 +2268,8 @@ it("limits prepaid receipts to the services that share a read and their wiring",
     .filter((file) => file !== "" && !/_test\.ts$|\.test\.ts$/.test(file));
   expect(files.sort()).toEqual([
     "src/app.ts",
+    // One row of an entity page's key, read as the reader (createEntityLookup).
+    "src/services/entity-lookup.ts",
     "src/services/goals.ts",
     "src/services/metric-rows.ts",
     "src/services/page-read.ts",

@@ -146,6 +146,10 @@ const FILE_IMPORTS = new Set(
     // What a block offers its reader, against what a picture names. Text in, text out.
     ["@metrics-book/charts/block-view", "services/block-choices.ts", "blockViewOf"],
     ["@metrics-book/charts/block-view", "services/page-exports.ts", "drawnAlone"],
+    // Which guide figures read the guide's 90 days, and those days: names and dates.
+    ["@metrics-book/charts/block-view", "services/page-export-figures.ts", "EXPLAINED"],
+    ["@metrics-book/charts/block-view", "services/page-export-figures.ts", "readsGuidePeriod"],
+    ["@metrics-book/charts/page-filters", "services/page-export-figures.ts", "guideRanges"],
     ["@metrics-book/charts/block-view", "services/page-exports.ts", "PICTURE_WIDTHS"],
     ["@metrics-book/charts/block-view", "services/page-exports.ts", "PICTURE_WINDOWS"],
     ["@metrics-book/charts/block-view", "services/block-choices.ts", "blockViewOffer"],
@@ -262,6 +266,12 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownLabel"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownUnsplit"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tilesBreakDown"],
+    // Tiles read without the page's period: whether a block says so, and its
+    // AQL text. Neither awaits or fetches.
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tilesUndated"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "undatedScalarAql"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tilesUndated"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "undatedScalarAql"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapHeatOf"],
@@ -352,6 +362,11 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerDimensions"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerLabel"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "figureMetric"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "pivotDataset"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "pivotOf"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "tableDataset"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "tableParts"],
     // Compares an entity page's value with its own placeholder.
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "noEntity"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],

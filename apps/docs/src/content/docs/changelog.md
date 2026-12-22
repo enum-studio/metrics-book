@@ -7,40 +7,181 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-**What changes without a choice**
+Nothing yet.
 
-- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. The engine
-  now answers its health in a new shape, which the api reads; an api of 0.5.31 or older
-  would report anfra as down on this image, so upgrade the core and the image together.
-  Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
-- `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a
-  day before it locks a new version, and it still never picks a pre-release a requirement does
-  not name ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
-- `pnpm install` refuses a package version published with weaker trust than an earlier
-  release of the same package, such as a release without provenance after releases built
-  with it. lefthook moves from 2.2.2 to 2.2.4 for this.
+## 0.5.34 (2026-12-22)
 
-**After you upgrade**
+Project format 4. To upgrade: `mb upgrade 0.5.34`.
 
-- Run `mb upgrade` and commit the result: it brings the new image, and the next build pulls
-  it. Nothing else is required.
-- anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">`
-  when anfra serves the report itself. Metrics Book serves reports through its api, so no report
-  stops working. Add the line to a report's `<head>`, naming the datasets it queries, if you also
-  open it in anfra's own console; the sample reports do.
+A table column that opens the page of what it names, a mark on every figure the page's filters do not
+reach, sub pages that start folded in the sidebar, guides that export with their lists, and
+anfra 0.28.0.
 
-**Fixed**
+**To upgrade**
 
-- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
+1. Run `mb upgrade 0.5.34` in the project. It rewrites `compose.yml`, for the new anfra image, and
+   the topic files on pages and page tables. There is no database migration.
+2. Its `mb check` can refuse a Page that passed before, with `pages.filter_unreached` or
+   `pages.rows_unreached`: the Page shows a number its own filters do not narrow. Move the metric, add
+   the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole.
+3. Commit the result and deploy the api and anfra together. An api of 0.5.33 or older reports anfra
+   0.28.0 as down, and this api reports anfra 0.26.0 as down. To go back, go back to 0.5.33 whole.
+4. An export of a guide is refused with `metric_values.not_offered` when its `areas` or `metrics` list
+   holds metrics of one dataset with different dates. Give them one date in
+   `semantic/metric_values.yml`.
+
+**Added**
+
+- A table's column can open a page, for a row that names something it is not itself, such as a contract and its customer: `{dimension: dim_customers.customer_name, link: customers/[customer], key: dim_customers.customer}`. The column shows the name and opens the page by `key`. The key follows the rules of a row's `link`, `entity_keys` included, and the page decides who may open it. A masked or missing key opens nothing. The key is a column of the CSV, as a row's key is ([#992](https://github.com/enum-studio/metrics-book/pull/992)).
+- `mb check` refuses a Page that shows a number its own filters do not narrow. A metric that a dimension filter of the Page, an entity Page's parameter or the rows of a table, pivot or map do not reach showed the total of everything, and nothing said so. The refusal names the Page, the block, the metric and the filter (`pages.filter_unreached`, `pages.rows_unreached`). Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
+- A Page marks a figure that a filter, the entity, the period or its own rows do not reach. A small mark beside it gives the reason on hover, focus or tap, print and the exports write it under the block, and `get_page` says it too. `POST /api/v1/pages/{path}/read` names these figures in `unapplied` on its last line ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
 
 **Changed**
 
-- A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.
-- A drawn table can list metrics of any dataset in `metrics:`, not only its own, so its script can show their governed name and open their definition. They are told of by name and meaning only: the table's rows are never joined to them. A reader who may not open a listed metric's dataset is not told of it, neither its name nor its definition, and the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and a table that lists metrics must name its own dataset.
+- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
+- anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">` when anfra serves the report itself. Metrics Book serves reports through its api, so no report stops working. Add the line, naming the datasets the report queries, only if you also open it in anfra's own console.
+- `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version, and it still never picks a pre-release a requirement does not name ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
+- In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
+- A page's sub pages in the sidebar start folded under it. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it ([#997](https://github.com/enum-studio/metrics-book/pull/997)).
 
 **Fixed**
 
-- The raw lake's load sets dlt's JSON library to simplejson before it imports dlt, as every other module of the core does. 0.5.31 imported dlt there first. The JSON guard was already loaded through another import, so dlt still used simplejson, but the security test that requires the order failed.
+- The bars of a `bridge` share one scale on a wide window. A row with a longer amount drew a shorter bar ([#1003](https://github.com/enum-studio/metrics-book/pull/1003)).
+- A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file ([#1003](https://github.com/enum-studio/metrics-book/pull/1003)).
+- A guide whose `areas` or `metrics` list reads a dataset no other block of the Page reads exports to PDF and PowerPoint. The export failed. One is refused with `metric_values.not_offered` where the list holds metrics of one dataset with different dates in `semantic/metric_values.yml` ([#1001](https://github.com/enum-studio/metrics-book/pull/1001)).
+- A `bridge` or `drivers` on a Page narrowed by a filter, or on an entity's Page, says "Page filters not applied" beside its period, on screen as in a file. It reads the whole metric, which nothing said ([#1001](https://github.com/enum-studio/metrics-book/pull/1001)).
+
+## 0.5.33 (2026-12-22)
+
+Project format 4. To upgrade: `mb upgrade 0.5.33`.
+
+Numbers that open the page behind them, lists that open a customer whatever the key is called, a
+freshness warning that stays until new rows arrive, and dbt runs that start faster.
+
+**To upgrade**
+
+1. Run `mb upgrade 0.5.33` in the project and commit the result. It rewrites `compose.yml` and the
+   topic files on pages, page tables, page scripts and pipelines. There is no database migration.
+2. Deploy, and recreate anfra if your deployment does not: `dc up -d anfra`. Its new health check is
+   what restarts it sooner after it runs out of memory.
+3. Add `sortable: true` to a drawn table whose readers use the Sort by control. Drawn tables no
+   longer show it, nor a row count.
+4. Check a script that draws a `trend` by month, quarter or year and names or places its comparison
+   line from `Anfra.block.filters`. Read `range` and `comparison` from the metric in
+   `Anfra.block.data` instead: such a trend compares with a year earlier, whatever the page compares
+   with.
+5. Only if you installed the sample shop: run `mb templates install ecommerce`.
+
+**Added**
+
+- A source can say it is frozen: `frozen: One-time copy of the old shop system.` in its `pipelines/<name>/pipeline.yml`. A Page then lists its inputs as "Frozen, through 4 Dec" and never counts them as behind, so a one-time copy no longer keeps the freshness warning on for good. `data_freshness` marks such an input with `frozen: true`. The quality score counts it as within its freshness target. `mb check` refuses the key without a reason (`pipelines.settings_invalid`). When a frozen source brings rows again, the load's log says so (`pipelines.frozen_source_loaded`). Do not use it for a source whose load is broken or waits for a login ([#985](https://github.com/enum-studio/metrics-book/issues/985)) ([#988](https://github.com/enum-studio/metrics-book/pull/988)).
+- A tile's number can open a page: `link: retention/at-risk` on a `kpi_tiles` metric entry. A press on the number opens that page with the same group as the number, its `where` values, the page's filters on the same fields, the period and the comparison, and every other filter on the opened page cleared. While a reader has set a filter the opened page does not have, the number is no link. The metric's name still opens its definition. A tile with a breakdown keeps its link, folded and unfolded. Under the pointer and the keyboard the number turns into a link and says "Open" and the page's name; on a phone it wears a small chevron. `mb check` refuses a link that cannot keep to that group, with eight new codes from `pages.link_self` to `pages.link_needed_open`, and the api leaves the link out for a reader who may not open the page. No link in a file, a preview, print or Present ([#973](https://github.com/enum-studio/metrics-book/pull/973), [#989](https://github.com/enum-studio/metrics-book/pull/989)).
+- A list can open an entity page when its key column has another name. Declare it in `semantic/metric_values.yml`, as `entity_keys: {fct_late_orders.customer_id: customer}`, and a table with those rows, or a map with those points, takes `link: customers/[customer]`. `mb check` asks for proof that it is the same key: the dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`). The page decides who may open it, as before ([#974](https://github.com/enum-studio/metrics-book/pull/974), [#990](https://github.com/enum-studio/metrics-book/pull/990), [#995](https://github.com/enum-studio/metrics-book/pull/995)).
+
+**Changed**
+
+- A drawn table (`draw`) shows no Sort by control and no row count around its drawing, which shows its own rows. `sortable: true` brings the control back for a script that listens with `mb.onData`, and a search still says how many rows match. A project that relied on the control adds `sortable: true` to that table ([#979](https://github.com/enum-studio/metrics-book/pull/979)).
+- `mb.fit()` fits a drawing down to 24 pixels, not 160, so a single bar leaves no empty space below it ([#979](https://github.com/enum-studio/metrics-book/pull/979)).
+- A table heads a dimension column with the dimension's `label:` from the semantic model, not the field's name in words ("Heard from", not "Market name"), on screen, in an export and in `get_page`. A column's own `label:` on the page still comes first, and a dimension with no label keeps the name in words. The CSV keeps names ([#978](https://github.com/enum-studio/metrics-book/pull/978)).
+- dbt starts from the last build's parse. The worker keeps what the last passed build's dbt parsed and gives it to the next run of the same commit, so a run's dbt calls parse only what changed. On the example project such a parse took 5.9 s, not 16.5 s. The first run of a new commit, and of a new worker, parses the whole project, as before ([#987](https://github.com/enum-studio/metrics-book/pull/987)).
+- The phone's top bar has the side navigation's colour, `surface`, and no longer the page's. Beside a light rail it goes from `page` to `surface`; with a dark rail it matches the menu it opens ([#984](https://github.com/enum-studio/metrics-book/pull/984)).
+- With `components.page.inset: none`, Goals, the guides, the catalog and every other screen sit on the page colour, as dashboards and the home already did. In dark they no longer run together with the side navigation ([#984](https://github.com/enum-studio/metrics-book/pull/984)).
+- Switching team in the sidebar opens that team's pages. The page you are reading stays open when it belongs to the team, is for every team or is a Metrics Book page. Otherwise the team's home opens, or its first page when it has no home. All teams keeps the open page, and Back returns to the page before ([#969](https://github.com/enum-studio/metrics-book/pull/969)).
+- `mb agents eval --agent claude` runs Claude Opus 5.6 through Claude Code 2.1.354, the first release with that default. It ran Claude Opus 5.5 through 2.1.312, so earlier pass rates and costs are of the other model. The model needs 30-day data retention: a key under zero data retention gets a 400 error, unless Anthropic has cleared its organization or its workspace keeps data for 30 days ([#998](https://github.com/enum-studio/metrics-book/pull/998)).
+
+**Fixed**
+
+- The Targets tab no longer compares a part of a month with its whole target. When a load stopped on 28 December, December's Variance reads "Through 28 Dec" until the load is past the month. It did not check this for a metric that reads a dbt seed. A frozen copy no longer holds back the last month of a finished year ([#993](https://github.com/enum-studio/metrics-book/issues/993)) ([#999](https://github.com/enum-studio/metrics-book/pull/999)).
+- "What moved net sales" on the sample shop's Management overview compares with the period the page compares with. It showed the same month last year under the name "Previous period" while the tiles above it compared with the month before. The walk, and the one from gross to net sales on Profit, now read the same totals as the tiles. A project that installed the sample shop runs `mb templates install ecommerce` ([#991](https://github.com/enum-studio/metrics-book/pull/991)).
+- A script that draws `kpi_tiles` stands in a card and keeps its height while it loads, as one that draws a `trend` does ([#991](https://github.com/enum-studio/metrics-book/pull/991)).
+- A script that draws a `trend` can say what it compares with. Each metric in `Anfra.block.data` now holds `grain`, `range` and `comparison`: the compared range's `start` and `end`, and its `name`, "Last year" or "Previous period". A trend by month compares with a year earlier whatever the page's comparison is, so a script that named or placed its comparison line from `Anfra.block.filters` was wrong while the page compared with the prior period. `mb.contract` is 1.6 ([#991](https://github.com/enum-studio/metrics-book/pull/991)).
+- A guide's figures export as the reader sees them. A `bridge` or `drivers` block made every PDF and PowerPoint of its Page fail, and an `equation` with a term in another dataset read "Not visible to you". Each term's dataset is now read where the person may query it, the figures keep their full 90 days, and the file names that period. `equation`, `bridge`, `drivers` and `metric_card` can also be downloaded as a picture. A guide's words and lists still cannot ([#982](https://github.com/enum-studio/metrics-book/pull/982)).
+- A Page keeps its freshness warning until new rows arrive. After a deploy of a new commit, between a chain's publish and its catalog job, after a `records_refresh` or after a rollback, the Page showed no freshness icon at all, so old data looked fine. A deploy now keeps every load date, and a newer publish keeps the last recorded dates until the catalog catches up. When no load date is on record, the Page shows the warning icon with "Load time unknown" and lists each input as "No load record". The same holds for `data_freshness` in `get_metric`, `get_dataset` and lineage: it lists the inputs with a null `loaded_at`, where it was left out before. A load of 0 rows still does not count as new data, and a load does not count for a model that a chain with a selection skipped, since the Page still shows its old rows ([#986](https://github.com/enum-studio/metrics-book/pull/986)).
+- When a large export runs anfra out of memory, exports and new questions work again in about 30 seconds in our test, not the 65 to 86 seconds measured before. The next large export can still do the same, and questions that need anfra fail while it restarts. A busy anfra that is slow to answer its health check still gets about a minute before it is restarted ([#962](https://github.com/enum-studio/metrics-book/issues/962)) ([#983](https://github.com/enum-studio/metrics-book/pull/983)).
+- A rollback the warehouse refused before its switch ends as `rollback_failed`. It said the switch may have landed, which it could not have ([#970](https://github.com/enum-studio/metrics-book/pull/970)).
+- A build on a project with a raw lake measures the lakes only when the weekly copy of the raw lake is due. It measured them on every build, and a disk error in that count failed a build that wanted no copy. A count that fails is now a failed copy, which `mb ops doctor` reports, and the build goes on ([#971](https://github.com/enum-studio/metrics-book/pull/971)).
+
+## 0.5.32 (2026-12-22)
+
+Project format 4. To upgrade: `mb upgrade 0.5.32`.
+
+A saved target served in about two minutes on DuckDB, tables that narrow the page or sit behind a
+button, key numbers per team, Postgres memory that follows the host, and a build that says when it
+ran out of memory.
+
+**Added**
+
+- On a `duckdb` stack, saving a record with `publish: true`, such as a target or a budget, starts a
+  `records_refresh` run soon after the save, at most one every 20 seconds. It loads that record
+  type, builds the models that read it and serves them, so a saved target is in `plan_<metric>`
+  about two minutes later, not at the next chain. It is not a chain: it counts against no manual
+  limit and checks no alert, and syncs follow its publish like any other. While a chain waits or
+  works, the chain serves the save. On another warehouse the next chain serves it, as before ([#931](https://github.com/enum-studio/metrics-book/pull/931)).
+- A press on a table row's name narrows the whole Page, through the filter bar. Give the table `filter:` with the name of a page filter on its rows (also in an entry of a list of `rows`): a press sets that filter to the row's value, a second press takes it off, the chip shows it and Back undoes it. A row with no value or a masked value has no button, and a drawn table does not offer it yet. `mb check` refuses a filter the Page does not list (`pages.click_filter_unknown`), one on another dimension (`pages.click_filter_dimension`) and one beside `link` (`pages.click_filter_with_link`) ([#960](https://github.com/enum-studio/metrics-book/pull/960)).
+- `screen: collapsed` on a table keeps it behind a View table button on screen, closed until pressed. Print, the PDF, PowerPoint, Present and the PNG show it in full, and `get_page` and Markdown list it in full. The default is `screen: open` ([#955](https://github.com/enum-studio/metrics-book/pull/955)).
+- `amounts: short` on a `profit_and_loss` block writes its amounts in millions with two decimals and in thousands with one, such as AED 13.58M and AED 56.7K (English K, M and B; another language its own short form, or whole units where it has none). Below a thousand stays whole and the exact amount is the cell's title. The CSV and `get_page` keep exact amounts ([#937](https://github.com/enum-studio/metrics-book/pull/937)).
+- `kpi_tiles` take `period: false`, as a table and a `custom` block do: each figure and breakdown reads every date, so tiles above a list of how things stand now agree with it. A snapshot metric reads its latest loaded day, and a count or amount equals the Total row of a `period: false` table of the same metric. The tiles say "Latest" and show no change, on the screen, in `get_page`, `mb pages plan` and every export; the page's other filters still narrow them. `mb check` refuses `sparkline` beside it (`pages.tiles_period`) ([#949](https://github.com/enum-studio/metrics-book/pull/949)).
+- Each team can have its own key numbers in `shell.yml`, beside the project's: `home: {teams: [{team: partnerships, metrics: [...]}]}`, as `dataset.metric` names in the order they show, at most 8. They lead the home of whoever picks the team in the sidebar, or with no team picked of a person whose first team it is, under a heading that names the team, and the home changes the moment the team is switched. A person's own pins lead before them, and a team home an admin curated with metrics leads before them too; `home.metrics` stays for a reader in no team and a team with no list. A reader sees only the numbers they may see, and only for teams whose group they see. `mb check` refuses a team no group's `teams:` names (`shell.home_team_unknown`, with a close team name or how to declare it), a team listed twice (`shell.home_team_repeated`), and an unknown or repeated metric or more than 8 at the team's path, as for `home.metrics`. The api's `/api/v1/shell` gives the lists as `home_teams`, each with `member` ([#954](https://github.com/enum-studio/metrics-book/pull/954)).
+- An admin viewing as someone else can read that person's pages and goals. The view refused every page's data and the goals screen, so a page showed its frame and no blocks. A page's definition, its read and the goals now pass, each query still decided by Cerbos as the person viewed and audited with both people. A page's export, its stored preview and the count of a page read ahead stay refused, and none of them answers once the view ends ([#941](https://github.com/enum-studio/metrics-book/pull/941)).
+- A build step the kernel kills for memory now fails with `step.out_of_memory` and says so: the memory limit jobs runs under, how much the step used, DuckDB's own limit, and the `mb sizing set MB_JOBS_MEMORY` value that would fit. Where that value is past the host's budget, it says to raise `MB_STACK_MEMORY` instead. The worker stays up and takes the next run, because a step now asks the kernel to take it first. A step the host's out-of-memory killer takes while jobs stays under its own limit fails with `step.host_out_of_memory` instead, which says the VM ran out of memory and suggests no larger `MB_JOBS_MEMORY` ([#964](https://github.com/enum-studio/metrics-book/pull/964)).
+- A drawn table can list metrics of any dataset under `metrics:`, not only its own, so its script
+  can show their governed names and open their definitions. They are told by name and meaning only:
+  the table's rows never join them, and they count as no read of their dataset for an export's scope
+  or a preview's access. A reader who may not open a listed metric's dataset is not told of it, and
+  the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and
+  a table that lists metrics must name its own dataset ([#933](https://github.com/enum-studio/metrics-book/pull/933), [#934](https://github.com/enum-studio/metrics-book/pull/934)).
+- `sortable: false` on a drawn table takes away its Sort by control, for rows in one meaningful
+  order ([#933](https://github.com/enum-studio/metrics-book/pull/933)).
+
+**Changed**
+
+- Postgres's memory now follows the host. On a `postgres` warehouse, where every build runs in Postgres, `mb sizing` gives it the build's share: jobs and anfra get an eighth each and Postgres the rest, where it kept 1 GiB on any host. On other warehouses it gets a sixteenth of the budget, from 1 to 16 GiB, out of jobs' share; anfra keeps its limit. `mb sizing` reads the warehouse from the project's `stack.yml`, so run `mb sizing apply` in the project's checkout. Postgres's `shared_buffers`, `effective_cache_size`, `maintenance_work_mem`, `work_mem` and `/dev/shm` follow its limit, so they change on every host once it is sized, the smallest included: there `shared_buffers` goes from 128 MB to 256 MB, while `work_mem` stays at 4 MB. `MB_POSTGRES_MEMORY` pins it. An 8 GiB host keeps its old memory limits ([#959](https://github.com/enum-studio/metrics-book/pull/959)).
+- A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a
+  metric with no total reads a dash there ([#933](https://github.com/enum-studio/metrics-book/pull/933)).
+- An empty cell of a table, a pivot and a statement reads – (an en dash), not the words "No value", which a screen reader still says. The first column's row name, a masked value and the CSV, Markdown and `get_page` are as before ([#953](https://github.com/enum-studio/metrics-book/pull/953)).
+- A drawn block opens a page with `mb.open` only on the reader's own press in that drawing, once they have arrived: a script that calls it as it loads no longer opens the next page with the click that brought the reader there, and one press opens one page, as a choice or a metric's card does ([#948](https://github.com/enum-studio/metrics-book/pull/948)).
+- A page shows a hidden metric's short name on its tiles, charts and table headings, with the full name on hover, as it does for a listed metric. A metric the reader may not see stays as plain as before ([#944](https://github.com/enum-studio/metrics-book/pull/944)).
+- A row with too few data points for a comparison shows its name, its number, the ring and the
+  words Not compared, not an empty rail that read as a missing chart ([#926](https://github.com/enum-studio/metrics-book/pull/926)).
+
+**Fixed**
+
+- A page of one entity, such as one partner, opened on a key like `d0f1cd02-dfdc-5457-ae6f-0bba2ded9b50` compiled every dated query again on every read, 1 to 2 s on a page of 20 queries. The api refused to keep SQL whose filter value had a digit beside a letter, a rule meant for date fields, where anfra can read `2hours` as a time. A value filtered on a dimension its model declares `type: 'text'` is now held across days, since a text field compares it as text. `mb pages plan` shows those queries as `every_day`. The catalog lists the text dimensions (`text_fields`), so run `mb build` and deploy to get it. A dimension that declares no type, or another, is judged as before, and the value is still part of the key, so one key's SQL never stands for another's ([#956](https://github.com/enum-studio/metrics-book/pull/956)).
+- An entity page opened for a key that no row has answers "Page not found", as a missing page does, instead of an empty page with the key as its title. Its tabs, `get_page` and `mb page export --parameter` answer the same. A key the reader may not see, through a row rule, a policy tag or a dataset they may not query, gets the same answer. An entity with nothing in the period still opens ([#950](https://github.com/enum-studio/metrics-book/pull/950)).
+- A publish or a rollback that fails while it copies the marts, before the warehouse switches, clears its publish intent. It stayed pending until a later publish passed, and until then every data read was masked by the tags of both runs and every page read went to the warehouse. A failure whose outcome is unknown, such as a BigQuery switch that stops part way, still leaves the intent pending ([#938](https://github.com/enum-studio/metrics-book/pull/938)).
+- A table whose rows open as a whole no longer scrolls 15 px sideways when it scrolls down. A matrix row's click area was sized to the frame including the room of its vertical scrollbar; it now spans only what the frame shows ([#968](https://github.com/enum-studio/metrics-book/pull/968)).
+- A benchmark's load names the record types it loads. It named none, loaded an empty source and
+  DuckDB refused it ([#935](https://github.com/enum-studio/metrics-book/pull/935)).
+- The raw lake's load picks dlt's JSON library before it imports dlt, as every other module of the core
+  does. 0.5.31 imported dlt there first. dlt still used simplejson, because the guard was already
+  loaded through another import ([#947](https://github.com/enum-studio/metrics-book/pull/947)).
+- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true`
+  (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden
+  dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove
+  `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says
+  the row dimension may be hidden ([#943](https://github.com/enum-studio/metrics-book/pull/943)).
+- A report preview of the sign-in page no longer fails as not settled on a busy host: it waits for
+  the page's fonts in a way the page's script policy allows ([#942](https://github.com/enum-studio/metrics-book/pull/942)).
+- App backups leave out `record_publish_change`, which says which saved records the served marts
+  hold. Backups leave the marts out, so restored counts would describe another warehouse. After a
+  restore the table starts empty, and the next chain serves every save from before it
+  ([#957](https://github.com/enum-studio/metrics-book/pull/957)).
+- `mb check` asks the warehouse traits which warehouse keeps a raw lake, instead of naming
+  `duckdb` outside the warehouse code. `warehouse_traits.yml` gives `duckdb` a `local_file` trait.
+  The check refuses and allows the same projects as before ([#966](https://github.com/enum-studio/metrics-book/pull/966)).
+- For the core's own development, the agent eval grader runs every dbt harness of its file phase sealed: DuckDB starts with external access off and its configuration locked, so a check misclassified into that phase could not rewrite another check's private copy of the project, which the phase's snapshot of the graded tree does not see. `MB_DBT_SEALED=1` seals every dbt harness of a process ([#940](https://github.com/enum-studio/metrics-book/pull/940)).
+
+**After you upgrade**
+
+- Run `mb upgrade 0.5.32` and commit the result. It rewrites `compose.yml` and the topic files on
+  records, pages, page tables and host setup. The api applies its migration when it starts.
+- On the server, in the project's checkout, run `mb sizing apply` again and recreate `jobs`, `anfra`
+  and `postgres` with `dc up -d jobs anfra postgres`, so Postgres gets the memory and settings of
+  the new sizing.
+- Run `mb build` and deploy, so the catalog lists the text dimensions and entity pages keep their
+  compiled SQL.
+- A project that installed the sample shop gets the new wording of `records/budget.yml` and the
+  records source's description with `mb templates install ecommerce`.
 
 ## 0.5.31 (2026-12-22)
 

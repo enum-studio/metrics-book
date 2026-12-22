@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "./data";
@@ -194,5 +195,116 @@ it.each([true, false])(
         (item) => item.textContent,
       ),
     ).toEqual(["Download image"]);
+  },
+);
+
+it.each([
+  ["a guide's own period on a page without filters", "equation", [], true],
+  [
+    "the page's period where it has a filter bar",
+    "equation",
+    ["period"],
+    false,
+  ],
+  ["a bridge's own period on any page", "bridge", ["period"], true],
+])("names %s in an export", async (_, kind, filters, own) => {
+  await openAt("/pages/sales/overview?export=pptx", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      kind: "guide",
+      filters,
+      filter_definitions: filters.map((name) => ({
+        name,
+        kind: "period" as const,
+      })),
+      exports: ["pdf", "pptx"],
+      sections: [
+        {
+          blocks: [
+            { prose: { text: "How it adds up" } },
+            { [kind]: { metric: { dataset: "shop", metric: "sales" } } },
+          ],
+        },
+      ],
+    });
+  });
+  const dates = document.querySelector("[data-export-filters]")?.textContent;
+  expect(dates?.startsWith("Last 90 days against last year")).toBe(own);
+});
+
+it.each([
+  ["", true],
+  ["?export=pdf", false],
+])("lists a guide's sections at %s only on screen", async (search, listed) => {
+  await openAt(`/pages/sales/overview${search}`, (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      kind: "guide",
+      exports: ["pdf"],
+      sections: [
+        { title: "One", blocks: [{ prose: { text: "First" } }] },
+        { title: "Two", blocks: [{ prose: { text: "Second" } }] },
+      ],
+    });
+  });
+  expect(document.body.textContent).toContain("Second");
+  expect(document.querySelector("[data-on-this-page]") !== null).toBe(listed);
+});
+
+it("reads a guide's 90 days up to the day its export was asked for", async () => {
+  let queries: QueryClient | undefined;
+  const metric = { dataset: "shop", metric: "sales" };
+  await openAt("/pages/sales/overview?export=pptx", (client) => {
+    queries = client;
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      kind: "guide",
+      filters: [],
+      filter_definitions: [],
+      exports: ["pdf", "pptx"],
+      reference_date: "2026-03-10",
+      sections: [{ blocks: [{ bridge: { metric } }, { drivers: { metric } }] }],
+    });
+  });
+  const asked = queries
+    ?.getQueryCache()
+    .findAll({ queryKey: ["guide"] })
+    .map(({ queryKey }) => queryKey);
+  const ranges = {
+    range: { start: "2025-12-11", end: "2026-03-10" },
+    comparison: { start: "2024-12-11", end: "2025-03-10" },
+  };
+  expect(asked).toEqual([
+    ["guide", "bridge", metric, ranges],
+    ["guide", "drivers", metric, ranges],
+  ]);
+  expect(document.querySelector("[data-export-filters]")?.textContent).toMatch(
+    /^Last 90 days against last year/u,
+  );
+});
+
+it.each([
+  ["bridge", true],
+  ["equation", false],
+])(
+  "names a page's filter above a picture of its %s only where it holds",
+  async (kind, whole) => {
+    await openAt("/pages/sales/overview?export=pptx&country=DK", (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        filters: ["period", "country"],
+        exports: ["pdf", "pptx"],
+        sections: [
+          {
+            blocks: [
+              { [kind]: { metric: { dataset: "shop", metric: "sales" } } },
+            ],
+          },
+        ],
+      });
+    });
+    const words = document.querySelector("[data-export-filters]")?.textContent;
+    expect(words?.includes("Page filters not applied")).toBe(whole);
+    expect(words?.includes("Country: DK")).toBe(!whole);
   },
 );

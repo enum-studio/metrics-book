@@ -25,7 +25,14 @@ import { pagesSearch } from "../url-state";
 import { isGuidePage, pageQuery, shellQuery } from "./data";
 import { entityHead } from "./entity";
 import { ChooseEntity, EntitySwitcher } from "./entity-picker";
-import { ChooseNeeded, FilterBar } from "./filter-bar";
+import { ShellFiltersContext } from "./blocks/shell-filters";
+import {
+  ChooseNeeded,
+  FilterBar,
+  useRemoveFilter,
+  useSetFilter,
+} from "./filter-bar";
+import { RowFilterHostContext } from "./blocks/table/row-filter-host";
 import { chosenFilters } from "./narrowing";
 import {
   filtersOf,
@@ -90,6 +97,8 @@ export default function PageScreen() {
     sharing: format === undefined && !choosing,
   });
   const values = usePageFilters(shared.search);
+  const setFilter = useSetFilter();
+  const removeFilter = useRemoveFilter();
   // The page's filters as it offers them, and the needed ones still open:
   // until there is none the page reads nothing and offers their values.
   const declared = useMemo(
@@ -521,78 +530,89 @@ export default function PageScreen() {
       <BlockControls.Provider value={fill ? undefined : blockControls}>
         <PageReadContext.Provider value={reading ? readOptions : undefined}>
           <ClearFilters.Provider value={clear}>
-            {format !== undefined && controls}
-            <BlockChoicesContext.Provider
-              value={format === undefined ? liveChoices : presentChoices}
-            >
-              <PageContent
-                key={path}
-                blocks={BLOCKS}
-                exportFormat={format}
-                controls={format === undefined ? controls : undefined}
-                waiting={
-                  open && (
-                    <ChooseNeeded
-                      key={open.name}
-                      filter={open}
-                      chosen={chosenFilters(
-                        declared,
-                        values.dimensions,
-                        shell.data.filters,
-                      )}
-                    />
-                  )
-                }
-                tabs={
-                  format === undefined && page.data.family !== null ? (
-                    // The opened address: an entity page's tab paths carry its key.
-                    <PageTabs
-                      family={page.data.family}
-                      open={path}
-                      row={tabsRow}
-                    />
-                  ) : undefined
-                }
-                actions={onBar ? undefined : actionsNode}
-                entity={
-                  format === undefined && parameter?.choices !== undefined ? (
-                    <EntitySwitcher
-                      page={page.data}
-                      parameter={parameter}
-                      filters={linkFilters}
-                    />
-                  ) : undefined
-                }
-                eyebrow={guide?.eyebrow}
-                period={period}
-                page={page.data}
-                filters={values}
-                theme={theme}
-                metricSearch={{
-                  value:
-                    typeof search.metric_search === "string"
-                      ? search.metric_search
-                      : "",
-                  change: (value) => {
-                    void navigate({
-                      search: (previous) => ({
-                        ...previous,
-                        metric_search: value,
-                      }),
-                      replace: true,
-                      resetScroll: false,
-                    });
-                  },
+            <ShellFiltersContext.Provider value={shell.data.filters}>
+              <RowFilterHostContext.Provider
+                value={{
+                  filters: declared,
+                  set: setFilter,
+                  remove: removeFilter,
                 }}
-              />
-            </BlockChoicesContext.Provider>
-            {resource && !waiting && placed.questionsBelow && (
-              <QuestionsPart
-                guide={page.data.kind === "guide"}
-                path={path}
-                label={page.data.title}
-              />
-            )}
+              >
+                {format !== undefined && controls}
+                <BlockChoicesContext.Provider
+                  value={format === undefined ? liveChoices : presentChoices}
+                >
+                  <PageContent
+                    key={path}
+                    blocks={BLOCKS}
+                    exportFormat={format}
+                    controls={format === undefined ? controls : undefined}
+                    waiting={
+                      open && (
+                        <ChooseNeeded
+                          key={open.name}
+                          filter={open}
+                          chosen={chosenFilters(
+                            declared,
+                            values.dimensions,
+                            shell.data.filters,
+                          )}
+                        />
+                      )
+                    }
+                    tabs={
+                      format === undefined && page.data.family !== null ? (
+                        // The opened address: an entity page's tab paths carry its key.
+                        <PageTabs
+                          family={page.data.family}
+                          open={path}
+                          row={tabsRow}
+                        />
+                      ) : undefined
+                    }
+                    actions={onBar ? undefined : actionsNode}
+                    entity={
+                      format === undefined &&
+                      parameter?.choices !== undefined ? (
+                        <EntitySwitcher
+                          page={page.data}
+                          parameter={parameter}
+                          filters={linkFilters}
+                        />
+                      ) : undefined
+                    }
+                    eyebrow={guide?.eyebrow}
+                    period={period}
+                    page={page.data}
+                    filters={values}
+                    theme={theme}
+                    metricSearch={{
+                      value:
+                        typeof search.metric_search === "string"
+                          ? search.metric_search
+                          : "",
+                      change: (value) => {
+                        void navigate({
+                          search: (previous) => ({
+                            ...previous,
+                            metric_search: value,
+                          }),
+                          replace: true,
+                          resetScroll: false,
+                        });
+                      },
+                    }}
+                  />
+                </BlockChoicesContext.Provider>
+                {resource && !waiting && placed.questionsBelow && (
+                  <QuestionsPart
+                    guide={page.data.kind === "guide"}
+                    path={path}
+                    label={page.data.title}
+                  />
+                )}
+              </RowFilterHostContext.Provider>
+            </ShellFiltersContext.Provider>
           </ClearFilters.Provider>
         </PageReadContext.Provider>
       </BlockControls.Provider>

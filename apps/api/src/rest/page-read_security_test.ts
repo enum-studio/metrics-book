@@ -20,6 +20,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import {
   fixtureSemanticDigest,
@@ -47,6 +48,7 @@ import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import {
+  entitiesAql,
   scalarAql,
   tableRowsFilter,
   tableTotalQuery,
@@ -55,6 +57,7 @@ import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { clearerThan } from "../services/clear-evidence.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
+import { createEntityLookup } from "../services/entity-lookup.js";
 import { createHiddenNumbers } from "../services/hidden-numbers.js";
 import { createPins, createTargetResolver } from "../services/pins.js";
 import type { AlertService } from "../services/alerts.js";
@@ -76,6 +79,7 @@ import {
   PREFETCH_HEADER,
   prefetching,
 } from "../services/page-prefetch.js";
+import { createPageMarkdown } from "../services/page-markdown.js";
 import { createPageService } from "../services/pages.js";
 import { createSaved } from "../services/saved.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
@@ -136,6 +140,8 @@ const GROSS = {
   metric: "total_gross_sales_excl_vat",
 };
 const METRIC = `metric:${SALES.dataset}.${SALES.metric}`;
+// A filter on it reaches no metric but those that count returns.
+const REASON = "fct_orders_base__returns.return_reason";
 const COUNTRY_FIELD = "fct_orders_base__orders.shipping_country_code";
 const page = (
   path: string,
@@ -384,6 +390,7 @@ const pages: PageCatalog = {
       { name: "period", kind: "period", default: "last_30_days" },
       { name: "compare", kind: "compare", default: "prior_year" },
       { name: "country", kind: "dimension", dimension: COUNTRY_FIELD },
+      { name: "reason", kind: "dimension", dimension: REASON },
     ],
     exports: [],
     csv: false,
@@ -501,6 +508,21 @@ const pages: PageCatalog = {
       ...BY_MARKET,
       parent: MARKET,
       tab: "Gross",
+    },
+    // Costs, which only finance may read, follow neither the reason filter nor
+    // the reason rows.
+    {
+      ...page("sales/unfollowed", "everyone", []),
+      filters: ["reason"],
+      exports: ["markdown"],
+      sections: [
+        {
+          blocks: [
+            { kpi_tiles: { metrics: [COGS], period: false } },
+            { table: { rows: REASON, columns: [COGS], period: false } },
+          ],
+        },
+      ],
     },
     // Five tile blocks: the first screen's four merge into one query and the
     // fifth runs on its own after them.
@@ -1138,6 +1160,94 @@ describe("a page read's audit rows", () => {
     expect(engineCalls).toEqual([]);
     expect(parts(lines)).toEqual([]);
     expect(lines.some((line) => "done" in line)).toBe(false);
+  });
+});
+
+describe("an entity page's key", () => {
+  // The countries page reads its markets from the dataset the country rule scopes.
+  const entityPages: PageCatalog = {
+    ...pages,
+    pages: pages.pages.map((entry) =>
+      entry.path === "countries/[market]"
+        ? { ...entry, entity_datasets: [GROSS.dataset] }
+        : entry,
+    ),
+  };
+  /** The page service as the api builds it, its key looked up by the read's own queries. */
+  const entityService = (rules: readonly RowRule[]) => {
+    const { queries } = services(rules);
+    return createPageService({
+      pool,
+      pages: entityPages,
+      authorizer,
+      catalog: {
+        ...fixture.datasets,
+        semanticSourceDigest: fixtureSemanticDigest(),
+        rowRules: (name) => (name === "ecommerce_sales" ? rules : []),
+        rowJoins: () => JOINS,
+      },
+      catalogService: fixture.catalog,
+      audit: fixture.audit,
+      entities: createEntityLookup(
+        () => queries,
+        createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+      ),
+    });
+  };
+  /** The key a page opened for, or every field of its refusal. */
+  const opened = (
+    service: ReturnType<typeof entityService>,
+    reader: Principal,
+    path: string,
+  ) =>
+    service.getPage(reader, path, randomUUID()).then(
+      (page) => page.parameter?.value,
+      (error: unknown) =>
+        error instanceof ServiceError
+          ? {
+              ...Object.fromEntries(Object.entries(error)),
+              name: error.name,
+              message: error.message,
+            }
+          : error,
+    );
+
+  it("answers a key a row rule hides from the reader exactly as a key no row has, and as a missing page", async () => {
+    const viewer = person(["viewer"]);
+    // The markets orders ship to, as a reader no rule scopes sees them.
+    const listed = await services().queries.queryDataset(viewer, {
+      dataset: GROSS.dataset,
+      aql: entitiesAql(COUNTRY_FIELD, null),
+      input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
+    });
+    const markets = listed.result.records.flatMap(([value]) =>
+      typeof value === "string" ? [value] : [],
+    );
+    expect(markets).toContain("DK");
+    const other = markets.find((market) => market !== "DK");
+    if (other === undefined) throw new Error("the fixture ships to DK only");
+    // Without the rule, the other market is a page like Denmark's.
+    expect(await opened(entityService([]), viewer, `countries/${other}`)).toBe(
+      other,
+    );
+
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...viewer, attributes: { markets: ["DK"] } };
+    const ruled = entityService([COUNTRY]);
+    const missing = await opened(ruled, denmark, "no/such");
+    expect(missing).toMatchObject({ status: 404, code: "page_not_found" });
+    expect(await opened(ruled, denmark, "countries/DK")).toBe("DK");
+    for (const path of [
+      // No order ships there.
+      "countries/ZZ",
+      // Orders ship there, outside the reader's markets.
+      `countries/${other}`,
+    ])
+      expect(await opened(ruled, denmark, path), path).toStrictEqual(missing);
+    // A reader the rule gives no market sees none.
+    expect(await opened(ruled, viewer, "countries/DK")).toStrictEqual(missing);
   });
 });
 
@@ -3928,6 +4038,150 @@ describe("a pivot's parts", () => {
   });
 });
 
+describe("the figures a page's filters do not reach", () => {
+  const PATH = "sales/unfollowed";
+  const COLUMN = `dbt_column:${REASON}`;
+  const DATASET = `dataset:${COGS.dataset}`;
+  const JOIN = {
+    from: { model: "fct_orders_base__returns", field: "order_id" },
+    to: { model: "fct_orders_base__orders", field: "order_id" },
+    cardinality: "many_to_one",
+    active: true,
+    direction: "one_way",
+  };
+  const RELATIONSHIP = `relationship:${COGS.dataset}/${JOIN.from.model}.order_id>${JOIN.to.model}.order_id`;
+  const FILTERS = { reason: ["size_too_small"] };
+  const pii = tagPolicy("pii", "Identifies a single person.", {
+    mask: "sha256",
+    aggregates: "count_only",
+  });
+  const finance = ["viewer", "finance_viewer"];
+
+  beforeEach(async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'return_reason', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_profit']),
+              ($2, 'dimension', 'semantic', $3, '{}'::jsonb, array['ecommerce_profit'])`,
+      [COLUMN, `dimension:${REASON}`, REASON],
+    );
+    // What a sync writes of the dataset's joins: without it nothing is known
+    // to be missed, and every test below would pass on an empty answer.
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs)
+       values ($1, 'relationship', 'semantic', $1, $2, array[$2::text], $3)`,
+      [RELATIONSHIP, COGS.dataset, JSON.stringify(JOIN)],
+    );
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"uncatalogued_joins":[]}'::jsonb where id=$1`,
+      [DATASET],
+    );
+  });
+  afterEach(async () => {
+    await migrator.query("delete from catalog_node where id=any($1::text[])", [
+      [COLUMN, `dimension:${REASON}`, RELATIONSHIP],
+    ]);
+    await migrator.query(
+      "update catalog_node set attrs = attrs - 'uncatalogued_joins' where id=$1",
+      [DATASET],
+    );
+    await migrator.query(
+      "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id=$1",
+      [`metric:${COGS.dataset}.${COGS.metric}`],
+    );
+  });
+
+  /** What the page read's last line says of costs, and all of that line. */
+  async function lastLine(roles: string[]) {
+    const { lines } = await readLines(person(roles), PATH, randomUUID(), [], {
+      filters: FILTERS,
+    });
+    const last = lines.at(-1);
+    if (last === undefined || !("done" in last))
+      throw new Error("No done line");
+    return {
+      costs: (last.unapplied ?? []).filter(
+        ({ dataset }) => dataset === COGS.dataset,
+      ),
+      text: JSON.stringify(last.unapplied ?? []),
+    };
+  }
+  /** The page as get_page and the Markdown export write it. */
+  async function markdown(roles: string[], filters: typeof FILTERS) {
+    const { pageService, queries } = services();
+    const reader = person(roles);
+    return createPageMarkdown({
+      ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
+      queries,
+      catalog: fixture.catalog,
+      records: { listByKeys: () => Promise.reject(new Error("unused")) },
+      alerts: { evaluate: () => Promise.reject(new Error("unused")) },
+      now: () => NOW,
+    })(reader, await pageService.getPage(reader, PATH, randomUUID()), filters);
+  }
+
+  it("names the metric and the field to a reader who may see both", async () => {
+    const reader = [...finance, "pii_reader"];
+    const missed = { ...COGS, field: REASON };
+    expect((await lastLine(reader)).costs).toEqual([
+      { block: "0.0", ...missed, kind: "filter", filter: "reason" },
+      { block: "0.1", ...missed, kind: "filter", filter: "reason" },
+      { block: "0.1", ...missed, kind: "rows" },
+    ]);
+    const text = await markdown(reader, FILTERS);
+    expect(text).toContain("is not filtered by reason.");
+    // Markdown escapes the field's underscores.
+    expect(text.replaceAll("\\", "")).toContain(`does not split by ${REASON}`);
+  });
+
+  it("says nothing of a dataset the reader may not open", async () => {
+    for (const roles of [["viewer"], ["viewer", "pii_reader"]]) {
+      const { costs, text } = await lastLine(roles);
+      expect(costs).toEqual([]);
+      expect(text).not.toContain(COGS.metric);
+      expect(text).not.toContain(COGS.dataset);
+      const written = await markdown(roles, FILTERS);
+      expect(written).not.toContain(COGS.metric);
+      expect(written).not.toContain("does not split by");
+    }
+  });
+
+  it("says that a filter is missed, and not which, to a reader who sees its field masked", async () => {
+    const { costs, text } = await lastLine(finance);
+    expect(costs).toEqual([
+      { block: "0.0", ...COGS, kind: "filter" },
+      { block: "0.1", ...COGS, kind: "filter" },
+      { block: "0.1", ...COGS, kind: "rows" },
+    ]);
+    expect(text).not.toContain("reason");
+    const written = await markdown(finance, FILTERS);
+    expect(written).toContain("is not filtered by one of the page's filters.");
+    expect(written).not.toContain("not filtered by reason");
+    expect(written).not.toContain("does not split by");
+  });
+
+  it("says nothing of a metric withheld from the reader", async () => {
+    expect((await lastLine(finance)).costs).toHaveLength(3);
+    const cost = tagPolicy("cost", "What a supplier is paid.", {
+      mask: null,
+      aggregates: "deny",
+    });
+    policies = new Map([
+      [pii.tag, pii],
+      [cost.tag, cost],
+    ]);
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["cost"],"policy_tags_own":["cost"]}'::jsonb where id=$1`,
+      [`metric:${COGS.dataset}.${COGS.metric}`],
+    );
+    expect((await lastLine(finance)).costs).toEqual([]);
+    expect(await markdown(finance, FILTERS)).not.toMatch(
+      /is not filtered by|does not split by|repeats one total/u,
+    );
+  });
+});
+
 describe("a metric no aggregate of may reach the reader", () => {
   const cost = tagPolicy("cost", "What a supplier is paid.", {
     mask: null,
@@ -4268,6 +4522,47 @@ describe("a metric no aggregate of may reach the reader", () => {
       expect((await listed.getShell(visitor)).home).toEqual({
         metrics: [GROSS, SALES],
       });
+      // A team's own list in shell.yml loses a withheld number the same way.
+      const teamed = createPageService({
+        pool,
+        pages: {
+          ...pages,
+          shell: {
+            ...pages.shell,
+            groups: pages.shell.groups.map((group, index) =>
+              index === 0 ? { ...group, teams: ["sales_team"] } : group,
+            ),
+            home: { teams: [{ team: "sales_team", metrics: [GROSS, SALES] }] },
+          },
+        },
+        authorizer,
+        catalog: fixture.datasets,
+        catalogService: fixture.catalog,
+        audit: fixture.audit,
+        hidden,
+      });
+      const teamList = async (principal: Principal) =>
+        (await teamed.getShell(principal, randomUUID(), { home: true }))
+          .home_teams;
+      const member = (roles: string[]): Principal => ({
+        kind: "person",
+        id: without.id,
+        roles,
+        attributes: {},
+        via: "browser",
+        client_id: null,
+      });
+      expect(await teamList(member(["viewer", "sales_team"]))).toEqual([
+        { team: "sales_team", metrics: [SALES], member: true },
+      ]);
+      expect(
+        await teamList(member(["viewer", "cost_reader", "sales_team"])),
+      ).toEqual([
+        { team: "sales_team", metrics: [GROSS, SALES], member: true },
+      ]);
+      expect(await teamList(visitor)).toEqual([
+        { team: "sales_team", metrics: [SALES], member: false },
+      ]);
 
       for (const { cookie, id, roles, state } of [
         { ...without, roles: ["viewer"], state: "hidden" },

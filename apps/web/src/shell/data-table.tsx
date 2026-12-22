@@ -26,6 +26,8 @@ export type Column =
        * from assistive technology: the column header already announces it.
        */
       card?: ReactNode;
+      /** What a mark in `heading` says, for a screen reader where cards hide the heading. */
+      said?: string;
       sort?: "ascending" | "descending";
     };
 const labelOf = (column: Column | undefined) =>
@@ -116,6 +118,28 @@ export function DataTable({
     if (count > 0) setShort(true);
     onAway?.(count);
   }, [onAway, count]);
+  // A frame that scrolls down holds back room for its scrollbar, but a
+  // container query (the width a linked row's click area spans) still
+  // measures the whole frame. The room is written on the frame so that area
+  // can leave it out, and a row's link adds no sideways scroll.
+  useEffect(() => {
+    const box = frame.current;
+    if (!matrix || box === null || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const measure = () => {
+      const room = Math.max(0, box.offsetWidth - box.clientWidth);
+      box.style.setProperty("--mb-frame-gutter", `${String(room)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (box.firstElementChild !== null) observer.observe(box.firstElementChild);
+    return () => {
+      observer.disconnect();
+      box.style.removeProperty("--mb-frame-gutter");
+    };
+  }, [matrix]);
   return (
     <Head value={head}>
       <Matrix value={matrix}>
@@ -166,6 +190,11 @@ export function DataTable({
                             {!matrix && (
                               <span className="data-heading-text">
                                 {column.label}
+                                {column.said !== undefined && (
+                                  <span className="sr-only">
+                                    {`. ${column.said}`}
+                                  </span>
+                                )}
                               </span>
                             )}
                           </>

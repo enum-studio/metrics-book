@@ -79,6 +79,7 @@
       "minProperties": 1,
       "description": "What an entity page says of the open entity on one line under its name, in place of a table with one row: its status as a chip and up to six facts. The page's tabs show it too. A dimension shows the entity's own value, with no period; a metric shows its value for the page's period and filters. A masked field shows masked.",
       "properties": {
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "dataset": {
           "type": "string",
           "minLength": 1,
@@ -349,7 +350,7 @@
         "metrics": {
           "type": "array",
           "items": {
-            "errorMessage": "an entry is a metric's name, or {metric, label, where, breakdown} with where a breakdown name and one value or a list of 1 to 20 different ones",
+            "errorMessage": "an entry is a metric's name, or {metric, label, where, breakdown, link} with where a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -368,6 +369,12 @@
                     "pattern": "^[a-z][a-z0-9_]*$",
                     "description": "This tile's own breakdown, in place of the block's; none keeps the tile as it is.",
                     "examples": ["category"]
+                  },
+                  "link": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The page the tile's number opens, with the same group as the number: its where values, the page's filters and period. The page lists a filter on each where field, and the period for a dated metric. The metric's name still opens its definition. A tile that unfolds by a breakdown keeps the link, and its parts open nothing. Not with draw.",
+                    "examples": ["retention/at-risk"]
                   },
                   "label": {
                     "type": "string",
@@ -419,6 +426,22 @@
         },
         "sparkline": {
           "type": "boolean"
+        },
+        "period": {
+          "const": false,
+          "description": "Read the tiles without the page's period, such as figures that sum up a list of how things stand now: each figure and breakdown covers every date, so a snapshot metric reads its latest loaded day and a count or amount its total, as the Total row of a table with period: false does. Every other filter still narrows them. The tiles say Latest and show no change. Not with sparkline, which draws the period's weeks."
+        },
+        "ignores": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "What a metric of this block does not follow, and is meant not to: each metric with the names it ignores, a page filter's name, the entity page's parameter or, on a table, pivot or map, the field its rows are, as model.field. mb check refuses a figure that a filter or the rows do not reach unless it is named here, and a name here that does reach it. The page still marks the figure.",
+          "examples": [{ "number_of_partners": ["market"] }],
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          }
         },
         "exports": {
           "$ref": "#/properties/exports"
@@ -552,13 +575,14 @@
           "type": "boolean",
           "default": true
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
       },
       "required": ["metrics"],
       "dependentRequired": { "window": ["grain"] },
-      "description": "Metric lines over time and their comparison. A draw: function reads the trend's notes in Anfra.block.data[i].annotations: each has id, date (its first day), to (its last, or null for one day), text and narrow.",
+      "description": "Metric lines over time and their comparison. A month grain compares with a year earlier, whatever the page's comparison; a draw: function reads what was compared in Anfra.block.data[i].comparison (start, end and name, or null). A draw: function reads the trend's notes in Anfra.block.data[i].annotations: each has id, date (its first day), to (its last, or null for one day), text and narrow.",
       "examples": [
         {
           "metrics": ["number_of_partners"],
@@ -598,8 +622,8 @@
           "default": "full"
         },
         "rows": {
-          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link, breakdown}",
-          "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label and the page its rows open. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
+          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link, filter, breakdown}",
+          "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label, the page its rows open and the page filter a press on a row narrows. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
           "oneOf": [
             {
               "type": "string",
@@ -642,6 +666,12 @@
                         "minLength": 1,
                         "description": "The entity page a row of this dimension opens, as a table's link.",
                         "examples": ["partners/[partner]"]
+                      },
+                      "filter": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The page filter a press on a row of this dimension narrows the page by, as a table's filter.",
+                        "examples": ["market"]
                       },
                       "breakdown": {
                         "type": "string",
@@ -687,7 +717,7 @@
         "columns": {
           "type": "array",
           "items": {
-            "errorMessage": "a column is a name, or {metric}, {dimension} or {record, show}; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
+            "errorMessage": "a column is a name, or {metric}, {dimension} or {record, show}; a dimension takes link, and key only beside it; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -798,9 +828,22 @@
                       "small_reason"
                     ],
                     "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words), count (how many are in that group) and small (true where the row rests on too few data points to be compared: the data decides the limit, never the script) and small_reason (why, in a few words, as the data words it). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
+                  },
+                  "link": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The entity page this column's value opens, for a row that names something it is not itself, such as a contract's customer. Its key is this dimension, or the one in key, by the rules a table's own link has. Not in a drawn table (draw).",
+                    "examples": ["customers/[customer]"]
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The dimension that holds the linked page's key, when this column shows a name instead. It is read with the row, never shown, and is a column of the CSV.",
+                    "examples": ["dim_customers.customer"]
                   }
                 },
-                "required": ["dimension"]
+                "required": ["dimension"],
+                "dependentRequired": { "key": ["link"] }
               },
               {
                 "type": "object",
@@ -841,6 +884,12 @@
           "type": "string",
           "minLength": 1
         },
+        "filter": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of a filter of shell.yml that the page lists, on the dimension of rows. A press on a row's name sets that filter to the row's value, so every block of the page narrows to it, and a second press takes it off. It is the filter bar's own value: the chip shows it, Back undoes it. A row without a value is not pressable. Not with link. A drawn table (draw) does not offer it yet. mb check refuses a filter the page does not list, one on another dimension, and one beside link.",
+          "examples": ["market"]
+        },
         "actions": {
           "type": "array",
           "items": {
@@ -863,14 +912,20 @@
           "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. The table says All dates, unless a script that does not listen with mb.onData draws it. Not with a column's change, which compares two periods."
         },
         "sortable": {
-          "const": false,
-          "description": "For a drawn table (draw): offer no Sort by control, and no sort on the Total row's headings. The rows come in the order of sort and direction, and the script may order them itself. A table without draw keeps its headings' sort."
+          "type": "boolean",
+          "description": "For a drawn table (draw) whose script listens: true puts a Sort by control above the drawing. Left out, there is none, and the rows come in the order of sort and direction; the script may still offer the sort itself with mb.choose. false offers no sort at all. A table without draw keeps its headings' sort."
+        },
+        "screen": {
+          "enum": ["open", "collapsed"],
+          "default": "open",
+          "description": "collapsed: on screen the table sits behind a View table button and starts closed, for numbers a reader may want but a page does not need to show. Printing, the PDF, PowerPoint and Present, and the PNG show it in full, and get_page and Markdown list it in full, as before. The large view of the table is always open."
         },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,
           "description": "Add a Total row, each metric its own query per dataset and never a sum of the rows. true: over everything the page's filters select, rows or not. rows: over the rows the table shows, at most 1,000, headed Total of N rows. Search does not change either, and a text or date metric has none. Not with segments."
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -938,6 +993,7 @@
           "type": "string",
           "minLength": 1
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -1206,6 +1262,7 @@
         "empty_start": {
           "const": "zero"
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -1777,6 +1834,7 @@
           "type": "boolean",
           "default": true
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -1873,6 +1931,7 @@
           "type": "boolean",
           "default": true
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -2137,11 +2196,16 @@
           "default": true,
           "description": "Add each line's change on the page's comparison period, coloured by whether it helps the bottom line."
         },
+        "amounts": {
+          "const": "short",
+          "description": "Write the statement's amounts short: a million with two decimals and a thousand with one, such as AED 13.58M and AED 56.7K, where the brand's language has a short form for the size (English K, M and B). Below a thousand stays whole. The exact amount is the cell's title, and the CSV, the exports of the data and get_page keep exact amounts. Left out, amounts are whole units."
+        },
         "expanded": {
           "type": "boolean",
           "default": true,
           "description": "Open with every group unfolded; false opens with groups folded to their totals."
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -2299,6 +2363,7 @@
             "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
           }
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }

@@ -49,6 +49,7 @@ from metrics_book.dbt_profile import (
     duckdb_memory_limit,
 )
 from metrics_book.output.codes import (
+    BUILD_DUCKDB_HEADROOM,
     EXPORT_UNSEALED_GENERATION,
     PIPELINES_STORE_MOVED,
     PROJECT_UNUSABLE,
@@ -82,6 +83,7 @@ from metrics_book_runner.warehouses import (
     SERVED_SCHEMA,
     SERVING_FILE_MODE,
     ChildEnvironment,
+    EngineLimit,
     OrphanAnswer,
     PrunedGenerations,
     PrunePlan,
@@ -90,6 +92,7 @@ from metrics_book_runner.warehouses import (
     ServingRetirementError,
     StoragePart,
     StorageReport,
+    SwitchOutcomeUnknownError,
     WarehouseError,
     WarehouseRefusal,
     anfra_limits,
@@ -237,7 +240,7 @@ class PublishServedError(WarehouseError):
     pass
 
 
-class PublishOutcomeUnknownError(WarehouseError):
+class PublishOutcomeUnknownError(SwitchOutcomeUnknownError):
     pass
 
 
@@ -1630,6 +1633,24 @@ class DuckdbWarehouse(PruningWarehouse):
             },
         )
 
+    def engine_limit_mib(self, kind: str) -> EngineLimit | None:
+        """DuckDB's own limit in a step: the jobs limit less a build's
+        headroom. A load's headroom also covers what its process held before
+        DuckDB opened, which only the load knew, so for a load this is the
+        most it had. None where that limit leaves DuckDB no budget, as
+        build.duckdb_headroom refuses: the step's own refusal stands."""
+        try:
+            limit = duckdb_memory_limit(CGROUP_ROOT)
+        except RefusalError as error:
+            if error.refusals[0].code == BUILD_DUCKDB_HEADROOM:
+                return None
+            raise
+        return EngineLimit(
+            "DuckDB's own limit",
+            int(limit.removesuffix("MiB")),
+            at_most=kind == "dlt_pipeline",
+        )
+
     def dbt_memory_limit(self) -> str:
         """The dbt connection's memory limit, which the lake steps share."""
         options = self.dbt_target()["config_options"]
@@ -1966,7 +1987,7 @@ class DuckdbWarehouse(PruningWarehouse):
             context,
             threads=self.threads,
             memory_limit=str(self.dbt_memory_limit()),
-            build_bytes=self._build_bytes() if self.raw_lake.exists() else 0,
+            build_bytes=self._build_bytes,
         )
         if not copied:
             self._settle_raw_lake()
@@ -3092,7 +3113,14 @@ class DuckdbWarehouse(PruningWarehouse):
                     and error.field
                     and error.suggestion
                 ):
-                    raise WarehouseError(
+                    # An unknown outcome stays one: it keeps its intent pending
+                    # (jobs/publish.abandon_unless_switched).
+                    kind = (
+                        type(error)
+                        if isinstance(error, SwitchOutcomeUnknownError)
+                        else WarehouseError
+                    )
+                    raise kind(
                         f"{error}: {error.field}; {error.suggestion}",
                         field=error.field,
                         value=error.value,

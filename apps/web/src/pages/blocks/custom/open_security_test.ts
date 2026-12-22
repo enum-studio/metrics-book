@@ -112,7 +112,15 @@ it("opens the declared entity page at its own address from one click, keeping th
       "/pages/stores/A%2FB 50%25",
     );
     expect(address.search).toBe("?country=DK");
+    // Back draws the list anew, and its call at load says so too. Heard here,
+    // that message cannot pass for the reloaded drawing's below: a click looked
+    // for before the drawing is there is a press held as it arrives, which
+    // opens nothing.
+    const redrawn = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("open load: "),
+    });
     await page.goBack();
+    await redrawn;
     await page.locator("main[data-page='stores/list']").waitFor();
     expect(page.url()).toBe(list);
 

@@ -234,3 +234,58 @@ it("drops an invalid waterfall even when it is the only block with a protected f
     [{ blocks: [allowed] }],
   );
 });
+
+it("leaves out a tile's link to a page the reader may not open, and every link when it cannot ask", async () => {
+  tags.set("orders.channel", carries([]));
+  const link = {
+    page: "sales/orders",
+    title: "Orders",
+    filters: { channel: ["x"], period: [] },
+  };
+  const linked = [
+    { blocks: [{ kpi_tiles: { metrics: [{ ...open, link }, whole] } }] },
+  ];
+  const unlinked = [{ blocks: [{ kpi_tiles: { metrics: [open, whole] } }] }];
+  const as = async (
+    mayOpen?: (paths: readonly string[]) => Promise<ReadonlySet<string>>,
+  ) =>
+    (
+      await readableFigures(
+        {
+          pool,
+          authorizer: decide(true),
+          catalog,
+          ...(mayOpen && { mayOpen }),
+        },
+        viewer,
+        [linked],
+        read,
+      )
+    ).pages[0];
+  const asked = vi.fn((paths: readonly string[]) =>
+    Promise.resolve(new Set(paths.filter((path) => path !== "sales/orders"))),
+  );
+  expect(await as(asked)).toEqual(unlinked);
+  expect(asked).toHaveBeenCalledExactlyOnceWith(["sales/orders"]);
+  expect(await as(() => Promise.resolve(new Set(["sales/orders"])))).toEqual(
+    linked,
+  );
+  expect(await as()).toEqual(unlinked);
+});
+
+it("leaves out a masked tile with its link", async () => {
+  tags.set("customers.email", carries(["pii"]));
+  const link = { page: "sales/orders", title: "Orders", filters: {} };
+  const { pages } = await readableFigures(
+    {
+      pool,
+      authorizer: decide(false),
+      catalog,
+      mayOpen: () => Promise.resolve(new Set(["sales/orders"])),
+    },
+    viewer,
+    [[{ blocks: [{ kpi_tiles: { metrics: [whole, { ...closed, link }] } }] }]],
+    read,
+  );
+  expect(JSON.stringify(pages)).not.toContain("sales/orders");
+});

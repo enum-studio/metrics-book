@@ -2,12 +2,13 @@
 
 These are the Phase 10 release decisions. The release workflow and packaging are implemented; the first public release has not shipped.
 
-Before tagging the merge commit, four things pass on that commit:
+Before tagging the merge commit, five things pass on that commit:
 
 1. `uv run python apps/cli/scripts/release.py verify <version>`, which checks that every version source names the version.
 2. `release_dry_run.py --version <version>`, which builds the release and starts its api image, with `--native-only` on a test server (A light dry run, below).
 3. The targeted VM runs, through `stack/dev/test-vm.sh proof`: every `*_security_test` file of the areas the release changed since the previous tag (`git diff --name-only v<previous>..HEAD`), with pytest or Vitest as the file is, and `stack/runner/tests/jobs/incremental_chain_security_test.py` (The incremental sequence before each release, below).
 4. `release.py checks-run <version>`, a step you run before tagging (nothing in `release.yml` calls it): it fails unless the newest `release-checks` run on this commit has finished green (Run the release checks before the tag, below). Start that run by hand when the merge lands; it needs no test server.
+5. The web's browser tests, on a test server: `stack/dev/test-vm.sh proof --minutes 60 <sha> -- pnpm --dir apps/web test:browser --maxWorkers 4` (The web's unit tests in two halves, below).
 
 Once the release workflow has published the wheel, the public demo moves to it: `stack/dev/demo.sh deploy <version>` on the demo host (Public demo, below).
 
@@ -17,7 +18,7 @@ Both use `release_proof_environment()` with `MB_TEST_ROTATION=all`,
 stack, api, web and e2e suites inherit that environment. JSON reports
 `full_test_rotation: true`.
 `release_proof_environment` has one caller, `release.py`'s `verify_heavy_proofs`.
-GitHub Actions runs the release check set first (`release-checks.yml`: ruff, mypy and the fast suite for Python, then ESLint, the type checks and the API unit tests), then `check-tag`, builds and publishes. Every job that builds or publishes needs it, so a red check set publishes nothing. A maintainer can run it by hand before tagging. The full suite stays on the test VM. Pull requests and pushes to main get only the light gate in `ci.yml`, which finishes in under a minute because the owner pays for Actions minutes.
+GitHub Actions runs the release check set first (`release-checks.yml`: ruff, mypy and the fast suite for Python, then ESLint, the type checks, the API unit tests and the web's unit tests that open no browser), then `check-tag`, builds and publishes. Every job that builds or publishes needs it, so a red check set publishes nothing. A maintainer can run it by hand before tagging. The full suite stays on the test VM. Pull requests and pushes to main get only the light gate in `ci.yml`, which finishes in under a minute because the owner pays for Actions minutes.
 E2e runs outside `mb check` because the full release proof can exceed its deliberate 1,800 second deadline. The ordinary check deadline stays unchanged.
 
 ## Run the release checks before the tag
@@ -38,7 +39,19 @@ Stops being right when `main` gets the whole check set before every merge.
 
 **One dry run at a time on a Docker host.** Its registry and builder have fixed names, so a second run refuses with `dry_run.already_running` before it makes anything, and a run removes only a registry or builder its own create made. On 17 December 2026 a second run's cleanup removed the registry of a 0.5.20 dry run in progress.
 
+**The builder's cache outlives the dry run, up to 20 GB.** Its state volume `buildx_buildkit_mb_p10_05_builder0_state` stays so the next dry run on that server starts warm. `mb dev clean` does not remove it, since it carries no test label. BuildKit's own limit is a share of the disk, and by 22 December 2026 the volume held 63 GB on one test server, so the dry run gives its builder a limit of 20 GB. A volume that is already larger shrinks at the next dry run on that server.
+
 Stops being right when a full suite runs before every tag.
+
+## The web's unit tests in two halves
+
+**The web's unit tests that open no browser run in `release-checks.yml`; the files that open one run on a test server before each release.** `pnpm --dir apps/web test:unit` runs the first half and `test:browser` the second. `apps/web/scripts/unit-files.ts` sorts a file by whether it imports `@playwright/test`, so a new test lands in one half by itself, and a test holds the two halves together to every file Vitest finds. GitHub's runner has no browser installed: a file sorted wrongly fails there, it is not skipped.
+
+Until 0.5.32 no workflow ran the web's unit tests, and three files were red on `main` at that release. `look_tokens.test.ts` and `kit-specimen.test.tsx` read files and take about 5 seconds, so they also run on every pull request, in the preview bundle's job. `link-card-browser.test.tsx` opens a browser, so only the server run finds one like it.
+
+Measured on 22 December 2026: the job on GitHub took 203 seconds, 158 of them tests, beside a TypeScript job of 208 seconds, so the check set takes no longer than before. The 43 browser files took 395 seconds with 4 workers on a test server under load. That run found two tests that failed only on a busy machine, `link-card-browser` and `open_security_test`; both got an extra wait, which has not been proven under load yet. A browser test that fails there is a bug in the test or the app, not a reason to run it again until it passes.
+
+Stops being right when the browser half fits the release checks' time.
 
 ## The incremental sequence before each release
 

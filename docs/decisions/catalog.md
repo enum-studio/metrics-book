@@ -459,6 +459,47 @@ connector has an upstream watermark. A blocked branch, missing input evidence
 or truncated input list makes the set incomplete. The older `freshness` field
 still identifies the active publication event.
 
+A load date changes only when a load brought rows (a record type's load
+replaces its table, so it always counts). A load of 0 rows, a chain with
+`skip_load`, a rebuild and a deploy all keep it, so data from a source that
+reads an unchanged copy each night goes behind after 36 hours. Nothing records
+yet that a source confirmed it had no new rows; that would need a mark of its
+own, since a pass with 0 rows does not say why (#985). The catalog job takes the dates
+of the served run whichever commit built it, because a deploy runs that job
+alone before any chain at its commit.
+
+A partial build serves the models it skipped with their old rows, and may build
+others on them. So a raw table takes the last load before the newest build that
+made every model reading it, through any number of models, in one run: a chain
+with a selection that loaded new rows clears no warning on what it did not
+build. After a deploy of a new commit only the last whole build counts, since
+a model that a partial one skipped may have been renamed or removed. Both can
+date a table too old for the models that were built, until the next whole
+build, which every scheduled chain is.
+
+A failed load of a source may have written some of its rows, so only its loads
+after the last failure count. A source that failed and has since passed with 0
+rows alone has no load date until it brings rows, and shows as "No load record".
+
+A source that is meant to bring no new rows, such as a one-time copy, says so
+in its `pipeline.yml` (`frozen:`, with the reason). The catalog marks its raw
+tables, and their inputs carry `frozen: true` beside their date. They never
+count as behind, and a page's age is that of its other inputs, so a warning
+that is always on does not hide a real one. A mistaken mark would hide a broken
+source, so it is a reviewed line in git, and a load says when a frozen source
+brings rows again. An input with no date still warns. The reason stays in git;
+the api answers only the mark.
+
+The dates carry the run they describe. While a newer publish has no catalog job
+behind it (a chain between the two, one whose catalog job failed, a
+`records_refresh`), the api keeps answering the dates it has: they can only be
+too old. After a rollback to a run older than the recorded one, with any
+rollback between the recorded run's publish and the served one's, or when the
+catalog recorded none, each input is listed with a null `loaded_at`, and a page
+counts it as behind. Until 0.5.32 all of these answered no `data_freshness`, so
+a page of old data drew no warning at all. A catalog job that cannot read the
+dates says so in its log (`mbr: catalog.freshness_unread`).
+
 Search holds and embeds the description,
 including Definition and When to use, so "Also called Revenue" remains
 findable. Past a bound, only its start: search holds 100,000 bytes of a
@@ -503,6 +544,11 @@ those fields and keep the same API meaning.
   have the flag, but is omitted from model `fields` and offered dimensions.
   A relationship to a model AML hides is left out, because the ERD has no
   table to draw it on.
+- A metric AML hides stays out of the catalog's lists, search and the home,
+  but a page that draws it is still told of it by the same access rules as a
+  listed metric: its short name on the figure and its inputs in the page's
+  freshness. Whether a metric is listed and how a page writes it are two
+  questions.
 
 ## Agents read the same documentation as people
 

@@ -8,12 +8,13 @@ import { pointsText, shownName } from "../../../shell/text";
 import { driversQuery } from "../guide/queries";
 import {
   answerRanges,
-  currentGuideRanges,
   isHidden,
   NOT_VISIBLE,
   NotVisible,
   PeriodCaption,
+  useGuideRanges,
   useMetricFormat,
+  wholeWords,
 } from "../guide/value";
 import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
@@ -23,7 +24,7 @@ type Drivers = NonNullable<ReturnType<typeof useDrivers>["data"]>;
 type Term = Extract<Drivers["terms"][number], { visible: true }>;
 
 function useDrivers(ref: { dataset: string; metric: string }) {
-  return useQuery(driversQuery(ref, currentGuideRanges()));
+  return useQuery(driversQuery(ref, useGuideRanges()));
 }
 
 const capitalise = (text: string) =>
@@ -61,7 +62,15 @@ function TermRow({ term, brand }: { term: Term; brand: NumberBrand }) {
   );
 }
 
-function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
+function Answer({
+  data,
+  brand,
+  also,
+}: {
+  data: Drivers;
+  brand: NumberBrand;
+  also: readonly string[];
+}) {
   const label = shownName(data, data.metric);
   const collapsed = data.terms.some((term) => !term.visible);
   useCsvLines(
@@ -185,15 +194,17 @@ function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
           </ul>
         </div>
       )}
-      <PeriodCaption {...answerRanges(data.period)} />
+      <PeriodCaption {...answerRanges(data.period)} also={also} />
     </section>
   );
 }
 
 function Loaded({
   reference,
+  also,
 }: {
   reference: { dataset: string; metric: string };
+  also: readonly string[];
 }) {
   const drivers = useDrivers(reference);
   const brand = useQuery(brandQuery);
@@ -203,14 +214,18 @@ function Loaded({
     return <Loading what="what moved it" />;
   if (drivers.data.terms.length === 0 && drivers.data.influences.length === 0)
     return <BlockEmpty>This metric has no product to explain.</BlockEmpty>;
-  return <Answer data={drivers.data} brand={brand.data} />;
+  return <Answer data={drivers.data} brand={brand.data} also={also} />;
 }
 
-export default function DriversBlock({ inputs }: BlockProps) {
+export default function DriversBlock({
+  inputs,
+  filters,
+  parameter,
+}: BlockProps) {
   const reference = metricRef(inputs.metric);
   return reference === undefined ? (
     <BlockEmpty>This block names no metric.</BlockEmpty>
   ) : (
-    <Loaded reference={reference} />
+    <Loaded reference={reference} also={wholeWords(filters, parameter)} />
   );
 }
