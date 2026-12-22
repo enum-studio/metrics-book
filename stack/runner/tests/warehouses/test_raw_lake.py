@@ -692,7 +692,12 @@ def test_a_load_killed_while_it_writes_leaves_a_lake_everyone_can_read(
 ) -> None:
     warehouse = duckdb_warehouse
     load(warehouse, tmp_path, [document(n, 1) for n in range(300)], "append")
-    build_view(warehouse, "stg_docs", "select id from raw_lake.raw_shop.documents")
+    # Only the committed rows in the write-ahead log start with k.
+    build_view(
+        warehouse,
+        "stg_docs",
+        "select id from raw_lake.raw_shop.documents where id like 'k%'",
+    )
     catalog_file = str(warehouse.raw_lake.catalog)
     command = [sys.executable, "-c", KILLED_LOAD, catalog_file]
     killed = subprocess.run([*command, lake.extension_directory()], check=False)
@@ -704,9 +709,8 @@ def test_a_load_killed_while_it_writes_leaves_a_lake_everyone_can_read(
     # Read only, as dbt and a preview open it before the next load or build.
     assert lake_rows(warehouse, count) == [(800,)]
     views = {"view": relation("stg_docs", "staging", raw=False)}
-    assert "k0" in str(warehouse.read_model_previews(views)) or "d0" in str(
-        warehouse.read_model_previews(views)
-    )
+    rows = warehouse.read_model_previews(views)["view"]
+    assert any(str(cell).startswith("k") for row in rows for cell in row), rows
     assert log.exists()
 
     warehouse.clear_stale_build()

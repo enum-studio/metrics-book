@@ -1408,7 +1408,10 @@ class DuckdbWarehouse(PruningWarehouse):
         # Native readers run as the step identity with a process deadline. Load and
         # dbt children still have no deadline, so reject blocking names before launch.
         self._refuse_unsafe_build_paths()
-        self.raw_lake.refuse_lost_catalog()
+        try:
+            self.raw_lake.refuse_lost_catalog()
+        except OSError as error:
+            raise build_file_unsafe(self.raw_lake.folder) from error
         spill = Path(f"{self.build_path}.tmp")
         if os.path.lexists(spill):
             try:
@@ -1938,8 +1941,9 @@ class DuckdbWarehouse(PruningWarehouse):
         ) as error:
             logging.getLogger(__name__).warning(
                 "raw_lake_leftovers_kept: what a stopped load or copy left is still in "
-                "the raw lake's folder (%s)",
+                "the raw lake's folder (%s %s)",
                 type(error).__name__,
+                refusal_code(error),
             )
 
     def _build_bytes(self) -> int:
@@ -3904,6 +3908,19 @@ def build_file_unsafe(path: Path) -> WarehouseError:
         f"build_file_unsafe: {str(path)!r} is not what DuckDB leaves there; a step "
         "planted it, so treat it as an incident and remove it"
     )
+
+
+def refusal_code(error: BaseException) -> str:
+    """The code a refusal starts with, and nothing else of it: the rest may quote a
+    name a step chose."""
+    text = str(error)
+    if isinstance(error, native.WarehouseRefusalError):
+        try:
+            text = str(json.loads(text).get("code", ""))
+        except (ValueError, AttributeError):
+            return ""
+    code = text.split(":", 1)[0]
+    return code if re.fullmatch(r"[a-z][a-z0-9_.]{0,63}", code) else ""
 
 
 def refuse_planted_in(folder: Path) -> None:

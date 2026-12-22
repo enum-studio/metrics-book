@@ -117,7 +117,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
 - **A pipeline with `store: lake` loads into the raw lake**
   (`warehouses/raw_lake*.py`, `docs/specs/2026-12-18-raw-lake.md`), a second
   DuckLake beside the build file that no build restores or publishes. The load
-  child, the weekly `lake_raw_copy` and prune write it; dbt and readers attach it read only as
+  child, the weekly `lake_raw_copy`, the settle step before each load and build
+  (`raw_lake_settle`) and prune write it; dbt and readers attach it read only as
   `raw_lake`. No uid 1001 process opens its catalog with DuckDB.
 - Pushing to `VICTORIAMETRICS_URL` and reporting to `GATUS_URL` happen
   only when each is set.
