@@ -41,20 +41,17 @@ export function dataThrough(freshness?: DataFreshness | null): string | null {
 }
 
 /**
- * The day a metric's rows are whole up to, given the first day of its latest
- * period with rows. A frozen copy counts only when no later period has any:
- * rows after its end show that the metric went on without it.
+ * The day every live input is loaded through: null when one has no load on
+ * record, undefined when there is no live input to say. A frozen copy never
+ * decides it, and neither does an input that is not traced, such as a dbt seed.
  */
-export function wholeThrough(
-  freshness: DataFreshness,
-  latest: string,
-): string | undefined {
-  const through = throughOf(freshness.inputs)?.slice(0, 10);
-  if (through === undefined) return undefined;
-  const copies = freshness.inputs.flatMap(({ frozen, loaded_at }) =>
-    frozen === true && loaded_at !== null ? [loaded_at.slice(0, 10)] : [],
-  );
-  return [through, ...copies.filter((day) => day >= latest)].sort()[0];
+export function liveThrough(
+  freshness?: DataFreshness | null,
+): string | null | undefined {
+  const live = freshness?.inputs.filter((input) => input.frozen !== true) ?? [];
+  if (live.length === 0) return undefined;
+  if (live.some((input) => input.loaded_at === null)) return null;
+  return throughOf(live)?.slice(0, 10) ?? null;
 }
 
 /** True when an input has no recorded load time. */
