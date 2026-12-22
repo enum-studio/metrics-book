@@ -544,8 +544,10 @@ def _untagged_images() -> list[_Labelled]:
 def _inspect_images(
     ids: list[str],
 ) -> list[tuple[_Labelled, list[str], list[str]]]:
+    # .ID, not .Id: a name Docker's own type lacks makes it read the raw JSON,
+    # where an image without labels fails the whole inspect.
     columns = (
-        "{{json .Id}}\t{{json .RepoTags}}\t{{json .Created}}"
+        "{{json .ID}}\t{{json .RepoTags}}\t{{json .Created}}"
         "\t{{json .Metadata.LastTagTime}}\t{{json .Config.Labels}}"
         "\t{{json .RepoDigests}}"
     )
