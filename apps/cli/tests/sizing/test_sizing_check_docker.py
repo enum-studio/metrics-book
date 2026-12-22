@@ -95,8 +95,16 @@ def check(project: str, *arguments: str) -> tuple[int, dict]:
 
 
 def test_check_follows_apply_and_recreate(
-    docker: Callable[..., str], project: str, tmp_path: Path
+    docker: Callable[..., str],
+    project: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The check suggests a change only in a project's checkout.
+    example = Path(__file__).parents[4] / "examples/ecommerce/stack.yml"
+    (tmp_path / "stack.yml").write_text(example.read_text())
+    monkeypatch.delenv("PROJECT_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
     sized, stack = tmp_path / "acme.sizing.env", tmp_path / "acme.env"
     stack.write_text("MB_STACK_CPU_MODE=share\n")
     flags = ("--to", str(sized), "--env-file", str(stack))

@@ -15,6 +15,24 @@ from metrics_book.output import codes
 runner = CliRunner()
 HOST = ("--host-memory", "32g", "--host-cpus", "8")
 MIB = 2**20
+EXAMPLE = Path(__file__).resolve().parents[4] / "examples/ecommerce/stack.yml"
+
+
+def write_project(folder: Path, warehouse: str = "duckdb") -> None:
+    # The text, not a YAML round trip, which would turn its off: keys to false.
+    (folder / "stack.yml").write_text(
+        EXAMPLE.read_text().replace(
+            "warehouse:\n  type: duckdb\n", f"warehouse:\n  type: {warehouse}\n"
+        )
+    )
+
+
+@pytest.fixture(autouse=True)
+def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test runs in a project's checkout, as the command is meant to."""
+    write_project(tmp_path)
+    monkeypatch.delenv("PROJECT_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
 
 
 def containers(text: str, **changed: str) -> list[str]:
@@ -325,15 +343,7 @@ def host_docker(rows: list[str], usage_mib: int) -> sizing.Capture:
 def test_a_neighbours_usage_moving_is_not_drift(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warehouse: str
 ) -> None:
-    example = Path(__file__).resolve().parents[4] / "examples/ecommerce/stack.yml"
-    # The text, not a YAML round trip, which would turn its off: keys to false.
-    (tmp_path / "stack.yml").write_text(
-        example.read_text().replace(
-            "warehouse:\n  type: duckdb\n", f"warehouse:\n  type: {warehouse}\n"
-        )
-    )
-    monkeypatch.delenv("PROJECT_ROOT", raising=False)
-    monkeypatch.chdir(tmp_path)
+    write_project(tmp_path, warehouse)
     sized = tmp_path / "acme.sizing.env"
     monkeypatch.setattr(command, "capture", host_docker([], 2048))
     apply("--to", str(sized), "--project-name", "acme")
@@ -435,3 +445,123 @@ def test_the_neighbour_move_flips_the_slots_it_is_tested_against() -> None:
     for before, after in ((920, 940), (2840, 2860)):
         low, high = derived(16000, 4, before), derived(16000, 4, after)
         assert low[sizing.API_QUERY_SLOTS] != high[sizing.API_QUERY_SLOTS]
+
+
+def test_outside_a_project_a_difference_names_the_checkout_and_no_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_project(tmp_path, "postgres")
+    sized = tmp_path / "acme.sizing.env"
+    apply("--to", str(sized), *HOST)
+    rows = containers(sized.read_text())
+    (tmp_path / "stack.yml").unlink()
+    monkeypatch.setattr(command, "capture", fake_docker(rows, []))
+    arguments = ["sizing", "check", "--to", str(sized), *HOST, "--project-name", "acme"]
+
+    result = runner.invoke(app, [*arguments, "--json"])
+
+    assert result.exit_code == 2, result.stdout
+    document = json.loads(result.stdout)
+    [refusal] = document["refusals"]
+    assert refusal["code"] == codes.PROJECT_UNUSABLE
+    assert "no stack.yml" in refusal["rule"]
+    assert "project's checkout" in refusal["suggestion"]
+    assert document["warehouse"]["source"] == sizing.NO_PROJECT
+    assert "sizing apply" not in result.stdout
+    assert "--force-recreate" not in result.stdout
+
+    text = runner.invoke(app, arguments)
+    assert text.exit_code == 2
+    assert "no stack.yml" in text.output
+    assert "--force-recreate" not in text.output
+
+
+@pytest.mark.parametrize("warehouse", ["duckdb", "postgres"])
+def test_the_output_names_the_warehouse_it_sized_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warehouse: str
+) -> None:
+    write_project(tmp_path, warehouse)
+    sized = tmp_path / "acme.sizing.env"
+    apply("--to", str(sized), *HOST)
+    rows = containers(sized.read_text())
+    code, document = check(monkeypatch, rows, "--to", str(sized), *HOST)
+    assert code == 0, document["refusals"]
+    assert document["warehouse"]["source"].endswith("stack.yml: warehouse.type")
+
+    text = runner.invoke(
+        app,
+        ["sizing", "check", "--to", str(sized), *HOST, "--project-name", "acme"],
+    )
+    assert text.exit_code == 0, text.output
+    assert "stack.yml: warehouse.type" in text.stdout.splitlines()[0]
+
+
+@pytest.mark.parametrize(
+    ("setting", "first", "second"),
+    [
+        ("shared_buffers", "1GB", "1024MB"),
+        ("shared_buffers", "32768", "256MB"),
+        ("effective_cache_size", "262144kB", "256MB"),
+        ("work_mem", "4096", "4MB"),
+        ("maintenance_work_mem", "65536", "64MB"),
+    ],
+)
+def test_a_setting_written_in_another_unit_is_not_drift(
+    setting: str, first: str, second: str
+) -> None:
+    limit = sizing.Limit("postgres", "argument", None, "1MB", setting)
+
+    def behind(wanted: str, running: str) -> bool:
+        return sizing.Compared(
+            "name", "x", "x", (limit,), wanted, (running,)
+        ).containers_behind
+
+    assert not behind(first, second)
+    assert not behind(second, first)
+    assert behind(first, "8MB")
+
+
+def test_a_pinned_postgres_compares_its_settings_exactly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    stack = tmp_path / "acme.env"
+    flags = ("--to", str(sized), "--env-file", str(stack), *HOST)
+    stack.write_text("MB_POSTGRES_MEMORY=2048m\n")
+    apply(*flags)
+    rows = containers(sized.read_text())
+    stack.write_text("MB_POSTGRES_MEMORY=2200m\n")
+
+    code, document = check(monkeypatch, rows, *flags)
+
+    assert code == 1
+    behind = {e["name"] for e in document["values"] if e["file_behind"]}
+    settings = POSTGRES_SETTING_NAMES - {sizing.POSTGRES_SHM_SIZE}
+    assert behind & settings == settings
+
+
+def test_only_the_settings_compose_sizes_are_kept_and_the_last_wins() -> None:
+    text = json.dumps(
+        ["postgres", "-c", "work_mem=4MB", "-c", "other=kept-out", "-c", "work_mem=8MB"]
+    )
+    assert sizing.command_settings(text, {"work_mem"}) == {"work_mem": "8MB"}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "shown"),
+    [
+        ('["-c", "work_mem=hunter2"]', "<not shown>"),
+        ('["-c", "work_mem=4MB; hunter2"]', "<not shown>"),
+        ('["-c", "work_mem"]', sizing.NO_LIMIT),
+        ('{"work_mem": "hunter2"}', sizing.NO_LIMIT),
+        ("hunter2", sizing.NO_LIMIT),
+    ],
+)
+def test_an_argument_that_is_no_size_never_prints_its_value(
+    arguments: str, shown: str
+) -> None:
+    limit = sizing.Limit("postgres", "argument", None, "4MB", "work_mem")
+    running = sizing.Running(
+        "postgres", 0, 0, 0, sizing.command_settings(arguments, {"work_mem"})
+    )
+    assert sizing.running_text(limit, running) == shown

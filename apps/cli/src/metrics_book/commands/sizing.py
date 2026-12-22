@@ -150,6 +150,12 @@ def measure(
     )
 
 
+def warehouse_line(result: sizing.Sizing) -> str:
+    return (
+        f"warehouse: {result.warehouse or 'not postgres'} ({result.warehouse_source})"
+    )
+
+
 def summary(result: sizing.Sizing) -> str:
     lines = [
         f"host: {result.host.memory_mib} MiB, {result.host.cpus} CPUs "
@@ -158,7 +164,7 @@ def summary(result: sizing.Sizing) -> str:
         f"({result.budget_memory.source}), "
         f"{sizing.cpus_text(result.budget_cpus.value)} CPUs "
         f"({result.budget_cpus.source}), CPU mode {result.cpu_mode}",
-        f"warehouse: {result.warehouse or 'not postgres'} ({result.warehouse_source})",
+        warehouse_line(result),
     ]
     for name, values in result.services.items():
         cpus = values["cpus"]
@@ -393,8 +399,21 @@ def drift_refusals(
     return refusals
 
 
-def check_text(compared: tuple[sizing.Compared, ...]) -> str:
-    lines = ["name: apply now | sized file | running"]
+def no_project_refusal() -> Refusal:
+    """Outside a project the split is a guess at the warehouse, so a difference
+    from it names no fix: applying it could shrink the service the builds run in."""
+    return Refusal(
+        codes.PROJECT_UNUSABLE,
+        "stack.yml",
+        "not found",
+        "no stack.yml was found from here, and the split depends on the warehouse "
+        "it names, so the values that differ may be right",
+        "Run mb sizing check again in the project's checkout",
+    )
+
+
+def check_text(result: sizing.Sizing, compared: tuple[sizing.Compared, ...]) -> str:
+    lines = [warehouse_line(result), "name: apply now | sized file | running"]
     for each in compared:
         running = ", ".join(each.running) or ("not running" if each.limits else "-")
         lines.append(
@@ -420,15 +439,16 @@ def check(
     write now, with the same options, the sized file --to, and what Docker holds
     for each running container of the compose project: its limits, its /dev/shm
     size and Postgres's startup settings. Run it in the project's checkout: the
-    split follows the warehouse its stack.yml names. Exits 0 when all three
-    agree. Exits 1 with sizing.drift for each value that differs and the
-    command that fixes it: mb sizing apply when the file is behind the host or
-    a setting, recreating the named services when their containers still run
-    with the file's old limits or settings. Run it after every deploy and upgrade, and
-    after resizing the host. Changes nothing.
+    split follows the warehouse its stack.yml names. Where no stack.yml is
+    found, a difference refuses with project.unusable and suggests no change.
+    Exits 0 when all three agree. Exits 1 with sizing.drift for each value that
+    differs and the command that fixes it: mb sizing apply when the file is
+    behind the host or a setting, recreating the named services when their
+    containers still run
+    with the file's old limits or settings. Run it after every deploy and
+    upgrade, and after resizing the host. Changes nothing.
 
-    Example: mb sizing check --to /etc/metrics-book/acme.sizing.env
-    --project-name acme --json
+    Example: mb sizing check --to acme.sizing.env --project-name acme --json
     """
     project = project_name or os.environ.get("COMPOSE_PROJECT_NAME") or None
     if project is None:
@@ -447,12 +467,11 @@ def check(
         raise refusal(error) from None
     compose = sizing.shipped_compose()
     limits = sizing.compose_limits(compose)
-    arguments = {
-        limit.service
-        for feeds in limits.values()
-        for limit in feeds
-        if limit.kind == "argument"
-    }
+    arguments: dict[str, set[str]] = {}
+    for feeds in limits.values():
+        for limit in feeds:
+            if limit.kind == "argument":
+                arguments.setdefault(limit.service, set()).add(limit.argument)
     compared = sizing.compare(
         result.variables(),
         sized_text,
@@ -463,6 +482,9 @@ def check(
         result.cpu_mode,
     )
     refusals = drift_refusals(compared, to, env_file, project, host_memory, host_cpus)
+    unknown = bool(refusals) and result.warehouse_source == sizing.NO_PROJECT
+    if unknown:
+        refusals = [no_project_refusal()]
     emit(
         "sizing check",
         Result(
@@ -481,11 +503,13 @@ def check(
                 "to": str(to),
                 "project": project,
                 "host": result.document()["host"],
+                "warehouse": result.document()["warehouse"],
                 "values": [each.document() for each in compared],
             },
         ),
         json_output=json_output,
-        text=check_text(compared),
+        text=check_text(result, compared),
+        refused_exit=2 if unknown else 1,
     )
 
 

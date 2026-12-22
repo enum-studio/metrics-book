@@ -56,7 +56,7 @@ import math
 import os
 import re
 import tempfile
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1550,7 +1550,15 @@ SHM_EXPRESSION = re.compile(r"\$\{(MB_HOST_\w+):-(\d+[mg])\}")
 ARGUMENT_EXPRESSION = re.compile(r"(\w+)=\$\{(MB_HOST_\w+):-(\w+)\}")
 NO_LIMIT = "none"
 # A running argument's value fit to print back: a plain size, such as 128MB.
-SETTING_VALUE = re.compile(r"\d{1,12}(kB|MB|GB|TB)?")
+SETTING_VALUE = re.compile(r"(\d{1,12})(kB|MB|GB|TB)?")
+UNIT_BYTES = {"kB": 1024, "MB": MIB, "GB": 1024**3, "TB": 1024**4}
+# Postgres's unit for a bare number: 8 kB blocks or kB, by setting.
+SETTING_UNIT_BYTES = {
+    "shared_buffers": 8192,
+    "effective_cache_size": 8192,
+    "maintenance_work_mem": 1024,
+    "work_mem": 1024,
+}
 
 
 @dataclass(frozen=True)
@@ -1622,8 +1630,13 @@ class Compared:
 
     @property
     def containers_behind(self) -> bool:
-        return self.wanted is not None and (
-            not self.running or any(value != self.wanted for value in self.running)
+        if self.wanted is None:
+            return False
+        # An argument is compared by what it sets: 1GB is 1024MB.
+        setting = next((x.argument for x in self.limits if x.kind == "argument"), "")
+        wanted = setting_value(setting, self.wanted)
+        return not self.running or any(
+            setting_value(setting, value) != wanted for value in self.running
         )
 
     def document(self) -> dict[str, object]:
@@ -1637,6 +1650,15 @@ class Compared:
             "file_behind": self.file_behind,
             "containers_behind": self.containers_behind,
         }
+
+
+def setting_value(name: str, text: str) -> int | str:
+    """A Postgres memory setting in bytes; any other text as it is."""
+    match = SETTING_VALUE.fullmatch(text)
+    if match is None:
+        return text
+    unit = UNIT_BYTES[match[2]] if match[2] else SETTING_UNIT_BYTES.get(name)
+    return int(match[1]) * unit if unit else text
 
 
 def compose_limits(compose: Mapping[str, object]) -> dict[str, tuple[Limit, ...]]:
@@ -1799,11 +1821,15 @@ def derived_basis(
 
 
 def running_limits(
-    capture: Capture, project: str, argument_services: Iterable[str] = ()
+    capture: Capture,
+    project: str,
+    arguments: Mapping[str, Collection[str]] | None = None,
 ) -> tuple[Running, ...]:
     """The memory, CPU and /dev/shm limits of each running container of this
-    compose project, and the command arguments of the services named. Only the
-    service label and those fields are read, never an environment."""
+    compose project, and of each service in `arguments` the settings it names
+    there. Only the service label and those fields are read, never an
+    environment."""
+    arguments = arguments or {}
     ids = capture(
         [
             "docker",
@@ -1818,7 +1844,7 @@ def running_limits(
         return ()
     wanted = "".join(
         f'{{{{if eq $service "{name}"}}}}{{{{json .Args}}}}{{{{end}}}}'
-        for name in sorted(set(argument_services))
+        for name in sorted(arguments)
     )
     rows = capture(
         [
@@ -1845,15 +1871,15 @@ def running_limits(
                     int(match[2]),
                     int(match[3]),
                     int(match[4]),
-                    command_settings(match[5]),
+                    command_settings(match[5], arguments.get(match[1], ())),
                 )
             )
     return tuple(sorted(found, key=lambda each: each.service))
 
 
-def command_settings(text: str) -> dict[str, str]:
-    """The name=value settings after each -c in a container's arguments, the
-    last of a name winning, as the server takes them."""
+def command_settings(text: str, names: Collection[str]) -> dict[str, str]:
+    """The settings in `names` after each -c in a container's arguments, the
+    last of a name winning, as the server takes them. No other is kept."""
     try:
         arguments = json.loads(text or "[]")
     except ValueError:
@@ -1864,7 +1890,8 @@ def command_settings(text: str) -> dict[str, str]:
     for flag, argument in itertools.pairwise(arguments):
         if flag == "-c" and isinstance(argument, str) and "=" in argument:
             name, _, value = argument.partition("=")
-            found[name] = value
+            if name in names:
+                found[name] = value
     return found
 
 

@@ -224,7 +224,7 @@ slower. Run `docker compose ps -a anfra` to find the stopped one, then read its 
 
 `metrics_book_container_oom_killed` alerts when the kernel killed a child process for memory in a stack container, such as a dbt step or a Postgres backend. The service's `docker logs` show which step it was. A kill of a container's main process restarts the container in a fresh cgroup, so that one shows as `metrics_book_container_restarted`, not here.
 
-`metrics_book_host_sizing_drift` alerts when the host's memory or CPUs no longer match what `mb sizing apply` sized the stack from. Run `mb sizing apply` again, recreate the sized services and confirm with `mb sizing check`.
+`metrics_book_host_sizing_drift` alerts when the host's memory or CPUs no longer match what `mb sizing apply` sized the stack from. Run `mb sizing apply` again, recreate the sized services and confirm with `mb sizing check`. Run both in the project's checkout: the split depends on the warehouse its `stack.yml` names.
 
 `metrics_book_host_core_handler_enabled` alerts when the host sends core dumps
 to a program or socket for two minutes. `mb ops doctor` refuses that host in

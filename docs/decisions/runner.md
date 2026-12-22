@@ -619,6 +619,8 @@ Why this shape:
   with `sizing.drift` for each value that differs, naming `mb sizing apply`
   when the file is behind the host or a setting, and a forced recreate of the
   named services when the containers still run with the file's old values.
+  Where no `stack.yml` is found the split's warehouse is unknown, so a
+  difference is refused with `project.unusable` and names no change.
   Which sized name feeds which limit, `/dev/shm` size or startup setting it
   reads from `compose.yml`, so a service sized later is compared without a
   change to the check. It reads only the containers' compose service label,
