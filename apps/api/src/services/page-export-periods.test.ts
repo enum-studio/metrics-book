@@ -171,6 +171,35 @@ it("does not unpin a dataset that a drawn table only lists a metric of, for its 
   expect(pins.map(({ dataset }) => dataset)).toEqual(["finance"]);
 });
 
+it("does not unpin a dataset that a drawn table with no columns only lists a metric of", async () => {
+  const pins = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "orders.date" } }),
+      getDataset: () => Promise.reject(new Error("read by the table's own")),
+    },
+    [
+      {
+        blocks: [
+          {
+            table: {
+              rows: "orders.id",
+              dataset: "sales",
+              period: false,
+              draw: "ranked_bars",
+              metrics: [{ dataset: "finance", metric: "cost" }],
+            },
+          },
+          { kpi_tiles: { metrics: [{ dataset: "finance", metric: "cost" }] } },
+        ],
+      },
+    ],
+    ranges,
+    [],
+  );
+  expect(pins.map(({ dataset }) => dataset)).toEqual(["finance"]);
+});
+
 it("still pins the datasets a drawn pivot reads: its metrics are real reads", async () => {
   const pins = await pageExportPeriods(
     principal,
