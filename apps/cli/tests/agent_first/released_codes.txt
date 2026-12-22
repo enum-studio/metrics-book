@@ -557,6 +557,7 @@ policy_tags.upstream_untagged
 policy_tags.value_descriptions_tagged
 policy_tags.value_names_tagged
 policy_tags.value_order_tagged
+policy_tags.value_tones_tagged
 project.assignments_retired
 project.definition_file
 project.input_type
