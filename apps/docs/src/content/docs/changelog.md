@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Fixed**
+
+- A drawn block opens a page with `mb.open` only on the reader's own press in that drawing, once they have arrived: a script that calls it as it loads no longer opens the next page with the click that brought the reader there, and one press opens one page, as a choice or a metric's card does ([#907](https://github.com/enum-studio/metrics-book/issues/907)).
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

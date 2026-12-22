@@ -118,3 +118,58 @@ it("saves and opens through mb only from a click and only what the block declare
     await vite.close();
   }
 }, 60_000);
+
+// The click that brought the reader to the page is still live as the drawing
+// loads: a script that opens a page then must stay where it is (#907).
+it("opens no page with the click that mounted the drawing", async () => {
+  const vite = await startTestVite({
+    name: "custom-block-arrival",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url === "/custom-block-arrival") {
+          response.setHeader("content-type", "text/html");
+          const script = `
+            mb.open("A").then(
+              () => console.log("mb load open: done"),
+              (error) => console.log("mb load open: " + error.message),
+            );`;
+          const html = `<!doctype html><body><button id="arrive">Arrive</button><script type="module">
+        import {mountReport} from "/src/reports/host.ts";
+        import {blockDefinition} from "/src/pages/blocks/custom/index.tsx";
+        import {blockPlugin} from "/src/pages/blocks/custom/bridge.ts";
+        const brand = ${JSON.stringify(DEFAULT_NUMBER_BRAND)};
+        document.getElementById("arrive").onclick = () => {
+          const box = document.body.appendChild(document.createElement("div"));
+          mountReport(box, blockDefinition(${JSON.stringify(script)}), {}, "light", "Drawing", false, brand, {plugins:[blockPlugin({filters:{}, parameter:null, width:"full", inputs:{link:"stores/[store]"}}, [], [], [], async (page) => { console.log("mb opened: " + page); })]});
+        };
+      </script>`;
+          void server
+            .transformIndexHtml("/custom-block-arrival", html)
+            .then((html) => {
+              response.end(html);
+            }, next);
+        } else next();
+      });
+    },
+  });
+  let browser: Browser | undefined;
+  try {
+    const launched = await chromium.launch();
+    browser = launched;
+    const page = await launched.newPage();
+    const said: string[] = [];
+    page.on("console", (message) => {
+      if (message.text().startsWith("mb ")) said.push(message.text());
+    });
+    await page.goto(`${vite.origin}/custom-block-arrival`);
+    await page.getByRole("button", { name: "Arrive" }).click();
+    await expect
+      .poll(() => said)
+      .toEqual([
+        "mb load open: Opening a page requires transient user activation on the page",
+      ]);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 60_000);
