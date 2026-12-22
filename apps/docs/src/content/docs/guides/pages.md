@@ -363,6 +363,8 @@ header:
 - The Markdown export, `get_page` and the PDF show the same line. `mb check` refuses a field or metric the dataset cannot answer for this entity with `pages.header`.
 - On the screen a `statement` block is left out where the top of the Page already says what it would. The PDF keeps it.
 
+An entity page opened for a key that no row has answers "Page not found", as a page that does not exist does. So do its tabs, `get_page` and `mb page export --parameter`. Metrics Book looks the key up as the reader, in a dataset that holds the entities, so a key the reader may not see, through a row rule, a policy tag or a dataset they may not query, answers the same. The period and the Page's filters play no part: an entity with nothing in the period still opens.
+
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 
 ```yaml

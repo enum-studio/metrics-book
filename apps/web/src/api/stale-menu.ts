@@ -17,9 +17,10 @@ type Middleware = Parameters<Client<paths>["use"]>[0];
  *   one a tab sees is the generation it holds; a different one on a later
  *   answer means a new api answered, so the menu and the version are asked again.
  * - A page answering `page_not_found` (a read or the definition, not an export
- *   or a preview, nor an unknown entity key) says the menu or a link named a page the api
- *   does not hold for this reader, which a generation cannot (an access
- *   change). The menu and the version are read again, and what the browser
+ *   or a preview) says the menu or a link named a page the api does not hold
+ *   for this reader, which a generation cannot (an access change). An entity
+ *   page opened for a key the reader does not see answers the same, and the
+ *   tab cannot tell the two apart, so it asks too. The menu and the version are read again, and what the browser
  *   remembers of the page (the early read the HTML would start for its
  *   address) is forgotten.
  *

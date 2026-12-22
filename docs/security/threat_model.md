@@ -441,8 +441,25 @@ file and grants no read or write operation.
   entry is Goals reaches only people who hold one of its teams, and admins.
   Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that
   does not exist; an entity page is reached by value (`customers/C-1042`
-  resolves to `customers/[customer]`) and the value is never checked against
-  the warehouse here. The page answer omits `audience`. A table's columns from
+  resolves to `customers/[customer]`). Its page answer, a sub page's, MCP and
+  REST `get_page` and an export's `--parameter` then look the value up as the
+  reader (`entity-lookup.ts`): one row of the key alone, no period or other
+  filter, on a dataset that holds the entities and that the reader may query,
+  through the query service, so Cerbos decides it, `audit_event` records it
+  and row rules and masking apply. No row, a masked key, a refused lookup and
+  no queryable dataset that holds the entities all answer `page_not_found`
+  with the bytes of a missing page. A key no row has and a key a row rule,
+  policy tag or restricted domain hides from the reader take the same path,
+  send the same query, get no row and wait for the same reads, so neither the
+  answer nor its timing tells them apart
+  (`apps/api/src/rest/page-read_security_test.ts`, "an entity page's key").
+  The lookup pays as a page read does: a browser session's, the hover
+  prefetch's included, draws on the `browser_read` bucket, and any other
+  reader pays one `query` token.
+  The page at its own path (`customers/[customer]`) opens to choose a key; a
+  plan of the page and a print ask nothing of their own, and a read for a key
+  the reader does not see answers no rows, as for a key no row has. The page
+  answer omits `audience`. A table's columns from
   a dataset the person may not read are cut from the answer before the plan,
   the read, the exports and MCP `get_page` see it, with the sort that names
   one, and a split whose dataset they may not read is cut from its list

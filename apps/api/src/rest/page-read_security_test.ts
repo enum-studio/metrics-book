@@ -47,6 +47,7 @@ import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import {
+  entitiesAql,
   scalarAql,
   tableRowsFilter,
   tableTotalQuery,
@@ -55,6 +56,7 @@ import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { clearerThan } from "../services/clear-evidence.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
+import { createEntityLookup } from "../services/entity-lookup.js";
 import { createHiddenNumbers } from "../services/hidden-numbers.js";
 import { createPins, createTargetResolver } from "../services/pins.js";
 import type { AlertService } from "../services/alerts.js";
@@ -1138,6 +1140,94 @@ describe("a page read's audit rows", () => {
     expect(engineCalls).toEqual([]);
     expect(parts(lines)).toEqual([]);
     expect(lines.some((line) => "done" in line)).toBe(false);
+  });
+});
+
+describe("an entity page's key", () => {
+  // The countries page reads its markets from the dataset the country rule scopes.
+  const entityPages: PageCatalog = {
+    ...pages,
+    pages: pages.pages.map((entry) =>
+      entry.path === "countries/[market]"
+        ? { ...entry, entity_datasets: [GROSS.dataset] }
+        : entry,
+    ),
+  };
+  /** The page service as the api builds it, its key looked up by the read's own queries. */
+  const entityService = (rules: readonly RowRule[]) => {
+    const { queries } = services(rules);
+    return createPageService({
+      pool,
+      pages: entityPages,
+      authorizer,
+      catalog: {
+        ...fixture.datasets,
+        semanticSourceDigest: fixtureSemanticDigest(),
+        rowRules: (name) => (name === "ecommerce_sales" ? rules : []),
+        rowJoins: () => JOINS,
+      },
+      catalogService: fixture.catalog,
+      audit: fixture.audit,
+      entities: createEntityLookup(
+        () => queries,
+        createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+      ),
+    });
+  };
+  /** The key a page opened for, or every field of its refusal. */
+  const opened = (
+    service: ReturnType<typeof entityService>,
+    reader: Principal,
+    path: string,
+  ) =>
+    service.getPage(reader, path, randomUUID()).then(
+      (page) => page.parameter?.value,
+      (error: unknown) =>
+        error instanceof ServiceError
+          ? {
+              ...Object.fromEntries(Object.entries(error)),
+              name: error.name,
+              message: error.message,
+            }
+          : error,
+    );
+
+  it("answers a key a row rule hides from the reader exactly as a key no row has, and as a missing page", async () => {
+    const viewer = person(["viewer"]);
+    // The markets orders ship to, as a reader no rule scopes sees them.
+    const listed = await services().queries.queryDataset(viewer, {
+      dataset: GROSS.dataset,
+      aql: entitiesAql(COUNTRY_FIELD, null),
+      input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
+    });
+    const markets = listed.result.records.flatMap(([value]) =>
+      typeof value === "string" ? [value] : [],
+    );
+    expect(markets).toContain("DK");
+    const other = markets.find((market) => market !== "DK");
+    if (other === undefined) throw new Error("the fixture ships to DK only");
+    // Without the rule, the other market is a page like Denmark's.
+    expect(await opened(entityService([]), viewer, `countries/${other}`)).toBe(
+      other,
+    );
+
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...viewer, attributes: { markets: ["DK"] } };
+    const ruled = entityService([COUNTRY]);
+    const missing = await opened(ruled, denmark, "no/such");
+    expect(missing).toMatchObject({ status: 404, code: "page_not_found" });
+    expect(await opened(ruled, denmark, "countries/DK")).toBe("DK");
+    for (const path of [
+      // No order ships there.
+      "countries/ZZ",
+      // Orders ship there, outside the reader's markets.
+      `countries/${other}`,
+    ])
+      expect(await opened(ruled, denmark, path), path).toStrictEqual(missing);
+    // A reader the rule gives no market sees none.
+    expect(await opened(ruled, viewer, "countries/DK")).toStrictEqual(missing);
   });
 });
 
