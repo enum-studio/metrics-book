@@ -878,6 +878,8 @@ VIEW_TIMED_OUT = WarehouseRefusal(
     ],
     ids=["lock_between_views_and_marker", "view_timed_out"],
 )
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_a_rollback_that_failed_part_way_through_its_switch_keeps_its_intent(
     runs: Runs,
     database: Database,

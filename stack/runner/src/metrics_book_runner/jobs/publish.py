@@ -246,7 +246,9 @@ def abandon_unless_switched(
         context.connection.execute(
             "select publish_intent_abandon(%s, %s, %s)", (context.run_id, run_id, at)
         )
-    except Exception:
+    except (Exception, LockLost):
+        # A lost lock leaves the intent pending too, and the caller raises the
+        # error that failed the switch, not the lock check behind it.
         logging.getLogger(__name__).warning(
             "Left the publish intent of run %s pending after a refused switch", run_id
         )
