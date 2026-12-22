@@ -377,7 +377,10 @@ metric" can tell a reader that hidden content was mentioned. This is accepted.
 
 This does not remove a metric's label, a key inside a longer word or encoded
 form, or every dataset name next to a redacted metric. A reader receives an inferred metric short name on a page or
-tree edge only when the catalog can show the entire name. Page-authored labels
+tree edge only when the catalog can show the entire name. On a page that holds
+for a metric AML hides too: `hidden` keeps it out of lists and search, not off
+the figure, and a metric whose dataset the reader may not describe gets none
+(`metric-explain_security_test.ts`). Page-authored labels
 keep their wording. Exact lookup and search match only readable aliases. For a
 node with a withheld alias, search ranks the redacted document by words and
 omits its shared embedding, which was built from the full document.
