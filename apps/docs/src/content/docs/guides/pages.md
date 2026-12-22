@@ -413,7 +413,9 @@ entity_keys:
 
 `mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`), because the key is written in the page's address.
 
-A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key:
+A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key.
+
+**Not in 0.5.34:** `mb check` accepts a link on a column there, but the api does not start with it. The fix is planned for 0.5.35.
 
 ```yaml
 - table:
