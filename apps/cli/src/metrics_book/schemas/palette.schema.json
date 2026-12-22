@@ -40,13 +40,27 @@
           "minItems": 7,
           "maxItems": 7,
           "items": { "$ref": "#/$defs/solid" }
-        }
+        },
+        "sidebar": { "$ref": "#/$defs/sidebar" }
       },
       "patternProperties": {
         "^(page|surface|surface-raised|sunken|ink|ink-secondary|ink-muted|accent|accent-ink|chart-text|chart-grid|chart-axis|nav-highlight|badge-ink|current|previous|plan|better|worse|warning|gradient-start|gradient-end)$": {
           "$ref": "#/$defs/solid"
         },
         "^(border|input|accent-soft|badge|better-soft|worse-soft|warning-soft)$": {
+          "$ref": "#/$defs/tint"
+        }
+      }
+    },
+    "sidebar": {
+      "description": "The colours the sidebar draws with in this mode, optional. Set in both modes or in neither, with every role but selected and selected-ink, which come together: the current item's ground and its text.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(surface|surface-raised|sunken|ink|ink-secondary|ink-muted|accent|accent-ink|nav-highlight|badge-ink|selected|selected-ink)$": {
+          "$ref": "#/$defs/solid"
+        },
+        "^(border|input|accent-soft|badge)$": {
           "$ref": "#/$defs/tint"
         }
       }

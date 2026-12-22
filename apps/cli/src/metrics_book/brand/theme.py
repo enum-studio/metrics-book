@@ -32,7 +32,7 @@ from metrics_book.brand.edit import Brand, Change
 from metrics_book.brand.look import drawn_modes
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
-from metrics_book.palettes import GRADIENT_ROLES, MODES, Palette
+from metrics_book.palettes import GRADIENT_ROLES, MODES, SIDEBAR, Palette
 from metrics_book.palettes.colour import (
     contrast,
     fit,
@@ -269,15 +269,20 @@ def _given_refusals(
     return list(unique.values())
 
 
-def _own_gradient(brand: Brand) -> dict[str, dict[str, str]]:
-    """The gradient's two ends the project's own palette names, by mode: brand
-    decoration the theme does not derive, so writing the file again keeps them."""
+def _kept(brand: Brand) -> dict[str, dict[str, Any]]:
+    """What the project's own palette names and the theme does not derive, by mode:
+    the gradient's two ends and the sidebar's own colours, so writing the file again
+    keeps them."""
     own = brand.palette_files.get(f"{brand.project}.yml")
     document = yaml.safe_load(own) if own else None
     if brand.palette != brand.project or not isinstance(document, dict):
         return {}
     return {
-        mode: {role: colours[role] for role in GRADIENT_ROLES if role in colours}
+        mode: {
+            role: colours[role]
+            for role in (*GRADIENT_ROLES, SIDEBAR)
+            if role in colours
+        }
         for mode in MODES
         if isinstance(colours := document.get(mode), dict)
     }
@@ -338,12 +343,12 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
         # Every mode the screen draws: under light only, a dark rail's or the
         # sign-in brand panel's dark too.
         offered = drawn_modes(brand.settings)
-        gradient = _own_gradient(brand)
+        kept = _kept(brand)
         document: dict[str, Any] = {"extends": base}
         for mode in offered:
             # The status roles are the resolver's: derived on this surface at read.
             written = {r: c for r, c in roles[mode].items() if r not in STATUS_ROLES}
-            document[mode] = {**written, **gradient.get(mode, {})}
+            document[mode] = {**written, **kept.get(mode, {})}
         file = f"{brand.project}.yml"
         # The colours the project gets are those of the document about to be
         # written, resolved: a base that sets its own status roles keeps them.

@@ -11,7 +11,16 @@ from jsonschema.exceptions import best_match
 from metrics_book.assets import ASSETS
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
-from metrics_book.palettes import GRADIENT_ROLES, MODES, ROLES, Palette
+from metrics_book.palettes import (
+    GRADIENT_ROLES,
+    MODES,
+    ROLES,
+    SELECTED_ROLES,
+    SIDEBAR,
+    SIDEBAR_ROLES,
+    Palette,
+    sidebar,
+)
 from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.status import TRIO_ROLES, trio
 from metrics_book.palettes.suggest import nearest_passing
@@ -77,11 +86,13 @@ def with_modes(
     if not missing:
         return palette
     found = resolve(name, root, modes=missing)
-    return {
+    whole = {
         mode: palette[mode] if mode in palette else found[mode]
         for mode in MODES
         if mode in palette or mode in found
     }
+    _whole_sidebar(name, whole)
+    return whole
 
 
 def resolve(
@@ -100,6 +111,7 @@ def resolve(
     modes, only those modes are resolved and need every role.
     """
     resolved = _resolve(name, root, asked_by, (), modes)
+    _whole_sidebar(name, resolved)
     # Defaults only once the chain is merged, so a palette that changes its
     # accent also changes a gradient it does not name, and one that changes its
     # surface gets the status colours derived on that surface.
@@ -187,7 +199,11 @@ def _resolve(
     )
     for mode in modes:
         for role, value in document.get(mode, {}).items():
-            if isinstance(value, list):
+            if isinstance(value, dict):
+                merged[mode].update(
+                    (f"{role}-{part}", colour.lower()) for part, colour in value.items()
+                )
+            elif isinstance(value, list):
                 merged[mode].update(
                     (f"{role}-{n}", colour.lower()) for n, colour in enumerate(value, 1)
                 )
@@ -207,6 +223,34 @@ def _resolve(
                     ),
                 )
     return merged
+
+
+def _whole_sidebar(name: str, palette: Palette) -> None:
+    """Refuses a sidebar that is not whole: every role in every mode resolved, once
+    one is set, and the current item's ground with its text. A role left out would
+    be borrowed from a mode, which is what the sidebar's own colours are there to
+    end."""
+    own = {mode: sidebar(colours) for mode, colours in palette.items()}
+    if not any(own.values()):
+        return
+    shown = f"{PALETTES_FOLDER}/{name}.yml"
+    for mode, found in own.items():
+        needed: tuple[str, ...] = SIDEBAR_ROLES
+        if any(role in found for role in SELECTED_ROLES):
+            needed = (*SIDEBAR_ROLES, *SELECTED_ROLES)
+        for role in needed:
+            if role not in found:
+                raise PaletteError(
+                    f"{shown}: {mode} has no {SIDEBAR}.{role}",
+                    shown,
+                    Refusal(
+                        codes.PALETTE_ROLE_MISSING,
+                        f"{mode}.{SIDEBAR}.{role}",
+                        None,
+                        "a sidebar names every role, in both modes",
+                        palette[mode].get(role),
+                    ),
+                )
 
 
 def _stems(folder: Path | None) -> set[str]:

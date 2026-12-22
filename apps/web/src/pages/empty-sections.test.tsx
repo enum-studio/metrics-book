@@ -240,7 +240,7 @@ it("keeps a table that reads all dates, which is not empty in this period", asyn
     answers(report, { 1: FULL("visits"), 2: NONE("passes") }),
   );
   expect(seen()).toEqual(["Visits", "Passes"]);
-  expect(sections()[2]?.textContent).toContain("No rows across all dates.");
+  expect(sections()[2]?.textContent).toContain("Nothing to show");
   expect(closing()).toBeUndefined();
 });
 
@@ -316,7 +316,7 @@ it("keeps a section that failed or that the reader may not see, with its message
   expect(seen()).toEqual(["Visits", "Passes", "Classes"]);
   expect(sections()[1]?.textContent).toContain("Not available right now");
   expect(sections()[2]?.querySelector("[data-refusal]")).not.toBeNull();
-  expect(sections()[3]?.textContent).toContain("No rows in this period.");
+  expect(sections()[3]?.textContent).toContain("Nothing in this period");
   expect(closing()).toBe("Nothing in this period: Lockers");
 });
 
@@ -417,7 +417,7 @@ it("keeps an empty section without a title, which the line could not name", asyn
     answers(report, { 1: NONE("visits"), 2: FULL("passes") }),
   );
   expect(sections()[1]?.hidden).toBe(false);
-  expect(sections()[1]?.textContent).toContain("No rows in this period.");
+  expect(sections()[1]?.textContent).toContain("Nothing in this period");
   expect(closing()).toBeUndefined();
 });
 
@@ -428,7 +428,7 @@ it("keeps every section of a page without a statement", async () => {
     answers(dashboard, { 0: FULL("visits"), 1: NONE("passes") }),
   );
   expect(seen()).toEqual(["Visits", "Passes"]);
-  expect(sections()[1]?.textContent).toContain("Nothing to show");
+  expect(sections()[1]?.textContent).toContain("Nothing in this period");
   expect(closing()).toBeUndefined();
 });
 
