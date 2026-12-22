@@ -60,13 +60,14 @@ GAP_SECONDS = 5
 # served generation is a publish by this code: not before the first publish,
 # not over a rollback a person chose, and not between a deploy and the chain
 # that builds the new code, which would mix two versions of the models.
-ASK = """
-with served as (
+SERVED = """
   select s.kind, r.git_sha from run_step s join run r on r.id = s.run_id
   where r.trigger <> 'bench' and s.status = 'passed'
     and s.kind in ('publish', 'rollback')
   order by s.started_at desc nulls last, s.id desc limit 1
-), due as (
+"""
+ASK = f"""
+with served as ({SERVED}), due as (
   select change.type, change.version from record_publish_change change
   where change.version > change.served_version
     and (change.version > change.requested_version or (
@@ -153,6 +154,14 @@ def run(context: JobContext) -> None:
     # The worker asks only where this passes; a warehouse changed since refuses.
     context.warehouse.refuse_partial_build()
     building: dict[str, object] = {"select": f"source:records.{name}+"}
+    # Asked for when a publish by this code was served; a rollback or a deploy
+    # since then leaves the save to the next chain.
+    served = context.connection.execute(SERVED).fetchone()
+    if served is None or tuple(served) != ("publish", context.git_sha):
+        raise ValueError(
+            "records_refresh: the served generation is a rollback or another "
+            "code version's build; the next chain serves the save"
+        )
     # As the chain asks before it loads: a refusal here costs seconds.
     context.warehouse.refuse_unreadable_served_generation()
     # What reads the type may read other sources too, as the last load left

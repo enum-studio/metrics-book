@@ -6094,7 +6094,9 @@ version cannot fire it. It upserts one row per type into
 and sends a notify on the `record_publish_change` channel with no payload.
 `jobs_rw` may select that table and update only `requested_version` and
 `served_version`, never past `version`; `api_rw` and `public` get nothing. Any
-role that can `listen` sees only that a save committed. The idle worker, as
+role that can `listen` sees only that a save committed, and a role that sends
+a notify on the channel only wakes the idle worker for one more idle pass: the
+ask still needs a raised version. The idle worker, as
 `jobs_rw`, inserts `job_request('records_refresh', {"type": <type>},
 'schedule')`. The job refuses a type the project does not publish. It reads
 `record_published` like the chain's load, only for that type, and changes no
@@ -6107,7 +6109,10 @@ run failed gets no new one until the next save. The worker asks for none on a
 warehouse that would build the whole project, so a save cannot spend billable
 builds outside the chain's daily limits. Nor does a save publish over a
 rollback a person chose, or over a generation another version of the code
-built.
+built: the worker checks that when it asks, and the run again when it starts. A
+refresh counts as a complete load for a later `skip_load` only once its
+`records` step passed; one killed during its load has no such step and counts
+as a load that stopped.
 
 After publish, `Warehouse.orphaned_keys` anti-joins each published type's keys
 against its declared stable key dimension in that run's mart generation,

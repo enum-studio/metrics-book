@@ -400,11 +400,12 @@ select latest.run_id::text, latest.complete, array(
       and s.run_id <> latest.run_id and r.trigger <> 'bench'
       -- A records_refresh replaces whole record tables. Once its records step
       -- passed, the rows it left are as complete as the full load's, whatever
-      -- its build did after.
-      and not (r.job = 'records_refresh' and not exists (
-        select 1 from run_step p where p.run_id = r.id
+      -- its build did after. A step is recorded once its child ends, so a run
+      -- killed during the load has none, and counts as a load that stopped.
+      and not (r.job = 'records_refresh' and (
+        select p.status from run_step p where p.run_id = r.id
           and p.kind = 'dlt_pipeline' and p.name = 'records'
-          and p.status <> 'passed'))
+        order by p.id desc limit 1) = 'passed')
   )
 from latest
 """

@@ -251,3 +251,38 @@ def test_nothing_is_asked_over_a_rollback_or_other_code(
         step(connection, rollback, "rollback", "rollback")
         records.finish_run(connection, rollback, "passed", None)
         assert not due(connection)
+
+
+def test_a_refresh_killed_in_its_load_leaves_the_last_load_incomplete(
+    testkit_postgres: Database,
+) -> None:
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        fresh(connection)
+        connection.execute("set local role jobs_rw")
+        chain = records.start_run(
+            connection, job="chain", trigger="manual", git_sha=GIT_SHA
+        )
+        step(connection, chain, load.LOAD_STARTED, "ops")
+        step(connection, chain, "records", "dlt_pipeline")
+        records.finish_run(connection, chain, "passed", None)
+
+        def followed() -> bool:
+            row = connection.execute(load.LAST_LOAD, (load.LOAD_STARTED,)).fetchone()
+            assert row is not None
+            return bool(row[3])
+
+        assert not followed()
+        refresh = records.start_run(
+            connection, job=records_refresh.JOB, trigger="schedule", git_sha=GIT_SHA
+        )
+        step(connection, refresh, load.RECORDS_LOAD_STARTED, "ops")
+        loaded(connection, refresh, {})
+        # Killed during the dlt child: the records step was never recorded.
+        records.finish_run(connection, refresh, "failed", "worker stopped")
+        assert followed()
+        # Its records step passed and its build failed: the rows are whole.
+        step(connection, refresh, "records", "dlt_pipeline")
+        assert not followed()
