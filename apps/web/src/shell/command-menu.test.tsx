@@ -118,7 +118,7 @@ it("filters pages and actions, marks the matching letters, and ends with search 
 
 it("lists matching metrics from the search API", async () => {
   await openAt("/catalog", (client) => {
-    client.setQueryData(["search", "command-menu", "net"], {
+    client.setQueryData(["search", "command-menu", "net", "entity,metric"], {
       anchors: [
         {
           id: "metric:shop.net_sales",
@@ -141,6 +141,71 @@ it("lists matching metrics from the search API", async () => {
     (option) => option.getAttribute("title") === "shop.net_sales",
   );
   expect(metric?.querySelector(".command-kind")?.textContent).toBe("Metric");
+});
+
+it("lists what carries the name first, with its kind, and opens its page", async () => {
+  const { router } = await openAt("/catalog", (client) => {
+    client.setQueryData(
+      ["search", "command-menu", "harbour", "entity,metric"],
+      {
+        anchors: [
+          {
+            id: "entity:partners/AE:12",
+            name: "Harbour Club",
+            kind: "entity",
+            aliases: [],
+            from_template: false,
+            score: 2.9,
+            summary: "Partner",
+          },
+        ],
+        mode: "words",
+        truncated: false,
+      },
+    );
+  });
+  openMenu();
+  await type("harbour");
+  expect(groups()).toEqual(["By name", "Search"]);
+  expect(selected()).toBe("Harbour Club");
+  expect(options()[0]?.querySelector(".command-kind")?.textContent).toBe(
+    "Partner",
+  );
+  await act(async () => {
+    press("Enter", field());
+    await router.load();
+  });
+  expect(router.state.location.pathname).toBe("/pages/partners/AE%3A12");
+});
+
+it("keeps the row the reader moved to when names arrive above it", async () => {
+  const { client } = await openAt("/catalog");
+  openMenu();
+  await type("rep");
+  act(() => {
+    press("ArrowDown", field());
+  });
+  expect(selected()).toBe('Search everything for "rep"');
+  await act(async () => {
+    client.setQueryData(["search", "command-menu", "rep", "entity,metric"], {
+      anchors: [
+        {
+          id: "entity:partners/AE:7",
+          name: "Rep Room",
+          kind: "entity",
+          aliases: [],
+          from_template: false,
+          score: 2.9,
+          summary: "Partner",
+        },
+      ],
+      mode: "words",
+      truncated: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(labels()[0]).toBe("Rep Room");
+  expect(selected()).toBe('Search everything for "rep"');
 });
 
 it("moves with the arrow keys and the pointer, and Enter runs the active row", async () => {

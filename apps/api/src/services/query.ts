@@ -76,6 +76,7 @@ import {
   QueryEvidenceUnavailable,
 } from "./query-evidence.js";
 import {
+  countedPage,
   stageInlinePage,
   resultCursor,
   type QueryResultStore,
@@ -525,6 +526,19 @@ export interface QueryService {
         leaveOut: LeaveOut;
         read: (tally: ResultTally, left: LeftOut) => void;
       };
+      /**
+       * Which of the answer's rows to keep, asked once its header is decided:
+       * the rows are the reader's own, after the row rules and the masks, and
+       * the others are never paged or stored. The caller takes the ones it
+       * keeps as they pass: they are counted for the audit, and the answer
+       * itself holds no row and is not stored. `decided` is what the reader's
+       * masking came to, null in a catalog without tags. From the search by
+       * name only (search-names.ts), through queryPageDataset.
+       */
+      keepRows?: (
+        fields: readonly string[],
+        decided: StoredMasking | null,
+      ) => (row: readonly (string | boolean | null)[]) => boolean;
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
       /**
@@ -3323,6 +3337,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         onMasking,
         rowsBehind,
         tally,
+        keepRows,
         prepaid,
         okWritten,
         anfraGate,
@@ -3715,7 +3730,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Who may take an answer without a stored result is the
               // caller's to decide (page-read, the services that read their
               // answer once); a page export's answers are always stored.
-              if (
+              if (keepRows !== undefined) staged = countedPage();
+              else if (
                 inline &&
                 !sort &&
                 !prepareAnswer &&
@@ -3938,6 +3954,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 await proveFirst(chosen.sql);
               }
               let sieve: ReturnType<typeof rowSieve> | undefined;
+              let keeps: ReturnType<NonNullable<typeof keepRows>> | undefined;
               const onHeader = async (
                 header: QueryColumn[],
                 fields: string[],
@@ -3945,6 +3962,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 await confirmRuns();
                 await masking?.header(header, fields, { aql, input });
                 if (tally !== undefined) sieve = rowSieve(tally, fields);
+                keeps = keepRows?.(fields, masking?.stored() ?? null);
               };
               let recorder: ReturnType<typeof answerRecorder> | undefined;
               const onBatch = async (
@@ -3961,7 +3979,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 // Masked here, before the batch is kept, stored or paged.
                 const shown =
                   masking && !masked ? masking.mask(received) : received;
-                const rows = sieve === undefined ? shown : sieve.keep(shown);
+                const listed = sieve === undefined ? shown : sieve.keep(shown);
+                const rows =
+                  keeps === undefined ? listed : listed.filter(keeps);
                 signal.throwIfAborted();
                 lease.signal.throwIfAborted();
                 whole?.add(rows);
@@ -4422,7 +4442,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               flightLead?.end({ kept: answerKept });
               deadline.throwIfAborted();
               const stored =
-                staged && !streamed.has_more
+                // Rows the caller took are never stored, cut short or not.
+                staged && (!streamed.has_more || keepRows !== undefined)
                   ? staged.take()
                   : await (
                       await openWriter()

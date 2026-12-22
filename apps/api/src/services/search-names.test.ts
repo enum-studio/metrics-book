@@ -1,0 +1,392 @@
+import { describe, expect, it } from "vitest";
+import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { QueryInput, QueryService } from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
+import {
+  createNameSearch,
+  namesFirst,
+  NAMES_MAX,
+  plain,
+  TEXT_MAX,
+  tierFor,
+} from "./search-names.js";
+import type { SearchAnchor } from "./search-shapes.js";
+import { ServiceError } from "./service-error.js";
+
+const reader = {
+  kind: "person",
+  id: "u1",
+  roles: ["viewer"],
+  attributes: {},
+  via: "browser",
+  client_id: null,
+} satisfies Principal;
+
+const page = (
+  path: string,
+  dimension: string,
+  rest: Partial<CatalogPage> = {},
+) =>
+  ({
+    path,
+    title: path,
+    parent: null,
+    kind: "dashboard",
+    parameter: /\[(\w+)\]/u.exec(path)?.[1] ?? null,
+    dimension,
+    entity_datasets: ["network"],
+    entity_label: {
+      dimension: `${dimension}_name`,
+      dataset: "network",
+      datasets: ["network"],
+    },
+    ...rest,
+  }) as unknown as CatalogPage;
+const PARTNER = page("partners/[partner]", "partners.partner");
+const REPORT = page("partners/report/[partner]", "partners.partner");
+const VENUE = page("venues/[venue]", "venues.venue");
+const shell = (...paths: string[]) =>
+  ({
+    shell: { groups: [{ name: "All", pages: paths }] },
+    record_types: [],
+  }) as unknown as Pick<PageCatalog, "shell" | "record_types">;
+
+type Row = (string | null)[];
+type Reply =
+  Row[] | Error | { rows: Row[]; unmasked?: string[]; masked?: string[] };
+/** A query service that hands its rows through keepRows, as the real one does. */
+function search(
+  lists: Record<string, Reply>,
+  pages: CatalogPage[] = [PARTNER, VENUE],
+  menu = shell("partners/[partner]", "venues/[venue]"),
+  { allowed = true, lost }: { allowed?: boolean; lost?: Error } = {},
+) {
+  const asked: string[] = [];
+  const handed: Row[][] = [];
+  const queryPageDataset = (
+    _: Principal,
+    input: QueryInput,
+    options: {
+      keepRows: (
+        fields: string[],
+        decided: { unmasked: string[]; masked: string[] } | null,
+      ) => (row: Row) => boolean;
+    },
+  ) => {
+    asked.push(input.aql);
+    const reply = Object.entries(lists).find(([field]) =>
+      input.aql.includes(field),
+    )?.[1];
+    if (reply === undefined) throw new Error(`not asked for: ${input.aql}`);
+    if (reply instanceof Error) return Promise.reject(reply);
+    const {
+      rows,
+      unmasked = [],
+      masked = [],
+    } = Array.isArray(reply) ? { rows: reply } : reply;
+    const keep = options.keepRows(["entity_key", "entity_name"], {
+      unmasked,
+      masked,
+    });
+    handed.push(rows.filter((row) => keep(row)));
+    return Promise.resolve({});
+  };
+  const find = createNameSearch(
+    menu,
+    () =>
+      ({
+        queryPageDataset,
+        readAuditFailure: () => lost,
+      }) as unknown as Pick<QueryService, "queryDataset" | "queryPageDataset">,
+    {
+      take: () =>
+        Promise.resolve(allowed ? { allowed } : { allowed, retryAfter: 9 }),
+    } as unknown as RateLimiter,
+  );
+  return {
+    asked,
+    handed,
+    find: (query: string, limit = 10) =>
+      find(reader, {
+        query,
+        visible: pages,
+        queryable: new Set(["network"]),
+        valueNames: {},
+        limit,
+        requestId: "r1",
+      }),
+  };
+}
+const refused = (
+  status: ConstructorParameters<typeof ServiceError>[0],
+  code: ConstructorParameters<typeof ServiceError>[1] = "unavailable",
+) => new ServiceError(status, code, "no");
+
+describe("how well a name answers", () => {
+  it.each([
+    ["fitness first", "Fitness First", 0],
+    ["FITNESS", "Fitness First", 1],
+    ["first", "Fitness First", 2],
+    ["first fit", "Fitness First", 3],
+    ["ness", "Fitness First", 4],
+    ["cafe", "Café del Mar", 1],
+    ["b fit", "B-Fit", 0],
+    ["o hara", "O’Hara’s", 1],
+    ["yoga", "Fitness First", -1],
+    ["", "Fitness First", -1],
+  ])("%j in %j is tier %i", (query, name, tier) => {
+    expect(tierFor(plain(query))(name)).toBe(tier);
+  });
+});
+
+it("lists the best names first, across pages, each at the page's own address", async () => {
+  const { find } = search({
+    "partners.partner": [
+      ["AE:1", "The Palm Club"],
+      ["AE:2", "Palm"],
+      ["AE:3", "Palm Studio"],
+      ["AE/4", "Napalm"],
+      ["AE:5", "Yoga House"],
+    ],
+    "venues.venue": [["V1", "Palm Beach"]],
+  });
+  const { anchors, truncated, unsearched } = await find("palm");
+  expect(anchors.map(({ id, name, summary }) => [id, name, summary])).toEqual([
+    ["entity:partners/AE:2", "Palm", "Partner"],
+    ["entity:partners/AE:3", "Palm Studio", "Partner"],
+    ["entity:venues/V1", "Palm Beach", "Venue"],
+    ["entity:partners/AE:1", "The Palm Club", "Partner"],
+    ["entity:partners/AE%2F4", "Napalm", "Partner"],
+  ]);
+  expect(anchors.map(({ score }) => score)).toEqual(
+    anchors.map(({ score }) => score).sort((one, other) => other - one),
+  );
+  expect({ truncated, unsearched }).toEqual({
+    truncated: false,
+    unsearched: [],
+  });
+});
+
+it("tells two of one name apart by their keys, and finds an exact key", async () => {
+  const { find } = search(
+    {
+      "partners.partner": [
+        ["AE:1", "Palm"],
+        ["QA:1", "Palm"],
+        ["QA:2", null],
+      ],
+    },
+    [PARTNER],
+  );
+  expect((await find("palm")).anchors.map(({ summary }) => summary)).toEqual([
+    "Partner · AE:1",
+    "Partner · QA:1",
+  ]);
+  expect((await find("qa:2")).anchors.map(({ name }) => name)).toEqual([
+    "QA:2",
+  ]);
+});
+
+it("hands on only the rows that match, so a long list is never stored", async () => {
+  const { find, handed } = search(
+    {
+      "partners.partner": Array.from({ length: 5000 }, (_, index) => [
+        String(index),
+        index === 4321 ? "Harbour" : `Club ${String(index)}`,
+      ]),
+    },
+    [PARTNER],
+  );
+  expect((await find("harbour")).anchors).toHaveLength(1);
+  expect(handed).toEqual([[["4321", "Harbour"]]]);
+  // More than an unstored answer holds: the best is found all the same.
+  expect((await find("club 4999")).anchors[0]?.name).toBe("Club 4999");
+  await find("club");
+  expect(handed.at(-1)).toHaveLength(1000);
+});
+
+it("opens the first page of an entity in the menu, and asks its list once", async () => {
+  const lists = { "partners.partner": [["AE:1", "Palm"]] };
+  const both = [PARTNER, REPORT];
+  const first = search(lists, both, shell(REPORT.path, PARTNER.path));
+  expect((await first.find("palm")).anchors.map(({ id }) => id)).toEqual([
+    "entity:partners/report/AE:1",
+  ]);
+  expect(first.asked).toHaveLength(1);
+  // The reader may not open that one: the other answers.
+  const other = search(lists, [PARTNER], shell(REPORT.path, PARTNER.path));
+  expect((await other.find("palm")).anchors.map(({ id }) => id)).toEqual([
+    "entity:partners/AE:1",
+  ]);
+});
+
+it.each([
+  ["a tag the reader sees in the clear", { unmasked: ["pii"] }],
+  ["a tag the reader sees masked", { masked: ["pii"] }],
+])("never finds a name behind %s, and does not say so", async (_, tags) => {
+  const { find, handed } = search({
+    "partners.partner": { rows: [["AE:1", "Palm"]], ...tags },
+    "venues.venue": [["V1", "Palm Beach"]],
+  });
+  const { anchors, unsearched } = await find("palm");
+  expect(anchors.map(({ id }) => id)).toEqual(["entity:venues/V1"]);
+  expect(unsearched).toEqual([]);
+  expect(handed[0]).toEqual([]);
+});
+
+it("reads nothing for a page that says search: false, a tab, a guide or no text", async () => {
+  const out = search({}, [
+    { ...PARTNER, search: false },
+    { ...VENUE, parent: "venues" },
+    { ...VENUE, kind: "guide" },
+  ]);
+  expect((await out.find("palm")).anchors).toEqual([]);
+  const blank = search({});
+  expect((await blank.find(" -- ")).anchors).toEqual([]);
+  expect([...out.asked, ...blank.asked]).toEqual([]);
+});
+
+it("answers a refused list as one without the name, and tells of one it could not read", async () => {
+  const venues = { "venues.venue": [["V1", "Palm Beach"]] };
+  for (const [reply, unsearched] of [
+    [refused(404), []],
+    [refused(403), []],
+    [refused(400), []],
+    [refused(503), ["Partner"]],
+    [refused(429), ["Partner"]],
+    [refused(400, "demo_result_too_large"), ["Partner"]],
+    [
+      Array.from({ length: NAMES_MAX }, (_, index) => [String(index), "Palm"]),
+      ["Partner"],
+    ],
+  ] as const) {
+    const { find } = search({
+      "partners.partner": reply,
+      ...venues,
+    });
+    const found = await find("palm");
+    expect(found.anchors.map(({ id }) => id)).toEqual(["entity:venues/V1"]);
+    expect(found.unsearched).toEqual(unsearched);
+  }
+  const broken = search({ "partners.partner": new Error("a bug"), ...venues });
+  await expect(broken.find("palm")).rejects.toThrow("a bug");
+});
+
+it("asks no list for a reader out of tokens, and says what it left", async () => {
+  const { find, asked } = search({}, [PARTNER, VENUE], undefined, {
+    allowed: false,
+  });
+  expect(await find("palm")).toEqual({
+    anchors: [],
+    truncated: false,
+    unsearched: ["Partner", "Venue"],
+  });
+  expect(asked).toEqual([]);
+});
+
+it("refuses the search where a list's audit row was lost, whatever the list answered", async () => {
+  const lost = new Error("the audit row was not written");
+  for (const partners of [[["AE:1", "Palm"]], refused(503)])
+    await expect(
+      search({ "partners.partner": partners }, [PARTNER], undefined, {
+        lost,
+      }).find("palm"),
+    ).rejects.toBe(lost);
+});
+
+it("matches no text longer than a name, so a paste costs no reader the api", async () => {
+  const { find, asked } = search({});
+  // The ligature is one character, and eighteen once it is plain.
+  for (const text of [
+    "b ".repeat(4096),
+    "x".repeat(TEXT_MAX + 1),
+    "\uFDFA".repeat(TEXT_MAX),
+  ])
+    expect(await find(text)).toEqual({
+      anchors: [],
+      truncated: false,
+      unsearched: [],
+    });
+  expect(asked).toEqual([]);
+  // The longest text that is matched, against the longest list there is.
+  const tier = tierFor(plain("b ".repeat(TEXT_MAX / 2)));
+  const started = performance.now();
+  for (let name = 0; name < NAMES_MAX; name += 1)
+    tier(`Harbour Club number ${String(name)}`);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
+it("skips a key that is no part of an address", async () => {
+  const { find } = search(
+    {
+      "partners.partner": [
+        ["..", "Palm up"],
+        ["a\\b", "Palm back"],
+        ["", "Palm none"],
+        ["ok", "Palm"],
+      ],
+    },
+    [PARTNER],
+  );
+  expect((await find("palm")).anchors.map(({ id }) => id)).toEqual([
+    "entity:partners/ok",
+  ]);
+});
+
+describe("names among the other hits", () => {
+  const some = (id: string, count: number): SearchAnchor[] =>
+    Array.from({ length: count }, (_, index) => ({
+      kind: "metric" as const,
+      id: `${id}:${String(index)}`,
+      name: id,
+      summary: "",
+      aliases: [],
+      score: 1,
+      from_template: false,
+    }));
+  const merged = (
+    names: number,
+    rest: SearchAnchor[],
+    templates = false,
+    limit = 10,
+  ) => {
+    const { anchors, truncated } = namesFirst(
+      { anchors: some("name", names), truncated: false },
+      { anchors: rest, truncated: false },
+      { limit, templates },
+    );
+    return [
+      anchors.map(({ id }) => id.replace(/:\d+$/u, "")).join(" "),
+      truncated,
+    ];
+  };
+  const times = (word: string, count: number) =>
+    Array<string>(count).fill(word);
+  it("come first and take half while others wait, and more where few do", () => {
+    expect(merged(10, some("metric", 10))).toEqual([
+      [...times("name", 5), ...times("metric", 5)].join(" "),
+      true,
+    ]);
+    expect(merged(10, some("metric", 2))).toEqual([
+      [...times("name", 8), ...times("metric", 2)].join(" "),
+      true,
+    ]);
+    expect(merged(1, some("metric", 3))).toEqual([
+      "name metric metric metric",
+      false,
+    ]);
+    expect(merged(3, some("metric", 3), false, 1)).toEqual(["name", true]);
+  });
+  it("leave out the library's templates, unless they are asked for", () => {
+    expect(merged(1, some("template:shop", 1))).toEqual(["name", false]);
+    expect(merged(0, some("template:shop", 1))).toEqual([
+      "template:shop",
+      false,
+    ]);
+    expect(merged(1, some("template:shop", 1), true)).toEqual([
+      "name template:shop",
+      false,
+    ]);
+  });
+});

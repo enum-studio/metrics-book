@@ -2,8 +2,11 @@ import { z } from "zod";
 import { NODE_KINDS, notTheSameAs } from "./catalog-shapes.js";
 import { verifiedAnswer } from "./question-shapes.js";
 
-/** The catalog's kinds, and `page`: a report, which is no catalog node. */
-const SEARCH_KINDS = [...NODE_KINDS, "page"] as const;
+/**
+ * The catalog's kinds, and two that are no catalog node: `page`, a report, and
+ * `entity`, one entity of an entity page, whose id holds the page's path.
+ */
+const SEARCH_KINDS = [...NODE_KINDS, "page", "entity"] as const;
 
 export const searchAnchor = z.object({
   kind: z.enum(SEARCH_KINDS),
@@ -28,6 +31,12 @@ export const searchAnswer = z.object({
     ),
   mode: z.enum(["hybrid", "words"]),
   notice: z.string().optional(),
+  unsearched: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "What this search could not look for by name, such as Customer: there are too many, or the list could not be read just now. A name missing from the answer may still exist.",
+    ),
   truncated: z.boolean(),
 });
 
