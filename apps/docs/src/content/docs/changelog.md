@@ -40,6 +40,9 @@ and sort one way, and no empty rail for a figure a comparison does not rank.
 - A page of one entity, such as one partner, opened on a key like `d0f1cd02-dfdc-5457-ae6f-0bba2ded9b50` compiled every dated query again on every read, 1 to 2 s on a page of 20 queries. The api refused to keep SQL whose filter value had a digit beside a letter, a rule meant for date fields, where anfra can read `2hours` as a time. A value filtered on a dimension its model declares `type: 'text'` is now held across days, since a text field compares it as text. `mb pages plan` shows those queries as `every_day`. The catalog lists the text dimensions (`text_fields`), so run `mb build` and deploy to get it. A dimension that declares no type, or another, is judged as before, and the value is still part of the key, so one key's SQL never stands for another's.
 - A table whose rows open as a whole no longer scrolls 15 px sideways when it scrolls down. A matrix row's click area was sized to the frame including the room of its vertical scrollbar; it now spans only what the frame shows.
 - `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
+**Added**
+
+- `screen: collapsed` on a table keeps it behind a View table button on screen, closed until pressed. Print, the PDF, PowerPoint, Present and the PNG show it in full, and `get_page` and Markdown list it in full. The default is `screen: open`.
 
 **Changed**
 
@@ -81,6 +84,8 @@ and sort one way, and no empty rail for a figure a comparison does not rank.
   applies its migration when it starts.
 - A project that installed the sample shop gets the new wording of `records/budget.yml` and the
   records source's description with `mb templates install ecommerce`. Nothing else is required.
+- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
+- The raw lake's load sets dlt's JSON library to simplejson before it imports dlt, as every other module of the core does. 0.5.31 imported dlt there first. The JSON guard was already loaded through another import, so dlt still used simplejson, but the security test that requires the order failed.
 
 ## 0.5.31 (2026-12-22)
 
