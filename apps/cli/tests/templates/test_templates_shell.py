@@ -666,3 +666,18 @@ def test_template_key_numbers_are_a_labelled_block_removal_takes_away(
     # The home install added goes; a home the person shaped stays, empty.
     left = yaml.safe_load(shell.read_text()).get("home")
     assert left == (None if flow else {"metrics": []})
+
+
+def test_removing_template_key_numbers_keeps_the_teams_lists(tmp_path: Path) -> None:
+    project = testkit.project(tmp_path / "project")
+    assert install(project).exit_code == 0
+    shell = project / "shell.yml"
+    text = shell.read_text()
+    teams = "  teams:\n    - team: marketing\n      metrics: [shop.orders]\n"
+    at = text.index("guides:")
+    shell.write_text(text[:at] + teams + text[at:])
+    removed = run_templates("remove", project)
+    assert removed.exit_code == 0, removed.output
+    assert yaml.safe_load(shell.read_text())["home"] == {
+        "teams": [{"team": "marketing", "metrics": ["shop.orders"]}]
+    }

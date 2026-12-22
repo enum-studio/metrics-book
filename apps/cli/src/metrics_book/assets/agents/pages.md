@@ -144,13 +144,14 @@ A team's own key numbers go under `home.teams` in `shell.yml`:
 `teams: [{team: partnerships, metrics: [dataset.metric, ...]}]`, one entry per
 team, with the same rules and refusals as `home.metrics` at the team's path.
 The team is a role named on `teams:` of a group; `mb check` refuses another
-(`shell.home_team_unknown`, with the nearest team) and a team listed twice
-(`shell.home_team_repeated`). A team's list leads the home of whoever picks the
-team in the sidebar, or with none picked of its members, under a title that
-names the team, each number one the reader may see. Before it comes a list an
-admin curated on the team's home (`mb curation teams view ROLE`), and before
-that a person's own pins. `home.metrics` is for All teams, a team with no list
-and the demo's visitor. `mb curation home --json` gives each curated team's
+(`shell.home_team_unknown`, with a close team name or how to declare it) and
+a team listed twice (`shell.home_team_repeated`). A team's list leads the home
+of whoever picks the team in the sidebar. With no team picked, the person's
+first team in `shell.yml`'s order leads, never another team. The title names
+the team, and each number is one the reader may see. Before it comes a list an admin
+curated on the team's home (`mb curation teams view ROLE`), and before that a
+person's own pins. `home.metrics` is for a reader in no team, a team with no
+list and the demo's visitor. `mb curation home --json` gives each curated team's
 `key_numbers`. Declaring a team's list in `shell.yml` is a definition change;
 changing its curated list is curation: only when a person tells you.
 `shell.yml`'s `ui` block says which web app sections are served. Edit it with

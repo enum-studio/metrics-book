@@ -102,3 +102,42 @@ it("leads with the project's where none of the team's listed numbers is visible"
     "number_of_orders",
   ]);
 });
+
+it("takes the person's first team in the project's order, then its own list, never another team's", () => {
+  const groups = (...teams: string[]) =>
+    teams.map((name) => ({ name, teams: [name], pages: [] }));
+  const lead = (
+    sections: readonly TeamHome[],
+    lists: { team: string; metrics: { dataset: string; metric: string }[] }[],
+    order: string[],
+  ) => {
+    const { leads, team: whose } = standardLead(
+      visible,
+      {
+        groups: groups(...order),
+        home: shell.home,
+        home_teams: lists.map((each) => ({ ...each, member: true })),
+      },
+      sections,
+      "",
+    );
+    return [whose, ...leads.map(({ name }) => name)];
+  };
+  // Marketing comes first and its curated home holds no number: the
+  // project's lead, not sales's curated or listed ones.
+  expect(
+    lead(
+      [team("marketing"), team("sales", "net_sales")],
+      [{ team: "sales", metrics: [named("gross_profit")] }],
+      ["marketing", "sales"],
+    ),
+  ).toEqual([undefined, "number_of_orders"]);
+  // Leadership comes first in shell.yml and has only a list there.
+  expect(
+    lead(
+      [team("partnerships", "net_sales")],
+      [{ team: "leadership", metrics: [named("gross_profit")] }],
+      ["leadership", "partnerships"],
+    ),
+  ).toEqual(["leadership", "gross_profit"]);
+});

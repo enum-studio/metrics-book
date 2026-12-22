@@ -1585,6 +1585,7 @@ def test_a_teams_key_numbers_reach_the_page_catalog_and_name_a_declared_team(
     shell["home"]["teams"] += [
         {"team": "financ", "metrics": ["sales.number_of_partners"]},
         {"team": "finance", "metrics": ["sales.number_of_partner"]},
+        {"team": "partnerships", "metrics": ["sales.number_of_partners"]},
     ]
     path.write_text(yaml.safe_dump(shell))
     found = {
@@ -1601,6 +1602,10 @@ def test_a_teams_key_numbers_reach_the_page_catalog_and_name_a_declared_team(
         "home.teams.2.metrics.0": (
             "shell.home_metric_unknown",
             "sales.number_of_partners",
+        ),
+        "home.teams.3.team": (
+            "shell.home_team_unknown",
+            "Add teams: [partnerships] to a group in shell.yml",
         ),
     }
 

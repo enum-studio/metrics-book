@@ -2656,7 +2656,7 @@ def check_pages(
                     f"Merge the two {team} entries into one",
                 )
             elif team not in declared:
-                nearest = get_close_matches(team, declared, n=1, cutoff=0)
+                nearest = get_close_matches(team, declared, n=1)
                 refuse_at(
                     shell,
                     ("home", "teams", i, "team"),

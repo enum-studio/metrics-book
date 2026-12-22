@@ -405,7 +405,7 @@ home:
         - ecommerce_marketing.marketing_efficiency_ratio
 ```
 
-A team's numbers lead the home of whoever picks the team in the Team switcher, under a title that names it, such as "Key numbers · Marketing". With no team picked, a person sees their first team's. Switching team changes the numbers, the title and the team's pages on the home at once. Where an admin [curated the team's home](#curate-a-teams-home) with metrics, those lead instead, in the team's order. A person's own pins lead before both. `home.metrics` is for everyone else: All teams, a team with no list, a team none of whose numbers the reader may see, and the demo's visitor. A reader gets a team's list only when they can see a group that names the team. `mb check` refuses a team no group names, with the nearest one, and a team listed twice.
+A team's numbers lead the home of whoever picks the team in the Team switcher, under a title that names it, such as "Key numbers · Marketing". With no team picked, a person sees the numbers of their first team in `shell.yml`'s order, and never another team's: where that team has none, the project's lead. Switching team changes the numbers, the title and the team's pages on the home at once. Where an admin [curated the team's home](#curate-a-teams-home) with metrics, those lead instead, in the team's order. A person's own pins lead before both. `home.metrics` is for everyone else: a reader in no team, a team with no list, a team none of whose numbers the reader may see, and the demo's visitor. A reader gets a team's list only when they can see a group that names the team. `mb check` refuses a team no group names, with a close team name or how to declare it, and a team listed twice.
 
 ## Choose what the web app serves
 
