@@ -256,6 +256,15 @@ it("reads what a page says of its entity without the page's period or filters, a
     [{ ...grant, entity_reads: [] }, asked],
     [scope, asked],
     [grant, { ...asked, aql: asked.aql.replace("stores.city", "stores.tax") }],
+    // The same text on another dataset the export may query.
+    [
+      {
+        ...grant,
+        query_datasets: [...grant.query_datasets, "stock"],
+        entity_reads: [{ ...header, dataset: "stock" }],
+      },
+      asked,
+    ],
   ];
   for (const [given, candidate] of held) {
     const [planned] = exportScoped(given, [candidate as PlannedQuery]).planned;
@@ -281,6 +290,10 @@ it("reads what a page says of its entity without the page's period or filters, a
     [{ ...own, filters: [{ ...entity, values: ["S-2"] }] }, bound],
     [{ ...own, filters: [entity, ...scope.filters] }, bound],
     [{ ...own, conditions: [{ expr: "true" }] }, bound],
+    [{ ...own, filters: [{ ...entity, operator: "is_not" }] }, bound],
+    [{ ...own, filters: [{ ...entity, modifier: "day" }] }, bound],
+    [{ ...own, sorts: [{ field: "entity_name" }] }, bound],
+    [{ ...own, dateDrills: [{ field: "orders.ordered_at" }] }, bound],
   ] as const)
     expect(
       exportScopedInput(

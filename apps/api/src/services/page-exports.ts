@@ -1057,8 +1057,16 @@ export function createPageExports(deps: {
               }
             : {}),
           catalog_datasets: catalogDatasets,
+          // The renderer names the entity from the datasets of this export
+          // alone, so its name is recorded from the same ones.
           entity_reads: entityReads(
-            answer,
+            {
+              ...answer,
+              parameter: deps.pageService.entityOf(
+                path,
+                new Set(queryDatasets),
+              ),
+            },
             answer.parameter === null
               ? null
               : {
