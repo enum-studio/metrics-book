@@ -298,11 +298,14 @@ services:
     healthcheck:
       # anfra checks the server and its sidecars and exits 1 unless they answer.
       # anfra never starts a sidecar again once one has died, and the kernel's
-      # out-of-memory killer takes canal-query, its DuckDB worker, when a
-      # whole answer is wider than the container (docs/decisions/anfra.md,
-      # "A sidecar that died"). After anfra has answered once, four failed
-      # checks in a row (about a minute) stop it, and the restart policy
-      # starts it again. A failure before the first answer never stops it.
+      # out-of-memory killer takes one, canal-query or anfra-node, when anfra
+      # holds more than its container (docs/decisions/anfra.md, "A sidecar
+      # that died"). After anfra has answered once, four failed checks in a
+      # row (about 20 seconds) stop it, and the restart policy starts it
+      # again, so new compiles work within a minute. anfra ends its answers
+      # in flight on TERM; one still running 5 seconds later is killed, since
+      # under traffic its own stop took 25 seconds and more. A failure before
+      # the first answer never stops it.
       test:
         - CMD-SHELL
         - |
@@ -313,9 +316,16 @@ services:
           fi
           [ -e /tmp/anfra_answered ] || exit 1
           printf x >> /tmp/anfra_failures
-          [ "$$(wc -c < /tmp/anfra_failures)" -ge 4 ] && kill -TERM 1
+          [ "$$(wc -c < /tmp/anfra_failures)" -ge 4 ] || exit 1
+          kill -TERM 1
+          sleep 5
+          for p in /proc/[0-9]*; do
+            case "$$(tr '\0' ' ' < "$$p/cmdline" 2> /dev/null)" in
+              "anfra serve "*) kill -KILL "$${p#/proc/}" ;;
+            esac
+          done
           exit 1
-      interval: 15s
+      interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
