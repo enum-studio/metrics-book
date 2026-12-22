@@ -57,6 +57,7 @@ from metrics_book.project.source_docs import relative as source_doc_path
 from metrics_book.project.syncs import load_syncs
 from metrics_book.project.warehouse_drops import FILE as DROPS_FILE
 from metrics_book.project.warehouse_drops import DropsError, load_drops
+from metrics_book.project.warehouse_traits import warehouse_keeps_raw_lake
 from metrics_book.project.writes import SCHEMAS as WRITE_SCHEMAS
 from metrics_book.project.writes import read_writes
 from metrics_book.record_publish import published_types
@@ -168,7 +169,7 @@ def raw_lake_findings(home: Path, warehouse: str) -> list[dict[str, object]]:
         if settings.store == LAKE_STORE
     }
     findings: list[dict[str, object]] = []
-    if warehouse != "duckdb":
+    if not warehouse_keeps_raw_lake(warehouse):
         for name in in_lake.values():
             file = f"pipelines/{name}/{PIPELINE_FILE}"
             rule = "Only the duckdb warehouse keeps raw tables in a lake"

@@ -142,6 +142,7 @@ def test_warehouse_traits_keep_reserved_names_keyed_by_warehouse() -> None:
 
     traits = warehouse_traits()
     assert {kind: trait.dbt_secret_names for kind, trait in traits.items()} == {
+        "duckdb": (),
         "postgres": ("DBT_ENV_SECRET_WAREHOUSE_PASSWORD",),
         "snowflake": ("DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY",),
         "bigquery": (
