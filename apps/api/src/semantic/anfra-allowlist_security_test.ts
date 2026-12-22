@@ -272,6 +272,42 @@ test("a body key off the operation's list is refused, page included", async () =
   expect(received).toEqual([]);
 });
 
+test("the keys anfra 0.27 and 0.28 add never leave the api", async () => {
+  // Refused on 0.26.0 too, so a later move to those versions starts closed.
+  // call_origin names a Data App, which a server may hold to the datasets the
+  // app lists; the api names none, so no caller can choose one. digests
+  // describe the whole repo.
+  const send = createAnfraSender(options());
+  const origin = { data_app: { id: "apps/sales.html" } };
+  const aql = { dataset: "ecommerce_sales", query: "x", lang: "aql" };
+  expect(
+    await refusal(send("/core.lineage", { targets: [], call_origin: origin })),
+  ).toBe("operation");
+  expect(await refusal(send("/core.show", { digests: true }))).toBe(
+    "operation",
+  );
+  expect(await refusal(send("/core.show", { detail: "index" }))).toBe(
+    "operation",
+  );
+  expect(
+    await refusal(send("/core.query", { ...aql, call_origin: origin })),
+  ).toBe("operation");
+  expect(
+    await refusal(send("/core.query.compile", { ...aql, call_origin: origin })),
+  ).toBe("operation");
+  expect(received).toEqual([]);
+});
+
+test("a repo answer's digests, new in anfra 0.28, never leave the parser", () => {
+  const answer = recorded("core.show.json") as { object: object };
+  const digests = { version: "1", resources: [], files: [] };
+  const { object } = parseShowResult(
+    { ...answer, object: { ...answer.object, digests } },
+    "core.show",
+  );
+  expect(object).not.toHaveProperty("digests");
+});
+
 test("a language other than AQL is refused before a request leaves", async () => {
   const send = createAnfraSender(options());
   const sql = { dataset: "ecommerce_sales", query: "select 1" };
