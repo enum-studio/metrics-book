@@ -59,9 +59,15 @@ GAP_SECONDS = 5
 # chain waits or works, since it loads every published type; nor unless the
 # served generation is a publish by this code: not before the first publish,
 # not over a rollback a person chose, and not between a deploy and the chain
-# that builds the new code, which would mix two versions of the models.
+# that builds the new code, which would mix two versions of the models. Nor while
+# `switching`: an intent later than that record is a switch that may have landed
+# without its own, such as a rollback whose worker died in between.
 SERVED = """
-  select s.kind, r.git_sha from run_step s join run r on r.id = s.run_id
+  select s.kind, r.git_sha,
+    coalesce(s.detail->>'run_id', s.run_id::text) as run_id,
+    exists (select from publish_intent i join run target on target.id = i.run_id
+      where target.trigger <> 'bench' and i.requested_at > s.started_at) as switching
+  from run_step s join run r on r.id = s.run_id
   where r.trigger <> 'bench' and s.status = 'passed'
     and s.kind in ('publish', 'rollback')
   order by s.started_at desc nulls last, s.id desc limit 1
@@ -80,7 +86,8 @@ with served as ({SERVED}), due as (
     and not exists (select 1 from run r where r.job = %(job)s
       and r.started_at > clock_timestamp() - make_interval(secs => %(gap)s))
     and exists (select 1 from served
-      where served.kind = 'publish' and served.git_sha = %(git_sha)s)
+      where served.kind = 'publish' and served.git_sha = %(git_sha)s
+        and not served.switching)
   order by change.changed_at, change.type
   limit 1
   for update of change skip locked
@@ -155,12 +162,19 @@ def run(context: JobContext) -> None:
     context.warehouse.refuse_partial_build()
     building: dict[str, object] = {"select": f"source:records.{name}+"}
     # Asked for when a publish by this code was served; a rollback or a deploy
-    # since then leaves the save to the next chain.
+    # since then leaves the save to the next chain. So does a switch that was
+    # never recorded, which its intent or the warehouse itself tells.
     served = context.connection.execute(SERVED).fetchone()
-    if served is None or tuple(served) != ("publish", context.git_sha):
+    if (
+        served is None
+        or tuple(served[:2]) != ("publish", context.git_sha)
+        or served[3]
+        or context.warehouse.current_run() != served[2]
+    ):
         raise ValueError(
-            "records_refresh: the served generation is a rollback or another "
-            "code version's build; the next chain serves the save"
+            "records_refresh: the served generation is a rollback, another code "
+            "version's build or a switch that was never recorded; the next chain "
+            "serves the save"
         )
     # As the chain asks before it loads: a refusal here costs seconds.
     context.warehouse.refuse_unreadable_served_generation()

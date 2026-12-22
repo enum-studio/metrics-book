@@ -866,7 +866,7 @@ def test_a_saved_target_is_served_before_the_next_chain(
     assert stack.sql(
         "migrator",
         "metrics_book",
-        "select count(*) as checks from alert_check where run_id = %s",
+        "select count(*)::int as checks from alert_check where run_id = $1",
         (refresh["id"],),
     ) == [{"checks": 0}]
 
