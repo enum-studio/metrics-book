@@ -1,6 +1,6 @@
 # Upgrade anfra and its SDK to 0.28.0
 
-The image and the SDK move from 0.26.0 to 0.28.0, in core 0.5.33. Martin
+The image and the SDK move from 0.26.0 to 0.28.0, in core 0.5.34. Martin
 asked for it on 22 December 2026, the day 0.28.0 came out. It skips 0.27.0, so this
 record covers both releases. Each has one breaking change:
 
@@ -13,6 +13,10 @@ No number moves. All 354 template metric and golden answers are the same on
 both pins, byte for byte. Every one of the 11,411 warning decisions agrees
 with 0.28.0's compile. Both warehouses' e2e chains pass. A project runs
 `mb upgrade` and changes nothing else.
+
+The api and the image move together, both ways: an api of 0.5.33 or older
+reports 0.28.0 as down, and this api reports 0.26.0 as down. The way back is the
+whole core version, never the image alone. No stored data changes shape.
 
 This record stops being right when the core names a Data App to anfra
 (`call_origin`), when it sets `ANFRA_NODE_ENV_ANFRA_WORKERS`, or when a pin
