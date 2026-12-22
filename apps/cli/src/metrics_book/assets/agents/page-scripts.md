@@ -40,7 +40,8 @@ tap or Enter opens the page's card: the same words, "Open the metric page" where
 serves it, and the focus moved into it; Escape or a press outside closes it and gives the
 focus back to the name. The card opens only on the reader's own press in that drawing, one
 press for one thing: a script's own events open nothing. Call it for every name the
-drawing shows, once per element; it answers true for a metric of the block. `await
+drawing shows, once per element, on an element with no role of its own (a `span` inside a
+`th`, `td` or `li`, not the cell); it answers true for a metric of the block. `await
 mb.rows(name, groups, days)` opens the rows behind a number on the reader's press
 (`groups`: up to three `{field, value}`, a field up to 256 and a value up to 300
 characters; `days`: `{from, to}` as dates, for a number that is not the page's period, such

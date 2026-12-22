@@ -494,6 +494,10 @@ export function blockPlugin(
         });
         if (nameBus !== undefined)
           nameBus.closed = (back) => {
+            // The reader's own Escape, or Tab out of the card, gives the focus
+            // back to the drawing: they are in it again, as after a Tab onto its
+            // stop (the card's focus took that away).
+            if (back) entered = drawing;
             context.emit("block.nameclosed", { back });
           };
         return () => {
@@ -842,6 +846,8 @@ export function blockPlugin(
         clearTimeout(resting);
         if (info?.back === true && was?.element.isConnected) was.element.focus({ preventScroll: true });
       });
+      // A screen reader hears the metric's own words with the name, as for a heading.
+      const describe = (element, key) => { const found = figures.metrics[key]; if (found !== undefined) element.setAttribute("aria-description", found.name + ": " + found.text); };
       // One set of listeners for an element, however often it is named again.
       const named = new WeakMap();
       const metricName = (element, name) => {
@@ -850,15 +856,19 @@ export function blockPlugin(
         let key;
         try { key = keyOf(name); } catch { return false; }
         if (key === undefined) return false;
+        // A cell, a heading or a list item has a role of its own, which a button's
+        // would take from a screen reader's table or list: name a span inside it.
+        if (element.matches("th, td, tr, li, h1, h2, h3, h4, h5, h6, summary, table, ul, ol, img, [role]:not([role=button])") && !element.matches("a[href], button")) throw new TypeError("mb.metricName takes an element with no role of its own: name a span inside the " + element.localName);
         const had = named.get(element);
-        if (had !== undefined) { had.key = key; return true; }
+        if (had !== undefined) { had.key = key; describe(element, key); return true; }
         const mine = { key };
         named.set(element, mine);
         interactive();
         element.classList.add("mb-metric-name");
         const native = element.matches("a[href], button, input, select, textarea");
         if (!native && !element.matches("[tabindex]")) element.tabIndex = 0;
-        if (!native) element.setAttribute("role", "button");
+        if (!native && !element.hasAttribute("role")) element.setAttribute("role", "button");
+        describe(element, key);
         element.addEventListener("pointerenter", event => {
           if (event.isTrusted !== true || event.pointerType !== "mouse" || shown !== undefined) return;
           clearTimeout(resting);

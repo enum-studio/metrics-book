@@ -20,6 +20,39 @@ const SCRIPTS: Record<string, string> = {
     "const made =",
     'mb.metricName(document.getElementById("a"), "net_sales"); mb.metricName(document.getElementById("a"), "net_sales"); const made =',
   ),
+  // Listeners are counted: naming an element again adds none.
+  twice_count: `
+    document.body.innerHTML = '<p style="margin:0;padding:24px"><span id="a" style="display:inline-block">Sales</span></p>';
+    const a = document.getElementById("a");
+    let added = 0;
+    const add = a.addEventListener.bind(a);
+    a.addEventListener = (...args) => { added++; return add(...args); };
+    mb.metricName(a, "net_sales");
+    const once = added;
+    mb.metricName(a, "net_sales");
+    mb.metricName(a, "net_sales");
+    console.log("drawn made: listeners " + once + " " + added);
+  `,
+  // A cell has a role of its own: refused; a span inside it is named and described.
+  roles: `
+    document.body.innerHTML = '<table><tr><th id="h"><span id="a">Sales</span></th></tr></table>';
+    let refused = "no";
+    try { mb.metricName(document.getElementById("h"), "net_sales"); } catch (error) { refused = error.name; }
+    const made = mb.metricName(document.getElementById("a"), "net_sales");
+    const span = document.getElementById("a");
+    console.log("drawn made: " + refused + " " + made + " " + span.getAttribute("role") + " | " + span.getAttribute("aria-description") + " | " + document.getElementById("h").getAttribute("role"));
+  `,
+  // A press on the keyboard saves (a confirmation opens) and, in the same turn,
+  // the script focuses the name: the words must not cover the dialog.
+  saving: `
+    document.body.innerHTML = '<p style="margin:0;padding:24px"><button id="s">Save</button> <span id="a">Sales</span></p>';
+    mb.metricName(document.getElementById("a"), "net_sales");
+    document.getElementById("s").addEventListener("click", () => {
+      mb.action("save", { entity_key: "k", fields: { note: "x" } }).catch(() => {});
+      document.getElementById("a").focus();
+    });
+    console.log("drawn made: saving");
+  `,
   // A script's own events: untrusted, and no press.
   scripted: `${NAMES}
     setTimeout(() => {
@@ -32,7 +65,7 @@ const SCRIPTS: Record<string, string> = {
   `,
   // The rows behind a number, on a press: two calls in one press open one.
   rows: `
-    document.body.innerHTML = '<button id="r">Rows</button> <button id="days">Days</button> <button id="own">Own</button>';
+    document.body.innerHTML = '<button id="r">Rows</button> <button id="days">Days</button> <button id="own">Own</button> <button id="long">Long</button> <button id="longvalue">LongValue</button>';
     const log = (value) => console.log("rows " + JSON.stringify(value));
     const run = (id, work) => document.getElementById(id).addEventListener("click", async () => {
       try { log([id, await work()]); } catch (error) { log([id, "failed", String(error && error.message)]); }
@@ -44,9 +77,15 @@ const SCRIPTS: Record<string, string> = {
     });
     run("days", () => mb.rows("net_sales", [], { from: "2026-01-02", to: "2026-01-03" }));
     run("own", () => mb.rows("net_sales", []));
+    run("long", () => mb.rows("net_sales", [{ field: "x".repeat(257), value: "a" }]));
+    run("longvalue", () => mb.rows("net_sales", [{ field: "sales.country", value: "y".repeat(301) }]));
     console.log("rows ready");
   `,
 };
+// A drawing that listens: a new answer redraws it in place.
+SCRIPTS["listening"] = `${NAMES}
+  mb.onData(() => { console.log("data"); });
+`;
 const LATER = `document.body.innerHTML = '<p id="later">Another drawing</p>'; console.log("drawn made: later");`;
 
 type Variant = {
@@ -55,6 +94,14 @@ type Variant = {
   inputs?: Record<string, unknown>;
   /** Whether the page can open rows. */
   rows?: boolean;
+  /** The drawing stands in a modal dialog, as the large view does. */
+  dialog?: boolean;
+  /** A page that declares the action `save` with a confirmation. */
+  declared?: boolean;
+  /** Cards are not drawn: an export, a print, Present. */
+  hintsOff?: boolean;
+  /** Drawn for a stored preview. */
+  preview?: boolean;
 };
 
 const route = (
@@ -66,6 +113,9 @@ const route = (
         import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
         import {PreviewFrame} from "/src/pages/preview-context.ts";
         import {RowsContext} from "/src/rows/open.ts";
+        import {HintsDrawn} from "/src/pages/hint.tsx";
+        import {PreviewIdentity} from "/src/pages/preview-context.ts";
+        import {PageDefinition} from "/src/pages/definition-context.ts";
         import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
         import {figuresOfDrawn} from "/src/pages/blocks/custom/metric-figures.ts";
         const drawn = {"sales.net_sales": {label: "Net sales", text: "Sales after returns.", tags: ["unit:money"], format: "#,##0", short_name: "Sales"}};
@@ -74,20 +124,25 @@ const route = (
         const scripts = ${JSON.stringify(SCRIPTS)};
         function Host() {
           const [script, setScript] = useState(scripts[${JSON.stringify(variant.script)}]);
+          const [data, setData] = useState([]);
           window.__setScript = setScript;
-          return h(CustomFrame, {
-            script, data: [], datasets: {}, actions: [],
+          window.__setData = setData;
+          const frame = h(CustomFrame, {
+            script, data, datasets: {}, actions: ${variant.declared === true ? '["save"]' : "[]"},
             brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: ${JSON.stringify(variant.inputs ?? {})},
             filters: {input: {filters: []}, range: {start: "2026-12-01", end: "2026-12-31"}}, parameter: null, width: "full", theme: "light",
             figures: made,
           });
+          const inside = ${JSON.stringify(variant.dialog === true)} ? h("dialog", {ref: (element) => { if (element && !element.open) element.showModal(); }, style: {width: "900px", height: "500px"}}, frame) : frame;
+          const around = h(HintsDrawn.Provider, {value: ${JSON.stringify(variant.hintsOff !== true)}}, h(PreviewIdentity.Provider, {value: ${variant.preview === true ? '"person"' : "undefined"}}, inside));
+          return ${JSON.stringify(variant.declared === true)} ? h(PageDefinition.Provider, {value: {title: "Page", actions: [{name: "save", label: "Save a note", confirm: true}]}}, around) : around;
         }
         const root = createRootRoute();
         const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(RowsContext.Provider, {value: ${variant.rows === true ? "(target) => { window.__rows.push(target); }" : "undefined"}}, h(Host))});
         createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
       </script>`;
 
-it("opens a metric's words under a drawn name, a card on a press, and as a sheet on a phone", async () => {
+it("opens a metric's words under a drawn name, a card on a press, never over a dialog, and under the name on a phone", async () => {
   let variant: Variant = { script: "names" };
   const vite = await startTestVite({
     name: "metric-name-test",
@@ -179,6 +234,7 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
       "/catalog/metrics/sales/net_sales",
     );
     // Pressing the link: down, a pause, up. The card stays until it is taken.
+    await desk.page.waitForTimeout(600);
     await link.hover();
     await desk.page.mouse.down();
     await desk.page.waitForTimeout(400);
@@ -231,6 +287,40 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
       )
       .toBe(true);
 
+    // Enter again after Escape opens the card again: the reader is in the drawing.
+    await keys.page.keyboard.press("Enter");
+    await expect
+      .poll(() => card(keys.page).getAttribute("data-explained"))
+      .toBe("kept");
+    // Shift+Tab from the card's link leaves it, back to the name.
+    await keys.page.keyboard.press("Tab");
+    await expect
+      .poll(() => keys.page.evaluate(() => document.activeElement?.className))
+      .toBe("explained-open");
+    await keys.page.keyboard.press("Shift+Tab");
+    await expect
+      .poll(() => keys.page.locator('[data-explained="kept"]').count())
+      .toBe(0);
+    await expect
+      .poll(() =>
+        keys.name.evaluate((el) => el.ownerDocument.activeElement === el),
+      )
+      .toBe(true);
+    // Tab out of the card's last stop, then Enter once more.
+    await keys.page.keyboard.press("Enter");
+    await expect
+      .poll(() => card(keys.page).getAttribute("data-explained"))
+      .toBe("kept");
+    await keys.page.keyboard.press("Tab");
+    await keys.page.keyboard.press("Tab");
+    await expect
+      .poll(() => keys.page.locator('[data-explained="kept"]').count())
+      .toBe(0);
+    await keys.page.keyboard.press("Enter");
+    await expect
+      .poll(() => card(keys.page).getAttribute("data-explained"))
+      .toBe("kept");
+
     // The same name made again and again is one name: one press, one card.
     const twice = await open({ script: "twice" });
     await twice.name.click();
@@ -239,6 +329,16 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
       .toBe("kept");
     await twice.page.waitForTimeout(400);
     expect(await card(twice.page).count()).toBe(1);
+    // And one set of listeners: naming it again binds nothing more.
+    const counted = await open({ script: "twice_count" });
+    const [once, added] = (
+      counted.said.find((line) => line.includes("listeners")) ?? ""
+    )
+      .replace(/^.*listeners /, "")
+      .split(" ")
+      .map(Number);
+    expect(once).toBeGreaterThan(0);
+    expect(added).toBe(once);
 
     // The drawing starting again takes its card with it.
     await twice.page.evaluate((script) => {
@@ -247,6 +347,108 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
       );
     }, LATER);
     await expect.poll(() => card(twice.page).count()).toBe(0);
+
+    // A new answer to a drawing that listens redraws it in place, and the card goes.
+    const listening = await open({ script: "listening" });
+    await listening.name.click();
+    await expect
+      .poll(() => card(listening.page).getAttribute("data-explained"))
+      .toBe("kept");
+    await listening.page.evaluate(() => {
+      (window as unknown as { __setData: (d: unknown[]) => void }).__setData([
+        1,
+      ]);
+    });
+    await expect.poll(() => card(listening.page).count()).toBe(0);
+
+    // No cards in a view with no reader: an export, a print, Present, a preview.
+    for (const off of [{ hintsOff: true }, { preview: true }]) {
+      const none = await open({ script: "names", ...off });
+      await none.name.hover();
+      await none.name.click();
+      await none.page.waitForTimeout(600);
+      expect(await card(none.page).count()).toBe(0);
+    }
+
+    // The words and the card never go over a dialog of the page's own, even
+    // when it opens in the same turn as the script names the metric.
+    const saving = await open(
+      { script: "saving", declared: true },
+      { ready: "drawn made: saving" },
+    );
+    for (let tab = 0; tab < 8; tab++) {
+      await saving.page.keyboard.press("Tab");
+      if (
+        await saving.inner
+          .locator("#s")
+          .evaluate((el) => el.ownerDocument.activeElement === el)
+      )
+        break;
+    }
+    await saving.page.keyboard.press("Enter");
+    await expect
+      .poll(() => saving.page.locator("dialog[open]").count())
+      .toBe(1);
+    await saving.page.waitForTimeout(600);
+    expect(await card(saving.page).count()).toBe(0);
+    // A dialog that is already open: pointing at a name shows nothing over it.
+    const over = await open({ script: "names" });
+    await over.page.evaluate(() => {
+      const modal = document.createElement("dialog");
+      document.body.append(modal);
+      modal.show();
+    });
+    await over.name.hover();
+    await over.page.waitForTimeout(600);
+    expect(await card(over.page).count()).toBe(0);
+
+    // The large view is a modal dialog that holds the drawing: the card is
+    // drawn inside it, where it can be pressed.
+    const large = await open({ script: "names", dialog: true });
+    await large.name.click();
+    await expect
+      .poll(() => card(large.page).getAttribute("data-explained"))
+      .toBe("kept");
+    expect(
+      await card(large.page).evaluate((el) => el.closest("dialog") !== null),
+    ).toBe(true);
+    await large.page.waitForTimeout(600);
+    await card(large.page).locator("a").click();
+    await expect
+      .poll(() => new URL(large.page.url()).pathname)
+      .toBe("/catalog/metrics/sales/net_sales");
+
+    // A cell's role is its own: naming it is refused, and a span inside is named
+    // and described for a screen reader.
+    const roles = await open({ script: "roles" });
+    expect(roles.said.find((line) => line.startsWith("drawn made"))).toBe(
+      "drawn made: TypeError true button | Net sales: Sales after returns. | null",
+    );
+
+    // A card's link ignores a click made as the card opens, as a dialog's
+    // Confirm does, and follows one a moment later.
+    const early = await open({ script: "names" });
+    await early.name.click();
+    await early.page.waitForSelector('[data-explained="kept"] a');
+    const first = await early.page.evaluate(() => {
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      document.querySelector(".hint-panel a")?.dispatchEvent(click);
+      return click.defaultPrevented;
+    });
+    expect(first).toBe(true);
+    await early.page.waitForTimeout(700);
+    const later = await early.page.evaluate(() => {
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      document.querySelector(".hint-panel a")?.dispatchEvent(click);
+      return click.defaultPrevented;
+    });
+    expect(later).toBe(false);
 
     // A dialog of the page's own (a save to confirm) closes a card that is
     // open, and a script's own events open nothing at all.
@@ -273,15 +475,18 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
     );
     expect(await scripted.page.locator(".hint-panel a").count()).toBe(0);
 
-    // A phone: a tap opens the card as a sheet at the foot of the screen.
+    // A phone: a tap opens the card under the name, as on a desk, not a sheet.
     const phone = await open({ script: "names" }, { phone: true });
     await phone.name.tap();
-    const sheet = card(phone.page);
-    await expect.poll(() => sheet.getAttribute("data-sheet")).toBe("");
-    await expect.poll(() => sheet.getAttribute("data-explained")).toBe("kept");
-    const foot = await sheet.boundingBox();
-    expect((foot?.y ?? 0) + (foot?.height ?? 0)).toBeGreaterThan(690);
-    expect(foot?.width ?? 0).toBeGreaterThan(360);
+    const under = card(phone.page);
+    await expect.poll(() => under.getAttribute("data-explained")).toBe("kept");
+    expect(await under.getAttribute("data-sheet")).toBeNull();
+    const shown = await under.boundingBox();
+    const tapped = await phone.name.boundingBox();
+    expect(shown?.y ?? 0).toBeGreaterThanOrEqual(
+      (tapped?.y ?? 0) + (tapped?.height ?? 0) - 1,
+    );
+    expect((shown?.y ?? 0) + (shown?.height ?? 0)).toBeLessThan(500);
 
     // The rows behind a number open on a press, once for one press, for a
     // number the page can name exactly, and never otherwise.
@@ -330,6 +535,16 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
       .poll(() => own.said.join(" | "))
       .toContain('rows ["days",true]');
     expect(await rows(own.page)).toBe(1);
+    // A field of 257 characters and a value of 301 are refused whole.
+    await opened.inner.locator("#long").click();
+    await expect
+      .poll(() => opened.said.join(" | "))
+      .toContain('rows ["long","failed"');
+    await opened.inner.locator("#longvalue").click();
+    await expect
+      .poll(() => opened.said.join(" | "))
+      .toContain('rows ["longvalue","failed"');
+    expect(await rows(opened.page)).toBe(1);
     // A figure its page file limits is another number than the page's.
     const limited = await open(
       {

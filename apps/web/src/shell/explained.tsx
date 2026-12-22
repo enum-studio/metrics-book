@@ -18,6 +18,8 @@ const REST_MS = 150;
 const HOLD_MS = 500;
 /** How far a holding finger may slip before it is a scroll. */
 const SLIP = 10;
+/** How long after a card opens a click on its link is still the press that opened it. */
+const LINK_READY_MS = 500;
 
 /**
  * What a name on a page means: its governed label and one sentence, and, for a
@@ -252,6 +254,7 @@ function Name({
           meaning={meaning}
           note={note}
           close={close}
+          host={wrapper.current?.closest("dialog[open]") ?? document.body}
         />
       )}
     </span>
@@ -273,7 +276,7 @@ function ExplainedBox({
   meaning,
   note,
   close,
-  sheet = false,
+  host,
 }: {
   panel: RefObject<HTMLSpanElement | null>;
   state: "pointed" | "kept";
@@ -281,14 +284,21 @@ function ExplainedBox({
   note?: string;
   /** Closes the card; true gives the focus back to what opened it. */
   close: (back?: boolean) => void;
-  /** On a phone, at the foot of the screen, where a finger does not cover it. */
-  sheet?: boolean;
+  /**
+   * Where the box stands in the document: the body, or the modal dialog the
+   * name is in (the large view), which makes everything outside it inert.
+   */
+  host: Element;
 }) {
   const card = state === "kept";
+  /** When the card opened: a click on its link just after is the press that opened it. */
+  const opened = useRef(0);
   // The focus goes in once the card is in the top layer (useTopLayer shows it
   // in a layout effect, before this one).
   useEffect(() => {
-    if (card) panel.current?.focus({ preventScroll: true });
+    if (!card) return;
+    opened.current = performance.now();
+    panel.current?.focus({ preventScroll: true });
   }, [card, panel]);
   const words = (
     <>
@@ -308,24 +318,30 @@ function ExplainedBox({
       aria-label={card ? meaning.name : undefined}
       tabIndex={card ? -1 : undefined}
       data-explained={state}
-      data-sheet={sheet ? "" : undefined}
       className="mb-tooltip hint-panel"
       // The card is in the body but in the React tree of the heading it
       // explains: a press in it is no press on that heading. The link's own
       // click goes to the link.
       onClick={(event) => {
         event.stopPropagation();
-        if (event.target instanceof Element && event.target.closest("a"))
+        if (event.target instanceof Element && event.target.closest("a")) {
+          // A second click of a double click, or a script that put the card under
+          // a press, is no choice of the link: it waits as long as a dialog's
+          // Confirm does.
+          if (performance.now() - opened.current < LINK_READY_MS)
+            event.preventDefault();
           return;
+        }
         event.preventDefault();
       }}
       onKeyDown={(event) => {
         if (!card || event.key !== "Tab") return;
         const link = panel.current?.querySelector("a");
-        // Tab leaves the card from its last stop, back to the name.
+        // Tab leaves the card from its last stop, and Shift+Tab from its first
+        // (the link, or the card itself where there is none), back to the name.
         if (
           event.shiftKey
-            ? event.target === panel.current
+            ? event.target === panel.current || event.target === link
             : event.target === (link ?? panel.current)
         ) {
           event.preventDefault();
@@ -342,7 +358,7 @@ function ExplainedBox({
         words
       )}
     </span>,
-    document.body,
+    host,
   );
 }
 
@@ -392,6 +408,8 @@ export function ExplainedAt({
   where,
   state,
   close,
+  host,
+  allowed,
 }: {
   meaning: Meaning;
   box: NameBox;
@@ -399,11 +417,14 @@ export function ExplainedAt({
   where: () => DOMRect | null;
   state: "pointed" | "kept";
   close: (back?: boolean) => void;
+  /** The modal dialog the drawing is in, if any; else the body. */
+  host: Element;
+  /** False while a dialog the drawing is not in is open: nothing is drawn over it. */
+  allowed: () => boolean;
 }) {
   const wrapper = useRef<HTMLSpanElement>(null);
   const name = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLSpanElement>(null);
-  const phone = useCoarse();
   // Before the box is placed under the name: scrolling moves the frame first.
   useLayoutEffect(() => {
     const follow = () => {
@@ -436,7 +457,7 @@ export function ExplainedAt({
       window.removeEventListener("resize", follow);
     };
   }, [box, where, close]);
-  useTopLayer(true, close, { wrapper, anchor: name, panel });
+  useTopLayer(true, close, { wrapper, anchor: name, panel }, false, allowed);
   return (
     <span ref={wrapper} className="explained explained-at">
       <span ref={name} className="explained-name explained-anchor" />
@@ -445,25 +466,8 @@ export function ExplainedAt({
         state={state}
         meaning={meaning}
         close={close}
-        sheet={phone}
+        host={host}
       />
     </span>
   );
-}
-
-/** A phone: a finger that points, or a narrow window. */
-function useCoarse() {
-  const query = "(pointer: coarse), (width < 640px)";
-  const [coarse, setCoarse] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const change = () => {
-      setCoarse(list.matches);
-    };
-    list.addEventListener("change", change);
-    return () => {
-      list.removeEventListener("change", change);
-    };
-  }, []);
-  return coarse;
 }

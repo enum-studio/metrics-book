@@ -226,14 +226,24 @@ describe("a metric's name in a drawing", () => {
 
 describe("every metric a block names can be opened", () => {
   const blocks = [
-    ["kpi_tiles", { metrics: ["sales.net_sales", "sales.orders"] }],
-    ["trend", { metrics: [{ metric: "net_sales" }] }],
+    [
+      "kpi_tiles",
+      {
+        metrics: [
+          { dataset: "sales", metric: "net_sales" },
+          { dataset: "sales", metric: "orders" },
+        ],
+      },
+    ],
+    ["trend", { metrics: [{ dataset: "sales", metric: "net_sales" }] }],
   ] as const;
 
   it.each(blocks)(
     "%s: each named metric is there to be explained",
     (kind, inputs) => {
       const refs = drawnRefsOf(kind, inputs);
+      // Names the block's own refs: an input that names none proves nothing.
+      expect(refs.length).toBeGreaterThan(0);
       const figures = figuresOfBlock(kind, inputs, drawn);
       // The block's drawing is told of exactly the metrics it names, each with
       // words to show; one it names and cannot be told of would be a name with

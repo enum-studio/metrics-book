@@ -22,7 +22,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import { DataTable, DataRow } from "/src/shell/data-table.tsx";
   import { Explained } from "/src/shell/explained.tsx";
   const meaning = (name, text) => ({ name, text, opens: { dataset: "sales", metric: name.toLowerCase().replaceAll(" ", "_") } });
-  const columns = [["Net sales", "What customers paid after returns."], ["Orders", "Orders placed in the period."]];
+  const columns = [["Net sales", "What customers paid after returns."], ["Orders", "Orders placed in the period."], ["Average order value", "Net sales over orders."], ["Return rate", "Orders sent back."]];
   function Table() {
     const [sort, setSort] = useState(null);
     const head = ["Channel", ...columns.map(([name, text]) => ({
@@ -34,7 +34,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
         h("button", { className: "data-sort", "aria-label": "Sort by " + name, onClick: () => setSort(name) })),
     }))];
     return h(DataTable, { label: "Rows", head, matrix: true },
-      ["Web", "Shop"].map((channel) => h(DataRow, { key: channel, cells: [channel, "AED 9.03M", "1,204"] })));
+      ["Web", "Shop"].map((channel) => h(DataRow, { key: channel, cells: [channel, "AED 9.03M", "1,204", "AED 7,500", "4.2%"] })));
   }
   const root = createRootRoute({ component: () => h(QueryClientProvider, { client: new QueryClient() }, h(Table)) });
   createRoot(document.querySelector("main")).render(h(RouterProvider, { router: createRouter({ routeTree: root }) }));
@@ -176,6 +176,35 @@ for (const width of [1280, 375]) {
         ),
       ).toBeGreaterThanOrEqual(0.5);
       await shoot(page, `${String(width)}-${theme}-rest`);
+      // The words of every heading, with or without a name button and an arrow,
+      // stand on one baseline; and no table reaches past the window.
+      const bottoms = await page.evaluate(() =>
+        [...document.querySelectorAll("thead th")]
+          .filter((th) => getComputedStyle(th).display !== "none")
+          .map((th) => {
+            const walker = document.createTreeWalker(th, NodeFilter.SHOW_TEXT);
+            let node = walker.nextNode();
+            while (node !== null && (node.textContent ?? "").trim() === "")
+              node = walker.nextNode();
+            if (node === null) return null;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getBoundingClientRect().bottom;
+          })
+          .filter((bottom) => bottom !== null),
+      );
+      expect(bottoms.length).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThan(1.5);
+      const spill = await page.evaluate(() => ({
+        page:
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+        matrix: [...document.querySelectorAll(".data-matrix")].map(
+          (each) => each.scrollWidth - each.clientWidth,
+        ),
+      }));
+      expect(spill.page).toBeLessThanOrEqual(0);
+      for (const over of spill.matrix) expect(over).toBeLessThanOrEqual(0);
       await page
         .getByRole("button", { name: "Net sales", exact: true })
         .click();

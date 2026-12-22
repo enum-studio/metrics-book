@@ -231,6 +231,10 @@
   @media (pointer: coarse), (width < 640px) {
     .data-matrix thead th button {
       min-height: var(--tap);
+      /* The words stand at the foot of the cell, where a plain heading's do,
+         not centred in the room a finger needs. */
+      display: inline-flex;
+      align-items: flex-end;
     }
 
     .data-matrix tbody tr {

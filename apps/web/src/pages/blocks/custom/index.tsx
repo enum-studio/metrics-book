@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -195,8 +196,10 @@ export function CustomFrame({
   const hintsDrawn = useContext(HintsDrawn);
   const previewed = useContext(PreviewIdentity) !== undefined;
   const withCards = hintsDrawn && !previewed;
-  const rowsFrom = useRef({ rowsOpener, props, figures, withCards });
-  rowsFrom.current = { rowsOpener, props, figures, withCards };
+  const blockKind =
+    typeof props.inputs.block === "string" ? props.inputs.block : "custom";
+  const rowsFrom = useRef({ rowsOpener, props, figures, withCards, blockKind });
+  rowsFrom.current = { rowsOpener, props, figures, withCards, blockKind };
   // The frame is told when the card closes, and whether the focus goes back.
   const nameBus = useRef<{ closed?: (back: boolean) => void }>({}).current;
   const closeName = useCallback(
@@ -207,39 +210,52 @@ export function CustomFrame({
     },
     [nameBus],
   );
-  const showName = useCallback((shown: NameShown | null) => {
-    if (shown === null) {
-      setNamed(null);
+  // A modal dialog the drawing is not in: a save to confirm, which is the
+  // reader's to answer first. The large view holds the drawing's own frame, so
+  // it is no such dialog, and a card there stands inside it.
+  const foreignDialog = useCallback(
+    () =>
+      [...document.querySelectorAll("dialog[open]")].some(
+        (each) => !each.contains(mounted.current?.frame ?? null),
+      ),
+    [],
+  );
+  const showName = useCallback(
+    (shown: NameShown | null) => {
+      if (shown === null) {
+        setNamed(null);
+        return true;
+      }
+      // Nothing opens over a dialog to answer first, nor in a view that has no reader.
+      if (!rowsFrom.current.withCards || foreignDialog()) {
+        setNamed(null);
+        return false;
+      }
+      setNamed(shown);
       return true;
-    }
-    // Nothing opens over the page's own dialog (a save to confirm), which is
-    // the reader's to answer first, nor in a view that has no reader.
-    if (
-      !rowsFrom.current.withCards ||
-      document.querySelector("dialog[open]") !== null
-    ) {
-      setNamed(null);
-      return false;
-    }
-    setNamed(shown);
-    return true;
-  }, []);
-  // A dialog that opens while a card stands closes it.
-  useEffect(() => {
+    },
+    [foreignDialog],
+  );
+  // A dialog that opens while a card stands closes it: watched before the card
+  // is shown, and looked at once, as a dialog opened in the same commit has no
+  // change left to tell of.
+  useLayoutEffect(() => {
     if (named === null) return;
-    const watch = new MutationObserver(() => {
-      if (document.querySelector("dialog[open]") !== null) closeName();
-    });
+    const check = () => {
+      if (foreignDialog()) closeName();
+    };
+    const watch = new MutationObserver(check);
     watch.observe(document.body, {
       subtree: true,
       attributes: true,
       attributeFilter: ["open"],
       childList: true,
     });
+    check();
     return () => {
       watch.disconnect();
     };
-  }, [named, closeName]);
+  }, [named, closeName, foreignDialog]);
   const showRows = useCallback(
     (
       key: string,
@@ -250,6 +266,7 @@ export function CustomFrame({
         rowsOpener: opener,
         props: now,
         figures: given,
+        blockKind: kind,
       } = rowsFrom.current;
       const figure = given?.metrics?.[key];
       const filters = groups.map(({ field, value }) =>
@@ -257,7 +274,7 @@ export function CustomFrame({
       );
       // Only a number the host can name exactly: the page's own period, or the
       // days the script gives. Any other opens nothing.
-      const scope = rowsScopeOf(now.inputs, key);
+      const scope = rowsScopeOf(kind, now.inputs, key);
       if (
         opener === undefined ||
         figure === undefined ||
@@ -558,6 +575,8 @@ export function CustomFrame({
           state={named.state}
           where={() => drawingRect(frame.current, mounted.current?.frame)}
           close={closeName}
+          host={mounted.current?.frame.closest("dialog[open]") ?? document.body}
+          allowed={() => !foreignDialog()}
         />
       )}
       {/* A drawing that is the whole block has no row of controls of its own. */}

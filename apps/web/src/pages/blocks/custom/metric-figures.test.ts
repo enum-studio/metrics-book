@@ -8,6 +8,7 @@ import {
   figuresOfDrawn,
   resolveMetricKey,
   resolveMetricSource,
+  rowsScopeOf,
 } from "./metric-figures";
 
 const item = (
@@ -256,5 +257,50 @@ describe("whose answer a drawing may read", () => {
   });
   it("takes an export's or preview's answer, made for the identity it renders as", () => {
     expect(acceptedDrawn(drawn, true, "someone else")).toBe(drawn);
+  });
+});
+
+describe("rowsScopeOf", () => {
+  const ref = (where?: unknown) => ({
+    dataset: "sales",
+    metric: "net_sales",
+    ...(where !== undefined && { where }),
+  });
+  it("names the number only where the block shows the metric's own", () => {
+    expect(
+      rowsScopeOf("kpi_tiles", { metrics: [ref()] }, "sales.net_sales"),
+    ).toEqual({
+      period: true,
+    });
+    expect(
+      rowsScopeOf(
+        "kpi_tiles",
+        { metrics: [ref({ channel: ["web"] })] },
+        "sales.net_sales",
+      ),
+    ).toBeUndefined();
+    expect(
+      rowsScopeOf(
+        "table",
+        { columns: [ref({ channel: "web" })] },
+        "sales.net_sales",
+      ),
+    ).toBeUndefined();
+    expect(
+      rowsScopeOf(
+        "notice",
+        { metric: ref([{ channel: "web" }]) },
+        "sales.net_sales",
+      ),
+    ).toBeUndefined();
+  });
+  it("says a block that sets its own days is named only by the days a script gives", () => {
+    expect(
+      rowsScopeOf(
+        "custom",
+        { metrics: [ref()], period: false },
+        "sales.net_sales",
+      ),
+    ).toEqual({ period: false });
   });
 });

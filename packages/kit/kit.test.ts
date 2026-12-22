@@ -17,13 +17,13 @@ const minified = (css: string) =>
     .code;
 
 describe("kit.css", () => {
-  it("fits the 16 KB budget minified", () => {
+  it("fits the 14 KB budget minified", () => {
     const size = minified(kit).length;
-    expect(size).toBeLessThanOrEqual(16 * 1024);
+    expect(size).toBeLessThanOrEqual(14 * 1024);
   });
 
   it("refuses the budget test a sheet that is too big", () => {
-    expect(minified(kit.repeat(4)).length).toBeGreaterThan(16 * 1024);
+    expect(minified(kit.repeat(4)).length).toBeGreaterThan(14 * 1024);
   });
 
   it("holds no url(), @import or colour literal", () => {

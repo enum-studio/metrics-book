@@ -31,10 +31,20 @@ export function useTopLayer(
     panel,
   }: Record<"wrapper" | "anchor" | "panel", RefObject<HTMLElement | null>>,
   over = false,
+  allowed?: () => boolean,
 ) {
+  // Read when the text is about to be shown, not when the hook is called.
+  const permit = useRef(allowed);
+  permit.current = allowed;
   useLayoutEffect(() => {
     const element = panel.current;
     if (!open || element === null) return;
+    // Where a modal dialog stands that it may not cover, it is not shown at all:
+    // two things in the top layer stand in the order they were shown.
+    if (permit.current !== undefined && !permit.current()) {
+      close();
+      return;
+    }
     if (closeShown !== close) closeShown?.();
     closeShown = close;
     // The top layer keeps the text after its button in the document, so Tab

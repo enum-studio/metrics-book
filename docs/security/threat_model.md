@@ -1415,15 +1415,27 @@ file and grants no read or write operation.
   dispatched events are untrusted and ignored there), the host waits for the press to be
   heard, and then asks for the same transient user activation, in the same drawing, that
   a choice needs; one press opens one thing, so a handler that also opens rows or makes
-  a choice gets the first. The host refuses and closes the card while any dialog of the
-  page is open (a save to confirm is the reader's to answer first), when the drawing is
-  scrolled out of view, on a redraw or restart of the drawing, and in an export, a printed
-  page, a slide or a preview. A name made again binds nothing twice. The card stands in
-  the page's body, outside any control the name is near, so its link cannot sort a
-  heading; Escape, Tab from it or a press outside closes it. A script can still make
-  the words appear by pointing or focus (nothing is lost: the words are the metric's
-  own, shown where the reader's own pointer or focus is), and it cannot take the card to
-  a place its frame does not hold.
+  a choice gets the first. The host refuses to show the words or the card, and closes
+  them, while a modal dialog the drawing is not in is open (a save to confirm is the
+  reader's to answer first). That is decided when the box is about to be shown, in the
+  same commit, and again when a dialog opens: a dialog opened in the same turn as the
+  card is no gap, because the top layer stands in the order things were shown. The
+  large view is a modal dialog that holds the drawing, so a name there is drawn inside
+  it, and is not refused. The box is also closed when the drawing is scrolled out of
+  view, and in an export, a printed page, a slide or a preview it is never drawn. The
+  redraw or restart of the drawing closes it from the frame's own code, which the
+  script runs beside, so a script that stops that code leaves the box until the reader
+  presses elsewhere or presses Escape. A name made again binds nothing twice. The card
+  stands outside any control the name is near, so its link cannot sort a heading, and
+  its link ignores a click in the half second after the card opens, as a dialog's
+  Confirm does, so a script cannot put it under the second click of a double click;
+  Escape, Tab from it or a press outside closes it. A script can make the words appear
+  at any time, anywhere in its own frame, with no press: it can focus its own element
+  (focus from a script is trusted) or have the pointer land there. The words are host
+  text, they carry no link and take no click, and what a script gains is that a reader
+  sees the metric's own sentence in a place the script chose; the place is clamped to the
+  frame, though the words' box may stand past the frame's edge. It cannot take the
+  card, or the rows, to a place or a number its frame does not hold.
   `mb.rows` opens the rows panel, a page's own surface, on the reader's press as a
   choice does (`block.choose`), not as `mb.open` does; one per press. The host opens it
   only for a number it can name exactly: the page's own filters and period, or the
@@ -1437,7 +1449,9 @@ file and grants no read or write operation.
   nothing, a dataset with row rules, a metric over a dataset the reader may not
   query, the exact fields), `page-metric-names.test.ts`,
   `pages/blocks/custom/metric-name.test.tsx`,
-  `pages/blocks/custom/metric_security_test.ts`, `metric-figures.test.ts`.
+  `pages/blocks/custom/metric_security_test.ts`,
+  `pages/blocks/custom/metric_name_security_test.ts` (the press gate, the card over
+  a dialog, the keyboard, the rows), `metric-figures.test.ts`.
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a
