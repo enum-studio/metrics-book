@@ -56,7 +56,9 @@ def check(
     *arguments: str,
     calls: list[list[str]] | None = None,
 ) -> tuple[int, dict]:
-    monkeypatch.setattr(command, "capture", fake_docker(rows, [] if calls is None else calls))
+    monkeypatch.setattr(
+        command, "capture", fake_docker(rows, [] if calls is None else calls)
+    )
     result = runner.invoke(
         app, ["sizing", "check", *arguments, "--project-name", "acme", "--json"]
     )
@@ -102,9 +104,7 @@ def test_it_passes_after_an_apply_and_a_recreate(
     )
     assert code == 0, document["refusals"]
     assert document["refusals"] == []
-    assert {each["name"] for each in document["values"]} == set(
-        sizing.SIZED_VARIABLES
-    )
+    assert {each["name"] for each in document["values"]} == set(sizing.SIZED_VARIABLES)
     jobs = next(e for e in document["values"] if e["name"] == "MB_HOST_JOBS_MEMORY")
     assert jobs["expected"] == jobs["sized_file"] == jobs["wanted"]
     assert jobs["running"] == [jobs["wanted"]]

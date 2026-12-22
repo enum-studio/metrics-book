@@ -61,8 +61,7 @@ def test_limits_and_kills_are_reported_per_service(tmp_path: Path) -> None:
         usage
     )
     assert (
-        'metrics_book_container_memory_limit_bytes{service="anfra"} 4294967296'
-        in usage
+        'metrics_book_container_memory_limit_bytes{service="anfra"} 4294967296' in usage
     )
     assert 'metrics_book_container_oom_kills{service="api"} 0' in usage
     assert 'metrics_book_container_oom_kills{service="anfra"} 3' in usage
