@@ -405,6 +405,7 @@ pages.entity_parameter
 pages.exists
 pages.export_not_yet
 pages.export_off
+pages.export_too_many
 pages.figure_label
 pages.figure_repeated
 pages.fill_layout
@@ -414,9 +415,11 @@ pages.header
 pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
+pages.map_count
 pages.map_dataset
 pages.map_heat_dataset
 pages.map_heat_views
+pages.map_mix
 pages.map_places
 pages.notice_value
 pages.pivot_dataset

@@ -124,7 +124,13 @@ def test_catalog_preserves_explicit_alert_recipient_ids(catalog_project: Path) -
 def test_catalog_resolves_metrics_and_defaults(catalog_project: Path) -> None:
     catalog = json.loads(page_catalog_json(catalog_project))
     metric = {"metric": "number_of_orders", "dataset": "sales"}
-    assert catalog["shell"]["exports"] == ["present", "markdown", "pdf", "pptx"]
+    assert catalog["shell"]["exports"] == [
+        "present",
+        "markdown",
+        "pdf",
+        "pptx",
+        "png",
+    ]
     assert catalog["shell"]["filters"][0]["kind"] == "dimension"
     assert catalog["shell"]["groups"][0]["pages"][0]["badge"] == metric
     entity, overview, *core = catalog["pages"]
@@ -338,7 +344,7 @@ def test_empty_project_has_only_the_core_guides(tmp_path: Path) -> None:
         "shell": {
             "groups": [],
             "filters": [],
-            "exports": ["present", "markdown", "pdf", "pptx"],
+            "exports": ["present", "markdown", "pdf", "pptx", "png"],
             "csv": True,
             "ui": {"enabled": True, "sections": {"off": []}, "links": {}},
             "cache": {"fresh_seconds": 300},
@@ -396,6 +402,31 @@ def test_new_folders_are_project_files_and_refuse_links(
         require_project_files(root)
 
 
+def test_a_maps_count_names_its_metrics_dataset(catalog_project: Path) -> None:
+    """The app reads the count's metric as it reads the map's own (mapCountOf)."""
+    path = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    count = {"metric": "number_of_orders", "label": "orders", "at_least": 30}
+    chart = {
+        "points": "orders.order",
+        "latitude": "orders.id",
+        "longitude": "orders.id",
+        "metrics": ["number_of_orders"],
+        "count": count,
+        "places": [
+            {
+                "name": "Lisbon",
+                "bounds": {"west": -9.25, "south": 38.68, "east": -9.08, "north": 38.8},
+            }
+        ],
+    }
+    document["sections"] = [{"blocks": [{"map": chart}]}]
+    path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    drawn = catalog["pages"][1]["sections"][0]["blocks"][0]["map"]
+    assert drawn["count"] == {**count, "metric": drawn["metrics"][0]}
+
+
 def test_block_exports_resolve_page_then_shell(catalog_project: Path) -> None:
     path = catalog_project / "pages/overview.yml"
     document = yaml.safe_load(path.read_text())
@@ -414,6 +445,7 @@ def test_block_exports_resolve_page_then_shell(catalog_project: Path) -> None:
         "markdown",
         "pdf",
         "pptx",
+        "png",
     ]
 
 
@@ -571,6 +603,17 @@ def test_an_entity_page_takes_the_label_a_block_already_gives_its_entities(
     assert entity_labels(catalog_project) == {
         "[order]": {"dimension": "orders.id", "dataset": None, "datasets": ["sales"]}
     }
+
+    # So does a map that opens an order from its point.
+    chart = {
+        "points": "orders.order",
+        "latitude": "orders.id",
+        "longitude": "orders.id",
+        "metrics": ["number_of_orders"],
+    }
+    mapped = {"map": {**chart, "label": "orders.country", "link": "[order]"}}
+    write_page(catalog_project, "overview", mapped)
+    assert entity_labels(catalog_project)["[order]"]["dimension"] == "orders.country"
 
     # A table of orders on the page itself goes before it, and a tab shares it.
     write_page(catalog_project, "[order]", named, subpages=["items"])

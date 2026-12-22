@@ -121,6 +121,7 @@ it.each(SHAPES)(
           points={points}
           view={view}
           colour={colour}
+          sized
           scale={{ min: 10, max: 283 }}
           fit={fitBounds(points)}
           categories={["Flagship", "Outlet"]}
@@ -160,6 +161,7 @@ it("draws a point's label as text, never as markup, in its tooltip", () => {
         points={named}
         view="points"
         colour="category"
+        sized
         scale={{ min: 10, max: 283 }}
         fit={fitBounds(named)}
         categories={[hostile]}

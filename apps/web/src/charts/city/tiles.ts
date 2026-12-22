@@ -52,6 +52,74 @@ export function covered(
   );
 }
 
+/** Close enough to read the street a point stands on. */
+const STREET_ZOOM = 14.5;
+/** How many zooms past its deepest tile the map still reads well. */
+const PAST_TILES = 2;
+/** How far apart, in px, a close-up draws points that are neighbours. */
+const NEIGHBOURS_APART = 1200;
+/** A close-up looks at no more points than this for how far apart they are. */
+const SAMPLED = 50;
+
+/** The median distance in degrees from a point to its nearest neighbour; null for fewer than two places. */
+function spacing(
+  points: readonly { longitude: number; latitude: number }[],
+): number | null {
+  const step = Math.max(1, Math.floor(points.length / SAMPLED));
+  const nearest = points
+    .filter((_, index) => index % step === 0)
+    .map((from) => {
+      const narrow = Math.cos((from.latitude * Math.PI) / 180);
+      return Math.min(
+        ...points.map((to) => {
+          const far = Math.hypot(
+            (to.longitude - from.longitude) * narrow,
+            to.latitude - from.latitude,
+          );
+          return far === 0 ? Number.POSITIVE_INFINITY : far;
+        }),
+      );
+    })
+    .filter(Number.isFinite)
+    .sort((left, right) => left - right);
+  return nearest[Math.floor(nearest.length / 2)] ?? null;
+}
+
+/**
+ * How close the map goes to a point it opens: the street, where the points are
+ * venues of one city and its streets are held. Points that are whole cities
+ * open as far out as a city reads, and a point without streets no closer than
+ * the land the extract holds there.
+ */
+export function closeUp(
+  point: { longitude: number; latitude: number },
+  points: readonly { longitude: number; latitude: number }[],
+  areas: MapTiles["areas"],
+): number {
+  const { longitude, latitude } = point;
+  const deepest = Math.max(
+    0,
+    ...areas
+      .filter(
+        ({ bounds: [west, south, east, north] }) =>
+          longitude >= west &&
+          longitude <= east &&
+          latitude >= south &&
+          latitude <= north,
+      )
+      .map(({ maxzoom }) => maxzoom),
+  );
+  const apart = spacing(points);
+  return Math.min(
+    STREET_ZOOM,
+    deepest + PAST_TILES,
+    // A tile is 512 px wide, and zoom 0 is one tile of 360 degrees.
+    apart === null
+      ? STREET_ZOOM
+      : Math.log2((NEIGHBOURS_APART * 360) / (512 * apart)),
+  );
+}
+
 /** Answers the map's tile requests from the app's own API, and asks for none the extract lacks. */
 export const loadTile =
   (areas: (version: string) => MapTiles["areas"]): AddProtocolAction =>

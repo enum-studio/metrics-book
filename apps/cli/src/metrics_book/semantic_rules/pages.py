@@ -666,6 +666,55 @@ def check_pages(
                 "Set dataset to " + " or ".join(sorted(holders)),
             )
 
+    def check_map_mix(
+        document: Document,
+        where: tuple[str | int, ...],
+        inputs: dict[str, object],
+        mix: dict[str, object],
+        names: list[str],
+    ) -> None:
+        """A map's mix splits its first metric by a dimension of the map's
+        dataset, and sets each point's parts against all points', so the metric
+        adds up (pages.map_mix)."""
+        by = str(mix.get("by", ""))
+        first = names[0].rpartition(".")[2] if names else ""
+        model = str(inputs["points"]).split(".")[0]
+        holders = map_datasets(model, [first] if first in metrics else [], blocks)
+        if "dataset" in inputs:
+            holders &= {str(inputs["dataset"])}
+        held = {
+            each
+            for b in blocks
+            if b.kind == "dataset" and b.name in holders
+            for each in (b.name, *b.models)
+        }
+        reference(
+            document,
+            (*where, "mix", "by"),
+            by,
+            {f"{f.owner}.{f.name}" for f in dimensions if f.owner in held} or qualified,
+            codes.PAGES_UNKNOWN_DIMENSION,
+            "A map's mix is split by a dimension of the map's dataset",
+        )
+        tags = {
+            tag
+            for b in blocks
+            if b.kind == "dataset" and b.name in holders
+            for f in b.fields
+            if f.kind == "metric" and f.name == first
+            for tag in f.tags
+        }
+        if first in metrics and holders and "rollup:sum" not in tags:
+            refuse_at(
+                document,
+                (*where, "metrics", 0),
+                codes.PAGES_MAP_MIX,
+                names[0],
+                "A map's mix compares shares of its first metric, so that metric "
+                "adds up: it carries rollup:sum",
+                "List a metric tagged rollup:sum first, or remove mix",
+            )
+
     def check_map(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, object]
     ) -> None:
@@ -759,6 +808,20 @@ def check_pages(
                     "names its dataset",
                     "Set dataset to " + ", ".join(sorted(holders)),
                 )
+        mix = inputs.get("mix")
+        if isinstance(mix, dict):
+            check_map_mix(document, where, inputs, mix, names)
+        count = inputs.get("count")
+        if isinstance(count, dict) and count.get("metric") not in names:
+            # The count is read, refused and masked as a metric of the map.
+            refuse_at(
+                document,
+                (*where, "count", "metric"),
+                codes.PAGES_MAP_COUNT,
+                str(count.get("metric", "")),
+                "A map's count is one of its own metrics",
+                f"Add {count.get('metric', '')} to the map's metrics",
+            )
         heat = inputs.get("heat")
         if isinstance(heat, dict):
             check_map_heat(document, where, inputs, heat)
@@ -1172,7 +1235,9 @@ def check_pages(
                 "Name a finer dimension, or remove breakdown",
             )
             return
-        for key in ("segments", "actions", "draw"):
+        # A drawing keeps the table's open rows: they reach its script
+        # (pages/blocks/table/index.tsx).
+        for key in ("segments", "actions"):
             if key in table:
                 refuse_at(
                     document,
@@ -1332,7 +1397,6 @@ def check_pages(
             ("breakdown", "Move breakdown into the entry of rows it opens"),
             ("segments", "Remove segments, or make each a page filter"),
             ("actions", "Remove actions, or give the table one dimension in rows"),
-            ("draw", "Remove draw, or give the table one dimension in rows"),
         ):
             if key in inputs:
                 refuse_at(
@@ -1383,15 +1447,6 @@ def check_pages(
                 )
             if "change" not in column:
                 continue
-            if "draw" in inputs:
-                refuse_at(
-                    document,
-                    (*where, "columns", k, "change"),
-                    codes.PAGES_TABLE_CHANGE,
-                    column["change"],
-                    "A block script draws its table's own columns, without changes",
-                    "Remove change, or remove draw",
-                )
             if inputs.get("period") is False:
                 refuse_at(
                     document,
@@ -2568,9 +2623,9 @@ def check_pages(
             scope.append(parameter)
         page_exports = document.value.get(
             "exports",
-            shell.value.get("exports", ["present", "markdown", "pdf", "pptx"])
+            shell.value.get("exports", ["present", "markdown", "pdf", "pptx", "png"])
             if shell
-            else ["present", "markdown", "pdf", "pptx"],
+            else ["present", "markdown", "pdf", "pptx", "png"],
         )
         found.extend(
             plan_problems(
@@ -2657,6 +2712,67 @@ def check_pages(
                             codes.PAGES_UNKNOWN_PAGE,
                             "A custom block's links are entity pages of the project",
                         )
+                    # The metrics the script is told of, as dataset.metric: each
+                    # must be one the project has, in the dataset it names, and
+                    # a bare name must be held by one dataset alone.
+                    named_metrics = sorted(
+                        f"{dataset}.{metric}"
+                        for metric, datasets in metric_datasets.items()
+                        for dataset in datasets
+                    )
+                    listed_datasets = {str(each) for each in inputs["datasets"]}
+                    taken: dict[str, int] = {}
+                    for k, metric_name in enumerate(inputs.get("metrics", [])):
+                        held = metric_datasets.get(metric_name, set())
+                        if "." not in str(metric_name) and len(held) == 1:
+                            full = f"{next(iter(held))}.{metric_name}"
+                        elif metric_name in named_metrics:
+                            full = str(metric_name)
+                        else:
+                            refuse_at(
+                                document,
+                                (*where, "metrics", k),
+                                codes.PAGES_UNKNOWN_METRIC,
+                                metric_name,
+                                "A custom block's metrics are metrics of the project, "
+                                "written dataset.metric"
+                                if held == set() or "." in str(metric_name)
+                                else f"{metric_name} is in more than one dataset",
+                                (
+                                    get_close_matches(
+                                        str(metric_name), named_metrics, n=1, cutoff=0
+                                    )
+                                    or ["Name a metric of the project"]
+                                )[0],
+                            )
+                            continue
+                        dataset_of = full.split(".", 1)[0]
+                        # A reader who may not open a listed dataset is not shown
+                        # the block; a metric of a dataset it does not list would
+                        # be described to a reader who may not open that one.
+                        if dataset_of not in listed_datasets:
+                            refuse_at(
+                                document,
+                                (*where, "metrics", k),
+                                codes.PAGES_UNKNOWN_METRIC,
+                                metric_name,
+                                f"A custom block's metric is one of the datasets it "
+                                f"lists, and {dataset_of} is not listed",
+                                f"Add {dataset_of} to the block's datasets, or name "
+                                "a metric of a dataset it lists",
+                            )
+                        elif full in taken:
+                            refuse_at(
+                                document,
+                                (*where, "metrics", k),
+                                codes.PAGES_FIGURE_REPEATED,
+                                metric_name,
+                                f"{full} is already named at metrics[{taken[full]}]; "
+                                "a bare name and its dataset.metric are one metric",
+                                "Name each metric once",
+                            )
+                        else:
+                            taken[full] = k
                     for key, setting in inputs.get("settings", {}).items():
                         listed = isinstance(setting, list)
                         for k, value in enumerate(setting if listed else [setting]):
@@ -2696,7 +2812,8 @@ def check_pages(
                     "records": (entity_records, codes.PAGES_UNKNOWN_RECORD_TYPE),
                 }
                 for key, (choices, code) in references.items():
-                    if key not in inputs:
+                    # A custom block's `metrics` were checked above, with their dataset.
+                    if key not in inputs or (name == "custom" and key == "metrics"):
                         continue
                     raw = inputs[key]
                     values = raw if isinstance(raw, list) else [raw]

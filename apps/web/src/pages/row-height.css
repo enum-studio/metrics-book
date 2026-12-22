@@ -1,0 +1,130 @@
+/* Blocks side by side in one row of a page show cards of one height. The
+   grid already gives each cell the row's height; here the cell's card
+   follows it. The cell becomes a column, and each box on the way down to the
+   outermost card, and that card itself, takes the room left over, so the
+   card reaches the cell's foot while its content keeps the top (extra height
+   falls below a block's last line). A notice is no card here: it keeps its
+   own height beside taller blocks. Nothing inside a card is touched: a
+   card's own boxes keep the display they have, so a grid or a row of tiles
+   in it stays one. A drawing's frame keeps
+   its own height as its least and grows beside it. A statement stays the
+   grid it is, and its frame takes the rows' last. A row of tiles with a
+   heading keeps the heading's own height: the heading stands above the
+   tiles, outside their row, so the free room goes to the tiles. The Total
+   under a drawn table (mb-drawn-total) keeps its own height, and the drawing
+   above it takes the room. Where blocks
+   stack (under 64rem), in a guide, and in a PDF or a print, nothing here
+   applies. */
+@media screen and (min-width: 64rem) {
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"]):has(
+      :is(
+        .mb-card,
+        .mb-table,
+        .mb-kpi-row,
+        .mb-pivot-frame,
+        .mb-pl-frame,
+        iframe[data-custom-settled]
+      ):not(dialog *)
+    ) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The block's (?) keeps its own height instead of taking a share. */
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    > .block-hint {
+    flex: 0 0 auto;
+  }
+
+  /* The outermost card and each box on the way down to it take the room
+     left over. A box inside a card (the second :not) is never listed, so a
+     card's own layout is its own. A card keeps its own display: extra
+     height falls below its last line. */
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    :is(
+      :is(div, section, figure, article):not([hidden]):has(
+          :is(
+            .mb-card,
+            .mb-table,
+            .mb-kpi-row,
+            .mb-pivot-frame,
+            .mb-pl-frame,
+            iframe[data-custom-settled]
+          ):not(dialog *)
+        ),
+      .mb-card,
+      .mb-table,
+      .mb-kpi-row,
+      .mb-pivot-frame,
+      .mb-pl-frame,
+      iframe[data-custom-settled]
+    ):not(
+      dialog *,
+      .mb-drawn-total,
+      .mb-drawn-total *,
+      :is(.mb-card, .mb-table, .mb-kpi-row, .mb-pivot-frame, .mb-pl-frame) *
+    ) {
+    flex: 1 0 auto;
+  }
+
+  /* A box on the way down to a card becomes a column so that its card can
+     grow. Not the card itself, and nothing inside one (display stays). */
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    :is(div, section, figure, article):not([hidden]):has(
+      :is(
+        .mb-card,
+        .mb-table,
+        .mb-kpi-row,
+        .mb-pivot-frame,
+        .mb-pl-frame,
+        iframe[data-custom-settled]
+      ):not(dialog *)
+    ):not(
+      dialog *,
+      .mb-drawn-total,
+      .mb-drawn-total *,
+      .mb-card,
+      .mb-table,
+      .mb-kpi-row,
+      .mb-pivot-frame,
+      .mb-pl-frame,
+      .mb-pl-block,
+      :is(.mb-card, .mb-table, .mb-kpi-row, .mb-pivot-frame, .mb-pl-frame) *
+    ) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* A statement's block is a grid (its tools, then its frame) and stays one:
+     the last row takes the room left over, so the frame reaches the foot. */
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    .mb-pl-block:not(dialog *, .mb-pl-frame *) {
+    grid-template-rows: 1fr;
+  }
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    .mb-pl-block:has(> .mb-pl-tools):not(dialog *, .mb-pl-frame *) {
+    grid-template-rows: auto 1fr;
+  }
+
+  /* In a tile row that is taller than its tiles need, the label, number and
+     change keep the top and the weekly line sits at each tile's foot. The
+     first of the week's caption and the line takes the free room; where the
+     row is no taller than its tiles there is none to take. A row's heading
+     stands above it (kpi-titled), so it takes none of the room. A row with
+     any breakdown open pushes nothing: each line stays under its figures,
+     and the open lists, of unequal length, leave the lines level, also those
+     of tiles that have no breakdown. */
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    .mb-kpi-row:not(:has(> .mb-kpi > [data-kpi-breakdown][data-open]))
+    > .mb-kpi
+    > :is([data-kpi-week], [data-line-chart]):not([data-kpi-week] ~ *) {
+    margin-top: auto;
+  }
+}

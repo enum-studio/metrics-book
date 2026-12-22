@@ -4,8 +4,27 @@ import type {
   GeoJSONSourceSpecification,
   LayerSpecification,
 } from "maplibre-gl";
-import { numeric, pointId, type Bounds, type MapPoint } from "../map-layout";
+import {
+  numeric,
+  pointId,
+  rampStep,
+  type Bounds,
+  type MapPoint,
+  valueRange,
+} from "../map-layout";
 import { textFont } from "./basemap";
+
+/** The room a map leaves free for land, in px from each side. */
+type Room = { top: number; right: number; bottom: number; left: number };
+
+/**
+ * Whether a change of room keeps the land in view, smaller, rather than the
+ * streets where they are: a list that rises from below on a phone covers most
+ * of the map, and the list holds what is in view. A list that folds beside the
+ * map, or a row of choices that wraps, leaves the streets as they are.
+ */
+export const keepsLand = (before: Room, after: Room) =>
+  before.bottom !== after.bottom;
 import {
   BLACK,
   faded,
@@ -14,7 +33,7 @@ import {
   type CityColours,
   type CityRoles,
 } from "./colours";
-import { imageId, PILL_RISE, pillWidth } from "./images";
+import { imageId, PILL_DISC, PILL_RISE, pillWidth } from "./images";
 import { categoryIcon } from "./kinds";
 
 export type CityView = "points" | "heatmap" | "clusters";
@@ -56,14 +75,52 @@ export type Looks = {
   /** The colour of each category; a point without one takes the accent. */
   categories: ReadonlyMap<string, string>;
   text: (value: MapPoint["value"]) => string;
+  /** The values are amounts, so the larger one has the larger disc. */
+  sized: boolean;
   /** The brand's font for the pills' numbers. */
   numberFont: string;
 };
 
-const colourOf = (point: MapPoint, looks: Looks) =>
-  (point.category === null
-    ? undefined
-    : looks.categories.get(point.category)) ?? looks.roles.accent;
+/**
+ * A point's colour: its category's, or how high its value is on a map that
+ * has no categories. The ramp's faintest steps are left out: they are the
+ * colour of the land. A point without a value is grey, so it never looks like
+ * the best or the worst.
+ */
+const colourOf = (
+  point: MapPoint,
+  looks: Looks,
+  range: ReturnType<typeof valueRange>,
+) => {
+  const { categories, roles } = looks;
+  const own =
+    point.category === null ? undefined : categories.get(point.category);
+  if (own !== undefined) return own;
+  if (point.value === null) return mix(roles.raised, roles.inkMuted, 0.6);
+  if (categories.size > 0) return roles.accent;
+  const shades = roles.sequential.slice(2);
+  const step =
+    range === null ? null : rampStep(point.value, range, shades.length);
+  return (step === null ? undefined : shades[step]) ?? roles.accent;
+};
+
+/** A disc without a value, and the least one with: small, and still in sight. */
+const LEAST_DISC = 3;
+/** One size for values that do not add up, such as an average. */
+const EVEN_DISC = 7;
+
+/**
+ * How large a point's disc is in its pill, in px. A type fills it with its
+ * pictogram. Without types an amount is read from the disc's area, so the
+ * place that sells most is seen before any number is read.
+ */
+const discOf = (point: MapPoint, looks: Looks, largest: number) => {
+  if (point.category !== null) return PILL_DISC;
+  if (point.value === null) return LEAST_DISC;
+  return looks.sized
+    ? Math.max(LEAST_DISC, PILL_DISC * weightOf(point.value, largest))
+    : EVEN_DISC;
+};
 
 /** The points in the list's order: highest first, or lowest. */
 const ranked = (points: readonly MapPoint[], lowest: boolean) => {
@@ -153,12 +210,15 @@ export function pointFeatures(
 ): PointData {
   const { roles } = looks;
   const largest = largestOf(points);
+  const range = valueRange(points);
   return {
     type: "FeatureCollection",
     features: ranked(points, lowest).map((point, rank) => {
       const id = pointId(point);
-      const colour = colourOf(point, looks);
+      const colour = colourOf(point, looks, range);
       const icon = categoryIcon(point.category);
+      const held = point.category === null ? "" : icon;
+      const disc = discOf(point, looks, largest).toFixed(1);
       const ink = inkOn(colour);
       const text = point.value === null ? "" : looks.text(point.value);
       const edge = roles.dark
@@ -176,7 +236,7 @@ export function pointFeatures(
           weight: weightOf(point.value, largest),
           pill: imageId(
             "pill",
-            icon,
+            held,
             text,
             colour,
             ink,
@@ -184,10 +244,11 @@ export function pointFeatures(
             roles.ink,
             edge,
             looks.numberFont,
+            disc,
           ),
           hot: imageId(
             "pill",
-            icon,
+            held,
             text,
             ink,
             colour,
@@ -195,6 +256,7 @@ export function pointFeatures(
             ink,
             colour,
             looks.numberFont,
+            disc,
           ),
           dot: imageId(
             "dot",

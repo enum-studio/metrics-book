@@ -99,3 +99,49 @@ it("explains nothing to another viewer, and nothing where a (?) is not drawn", (
   act(() => root?.unmount());
   expect(show(pivot, { drawn: false })).toEqual([]);
 });
+
+it("names the page that holds a metric's definition only where a block asks, and never where nothing is explained", () => {
+  const seen: unknown[] = [];
+  const ask = (
+    opens: boolean,
+    options?: { drawn?: boolean; viewer?: string },
+  ) => {
+    const Draw = () => {
+      const meanings = useMeanings(
+        (options?.viewer ?? "person:a") as "anonymous",
+        opens,
+      );
+      seen.push(meanings.metric("shop", "net_sales", "Sales"));
+      return null;
+    };
+    act(() => {
+      root = createRoot(
+        document.body.appendChild(document.createElement("div")),
+      );
+      root.render(
+        <PageDefinition.Provider value={page}>
+          <HintsDrawn.Provider value={options?.drawn ?? true}>
+            <Draw />
+          </HintsDrawn.Provider>
+        </PageDefinition.Provider>,
+      );
+    });
+    act(() => root?.unmount());
+  };
+  ask(false);
+  ask(true);
+  // An export, a print and a preview draw nothing to point at, so no link.
+  ask(true, { drawn: false });
+  // Another viewer's page sentences are not this one's.
+  ask(true, { viewer: "person:b" });
+  expect(seen).toEqual([
+    { name: "Net sales", text: "What customers paid." },
+    {
+      name: "Net sales",
+      text: "What customers paid.",
+      opens: { dataset: "shop", metric: "net_sales" },
+    },
+    undefined,
+    undefined,
+  ]);
+});

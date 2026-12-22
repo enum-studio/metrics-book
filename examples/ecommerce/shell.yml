@@ -1,13 +1,13 @@
 groups: [
     # template:ecommerce@1 shell groups begin
     # prettier-ignore
-    {"name": "Overview", "pages": ["management/overview", {"app": "goals"}]},
+    {"name": "Overview", "pages": ["management/overview", {"page": "management/areas", "icon": "map"}, {"app": "goals"}]},
     # prettier-ignore
     {"name": "Finance", "teams": ["finance"], "pages": ["management/profit"]},
     # prettier-ignore
     {"name": "Marketing", "teams": ["marketing"], "pages": ["management/acquisition", "management/retention", "management/funnel"]},
     # prettier-ignore
-    {"name": "Operational", "pages": ["operations/orders", {"page": "operations/follow-ups", "icon": "clipboard-list"}, "operations/performance", {"page": "operations/deliveries", "icon": "map-pin"}, "products/overview", {"page": "products/[product]", "icon": "package"}, "products/inventory", {"page": "products/reorder", "icon": "shopping-cart"}, "products/merchandising"]},
+    {"name": "Operational", "pages": ["operations/orders", {"page": "operations/follow-ups", "icon": "clipboard-list"}, "operations/performance", {"page": "operations/deliveries", "icon": "clock"}, "products/overview", {"page": "products/[product]", "icon": "package"}, "products/inventory", {"page": "products/reorder", "icon": "shopping-cart"}, "products/merchandising"]},
     # prettier-ignore
     {"name": "Metrics Book", "book": true, "pages": ["guides/how-the-shop-makes-money", "guides/reading-a-metric-name"]},
     # template:ecommerce@1 shell groups end

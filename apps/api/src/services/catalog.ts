@@ -22,6 +22,7 @@ import {
   metricAnswer,
   metricNodeAttrs,
   type MetricValues,
+  type DrawnMetrics,
   type NameDescription,
   type PageDescriptions,
   type PageMetricDescriptor,
@@ -216,6 +217,14 @@ export const CATALOG_STATEMENTS = {
      where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
        and not (kind = 'report' and id <> all($2::text[]))
        and kind = 'metric' and id = any($3::text[])`,
+  // $3 the metric ids a drawing names. The same visibility as pageMetrics, and
+  // the metric's description for its first sentence.
+  drawnMetrics: `select id, label, description, attrs, dataset, datasets
+      from catalog_node
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and kind = 'metric' and id = any($3::text[])
+     order by id`,
   pageDescriptions: `select id, kind, label, description, attrs
       from catalog_node
      where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
@@ -537,6 +546,19 @@ export interface CatalogService {
     principal: Principal,
     names: PageNames,
   ): Promise<PageDescriptions>;
+  /**
+   * What a drawing is told of the metrics its block names: each as a table
+   * column words it, `dataset.metric` to its name, short name, first sentence,
+   * format and the tags that say what kind of number it is. One the principal
+   * may not see, or that a policy tag masks for them, is left out. It is read
+   * for every principal and place a page is read for in display: the screen,
+   * an export, a stored preview, impersonation.
+   */
+  drawnMetrics(
+    principal: Principal,
+    /** `dataset.metric`, as each drawn block names them (`drawnRefsOf`). */
+    metrics: readonly string[],
+  ): Promise<DrawnMetrics>;
   /** The page's freshness over the named metrics, each only as far as the principal may see it. */
   pageDataFreshness(
     principal: Principal,
@@ -1753,6 +1775,83 @@ function catalogService(
             return {
               answer,
               id: "page-metrics",
+              dataset: null,
+              rows: Object.keys(answer).length,
+            };
+          });
+        },
+        "datasets",
+      );
+    },
+    drawnMetrics(principal, metrics) {
+      return serve(
+        principal,
+        "drawn-metrics",
+        async (visible, record) => {
+          // The decision comes before the snapshot, as for the page's own
+          // descriptors: nothing is read before it is made.
+          const queryable = new Set(
+            await visibleDatasets(authorizer, catalog, principal, "query"),
+          );
+          const shared = visible[0].filter((name) => queryable.has(name));
+          return snapshot(async (db) => {
+            // A dataset with row rules gives a page's own descriptors none, and
+            // a drawing none either.
+            const policies = await publishedRowPolicies(db, catalog, shared);
+            const ordinary = new Set(
+              shared.filter((name) => policies.get(name)?.protected === false),
+            );
+            const short = await shortTextFor(db, visible);
+            const { rows } = await db.query<
+              DescribedRow & { dataset: string | null; datasets: string[] }
+            >(CATALOG_STATEMENTS.drawnMetrics, [
+              shared,
+              [],
+              metrics.map((name) => `metric:${name}`),
+            ]);
+            const parsed = rows.flatMap((row) => {
+              const attrs = metricNodeAttrs.safeParse(row.attrs);
+              // Every dataset the metric reads from is one this reader may
+              // query without row rules, as for a page's descriptors.
+              return attrs.success &&
+                row.dataset !== null &&
+                ordinary.has(row.dataset) &&
+                row.datasets.length > 0 &&
+                row.datasets.every((dataset) => ordinary.has(dataset))
+                ? [{ row, attrs: attrs.data }]
+                : [];
+            });
+            const notesOf = await policyTagNotes(
+              db,
+              parsed.flatMap(({ attrs }) => attrs.policy_tags),
+              { authorizer, principal, record },
+            );
+            const answer: DrawnMetrics = {};
+            for (const { row, attrs } of parsed) {
+              // A metric a policy tag masks for this reader has no entry. A
+              // metric whose column the catalog locks by lineage is still
+              // described, as in the catalog: only its numbers stay refused.
+              if (
+                anyMasked(notesOf(attrs.policy_tags, attrs.policy_tags_unfit))
+              )
+                continue;
+              const said = describe(row, short);
+              const brief = shortName(attrs, row.id, (value, id) =>
+                value === null ? null : short(value, id, "whole"),
+              );
+              answer[row.id.slice("metric:".length)] = {
+                label: row.label,
+                ...brief,
+                text: said?.text ?? "",
+                format: attrs.format,
+                tags: attrs.tags.filter((tag) =>
+                  /^(?:direction|unit|rollup):/u.test(tag),
+                ),
+              };
+            }
+            return {
+              answer,
+              id: "drawn-metrics",
               dataset: null,
               rows: Object.keys(answer).length,
             };

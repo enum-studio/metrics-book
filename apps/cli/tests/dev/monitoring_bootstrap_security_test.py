@@ -86,6 +86,8 @@ class Harness:
         (root / "access/service_accounts.yml").write_bytes(
             (ROOT / "examples/ecommerce/access/service_accounts.yml").read_bytes()
         )
+        # mb dev up builds images in threads, and each may ask the harness a question.
+        self.asking = threading.Lock()
         self.stack = Stack(
             root,
             derive_dev_identity(root),
@@ -149,9 +151,11 @@ class Harness:
 
     def command(self, **values: str) -> dict[str, int]:
         assert self.process.stdin is not None and self.process.stdout is not None
-        self.process.stdin.write(json.dumps(values) + "\n")
-        self.process.stdin.flush()
-        line = self.process.stdout.readline()
+        # Without the lock one thread can read both answers and leave the other waiting.
+        with self.asking:
+            self.process.stdin.write(json.dumps(values) + "\n")
+            self.process.stdin.flush()
+            line = self.process.stdout.readline()
         if not line:
             raise AssertionError(
                 "real API harness stopped: " + self.process.communicate(timeout=10)[1]

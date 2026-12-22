@@ -5,7 +5,7 @@ import { type Bounds, type MapPoint } from "../../../charts/map-layout";
 import { meQuery } from "../../../shell/theme";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters, trendComparisonName } from "../../filters";
-import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { close, csvLink, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { mapHeatOf } from "@metrics-book/charts/page-queries";
 import { heatQuery, mapPoints, mapQuery, type MapAnswer } from "./data";
 
@@ -112,6 +112,7 @@ const answer = (
   format: "#,##0",
   direction: null,
   dated: true,
+  amount: true,
   csv: "/api/v1/query-results/map.csv",
   data: { columns: [], rows: [] },
   ...extra,
@@ -209,9 +210,7 @@ it("draws the first metric's points and lists the top ten in view, never a total
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
     "3 points have no usable latitude or longitude and are not on the map.",
   );
-  expect(document.querySelector("a[download]")?.getAttribute("href")).toBe(
-    "/api/v1/query-results/map.csv",
-  );
+  expect(csvLink()).toBe("/api/v1/query-results/map.csv");
   // The sum of the twelve points, 7,800, is no number a metric promises.
   const text = document.querySelector("[data-block=map]")?.textContent;
   expect(text).not.toContain("7,800");
@@ -343,7 +342,7 @@ it("says so when no point has a place in the period", async () => {
     "1 point has no usable latitude or longitude and is not on the map.",
   );
   // There are no rows to download.
-  expect(document.querySelector("a[download]")).toBeNull();
+  expect(csvLink()).toBeUndefined();
 });
 
 it("reads rows into points, leaving out and counting those without a place", () => {

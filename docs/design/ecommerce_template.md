@@ -300,7 +300,7 @@ in band, · neutral.
 | `median_time_to_ship_in_hours` | D | ↓ | median | order placed to first shipment | keep |
 | `median_time_to_deliver_in_days` | X | ↓ | median | order placed to delivery | new |
 | `on_time_delivery_rate` | G | ↑ | ratio | delivered by the promised date / delivered | keep |
-| `late_delivery_rate` | X | ↓ | ratio | delivered after the promised date / delivered; ranks the worst cities first on the delivery map | new |
+| `late_delivery_rate` | X | ↓ | ratio | delivered after the promised date / delivered; ranks the worst cities first on the deliveries page | new |
 | `failed_delivery_rate` | G | ↓ | ratio | shipments that failed / shipments | new |
 | `complaint_rate` | G | ↓ | ratio | complaints / orders (contact rate, problems only) | keep |
 | `median_time_to_first_response_in_hours` | X | ↓ | median | complaint opened to first reply | new |
@@ -481,7 +481,7 @@ In `docs/design/sample_data.md`, deterministic like the rest:
   years, 2025 and 2026 at the default end date, last year's month times 1.12
   with noise, for the five planned metrics.
 - Patterns to find, beside today's: Meta's over-attribution rising after a
-  tracking change at day -200; exchanges peaking with the footwear size
+  tracking change on 1 November 2025; exchanges peaking with the footwear size
   returns.
 
 ## What the marts add

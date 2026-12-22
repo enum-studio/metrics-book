@@ -23,6 +23,9 @@ export type DrawnPage = {
   theme: string;
   export: string;
   filters: FilterSearch;
+  /** A picture's one block and the width it is drawn at, last in the address. */
+  block?: string;
+  width?: number;
 };
 
 /** The address as `page_address` in `report_previews.py` writes it. */
@@ -31,11 +34,11 @@ export const renderAddress = (drawn: DrawnPage) =>
     ...drawn,
     filters: JSON.stringify(drawn.filters),
   })
-    .map(([name, value]) => `${name}=${encoded(value)}`)
+    .map(([name, value]) => `${name}=${encoded(String(value))}`)
     .join("&")}`;
 
 /** The ways out, in the words of the table's button and of the filter's key. */
-const shorter = (filters: FilterSearch) => {
+const shorter = (filters: FilterSearch, picture: boolean) => {
   const { opened, listed } = listedRows(filters);
   const ways = [
     ...(opened
@@ -49,11 +52,11 @@ const shorter = (filters: FilterSearch) => {
       : []),
     "choose fewer filter values",
   ].join(", ");
-  return `${ways.charAt(0).toUpperCase()}${ways.slice(1)}, or export Markdown.`;
+  return `${ways.charAt(0).toUpperCase()}${ways.slice(1)}, or ${picture ? "download the CSV" : "export Markdown"}.`;
 };
 
 /**
- * Refuses a PDF or PowerPoint whose filters and open rows do not fit the
+ * Refuses a PDF, PowerPoint or picture whose filters and open rows do not fit the
  * address its page is drawn at (`report_previews.py`), before it is queued: the
  * api would refuse that address, and the export would fail without a reason.
  */
@@ -61,16 +64,17 @@ export function refuseLongAddress(drawn: DrawnPage) {
   const { length } = renderAddress(drawn);
   if (length <= RENDER_ADDRESS) return;
   const open = opensRows(drawn.filters);
+  const picture = drawn.export === "png";
   throw new ServiceError(
     400,
     "pages.filters_too_long",
-    `The filters${open ? " and open rows" : ""} are too long for a PDF or PowerPoint.`,
+    `The filters${open ? " and open rows" : ""} are too long for ${picture ? "a picture" : "a PDF or PowerPoint"}.`,
     undefined,
     {
       field: "filters",
       value: length,
       rule: `The address a file is drawn at, filters included, is at most ${String(RENDER_ADDRESS)} characters.`,
-      suggestion: shorter(drawn.filters),
+      suggestion: shorter(drawn.filters, picture),
     },
   );
 }

@@ -1876,6 +1876,16 @@ describe("a table of several datasets", () => {
     ]);
   });
 
+  it("writes a large number whole, which the screen shows short", async () => {
+    const { markdown } = joinedReader({
+      sales: { rows: [["d1", "9025535"]], total: "21476167" },
+      profit: { rows: [["d1", "678190"]], total: "678190" },
+    });
+    const text = await markdown(principal, joinedPage({}));
+    expect(text).toContain("| D1 | 9025535 | 678190 |");
+    expect(text).toContain("| Total | 21476167 | 678190 |");
+  });
+
   it("orders joined rows by the project's order of the first column, unless a metric sorts", async () => {
     const { markdown } = joinedReader(answers);
     const ordered = (inputs: object) =>

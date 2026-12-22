@@ -10,10 +10,12 @@ import {
   answerRanges,
   currentGuideRanges,
   isHidden,
+  NOT_VISIBLE,
   NotVisible,
   PeriodCaption,
   useMetricFormat,
 } from "../guide/value";
+import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
 
@@ -154,6 +156,19 @@ function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
   );
   const bars = barsOf(data.lines);
   const { truncated } = data;
+  useCsvLines(
+    ["metric", "sign", "value", "share"],
+    data.lines.map((line) =>
+      line.visible
+        ? [
+            shownName(line, line.metric),
+            line.kind !== "step" ? "" : line.sign === -1 ? "minus" : "plus",
+            line.value,
+            line.share,
+          ]
+        : [NOT_VISIBLE],
+    ),
+  );
   return (
     <figure data-bridge className="panel min-w-0 bg-surface">
       <figcaption className="mb-3 flex flex-wrap items-baseline justify-between gap-2">

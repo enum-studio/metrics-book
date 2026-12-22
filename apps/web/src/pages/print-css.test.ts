@@ -42,6 +42,30 @@ it("prints no control of any block: tabs, pickers, buttons, downloads", () => {
     expect(selectors).toContain(each);
 });
 
+it("leaves every control and every row of controls out of a block's picture, but not its content", () => {
+  const start = "[data-picture]\n  :is(";
+  expect(css.split(start)).toHaveLength(2);
+  expect(rule(start)).toContain("display: none");
+  const from = css.indexOf(start);
+  const selectors = css.slice(from, css.indexOf(") {", from));
+  for (const each of [
+    "select",
+    "input",
+    "textarea",
+    ".mb-segmented",
+    '[role="tablist"]',
+    "a[download]",
+    "[data-tools]",
+    "[data-table-toolbar]",
+    "[data-screen-only]",
+  ])
+    expect(selectors).toContain(each);
+  // A tile's number, a metric's name and a heading are what the picture shows.
+  expect(selectors).toContain(
+    "button:not(.explained-name, .rows-number, .data-heading > button)",
+  );
+});
+
 it("uses the sheet surface for the paper background of every PDF", () => {
   for (const element of ["html", "body"]) {
     expect(rule(`${element}:has([data-pdf])`)).toContain(

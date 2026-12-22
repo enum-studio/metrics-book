@@ -2,14 +2,20 @@ import { inputsOf } from "./blocks/types";
 import type { Page } from "./data";
 
 export type ExportFormat = Page["exports"][number];
-const FORMATS: readonly ExportFormat[] = ["present", "markdown", "pdf", "pptx"];
+const FORMATS: readonly ExportFormat[] = [
+  "present",
+  "markdown",
+  "pdf",
+  "pptx",
+  "png",
+];
 export const exportFormat = (value: unknown) =>
   FORMATS.find((format) => format === value);
 
 /** Whether a block belongs in this format of the page; every block does with no format. */
-function inFormat(
+export function inFormat(
   page: Page,
-  block: Page["sections"][number]["blocks"][number],
+  block: Readonly<Record<string, unknown>>,
   format?: ExportFormat,
 ) {
   if (format === undefined) return true;

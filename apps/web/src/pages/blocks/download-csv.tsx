@@ -1,41 +1,47 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { materializePageCsv, type PageCsv } from "../page-csv";
+import { PageDefinition } from "../definition-context";
+import { saveFile } from "./block-image";
+import { DownloadMenu } from "./download-menu";
 
-/** A CSV the page holds every row of, written when it is asked for. */
+/** A block offers its CSV unless it or its page says `csv: false`. */
+export function useCsvOffered(inputs: Readonly<Record<string, unknown>>) {
+  // The context alone: every block asks, and not every host has a router.
+  const page = useContext(PageDefinition);
+  return typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+}
+
+/** A CSV the page holds every row of, written when it is asked for; without `text` the download is the image alone. */
 export function DownloadText({
   name,
   text,
   waits = false,
 }: {
   name: string;
-  text: () => string;
+  text: (() => string) | undefined;
   /** A part of the file is still being read. */
   waits?: boolean;
 }) {
+  if (text === undefined) return <DownloadMenu />;
   return (
-    <button
-      type="button"
-      className="mb-button"
-      data-screen-only=""
-      disabled={waits}
-      onClick={() => {
-        const url = URL.createObjectURL(
-          new Blob([text()], { type: "text/csv;charset=utf-8" }),
-        );
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = name;
-        anchor.click();
-        URL.revokeObjectURL(url);
+    <DownloadMenu
+      csv={{
+        kind: "run",
+        disabled: waits,
+        run: () => {
+          saveFile(
+            new Blob([text()], { type: "text/csv;charset=utf-8" }),
+            name,
+          );
+        },
       }}
-    >
-      Download CSV
-    </button>
+    />
   );
 }
 
-export function DownloadCsv({ csv }: { csv: PageCsv }) {
+/** A CSV the api writes; without one the download is the image alone. */
+export function DownloadCsv({ csv }: { csv?: PageCsv }) {
   const client = useQueryClient();
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,12 +54,9 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
       request.current = null;
     };
   }, [csv]);
+  if (csv === undefined) return <DownloadMenu />;
   if (typeof csv === "string")
-    return (
-      <a className="mb-button" href={csv} download data-screen-only="">
-        Download CSV
-      </a>
-    );
+    return <DownloadMenu csv={{ kind: "link", href: csv }} />;
   const download = async () => {
     if (request.current !== null) return;
     const controller = new AbortController();
@@ -82,15 +85,7 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
   };
   return (
     <>
-      <button
-        type="button"
-        className="mb-button"
-        data-screen-only=""
-        disabled={busy}
-        onClick={() => void download()}
-      >
-        {busy ? "Preparing CSV…" : "Download CSV"}
-      </button>
+      <DownloadMenu csv={{ kind: "run", busy, run: () => void download() }} />
       {error && <span role="alert">{error}</span>}
     </>
   );

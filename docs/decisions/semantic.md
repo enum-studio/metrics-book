@@ -52,7 +52,7 @@ metric average_order_value_excl_vat {
   lists the model can use it in a metric: `fct_orders_base__order_lines.total_net_sales_excl_vat`.
   A metric and a measure may share a name; anfra keeps them apart, the
   metric bare and the measure behind its model. Queried on the dev build
-  below: the metric over the measure answers 25,764.63 for September 2026.
+  below: the metric over the measure answers 24,984.96 for September 2026.
 - Folders under `models/` and `datasets/` are fine: anfra reads every
   `.aml` file in the repo; `.model` and `.dataset` are our naming convention.
 - `anfra validate` needs no warehouse and no network, and answers in under a
@@ -342,10 +342,10 @@ it.
 - **Period comparison**: `m | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))`.
   It shifts a filter on the field it names, whether the reader's date control
   or a `filters { ... }` line in the explore: with `calendar_date | month() ==
-  @2026-09-01` the shifted column reads September 2025 (27,465.93 against
-  25,764.63). **A filter on any other field is not shifted.** One on the fact's
+  @2026-09-01` the shifted column reads September 2025 (30,762.61 against
+  24,984.96). **A filter on any other field is not shifted.** One on the fact's
   own date, `fct_orders_base__orders.order_created_date | month() ==
-  @2026-09-01`, gave 25,764.63 in both columns, so the year earlier silently
+  @2026-09-01`, gave 24,984.96 in both columns, so the year earlier silently
   read as this year. A filter on `channel` applies to both columns unchanged.
   So filter on the dates dimension's `calendar_date`, never on a fact's date
   column, in a query that compares periods. Tried 2026-10-26 on the dev build
@@ -396,8 +396,8 @@ it.
 - **Unreachable filters leave the metric whole on 0.14.2.** A child return or
   order-cost field cannot filter an order or line measure across a one-way
   join; complaint fields cannot filter delivery measures. August gross
-  profit filtered to `size_too_small` reads 21,320.86, and on-time delivery
-  filtered to a `late_delivery` complaint reads 0.9528. The service warns with
+  profit filtered to `size_too_small` reads 13,810.79, and on-time delivery
+  filtered to a `late_delivery` complaint reads 0.9586. The service warns with
   `filter_not_applied` (Field warnings, below). Contribution composites exclude all six order-cost fields
   from cost parts and all 19 return fields from return parts with `of_all`.
   Any child-field breakdown repeats the total at the other selected
@@ -405,7 +405,8 @@ it.
   these fields do not allocate contribution. Use Dates for a day's result.
   Model-level `of_all(fct_orders_base__order_costs)` validates on 0.14.2 but
   also removes the parent period on DuckDB and Postgres: August CM2 becomes
-  -55,241.90 instead of 18,789.07 (rerun 3 November 2026). List the fields
+  -55,241.90 instead of 18,789.07 on the sample of 3 November 2026, before
+  it was anchored to the calendar. List the fields
   explicitly instead; the golden tests discover every model field so an
   added field is exercised automatically.
 - **Child copies of parent keys and dates are hidden.** Returns hide
@@ -415,9 +416,10 @@ it.
   Relationships and definitions still use them. Raw anfra `show` retains
   hidden fields with `hidden: true`; `engine.show` omits hidden dimensions
   and the catalog does not offer them. Hiding is presentation, not access
-  control: hand-written AQL can still name them. August `return_rate_items`
-  by `fct_orders_base__returns.order_created_date` gives 0.00447 on 1 August,
-  while the Dates field gives 0.136. Read the date from Dates and keys from
+  control: hand-written AQL can still name them. On the sample as it was
+  before it was anchored to the calendar, August `return_rate_items` by
+  `fct_orders_base__returns.order_created_date` gave 0.00447 on 1 August,
+  while the Dates field gave 0.136. Read the date from Dates and keys from
   the parent rather than building a rate on a child's copy.
 - **Disconnected fields are refused as anfra decides.** Return and
   order-cost fields have no fact-to-fact relationship. All 114 audited pairs
@@ -503,7 +505,7 @@ credential that writes `audit_event`, not a watched folder.
 sample data (seed 42, scale 0.1, last day 2026-10-24), serves the marts as
 the duckdb warehouse does, and runs any `anfra` command on the template's
 semantic layer over them, or `anfra serve` at http://127.0.0.1:7878. On that
-build, September 2026's net sales excl VAT through anfra is 25,764.63 EUR,
+build, September 2026's net sales excl VAT through anfra is 24,984.96 EUR,
 the figure the marts design reconciles.
 
 ## Store one run, then page or download it
@@ -754,20 +756,20 @@ A checked filter gets one of two warnings, or none:
 
 | Code | Case | Extra field | Example, August 2026 gross profit |
 | --- | --- | --- | --- |
-| `filter_not_applied` | The field does not reach the metric. | | `return_reason == 'size_too_small'` reads the whole 21,320.8563. |
-| `filter_applied_through_relationship` | The field reaches, but only across a fan-out. | `relationship`, as AML writes it | `calendar_date == @2026-08-15` on `cohort_retention_rate` reads the whole month's 0.6095890410958904. |
+| `filter_not_applied` | The field does not reach the metric. | | `return_reason == 'size_too_small'` reads the whole 13,810.7864. |
+| `filter_applied_through_relationship` | The field reaches, but only across a fan-out. | `relationship`, as AML writes it | `calendar_date == @2026-08-15` on `cohort_retention_rate` reads the whole month's 0.61. |
 
 The engine turns a cross-model `or` into a semi-join on the other field,
 using the rows that hold `return_reason`. It keeps the key values found on
 those rows matching either side. On August 2026 sample data, `size_too_small OR
-web` reads 21,320.8563; `no_such_reason OR web` reads 11,357.3819. A key with no
+web` reads 13,810.7864; `no_such_reason OR web` reads 6,549.2300. A key with no
 return row disappears even when the other side names it: `no_such_reason OR
-calendar_date == @2026-08-04` returns 0.0000, whereas the date alone returns
-360.4049. Eight of August's 31 days have this trap.
+calendar_date == @2026-08-01` returns 0.0000, whereas the date alone returns
+642.3911. Ten of August's 31 days have this trap.
 
 Cross-model `and` also uses a semi-join: `web and reason == 'no_such_reason'`
-reads 0.0000, while `web and reason == 'size_too_small'` reads 11,357.3819.
-Separate comma clauses read 11,357.3819 for either reason. The API reports
+reads 0.0000, while `web and reason == 'size_too_small'` reads 6,549.2300.
+Separate comma clauses read 6,549.2300 for either reason. The API reports
 `warnings_not_checked` for either multi-field `and` or `or`; a per-field
 decision cannot establish a field's effect inside that combined clause.
 
@@ -822,17 +824,17 @@ changing `no_such_reason` to `size_too_small` moves these answers:
 
 | Filter shape | First | Second |
 | --- | ---: | ---: |
-| `(web or store) == (reason == value)` | 6,208.0844 | 21,320.8563 |
-| `(web and not store) != (reason == value)` | 11,357.3819 | 21,320.8563 |
-| `concat(orders . sales_channel, reason)` | 0.0000 | 11,357.3819 |
-| `case(when: orders . sales_channel == 'web', then: reason == value, else: false)` | 0.0000 | 11,357.3819 |
+| `(web or store) == (reason == value)` | 4,602.0404 | 13,810.7864 |
+| `(web and not store) != (reason == value)` | 6,549.2300 | 13,810.7864 |
+| `concat(orders . sales_channel, reason)` | 0.0000 | 6,549.2300 |
+| `case(when: orders . sales_channel == 'web', then: reason == value, else: false)` | 0.0000 | 6,549.2300 |
 
 A quote the scanner cannot close safely also carries this terminal warning.
 
 Only dataset metrics requested by name are checked, including a direct alias. A
 query that names anything else in `measures` carries one `warnings_not_checked`
 alongside the warnings for its named metrics: `x: total_gross_profit_excl_vat * 1`
-filtered by `return_reason` reads 21,320.8563 and carries it. The rule does
+filtered by `return_reason` reads 13,810.7864 and carries it. The rule does
 not read an expression the query writes, only governed definitions. `repeated_total` still catches an expression that repeats under a varying
 dimension, and only that.
 
@@ -976,11 +978,15 @@ zero or null. `one_member` requires removing that member to empty the value.
 Removing a component's only member can leave other composite parts; a nonzero
 residual must differ from the baseline and is `counterfactual_moved`.
 For example, expected contribution profit by `has_cost_recorded` has one true
-group at 13,584.4375. Excluding true changes it to -5,204.6300 on both warehouses;
+group at 7,220.1866. Excluding true changes it to -4,981.0400 on both warehouses;
 excluding false retains the baseline. Other composite parts supply that residual.
 `complete_coverage` is restricted to the measured cost-coverage rate that reads
-1 across all tested populations and groups. `cohort_month_grain` pins retention
-at 0.6095890410958904 for every August day: dates reach the cohort through
+1 across all tested populations and groups. `equal_shares` is restricted to the
+share of returns exchanged by VAT rate: in the 0.1 sample a quarter of August's
+accepted returns are exchanged at each rate that has any, 7 of 28 and 2 of 8.
+The marts must show groups of different sizes with the total's share, and the
+breakdown must hold exactly those rates. `cohort_month_grain` pins retention
+at 0.61 for every August day: dates reach the cohort through
 `calendar_month_start_date`, so they select first-order months rather than daily
 cohorts, and the filter carries `filter_applied_through_relationship`. Selecting a
 date outside August returns null. The one finished-month
@@ -1001,6 +1007,9 @@ the baseline. No new does-not-reach warning is added. The relationship walk adds
 451 shared-key warnings per warehouse: 48 keep the tested number and 403 change
 it. Both warehouses agree on every warning decision. All 2,374 silent unchanged
 pairs per warehouse have an asserted explanation in the generated list below.
+These counts and the list were measured on the sample before it was anchored to
+the calendar. The list has no row for `equal_shares`, which the anchored sample
+needs for `share_of_returns_exchanged` by `fct_orders_base__order_lines.vat_rate`.
 
 <!-- filter-oracle:begin -->
 

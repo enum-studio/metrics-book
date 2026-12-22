@@ -1,14 +1,18 @@
 import {
-  changeRoundsToZero,
   formatDifference,
   formatValue,
   percentFormat,
-  pointsRoundToZero,
   pointsText,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { changeArrow, verdict, type Direction } from "../../../charts/change";
+import {
+  changeArrow,
+  judgeChange,
+  type Direction,
+} from "../../../charts/change";
+import { gridValue } from "../../../charts/compact-value";
 import type { PageFilters } from "../../filters";
+import { Figure } from "../figure";
 
 /** What a change is measured against, as a tile says it. */
 export const against = (compare: PageFilters["compare"]) =>
@@ -26,29 +30,32 @@ export function Change({
   format,
   direction,
   brand,
+  short = false,
 }: {
   change: number | null;
   as: "percent" | "number";
   format: string | null;
   direction: Direction;
   brand: NumberBrand;
+  /** Whether the column's numbers stand short. */
+  short?: boolean;
 }) {
   if (change === null)
     return (
-      <span className="block text-right text-ink-muted" aria-label="No change">
+      <span className="inline-block text-ink-muted" aria-label="No change">
         <span aria-hidden="true">-</span>
       </span>
     );
   const points = percentFormat(format);
   const relative = !points && as === "percent" ? change : null;
-  const result = verdict(
+  const result = judgeChange({
     change,
-    direction,
     relative,
-    points
-      ? pointsRoundToZero(change, format)
-      : changeRoundsToZero(change, relative, format, brand),
-  );
+    points,
+    format,
+    direction,
+    brand,
+  });
   const unsigned = { ...brand, signDisplay: "never" } as const;
   return (
     <span
@@ -56,14 +63,21 @@ export function Change({
       data-outcome={
         result === "better" || result === "worse" ? result : undefined
       }
-      className="mb-change block text-right whitespace-nowrap tabular-nums"
+      className="mb-change inline-block whitespace-nowrap tabular-nums"
     >
       <span aria-hidden="true">{changeArrow(change, result)}</span>
-      {points
-        ? pointsText(change, format, unsigned)
-        : relative !== null
-          ? formatValue(Math.abs(relative), "0.0%", brand)
-          : formatDifference(change, format, unsigned)}
+      {points ? (
+        pointsText(change, format, unsigned)
+      ) : relative !== null ? (
+        formatValue(Math.abs(relative), "0.0%", brand)
+      ) : (
+        <Figure
+          full={formatDifference(change, format, unsigned)}
+          short={
+            short ? gridValue(change, format, unsigned, formatDifference) : null
+          }
+        />
+      )}
       <span className="sr-only">
         {result === "flat"
           ? ", unchanged"

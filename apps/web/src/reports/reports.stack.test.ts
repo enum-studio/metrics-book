@@ -1062,7 +1062,7 @@ it("keeps report legends, numbers and desktop tables inside their space", async 
           });
         }
       }
-      expect(problems).toEqual([]);
+      expect(problems, problems.join("; ")).toEqual([]);
     } finally {
       await context.close();
     }

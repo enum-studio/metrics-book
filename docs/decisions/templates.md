@@ -461,18 +461,19 @@ gross to net sales (profit) and what moved net sales on the comparison period
 (overview). Sales are flows, so the built-in `waterfall`, which needs a balance
 on one day, does not fit them; the scripts add up the trend's own series.
 
-Three pages are there to act on, not only to read:
+Four pages are there to act on, not only to read:
 
 | Page | What the reader decides and does |
 |---|---|
 | `products/reorder` | Chooses the weeks of stock to hold, sees what to order per product and saves the number |
-| `operations/deliveries` | Sees on a map which cities get late parcels, and opens a city at `operations/city/[city]` |
+| `management/areas` | Sees on a street map what each city buys, how much it spends per order and what it buys more of than the rest, and opens a city at `management/area/[city]` |
+| `operations/deliveries` | Sees which cities get late parcels, worst first, and opens a city at `operations/city/[city]` |
 | `operations/follow-ups` | Works through the failed and late orders and saves a status on each |
 
 They are pages and not HTML apps because an HTML app can neither save nor open
 another page. The planner is a `custom` block, `blocks/reorder_planner.js`: it
 works out the units per size, so a size that sold out is not hidden by the
-sizes that did not. An anonymous visitor reads all three. The host gives a
+sizes that did not. An anonymous visitor reads all four. The host gives a
 custom block the names of the actions its reader may run, so the planner leaves
 out its Save button where the API would refuse the save. The map shows cities,
 not stores: the sample shop has three stores, too few to need a map. An order

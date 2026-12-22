@@ -41,8 +41,8 @@ Standards: `docs/standards/python.md`. Names: `docs/standards/naming.md`.
   test.
 - A project's `AGENTS.md` has one block between `<!-- metrics-book:begin -->`
   and `<!-- metrics-book:end -->` generated from the core; the rest is
-  the organisation's. The managed block points to the standards; it does not
-  repeat them.
+  the organisation's. The managed block points to the standards and to the topic files in
+  `.metrics_book/agents/` (`assets/agents/`); it does not repeat them.
 - `mb secrets set` refuses a value given on the command line and refuses to
   run without a terminal. No command prints a secret value.
 - Remote commands take their types from the API's OpenAPI file.

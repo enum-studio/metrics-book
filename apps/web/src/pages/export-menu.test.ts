@@ -23,6 +23,19 @@ it("stops polling on failed or malformed export status", async () => {
       202,
     ),
   ).rejects.toThrow("export failed");
+  // A picture too large to draw says what to do about it.
+  await expect(
+    exportResult(
+      await blob(
+        JSON.stringify({
+          export_id: "export-1",
+          status: "failed",
+          reason: "too_large",
+        }),
+      ),
+      202,
+    ),
+  ).rejects.toThrow("Narrow the filters, or download the CSV.");
   for (const value of [
     null,
     [],

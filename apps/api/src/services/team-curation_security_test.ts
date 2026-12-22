@@ -1122,6 +1122,7 @@ it("refuses a curated sub page whose parent the curator may not view", async () 
         catalogTree: () => Promise.reject(new Error("not read")),
         pageMetricDescriptors: () => Promise.reject(new Error("not read")),
         pageDescriptions: () => Promise.reject(new Error("not read")),
+        drawnMetrics: () => Promise.reject(new Error("not read")),
         pageDataFreshness: () => Promise.reject(new Error("not read")),
       },
       audit: createAuditLog(auditPool, pool),

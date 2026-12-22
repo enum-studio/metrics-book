@@ -2,6 +2,7 @@ import { Maximize2 } from "lucide-react";
 import { useContext, useState, type ReactNode } from "react";
 import { SideSheet } from "../../shell/side-sheet";
 import { PageFailures } from "../failures";
+import { FullFigures } from "./figure";
 import { Presenting, PreviewIdentity } from "../preview-context";
 import "./large-view.css";
 
@@ -94,7 +95,9 @@ export function LargeBlock({
         >
           {/* The block in the page reports its failure; its copy does not. */}
           <PageFailures value={unreported}>
-            <div className="large-view">{children(true)}</div>
+            <FullFigures value={true}>
+              <div className="large-view">{children(true)}</div>
+            </FullFigures>
           </PageFailures>
         </SideSheet>
       )}

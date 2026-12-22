@@ -132,6 +132,30 @@ describe("the pivot grid", () => {
     ).toEqual(["Retail", "Brand", "Sweden", "Denmark", "Norway"]);
   });
 
+  it("writes month dates as a trend's axis does, in the stored order", () => {
+    const html = renderToStaticMarkup(
+      <PageDefinition.Provider value={{} as unknown as Page}>
+        <PivotGrid
+          pivot={pivot}
+          metric="number_of_orders"
+          cells={[
+            { r: "2026-01-01", c: "Retail", v: 1 },
+            { r: "2026-02-01", c: "Retail", v: 2 },
+          ]}
+          partial={false}
+          truncated={false}
+          totals={null}
+          format={plain}
+        />
+      </PageDefinition.Provider>,
+    );
+    expect(
+      [...html.matchAll(/<th role="rowheader" scope="row">([^<]*)<\/th>/g)].map(
+        ([, text]) => text,
+      ),
+    ).toEqual(["Jan 2026", "Feb 2026"]);
+  });
+
   it("shows names for the stored values, in the stored values' order", () => {
     const grid = (names?: Page["value_names"]) =>
       renderToStaticMarkup(
@@ -446,7 +470,7 @@ it("reads a picked metric on its own with the builder's query under the page fil
           "product_category",
           "total_net_sales_excl_vat",
         ],
-        records: [["DK", "Retail", "12"]],
+        records: [["DK", "Retail", "12500.5"]],
       },
     });
   });
@@ -464,11 +488,14 @@ it("reads a picked metric on its own with the builder's query under the page fil
       pivotPartQuery(inputs, 1, "cells", filters, null, "person:p-1", {
         "ecommerce_sales.total_net_sales_excl_vat": {
           format: "#,##0",
+          tags: ["unit:money", "rollup:sum"],
           values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
         },
       } as never),
     );
-    expect(answer.cells).toEqual([{ r: "DK", c: "Retail", v: "12" }]);
+    expect(answer.cells).toEqual([{ r: "DK", c: "Retail", v: "12500.5" }]);
+    // Money over 10,000 stands short.
+    expect(answer.short).toBe(true);
     expect(answer.format).toBe("#,##0");
     expect(answer.csv).toBe("/api/v1/query-results/r1.csv");
     const built = pivotQuery(
@@ -540,6 +567,7 @@ it("pages through only the rows the grid shows, and says when the CSV stopped at
       pivotPartQuery(inputs, 0, "cells", filters, null, "person:p-1", {
         "ecommerce_sales.total_net_sales_excl_vat": {
           format: null,
+          tags: [],
           values: null,
         },
       } as never),
@@ -590,7 +618,11 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
     ],
   };
   const descriptors = {
-    "ecommerce_sales.total_net_sales_excl_vat": { format: null, values: null },
+    "ecommerce_sales.total_net_sales_excl_vat": {
+      format: null,
+      tags: [],
+      values: null,
+    },
   } as never;
   const client = new QueryClient();
   try {
@@ -714,6 +746,7 @@ it("drops the row a signed-in read's cell limit cut through", async () => {
         {
           "ecommerce_sales.total_net_sales_excl_vat": {
             format: null,
+            tags: [],
             values: null,
           },
         } as never,

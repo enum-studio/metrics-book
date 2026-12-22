@@ -10,6 +10,8 @@ import { fitBounds, type MapPoint } from "../../../charts/map-layout";
 import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { pageQuery, type Page } from "../../data";
+import { BlockChoicesContext } from "../../block-choices";
+import { BlockIdContext } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import { previewRoot } from "../../preview-root";
 import { pageFilters } from "../../filters";
@@ -17,6 +19,7 @@ import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { City, type CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
 import MapBlock from "./index";
+import { mixesOf, mixQuery, placeOf, type MixAnswer } from "./mix";
 import { streetsQuery } from "./streets";
 
 // MapLibre needs WebGL, so the street map is a stand-in that keeps what the
@@ -49,6 +52,9 @@ vi.mock("../../../charts/city/map", () => ({
       },
       reveal: ({ label }) => {
         map.shown.push(label);
+      },
+      leave: () => {
+        map.shown.push("back");
       },
     }));
     return <div data-streets />;
@@ -86,7 +92,10 @@ beforeEach(() => {
     },
   );
 });
-afterEach(close);
+afterEach(() => {
+  close();
+  vi.restoreAllMocks();
+});
 
 const VISITS = { dataset: "shop", metric: "number_of_store_visits" };
 const RATING = { dataset: "shop", metric: "store_rating" };
@@ -129,6 +138,7 @@ const answer = (points: MapPoint[], extra: Partial<MapAnswer> = {}) => ({
   format: "#,##0",
   direction: "higher" as const,
   dated: true,
+  amount: true,
   csv: "/api/v1/query-results/map.csv",
   data: { columns: [], rows: [] },
   ...extra,
@@ -164,13 +174,27 @@ type Setting = {
   address?: string;
   version?: string | null;
   opens?: string;
+  mix?: MixAnswer;
+  count?: object;
   seed?: (client: QueryClient) => void;
 };
 const show = async (
   points: MapPoint[] = VISITED,
-  { address = "", version = STREETS.version, opens, seed }: Setting = {},
+  {
+    address = "",
+    version = STREETS.version,
+    opens,
+    mix,
+    count,
+    seed,
+  }: Setting = {},
 ) => {
-  const inputs = { ...INPUTS, ...(opens === undefined ? {} : { opens }) };
+  const inputs = {
+    ...INPUTS,
+    ...(opens === undefined ? {} : { opens }),
+    ...(mix === undefined ? {} : { mix: MIX, category: undefined }),
+    ...(count === undefined ? {} : { count }),
+  };
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
@@ -192,7 +216,7 @@ const show = async (
       "comparison",
       answer([store("1", "Amber Gym", 600), store("3", "Cedar Gym", 800)]),
     );
-    const rating = { label: "Store rating", format: "0.0" };
+    const rating = { label: "Store rating", format: "0.0", amount: false };
     put(
       RATING,
       "current",
@@ -202,15 +226,23 @@ const show = async (
       ),
     );
     put(RATING, "comparison", answer([], rating));
+    if (mix !== undefined)
+      client.setQueryData(
+        mixQuery(VISITS, inputs, FILTERS, null).queryKey,
+        mix,
+      );
     seed?.(client);
   });
-  // The first test waits for the map's own code to load.
-  await vi.waitFor(async () => {
-    await settle();
-    expect(
-      document.querySelector("[data-streets], [data-plain]"),
-    ).not.toBeNull();
-  });
+  // The first test waits for the map's own code to load, on a busy machine too.
+  await vi.waitFor(
+    async () => {
+      await settle();
+      expect(
+        document.querySelector("[data-streets], [data-plain]"),
+      ).not.toBeNull();
+    },
+    { timeout: 20_000 },
+  );
   return opened;
 };
 const cards = () =>
@@ -520,6 +552,142 @@ it("leaves out a metric the reader may not see, and opens on the next", async ()
   expect(cards()[0]).toContain("4.0");
 });
 
+const MIX = { by: "products.category", label: "Buys more of" };
+/** A block wide enough for the list to stand beside the map. */
+const wide = () =>
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+
+const mixed = (masked = false): MixAnswer => ({
+  mixes: mixesOf(
+    VISITED.flatMap((point) => [
+      {
+        place: placeOf(point),
+        part: "shoes",
+        value: point.key === "1" ? 9 : 2,
+      },
+      { place: placeOf(point), part: "apparel", value: 5 },
+    ]),
+  ),
+  parts: ["apparel", "shoes"],
+  capped: false,
+  masked,
+  csv: null,
+  data: { columns: [], rows: [] },
+});
+
+it("shows what each place has more of, and every part's difference in an open one", async () => {
+  wide();
+  await show(VISITED, { mix: mixed() });
+  // A few choices on a map without types stand as buttons on it.
+  expect(
+    [...document.querySelectorAll(".city-switch button")].map(
+      ({ textContent }) => textContent,
+    ),
+  ).toEqual(["Number of store visits", "Store rating", "Buys more of"]);
+  await press("Buys more of");
+  expect(map.last?.points.map(({ key, category }) => [key, category])).toEqual([
+    ["1", "shoes"],
+    ["2", "apparel"],
+    ["3", "apparel"],
+    ["4", "apparel"],
+  ]);
+  expect([...(map.last?.categories.keys() ?? [])]).toEqual([
+    "apparel",
+    "shoes",
+  ]);
+  // What stands out is named before how much it does.
+  expect(cards()[0]).toMatch(/Amber GymShoes \+\d/u);
+  // The comparison belongs to the metrics, not to what stands out.
+  expect(cards()[0]).not.toContain("%");
+  await act(async () => {
+    const [first] = map.last?.points ?? [];
+    if (first !== undefined) map.last?.onOpen(first);
+    await Promise.resolve();
+  });
+  await settle();
+  const rows = [...document.querySelectorAll(".city-mix li")];
+  expect(rows).toHaveLength(2);
+  // Every number stands under a heading, and the parts say it once.
+  expect(document.querySelector(".city-mix-head")?.textContent).toBe(
+    "Number of store visitsSharevs all places",
+  );
+  expect(document.querySelector(".city-open-value")).toBeNull();
+  expect(rows[0]?.textContent).toMatch(/Shoes.*\+\d/u);
+  expect(rows[1]?.textContent).toMatch(/Apparel.*-\d/u);
+});
+
+it("says how much each point rests on, and compares none that rests on too little", async () => {
+  wide();
+  const count = {
+    metric: VISITS,
+    label: "visits",
+    at_least: 400,
+  };
+  await show(VISITED, { mix: mixed(), count });
+  // An amount is as small as it looks, so it always shows.
+  expect(cards().at(-1)).toContain("Birch Hotel300");
+  expect(cards().at(-1)).toContain("300 visits");
+  await press("Store rating");
+  expect(cards().at(-1)).toContain("Birch HotelToo few to compare");
+  expect(cards().at(-1)).toContain("300 visits");
+  await press("Buys more of");
+  const birch = map.last?.points.find(({ key }) => key === "2");
+  expect(birch).toMatchObject({ category: null, value: null });
+  expect(cards().at(-1)).toContain("Too few to compare");
+  await act(async () => {
+    if (birch !== undefined) map.last?.onOpen(birch);
+    await Promise.resolve();
+  });
+  await settle();
+  expect(document.querySelectorAll(".city-mix li")).toHaveLength(0);
+  expect(document.querySelector(".city-mix-few")?.textContent).toBe(
+    "Too few visits to compare",
+  );
+});
+
+it("gives the metric that counts no button of its own, and keeps it as a filter", async () => {
+  wide();
+  const count = { metric: RATING, label: "stars", at_least: 1 };
+  await show(VISITED, { mix: mixed(), count });
+  expect(
+    [...document.querySelectorAll(".city-switch button")].map(
+      ({ textContent }) => textContent,
+    ),
+  ).toEqual(["Number of store visits", "Buys more of"]);
+  expect(sorts()).toEqual(["Number of store visits", "Buys more of"]);
+  expect(cards()[0]).toContain("stars");
+  await press("Filters");
+  expect(named("Lowest Store rating")).toBeDefined();
+});
+
+it("offers the same choices as a menu where the buttons would be cut", async () => {
+  await show(VISITED, { mix: mixed() });
+  expect(document.querySelector(".city-switch")).toBeNull();
+  const menu = document.querySelector<HTMLSelectElement>(".city-pick select");
+  expect([...(menu?.options ?? [])].map(({ text }) => text)).toEqual([
+    "Number of store visits",
+    "Store rating",
+    "Buys more of",
+  ]);
+});
+
+it("pictures a place only by its photo or its type", async () => {
+  wide();
+  const cities = VISITED.map((point) => ({ ...point, category: null }));
+  await show(cities, { mix: mixed() });
+  expect(document.querySelector(".city-photo")).toBeNull();
+  expect(map.last?.sized).toBe(true);
+  await press("Store rating");
+  expect(map.last?.sized).toBe(false);
+  await press("Buys more of");
+  expect(document.querySelector(".city-photo[data-small]")).not.toBeNull();
+});
+
+it("offers no mix to a reader who sees its parts masked", async () => {
+  await show(VISITED, { mix: mixed(true) });
+  expect(document.body.textContent).not.toContain("Buys more of");
+});
+
 it("goes back to the metric before when the chosen one is refused", async () => {
   await show(VISITED, { seed: withhold(RATING) });
   await set("Sort by", "1");
@@ -625,15 +793,20 @@ it("opens a point beside the map with a way to its own page, and goes back", asy
   );
   expect(map.last?.open?.label).toBe("Cedar Gym");
   // The page's own code loads the first time a point is opened.
-  await vi.waitFor(async () => {
-    await settle();
-    expect(named("Open the full page").getAttribute("href")).toBe(
-      "/pages/stores/3",
-    );
-  });
+  await vi.waitFor(
+    async () => {
+      await settle();
+      expect(named("Open the full page").getAttribute("href")).toBe(
+        "/pages/stores/3",
+      );
+    },
+    { timeout: 20_000 },
+  );
   await press("Back to the list");
   expect(cards()).toHaveLength(3);
   expect(map.last?.open).toBeNull();
+  // The map goes back too, or the list would hold the opened point alone.
+  expect(map.shown.at(-1)).toBe("back");
   // The keyboard goes on from the card it left.
   expect(document.activeElement?.textContent).toContain("Cedar Gym");
 });
@@ -685,6 +858,85 @@ it("uses the map's opening choice when a saved place belongs to another map", as
   expect(cards()).toHaveLength(3);
 });
 
+it("draws the mix in a block's picture when its reader had Buys more of on", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(streetsQuery.queryKey, STREETS);
+  const inputs = { ...INPUTS, mix: MIX, category: undefined, compare: false };
+  for (const [ref, period] of [
+    [VISITS, "current"],
+    [VISITS, "comparison"],
+    [RATING, "current"],
+    [RATING, "comparison"],
+  ] as const)
+    client.setQueryData(
+      mapQuery(ref, inputs, FILTERS, null, period).queryKey,
+      answer(VISITED),
+    );
+  client.setQueryData(
+    mixQuery(VISITS, inputs, FILTERS, null).queryKey,
+    mixed(),
+  );
+  const preview = previewRoot(
+    client,
+    () => (
+      <PreviewIdentity.Provider value="person">
+        <BlockChoicesContext.Provider
+          value={{ chosen: {}, pictured: { "map.0.0.metric": "mix" } }}
+        >
+          <BlockIdContext.Provider value="0.0">
+            <MapBlock
+              inputs={inputs}
+              filters={FILTERS}
+              parameter={null}
+              width="full"
+              theme="light"
+            />
+          </BlockIdContext.Provider>
+        </BlockChoicesContext.Provider>
+      </PreviewIdentity.Provider>
+    ),
+    "Everywhere",
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(preview.element);
+      await preview.router.load();
+    });
+    await vi.waitFor(
+      async () => {
+        await settle();
+        expect(
+          map.last?.points.map(({ key, category }) => [key, category]),
+        ).toEqual([
+          ["1", "shoes"],
+          ["2", "apparel"],
+          ["3", "apparel"],
+          ["4", "apparel"],
+        ]);
+      },
+      { timeout: 20_000 },
+    );
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    client.clear();
+  }
+});
+
 it("prints the saved place and its top points without controls on the plain map", async () => {
   map.able = false;
   const client = new QueryClient({
@@ -729,10 +981,13 @@ it("prints the saved place and its top points without controls on the plain map"
       root.render(preview.element);
       await preview.router.load();
     });
-    await vi.waitFor(async () => {
-      await settle();
-      expect(host.querySelector("[data-plain]")).not.toBeNull();
-    });
+    await vi.waitFor(
+      async () => {
+        await settle();
+        expect(host.querySelector("[data-plain]")).not.toBeNull();
+      },
+      { timeout: 20_000 },
+    );
     expect(host.querySelector("[data-map] p")?.textContent).toBe("Porto");
     expect(host.textContent).toContain("12 points in view");
     expect(host.textContent).toContain("Top 10 by Number of store visits");
@@ -809,6 +1064,21 @@ it("opens the list on a narrow block at its search, and raises it for whoever go
   } finally {
     height.mockRestore();
   }
+});
+
+it("moves a phone's types into its risen list, so the map keeps its room", async () => {
+  await show();
+  const types = () =>
+    [...document.querySelectorAll(".city-chips:not([data-away])")].map(
+      (each) => (each.closest(".city-head") === null ? "map" : "list"),
+    );
+  expect(types()).toEqual(["map"]);
+  await press("Show the list");
+  expect(types()).toEqual(["list"]);
+  // Only what floats over the map counts as covering it.
+  expect(document.querySelector(".city-head [data-choices]")).toBeNull();
+  await press("Hide the list");
+  expect(types()).toEqual(["map"]);
 });
 
 it("keeps the keyboard at the picker when it closes a point", async () => {

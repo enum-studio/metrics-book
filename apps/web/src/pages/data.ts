@@ -45,6 +45,8 @@ export type PageMetricDescriptors = NonNullable<
   Page["metric_descriptors"]
 >["items"];
 export type PageMetricDescriptor = PageMetricDescriptors[string];
+/** What a page's drawings are told of the metrics they name, `dataset.metric` to its words. */
+export type PageDrawnMetrics = NonNullable<Page["drawn_metrics"]>["items"];
 
 /** A guide page has no filter bar and gives its metric links the side sheet. */
 export function isGuidePage(shell: Shell | undefined, path: string) {

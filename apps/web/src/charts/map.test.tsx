@@ -16,6 +16,7 @@ import {
   pointsInView,
   radiusOf,
   rampStep,
+  EVEN_RADIUS,
   RADIUS,
   topPoints,
   valueRange,
@@ -93,6 +94,7 @@ const format = (value: MapPoint["value"]) => String(value ?? "No value");
 const base = {
   view: "points" as const,
   colour: "value" as const,
+  sized: true,
   scale: { min: 0, max: 400 },
   fit: fitBounds([point("a", 10, 50, 1), point("b", 12, 56, 1)]),
   categories: [] as string[],
@@ -304,12 +306,14 @@ describe("the map's option", () => {
         [12.5, 49.4],
       ],
       // Land, water and borders are the palette's chart roles.
-      itemStyle: { areaColor: "axis-role", borderColor: "text-role" },
+      itemStyle: { areaColor: "axis-role", borderColor: "surface-role" },
+      // A degree of longitude is as narrow as at the points' middle latitude.
+      aspectScale: expect.closeTo(Math.cos((53 * Math.PI) / 180), 6) as number,
     });
     expect(basemapColours(theme)).toEqual({
       water: "surface-role",
       land: "axis-role",
-      border: "text-role",
+      border: "surface-role",
     });
     const [scatter] = series(option);
     expect(scatter?.type).toBe("scatter");
@@ -323,6 +327,31 @@ describe("the map's option", () => {
       [[10, 50], 2 * RADIUS.max, "seq-3"],
       [[12, 56], RADIUS.max, "seq-1"],
     ]);
+  });
+
+  it("draws a rate's points at one size, leaves out the faintest steps and names the highest", () => {
+    const points = Array.from({ length: 12 }, (_, index) =>
+      point(String(index), 10 + index, 50, index / 12),
+    );
+    const [scatter] = scatters(
+      mapOption(
+        { ...base, sized: false, scale: { min: 0, max: 1 }, points },
+        theme,
+        ["seq-1", "seq-2", "seq-3", "seq-4", "seq-5", "seq-6"],
+        NO_LAYOUT,
+      ),
+    );
+    const data = scatter?.data as unknown as (Datum & {
+      label: { show: boolean };
+    })[];
+    expect(new Set(data.map(({ symbolSize }) => symbolSize))).toEqual(
+      new Set([2 * EVEN_RADIUS]),
+    );
+    expect(data.map(({ itemStyle }) => itemStyle.color)).not.toContain("seq-2");
+    expect(
+      data.filter(({ label }) => label.show).map(({ point }) => point?.key),
+    ).toEqual(["2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]);
+    expect(scatter?.labelLayout).toEqual({ hideOverlap: true });
   });
 
   it("colours points by category in name order, one series each", () => {

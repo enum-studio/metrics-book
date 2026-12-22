@@ -20,6 +20,8 @@ export const served: {
   answer?: ((query: Query) => Answered | Promise<Answered>) | undefined;
   /** What the page read adds to the table's own answer. */
   table?: Record<string, unknown> | undefined;
+  /** The Total row's own answer, for a table with `totals`. */
+  total?: Record<string, unknown> | undefined;
   /** The rows of the comparison period, for a table that shows a change. */
   comparison?: unknown[][] | undefined;
   /** How often the version of the answers was asked for, and what it is. */
@@ -115,6 +117,9 @@ const pageAnswer = () =>
             answer: answer(["category", "net_sales"], served.comparison),
           },
         ]),
+    ...(served.total === undefined
+      ? []
+      : [{ block: "0.0", part: "table_total:shop", answer: served.total }]),
     { done: true, queries: 1 },
   ]
     .map((line) => `${JSON.stringify(line)}\n`)

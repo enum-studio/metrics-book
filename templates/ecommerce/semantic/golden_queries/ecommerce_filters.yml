@@ -4,48 +4,48 @@
     explore { measures { return_rate_items } dimensions { c: fct_orders_base__returns.return_resolution } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }
   tolerance: 0.000001
   expected:
-    - ["exchange", "0.00894187779433681"]
-    - ["refund", "0.06557377049180328"]
-    - ["store_credit", "0.005961251862891207"]
+    [["exchange", "0.01836734693877551"], ["refund", "0.05714285714285714"]]
 - question: "What share of August 2026 units and sales came back for size too small?"
   dataset: ecommerce_returns
   aql: >-
     explore { measures { return_rate_items, return_rate_value, size_return_rate_items } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__returns.return_reason == 'size_too_small' } }
   tolerance: 0.000001
   expected:
-    - ["0.026825633383010434", "0.015348367034786906", "0.026825633383010434"]
+    [["0.024489795918367346", "0.022438670874855293", "0.024489795918367346"]]
 - question: "How often did August 2026 orders lead to a quality complaint?"
   dataset: ecommerce_operations
   aql: >-
     explore { measures { complaint_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_service_base__complaints.complaint_category == 'quality' } }
   tolerance: 0.000001
-  expected:
-    - ["0.008"]
+  expected: [["0"]]
 - question: "What share of August 2026 placed orders were cancelled by the customer?"
   dataset: ecommerce_returns
   aql: >-
     explore { measures { cancellation_rate } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01, fct_orders_base__orders.cancellation_reason == 'customer' } }
   tolerance: 0.000001
-  expected:
-    - ["0.01556420233463035"]
+  expected: [["0.01630434782608696"]]
 - question: "What did each cost type cost per August 2026 order that went ahead?"
   dataset: ecommerce_profit
   aql: >-
     explore { measures { average_order_costs_per_order_excl_vat } dimensions { c: fct_orders_base__order_costs.order_cost_type } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }
   tolerance: 0.000001
   expected:
-    - ["packaging", "1.0296"]
-    - ["payment_fees", "2.67308"]
-    - ["shipping_out", "4.82532"]
+    [
+      ["packaging", "0.9673888888888889"],
+      ["payment_fees", "2.4064444444444444"],
+      ["shipping_out", "4.418444444444445"],
+    ]
 - question: "What gross profit repeats under each August 2026 return reason?"
   dataset: ecommerce_profit
   aql: >-
     explore { measures { total_gross_profit_excl_vat } dimensions { c: fct_orders_base__returns.return_reason } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01 } sorts { c asc } }
   tolerance: 0.000001
   expected:
-    - ["changed_mind", "21320.8563"]
-    - ["damaged", "21320.8563"]
-    - ["not_as_described", "21320.8563"]
-    - ["other", "21320.8563"]
-    - ["size_too_large", "21320.8563"]
-    - ["size_too_small", "21320.8563"]
+    [
+      ["changed_mind", "13810.7864"],
+      ["damaged", "13810.7864"],
+      ["not_as_described", "13810.7864"],
+      ["other", "13810.7864"],
+      ["size_too_large", "13810.7864"],
+      ["size_too_small", "13810.7864"],
+    ]

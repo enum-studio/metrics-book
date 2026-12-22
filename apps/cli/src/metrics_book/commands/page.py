@@ -460,7 +460,7 @@ def list_pages(json_output: JsonOption = False) -> None:
     text indents sub pages. An entity page's parameter is the dimension its path
     names, such as product in products/[product]; pass a key of it with
     --parameter. Its entity_label is the display dimension that names each key
-    in the page's picker, read from the page's statement or a table's label, or
+    in the page's picker, read from the page's statement, a table's or a map's label, or
     null when no block names one. needed_filters are the filters the page reads
     nothing without, with how many values each takes (one or several); pass one
     with --filter, such as --filter customer=Acme.
@@ -545,8 +545,7 @@ def preview_page(
     (
         *codes.REMOTE_CODES,
         *codes.SHARED,
-        codes.PAGES_EXPORT_NOT_YET,
-        codes.PAGES_EXPORT_OFF,
+        *codes.PAGES_EXPORT_CODES,
     ),
 )
 def export_page(

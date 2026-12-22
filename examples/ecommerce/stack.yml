@@ -3,7 +3,7 @@
 # turns off. Project format 4; mb check validates it.
 format: 4
 name: ecommerce_example
-core: 0.5.28
+core: 0.5.29
 warehouse:
   type: duckdb
   settings: {}
@@ -38,7 +38,7 @@ brand:
     rail: { style: light, items: large }
     nav_item: { style: filled }
     page: { inset: none }
-    kpi_tiles: { layout: cards, change: inline, label: dotted }
+    kpi_tiles: { layout: cards, change: inline, label: plain }
     segmented: { style: pills }
     section_titles:
       numbered: true

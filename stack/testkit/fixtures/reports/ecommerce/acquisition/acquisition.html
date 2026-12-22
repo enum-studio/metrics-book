@@ -203,7 +203,7 @@
         }
       }
       /* look end */
-      /* kit 0.7.0: written by mb fmt from the core's kit; change the brand, not this block */
+      /* kit 0.8.0: written by mb fmt from the core's kit; change the brand, not this block */
       /* The design kit's thirteen components (docs/specs/2026-12-07-design-kit,
          K3), written only in --mb- tokens, at the app's sizes.
          A class says what an instance is (mb-button, primary, destructive); a
@@ -977,6 +977,24 @@
       /* Keep the ring inside each button in the scrollable strip. */
       .mb-segmented > :focus-visible {
         --mb-focus-offset: calc(var(--mb-focus-width) * -1);
+      }
+
+      /* A metric's name in a drawing (mb.metricName): nothing marks it until
+         the pointer or the keyboard is on it, as every name in the app. */
+      .mb-metric-name {
+        cursor: pointer;
+        transition: color var(--mb-duration-short) var(--mb-ease);
+      }
+
+      @media (hover: hover) {
+        .mb-metric-name:hover {
+          color: var(--mb-accent);
+        }
+      }
+
+      .mb-metric-name:focus-visible {
+        outline: var(--mb-focus-width) solid var(--mb-ring, var(--mb-accent));
+        outline-offset: var(--mb-focus-offset);
       }
 
       /* Empty: one sentence on what is missing and one action. Error: the

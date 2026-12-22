@@ -23,6 +23,8 @@ templates:
       pages/guides/how-we-work-here.yml: e37ae62af142c32a20261d3d17f594e9d43fa7b3e4967e0b60e8c8a2624f849a
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
       pages/management/acquisition.yml: 2fcce5e04c38991930648495233d68f1bffd569f7a2c6b355426af639744c00b
+      pages/management/area/[city].yml: 60bf9d08a3f4aae490b544c3a6845da176298dee28101e0c4259f4987d636ae9
+      pages/management/areas.yml: 8602b4ab92cad9e2c04be1eb902b011849e69762d6fab1a96061c20f4d4242fb
       pages/management/funnel.yml: 805a193d476b848919d59fdcacd5751087dbad4bdb438e6a812bb6913f9651fb
       pages/management/overview.yml: 196e2331a9dcc5b74c158b56b182a7310ac887e31b4b3389b11ad6b6e41ffd00
       pages/management/profit.yml: 15a9e40415c9f8a625820c6dc8dce51ea363a16d81c36885596fa45e0435957d
@@ -31,7 +33,7 @@ templates:
       pages/operations/[order].yml: fd87ea78b17a7423847aa44b2a35408ae1f1862d547a7bae211175c98c7fcfda
       pages/operations/city/[city].yml: a28b2c8abae80611c8948eb8ba4b4a8475a306f6fcf458043f22218919b84fa5
       pages/operations/city/[city]/orders.yml: 44b2d21503b556aae3b554f3434567142ffbac51bf4a548ece7f6065c702d145
-      pages/operations/deliveries.yml: 8d48066de8f064464be68b9db829470ef464cfc21756b51e7bd664c68e47c28b
+      pages/operations/deliveries.yml: d29d2b0aa3ca184815120a63d939926923e62f7b57e87bff7109a2fb95b44242
       pages/operations/follow-ups.yml: 986c7177dc05ae90a1886e46124a1e774e5b1ead86e1bef5a639371fd6c67e40
       pages/operations/orders.yml: 78371afa899d38c324a994f36231be3fef1b2d1c1dda3afd1b3960a2efb81737
       pages/operations/performance.yml: e1e6aa1b245d4d069c26743dba94e0be6a5348a8beb7e8c98018fe58464a76d5
@@ -40,19 +42,19 @@ templates:
       pages/products/merchandising.yml: 5a1de22662a973b1425a55a35094886fd1b8e048157644958aa3598307820828
       pages/products/overview.yml: 5e95e8ad5f58a1bfb3d95ecdc11055ab0bb0dcb9785ae8c6a56be320ad1b1b94
       pages/products/reorder.yml: 8a9f5600746a930e43db650be40c9f033633d348f0c5db4aabd4972eeac70e7a
-      pipelines/sample_ecommerce/README.md: 7d10722750e58fbc8a6dfaee083e07e370d9fc16e24129e3e189b14aba94cbf8
-      pipelines/sample_ecommerce/__init__.py: 7567ae737c07e8a2aecb51044022702805f1059ab646729f1d055f045f1bf983
-      pipelines/sample_ecommerce/after_sale.py: a4f33d59a66744dbbe5cf7e34cead5df5e2f14ac17bdfae29e14fcbe332a236a
+      pipelines/sample_ecommerce/README.md: e99b928e15675400398c775a982ec1f6475d7e9d467ec97744d98888c0dbae2b
+      pipelines/sample_ecommerce/__init__.py: 38496388b4b3b7f6c5d24bbbd41103489480183e8d6d50e94587e129e6f0b1b0
+      pipelines/sample_ecommerce/after_sale.py: 41f990043188684234555e5f556da09d7b52131b358830db56003ddabb3246fd
       pipelines/sample_ecommerce/catalog.json: 2115d0608dffe82deeaf81ff17d90ccb5569ea14b3f7c037d4717ebcb2b6d0e0
-      pipelines/sample_ecommerce/catalog.py: 352617793709638e57f0d9af00a3204d946d67c51229a63f7949efe6a8fb9b93
-      pipelines/sample_ecommerce/cities.py: 75db6fe5b551b9382faa773055c218816f74de7714dd2339747025e605b78894
-      pipelines/sample_ecommerce/exchange_rates.py: 72ea8ecfafef41b80445f26cb3440fe6442979fd26e999b1362162495aed0f66
-      pipelines/sample_ecommerce/history.py: 4efd2f8f57af4ef643ddbd4157f5ca0142484713bbc7cbe5a4e59e3b721ca2ee
-      pipelines/sample_ecommerce/inventory.py: 20dcb5efcce77796c36897afac2c3e8b970fd5ea95879d6152f0c5795342810b
-      pipelines/sample_ecommerce/marketing.py: ba5faf6d7deaf56522d97d7e019a2aed13cb655ded2fb796c0a013106fa6f652
-      pipelines/sample_ecommerce/orders.py: fe2cfb8d02b70a44d948b98ef52400e0c4e9ad3fc87c2f391e61dd0f9cab13d7
-      pipelines/sample_ecommerce/planning.py: e4c703371fcb6be23980336541c45739d585b2c70ac4a58866a005f177b93af4
-      pipelines/sample_ecommerce/service.py: a13f999e108ef7449bf9835af2b08a90bff8e78590d115ba4b5fc8d8b4d20a02
+      pipelines/sample_ecommerce/catalog.py: 2e0f2c6fae6d1e962708be091d8a08ed7c8560fab0b39b4c46bb8d4defc18091
+      pipelines/sample_ecommerce/cities.py: 7f846d12ad91137f1e114e1b897c5479e32891ab1e987ee49f3c68a2e2cb0c97
+      pipelines/sample_ecommerce/exchange_rates.py: 1fc58bcb56df585a98e038c6101b4f0afb85865d387c50216a504d4d2304a1d1
+      pipelines/sample_ecommerce/history.py: a4c1880872028b04eafabb40c5354b7c17b8eec2c4c89d047c8e8f1cb279f4be
+      pipelines/sample_ecommerce/inventory.py: d3468e354cdede1408d91c3daa027d775003964b871808d8b86a05620d3630e6
+      pipelines/sample_ecommerce/marketing.py: 46d36d328a93fa2cd836b6148a4b4ff9127df7a5d6592b14d3444b6f64970554
+      pipelines/sample_ecommerce/orders.py: bd73d411354d685bd792892ad71c712e544e020b55776971df6050e7488f61f5
+      pipelines/sample_ecommerce/planning.py: c8bdc1009db62bc16654c6f26a9557db496632ba079a07bdc628a723bf166696
+      pipelines/sample_ecommerce/service.py: c0696adbd3c28c7fe37337d56b6a001303c4a4c3d215bb7d2868540cad3e9b4d
       records/annotation.yml: 23d462fd16b90b77780fa63f218f19392b7bd0a9153e29eb1213dfd5698be2e0
       records/budget.yml: 29dafb24962c621a15f3623e344275c1d5be9286e97332ea5ba97f7768d9a0d2
       records/metric_follow_up.yml: f0c6e1b5f4eead9cc39c2011f63ede3ea598b526a840bd4fee76e1b8f16429f0
@@ -75,7 +77,7 @@ templates:
       semantic/datasets/templates/ecommerce/ecommerce_operations.dataset.aml: 18a84e2ba1a5940ea348f3686feba041805143e30e73989a984600eb0d655ec7
       semantic/datasets/templates/ecommerce/ecommerce_profit.dataset.aml: e82920fdf49157e3c1afd47e6b18a54f891edfeaec54626c3e255acecdf04642
       semantic/datasets/templates/ecommerce/ecommerce_returns.dataset.aml: f9a870b17604a8306f3562fd2193ba7daaaa8d644c4b89e04fee047ec4b0f086
-      semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml: a267a789f5c44e9d7f4729f24199910bfc67e94753047783a5409f80c5248870
+      semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml: 811c9e80a237ad7083afae1b33f350c2853932c92e34d0008c0f9bcc5e212f65
       semantic/datasets/templates/ecommerce/ecommerce_site.dataset.aml: 7b46c6b07d558ab2fbbd40c870d0f09af7a389138c5c51cd86ff7ec49d23e7d1
       semantic/metric_tree/templates/ecommerce/metric_tree.yml: 11fc797d4f9e612154ee441106ec341f72161c70d038a5b3dbc709915254bd99
       semantic/metric_values.yml: 958458307ac25e357acafeeb9f255690b3bcd8ae1f76d7771b3a338c3ab4712b
@@ -98,7 +100,7 @@ templates:
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__customer_months.model.aml: 8c98e9268fcc6360d85eac4bd7acc6cda8e503671e1379b87cf589bc3ecc266b
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__order_costs.model.aml: 4244c06bbad943f56a0d0c2264089a41a23bbe21223e1d0647a1bee813c29809
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__order_lines.model.aml: 8184aa81e90405f63ea5111fd17f046abac9d8f28653e051c9065049da225d50
-      semantic/models/templates/ecommerce/orders_base/fct_orders_base__orders.model.aml: 62dae1c15260f56a92df46a445e4960b869a479b21052399023da4e48012bd47
+      semantic/models/templates/ecommerce/orders_base/fct_orders_base__orders.model.aml: cb7f288c08f7e3b350593238ba4d754513f86f891ca9cafdaace452d9df72e83
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__refund_lines.model.aml: 73031d0661b2919546564dbe2b60ca58d8d8121efa466e982082df5d9e954570
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__returns.model.aml: 40975b6ac07c9bd01a27cf86eac4152dcc3f6adea53dafc91c0e733c2ac4bacd
       semantic/models/templates/ecommerce/planning_base/fct_planning_base__daily_targets.model.aml: 4d328a7bf772b872c4876f764f0c3713b21b1d341decf6db76fb438181c7b674
@@ -109,9 +111,9 @@ templates:
       semantic/models/templates/ecommerce/stores_base/fct_stores_base__daily_store_visits.model.aml: fd47843de3afbc95ceb22d126be453dbbbb0ab67dd5d445449589970dea55342
       semantic/models/templates/ecommerce/web_analytics_base/fct_web_analytics_base__daily_sessions.model.aml: 5803f3d613af8d0ae9d76c034eecd6f72d0b0ba8365cccdf6a8889b53d30f52c
       terms/templates/ecommerce/attribution.md: 4a3dc4af35a564957279f8f7a3b0ac3d7c0d50a167dd55718a7e6c32ab018e77
-      terms/templates/ecommerce/cohort.md: 932f6a0f54baa0c56bb9982cc2bb33574302a0f6d56ba0b7f07787b37d737c52
-      terms/templates/ecommerce/contribution_margin_ladder.md: e9d52c751628f89b8e21c4ab6916d04ed6d32c208ae8cb6f9f5ae7eca4a96cc0
-      terms/templates/ecommerce/expected_returns.md: 57d483840817e3791246fb34fd6abbb8973d18b090b10bc43246cced680d1282
+      terms/templates/ecommerce/cohort.md: 05c2b9ba997ba4720abf99ae53fdc2d1e21b214d83c4ac71f170babd4027b822
+      terms/templates/ecommerce/contribution_margin_ladder.md: 45aead03750cf2543793985bab9f470424db338571b5bef4b01bcc251447d927
+      terms/templates/ecommerce/expected_returns.md: 7e12db6f9370c8d4e6e798d29f1d20daae7d662b3f17d7d16d55b2d4d817c610
       terms/templates/ecommerce/metric_naming_pattern.md: 764a55613aac14341ad3a7eab6a9a28118d1f7e86200b572662ce36396b27c22
       transform/macros/adapter_id.sql: 6a2c88a6ec46c37c8f7fe630267cb6e24e5da2a219752c1da03d3955c4c95fcd
       transform/macros/templates/ecommerce/changed_rows_incremental.sql: 684f0a5c6143b7e0114d6c4f1c1ac533e3bb92802b01c734053579cd47cbb204
@@ -197,9 +199,9 @@ templates:
       transform/models/templates/ecommerce/base_packages/orders_base/marts/fct_orders_base__orders.sql: dcf066545350d2ffb2aff8b1f967159d89204b25dd7dc9b4d0687c0f02a89e19
       transform/models/templates/ecommerce/base_packages/orders_base/marts/fct_orders_base__refund_lines.sql: fd573e0c94ac7e5090426ddddd0e80c643f0eec38c27c4f73050086cac581c41
       transform/models/templates/ecommerce/base_packages/orders_base/marts/fct_orders_base__returns.sql: 1f2757326ac4cc72f0090e9731d93f596165bad25ac8cfe9fa3387d28970e73e
-      transform/models/templates/ecommerce/base_packages/orders_base/marts/marts.yml: 46f962f4eee313b2944ede1f1de868b6e4d4b089f051f33e397db555915ed9ce
+      transform/models/templates/ecommerce/base_packages/orders_base/marts/marts.yml: c87e9db3da0fe3799f924ab4d72dc21419272b627c0e69d484173506c6aedae7
       transform/models/templates/ecommerce/base_packages/orders_base/staging/README.md: 6bef7251be10cec662f350ff2080909db50731766789c0c55ff233420c43811b
-      transform/models/templates/ecommerce/base_packages/orders_base/staging/sample_ecommerce.yml: eac32105913e95f45a5bb089dd3ad0122635e00aa823cb861f17b24cf341ea0f
+      transform/models/templates/ecommerce/base_packages/orders_base/staging/sample_ecommerce.yml: 66c2041b4c1ae6ac341f6c9c82cd5c9ad03887290a42ba9f919f627ca19ace74
       transform/models/templates/ecommerce/base_packages/orders_base/staging/staging.yml: 610cd8067d42804d23953052fe8ef80a0de9d1aa00e12f040be83033dca42bf1
       transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__fulfillments.sql: 05dbfcb1c541ecb7dc9e73a3d7ae5eb6562d717b9869f2ec3063ce18999ca382
       transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__order_discount_codes.sql: 05dbfcb1c541ecb7dc9e73a3d7ae5eb6562d717b9869f2ec3063ce18999ca382
@@ -305,7 +307,7 @@ templates:
       : 1b1552a0469536ee556781d3acba50c21822eae396e6b084e3cb4f53b98315c5
       transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: 3abce01bbf0bf518fb5ffa2b1281a4e169bb49e44ce8d21af9f52304e875b8ff
       transform/models/templates/ecommerce/sources/records/sources.yml: 2c7b4d2b2514f0a4b17cdfebea16717a940220d2b46cf120991a64c98eb205c6
-      transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml: 82212ecda46c3b3ff6dd65a4f6286ff4a8ca5b9dff31d597e6dd000d21ef1cbe
+      transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml: 2f63227107857999cc1c6beef7aac993ac5aa483dd7b125866ea8c1e03e918bf
       transform/tests/templates/ecommerce/conversion_rates_base/assert_conversion_rates_base__macros_convert_known_amounts.sql: ed69d23d83e506be5789918aa294dd7904a777c8bd0d45aef991c07590be6dd9
       transform/tests/templates/ecommerce/conversion_rates_base/assert_conversion_rates_base__no_day_without_a_rate.sql: 756f07c90176c934523e8124393b52d5b24cf1e32817b78097e06e1eada74ed3
       transform/tests/templates/ecommerce/ecommerce_high_level/assert_ecommerce_high_level__complaint_orders_exist.sql: e757081ac78d14d1a880e4fde4f6ada74e65a480a5429b9d18df8303186bba97
@@ -348,7 +350,7 @@ templates:
     - labels:ecommerce:470ec4c302a4f351f598f55a0d3f7aaf4e6a90f7bed5ac1bde1e48c4c9ea93af
     - policy_tags:ecommerce:5f0ba965f74ddc7b2ccab3087525293ce70f62f15b073a147b0f5caa9e09ffa3
     - service_accounts:ecommerce:96813f2bb9d6f2bfb74eedd9c95d25bb87b6476e9a9bf5f7b6c646e412f965a1
-    - shell:ecommerce:484790f96f5d036ad7212b578d904d8a4dfd2c9c6bc946042dce11eef5e44d07
+    - shell:ecommerce:3f71cedb2d4987d578c63f823b415af8708a15888acf8935b7f1541f0f0cee73
     - shell_filters:ecommerce:channel
     - shell_filters:ecommerce:delivery
     - shell_groups:ecommerce:Finance
