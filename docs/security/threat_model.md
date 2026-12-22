@@ -12235,6 +12235,10 @@ the reader's chosen split has it, and those of its metric columns. A split that
 is not open lifts nothing. The dates go for those datasets on the whole page, so
 a waterfall or another block that reads one of them is not pinned there either.
 The same limits still apply, and no request, saved view or script can set it.
+A `kpi_tiles` block whose reviewed page file says `period: false` lifts the dates
+the same way: the export pins no dates for its tiles' datasets on the whole page,
+as for a table. It carries no sparkline (`mb check` refuses the pair), so it adds
+no sparkline weeks. The same limits apply, and no request or script can set it.
 
 On a dataset with date pins, the waterfall's opening balance can use the
 preceding day. If measures use different date fields, each waterfall query
