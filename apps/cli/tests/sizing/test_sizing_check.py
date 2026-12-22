@@ -309,7 +309,7 @@ def compared_slots(
 
 @pytest.mark.parametrize(
     ("memory", "cpus", "before", "after"),
-    [(16000, 4, 920, 940), (32768, 8, 1300, 1336)],
+    [(16000, 4, 920, 940), (16000, 4, 2840, 2860)],
 )
 def test_derived_slots_follow_the_sized_files_memory(
     memory: int, cpus: int, before: int, after: int
@@ -325,3 +325,9 @@ def test_a_cpu_change_still_reports_the_derived_values() -> None:
     now = derived(32768, 4, 1300)
     found = compared_slots(sized, now)
     assert found[sizing.ANFRA_PROCESSES].file_behind
+
+
+def test_the_neighbour_move_flips_the_slots_it_is_tested_against() -> None:
+    for before, after in ((920, 940), (2840, 2860)):
+        low, high = derived(16000, 4, before), derived(16000, 4, after)
+        assert low[sizing.API_QUERY_SLOTS] != high[sizing.API_QUERY_SLOTS]
