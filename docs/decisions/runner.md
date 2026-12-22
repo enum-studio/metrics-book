@@ -579,6 +579,28 @@ Why this shape:
   compute a limit, and a container cannot raise its own. The host changes
   rarely; when it is resized, the operator runs `mb sizing apply` again and
   recreates `jobs` and `anfra`.
+- **Drift is reported, not repaired.** `mb sizing check` compares three things:
+  what `apply` would write now, the sized file, and the memory and CPU limits
+  Docker holds for each running container of the compose project. It exits 1
+  with `sizing.drift` for each value that differs, naming `mb sizing apply`
+  when the file is behind the host or a setting, and a forced recreate of the
+  named services when the containers still run with the file's old limits.
+  Which sized name feeds which limit it reads from `compose.yml`, so a service
+  sized later is compared without a change to the check. It reads only the
+  containers' compose service label and their two limits. On the host, the
+  collector reports the host's memory and CPUs beside the "Sized from" line of
+  the sized file, which `mb host-metrics install --sized-file` hands it as a
+  systemd credential; `metrics_book_host_sizing_drift` fires when the CPUs
+  differ or the memory moved by more than 256 MiB. A kernel update moves the
+  memory by megabytes, a resize by a gigabyte or more. A file sized with
+  `--host-memory` says nothing about this host and is not compared.
+- **Alerts warn before a limit.** The collector reports each service's memory
+  limit and the kernel's out-of-memory kills in its cgroup beside its use.
+  `metrics_book_container_memory_near_limit` fires when the api, anfra,
+  Postgres or Cerbos stayed above 90% of its limit for ten minutes: a spike
+  passes, a working set that grew to its limit does not, and the kernel kills
+  at 100%. Jobs is left out, because DuckDB fills its budget by design.
+  `metrics_book_container_oom_killed` fires on any kill in any stack container.
 - **Inside the containers nothing reads the host.** DuckDB's budget and
   threads in `jobs` follow the container's own cgroup (`memory.max`,
   `cpu.max`), as `duckdb_memory_limit` already did. dbt's own thread count
@@ -591,13 +613,11 @@ hands Compose an allowlisted environment and no env file, so anfra keeps its
 floor there while jobs, started with `dc`, is sized; the api, Postgres and
 Cerbos keep their floors and the api its 2 anfra query slots. Widening that allowlist is
 a change to the host launcher's security test, left for its own review.
-Four more pieces are open issues: Postgres's memory and settings, with the
+Three more pieces are open issues: Postgres's memory and settings, with the
 build share when it is the warehouse
 ([#527](https://github.com/enum-studio/metrics-book/issues/527)), a step that
 runs out of memory saying so
-([#528](https://github.com/enum-studio/metrics-book/issues/528)), drift between
-the host and the sizes in `mb sizing` and `mb verify`
-([#529](https://github.com/enum-studio/metrics-book/issues/529)), and page
+([#528](https://github.com/enum-studio/metrics-book/issues/528)), and page
 latency measured under a build
 ([#530](https://github.com/enum-studio/metrics-book/issues/530)).
 

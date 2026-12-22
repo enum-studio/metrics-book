@@ -7,6 +7,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- `mb sizing check` says when the stack's sizing no longer matches its host: it compares what `mb sizing apply` would write now, the sized file and the limits of the running containers, and names each value that differs with the command that fixes it.
+- Alerts for a serving container near its memory limit, for any out-of-memory kill in the stack, and for a host resized since the stack was sized. The last needs the host collector installed again with `mb host-metrics install --sized-file`.
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

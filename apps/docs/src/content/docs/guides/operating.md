@@ -220,6 +220,12 @@ although the data is fresh: check **Data sources** for the last good load.
 has not answered for two minutes. Pages still load from the others, only
 slower. Run `docker compose ps -a anfra` to find the stopped one, then read its logs.
 
+`metrics_book_container_memory_near_limit` alerts when the api, anfra, Postgres or Cerbos stayed above 90% of its memory limit for ten minutes. Raise that service's limit with `mb sizing set`, then `mb sizing apply`, or give the stack more of the host. Jobs is not watched: DuckDB fills its budget by design.
+
+`metrics_book_container_oom_killed` alerts when the kernel killed a process for memory in any stack container. The service's `docker logs` show which step it was.
+
+`metrics_book_host_sizing_drift` alerts when the host's memory or CPUs no longer match what `mb sizing apply` sized the stack from. Run `mb sizing apply` again, recreate the sized services and confirm with `mb sizing check`.
+
 `metrics_book_host_core_handler_enabled` alerts when the host sends core dumps
 to a program or socket for two minutes. `mb ops doctor` refuses that host in
 `crash_dumps`. Every Compose service sets its soft and hard core limits to

@@ -95,6 +95,8 @@ Expect exit 0 and `services.jobs.memory_mib.value` near three quarters of what t
 The file is the command's own and holds no secret; it refuses to write over any file it did not write, such as `acme.env`.
 Run it as root so the file stays root-owned beside `acme.env`: compose reads it after `acme.env`, so a name written into it would override that file.
 Run it again after every upgrade and after resizing the VM, then recreate both with `dc up -d jobs anfra`.
+Then confirm the running containers took the new limits with `mb sizing check --to /etc/metrics-book/acme.sizing.env --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json`.
+It exits 0 when what `apply` would write now, the sized file and every running container's limits agree. `sizing.drift` names each value that differs and its fix: `mb sizing apply` when the file is behind, `dc up -d --force-recreate` with the named services when the containers are.
 
 Use the host file, the sized file and both overrides for every Compose invocation below:
 
@@ -302,9 +304,10 @@ Use the wheel's actual path and version. The mb interpreter needs Python 3.13; t
 Return to the deployment shell for the steps below.
 The installer copies the wheel's collector, proof scripts and `prepare_store.py` into `/opt/metrics-book/host-metrics/`.
 Never run a project's copy of these scripts on the host.
+`--sized-file` hands the collector the sized file, which must be root's and written by `mb sizing apply`; the collector reads only its "Sized from" line, so `metrics_book_host_sizing_drift` alerts when the VM is resized and the stack is not.
 
 ```bash
-sudo /opt/metrics-book/bin/mb host-metrics install --project-name acme_metrics --textfiles /var/lib/metrics-book/textfiles/acme_metrics --json
+sudo /opt/metrics-book/bin/mb host-metrics install --project-name acme_metrics --textfiles /var/lib/metrics-book/textfiles/acme_metrics --sized-file /etc/metrics-book/acme.sizing.env --json
 export MB_TEXTFILES_PATH=/var/lib/metrics-book/textfiles/acme_metrics
 /opt/metrics-book/bin/mb fmt
 prep --profile restarts_only create victoriametrics gatus

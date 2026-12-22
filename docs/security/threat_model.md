@@ -9478,6 +9478,21 @@ sizes test stacks to half the Docker host each, so several stacks on one test
 VM can promise more than it has; that is test capacity, not a production
 boundary.
 
+Drift between the host and its sizing is read, never written. `mb sizing
+check` runs `docker ps` filtered to the stack's compose project and `docker
+inspect` with a format of three fields only: the compose service label, the
+memory limit and NanoCpus. No environment, mount or other label leaves Docker,
+and it changes nothing. The host collector adds three reads to the inventory it
+already takes: the memory limit `docker stats` reports beside the use, the
+`oom_kill` line of each container's cgroup `memory.events` (read-only under
+`ProtectControlGroups`; an unreadable one is left out, never reported as 0),
+and, when `mb host-metrics install --sized-file` names it, the sized file as a
+systemd credential that systemd reads as root before the sandbox starts. The
+install refuses a path that is not plain characters ending in `.sizing.env`,
+and a file that is not root's alone or that `mb sizing apply` did not write.
+The collector reads at most 4 KiB of it, refuses a file without apply's header,
+and takes only the numbers of its "Sized from" line; the file holds no secret.
+
 Test containers, networks and volumes require checkout, run and owner labels
 before cleanup. Startup requires a provably dead owner; teardown matches the run.
 Cleanup reads only ownership labels and image IDs.
