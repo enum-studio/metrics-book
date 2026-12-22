@@ -1,8 +1,4 @@
-import {
-  dataThrough,
-  isPartial as hasGaps,
-  liveThrough,
-} from "../../data-freshness";
+import { dataThrough, liveThrough } from "../../data-freshness";
 import {
   differenceRoundsToZero,
   formatDifference,
@@ -758,14 +754,17 @@ export function BudgetView({
   const latestActual =
     [...(grid.data?.total.keys() ?? [])].sort().at(-1) ?? today;
   const notYet: Cell = { kind: "text", text: "Not yet", tone: "muted" };
+  // With frozen copies alone, the copy says how far the numbers go.
   const loaded =
-    metric.data_freshness && !hasGaps(metric.data_freshness)
+    live === undefined
       ? dataThrough(metric.data_freshness)?.slice(0, 10)
-      : undefined;
-  // A day without rows is one without sales only once the load is well past it.
+      : (live ?? undefined);
+  // A day without rows is one without sales only once the load is well past it,
+  // or the metric went on after it.
   const isFuture = (period: Period) =>
     period.from > latestActual &&
-    (loaded === undefined || daysFrom(period.to, loaded) <= SOURCE_LAG);
+    (loaded === undefined || daysFrom(period.to, loaded) <= SOURCE_LAG) &&
+    !(period.to < today && wentOn(period));
   /** The split a period's target stands on, or null for one total. */
   const levelOf = (period: Period, parts = holding(period)): By => {
     const [part] = parts;
@@ -788,7 +787,7 @@ export function BudgetView({
       ));
   /**
    * Whether the metric went on after a period, for the same part of it as the
-   * target: one value, or in total every value that a split's target is for.
+   * target: one value, or in total every value that has a target of its own.
    */
   const wentOn = (period: Period, value?: string) => {
     if (value !== undefined) return hasLater(period, value);
@@ -797,15 +796,21 @@ export function BudgetView({
       return ["", ...(latest.data?.keys() ?? [])].some((name) =>
         hasLater(period, name),
       );
-    const members =
-      level === by
-        ? grid.data?.members
-        : level === splitBy
-          ? sold.data?.members
-          : undefined;
-    const names = [...(members ?? [])].flatMap(([name, series]) =>
-      series.get(period.from) ? [name] : [],
-    );
+    // A value with a target counts also when it sold nothing in the period:
+    // that is how a market whose load stopped before it looks.
+    const names = [
+      ...(records.data ?? [])
+        .filter(
+          (record) =>
+            dimensionOf(record) === level &&
+            (record.from ?? "") <= period.to &&
+            (record.to ?? "") >= period.from,
+        )
+        .map(valueOf),
+      ...(level === by
+        ? model.values.filter((name) => targetShown(name, period) !== null)
+        : []),
+    ].filter(isNamed);
     return names.length > 0 && names.every((name) => hasLater(period, name));
   };
   const isCut = (period: Period, value?: string) =>
@@ -821,18 +826,27 @@ export function BudgetView({
   const begun = periods.some(
     (period) => period.from <= today || grid.data?.total.has(period.from),
   );
-  const actualCell = (value: number | undefined, period: Period): Cell =>
-    value === undefined && isFuture(period)
-      ? notYet
-      : { kind: "text", text: value === undefined ? "" : format(value) };
+  /** In place of a number the data may not hold in full; blank until known. */
+  const partial: Cell = latest.isPending ? { kind: "text", text: "" } : cut;
+  const actualCell = (
+    value: number | undefined,
+    period: Period,
+    short: boolean,
+  ): Cell =>
+    value !== undefined
+      ? { kind: "text", text: format(value) }
+      : short
+        ? partial
+        : isFuture(period)
+          ? notYet
+          : { kind: "text", text: "" };
   const varianceCell = (
     actual: number | undefined,
     target: string | null,
     period: Period,
     short: boolean,
   ): Cell => {
-    if (target !== null && actual !== undefined && short)
-      return latest.isPending ? { kind: "text", text: "" } : cut;
+    if (short && (target !== null || actual === undefined)) return partial;
     const entry = variance(actual ?? null, target);
     if (entry === null)
       return isFuture(period) ? notYet : { kind: "text", text: "" };
@@ -936,7 +950,7 @@ export function BudgetView({
     target,
     ...(begun
       ? {
-          actual: actualCell(actual, period),
+          actual: actualCell(actual, period, short),
           variance: varianceCell(actual, against, period, short),
         }
       : {}),
@@ -1725,6 +1739,12 @@ export function BudgetView({
           Targets set by {splitBy.replaceAll("_", " ")} show no variance here,
           because the actual values by {splitBy.replaceAll("_", " ")} could not
           be read.
+        </p>
+      )}
+      {latest.isError && (
+        <p role="alert" className="text-worse">
+          Whether the metric has actuals from after its last load could not be
+          read, so a period may show no variance although it is complete.
         </p>
       )}
       {splitBy !== null && open && known.isError && (

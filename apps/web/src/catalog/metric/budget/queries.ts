@@ -235,7 +235,8 @@ export const latestQuery = (request: {
       const aql = `explore { dimensions { period: ${date} | month()${
         member === null ? "" : `, member: ${member}`
       } } measures { actual: ${metric} } filters { ${date} >= @${from}, ${date} <= @${to} } sorts { period desc } }`;
-      // The newest months come first, so a cut answer leaves out only old ones.
+      // The newest months come first. A value a cut answer leaves out reads as
+      // one that did not go on, which holds a comparison back and never makes one.
       const { result } = await read(
         api.POST("/api/v1/query", {
           body: { dataset, aql, limit: 1000, page_size: 1000 },
