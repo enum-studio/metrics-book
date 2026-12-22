@@ -91,6 +91,11 @@ def fresh(connection: Connection) -> None:
     connection.execute("delete from job_request where completed_at is null")
     connection.execute("delete from record_publish_change")
     connection.execute("delete from run_step where kind in ('publish', 'rollback')")
+    # A refresh another test just ran on this database is not within the gap.
+    connection.execute(
+        "update run set started_at = started_at - interval '1 hour' where job = %s",
+        (records_refresh.JOB,),
+    )
 
 
 def asked(connection: Connection) -> list[tuple[object, str, str]]:
