@@ -534,6 +534,7 @@ take_slot() {
         held+=("$fd")
       done
       if [ "${#held[@]}" = "${#files[@]}" ]; then
+        slot_fds=("${held[@]}")
         rm -f "$ticket"
         exec 8>&- 6>&-
         say "took all $slots test slots"
@@ -557,6 +558,7 @@ take_slot() {
       for ((slot = 1; slot <= limit; slot++)); do
         exec 7> "$dir/slot-$slot.lock"
         if flock --nonblock 7; then
+          slot_fds=(7)
           rm -f "$ticket"
           exec 8>&- 6>&-
           if [ -n "$busy" ]; then
@@ -997,7 +999,13 @@ run() {
   watchdog=
   if [ "$run_kind" = proof ]; then
     local self=$$
-    { sleep "${MB_TEST_LIMIT_SECONDS:-$((run_limit_minutes * 60))}" && kill -USR1 "$self"; } 2> /dev/null &
+    {
+      # It lets go of the slot and the commit's lock. A kill by the script's name
+      # ends this shell too, before finish can end its sleep, and that sleep would
+      # hold them until the limit.
+      for lock_fd in 9 "${slot_fds[@]}"; do exec {lock_fd}>&-; done
+      sleep "${MB_TEST_LIMIT_SECONDS:-$((run_limit_minutes * 60))}" && kill -USR1 "$self"
+    } 2> /dev/null &
     watchdog=$!
   fi
   wait "$exec_pid" || run_status=$?
