@@ -40,6 +40,23 @@
   }
 }
 
+/* The line that names the tiles a block left out, under its tiles. In a
+   dashboard's shared row it takes the last line, whichever block it is from. */
+.tiles-left-out {
+  margin-top: var(--space-2);
+}
+
+.dashboard-metrics .tiles-left-out {
+  flex: 1 1 100%;
+  order: 1;
+  margin-top: 0;
+}
+
+:root[data-kpi-layout="joined"] .dashboard-metrics .tiles-left-out {
+  padding: var(--space-2) calc(var(--density-pad) * 0.75);
+  background: var(--mb-surface);
+}
+
 /* A week's figures lie over the tile's own. */
 .kpi-figures {
   display: grid;

@@ -180,7 +180,42 @@ export { compactValue };
 type TileBrand = NumberBrand & Partial<Pick<Brand, "components">>;
 
 /** The tiles sit in a dashboard's grid, where the look's pill change is drawn. */
-export const DashboardTiles = createContext(false);
+const DashboardTiles = createContext(false);
+
+/** How many of a block's tiles are left out, by the block, for the row they share. */
+const LeftOutTiles = createContext<
+  ((block: string, count: number) => void) | undefined
+>(undefined);
+
+/**
+ * The row that adjacent blocks' tiles share on a dashboard. Its layout goes by
+ * how many tiles it draws, so those left out are not counted.
+ */
+export function DashboardRow({
+  metrics,
+  children,
+}: {
+  metrics: number;
+  children: ReactNode;
+}) {
+  const [left, setLeft] = useState<ReadonlyMap<string, number>>(new Map());
+  const report = useCallback((block: string, count: number) => {
+    setLeft((held) =>
+      (held.get(block) ?? 0) === count ? held : new Map(held).set(block, count),
+    );
+  }, []);
+  const out = [...left.values()].reduce((sum, count) => sum + count, 0);
+  return (
+    <div
+      data-metric-count={metrics - out}
+      className="dashboard-metrics col-span-full"
+    >
+      <DashboardTiles.Provider value={true}>
+        <LeftOutTiles.Provider value={report}>{children}</LeftOutTiles.Provider>
+      </DashboardTiles.Provider>
+    </div>
+  );
+}
 
 function Tile({
   metric,
@@ -966,6 +1001,13 @@ export default function KpiTiles(props: BlockProps) {
       return next;
     });
   }, []);
+  const block = useId();
+  const report = useContext(LeftOutTiles);
+  const count = leftOut.size;
+  useLayoutEffect(() => {
+    report?.(block, count);
+    return () => report?.(block, 0);
+  }, [report, block, count]);
   if (metrics.length === 0)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
   if (brandError !== null) return <BlockFailure error={brandError} />;
@@ -1037,7 +1079,7 @@ export default function KpiTiles(props: BlockProps) {
   // taller by its neighbour gives the room to the tiles; a joined look draws
   // its frame round both (breakdown.css).
   const line = leftOut.size > 0 && (
-    <p data-tiles-left-out className="pt-2 text-meta text-ink-muted">
+    <p data-tiles-left-out className="tiles-left-out text-meta text-ink-muted">
       {appliesNotText(metrics.flatMap((_, index) => leftOut.get(index) ?? []))}
     </p>
   );

@@ -49,7 +49,7 @@ import {
 import { BlockBoundary } from "./blocks/block-boundary";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
-import { DashboardTiles } from "./blocks/kpi-tiles";
+import { DashboardRow } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { guidePeriodWords, wholeWords } from "./blocks/guide/value";
@@ -1046,14 +1046,9 @@ function PageBody({
                                       picture={gridPicture}
                                       className="col-span-full -mb-2"
                                     >
-                                      <div
-                                        data-metric-count={row.metrics}
-                                        className="dashboard-metrics col-span-full"
-                                      >
-                                        <DashboardTiles.Provider value={true}>
-                                          {rendered}
-                                        </DashboardTiles.Provider>
-                                      </div>
+                                      <DashboardRow metrics={row.metrics}>
+                                        {rendered}
+                                      </DashboardRow>
                                     </BlockCsv>
                                   ) : (
                                     rendered

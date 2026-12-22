@@ -640,6 +640,13 @@ it("leaves out a tile that cannot apply to the entity and names it under the til
     expect(labels, name).toEqual(
       said === undefined ? ["Net sales", "Orders"] : ["Net sales"],
     );
+    // The row is laid out by the tiles it draws.
+    expect(
+      document
+        .querySelector("[data-metric-count]")
+        ?.getAttribute("data-metric-count"),
+      name,
+    ).toBe(String(labels.length));
     close();
   }
 });
