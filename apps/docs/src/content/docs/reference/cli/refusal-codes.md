@@ -132,6 +132,7 @@ and add a line under Changes. Do not delete the row.
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `step.out_of_memory` | current |
+| `step.host_out_of_memory` | current |
 | `publish.lake_refused` | current |
 | `publish.served_tables` | current |
 | `lake.setting_out_of_range` | current |
@@ -1224,6 +1225,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   container's limit, the step's peak and DuckDB's own limit, and suggests
   `mb sizing set MB_JOBS_MEMORY` with twice the limit, or `MB_STACK_MEMORY` when
   that pin is past the budget. The run fails with no retry.
+- 2026-12-22: `step.host_out_of_memory` added. The host's out-of-memory killer
+  took a build step while the jobs container stayed under its own limit. It
+  names the limit and the peaks, and suggests freeing host memory or rerunning
+  `mb sizing apply`, never a larger `MB_JOBS_MEMORY`. The run fails with no
+  retry.
 - 2026-12-22: `pages.table_metrics_need_draw` and `pages.table_metrics_need_dataset`
   added. A drawn table may list `metrics` (`dataset.metric`, at most 30) its script
   is told of, besides its metric columns. A table with no `draw`, or with no

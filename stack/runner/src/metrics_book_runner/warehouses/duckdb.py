@@ -49,6 +49,7 @@ from metrics_book.dbt_profile import (
     duckdb_memory_limit,
 )
 from metrics_book.output.codes import (
+    BUILD_DUCKDB_HEADROOM,
     EXPORT_UNSEALED_GENERATION,
     PIPELINES_STORE_MOVED,
     PROJECT_UNUSABLE,
@@ -82,6 +83,7 @@ from metrics_book_runner.warehouses import (
     SERVED_SCHEMA,
     SERVING_FILE_MODE,
     ChildEnvironment,
+    EngineLimit,
     OrphanAnswer,
     PrunedGenerations,
     PrunePlan,
@@ -1630,9 +1632,23 @@ class DuckdbWarehouse(PruningWarehouse):
             },
         )
 
-    def step_memory_limit_mib(self) -> int | None:
-        """DuckDB's own limit in a step: the jobs limit less the headroom."""
-        return int(duckdb_memory_limit(CGROUP_ROOT).removesuffix("MiB"))
+    def engine_limit_mib(self, kind: str) -> EngineLimit | None:
+        """DuckDB's own limit in a step: the jobs limit less a build's
+        headroom. A load's headroom also covers what its process held before
+        DuckDB opened, which only the load knew, so for a load this is the
+        most it had. None where that limit leaves DuckDB no budget, as
+        build.duckdb_headroom refuses: the step's own refusal stands."""
+        try:
+            limit = duckdb_memory_limit(CGROUP_ROOT)
+        except RefusalError as error:
+            if error.refusals[0].code == BUILD_DUCKDB_HEADROOM:
+                return None
+            raise
+        return EngineLimit(
+            "DuckDB's own limit",
+            int(limit.removesuffix("MiB")),
+            at_most=kind == "dlt_pipeline",
+        )
 
     def dbt_memory_limit(self) -> str:
         """The dbt connection's memory limit, which the lake steps share."""

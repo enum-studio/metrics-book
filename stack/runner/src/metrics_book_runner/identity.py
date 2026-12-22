@@ -162,29 +162,31 @@ def child_command(argv: Sequence[str], *, maintenance: bool = False) -> list[str
     ]
 
 
-# A step raises its own oom_score_adj to this, the most the kernel takes: when
-# the jobs container runs out of memory it kills the step, never the worker.
-# Raising a process's own value needs no privilege (docs/decisions/runner.md).
+# A step raises its own oom_score_adj to this, the most the kernel takes, and
+# the worker runs at 500 (stack/compose.yml): when the jobs container runs out
+# of memory the kernel kills a step that keeps this value before the worker. A
+# step can lower its own value again, no further than it was before, and then
+# the worker may be picked. Raising a process's own value needs no privilege
+# (docs/decisions/runner.md).
 STEP_OOM_SCORE_ADJ = 1000
+# util-linux's choom, beside setpriv in the jobs image.
+CHOOM = "/usr/bin/choom"
 
 
-def step_command(argv: Sequence[str]) -> list[str]:
-    """argv, started by a shell that raises its own oom_score_adj and then
-    execs it, so the step keeps the process id, the identity and the
-    descendants argv alone would have, and the environment it was given: the
-    shell's own PWD is removed. Where /proc cannot be written the step starts
-    as before."""
+def step_command(command: Sequence[str]) -> list[str]:
+    """command, a child_command result, with choom between the identity
+    switch and the step: choom runs as the step's own uid with no
+    capabilities, raises its own oom_score_adj and execs the step, so the step
+    keeps the process id, the identity, the descendants and the environment
+    it would have had. Where the value cannot be written choom exits non-zero
+    and the step never starts."""
     if platform.system() != "Linux":
-        return list(argv)
-    return [
-        "/bin/sh",
-        "-c",
-        f"echo {STEP_OOM_SCORE_ADJ} 2>/dev/null >/proc/self/oom_score_adj; "
-        # The shell exports PWD; a step's environment is an allowlist.
-        'unset PWD; exec "$@"',
-        "sh",
-        *argv,
-    ]
+        return list(command)
+    raised = [CHOOM, "-n", str(STEP_OOM_SCORE_ADJ), "--"]
+    if command[:1] == ["/usr/bin/setpriv"]:
+        split = list(command).index("--") + 1
+        return [*command[:split], *raised, *command[split:]]
+    return [*raised, *command]
 
 
 def render_command(argv: Sequence[str]) -> list[str]:

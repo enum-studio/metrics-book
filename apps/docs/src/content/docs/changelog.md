@@ -9,7 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
-- A build step the kernel kills for memory now fails with `step.out_of_memory` and says so: the memory limit jobs runs under, how much the step used, DuckDB's own limit, and the `mb sizing set MB_JOBS_MEMORY` value that would fit. Where that value is past the host's budget, it says to raise `MB_STACK_MEMORY` instead. The worker stays up and takes the next run, because a step now asks the kernel to take it first.
+- A build step the kernel kills for memory now fails with `step.out_of_memory` and says so: the memory limit jobs runs under, how much the step used, DuckDB's own limit, and the `mb sizing set MB_JOBS_MEMORY` value that would fit. Where that value is past the host's budget, it says to raise `MB_STACK_MEMORY` instead. The worker stays up and takes the next run, because a step now asks the kernel to take it first. A step the host's out-of-memory killer takes while jobs stays under its own limit fails with `step.host_out_of_memory` instead, which says the VM ran out of memory and suggests no larger `MB_JOBS_MEMORY`.
 
 **Changed**
 

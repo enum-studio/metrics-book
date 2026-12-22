@@ -526,19 +526,31 @@ Beside the limits, compose gives serving the right of way:
   last when the host is short.
 - **OOM order.** jobs has `oom_score_adj: 500`, so if the host itself runs out,
   the kernel kills a build before anything that serves.
-  Inside jobs, each step raises its own `/proc/self/oom_score_adj` to 1000
-  before it execs, which needs no privilege, so when the container's own limit
-  is reached the kernel takes the step and never the worker. A step that ends
-  by SIGKILL while the cgroup's `oom_kill` count (`memory.events`) rose fails
-  with `step.out_of_memory` instead of `exited with code -9`. The failure
-  carries the container limit, the step's peak and the container's
-  (`memory.peak`), and DuckDB's own limit on a duckdb warehouse. Its
-  suggestion names `mb sizing set MB_JOBS_MEMORY <value>`, where the value is
-  twice the current limit rounded up to a whole GiB, because jobs cannot see
-  the host's budget; when `mb sizing set` refuses that pin as
-  `sizing.pins_exceed_budget`, the suggestion says to raise `MB_STACK_MEMORY`
-  instead. The run fails as it did, with no retry: the same size would fail
-  the same way, and the worker takes the next run.
+  Inside jobs, each step starts through util-linux `choom`, which setpriv
+  execs after its uid switch: it raises its own `oom_score_adj` to 1000,
+  which needs no privilege, then execs the step. When the container's own
+  limit is reached the kernel takes a step that keeps that value before the
+  worker; a step can lower its own value again, no further than the worker's,
+  and then the worker may be the one taken. A failed write fails the step
+  before it starts. cgroup v2 `memory.events` counts `oom`, each time the
+  container reached its own limit, and `oom_kill`, each of its processes any
+  out-of-memory killer took, the host's global one included. A step that ends
+  by SIGKILL while both rose fails with `step.out_of_memory` instead of
+  `exited with code -9`. The failure carries the container limit, the step's
+  peak and the container's (`memory.peak`), and the warehouse engine's own
+  limit where the engine runs in jobs, at most that much for a load, whose
+  headroom also covers what its process held. Its suggestion names
+  `mb sizing set MB_JOBS_MEMORY <value>`, then `mb sizing apply` and
+  `dc up -d jobs anfra`, where the value is twice the current limit rounded
+  up to a whole GiB, because jobs cannot see the host's budget; when
+  `mb sizing set` refuses that pin as `sizing.pins_exceed_budget`, the
+  suggestion says to raise `MB_STACK_MEMORY` instead. A SIGKILL while only
+  `oom_kill` rose is the host running out of memory: it fails with
+  `step.host_out_of_memory`, which suggests freeing host memory or rerunning
+  `mb sizing apply`, and no larger `MB_JOBS_MEMORY`, which would make it worse.
+  Both are a diagnosis, not proof: a step can OOM-kill a child of its own and
+  then end by SIGKILL. The run fails as it did, with no retry: the same size
+  would fail the same way, and the worker takes the next run.
 - **No IO weight yet.** cgroup v2 `io.weight` needs the BFQ scheduler, which
   most cloud VMs do not run, and Docker ignores it there; `io.max` needs the
   device's numbers.

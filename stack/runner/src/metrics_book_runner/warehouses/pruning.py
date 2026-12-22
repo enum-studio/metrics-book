@@ -26,6 +26,7 @@ from metrics_book.project.warehouse_drops import DropEntry, validate_names
 from metrics_book_runner import records
 from metrics_book_runner.lock import holds_run_locks
 from metrics_book_runner.warehouses import (
+    EngineLimit,
     PrunePlan,
     WarehouseChildMonitor,
     WarehouseError,
@@ -188,7 +189,7 @@ class PruningWarehouse(ABC):
         """Local warehouse children do not use the cloud allowance."""
         return None
 
-    def step_memory_limit_mib(self) -> int | None:
+    def engine_limit_mib(self, kind: str) -> EngineLimit | None:
         """Only a warehouse that runs inside the jobs container has a limit."""
         return None
 

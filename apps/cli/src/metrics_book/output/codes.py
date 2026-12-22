@@ -19,6 +19,7 @@ LOAD_SCRATCH_CEILING: Final = "load.scratch_ceiling"
 BUILD_DISK_FLOOR: Final = "build.disk_floor"
 BUILD_DUCKDB_HEADROOM: Final = "build.duckdb_headroom"
 STEP_OUT_OF_MEMORY: Final = "step.out_of_memory"
+STEP_HOST_OUT_OF_MEMORY: Final = "step.host_out_of_memory"
 # The DuckLake lake behind the duckdb warehouse's marts
 # (docs/specs/2026-12-09-ducklake-marts.md).
 PUBLISH_LAKE_REFUSED: Final = "publish.lake_refused"

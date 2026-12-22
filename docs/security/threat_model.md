@@ -6471,6 +6471,16 @@ DuckDB external access is not a sandbox against a malicious catalog.
   This covers dlt load steps, bench, the native warehouse child and the
   input-permission checker. dbt console scripts do not match this selector.
   Exec restores that step's self-inspection and its Python descendants' controls.
+  Every step and maintenance child then starts through util-linux `choom`,
+  root-owned and mode 0755, which setpriv execs after its uid switch and
+  capability drop: choom runs as the child's own uid with no capabilities,
+  raises its own `oom_score_adj` to 1000, which needs none, and execs the
+  child with the environment it was given; it adds no name and fails the child
+  before it starts when the write fails. No shell runs between the worker and
+  a step. Being readable, choom leaves a uid 1000 step inspectable by other
+  uid 1000 processes from setpriv's exec until the step's own exec, which a
+  dbt step's execute-only interpreter otherwise prevents; step peers can
+  already inspect each other.
   Workers, maintenance and sync processes keep the execute-only interpreter.
   Every Compose service sets both soft and hard RLIMIT_CORE to 1, including
   Postgres, the API, restore, the monitors and the warehouse gateway.

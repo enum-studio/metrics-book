@@ -438,7 +438,7 @@ class JobContext:
         )
         started_at = datetime.now(UTC)
         start = time.monotonic()
-        oom_kills_before = step_memory.oom_kill_count(step_memory.CGROUP_ROOT)
+        memory_before = step_memory.memory_events(step_memory.CGROUP_ROOT)
         tail: deque[str] = deque(maxlen=TAIL_LINES)
         expires = None if timeout_seconds is None else start + timeout_seconds
         pending = ""
@@ -570,10 +570,10 @@ class JobContext:
             caught = step_memory.out_of_memory(
                 name,
                 result.exit_code,
-                kills_before=oom_kills_before,
+                events_before=memory_before,
                 cgroup=step_memory.CGROUP_ROOT,
                 step_peak_bytes=result.peak_rss_bytes,
-                duckdb_limit_mib=self.warehouse.step_memory_limit_mib(),
+                engine_limit=lambda: self.warehouse.engine_limit_mib(kind),
             )
         if isinstance(caught, TimeoutError):
             detail["error"] = "step_timeout"
