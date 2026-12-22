@@ -817,7 +817,8 @@ export function createAnswerWarmUp(deps: {
 /**
  * The query service, teaching the warm-up from every read: each reader's
  * shape, and each read that is not a page read's (which carries its place in
- * the read; the pages are warmed whole) to read again.
+ * the read; the pages are warmed whole) to read again. Nor is one that keeps
+ * some rows: repeated without `keepRows`, it would store the whole list.
  */
 export function observing<
   Q extends Pick<QueryService, "queryDataset" | "queryPageDataset">,
@@ -825,12 +826,13 @@ export function observing<
   const learn = (
     principal: Principal,
     input: QueryInput,
-    options: { place?: unknown } | undefined,
+    options: { place?: unknown; keepRows?: unknown } | undefined,
   ) => {
     const warm = warmUp();
     if (warm === undefined) return;
     warm.observe(principal);
-    if (options?.place === undefined) warm.repeat(principal, input);
+    if (options?.place === undefined && options?.keepRows === undefined)
+      warm.repeat(principal, input);
   };
   const queryPageDataset = queries.queryPageDataset;
   return {
