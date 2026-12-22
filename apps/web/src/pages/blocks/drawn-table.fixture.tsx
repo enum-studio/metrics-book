@@ -242,16 +242,18 @@ const TABLE = {
   draw: COMPARED ? "comparison" : "ranked_bars",
   ...(COMPARED && {
     dataset: "shop",
-    metrics: LISTED_ONLY
-      ? ["shop.sales", "shop.ghost"]
+    // As the page catalog words them: one entry for each, naming its dataset.
+    metrics: (LISTED_ONLY
+      ? ["sales", "ghost"]
       : [
-          "shop.sales",
-          "shop.orders",
-          "shop.return_rate",
-          "shop.average_order_value",
-          "shop.rating",
-          "shop.visits",
-        ],
+          "sales",
+          "orders",
+          "return_rate",
+          "average_order_value",
+          "rating",
+          "visits",
+        ]
+    ).map((metric) => ({ dataset: "shop", metric })),
   }),
   search: true,
   ...(TOTALS !== undefined && { totals: true }),
