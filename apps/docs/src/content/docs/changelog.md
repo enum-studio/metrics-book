@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- `amounts: short` on a `profit_and_loss` block writes its amounts in millions with two decimals and in thousands with one, such as AED 13.58M and AED 56.7K (English K, M and B; another language its own short form, or whole units where it has none). Below a thousand stays whole and the exact amount is the cell's title. The CSV and `get_page` keep exact amounts.
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

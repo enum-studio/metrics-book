@@ -122,4 +122,7 @@ at the top level shows a governed rate, such as `gross_margin_rate`, in its own 
 change in points; it adds to nothing and is never a total or the base. `{section: Marketing}` at the
 top level opens a part with a bold heading (`section: ""` for a plain gap). Totals merge with
 the page's other numbers of their dataset; the columns are one query per dataset. `get_page` gives
-the statement as one table.
+the statement as one table. `amounts: short` writes the amounts in millions with two decimals and in
+thousands with one (`AED 13.58M`, `AED 56.7K`; English K, M and B, another language its own short form
+or whole units), and anything below a thousand whole; the exact amount stays the cell's title. The CSV
+and `get_page` keep exact amounts.
