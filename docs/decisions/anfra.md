@@ -1581,9 +1581,10 @@ What the core does:
    minutes. No wide literal and no abusive query was needed. Exports failed for
    65 to 86 seconds until anfra was back (the fourth outage was still on when
    the chain ended), and passed again in between (#962). With the current check,
-   anfra compiled again about 41 seconds after a sidecar was killed under
-   traffic, for `anfra-canal` and for `anfra-node`
-   (`semantic/engine-oversized.test.ts`). That is a test on a small fixture, not
+   anfra compiled again 23 to 28 seconds after a sidecar was killed under
+   traffic, in three runs each for `anfra-canal` and `anfra-node`. A server
+   that stopped answering altogether was killed and started again after 72 to
+   76 seconds (`semantic/engine-oversized.test.ts`). That is a test on a small fixture, not
    a repeat of the 8 GiB run.
 
    This shortens each outage and prevents none. The next large export can kill

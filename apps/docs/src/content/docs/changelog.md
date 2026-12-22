@@ -9,7 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
-- When a large export runs anfra out of memory, exports and new questions work again in about 40 seconds in our test, not the 65 to 86 seconds measured before. The next large export can still do the same, and questions that need anfra fail while it restarts. A busy anfra that is slow to answer its health check still gets about a minute before it is restarted ([#962](https://github.com/enum-studio/metrics-book/issues/962)).
+- When a large export runs anfra out of memory, exports and new questions work again in about 30 seconds in our test, not the 65 to 86 seconds measured before. The next large export can still do the same, and questions that need anfra fail while it restarts. A busy anfra that is slow to answer its health check still gets about a minute before it is restarted ([#962](https://github.com/enum-studio/metrics-book/issues/962)).
 
 ## 0.5.32 (2026-12-22)
 
