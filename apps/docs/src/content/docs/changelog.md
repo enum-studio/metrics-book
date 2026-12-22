@@ -9,23 +9,23 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **To upgrade**
 
-1. A deploy that runs `mb build` in a folder with changes that are not committed now stops with
+1. Run `mb check` with this version before you deploy. It refuses two things it used to pass:
+   - A filter that reaches a metric only by picking days (`pages.filter_unreached`,
+     `pages.rows_unreached`). Move the metric to another block, add the join, or write `ignores` on the
+     block when picking days is meant.
+   - A link whose key carries a policy tag, wherever the key is written
+     (`policy_tags.entity_key_tagged`). Link by a key without a tag, or remove the link.
+2. A deploy that runs `mb build` in a folder with changes that are not committed now stops with
    `build.uncommitted_files`. Commit them first, or remove them. Files git ignores count when an image
    would hold them.
-2. Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
-3. Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
-4. To go back, go back to the earlier core version whole, never the anfra image alone.
-5. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
+3. Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
+4. Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
+5. To go back, go back to the earlier core version whole, never the anfra image alone.
+6. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
    `partial_build_view_skipped`. Add the views it names, or build everything once if it gives that
    command. Nightly runs of the whole project and `state:modified+` are not affected.
-6. Let the first chain after the upgrade build the whole project, not named models. `skip_load` is
+7. Let the first chain after the upgrade build the whole project, not named models. `skip_load` is
    fine. A build of an older version did not record which views it left with their old SQL.
-7. Run `mb check` before you deploy. It refuses three things it let through:
-   - `pages.filter_unreached` and `pages.rows_unreached`: a filter that reaches a metric only by picking
-     days. Move the metric to another block, add the join, or write `ignores` on the block when picking
-     days is meant.
-   - `policy_tags.entity_key_tagged`: a link whose key carries a policy tag. Link by a key without a
-     tag, or remove the link.
 8. Upgrade `mb` together with the deployment: an older `mb search` refuses the new kind `entity`.
 
 **Added**
