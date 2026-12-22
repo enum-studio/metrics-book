@@ -15,6 +15,7 @@ import {
   migrator,
   pool,
 } from "../../test/service-account.js";
+import { serveFlaggedRun } from "../../test/lineage-flags.js";
 import { seedTemplateGraph } from "../../test/template-catalog.js";
 import { loadDatasetCatalog } from "../access/catalog.js";
 import type { CatalogPage } from "../access/page-catalog.js";
@@ -24,8 +25,12 @@ import { ANONYMOUS_LIMITS } from "../config.js";
 import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { maskingKey } from "./masking.js";
-import { createQueryResultStore } from "./query-results-store.js";
-import { createQueryService } from "./query.js";
+import { type KeptAnswerStore, keptAnswerStore } from "./kept-answer-store.js";
+import {
+  createQueryResultStore,
+  stageInlinePage,
+} from "./query-results-store.js";
+import { createQueryService, type QueryService } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import type { RowRule } from "./row-scope.js";
 import {
@@ -84,6 +89,7 @@ function application(
   pages: CatalogPage[] = [product()],
   rowRules: (name: string) => readonly RowRule[] = () => [],
   audit: AuditLog = fixture.audit,
+  keptAnswers?: KeptAnswerStore,
 ) {
   let runs = 0;
   const catalog = {
@@ -114,6 +120,7 @@ function application(
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("0f".repeat(32)),
     queryAnswers,
+    ...(keptAnswers && { keptAnswers }),
   });
   const warm: AnswerWarmUp = createAnswerWarmUp({
     pool,
@@ -389,41 +396,106 @@ it.each([
   },
 );
 
-it("stores no list, neither a long one it searched nor when the warm-up reads again", async () => {
-  const orders = "fct_orders_base__orders";
-  const { find, queries, warm } = application([
-    product({
-      path: "orders/[order]",
-      parameter: "order",
-      dimension: `${orders}.order_id`,
-      entity_label: {
-        dimension: `${orders}.order_id`,
-        dataset: SALES,
-        datasets: [SALES],
-      },
-    }),
-  ]);
-  const reader = caller(["viewer"]);
-  const input = {
+const ORDERS = "fct_orders_base__orders";
+/** A list longer than the longest answer handed over without storing it. */
+const orders = () =>
+  product({
+    path: "orders/[order]",
+    parameter: "order",
+    dimension: `${ORDERS}.order_id`,
+    entity_label: {
+      dimension: `${ORDERS}.order_id`,
+      dataset: SALES,
+      datasets: [SALES],
+    },
+  });
+/** An order of the sample, read as somebody else would. */
+const anOrder = async (queries: Pick<QueryService, "queryDataset">) => {
+  const all = await queries.queryDataset(caller(["viewer"]), {
     dataset: SALES,
-    aql: `explore { dimensions { id: ${orders}.order_id } }`,
+    aql: `explore { dimensions { id: ${ORDERS}.order_id } }`,
     limit: 10_000,
-  };
-  const all = await queries.queryDataset(reader, input);
+  });
+  // Fewer would be handed over unstored, and more are not searched at all.
+  expect(all.total_rows).toBeGreaterThan(1000);
+  expect(all.total_rows).toBeLessThan(10_000);
   const id = all.result.records[0]?.[0];
   if (typeof id !== "string") throw new Error("The sample data has no order");
-  // Longer than the longest answer handed over without storing it.
-  expect(all.total_rows).toBeGreaterThan(1000);
+  return id;
+};
+const storedOf = async (principal: string) =>
+  (
+    await migrator.query<{ id: string }>(
+      "select id from query_result where principal_id like $1 order by id",
+      [principal],
+    )
+  ).rows;
+
+it("stores no list, neither a long one it searched nor when the warm-up reads again", async () => {
+  const { find, queries, warm } = application([orders()]);
+  const id = await anOrder(queries);
   const typing = caller(["viewer"]);
+  const before = await storedOf("answer_warm_up_%");
   for (const letters of [id.slice(0, 1), id.slice(0, 2), id])
     expect((await find(typing, letters)).anchors.length).toBeGreaterThan(0);
   // What it reads again is what was asked twice, and a search is not.
   expect(await warm.pass()).toMatchObject({ repeats: 0 });
-  const { rows } = await migrator.query(
-    "select id from query_result where principal_id = $1 or principal_id like 'answer_warm_up_%'",
-    [typing.id],
+  expect(await storedOf("answer_warm_up_%")).toEqual(before);
+  expect(await storedOf(typing.id)).toEqual([]);
+});
+
+it("stores no list where no more answers fit in memory, as many searches at once make it", async () => {
+  // One api process holds eight answers unstored, whoever reads them.
+  const held = Array.from({ length: 8 }, () => stageInlinePage(1, 1));
+  try {
+    const { find, queries } = application([orders()]);
+    const id = await anOrder(queries);
+    expect(stageInlinePage(1, 1)).toBeUndefined();
+    const typing = caller(["viewer"]);
+    expect((await find(typing, id)).anchors.length).toBeGreaterThan(0);
+    expect(await storedOf(typing.id)).toEqual([]);
+  } finally {
+    for (const page of held) page?.take();
+  }
+});
+
+it("keeps no list across a restart, where other answers are", async () => {
+  await migrator.query("delete from kept_answer");
+  undo.push(() => migrator.query("delete from kept_answer"));
+  // Answers are kept for the run in force.
+  const served = await serveFlaggedRun(migrator);
+  undo.push(() => served.drop());
+  const kept = keptAnswerStore({
+    pool,
+    compiler: () => Promise.resolve("anfra test; week 1"),
+    maskingKey: maskingKey("0f".repeat(32)),
+    logger: createLogger("error"),
+  });
+  const rows = async () =>
+    (
+      await migrator.query<{ key: string }>(
+        "select key from kept_answer order by key",
+      )
+    ).rows;
+  const { find, queries } = application(
+    [product()],
+    undefined,
+    undefined,
+    kept,
   );
-  expect(rows).toEqual([]);
+  expect(ids(await find(caller(["viewer"]), mine.name))).toContain(
+    `entity:products/${mine.key}`,
+  );
+  await kept.flush();
+  expect(await rows()).toEqual([]);
+  // The store is on: a query's own answer is kept.
+  await queries.queryDataset(caller(["viewer"]), {
+    dataset: SALES,
+    aql: `explore { dimensions { brand: ${PRODUCTS}.brand } }`,
+    limit: 100,
+  });
+  await kept.flush();
+  expect((await rows()).length).toBeGreaterThan(0);
 });
 
 it("refuses the search where a list's own audit row cannot be written", async () => {
