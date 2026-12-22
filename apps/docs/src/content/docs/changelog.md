@@ -7,7 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Fixed**
+
+- The bars of a `bridge` share one scale on a wide window. A row with a longer amount drew a shorter bar.
+- A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file.
 
 ## 0.5.33 (2026-12-22)
 
