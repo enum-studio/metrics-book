@@ -32,6 +32,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Changed**
 
 - Back opens a screen where the reader left it. A list's own scroll is put back too, so the row they opened is in view again. It opened at the top.
+- A row lights up under the pointer only where a click anywhere on it opens something. Every row did, in tables, lists and the profit and loss.
 - `mb check` and `mb brand check` warn with `palette.sidebar.rail` when a palette's light mode has a dark `sidebar` and `components.rail.style` is not `dark`. A mark on the sidebar that the palette does not name was then dark on dark.
 - A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
 - A metric that is a date, such as a latest order date, reads "1 Dec 2026" in a table, as a field that is a date does. It was the stored "2026-12-01", so one table could hold both. Sorting and the CSV keep the stored value.

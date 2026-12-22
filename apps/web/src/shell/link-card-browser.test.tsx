@@ -136,6 +136,15 @@ const list = renderToStaticMarkup(
         ))}
       </DataTable>
     </div>
+    {[false, true].map((matrix) => (
+      <div key={String(matrix)} className="mt-8" data-closed-rows>
+        <DataTable label="Weeks" matrix={matrix} head={["Week", "Net sales"]}>
+          {["Week 1", "Week 2"].map((week) => (
+            <DataRow key={week} cells={[week, "€1,284.50"]} />
+          ))}
+        </DataTable>
+      </div>
+    ))}
   </main>,
 );
 
@@ -419,6 +428,30 @@ describe("a list whose rows open as a whole", () => {
   });
 
   it.each(WIDTHS)(
+    "at %i px a row that opens nothing does not light up",
+    async (width) => {
+      const tab = await open(width);
+      try {
+        const rows = tab.locator("[data-closed-rows] tr.data-row");
+        expect(await rows.count()).toBe(4);
+        for (const row of await rows.all()) {
+          const ground = () =>
+            row.evaluate((it) => getComputedStyle(it).backgroundColor);
+          const resting = await ground();
+          await row.hover();
+          await expect
+            .poll(() => row.evaluate((it) => it.matches(":hover")))
+            .toBe(true);
+          expect(await ground()).toBe(resting);
+        }
+      } finally {
+        await tab.close();
+      }
+    },
+    60_000,
+  );
+
+  it.each(WIDTHS)(
     "at %i px a hovered row takes the hover layer and a pressed one the stronger pressed layer, in light and dark",
     async (width) => {
       if (SHOTS !== undefined) await mkdir(SHOTS, { recursive: true });
@@ -432,11 +465,15 @@ describe("a list whose rows open as a whole", () => {
               ),
             );
           // The state layer's fade, however long a busy machine takes over it.
+          // A frame's edge fade follows its scroll, not the clock: it never ends.
           const settled = () =>
             tab.evaluate(async () => {
               await new Promise(requestAnimationFrame);
               await Promise.all(
-                document.getAnimations().map((each) => each.finished),
+                document
+                  .getAnimations()
+                  .filter((each) => each.timeline === document.timeline)
+                  .map((each) => each.finished),
               );
             });
           const [resting] = await ground();
