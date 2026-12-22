@@ -1,3 +1,4 @@
+import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -373,14 +374,18 @@ it.each([
     const { find, queries } = application();
     // The tag's own reader sees the value in a query, and still finds nobody.
     const cleared = caller(["viewer", "pii_reader"]);
+    // One product, found by its untagged field: a page of the list holds 100
+    // products in no fixed order.
+    const [seen, by, value] =
+      field === "product"
+        ? [mine.key, "product_title", mine.name]
+        : [mine.name, "product", mine.key];
     const { result } = await queries.queryDataset(cleared, {
       dataset: SALES,
-      aql: `explore { dimensions { it: ${PRODUCTS}.${field} } }`,
-      limit: 1000,
+      aql: `explore { dimensions { it: ${PRODUCTS}.${field} } filters { ${PRODUCTS}.${by} == ${String(aqlLiteral(value))} } }`,
+      limit: 100,
     });
-    expect(result.records.flat()).toContain(
-      field === "product" ? mine.key : mine.name,
-    );
+    expect(result.records.flat()).toContain(seen);
     for (const principal of [cleared, caller(["viewer"])])
       for (const text of [mine.name, mine.key])
         expect(await find(principal, text)).toEqual(
