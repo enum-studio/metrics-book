@@ -906,6 +906,27 @@ def test_a_copy_without_room_stops_before_it_writes(
     assert data_files(duckdb_warehouse) == files
 
 
+def test_a_copy_asks_room_for_the_rows_its_catalog_holds(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(n, 1) for n in range(3)], "append")
+    # DuckLake keeps so few rows in the catalog: no data file holds them.
+    assert data_files(duckdb_warehouse) == []
+    change = (
+        "room = step.refuse_without_room\n"
+        "asked = []\n"
+        "def counted(folder, needed, kept):\n"
+        "    asked.append(needed)\n"
+        "    held = (folder / step.CATALOG).stat().st_size\n"
+        "    if len(asked) == 1 and needed < held:\n"
+        "        step.refuse('build.disk_floor', f'asked {needed} for {held}')\n"
+        "    room(folder, needed, kept)\n"
+        "step.refuse_without_room = counted"
+    )
+
+    Step().run_step("copy", "dbt_build", broken_step(duckdb_warehouse, change))
+
+
 def test_a_copy_that_took_more_than_its_room_is_not_taken(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
