@@ -509,31 +509,36 @@ def test_people_read_both_stores_after_a_load_into_a_lake_that_is_there(
                 (raw_lake.STEP,),
             ).fetchall() == [("passed",), ("failed",)], step
         assert len(list(warehouse.raw_lake.folder.glob("data-*"))) == 1, step
+        assert not (warehouse.raw_lake.folder / raw_lake_step.NEW_CATALOG).exists()
 
 
 def fill_the_disk_with_a_copy(
     warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A disk with room for one raw lake, and a copy that takes its time once it has
-    written its own."""
+    written its own. The copy says when it has written: DuckLake keeps a table's few
+    rows in the catalog, so the fixture's lakes hold no data file to count."""
     script = tmp_path / "slow_copy.py"
+    written = tmp_path / "copy_written"
     script.write_text(
-        "import importlib.util as loader, sys, time\n"
+        "import importlib.util as loader, pathlib, sys, time\n"
         f"spec = loader.spec_from_file_location('step', {raw_lake_step.__file__!r})\n"
         "step = loader.module_from_spec(spec)\n"
         "spec.loader.exec_module(step)\n"
         "fill = step.fill\n"
-        "def slow(*given):\n    fill(*given)\n    time.sleep(120)\n"
+        "def slow(*given):\n"
+        "    fill(*given)\n"
+        f"    pathlib.Path({str(written)!r}).touch()\n"
+        "    time.sleep(120)\n"
         "step.fill = slow\n"
         "step.main(sys.argv[1:])\n"
     )
 
     def free(_: object) -> int:
-        lakes = {
-            path.relative_to(warehouse.raw_lake.folder).parts[0]
-            for path in warehouse.raw_lake.folder.glob("data-*/**/*.parquet")
-        }
-        return 0 if len(lakes) > 1 else 2**40
+        """Full while the copy's data folder stands beside the lake's, once it has
+        written; free again only when what the copy took is cleared."""
+        lakes = [p for p in warehouse.raw_lake.folder.glob("data-*") if p.is_dir()]
+        return 0 if written.exists() and len(lakes) > 1 else 2**40
 
     monkeypatch.setattr(raw_lake_step, "__file__", str(script))
     monkeypatch.setattr(disk_floor, "free_bytes", free)
