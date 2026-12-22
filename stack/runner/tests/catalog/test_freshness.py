@@ -5,7 +5,7 @@ from typing import Literal
 import pytest
 
 from metrics_book_runner.catalog.freshness import read_freshness
-from metrics_book_runner.catalog.graph import Graph, Node
+from metrics_book_runner.catalog.graph import Edge, Graph, Node
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.records import insert_step, start_run
 from metrics_book_runner.warehouses import WarehouseError
@@ -223,6 +223,93 @@ def test_a_deploys_own_catalog_job_keeps_the_load_times(
             detail=detail,
         )
     assert read_freshness(context, graph) == expected
+
+
+def test_a_load_is_no_news_to_a_model_the_build_skipped(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chain with a selection loads every source and builds a part. What it
+    skipped is served with its old rows, so its inputs keep their old dates."""
+    connection = context.connection
+
+    def chain(day: int, models: list[str], selection: dict[str, str] | None) -> str:
+        run = start_run(
+            connection, job="chain", trigger="manual", git_sha=context.git_sha
+        )
+        for name, kind, hour, detail in [
+            ("shop", "dlt_pipeline", 1, None),
+            *(
+                (f"shop.{table}", "dlt_resource", 1, {"tables": {table: 9}})
+                for table in ("orders", "refunds")
+            ),
+            ("dbt build", "dbt_build", 3, {"selection": selection}),
+            *((f"model.example.{model}", "dbt_model", 3, None) for model in models),
+            ("publish", "publish", 4, {"run_id": run, "marts": models}),
+        ]:
+            insert_step(
+                connection,
+                run_id=run,
+                name=name,
+                kind=kind,
+                started_at=datetime(2026, 12, day, hour, tzinfo=UTC),
+                wall_ms=1000,
+                status="passed",
+                detail=None if detail == {"selection": None} else detail,
+            )
+        return run
+
+    models = ["stg_orders", "fct_orders", "fct_refunds"]
+    chain(11, models, None)
+    served = chain(22, ["stg_orders", "fct_refunds"], {"exclude": "fct_orders"})
+    graph = Graph(
+        [
+            Node("source:shop", "source", "source", "shop"),
+            *(
+                Node(f"raw_table:raw_shop.{table}", "raw_table", "raw", table)
+                for table in ("orders", "refunds")
+            ),
+            *(
+                Node(
+                    f"dbt_model:{model}",
+                    "dbt_model",
+                    "mart",
+                    model,
+                    attrs={"unique_id": f"model.example.{model}"},
+                )
+                # The last is new in this commit, so nothing built it yet.
+                for model in (*models, "fct_new")
+            ),
+        ],
+        [
+            Edge(f"dbt_model:{child}", parent, "table", "depends_on")
+            for child, parent in (
+                ("stg_orders", "raw_table:raw_shop.orders"),
+                ("fct_orders", "dbt_model:stg_orders"),
+                ("fct_refunds", "raw_table:raw_shop.refunds"),
+                ("fct_new", "raw_table:raw_shop.refunds"),
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        type(context.warehouse), "current_run", lambda warehouse: served
+    )
+    found = read_freshness(context, graph)
+    assert {
+        id: each["ingested_at"] for id, each in found.items() if "ingested_at" in each
+    } == {
+        "raw_table:raw_shop.orders": "2026-12-11T01:00:01Z",
+        "raw_table:raw_shop.refunds": "2026-12-22T01:00:01Z",
+    }
+
+    # Once a build takes it along, the load counts.
+    rebuilt = chain(23, models, None)
+    monkeypatch.setattr(
+        type(context.warehouse), "current_run", lambda warehouse: rebuilt
+    )
+    assert (
+        read_freshness(context, graph)["raw_table:raw_shop.orders"]["ingested_at"]
+        == "2026-12-23T01:00:01Z"
+    )
 
 
 def test_a_failed_freshness_read_says_so_in_the_log(

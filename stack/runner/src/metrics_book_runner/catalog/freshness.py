@@ -1,6 +1,7 @@
 """Load and transform evidence for the generation behind a catalog graph."""
 
 import sys
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from metrics_book_runner.catalog.graph import Graph
@@ -70,19 +71,25 @@ def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str
         return {}
     if not history or history[0].run_id != publication:
         return _unread("the warehouse serves a run the publish history does not end in")
-    boundary = context.connection.execute(
-        "select s.started_at from run_step s join run r on r.id=s.run_id "
-        "where s.run_id=%s and r.trigger<>'bench' "
-        "and s.kind='dbt_build' and s.name=%s and s.status='passed' "
-        "order by s.id desc limit 1",
-        (publication, BUILD_STEP),
-    ).fetchone()
-    if boundary is None:
+    publications = [run.run_id for run in history]
+    served_build = _build(context.connection, publication)
+    if served_build is None:
         return _unread("the served run has no passed build on record")
-    started_at = boundary[0]
+    builds, whole = _builds(context.connection, publications, graph)
     return {
-        **_transforms(context.connection, [run.run_id for run in history], graph),
-        **_ingestions(context.connection, publication, started_at, graph),
+        **{
+            node_id: {
+                "transformed_at": _iso_time(built.at),
+                "freshness_run_id": publication,
+            }
+            for node_id, built in builds.items()
+        },
+        **_ingestions(
+            context.connection,
+            publication,
+            _read_by(graph, builds, whole, served_build[0]),
+            graph,
+        ),
     }
 
 
@@ -92,13 +99,37 @@ def _unread(reason: str) -> dict[str, dict[str, str]]:
     return {}
 
 
-def _transforms(
+@dataclass(frozen=True)
+class Built:
+    """A model's last build into what is served."""
+
+    at: datetime
+    # When that dbt build began: it read what was loaded by then. None when
+    # the run has no such step on record.
+    began: datetime | None
+
+
+def _build(connection: Connection, publication: str) -> tuple[datetime, bool] | None:
+    """When the publication's dbt build began, and whether it built a part."""
+    row = connection.execute(
+        "select s.started_at, coalesce(s.detail ? 'selection', false) "
+        "from run_step s join run r on r.id=s.run_id "
+        "where s.run_id=%s and r.trigger<>'bench' "
+        "and s.kind='dbt_build' and s.name=%s and s.status='passed' "
+        "order by s.id desc limit 1",
+        (publication, BUILD_STEP),
+    ).fetchone()
+    return None if row is None else (row[0], row[1])
+
+
+def _builds(
     connection: Connection, publications: list[str], graph: Graph
-) -> dict[str, dict[str, str]]:
+) -> tuple[dict[str, Built], bool]:
     """When each model was last built into what is served: in the served
     publication, or for a model a partial build skipped and carried, in the
     latest earlier publication that built it. The walk ends at a build that
-    built the whole project."""
+    built the whole project, and says whether it got there: a model without a
+    build then was never built, such as one new in this commit."""
     wanted = {
         unique_id: node.id
         for node in graph.nodes.values()
@@ -106,7 +137,7 @@ def _transforms(
         and node.attrs.get("materialization") != "ephemeral"
         and isinstance(unique_id := node.attrs.get("unique_id"), str)
     }
-    timestamps: dict[str, dict[str, str]] = {}
+    builds: dict[str, Built] = {}
     for publication in publications[:CARRIED_PUBLICATIONS]:
         completed: dict[str, datetime] = dict(
             connection.execute(
@@ -117,41 +148,77 @@ def _transforms(
                 (publication,),
             ).fetchall()
         )
+        build = _build(connection, publication)
         for unique_id, at in completed.items():
-            if unique_id in wanted and wanted[unique_id] not in timestamps:
-                # Evidence for what is served now, built when it was built.
-                timestamps[wanted[unique_id]] = {
-                    "transformed_at": _iso_time(at),
-                    "freshness_run_id": publications[0],
-                }
-        partial = connection.execute(
-            "select 1 from run_step where run_id=%s and kind='dbt_build' "
-            "and name=%s and detail ? 'selection' limit 1",
-            (publication, BUILD_STEP),
-        ).fetchone()
-        if partial is None or len(timestamps) == len(wanted):
-            break
-    return timestamps
+            if unique_id in wanted and wanted[unique_id] not in builds:
+                builds[wanted[unique_id]] = Built(at, build[0] if build else None)
+        if build is None or not build[1] or len(builds) == len(wanted):
+            return builds, True
+    return builds, False
+
+
+def _read_by(
+    graph: Graph, builds: dict[str, Built], whole: bool, served: datetime
+) -> dict[str, datetime]:
+    """The time by which a raw table's rows had to be loaded to be in every
+    served model that reads it, through any number of models: the start of the
+    oldest of their builds. A partial build that skipped one of them serves its
+    old rows, so a load since then is no news to its readers. A table with a
+    reader whose build is not known has no such time."""
+    readers: dict[str, list[str]] = {}
+    for edge in graph.edges:
+        if edge.edge_type == "depends_on" and edge.level == "table":
+            readers.setdefault(edge.parent_id, []).append(edge.child_id)
+    limits: dict[str, datetime] = {}
+    for table in graph.nodes.values():
+        if table.kind != "raw_table":
+            continue
+        seen: set[str] = set()
+        pending = list(readers.get(table.id, ()))
+        limit: datetime | None = served
+        while pending and limit is not None:
+            reader = pending.pop()
+            if reader in seen:
+                continue
+            seen.add(reader)
+            pending += readers.get(reader, ())
+            node = graph.nodes.get(reader)
+            if node is None or node.kind != "dbt_model":
+                continue
+            built = builds.get(reader)
+            if built is not None:
+                limit = None if built.began is None else min(limit, built.began)
+            elif not whole and node.attrs.get("materialization") != "ephemeral":
+                limit = None
+        if limit is not None:
+            limits[table.id] = limit
+    return limits
 
 
 def _ingestions(
-    connection: Connection, publication: str, started_at: datetime, graph: Graph
+    connection: Connection,
+    publication: str,
+    limits: dict[str, datetime],
+    graph: Graph,
 ) -> dict[str, dict[str, str]]:
     packages = [node.name for node in graph.nodes.values() if node.kind == "source"]
-    tables = [node.id for node in graph.nodes.values() if node.kind == "raw_table"]
-    if not packages or not tables:
+    if not packages:
         return {}
+    tables: dict[datetime, list[str]] = {}
+    for table, limit in limits.items():
+        tables.setdefault(limit, []).append(table)
     return {
         node_id: {
             "ingested_at": _iso_time(timestamp),
             "freshness_run_id": publication,
         }
+        for limit, read in tables.items()
         for node_id, timestamp in connection.execute(
             RAW_INGESTION,
             {
-                "started_at": started_at,
+                "started_at": limit,
                 "packages": packages,
-                "tables": tables,
+                "tables": read,
                 "replacing": RECORDS_PACKAGE,
             },
         )

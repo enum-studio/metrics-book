@@ -13,7 +13,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
-- A Page keeps its freshness warning until new rows arrive. After a deploy of a new commit, between a chain's publish and its catalog job, after a `records_refresh` or after a rollback, the Page showed no freshness icon at all, so old data looked fine. A deploy now keeps every load date, and a newer publish keeps the last recorded dates until the catalog catches up. When no load date is on record, the Page shows the warning icon with "Load time unknown" and lists each input as "No load record". The same holds for `data_freshness` in `get_metric`, `get_dataset` and lineage: it lists the inputs with a null `loaded_at`, where it was left out before. A load of 0 rows still does not count as new data.
+- A Page keeps its freshness warning until new rows arrive. After a deploy of a new commit, between a chain's publish and its catalog job, after a `records_refresh` or after a rollback, the Page showed no freshness icon at all, so old data looked fine. A deploy now keeps every load date, and a newer publish keeps the last recorded dates until the catalog catches up. When no load date is on record, the Page shows the warning icon with "Load time unknown" and lists each input as "No load record". The same holds for `data_freshness` in `get_metric`, `get_dataset` and lineage: it lists the inputs with a null `loaded_at`, where it was left out before. A load of 0 rows still does not count as new data, and a load does not count for a model that a chain with a selection skipped, since the Page still shows its old rows.
 
 ## 0.5.32 (2026-12-22)
 

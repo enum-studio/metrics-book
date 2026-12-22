@@ -286,6 +286,13 @@ it("warns with no load record, never with a newer build's dates, after a rollbac
   ]);
   expect(JSON.stringify(unknown)).not.toContain("ledger");
 
+  // A build published since may be a partial one that still serves the older
+  // run's rows, so the dates stay unknown until its catalog job.
+  await serveWithoutCatalog("publish", "2096-01-02T12:00:00Z");
+  expect((await pageService.getPage(viewer, "fresh")).data_freshness).toEqual(
+    unknown,
+  );
+
   // Back on the run the catalog recorded, its dates count again.
   await serveWithoutCatalog("rollback", "2096-01-03T00:00:00Z", served);
   expect(

@@ -427,8 +427,8 @@ file and grants no read or write operation.
   and timestamps. No refresh facts are included with delegated export or
   preview credentials. After a newer publish that no catalog job has recorded,
   the last recorded dates are still answered; they can only be older than what
-  is served. After a rollback to a run older than the recorded one, or with no
-  recorded date, no timestamp is answered: the inputs the caller may see are
+  is served. After a rollback to a run older than the recorded one, until a
+  catalog job records what is served, or with no recorded date, no timestamp is answered: the inputs the caller may see are
   listed with a null `loaded_at`. The access checks are the same in every case.
 
 - `GET /api/v1/shell` and `GET /api/v1/pages/{path}` authenticate for the API

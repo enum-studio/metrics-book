@@ -138,6 +138,10 @@ const BUILT_AFTER = `with published as (
 select exists (
   select from published served, published recorded
    where served.run_id = $1 and recorded.run_id = $2 and served.at > recorded.at
+     and not exists (
+       select from run_step s join run r on r.id = s.run_id
+        where r.trigger <> 'bench' and s.status = 'passed' and s.kind = 'rollback'
+          and s.started_at > recorded.at and s.started_at <= served.at)
 ) as after`;
 
 /**
@@ -146,7 +150,8 @@ select exists (
  * served one was published after it. A chain between publish and catalog, a
  * records_refresh and a chain whose catalog job failed all leave such dates,
  * and they can only be too old. Null when no recorded date can be trusted: the
- * catalog holds none, or a rollback serves an older run than it recorded.
+ * catalog holds none, or a rollback since it recorded them went to an older
+ * run, whose rows a partial build after it may still serve.
  */
 export async function recordedRun(
   db: Queryable,
