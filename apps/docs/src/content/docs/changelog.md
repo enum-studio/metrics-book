@@ -23,6 +23,27 @@ Each release gets an entry here, newest first, with what it adds, what it change
   stops working. Add the line to a report's `<head>`, naming the datasets it queries, if you also
   open it in anfra's own console; the sample reports do.
 
+## 0.5.31 (2026-12-22)
+
+Project format 4. To upgrade: `mb upgrade 0.5.31`.
+
+A raw lake of small tables now asks for the room its copy takes, and the security tests that were
+red at 0.5.30 pass.
+
+**Fixed**
+
+- A copy of a raw lake asks for room for the rows DuckLake keeps in its catalog. DuckLake keeps a
+  small table's rows in the catalog, not in a data file, so a lake of small tables asked for no
+  room at all. The room now adds what the catalog takes
+  ([#929](https://github.com/enum-studio/metrics-book/pull/929)).
+- For the core's own development, the chain test's disk floor case passes on any host and checks
+  that the floor is what stopped the copy ([#927](https://github.com/enum-studio/metrics-book/pull/927), [#930](https://github.com/enum-studio/metrics-book/pull/930)), and the production
+  preview test counts the sample shop's 23 pages ([#928](https://github.com/enum-studio/metrics-book/pull/928)).
+
+**After you upgrade**
+
+- Run `mb upgrade 0.5.31` and commit the result. Nothing else is required.
+
 ## 0.5.30 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.30`.
