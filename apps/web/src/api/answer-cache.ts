@@ -25,8 +25,8 @@ export const VERSION_RETRY_MS = 5_000;
 
 /**
  * After a save that a publish follows, a saved target, the tab asks every
- * second for this long, so the new numbers show in seconds, not at the next
- * minute's check. A new version ends it early.
+ * second for this long, so the new numbers show as soon as they are served, not
+ * at the next minute's check. A new version ends it early.
  */
 export const EXPECT_EVERY_MS = 1_000;
 export const EXPECT_FOR_MS = 60_000;

@@ -2251,7 +2251,7 @@ export const recordVersion = pgTable(
  * counting. A trigger on record_version raises version in the writer's own
  * transaction; the build worker reads it and asks for one records_refresh run
  * once a type has been quiet for two seconds, then sets requested_version
- * (docs/decisions/budgets.md, "A saved target is served in seconds").
+ * (docs/decisions/budgets.md, "A saved target is served in minutes").
  */
 export const recordPublishChange = pgTable(
   "record_publish_change",

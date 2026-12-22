@@ -1,4 +1,4 @@
-"""records_refresh: serve one published record type's new rows in seconds.
+"""records_refresh: serve one published record type's new rows in minutes.
 
 A target saved in the Targets tab or by `mb budgets set` is a record
 of a `publish: true` type. Postgres holds it the moment the write commits, but
@@ -8,7 +8,7 @@ in `record_publish_change`, and the idle worker asks for this job once the type
 has been quiet for QUIET_SECONDS (request_due). One batch of 400 targets is one
 transaction and so one run; writes that land while a run works collapse into
 one more run after it (docs/decisions/budgets.md, "A saved target is served
-in seconds"). A run's records load keeps the versions it read, and once its
+in minutes"). A run's records load keeps the versions it read, and once its
 publish passes they are served, a chain's too: a save the chain served asks
 for no run after it, and one whose run failed before publish is asked again.
 
@@ -47,7 +47,7 @@ QUIET_SECONDS = 1
 # The trigger's notify, at the writer's commit, wakes the idle worker.
 CHANNEL = "record_publish_change"
 # The least time between the starts of two runs. A save waits at most this and
-# a run, so it is served in seconds.
+# a run, so it is served about as fast as the run builds.
 GAP_SECONDS = 5
 # The oldest quiet change that is not served yet, one request at a time. A type
 # whose run waits or works gets no second request: the change it misses raises

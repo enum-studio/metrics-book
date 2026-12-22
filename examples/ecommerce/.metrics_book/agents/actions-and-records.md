@@ -151,7 +151,7 @@ diff.
 With `publish: true`, the chain loads records into `raw_records.<type>`. On a
 `duckdb` stack a save also starts a `records_refresh` run a second after it
 commits: it loads that type, builds the models that read it and serves them, so
-a saved target is in `plan_<metric>` seconds after the save. While a chain
+a saved target is in `plan_<metric>` about two minutes after the save. While a chain
 waits or works, the chain serves it. While a rollback is served, or after a
 deploy until its chain, the next chain serves it. On another warehouse the next
 chain serves it.

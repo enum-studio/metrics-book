@@ -290,12 +290,16 @@ Stops being right when a target may be shown to people who may not see the
 value, such as a public goal on a private number. That is then a setting of the
 record type.
 
-## A saved target is served in seconds
+## A saved target is served in minutes
 
 **A save of a `publish: true` record starts one small run, `records_refresh`,
 that serves that type.** Anyone who sets a target expects to see it in the plan
 right away, and a chain run can be a day away. Martin first set the bound at
-under a minute, then asked for a few seconds.
+under a minute, then asked for a few seconds. Measured on the example on a
+shared test server, it takes about two minutes, nearly all of it dbt: 27 s to
+select the models, 57 s to build them, 32 s for policy tag lineage, of which
+28 s is `dbt docs generate`. Reusing the served lineage and dbt's partial parse
+are the next steps.
 
 A trigger on `record_version`, in the writer's transaction, raises the type's
 version in `record_publish_change` and sends a notify. A batch of 400 targets

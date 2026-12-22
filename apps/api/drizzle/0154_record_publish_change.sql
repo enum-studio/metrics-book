@@ -7,8 +7,8 @@ CREATE TABLE "record_publish_change" (
 	CONSTRAINT "record_publish_change_version_check" CHECK ("record_publish_change"."version" >= 1 and "record_publish_change"."requested_version" >= 0 and "record_publish_change"."requested_version" <= "record_publish_change"."version" and "record_publish_change"."served_version" >= 0 and "record_publish_change"."served_version" <= "record_publish_change"."version" and length("record_publish_change"."type") <= 256)
 );
 --> statement-breakpoint
--- A saved target reaches the plan in seconds, not at the next chain
--- (docs/decisions/budgets.md, "A saved target is served in seconds"). Every new
+-- A saved target reaches the plan in minutes, not at the next chain
+-- (docs/decisions/budgets.md, "A saved target is served in minutes"). Every new
 -- version of a record of a published type raises its type's version here, in
 -- the writer's transaction, so the worker sees the change once it commits and
 -- never before. The notify, with no payload, wakes the idle worker at that

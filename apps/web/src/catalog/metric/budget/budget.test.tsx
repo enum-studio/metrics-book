@@ -368,7 +368,7 @@ it("runs the year's periods down, with target, actual and variance across", asyn
   expect(input("Target Jan 2027")?.value).toBe("120,000");
   // Without a plan metric the chart draws the targets themselves.
   expect(container.textContent).not.toContain(
-    "in the plan seconds after saving",
+    "in the plan about two minutes after saving",
   );
   expect(chart().map((line) => line.name)).toEqual(["Actual", "Target"]);
 });
