@@ -113,6 +113,7 @@ async function exporter(
       | "record_sources"
       | "alert_sources"
       | "attachment_sources"
+      | "entity_reads"
       | "row_scopes"
     >
   > = {},
@@ -288,6 +289,56 @@ describe("a page export principal's query", () => {
       );
       expect(counted(answer)).toBe(0);
     }
+  });
+
+  it("lifts the pinned periods only for the export's own query of its entity, whole", async () => {
+    const queries = await services();
+    const requester = await person();
+    const channels = await queries.queryDataset(requester, {
+      dataset,
+      aql: `explore { dimensions { c: ${orders}.channel } }`,
+    });
+    const [first, second] = channels.result.records.flatMap(([value]) =>
+      typeof value === "string" ? [value] : [],
+    );
+    if (first === undefined || second === undefined)
+      throw new Error("Expected two channels");
+    const entity = {
+      field: `${orders}.channel`,
+      operator: "is",
+      values: [first],
+    };
+    const granted = await exporter(requester, [{ dataset, condition: empty }], {
+      entity_reads: [{ dataset, aql: count, filters: [entity] }],
+    });
+    const own = { ...transforms([]), filters: [entity] };
+    const read = async (
+      as: Principal,
+      input: QueryTransforms,
+      aql = count,
+      options: { boundByExport?: "entity" } = { boundByExport: "entity" },
+    ) =>
+      counted(await queries.queryDataset(as, { dataset, aql, input }, options));
+    expect(await read(granted, own)).toBeGreaterThan(0);
+    // Any other caller, text, entity, filter or export keeps the period.
+    expect(await read(granted, own, count, {})).toBe(0);
+    expect(await read(granted, own, `${count} `)).toBe(0);
+    expect(await read(granted, transforms([]))).toBe(0);
+    expect(
+      await read(granted, {
+        ...own,
+        filters: [{ ...entity, values: [second] }],
+      }),
+    ).toBe(0);
+    expect(
+      await read(granted, { ...own, conditions: [{ expr: everything }] }),
+    ).toBe(0);
+    expect(
+      await read(
+        await exporter(requester, [{ dataset, condition: empty }]),
+        own,
+      ),
+    ).toBe(0);
   });
 
   it("admits a dataset named only by the export's attachment sources, with its pinned periods", async () => {

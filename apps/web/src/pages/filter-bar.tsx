@@ -1136,7 +1136,7 @@ export function FilterBar({
         data-dashboard-filters={aboveHeading ? "" : undefined}
         data-stuck={stuck ? "" : undefined}
         data-material-layer={stuck ? "bar" : undefined}
-        className={`z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 ${STICK[stick ?? "wide"]} ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
+        className={`filter-bar z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 ${STICK[stick ?? "wide"]} ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
       >
         <legend className="sr-only">Filters</legend>
         {nameWhenStuck && (!aboveHeading || headingPast) && (

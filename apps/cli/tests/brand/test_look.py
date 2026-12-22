@@ -278,7 +278,7 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
             "brand.components.kpi_tiles.change",
         ),
         (
-            "components: {charts: {tooltip: dark}}",
+            "components: {charts: {tooltip: plain}}",
             "brand.component",
             "brand.components.charts.tooltip",
         ),
@@ -662,7 +662,7 @@ components:
   strip: {style: gradient}
   section_titles: {numbered: true, number_font: display, number_style: italic}
   kpi_tiles: {change: inline, label: dotted}
-  charts: {line: bold, tooltip: inverse}
+  charts: {line: bold, tooltip: dark}
   sign_in:
     eyebrow: Acme Metrics
     headline: "Numbers you trust.\\nIn one place."
@@ -678,6 +678,7 @@ def test_a_house_style_with_every_new_component_key_passes(project: Path) -> Non
         "Numbers you trust.\nIn one place."
     )
     assert brand["components"]["rail"]["logo_height"] == 14
+    assert brand["components"]["charts"]["tooltip"] == "dark"
 
 
 def test_sign_in_text_is_counted_in_characters_as_the_api_counts_it(

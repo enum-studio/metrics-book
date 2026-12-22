@@ -872,6 +872,8 @@ export type TableColumn = {
   role?: ColumnRole;
   /** The entity page a dimension column's value opens, and the field that holds that page's key. */
   opens?: { link: string; key: string };
+  /** The field a dimension column's `key` names, read with it whether or not this reader may open the page. */
+  key?: string;
   /** What a metric column is limited by, when it is not the whole metric. */
   where?: FigureFilter[];
   /** A printed table leaves the column out when every row is zero (or has no value). */
@@ -965,6 +967,7 @@ const declaredColumns = (
           bar: false,
           ...headingOf(column.label),
           ...roleOf(column.role),
+          ...(typeof column.key === "string" && { key: column.key }),
           ...(typeof column.link === "string" && {
             opens: {
               link: column.link,
@@ -1224,7 +1227,7 @@ export function tableHolds(
     ...columns
       .filter((column) => column.kind === "dimension")
       .map((column) => qualify(column.name)),
-    ...columns.flatMap(({ opens }) => (opens ? [qualify(opens.key)] : [])),
+    ...columns.flatMap(({ key }) => (key === undefined ? [] : [qualify(key)])),
     ...(label === undefined ? [] : [label]),
     ...segments.map(qualify),
     ...filterFields,
@@ -1347,16 +1350,23 @@ export type TableField = {
 };
 
 /**
- * Whether a table's rows are a key declared for the linked page under another
- * name (`entity_keys`), such as late orders by customer: the rows are then
- * customers, and the primary key beside them is an order's. The row's own link
- * can say so, or that of a column that opens its page by the same field.
+ * What a table's links say its rows are: `rows`, the field they are written with,
+ * where that is a key declared for the linked page under another name
+ * (`entity_keys`), such as late orders by customer: the rows are then customers,
+ * and the primary key beside them is an order's. The row's own link can say so, or
+ * that of a column that opens its page by the same field. `model`, the key of the
+ * rows' model, where the row links in any other way; none where no link decides.
+ * A table whose links were left out for its reader says it in `keyed`, so the same
+ * page has the same rows for everyone.
  */
-const opensByRows = (inputs: Readonly<Record<string, unknown>>): boolean => {
-  const { rows, link } = inputs;
-  if (typeof rows !== "string") return false;
+export const tableKeyed = (
+  inputs: Readonly<Record<string, unknown>>,
+): "rows" | "model" | undefined => {
+  const { rows, link, keyed } = inputs;
+  if (keyed === "rows" || keyed === "model") return keyed;
+  if (typeof rows !== "string") return undefined;
   const named = rows.slice(rows.lastIndexOf(".") + 1);
-  return [
+  const byRows = [
     link,
     ...columnsOf(inputs).flatMap(({ opens }) =>
       opens?.key === rows ? [opens.link] : [],
@@ -1366,6 +1376,8 @@ const opensByRows = (inputs: Readonly<Record<string, unknown>>): boolean => {
       typeof page === "string" ? /\[([^\]]+)\]/u.exec(page)?.[1] : undefined;
     return parameter !== undefined && named !== parameter;
   });
+  if (byRows) return "rows";
+  return typeof link === "string" ? "model" : undefined;
 };
 
 /**
@@ -1408,11 +1420,12 @@ export function tableQuery(
     name.includes(".") || !model ? name : `${model.name}.${name}`;
   // A table that offers several splits groups by the chosen one alone, and one
   // whose rows hold another page's key opens that page by it, not by its own.
+  const keyed = tableKeyed(inputs);
   const entityRows =
     tableSplitsOf(inputs).length === 0 &&
-    !opensByRows(inputs) &&
+    keyed !== "rows" &&
     (options.entity ||
-      typeof inputs.link === "string" ||
+      keyed === "model" ||
       (Array.isArray(inputs.actions) && inputs.actions.length > 0) ||
       columns.some((column) => column.kind === "record"));
   const primaryKey = entityRows
@@ -1429,7 +1442,9 @@ export function tableQuery(
         .map((column) => column.name),
       key,
       ...(label === undefined ? [] : [label]),
-      ...columns.flatMap(({ opens }) => (opens ? [opens.key] : [])),
+      ...columns.flatMap(({ key: opened }) =>
+        opened === undefined ? [] : [opened],
+      ),
       ...Object.keys(segments).filter((name) => name !== "mine"),
       ...(typeof mine === "string" ? [mine] : []),
     ]),

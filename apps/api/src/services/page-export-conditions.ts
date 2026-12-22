@@ -4,6 +4,7 @@ import { periodScalarAql } from "./page-plan.js";
 import { ServiceError } from "./service-error.js";
 
 type ExportScope = NonNullable<Principal["page_export"]>;
+export type EntityRead = NonNullable<ExportScope["entity_reads"]>[number];
 
 /**
  * The datasets a page export may query: its blocks' query datasets, its
@@ -60,6 +61,53 @@ export function waterfallCondition(
   return undefined;
 }
 
+/** The export's own query of its entity this one is, whole, if it is one. */
+export function entityRead(
+  scope: ExportScope,
+  dataset: string,
+  aql: string,
+  /** The filters as sent; without them the grant gives its own. */
+  input?: QueryTransforms,
+): EntityRead | undefined {
+  return scope.entity_reads?.find(
+    (read) =>
+      read.dataset === dataset &&
+      read.aql === aql &&
+      (input === undefined ||
+        (input.conditions.length === 0 &&
+          input.sorts.length === 0 &&
+          input.dateDrills.length === 0 &&
+          input.filters.length === read.filters.length &&
+          input.filters.every((actual, index) => {
+            const expected = read.filters[index];
+            return expected !== undefined && sameFilter(actual, expected);
+          }))),
+  );
+}
+
+/** The filter exactly, as `POST /api/v1/query`'s guard compares it: no modifier or aggregation. */
+export function sameFilter(
+  actual: QueryTransforms["filters"][number],
+  required: EntityRead["filters"][number],
+) {
+  return (
+    !("or" in actual) &&
+    Object.keys(actual).length === 3 &&
+    actual.field === required.field &&
+    actual.operator === required.operator &&
+    actual.values.length === required.values.length &&
+    actual.values.every((value, index) => value === required.values[index])
+  );
+}
+
+/** The whole input of an entity's own query: the grant's filters and nothing else. */
+export const entityReadInput = ({ filters }: EntityRead): QueryTransforms => ({
+  filters: filters.map((filter) => ({ ...filter, values: [...filter.values] })),
+  conditions: [],
+  sorts: [],
+  dateDrills: [],
+});
+
 /**
  * The export's pinned conditions for a dataset added to a query's input: a
  * page export principal reads only the periods its page shows, where the export
@@ -109,9 +157,13 @@ export function exportScopedInput(
   principal: Principal,
   dataset: string,
   input: QueryTransforms | undefined,
-  waterfall?: WaterfallQuery,
+  exact?: WaterfallQuery | { aql: string; entity: true },
 ): QueryTransforms | undefined {
   const scope = principal.page_export;
   if (scope === undefined) return input;
-  return withPinnedPeriods(scope, dataset, input, waterfall);
+  if (exact !== undefined && "entity" in exact) {
+    if (input && entityRead(scope, dataset, exact.aql, input)) return input;
+    exact = undefined;
+  }
+  return withPinnedPeriods(scope, dataset, input, exact);
 }

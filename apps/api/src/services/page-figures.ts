@@ -2,6 +2,7 @@ import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 import {
   columnsOf,
   tableDataset,
+  tableKeyed,
   tableSortColumn,
 } from "@metrics-book/charts/page-queries";
 import type { Authorizer } from "../access/authorize.js";
@@ -226,62 +227,100 @@ async function ruledMetrics(
   );
 }
 
-/** The page a tile's number opens, as mb build wrote it. */
-const linkOf = (entry: unknown): string | undefined => {
+/** The page a link opens: a tile's as mb build wrote it, any other as its path. */
+const linkedPath = (link: unknown): string | undefined =>
+  typeof link === "string"
+    ? link
+    : typeof link === "object" &&
+        link !== null &&
+        "page" in link &&
+        typeof link.page === "string"
+      ? link.page
+      : undefined;
+
+/** This without its link, unless `keep` takes it. A column's key stays: its table's rows are read with it. */
+function keepLink<T>(entry: T, keep: (page: string) => boolean): T {
   if (typeof entry !== "object" || entry === null || !("link" in entry))
-    return undefined;
-  const { link } = entry;
-  return typeof link === "object" &&
-    link !== null &&
-    "page" in link &&
-    typeof link.page === "string"
-    ? link.page
-    : undefined;
-};
+    return entry;
+  const page = linkedPath(entry.link);
+  if (page !== undefined && keep(page)) return entry;
+  const kept: T & { link?: unknown } = { ...entry };
+  delete kept.link;
+  return kept;
+}
+
+/** A text's link to a page, in the one spelling `mb check` lets through. */
+const TEXT_LINK = /\[([^[\]]*)\]\(\/pages\/([^()\s]+)\)/gu;
 
 /**
- * The pages with no tile link to a page this reader may not open: its address,
- * title and filters are the page's, so they are left out with it. One decision
- * covers every linked page; without `mayOpen` no tile links any.
+ * A block's inputs with only the links `keep` takes: a tile's, a table's own
+ * and those of its splits and columns, a map's, the ones a script may open and
+ * those in a text, whose words stay.
+ * What is asked about and what is left out is this one walk, so no kind of link
+ * is in one and not in the other. A table that loses one keeps what it said of
+ * its rows, so it is grouped alike for every reader.
+ */
+function keepLinks(inputs: Inputs, keep: (page: string) => boolean): Inputs {
+  const kept: Inputs = { ...keepLink(inputs, keep) };
+  if (Array.isArray(kept.links)) {
+    const links = kept.links.filter(
+      (page) => typeof page === "string" && keep(page),
+    );
+    if (links.length > 0) kept.links = links;
+    else delete kept.links;
+  }
+  if (kept.metrics)
+    kept.metrics = kept.metrics.map((entry) => keepLink(entry, keep));
+  if (kept.splits)
+    kept.splits = kept.splits.map((entry) => keepLink(entry, keep));
+  if (Array.isArray(kept.columns))
+    kept.columns = kept.columns.map((entry) => keepLink(entry, keep));
+  if (typeof kept.text === "string")
+    kept.text = kept.text.replace(
+      TEXT_LINK,
+      (link, words: string, page: string) => (keep(page) ? link : words),
+    );
+  const keyed = "rows" in inputs ? tableKeyed(inputs) : undefined;
+  if (keyed !== undefined && tableKeyed(kept) !== keyed) kept.keyed = keyed;
+  return kept;
+}
+
+const pagesKeeping = (
+  pages: readonly Sections[],
+  keep: (page: string) => boolean,
+): readonly Sections[] =>
+  pages.map((sections) =>
+    sections.map((section) => ({
+      ...section,
+      blocks: section.blocks.map((block) =>
+        Object.fromEntries(
+          Object.entries(block).map(([kind, inputs]) => [
+            kind,
+            keepLinks(inputs, keep),
+          ]),
+        ),
+      ),
+    })),
+  );
+
+/**
+ * The pages with no link to a page this reader may not open: its path, and a
+ * tile's title and filters, are the page's, so they are left out with it. One
+ * decision covers every linked page; without `mayOpen` nothing links any.
  */
 async function openableLinks(
   pages: readonly Sections[],
   mayOpen?: (paths: readonly string[]) => Promise<ReadonlySet<string>>,
 ): Promise<readonly Sections[]> {
-  const linked = new Set(
-    pages.flatMap((sections) =>
-      sections.flatMap(({ blocks }) =>
-        blocks.flatMap(({ kpi_tiles: tiles }) =>
-          (tiles?.metrics ?? []).flatMap((entry) => linkOf(entry) ?? []),
-        ),
-      ),
-    ),
-  );
+  const linked = new Set<string>();
+  pagesKeeping(pages, (page) => {
+    linked.add(page);
+    return true;
+  });
   if (linked.size === 0) return pages;
   const open = mayOpen === undefined ? new Set() : await mayOpen([...linked]);
   if ([...linked].every((path) => open.has(path))) return pages;
-  return pages.map((sections) =>
-    sections.map((section) => ({
-      ...section,
-      blocks: section.blocks.map((block) => {
-        const tiles = block.kpi_tiles;
-        if (tiles?.metrics === undefined) return block;
-        return {
-          ...block,
-          kpi_tiles: {
-            ...tiles,
-            metrics: tiles.metrics.map((entry) => {
-              const page = linkOf(entry);
-              if (page === undefined || open.has(page)) return entry;
-              const kept = { ...entry };
-              delete kept.link;
-              return kept;
-            }),
-          },
-        };
-      }),
-    })),
-  );
+  return pagesKeeping(pages, (page) => open.has(page));
 }
 
 /**
@@ -350,7 +389,7 @@ export async function readableFigures(
     catalog: DatasetCatalog;
     /** The service's kept tag catalog; absent, each read reads its own. */
     placements?: ReturnType<typeof createPlacementReader>;
-    /** The pages of these the reader may open; absent, no tile links any. */
+    /** The pages of these the reader may open; absent, no block links any. */
     mayOpen?: (paths: readonly string[]) => Promise<ReadonlySet<string>>;
   },
   principal: Principal,
@@ -435,11 +474,14 @@ export async function readableFigures(
 }
 
 /**
- * The pages with no limited figure at all: for an answer that only names pages,
- * when what this reader may have of them cannot be read.
+ * The pages with no limited figure and no link at all: for an answer that only
+ * names pages, when what this reader may have of them cannot be read.
  */
 export const wholeFigures = (pages: readonly Sections[]) =>
-  withoutApplies(pages, () => false).map((sections) =>
+  pagesKeeping(
+    withoutApplies(pages, () => false),
+    () => false,
+  ).map((sections) =>
     readableSections(sections, (entry) => fieldsOf(entry).length === 0),
   );
 

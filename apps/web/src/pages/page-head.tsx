@@ -91,7 +91,8 @@ const headerFigureQuery = (...asked: Parameters<typeof tileQuery>) => {
 /**
  * The open entity's name and the header's dimensions, from the page read or on
  * its own. They are the entity's own, so the page's filters do not narrow
- * them; an export's queries all carry its filters (`exported`).
+ * them. A file gets the same from its page read; a query it sends on its own
+ * must carry the export's filters (`exported`).
  */
 const entityFactsQuery = (
   header: PageHeader,
@@ -149,7 +150,7 @@ const entityFactsQuery = (
         };
       };
       return {
-        // No row says nothing of the entity: an export's period may leave it out.
+        // No row says nothing of the entity: the reader may not see it.
         found: records.length > 0,
         name: label === null ? null : cell("entity_name"),
         cells: new Map(

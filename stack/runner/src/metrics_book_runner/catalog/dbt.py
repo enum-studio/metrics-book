@@ -249,7 +249,7 @@ def generate_artifacts(
         raise ArtifactError("the SQL the failed build ran is unavailable")
     context.warehouse.refuse_unsafe_build_file()
     if run_id is not None:
-        # This run's own build, parsed as the build parsed it (dbt_parse.py).
+        # What dbt parsed before this run built anything (dbt_parse.py).
         KEPT_PARSE.seed(context, out_dir)
     context.run_step(DOCS_STEP, "lineage", argv, environment)
 

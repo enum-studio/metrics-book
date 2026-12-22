@@ -438,7 +438,8 @@ def earlier_tags(
     The rows of an unbuilt model are what its last build left (`Earlier.unbuilt`),
     and that build's lineage step judged them, those it kept included. So each
     column holds the tags that step recorded for it, and no rebuild from scratch
-    has to be on record."""
+    has to be on record. One the warehouse still has as a view, though the project
+    makes it a table now, may hold any tag."""
     models = {
         id: node for id, node in project_models(manifest).items() if id not in rebuilt
     }
@@ -467,7 +468,15 @@ def earlier_tags(
     ).items():
         name = left[id]["name"]
         rows: dict[str, dict[str, str]] = {}
-        if unknown:
+        # A model that is a table now and still a view in the warehouse: the view
+        # runs older SQL over the tables this run built, so no record of its last
+        # build and no trace of today's SQL says what it shows.
+        kind = (left[id].get("config") or {}).get("materialized")
+        kept_view = "view" in existing.get(id, "").lower() and kind not in (
+            "view",
+            "external",
+        )
+        if unknown or kept_view:
             rows[EVERY_COLUMN] = dict.fromkeys(known, _unexplained(name))
         for column, tag, _ in recorded:
             for each in _stands_for(tag, known):

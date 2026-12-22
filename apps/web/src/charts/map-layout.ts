@@ -2,11 +2,20 @@
 // proved on its own: which points are in view, how large and what colour
 // each one is, and how points that crowd one spot gather into a cluster.
 
+import type { ValueNames } from "@metrics-book/charts";
+import {
+  breakdownColours,
+  byValueOrder,
+} from "@metrics-book/charts/page-queries";
+import type { ChartTheme } from "./theme";
+
 /** One place on the map, with the chosen metric's value. */
 export type MapPoint = {
   /** Its own id, where the category is not the point's but says what stands out in it. */
   id?: string;
   key: string;
+  /** The key came masked for this reader, so it names no page. */
+  keyMasked?: true;
   label: string;
   latitude: number;
   longitude: number;
@@ -439,20 +448,51 @@ export function clampCenter(
   ];
 }
 
-/** The categories of the points in name order, "" for a point with none. */
-export function categoryNames(points: readonly MapPoint[]): string[] {
+/** What metric_values.yml says of a category's values: their order and which are states. */
+export type CategoryValues = Pick<ValueNames[string], "order" | "tones">;
+
+/** The categories of the points, the project's `value_order` first and the rest in name order, "" for a point with none. */
+export function categoryNames(
+  points: readonly MapPoint[],
+  { order }: CategoryValues = {},
+): string[] {
   return [...new Set(points.map((point) => point.category ?? ""))].sort(
-    (left, right) => left.localeCompare(right),
+    byValueOrder(order, (left, right) => left.localeCompare(right)),
   );
 }
 
-/** Each category's colour in name order, so a category keeps its colour as the view changes; past eight, the quiet comparison colour. */
+/**
+ * Each category's colour. A state has its tone's, whatever its place. A value
+ * the project orders has the colour of its place there, the same as in a tile;
+ * without an order, colours go by name, so a category keeps its colour as the
+ * view changes. Past eight, the quiet comparison colour.
+ */
 export function categoryColours(
   names: readonly string[],
-  categorical: readonly string[],
-  other: string,
+  {
+    categorical,
+    tones,
+    roles,
+  }: Pick<ChartTheme, "categorical" | "tones"> & {
+    roles: { previous: string };
+  },
+  values: CategoryValues = {},
 ): Map<string, string> {
+  const places = values.order?.length
+    ? breakdownColours(names, values.order)
+    : new Map(names.map((name, index) => [name, index]));
   return new Map(
-    names.map((name, index) => [name, categorical[index] ?? other]),
+    names.map((name) => {
+      const tone =
+        values.tones && Object.hasOwn(values.tones, name)
+          ? values.tones[name]
+          : undefined;
+      return [
+        name,
+        tone === undefined
+          ? (categorical[places.get(name) ?? -1] ?? roles.previous)
+          : tones[tone],
+      ];
+    }),
   );
 }

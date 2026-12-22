@@ -9,6 +9,10 @@ The Metrics Book teaches the business in guides. Mark one `shell.yml` group
 with `book: true`: its pages, in order, are the guides, and the first is the
 start guide. Before answering a business question for the first time in a
 session, read the start guide with `get_page("book")`, then the guide it points to.
+In a guide's `prose`, link a question to the page that answers it:
+`[Which products sell?](/pages/products/overview)`, in exactly that spelling
+(`pages.link_spelling`). The page must exist and open without a key
+(`pages.unknown_page`). A reader who may not open it gets the words alone.
 Guides are pages with `kind: guide`. Besides `prose`, `areas`, `metric_card`
 and `naming`, two blocks take `{metric, width?, draw?, exports?}` like
 `equation`: `bridge` for a metric with sum edges in `semantic/metric_tree.yml`

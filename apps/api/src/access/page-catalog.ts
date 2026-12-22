@@ -78,8 +78,9 @@ const where = z
 /**
  * The page a tile's number opens, as mb build resolved it: its title, and every
  * filter it lists with the values the tile's `where` promises it (none for the
- * others), plus the filter that takes an entity page's key. The api leaves it
- * out for a reader who may not open the page (`readableFigures`).
+ * others), plus the filter that takes an entity page's key. The api leaves
+ * every block's link out for a reader who may not open the page
+ * (`readableFigures`).
  */
 const tileLink = z.strictObject({
   page: name.refine(
@@ -294,6 +295,11 @@ const inputs = z
         }),
       )
       .optional(),
+    /**
+     * What a table's links said its rows are, where one was left out for this
+     * reader (`keepLinks`). No page file writes it.
+     */
+    keyed: z.enum(["rows", "model"]).optional(),
     /** The dimensions a table's buttons split it by; its own rows are the first. */
     splits: z
       .array(
@@ -302,6 +308,7 @@ const inputs = z
           button: heading.optional(),
           label: name.optional(),
           link: z.string().optional(),
+          filter: name.optional(),
           dataset: name.optional(),
           dates: z.enum(["all", "rows"]).optional(),
           breakdown: z
@@ -331,6 +338,9 @@ const inputs = z
               dimension: name,
               label: heading.optional(),
               role: columnRole.optional(),
+              /** The entity page its value opens, by `key` or itself. */
+              link: name.optional(),
+              key: name.optional(),
             }),
             z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),
           ]),
@@ -874,13 +884,14 @@ export const catalogArea = z.object({
   metrics: z.array(metric).optional(),
   reading_minutes: readingMinutes.optional(),
 });
-/** A dimension whose values metric_values.yml names or orders, or a text primary key, with the datasets that hold it. */
+/** A dimension whose values metric_values.yml names, orders or gives a tone, or a text primary key, with the datasets that hold it. */
 const namedField = z.strictObject({
   field: name,
   datasets: z.array(name),
   key: z.literal(true).optional(),
   names: z.record(z.string(), z.string()).optional(),
   order: z.array(z.string()).optional(),
+  tones: z.record(z.string(), z.enum(["bad", "watch", "fine"])).optional(),
   descriptions: z.record(z.string(), z.string()).optional(),
 });
 const catalog = z

@@ -182,6 +182,66 @@ writes the file again.
 `palette.css` carries them; a report's palette block leaves them out, so adding
 them changes no report.
 
+Three roles are derived and no palette may name them:
+
+| Role | Used for |
+|---|---|
+| `tone-bad`, `tone-watch`, `tone-fine` | the fill of a mark beside a value that is a state, where the project says so (`value_tones` in `semantic/metric_values.yml`) |
+
+`better`, `warning` and `worse` share one lightness, so their text reads alike on
+a card, and a reader who does not tell red from green sees one colour. The tones
+take the hues of the palette's `worse` and `better` around one amber, each at a
+lightness of its own (`status.tones`). Every pair keeps the distance the rules ask
+of neighbouring categories, 15 in full sight and 8 under protan and deutan, and
+each reads at 3:1 on `surface` in every palette the core ships; a brand's own
+`surface` is not measured. A brand whose two hues cannot keep that distance
+gets the core's red and green. The value's name always stands beside the mark.
+`palette.css` and a `draw` script's frame carry them; a report's palette block
+leaves them out.
+
+### The sidebar's own colours
+
+A mode may also hold `sidebar`, the colours the sidebar draws with in that mode.
+Without it the sidebar takes its mode's roles, or, under `components.rail.style:
+dark`, the dark mode's in both modes: a change to dark mode's cards then changes
+light mode's sidebar too. With it, neither mode borrows from the other.
+
+```yaml
+dark:
+  surface: "#1b2022"
+  sidebar:
+    surface: "#13232a"
+    surface-raised: "#1f3139"
+    sunken: "#1f3139"
+    ink: "#f0eeea"
+    ink-secondary: "#b9b7b2"
+    ink-muted: "#9a9893"
+    border: "#ffffff12"
+    input: "#5f7a84"
+    accent: "#7ec5c5"
+    accent-ink: "#012533"
+    accent-soft: "#1b2f2f"
+    nav-highlight: "#1b2f2f"
+    badge: "#ffae93"
+    badge-ink: "#012533"
+    selected: "#253a43"
+    selected-ink: "#f0eeea"
+```
+
+- It is set in both modes or in neither, and names every role above but
+  `selected` and `selected-ink`, which come together: the current item's ground
+  and its text. Left out, `components.nav_item.style` draws the current item.
+- In light mode the phone's top bar is drawn with the sidebar. In dark mode the
+  bar belongs to the page.
+- The sign-in page's brand panel is dark in both modes. It takes light mode's
+  sidebar when that is a dark one, and dark mode's roles otherwise.
+- The rules hold `ink`, `ink-secondary`, `ink-muted` and `accent` to 4.5:1 on the
+  sidebar's `surface`, `accent-ink` on `accent`, `badge-ink` on `badge`, `ink` on
+  `nav-highlight` and `selected-ink` on `selected` to 4.5:1, and `input` on
+  `surface` and `accent` on `selected` to 3:1.
+- Only the app draws it: a report's palette block leaves it out, and `mb brand
+  theme` keeps it when it writes the file again.
+
 `better` and `worse` always come with an arrow and a sign, never colour alone.
 A metric whose direction is `neutral` (docs/design/ecommerce_template.md) gets
 neither colour.

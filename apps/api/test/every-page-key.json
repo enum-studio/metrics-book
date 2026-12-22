@@ -1,0 +1,2553 @@
+[
+  {
+    "path": "every_key/[device]",
+    "title": "Every key of an entity page",
+    "parent": null,
+    "subpages": [],
+    "tab": "Every key of an entity page",
+    "subtitle": "",
+    "kind": "dashboard",
+    "layout_definition": {
+      "name": "standard",
+      "widths": {
+        "desktop": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title",
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "tablet": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "phone": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": false,
+              "scroll": "sideways",
+              "class": [],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
+              "middle": [],
+              "end": [
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "icons",
+              "counts": "hidden"
+            },
+            "questions": {}
+          }
+        }
+      }
+    },
+    "parameter": "device",
+    "dimension": "fct_web_analytics_base__daily_sessions.device",
+    "entity_datasets": [
+      "ecommerce_site"
+    ],
+    "entity_label": {
+      "dimension": "fct_web_analytics_base__daily_sessions.device",
+      "dataset": "ecommerce_site",
+      "datasets": [
+        "ecommerce_site"
+      ]
+    },
+    "header": {
+      "dataset": "ecommerce_site",
+      "status": "fct_web_analytics_base__daily_sessions.device",
+      "facts": [
+        {
+          "label": "Device",
+          "dimension": "fct_web_analytics_base__daily_sessions.device"
+        },
+        {
+          "label": "Used on",
+          "dimension": "fct_web_analytics_base__daily_sessions.device"
+        },
+        {
+          "metric": "number_of_sessions",
+          "label": "Sessions",
+          "dataset": "ecommerce_site",
+          "follows_period": true
+        }
+      ]
+    },
+    "filters": [
+      "period",
+      "compare",
+      "delivery"
+    ],
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
+    "csv": true,
+    "audience": "everyone",
+    "labels": [],
+    "sections": [
+      {
+        "blocks": [
+          {
+            "statement": {
+              "width": "half",
+              "size": "letter",
+              "label": "fct_web_analytics_base__daily_sessions.device",
+              "dataset": "ecommerce_site",
+              "facts": [
+                "fct_web_analytics_base__daily_sessions.device"
+              ],
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "statement": {
+              "draw": "every_key",
+              "label": "fct_web_analytics_base__daily_sessions.device",
+              "dataset": "ecommerce_site",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "every_key/figures",
+    "title": "Every key of the blocks that show figures",
+    "parent": null,
+    "subpages": [],
+    "tab": "Every key of the blocks that show figures",
+    "subtitle": "",
+    "kind": "dashboard",
+    "layout_definition": {
+      "name": "standard",
+      "widths": {
+        "desktop": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title",
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "tablet": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "phone": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": false,
+              "scroll": "sideways",
+              "class": [],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
+              "middle": [],
+              "end": [
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "icons",
+              "counts": "hidden"
+            },
+            "questions": {}
+          }
+        }
+      }
+    },
+    "parameter": null,
+    "dimension": null,
+    "filters": [
+      "period",
+      "compare",
+      "channel",
+      "delivery"
+    ],
+    "filter_options": {
+      "channel": {
+        "needed": "one",
+        "datasets": [
+          "ecommerce_customers",
+          "ecommerce_marketing",
+          "ecommerce_operations",
+          "ecommerce_profit",
+          "ecommerce_returns",
+          "ecommerce_sales",
+          "ecommerce_site"
+        ]
+      }
+    },
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
+    "csv": true,
+    "audience": "everyone",
+    "labels": [],
+    "sections": [
+      {
+        "title": "Tiles and trends",
+        "blocks": [
+          {
+            "kpi_tiles": {
+              "hint": "The hint of the tiles.",
+              "title": "Sales",
+              "width": "full",
+              "query_together": true,
+              "sparkline": true,
+              "exports": [
+                "present"
+              ],
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales",
+                  "breakdown": {
+                    "by": "dim_ecommerce_high_level__channels.channel",
+                    "order": []
+                  }
+                },
+                {
+                  "metric": "late_delivery_rate",
+                  "dataset": "ecommerce_operations",
+                  "where": [
+                    {
+                      "field": "fct_orders_base__orders.channel",
+                      "label": "Channel",
+                      "values": [
+                        "Direct",
+                        "Email"
+                      ]
+                    }
+                  ],
+                  "label": "Late from the web",
+                  "link": {
+                    "page": "every_key/tables",
+                    "title": "Every key of a table and a pivot",
+                    "filters": {
+                      "period": [],
+                      "compare": [],
+                      "channel": [
+                        "Direct",
+                        "Email"
+                      ],
+                      "delivery": []
+                    }
+                  }
+                },
+                {
+                  "metric": "average_order_value_excl_vat",
+                  "dataset": "ecommerce_sales",
+                  "breakdown": {
+                    "by": "dim_ecommerce_high_level__countries.shipping_country_code",
+                    "order": []
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "kpi_tiles": {
+              "draw": "every_key",
+              "period": false,
+              "metrics": [
+                {
+                  "metric": "latest_number_of_units_on_hand",
+                  "dataset": "ecommerce_inventory"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "trend": {
+              "hint": "The hint of a trend.",
+              "width": "half",
+              "grain": "month",
+              "grain_switch": true,
+              "window": 12,
+              "compare": true,
+              "annotations": true,
+              "exports": [
+                "present"
+              ],
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                },
+                {
+                  "metric": "total_net_sales_excl_vat",
+                  "dataset": "ecommerce_sales",
+                  "where": [
+                    {
+                      "field": "dim_ecommerce_high_level__countries.shipping_country_code",
+                      "label": "Shipping country code",
+                      "values": [
+                        "DK"
+                      ]
+                    }
+                  ],
+                  "label": "Danish sales"
+                }
+              ]
+            }
+          },
+          {
+            "trend": {
+              "draw": "every_key",
+              "metrics": [
+                {
+                  "metric": "latest_number_of_units_on_hand",
+                  "dataset": "ecommerce_inventory"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "title": "From one figure to another",
+        "blocks": [
+          {
+            "waterfall": {
+              "hint": "The hint of a waterfall.",
+              "width": "full",
+              "label": "Units on hand",
+              "rest": "Other",
+              "scale": "zero",
+              "empty_start": "zero",
+              "compare": true,
+              "completed_days": true,
+              "exports": [
+                "present"
+              ],
+              "count": {
+                "metric": "latest_number_of_units_on_hand",
+                "dataset": "ecommerce_inventory"
+              },
+              "start": {
+                "metric": "opening_number_of_units_on_hand",
+                "dataset": "ecommerce_inventory"
+              },
+              "steps": [
+                {
+                  "terms": [
+                    {
+                      "metric": "number_of_units_received",
+                      "dataset": "ecommerce_inventory"
+                    }
+                  ]
+                },
+                {
+                  "terms": [
+                    {
+                      "metric": "number_of_orders",
+                      "dataset": "ecommerce_sales",
+                      "where": [
+                        {
+                          "field": "dim_ecommerce_high_level__countries.shipping_country_code",
+                          "label": "Shipping country code",
+                          "values": [
+                            "DK"
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "label": "Danish orders",
+                  "sign": -1,
+                  "better": "down"
+                },
+                {
+                  "terms": [
+                    {
+                      "metric": "number_of_orders",
+                      "dataset": "ecommerce_sales"
+                    },
+                    {
+                      "metric": "number_of_orders",
+                      "dataset": "ecommerce_sales",
+                      "where": [
+                        {
+                          "field": "dim_ecommerce_high_level__countries.shipping_country_code",
+                          "label": "Shipping country code",
+                          "values": [
+                            "DK"
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "label": "Two together"
+                }
+              ]
+            }
+          },
+          {
+            "profit_and_loss": {
+              "hint": "The hint of a statement.",
+              "width": "full",
+              "grain": "month",
+              "compare": true,
+              "amounts": "short",
+              "expanded": true,
+              "exports": [
+                "present"
+              ],
+              "lines": [
+                {
+                  "label": "Sales",
+                  "lines": [
+                    {
+                      "metric": {
+                        "metric": "total_gross_sales_excl_vat",
+                        "dataset": "ecommerce_sales"
+                      },
+                      "label": "Before discounts",
+                      "base": true
+                    },
+                    {
+                      "metric": {
+                        "metric": "total_discounts_excl_vat",
+                        "dataset": "ecommerce_sales"
+                      },
+                      "sign": -1,
+                      "lines": [
+                        {
+                          "metric": {
+                            "metric": "total_markdowns_excl_vat",
+                            "dataset": "ecommerce_sales"
+                          }
+                        },
+                        {
+                          "metric": {
+                            "metric": "total_promotional_discounts_excl_vat",
+                            "dataset": "ecommerce_sales"
+                          },
+                          "label": "Promotions",
+                          "sign": 1
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "metric": {
+                    "metric": "total_refunds_excl_vat",
+                    "dataset": "ecommerce_sales"
+                  },
+                  "sign": -1
+                },
+                {
+                  "metric": {
+                    "metric": "total_net_sales_excl_vat",
+                    "dataset": "ecommerce_sales"
+                  },
+                  "total": true
+                }
+              ]
+            }
+          },
+          {
+            "profit_and_loss": {
+              "lines": [
+                {
+                  "label": "Discounts",
+                  "lines": [
+                    {
+                      "label": "By kind",
+                      "lines": [
+                        {
+                          "metric": {
+                            "metric": "total_markdowns_excl_vat",
+                            "dataset": "ecommerce_sales"
+                          },
+                          "base": true
+                        },
+                        {
+                          "metric": {
+                            "metric": "total_promotional_discounts_excl_vat",
+                            "dataset": "ecommerce_sales"
+                          }
+                        },
+                        {
+                          "metric": {
+                            "metric": "total_discounts_excl_vat",
+                            "dataset": "ecommerce_sales"
+                          },
+                          "total": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "Sales",
+                  "lines": [
+                    {
+                      "metric": {
+                        "metric": "total_net_sales_before_refunds_excl_vat",
+                        "dataset": "ecommerce_sales"
+                      }
+                    },
+                    {
+                      "metric": {
+                        "metric": "total_refunds_excl_vat",
+                        "dataset": "ecommerce_sales"
+                      },
+                      "sign": -1
+                    },
+                    {
+                      "metric": {
+                        "metric": "total_net_sales_excl_vat",
+                        "dataset": "ecommerce_sales"
+                      },
+                      "total": true
+                    }
+                  ]
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
+            }
+          },
+          {
+            "profit_and_loss": {
+              "draw": "every_key",
+              "lines": [
+                {
+                  "metric": {
+                    "metric": "total_marketing_spend_excl_vat",
+                    "dataset": "ecommerce_marketing"
+                  }
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "every_key/maps",
+    "title": "Every key of a map and a script's block",
+    "parent": null,
+    "subpages": [],
+    "tab": "Every key of a map and a script's block",
+    "subtitle": "",
+    "kind": "dashboard",
+    "layout_definition": {
+      "name": "standard",
+      "widths": {
+        "desktop": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title",
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "tablet": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "phone": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": false,
+              "scroll": "sideways",
+              "class": [],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
+              "middle": [],
+              "end": [
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "icons",
+              "counts": "hidden"
+            },
+            "questions": {}
+          }
+        }
+      }
+    },
+    "parameter": null,
+    "dimension": null,
+    "filters": [
+      "period",
+      "compare",
+      "channel"
+    ],
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
+    "csv": true,
+    "audience": "everyone",
+    "labels": [],
+    "sections": [
+      {
+        "blocks": [
+          {
+            "map": {
+              "hint": "The hint of a map.",
+              "width": "full",
+              "points": "dim_orders_base__shipping_cities.city",
+              "latitude": "dim_orders_base__shipping_cities.latitude",
+              "longitude": "dim_orders_base__shipping_cities.longitude",
+              "label": "dim_orders_base__shipping_cities.shipping_city",
+              "category": "dim_orders_base__shipping_cities.shipping_country_code",
+              "image": "dim_orders_base__shipping_cities.shipping_city_id",
+              "dataset": "ecommerce_sales",
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                }
+              ],
+              "views": [
+                "points",
+                "clusters"
+              ],
+              "compare": true,
+              "link": "operations/city/[city]",
+              "csv": true,
+              "exports": [
+                "present"
+              ],
+              "heat": {
+                "points": "dim_orders_base__shipping_cities.city",
+                "latitude": "dim_orders_base__shipping_cities.latitude",
+                "longitude": "dim_orders_base__shipping_cities.longitude",
+                "label": "dim_orders_base__shipping_cities.shipping_city",
+                "metric": {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                },
+                "dataset": "ecommerce_sales"
+              }
+            }
+          },
+          {
+            "map": {
+              "points": "dim_orders_base__shipping_cities.city",
+              "latitude": "dim_orders_base__shipping_cities.latitude",
+              "longitude": "dim_orders_base__shipping_cities.longitude",
+              "dataset": "ecommerce_sales",
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                }
+              ],
+              "mix": {
+                "by": "dim_products_base__products.product_category",
+                "label": "Buys more of",
+                "at_least": 5
+              },
+              "count": {
+                "metric": {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                },
+                "label": "orders",
+                "at_least": 30
+              },
+              "opens": "everywhere",
+              "places": [
+                {
+                  "name": "Copenhagen",
+                  "bounds": {
+                    "west": 12.48,
+                    "south": 55.61,
+                    "east": 12.66,
+                    "north": 55.73
+                  }
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
+            }
+          },
+          {
+            "map": {
+              "draw": "every_key",
+              "points": "dim_orders_base__shipping_cities.city",
+              "latitude": "dim_orders_base__shipping_cities.latitude",
+              "longitude": "dim_orders_base__shipping_cities.longitude",
+              "dataset": "ecommerce_sales",
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "map": {
+              "points": "dim_orders_base__shipping_cities.city",
+              "latitude": "dim_orders_base__shipping_cities.latitude",
+              "longitude": "dim_orders_base__shipping_cities.longitude",
+              "dataset": "ecommerce_sales",
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
+            }
+          },
+          {
+            "custom": {
+              "hint": "The hint of a script's block.",
+              "script": "every_key",
+              "datasets": [
+                "ecommerce_sales",
+                "ecommerce_inventory"
+              ],
+              "height": 200,
+              "width": "half",
+              "link": "products/[product]",
+              "links": [
+                "operations/city/[city]"
+              ],
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                },
+                {
+                  "metric": "latest_number_of_units_on_hand",
+                  "dataset": "ecommerce_inventory"
+                }
+              ],
+              "settings": [
+                {
+                  "name": "count",
+                  "value": 5
+                },
+                {
+                  "name": "words",
+                  "value": [
+                    "a",
+                    "b"
+                  ]
+                }
+              ],
+              "actions": [
+                "add_order_note"
+              ],
+              "records": [
+                "order_note"
+              ],
+              "exports": [
+                "present"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "custom": {
+              "script": "every_key",
+              "datasets": [
+                "ecommerce_sales"
+              ],
+              "period": false,
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "every_key/tables",
+    "title": "Every key of a table and a pivot",
+    "parent": null,
+    "subpages": [],
+    "tab": "Every key of a table and a pivot",
+    "subtitle": "A page for the tests, not for a reader.",
+    "hint": "Every key a page file may write stands on one of these pages.",
+    "kind": "dashboard",
+    "layout_definition": {
+      "name": "standard",
+      "widths": {
+        "desktop": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title",
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "tablet": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "phone": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": false,
+              "scroll": "sideways",
+              "class": [],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
+              "middle": [],
+              "end": [
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "icons",
+              "counts": "hidden"
+            },
+            "questions": {}
+          }
+        }
+      }
+    },
+    "parameter": null,
+    "dimension": null,
+    "filters": [
+      "period",
+      "compare",
+      "channel",
+      "delivery"
+    ],
+    "filter_options": {
+      "delivery": {
+        "show": "always"
+      }
+    },
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
+    "csv": true,
+    "audience": "everyone",
+    "labels": [
+      "reviewed"
+    ],
+    "sections": [
+      {
+        "title": "Tables",
+        "hint": "The hint of a section.",
+        "blocks": [
+          {
+            "table": {
+              "rows": "dim_products_base__products.product",
+              "dataset": "ecommerce_sales",
+              "columns": [
+                {
+                  "metric": "total_net_sales_excl_vat",
+                  "dataset": "ecommerce_sales",
+                  "follows_period": true
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "csv": true,
+              "label": "dim_products_base__products.product_title",
+              "link": "products/[product]",
+              "breakdown": {
+                "by": "dim_products_base__products.product_subcategory",
+                "kind": "one"
+              },
+              "splits": [
+                {
+                  "rows": "dim_products_base__products.product",
+                  "button": "Product",
+                  "label": "dim_products_base__products.product_title",
+                  "link": "products/[product]",
+                  "breakdown": {
+                    "by": "dim_products_base__products.product_subcategory",
+                    "kind": "one"
+                  },
+                  "dataset": "ecommerce_sales"
+                },
+                {
+                  "rows": "fct_orders_base__orders.channel",
+                  "button": "Channel",
+                  "filter": "channel",
+                  "dataset": "ecommerce_sales"
+                }
+              ]
+            }
+          },
+          {
+            "table": {
+              "hint": "The hint of a table.",
+              "width": "full",
+              "rows": "dim_products_base__products.product",
+              "label": "dim_products_base__products.product_title",
+              "breakdown": {
+                "by": "dim_products_base__products.product_subcategory",
+                "kind": "one"
+              },
+              "link": "products/[product]",
+              "dataset": "ecommerce_sales",
+              "sort": "total_gross_sales_excl_vat",
+              "direction": "desc",
+              "columns": [
+                {
+                  "metric": "total_gross_sales_excl_vat",
+                  "dataset": "ecommerce_sales",
+                  "bar": true,
+                  "hide_when_all_zero": true,
+                  "follows_period": true
+                },
+                {
+                  "metric": "total_net_sales_excl_vat",
+                  "dataset": "ecommerce_sales",
+                  "label": "Danish sales",
+                  "where": [
+                    {
+                      "field": "dim_ecommerce_high_level__countries.shipping_country_code",
+                      "label": "Shipping country code",
+                      "values": [
+                        "DK"
+                      ]
+                    }
+                  ],
+                  "follows_period": true
+                },
+                {
+                  "metric": "total_refunds_excl_vat",
+                  "dataset": "ecommerce_sales",
+                  "change": "percent",
+                  "change_min": 5,
+                  "follows_period": true
+                }
+              ],
+              "search": true,
+              "csv": true,
+              "page_size": 10,
+              "sortable": true,
+              "screen": "collapsed",
+              "totals": true,
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "table": {
+              "rows": "fct_orders_base__orders.order",
+              "label": "fct_orders_base__orders.order_number",
+              "columns": [
+                {
+                  "dimension": "dim_orders_base__shipping_cities.shipping_city",
+                  "label": "City",
+                  "link": "operations/city/[city]",
+                  "key": "dim_orders_base__shipping_cities.city"
+                },
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales",
+                  "follows_period": true
+                },
+                {
+                  "record": "order_note",
+                  "show": "latest"
+                }
+              ],
+              "segments": {
+                "fulfillment_status": [
+                  "fulfilled",
+                  "partial"
+                ]
+              },
+              "actions": [
+                "add_order_note"
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "csv": true,
+              "dataset": "ecommerce_sales"
+            }
+          },
+          {
+            "table": {
+              "rows": "fct_orders_base__orders.channel",
+              "filter": "channel",
+              "period": false,
+              "columns": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "csv": true,
+              "dataset": "ecommerce_sales",
+              "dates": "all"
+            }
+          },
+          {
+            "table": {
+              "rows": "fct_orders_base__orders.channel",
+              "dataset": "ecommerce_sales",
+              "draw": "every_key",
+              "metrics": [
+                {
+                  "metric": "conversion_rate",
+                  "dataset": "ecommerce_site"
+                }
+              ],
+              "columns": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales",
+                  "role": "own",
+                  "follows_period": true
+                },
+                {
+                  "dimension": "fct_orders_base__orders.shipping_country_code",
+                  "role": "group"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              },
+              "csv": true
+            }
+          },
+          {
+            "pivot": {
+              "hint": "The hint of a pivot.",
+              "width": "full",
+              "rows": "fct_orders_base__orders.channel",
+              "columns": "fct_orders_base__orders.shipping_country_code",
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                }
+              ],
+              "dataset": "ecommerce_sales",
+              "heat": true,
+              "totals": true,
+              "csv": true,
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "table": {
+              "rows": "dim_ecommerce_high_level__channels.channel",
+              "columns": [
+                {
+                  "metric": "total_marketing_spend_excl_vat",
+                  "dataset": "ecommerce_marketing",
+                  "follows_period": true
+                }
+              ],
+              "segments": {
+                "mine": "dim_ecommerce_high_level__channels.channel"
+              },
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "csv": true,
+              "dataset": "ecommerce_marketing"
+            }
+          },
+          {
+            "pivot": {
+              "rows": "dim_ecommerce_high_level__channels.channel",
+              "columns": "fct_marketing_base__ad_spend.platform",
+              "metrics": [
+                {
+                  "metric": "total_marketing_spend_excl_vat",
+                  "dataset": "ecommerce_marketing"
+                }
+              ],
+              "dataset": "ecommerce_marketing",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
+            }
+          },
+          {
+            "pivot": {
+              "rows": "fct_orders_base__orders.channel",
+              "columns": "fct_orders_base__orders.shipping_country_code",
+              "metrics": [
+                {
+                  "metric": "number_of_orders",
+                  "dataset": "ecommerce_sales"
+                }
+              ],
+              "draw": "every_key",
+              "dataset": "ecommerce_sales",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "every_key/words",
+    "title": "Every key of the blocks that explain",
+    "parent": null,
+    "subpages": [],
+    "tab": "Every key of the blocks that explain",
+    "subtitle": "",
+    "kind": "dashboard",
+    "layout_definition": {
+      "name": "standard",
+      "widths": {
+        "desktop": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title",
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "tablet": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": true,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "filters",
+                "views"
+              ],
+              "middle": [],
+              "end": [
+                "freshness",
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "auto",
+              "counts": "shown"
+            },
+            "questions": {}
+          }
+        },
+        "phone": {
+          "top": [
+            {
+              "row": "controls",
+              "sticky": false,
+              "scroll": "sideways",
+              "class": [],
+              "start": [
+                "filters",
+                "views",
+                "freshness"
+              ],
+              "middle": [],
+              "end": [
+                "actions"
+              ]
+            },
+            {
+              "row": "heading",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "title"
+              ],
+              "middle": [],
+              "end": []
+            },
+            {
+              "row": "tabs",
+              "sticky": false,
+              "scroll": "wrap",
+              "class": [],
+              "start": [
+                "tabs"
+              ],
+              "middle": [],
+              "end": []
+            }
+          ],
+          "body": {
+            "scroll": "page"
+          },
+          "below": [
+            "questions"
+          ],
+          "top_bar": [
+            "actions.save"
+          ],
+          "parts": {
+            "title": {
+              "size": "title",
+              "subtitle": "hint",
+              "crumb": "above",
+              "facts": "line"
+            },
+            "tabs": {},
+            "filters": {
+              "order": "period_first",
+              "name_when_stuck": true
+            },
+            "views": {},
+            "freshness": {
+              "size": "icon"
+            },
+            "actions": {
+              "labels": "icons",
+              "counts": "hidden"
+            },
+            "questions": {}
+          }
+        }
+      }
+    },
+    "parameter": null,
+    "dimension": null,
+    "filters": [
+      "period",
+      "compare",
+      "channel"
+    ],
+    "exports": [
+      "present",
+      "markdown",
+      "pdf",
+      "pptx",
+      "png"
+    ],
+    "csv": true,
+    "audience": "everyone",
+    "labels": [],
+    "sections": [
+      {
+        "title": "What the metrics mean",
+        "blocks": [
+          {
+            "notice": {
+              "metric": {
+                "metric": "number_of_orders",
+                "dataset": "ecommerce_sales"
+              },
+              "text": "A sentence beside {value}.",
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "notice": {
+              "metric": {
+                "metric": "latest_number_of_units_on_hand",
+                "dataset": "ecommerce_inventory"
+              },
+              "text": "A sentence beside {value}.",
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "alerts": {
+              "rules": [
+                "net_sales_down"
+              ],
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "alerts": {
+              "rules": [
+                "net_sales_down"
+              ],
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "records": {
+              "type": "metric_follow_up",
+              "history": true,
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "records": {
+              "type": "metric_follow_up",
+              "history": true,
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "prose": {
+              "text": "Words of the project, with [a page](/pages/every_key/figures).",
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "prose": {
+              "text": "Words of the project.",
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "equation": {
+              "metric": {
+                "metric": "total_net_sales_excl_vat",
+                "dataset": "ecommerce_sales"
+              },
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "equation": {
+              "metric": {
+                "metric": "total_net_sales_excl_vat",
+                "dataset": "ecommerce_sales"
+              },
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "bridge": {
+              "metric": {
+                "metric": "total_net_sales_excl_vat",
+                "dataset": "ecommerce_sales"
+              },
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "bridge": {
+              "metric": {
+                "metric": "total_net_sales_excl_vat",
+                "dataset": "ecommerce_sales"
+              },
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "drivers": {
+              "metric": {
+                "metric": "total_net_sales_before_refunds_excl_vat",
+                "dataset": "ecommerce_sales"
+              },
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "drivers": {
+              "metric": {
+                "metric": "total_net_sales_before_refunds_excl_vat",
+                "dataset": "ecommerce_sales"
+              },
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "areas": {
+              "areas": [
+                "sales"
+              ],
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "areas": {
+              "areas": [
+                "sales"
+              ],
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "metrics": {
+              "area": "sales",
+              "show": 3,
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "metrics": {
+              "area": "sales",
+              "show": 3,
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "metric_card": {
+              "metric": {
+                "metric": "number_of_orders",
+                "dataset": "ecommerce_sales"
+              },
+              "moves_with": 2,
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "metric_card": {
+              "metric": {
+                "metric": "number_of_orders",
+                "dataset": "ecommerce_sales"
+              },
+              "moves_with": 2,
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "naming": {
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "naming": {
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "glossary": {
+              "group": "sales",
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "glossary": {
+              "group": "sales",
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          },
+          {
+            "metric_list": {
+              "search": true,
+              "show": 10,
+              "width": "half",
+              "exports": [
+                "present"
+              ]
+            }
+          },
+          {
+            "metric_list": {
+              "search": true,
+              "show": 10,
+              "draw": "every_key",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "code": {
+                "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
+                "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

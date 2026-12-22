@@ -552,10 +552,13 @@ export interface QueryService {
        * A page export's alert read, under the alert's pinned source receipt
        * and reference date rather than the page's pinned periods. Honoured
        * only with `sourceCheck`. A server-planned waterfall query uses its
-       * own exact scalar and date grant. Every other read of a page export principal
+       * own exact scalar and date grant, and what the page says of its
+       * entity runs as the export's own whole query (`entityReads`): neither
+       * is honoured without its grant. Every other read of a page export principal
        * carries the export's pinned periods.
        */
-      boundByExport?: "alert_receipt" | { waterfall: readonly string[] };
+      boundByExport?:
+        "alert_receipt" | "entity" | { waterfall: readonly string[] };
       /**
        * From visibleEntityKeys only: a row-scope check of which entity keys a
        * principal may see, in any period. Honoured once, for the principal,
@@ -3350,7 +3353,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
             input,
             typeof boundByExport === "object"
               ? { aql, metrics: boundByExport.waterfall }
-              : undefined,
+              : boundByExport === "entity"
+                ? { aql, entity: true }
+                : undefined,
           );
         const requestId = randomUUID();
         // SQL evidence keys each execution by its own ID. Link aggregate reads

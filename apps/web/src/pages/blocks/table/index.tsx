@@ -27,6 +27,7 @@ import {
   isDecimal,
   valueDescription,
   valueMatches,
+  valueTone,
 } from "@metrics-book/charts";
 import {
   figureMetric,
@@ -671,8 +672,11 @@ function SplitTable({
   // its section as empty "in this period", so there it stays where it leaves the
   // period alone, or where the split it opens on may have rows.
   const datesText = tableDatesText(inputs);
-  /** Whether the page's period leaves the rows alone. */
-  const undated = datesText !== undefined;
+  const fields = Object.values(answer.data?.behind?.dates ?? {});
+  /** Whether the page's period leaves the rows alone: none of its datasets has a date, or the table says so. */
+  const undated =
+    datesText !== undefined ||
+    (fields.length > 0 && fields.every((date) => date === null));
   const nothing =
     !plain &&
     answer.data !== undefined &&
@@ -846,11 +850,7 @@ function SplitTable({
   if (!named && refusal !== false) return without(refusal);
   if (!rows.length && !plain) {
     if (print !== null && nothing) return null;
-    const empty = (
-      <BlockEmpty filtered>
-        {undated ? "No rows across all dates." : "No rows in this period."}
-      </BlockEmpty>
-    );
+    const empty = <BlockEmpty filtered dated={!undated} />;
     // Its script has no rows to say it listens with.
     return print === null ? without(empty, undefined, true) : empty;
   }
@@ -902,10 +902,12 @@ function SplitTable({
       },
     );
   };
-  /** A row that opens its own page keeps that link over its numbers. */
-  const linkedRow = (row: TableRow) =>
+  /** The page a row opens: none for a masked or missing key. */
+  const rowPage = (row: TableRow) =>
     typeof inputs.link === "string" &&
-    linkedPage(inputs.link, text(row[key])) !== null;
+    answer.data.masked?.includes(key) !== true
+      ? linkedPage(inputs.link, text(row[key]))
+      : null;
   const opens = (
     row: TableRow,
     column: TableColumn,
@@ -915,7 +917,8 @@ function SplitTable({
   ) => (
     <RowsNumber
       target={
-        column.kind === "metric" && !linkedRow(row)
+        // A row that opens its own page keeps that link over its numbers.
+        column.kind === "metric" && rowPage(row) === null
           ? behind(column, index, groups)
           : null
       }
@@ -1018,17 +1021,24 @@ function SplitTable({
       ) : (
         formatted
       );
-    // A value the project described: its name, with its meaning on hover and tap.
+    // A state has its mark in every column. In the first one, a value the project
+    // described has its meaning on hover and tap as well.
     if (
-      index === 0 &&
       column.kind === "dimension" &&
       !column.bar &&
       (typeof value === "string" || typeof value === "boolean") &&
-      valueDescription(String(value), fieldOf(column.name), valueNames) !==
-        undefined
+      (valueTone(String(value), fieldOf(column.name), valueNames) !==
+        undefined ||
+        (index === 0 &&
+          valueDescription(String(value), fieldOf(column.name), valueNames) !==
+            undefined))
     )
       return labelOf(String(value), fieldOf(column.name), {
-        alone: rowPage(row) === null && pressing(row) === undefined,
+        // Inside a link or a button the words are no button of their own.
+        alone:
+          rowPage(row) === null &&
+          pressing(row) === undefined &&
+          columnPage(row, column) === null,
       });
     if (column.bar && !asText) {
       const maximum = Math.max(
@@ -1165,10 +1175,6 @@ function SplitTable({
       <span className="block text-right tabular-nums">{formatted}</span>
     );
   };
-  const rowPage = (row: TableRow) =>
-    typeof inputs.link === "string"
-      ? linkedPage(inputs.link, text(row[key]))
-      : null;
   /** The page a column's value opens in this row: none on paper, and none for a masked or missing key. */
   const columnPage = (row: TableRow, { opens }: TableColumn) =>
     opens === undefined ||
@@ -1347,10 +1353,12 @@ function SplitTable({
           part,
           id: JSON.stringify(value ?? null),
           name: name === "" ? "No value" : name,
-          // A value the project described: its meaning on hover and tap.
+          // A state's mark, and the meaning of a value the project described.
           ...(name !== "" &&
             (typeof value === "string" || typeof value === "boolean") &&
-            valueDescription(String(value), by, valueNames) !== undefined && {
+            (valueTone(String(value), by, valueNames) !== undefined ||
+              valueDescription(String(value), by, valueNames) !==
+                undefined) && {
               label: labelOf(String(value), by, { alone: true }),
             }),
         };

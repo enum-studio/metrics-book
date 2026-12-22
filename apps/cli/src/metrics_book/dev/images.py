@@ -24,6 +24,7 @@ from metrics_book.definition_digest import definition_digest
 from metrics_book.dev import DevError
 from metrics_book.dev.answers import answered_questions
 from metrics_book.dev.brand_image import checked_brand, stage_brand
+from metrics_book.dev.build_inputs import refuse_uncommitted, uncommitted_inputs
 from metrics_book.dev.identity import derive_dev_identity
 from metrics_book.dev.process import Executor, stop_builds, terminate_interrupts
 from metrics_book.dev.workspace import SOURCE_ROOTS, Workspace, is_core_checkout
@@ -145,6 +146,16 @@ def secrets_arguments(project: Project) -> dict[str, str]:
     return {"SECRETS_PROVIDER": provider, **settings}
 
 
+# On every image mb build and mb dev up make: its own repository name. An image built
+# on top of one inherits the label with the wrong name, so mb dev clean leaves it.
+BUILT_IMAGE = "org.metrics-book.built-image"
+
+
+def _tagged(tag: str) -> list[str]:
+    repository = tag.rpartition(":")[0]
+    return ["--label", f"{BUILT_IMAGE}={repository}", "--tag", tag]
+
+
 def image_tag(name: str, service: str, commit: str) -> str:
     return f"{name}-{service}:{commit}"
 
@@ -254,8 +265,7 @@ def core_build_commands(
                 if dockerfile == "stack/runner/Dockerfile" and images.jobs_extra
                 else []
             ),
-            "--tag",
-            tag,
+            *_tagged(tag),
             str(core_root),
         ]
         for dockerfile, tag in (
@@ -493,8 +503,7 @@ def _project_layer_commands(
                 for name, path in contexts.get(service, {}).items()
                 for option in ("--build-context", f"{name}={path}")
             ),
-            "--tag",
-            tags[service],
+            *_tagged(tags[service]),
             str(project.root),
         ]
         for service, build_arguments in arguments.items()
@@ -556,8 +565,12 @@ def build_images(
     target: str = "compose",
     platform: str | None = None,
     core_cache: Path | None = None,
+    committed: bool = False,
 ) -> Images:
-    """Build the checkout's core images, then the project's deployment images."""
+    """Build the checkout's core images, then the project's deployment images.
+
+    committed refuses a project whose files differ from the commit the images are
+    stamped with. mb dev up leaves it out: it runs the files as they are."""
     project = workspace.project
     if target == "railway":
         if not warehouse_railway_target(project.stack.warehouse.type):
@@ -595,6 +608,16 @@ def build_images(
         target=target,
         answered=answered_questions(executor, project.root),
     )
+    if committed:
+        dockerfiles = [argv[argv.index("--file") + 1] for argv in project_commands]
+        changed = uncommitted_inputs(
+            executor,
+            project.root,
+            commit,
+            [Path(f"{dockerfile}.dockerignore") for dockerfile in dockerfiles],
+        )
+        if changed:
+            raise refuse_uncommitted(changed, commit)
     for argv in commands:
         if platform is not None:
             argv[2:2] = ["--platform", platform]

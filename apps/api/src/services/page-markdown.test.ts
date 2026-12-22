@@ -1012,22 +1012,17 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
     "# Sales: Acme Ltd\n\nStatus: active. Contact: ab12 (masked for you by the policy tag pii). Net sales: 123.4500.\n\nDaily",
   );
   expect(text).toContain("Period: 2026-10-01 to 2026-10-31.");
-  // The exported dimensions and measures carry the same selection.
+  // The entity's own name and facts, whatever the page's filters and period.
   expect(reads[0]?.input).toMatchObject({
     dataset: "sales",
     input: {
       filters: [
-        { field: "partners.country", values: ["DK"] },
-        { field: "partners.partner_id", values: ["P-1"] },
+        { field: "partners.partner_id", operator: "is", values: ["P-1"] },
       ],
+      conditions: [],
     },
   });
-  expect(reads[0]?.input).toHaveProperty(
-    "input.conditions.0.expr",
-    expect.stringContaining(
-      "(orders.date >= @2026-10-01 and orders.date <= @2026-10-31)",
-    ),
-  );
+  // Its metric follows both.
   expect(reads[1]?.input).toMatchObject({
     input: {
       filters: [
@@ -1113,15 +1108,14 @@ it("leaves out a tile that cannot apply to the entity and names it, only where i
     sections: [{ blocks: [{ kpi_tiles: { metrics: [ref, parking] } }] }],
   };
   type Told = {
-    /** The entity's rows, for each time they are read. */
-    rows?: (string | boolean | null)[][][];
+    rows?: (string | boolean | null)[][];
     value?: string | null;
     masks?: ("value" | "value_0")[];
     refuse?: "entity" | "tile";
     period?: false;
   };
   const written = async ({
-    rows = [[["S-1", false]]],
+    rows = [["S-1", false]],
     value = null,
     masks = [],
     refuse,
@@ -1151,7 +1145,7 @@ it("leaves out a tile that cannot apply to the entity and names it, only where i
               ...masked("value_0"),
               result: {
                 fields: ["entity_key", "value_0"],
-                records: rows[entity.length - 1] ?? [],
+                records: rows,
               },
             };
           }
@@ -1188,17 +1182,15 @@ it("leaves out a tile that cannot apply to the entity and names it, only where i
   }
   for (const told of [
     { value: "0" },
-    { rows: [[["S-1", true]]] },
-    { rows: [[["S-1", null]]] },
+    { rows: [["S-1", true]] },
+    { rows: [["S-1", null]] },
     {
       rows: [
-        [
-          ["S-1", false],
-          ["S-1", true],
-        ],
+        ["S-1", false],
+        ["S-1", true],
       ],
     },
-    { rows: [[], []] },
+    { rows: [] },
     { masks: ["value_0"] },
     { masks: ["value"] },
     { refuse: "entity" },
@@ -1207,12 +1199,10 @@ it("leaves out a tile that cannot apply to the entity and names it, only where i
     expect(text).not.toContain("Doesn't apply");
     expect(text).toContain(ROW);
   }
-  // The page's period left the entity's row out: it is asked for again as the
-  // screen asks, for the entity alone.
-  const { text, entity } = await written({ rows: [[], [["S-1", false]]] });
-  expect(text).toContain(LINE);
-  expect(entity).toHaveLength(2);
-  expect(entity[1]?.input).toMatchObject({
+  // One read serves the header and the tiles, for the entity in any period.
+  const { entity } = await written({});
+  expect(entity).toHaveLength(1);
+  expect(entity[0]?.input).toMatchObject({
     filters: [{ field: "stores.id", values: ["S-1"] }],
     conditions: [],
   });

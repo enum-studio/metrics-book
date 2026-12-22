@@ -69,6 +69,7 @@ import {
   authorizeEach,
   authorizeInChunks,
   offeredActions,
+  openPages,
   queryableEntities,
   visibleDatasets,
 } from "./visibility.js";
@@ -695,18 +696,10 @@ export function createPageService({
     action = "view",
   ) => decideGroups(principal, listed.map(resourcesOf), action);
 
-  /** Which of these pages the person may open: a tile links only to those. */
-  const mayOpen =
-    (principal: Principal) => async (paths: readonly string[]) => {
-      const found = paths.flatMap((path) => {
-        const page = byPath.get(path);
-        return page === undefined || page.parameter !== null ? [] : [page];
-      });
-      const decisions = await decide(principal, found);
-      return new Set(
-        found.filter((_, index) => decisions[index]).map(({ path }) => path),
-      );
-    };
+  const opened = openPages(authorizer, pages);
+  /** Which of these pages the person may open: a block links only to those. */
+  const mayOpen = (principal: Principal) => (paths: readonly string[]) =>
+    opened(principal, paths);
 
   const subpagesOf = (page: CatalogPage) =>
     page.subpages.flatMap((path) => {
@@ -1069,17 +1062,13 @@ export function createPageService({
             visibleSections(page.sections, allowed, new Set(queryable)),
           );
           // One limited figure never takes the links of every page with it.
-          const opened = new Set(visible.map(({ path }) => path));
           const { pages: shown, masking } = await readableFigures(
             {
               pool,
               authorizer,
               catalog,
               placements,
-              mayOpen: (paths) =>
-                Promise.resolve(
-                  new Set(paths.filter((path) => opened.has(path))),
-                ),
+              mayOpen: mayOpen(principal),
             },
             principal,
             readable,

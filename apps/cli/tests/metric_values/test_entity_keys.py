@@ -126,3 +126,88 @@ def test_a_tagged_key_is_refused(tmp_path: Path) -> None:
     meta = "        config: {meta: {policy_tags: [pii]}}\n"
     (finding,) = tagged(project(tmp_path, meta=meta))
     assert finding["value"] == "late_orders.customer_id"
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "table: {rows: people.person, link: 'people/[person]', columns: [people.name]}",
+        "table: {rows: [people.name, {dimension: people.person, "
+        "link: 'people/[person]'}], columns: [people.name]}",
+        "table: {rows: people.name, columns: [{dimension: people.name, "
+        "key: people.person, link: 'people/[person]'}]}",
+        "table: {rows: people.name, columns: [{dimension: people.person, "
+        "link: 'people/[person]'}]}",
+        "map: {points: people.person, link: 'people/[person]'}",
+        # A field without its model is one of the rows' model, or any so named.
+        "table: {rows: people.name, columns: [{dimension: name, "
+        "key: person, link: 'people/[person]'}]}",
+        "table: {rows: people.name, columns: [{dimension: person, "
+        "link: 'people/[person]'}]}",
+        "table: {rows: person, link: 'people/[person]', columns: [name]}",
+        # The rows are one field and the page opens by the model's own key.
+        "table: {rows: people.name, link: 'people/[name]', columns: [people.name]}",
+    ],
+)
+def test_a_link_by_a_tagged_key_is_refused(tmp_path: Path, block: str) -> None:
+    root = project(tmp_path)
+    people = """
+Model people {
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'marts.dim_people'
+  TAG
+  dimension person {
+    label: 'Person' type: 'text' primary_key: true
+    definition: @sql {{ #SOURCE.email }} ;;
+  }
+  dimension name {
+    label: 'Name' type: 'text' definition: @sql {{ #SOURCE.name }} ;;
+  }
+}
+"""
+    marts = root / "transform/models/marts.yml"
+    marts.write_text(
+        marts.read_text() + "  - name: dim_people\n    columns:\n"
+        "      - {name: email, data_type: text}\n"
+        "      - {name: name, data_type: text}\n"
+    )
+    page = root / "pages/people.yml"
+    page.write_text(f"page: People\nsections:\n  - blocks:\n      - {block}\n")
+    code = codes.POLICY_TAGS_ENTITY_KEY_TAGGED
+    model = root / "semantic/people.model.aml"
+    model.write_text(people.replace("TAG", ""))
+    assert [each for each in tag_findings(root) if each["code"] == code] == []
+    model.write_text(people.replace("TAG", "@tag('policy:pii')"))
+    (finding,) = [each for each in tag_findings(root) if each["code"] == code]
+    assert (finding["value"], finding["line"]) == ("people.person", 4)
+    assert "people/[" in str(finding["suggestion"])
+
+
+def test_a_key_whose_page_is_read_by_a_tagged_field_is_refused(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    model = root / "semantic/shop.model.aml"
+    model.write_text(
+        AML.replace(
+            "  dimension customer {", "  @tag('policy:pii')\n  dimension customer {"
+        )
+    )
+    code = codes.POLICY_TAGS_ENTITY_KEY_TAGGED
+    (finding,) = [each for each in tag_findings(root) if each["code"] == code]
+    assert finding["value"] == "customers.customer"
+
+
+def test_a_key_made_of_a_tagged_field_is_refused(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    model = root / "semantic/shop.model.aml"
+    whole = "definition: @sql {{ #SOURCE.customer_id }} ;;\n  }\n"
+    email = f"  dimension email {{\n    label: 'Email' type: 'text' {whole}"
+    text = AML.replace(
+        whole, f"definition: @sql lower({{{{ email }}}}) ;;\n  }}\nTAG{email}", 1
+    )
+    code = codes.POLICY_TAGS_ENTITY_KEY_TAGGED
+    model.write_text(text.replace("TAG", ""))
+    assert [each for each in tag_findings(root) if each["code"] == code] == []
+    model.write_text(text.replace("TAG", "  @tag('policy:pii')\n"))
+    (finding,) = [each for each in tag_findings(root) if each["code"] == code]
+    assert finding["value"] == "customers.customer"

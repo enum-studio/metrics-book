@@ -1,0 +1,114 @@
+page: Every key of a table and a pivot
+subtitle: A page for the tests, not for a reader.
+labels: [reviewed]
+hint: Every key a page file may write stands on one of these pages.
+exports: [present, markdown, pdf, pptx, png]
+csv: true
+filters:
+  - period
+  - compare
+  - channel
+  - { name: delivery, show: always }
+sections:
+  - title: Tables
+    hint: The hint of a section.
+    blocks:
+      # Split by buttons, with every key of a split and a filter of its own.
+      - table:
+          rows:
+            - dimension: dim_products_base__products.product
+              button: Product
+              label: dim_products_base__products.product_title
+              link: products/[product]
+              breakdown: dim_products_base__products.product_subcategory
+            - dimension: fct_orders_base__orders.channel
+              button: Channel
+              filter: channel
+          dataset: ecommerce_sales
+          columns: [total_net_sales_excl_vat]
+      # Rows that open, with every key of a metric column.
+      - table:
+          hint: The hint of a table.
+          width: full
+          rows: dim_products_base__products.product
+          label: dim_products_base__products.product_title
+          breakdown: dim_products_base__products.product_subcategory
+          link: products/[product]
+          dataset: ecommerce_sales
+          sort: total_gross_sales_excl_vat
+          direction: desc
+          columns:
+            - metric: total_gross_sales_excl_vat
+              bar: true
+              hide_when_all_zero: true
+            - metric: total_net_sales_excl_vat
+              label: Danish sales
+              where: { country: DK }
+            - metric: total_refunds_excl_vat
+              change: percent
+              change_min: 5
+          search: true
+          csv: true
+          page_size: 10
+          sortable: true
+          screen: collapsed
+          totals: true
+          exports: [present]
+      # A column that opens the page of what it names, by its key and by itself.
+      - table:
+          rows: fct_orders_base__orders.order
+          label: fct_orders_base__orders.order_number
+          columns:
+            - dimension: dim_orders_base__shipping_cities.shipping_city
+              label: City
+              link: operations/city/[city]
+              key: dim_orders_base__shipping_cities.city
+            - number_of_orders
+            - { record: order_note, show: latest }
+          segments: { fulfillment_status: [fulfilled, partial] }
+          actions: [add_order_note]
+      # Rows that narrow the page.
+      - table:
+          rows: fct_orders_base__orders.channel
+          filter: channel
+          period: false
+          columns: [number_of_orders]
+      # Drawn by a script, with the role of each column and the metrics it names.
+      - table:
+          rows: fct_orders_base__orders.channel
+          dataset: ecommerce_sales
+          draw: every_key
+          metrics: [ecommerce_site.conversion_rate]
+          columns:
+            - { metric: number_of_orders, role: own }
+            - {
+                dimension: fct_orders_base__orders.shipping_country_code,
+                role: group,
+              }
+      - pivot:
+          hint: The hint of a pivot.
+          width: full
+          rows: fct_orders_base__orders.channel
+          columns: fct_orders_base__orders.shipping_country_code
+          metrics: [number_of_orders]
+          dataset: ecommerce_sales
+          heat: true
+          totals: true
+          csv: true
+          exports: [present]
+      # Figures that a filter of the page does not reach.
+      - table:
+          rows: dim_ecommerce_high_level__channels.channel
+          columns: [total_marketing_spend_excl_vat]
+          segments: { mine: dim_ecommerce_high_level__channels.channel }
+          ignores: { total_marketing_spend_excl_vat: [channel, delivery] }
+      - pivot:
+          rows: dim_ecommerce_high_level__channels.channel
+          columns: fct_marketing_base__ad_spend.platform
+          metrics: [total_marketing_spend_excl_vat]
+          ignores: { total_marketing_spend_excl_vat: [channel, delivery] }
+      - pivot:
+          rows: fct_orders_base__orders.channel
+          columns: fct_orders_base__orders.shipping_country_code
+          metrics: [number_of_orders]
+          draw: every_key

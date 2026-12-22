@@ -112,6 +112,7 @@ and add a line under Changes. Do not delete the row.
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
+| `partial_build_view_skipped` | current |
 | `quality.documentation_missing` | current |
 | `quality.freshness_missing` | current |
 | `quality.manifest_unavailable` | current |
@@ -287,6 +288,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.value_names_tagged` | current |
 | `policy_tags.entity_key_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
+| `policy_tags.value_tones_tagged` | current |
 | `metric_values.rows_unknown_model` | current |
 | `metric_values.rows_no_key` | current |
 | `metric_values.rows_repeat` | current |
@@ -361,6 +363,7 @@ and add a line under Changes. Do not delete the row.
 | `build.dbt_path_outside` | current |
 | `build.target_requires_env` | current |
 | `build.target_requires_postgres` | current |
+| `build.uncommitted_files` | current |
 | `check.test_image` | current |
 | `check.deadline` | current |
 | `check.duration_exceeded` | current |
@@ -529,6 +532,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.hidden_dimension` | current |
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
+| `pages.link_spelling` | current |
 | `pages.link_self` | current |
 | `pages.link_draw` | current |
 | `pages.link_period_differs` | current |
@@ -1078,6 +1082,11 @@ written. The suggestion is to remove them.
 order lists values a policy tag masks, and it reaches every reader of a page
 as written. The suggestion is to remove it: the values then sort on their own.
 
+`policy_tags.value_tones_tagged`: field
+`semantic/metric_values.yml:value_tones.<dimension>`, value the dimension. The
+tones list values a policy tag masks, and they are sent with the page as written.
+The suggestion is to remove them.
+
 `policy_tags.upstream_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
 value the upstream column. A tag on a model column is on every column it passes
 through unchanged or renamed too, so an upstream preview never shows what the
@@ -1203,6 +1212,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   warehouse, or was made from other `transform/` files than the commit's. Field: the
   first file that differs. Value: how many differ. Suggestion: run `mb build` again;
   if it refuses again, build once with an empty Docker build cache.
+- `build.uncommitted_files`: `mb build` stamps the images with the project's commit,
+  and a file that goes into one is not as that commit has it: changed, deleted, new,
+  or ignored by git. Field: the first such file. Value: how many. The rule names up
+  to ten and `details.files` names all. Suggestion: commit them, or restore or remove
+  them, then run `mb build` again. The core checkout of `--core` is not compared, and
+  `mb dev up` builds the files as they are.
 - `build.dbt_path_outside`: a `*-paths` key of `transform/dbt_project.yml` or of a
   package, or a link in `transform/`, leads out of `transform/`, or the path is
   written with Jinja or `..`. The jobs image keeps dbt's work until a file in
@@ -1247,6 +1262,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.
+- 2026-12-22: `pages.link_spelling` added. A `prose` text may link to a page as
+  `[words](/pages/<path>)`, and no other spelling passes. `pages.unknown_page`
+  also covers this link: a page of the project that opens without a key.
+- 2026-12-22: `build.uncommitted_files` added. `mb build` built uncommitted files into
+  images stamped with the commit, and the worker takes that stamp for the same code.
+  It now refuses them before any image is built.
 - 2026-12-22: `pages.link_parameter`, `pages.hidden_dimension` and `pages.link_draw`
   also cover a table column's `link`: its key is named like the linked page's
   parameter or declared under `entity_keys`, is not hidden, and the table is not
@@ -1485,6 +1506,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-14: `pages.table_dataset` no longer refuses metric columns of several
   datasets. It refuses a metric whose dataset does not hold the table's rows or
   a filter the page shows, and names the missing field.
+- 2026-12-22: `policy_tags.value_tones_tagged` added. `mb check` refuses
+  `value_tones` in `semantic/metric_values.yml` over a dimension carrying a
+  policy tag, since the tones are sent with the page unmasked.
 - 2026-12-14: `policy_tags.value_order_tagged` added. `mb check` refuses a
   `value_order` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the order is sent with the page unmasked.

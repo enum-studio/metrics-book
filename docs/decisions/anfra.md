@@ -1,9 +1,9 @@
-# anfra 0.26.0 on the Parquet hand-off
+# anfra 0.28.0 on the Parquet hand-off
 
-The core pins anfra 0.26.0. The image's multi-platform digest is
-`sha256:cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5`.
-Why 0.26.0, and what it changes: [upgrade_0_26.md](anfra/upgrade_0_26.md).
-The SDK is at 0.26.0 too.
+The core pins anfra 0.28.0. The image's multi-platform digest is
+`sha256:88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160`.
+Why 0.28.0, and what it and 0.27.0 change: [upgrade_0_28.md](anfra/upgrade_0_28.md).
+The SDK is at 0.28.0 too.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
 ## Comparing the numbers across a pin change, 16 December 2026
@@ -39,7 +39,7 @@ the numbers were compared instead.
 
 anfra compiles in one Node sidecar per process, one compile at a time: three
 compiles at once each take about twice as long (holistics/anfra#199). That
-still holds on 0.26.0. When this was decided, every `/core.query` compiled in
+still holds on 0.28.0, whose anfra-node runs one worker. When this was decided, every `/core.query` compiled in
 anfra, even when the api held its SQL. Since 14 December the api sends the SQL
 it compiled and proved
 ([the design](../specs/2026-12-13-run-compiled-sql.md)), so only first
@@ -96,8 +96,12 @@ sized by anfra itself, is simpler.
 ### What goes when the worker pool ships
 
 On 15 December 2026 anfra's maintainers advised against running the compiler
-processes ourselves and asked us to wait for the pool. We add nothing to the
-replicas until then. With the pool, these go:
+processes ourselves and asked us to wait for the pool. It shipped in 0.28.0,
+with one worker for the anfra-node that anfra starts
+([upgrade_0_28.md](anfra/upgrade_0_28.md#the-worker-pool-one-worker-as-anfra-sets-it)),
+so each process still compiles one query at a time and the replicas stay. More
+workers take `ANFRA_NODE_ENV_ANFRA_WORKERS`, and each keeps its own copy of the
+program. With more workers, these go:
 - the replicas in `stack/compose.yml`, `MB_HOST_ANFRA_PROCESSES`, and the split
   of anfra's memory and cores between them in `mb sizing`;
 - `apps/api/src/semantic/anfra-processes.ts` and `anfra-process-count.ts`:
@@ -175,6 +179,16 @@ and `klauspost/compress` 1.20.2 or later.
 On 15 December 2026 the pin moved to 0.26.0. Its `go.mod` still names
 `golang.org/x/net` v0.59.0, and anfra-canal is unchanged at v1.2.0, so the
 findings and the rule above stand (holistics/anfra#209).
+
+On 22 December 2026 the pin moved to 0.28.0. trivy 0.76.1 on 22 December found
+the same fixable HIGH Go findings on 0.26.0 and 0.28.0: 8 in
+`/usr/local/bin/anfra` (`golang.org/x/net` v0.59.0 and Go 1.27.3's standard
+library) and 7 in anfra-canal, now v1.3.0 (`golang.org/x/net` v0.60.0,
+`klauspost/compress` v1.18.7 and Go 1.26.10's standard library). The Go
+standard library findings came into trivy's database after the 0.26.0 scan, and
+are fixed in Go 1.26.12 and 1.27.5. The upstream image's Debian base had 9 fixable HIGH findings on 0.26.0
+and has none on 0.28.0. The rule above stands, and it now also waits for a
+build on Go 1.26.12 or 1.27.5 or later.
 
 ## Serve the sidecars from the image
 
@@ -1563,7 +1577,7 @@ What the core does:
 
    A failed check counts by what `anfra status --json` says:
 
-   | `server.state` | What anfra 0.26.0 says it for | Counts | Checks until the stop |
+   | `server.state` | What anfra 0.28.0 says it for | Counts | Checks until the stop |
    | --- | --- | --- | --- |
    | `degraded` | the server answers and a sidecar does not, such as a killed one | 3 | 4, about 20 seconds |
    | anything else, such as `not_running` | the server missed the 500 ms its `/health` gets, or is gone | 1 | 12, about a minute |

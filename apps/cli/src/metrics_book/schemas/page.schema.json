@@ -1119,7 +1119,7 @@
         }
       },
       "required": ["text"],
-      "description": "Markdown with governed metric and term links.",
+      "description": "Markdown with governed metric and term links. [words](/pages/<path>) opens a page of the project; a reader who may not open that page gets the words alone.",
       "examples": [
         {
           "text": "Read [[number_of_partners]]."

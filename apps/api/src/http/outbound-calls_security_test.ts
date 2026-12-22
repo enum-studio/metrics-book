@@ -340,6 +340,8 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureOf"],
     ["@metrics-book/charts/page-queries", "services/page-figures.ts", "columnsOf"],
     ["@metrics-book/charts/page-queries", "services/page-figures.ts", "tableDataset"],
+    // What a table's links say its rows are: it reads the inputs it is given.
+    ["@metrics-book/charts/page-queries", "services/page-figures.ts", "tableKeyed"],
     ["@metrics-book/charts/page-queries", "services/page-figures.ts", "tableSortColumn"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "columnsOf"],
     // The names a page shows: a table's columns from the page's own inputs, and

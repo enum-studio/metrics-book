@@ -1,4 +1,8 @@
-import { tooltipColours, type TooltipLook } from "@metrics-book/charts";
+import {
+  tooltipColours,
+  type TooltipLook,
+  type ValueTone,
+} from "@metrics-book/charts";
 import { useMemo } from "react";
 import { useShownTheme } from "../shell/theme";
 
@@ -22,6 +26,8 @@ export type ChartTheme = {
   roles: Readonly<Record<Role, string>>;
   /** cat-1 to cat-8, in order: a colour follows its entity, and the list is never cycled. */
   categorical: readonly string[];
+  /** The fill of a value that is a state (value_tones). */
+  tones: Readonly<Record<ValueTone, string>>;
   /** The look's tooltip style, raised or inverse, as the page shows it now. */
   tooltip: TooltipLook;
   /** The current and comparison lines' widths in px, from the brand's charts.line. */
@@ -62,20 +68,37 @@ export function readChartTheme(
   const radius = (name: string) =>
     Number.parseFloat(style.getPropertyValue(name)) || 0;
   const bold = root.getAttribute("data-chart-line") === "bold";
-  // look.css sets the tooltip's two tokens; one written before they existed draws raised.
+  // look.css sets the tooltip's two tokens and palette.css the tones; one written
+  // before they existed draws raised, and with the palette's own red and green.
   const optional = (name: string, fallback: string): string =>
     style.getPropertyValue(`--${name}`).trim() || fallback;
+  const tones = {
+    bad: optional("mb-tone-bad", roles.worse),
+    watch: optional("mb-tone-watch", categorical[3] ?? roles.plan),
+    fine: optional("mb-tone-fine", roles.better),
+  };
   // The brand's charts.tooltip turns a chart's tooltip around whatever the look's
   // tooltip.style is: the palette's ink on its surface, a pair it holds to 4.5:1.
-  const chartInverse = root.getAttribute("data-chart-tooltip") === "inverse";
+  // Its `dark` is a dark tooltip in both modes: inverse in light, raised in dark.
+  const asked = root.getAttribute("data-chart-tooltip");
+  const dark = root.classList.contains("dark");
+  const chartInverse = asked === "inverse" || (asked === "dark" && !dark);
+  const chartRaised = asked === "dark" && dark;
   const inverse =
-    chartInverse || root.getAttribute("data-tooltip") === "inverse";
+    chartInverse ||
+    (!chartRaised && root.getAttribute("data-tooltip") === "inverse");
   const ground = chartInverse
     ? roles.ink
-    : optional("mb-tooltip-ground", roles["surface-raised"]);
+    : chartRaised
+      ? roles["surface-raised"]
+      : optional("mb-tooltip-ground", roles["surface-raised"]);
   const tooltip: TooltipLook = {
     ground,
-    ink: chartInverse ? roles.surface : optional("mb-tooltip-ink", roles.ink),
+    ink: chartInverse
+      ? roles.surface
+      : chartRaised
+        ? roles.ink
+        : optional("mb-tooltip-ink", roles.ink),
     // An inverse tooltip is its own edge; a raised one has the hairline.
     border: inverse ? ground : roles.border,
   };
@@ -88,6 +111,7 @@ export function readChartTheme(
   return {
     roles,
     categorical,
+    tones,
     tooltip,
     lines: LINE_WIDTHS[bold ? "bold" : "regular"],
     font: read("font-text"),
@@ -99,8 +123,8 @@ export function readChartTheme(
       tooltip: {
         renderMode: "richText",
         ...tooltipColours(tooltip),
-        // charts.tooltip's inverse tooltip has the control's round corners.
-        ...(chartInverse
+        // charts.tooltip's own tooltips have the control's round corners.
+        ...(chartInverse || chartRaised
           ? { borderRadius: radius("--radius-control"), padding: [8, 12] }
           : {}),
       },

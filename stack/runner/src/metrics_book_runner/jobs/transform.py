@@ -52,6 +52,7 @@ from typing import Any
 from metrics_book.dbt_profile import write_profile
 from metrics_book.output.codes import (
     PARTIAL_BUILD_SYNCED_MART_SKIPPED,
+    PARTIAL_BUILD_VIEW_SKIPPED,
     TRANSFORM_FULL_REFRESH_INVALID,
     TRANSFORM_SELECTOR_INVALID,
 )
@@ -86,6 +87,8 @@ from metrics_book_runner.warehouses import (
 DBT = Path(sys.executable).with_name("dbt")
 # The step publish looks for: a run's marts are served only once it passed.
 BUILD_STEP = "dbt build"
+# How many views a refusal names before it names the selector for all of them.
+NAMED_VIEWS = 10
 # dbt projects branch on target.name; a run is production, never dev.
 TARGET_NAME = "prod"
 # Every status dbt gives a model (dbt.artifacts.schemas.results.RunStatus).
@@ -284,6 +287,8 @@ class Plan:
     building: tuple[str, ...] | None = None
     changed: tuple[str, ...] | None = None
     old_rows: tuple[str, ...] = ()
+    # What changed itself, without what is downstream of it.
+    changed_sql: tuple[str, ...] | None = None
     # Only for a build of no node: dbt warns that nothing matches, and a project's
     # warn_error would turn that into a failure. A build of a node keeps its warnings.
     quiet: tuple[str, ...] = ()
@@ -423,6 +428,15 @@ def plan(
     queries = {"asked": asked, "building": final}
     if start is not None:
         queries["changed"] = [*excluded, *state, "--select", "state:modified+"]
+        folder = run_dir / "state"
+        if start.views:
+            folder /= dbt_select.VIEWS_FOLDER
+        # A whole build asks too. One that fails skips views, and its bundle says
+        # which of them still have the SQL they had (baseline.after_build).
+        queries["changed_sql"] = [
+            *excluded,
+            *("--state", str(folder), "--select", "state:modified"),
+        ]
     answered = ask_dbt(
         context,
         SELECT_STEP,
@@ -433,6 +447,8 @@ def plan(
         shared,
         environment,
     )
+    # Before the build: a model's SQL can write files in this folder.
+    KEPT_PARSE.keep(context, run_dir / "target")
     before = start
     if refused := everything_changed(
         context, start, answered, run_dir, nothing="Nothing was built."
@@ -452,12 +468,25 @@ def plan(
     building = found["building"]
     changed = None if start is None else found.get("changed")
     assert building is not None
+    changed_sql: set[str] | None = None
+    if start is not None and (own := found.get("changed_sql")) is not None:
+        changed_sql = baseline.with_changed_sql(start, manifest, own)
     known = set(synced) & manifest_mart_nodes(manifest).keys()
     if chosen:
         try:
             refuse_synced_marts(sorted(known - set(building)))
         except RefusalError as refused:
             raise refuse_step(context, SELECT_STEP, refused) from None
+        # A benchmark builds in an empty warehouse, where no view is left.
+        if compares(context) and (before is not None or built_before(context)):
+            left = baseline.left_out_views(before, manifest, building, changed_sql)
+            if views := node_ids(context, manifest, left):
+                # Without a comparison only a whole build gives the next run one.
+                unknown = changed_sql is None
+                whole = baseline.whole_command(context) if unknown else None
+                raise refuse_step(
+                    context, SELECT_STEP, skipped_views(chosen, views, whole)
+                )
     if added := sorted(known - set(found["asked"] or ())):
         record["synced_marts_added"] = added
         print(f"transform: also building what a sync sends: {', '.join(added)}")
@@ -479,6 +508,7 @@ def plan(
         tuple(building),
         None if changed is None else tuple(changed),
         tuple(old_rows),
+        None if changed_sql is None else tuple(sorted(changed_sql)),
         # The answer comes from a process that ran the project's code: it names one
         # of three ways and gives no flag or variable of its own.
         *(() if building else dbt_select.QUIET.get(answered["quiet"], ())),
@@ -619,6 +649,7 @@ def run(context: JobContext) -> None:
                 start=start,
                 building=planned.building,
                 changed=planned.changed,
+                changed_sql=planned.changed_sql,
             )
 
         # Part of a project whose marts are served, but not known node by node,
@@ -681,13 +712,15 @@ def run(context: JobContext) -> None:
         record_tests(context, run_dir)
         if chosen:
             refuse_skipped_marts(context, run_dir)
+            if planned.building is None and compares(context):
+                # dbt built what it could not list, so no view was checked.
+                raise skipped_views(chosen, (), baseline.whole_command(context))
         save_manifest(
             context,
             run_dir / "target" / "manifest.json",
             carried_from=carried_from,
             baseline=describe if known else None,
         )
-        KEPT_PARSE.keep(context, run_dir / "target")
 
 
 @contextmanager
@@ -756,6 +789,54 @@ def refuse_synced_marts(skipped: Sequence[str]) -> None:
             )
         ],
         f"{PARTIAL_BUILD_SYNCED_MART_SKIPPED}: {', '.join(skipped)}",
+    )
+
+
+def built_before(context: JobContext) -> bool:
+    """Whether a build before this one may have left a view, published or not."""
+    if context.warehouse.current_run() is not None:
+        return True
+    row = context.connection.execute(
+        "select exists (select from run_step s join run r on r.id = s.run_id "
+        "where r.trigger <> 'bench' and s.kind = 'dbt_build' and s.run_id <> %s)",
+        (context.run_id,),
+    ).fetchone()
+    return row != (False,)
+
+
+def skipped_views(
+    chosen: Mapping[str, str], views: Sequence[str], whole: str | None
+) -> RefusalError:
+    """The refusal of a selection that leaves out a view whose SQL changed, or, with
+    the command that builds everything, one where nothing shows whether it did."""
+    names = [unique_id.split(".", 2)[2] for unique_id in views]
+    # A list too long to copy gets the selector that holds all of them: a model that
+    # was a view and is a table now is not under config.materialized:view.
+    adding = " ".join(names) if len(names) <= NAMED_VIEWS else "state:modified+"
+    ways = [f"add to select: {adding}"] if "select" in chosen else []
+    if "exclude" in chosen:
+        ways.append("leave them out of exclude")
+    suggestion = (
+        f"Build these views in the same run: {', and '.join(ways)}."
+        if whole is None
+        else f"Build everything once: {whole}"
+    )
+    shown = " ".join(names[:NAMED_VIEWS]) or "dbt did not list what it would build"
+    if len(names) > NAMED_VIEWS:
+        shown += f" and {len(names) - NAMED_VIEWS} more"
+    return RefusalError(
+        [
+            Refusal(
+                PARTIAL_BUILD_VIEW_SKIPPED,
+                "args.select" if "select" in chosen else "args.exclude",
+                (" ".join(views) or shown)[:256],
+                "A view keeps the SQL of its last build, while the policy tag check "
+                "reads the SQL the project has now. So a run builds every view "
+                "whose SQL changed, or whose last SQL is not on record.",
+                suggestion,
+            )
+        ],
+        f"{PARTIAL_BUILD_VIEW_SKIPPED}: {shown}. {suggestion}",
     )
 
 

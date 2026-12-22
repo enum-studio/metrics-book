@@ -162,6 +162,7 @@ build.disk_floor
 build.duckdb_headroom
 build.target_requires_env
 build.target_requires_postgres
+build.uncommitted_files
 chain_argument_unknown
 chain_load_incomplete
 chain_skip_load_invalid
@@ -510,6 +511,7 @@ palette.unknown
 partial_build_mart_unserved
 partial_build_synced_mart_skipped
 partial_build_unsupported
+partial_build_view_skipped
 perf_rules_invalid
 perf_rules_stale
 pins.limit

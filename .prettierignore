@@ -15,6 +15,9 @@ templates/*/warehouse_objects.json
 /apps/cli/src/metrics_book/assets/app_guides/
 /apps/cli/src/metrics_book/assets/kit/
 
+# Written by apps/cli/tests/pages/test_every_key.py, which holds it to that.
+/apps/api/test/every-page-key.json
+
 # The kit.css and step_chart.js core 0.1.2 shipped, byte for byte: tests hold
 # them to what shipped.
 /apps/cli/tests/upgrade/kit-0.1.0.css

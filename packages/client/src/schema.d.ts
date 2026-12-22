@@ -25154,6 +25154,9 @@ export interface operations {
                   [key: string]: string;
                 };
                 order?: string[];
+                tones?: {
+                  [key: string]: "bad" | "watch" | "fine";
+                };
               };
             };
           };
@@ -29886,6 +29889,9 @@ export interface operations {
                   [key: string]: string;
                 };
                 order?: string[];
+                tones?: {
+                  [key: string]: "bad" | "watch" | "fine";
+                };
               };
             };
           };

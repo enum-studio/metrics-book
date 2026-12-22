@@ -30,6 +30,12 @@ CORE_ANFRA_SETTINGS = "aql:\n  compiler:\n    version: v2\n"
 # Validating compiles against the models alone, so the file the marts' data source
 # names never has to exist.
 NO_DATABASE = Path("/nonexistent/serve.duckdb")
+# Since anfra 0.27 its validate warns of a report that lists no datasets in an
+# anfra-datasets meta: anfra's own console would refuse its queries. The core
+# serves every report through the api, which names no data app and decides each
+# dataset itself, so the warning does not apply and mb check leaves it out
+# (docs/decisions/anfra/upgrade_0_28.md).
+DATA_APP_VALIDATOR = "data_app"
 
 
 @dataclass(frozen=True)
@@ -217,6 +223,8 @@ def _complaints(
         for d in document.get("diagnostics") or []
     ]
     for report in document.get("reports") or []:
+        if report.get("validator") == DATA_APP_VALIDATOR:
+            continue
         trace = report.get("trace") or []
         line = trace[0]["loc"]["line"] if trace else 1
         complaints.append((report.get("filePath"), line, report["message"].strip()))

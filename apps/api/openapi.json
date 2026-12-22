@@ -47962,6 +47962,16 @@
                               "type": "string"
                             },
                             "type": "array"
+                          },
+                          "tones": {
+                            "additionalProperties": {
+                              "enum": ["bad", "watch", "fine"],
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
                           }
                         },
                         "type": "object"
@@ -56919,6 +56929,16 @@
                               "type": "string"
                             },
                             "type": "array"
+                          },
+                          "tones": {
+                            "additionalProperties": {
+                              "enum": ["bad", "watch", "fine"],
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
                           }
                         },
                         "type": "object"

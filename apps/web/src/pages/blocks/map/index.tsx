@@ -45,6 +45,7 @@ import {
 } from "../../viewer";
 import { MetricSelect } from "../metric-select";
 import { usePageDefinition } from "../records/data";
+import { usePageValueNames } from "../../value-names";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import type { CityProps } from "./city";
@@ -321,6 +322,7 @@ function PlainMap(
   // They also share one colour for each category.
   const named = useNamedPoints(answer?.points, inputs);
   const namedOther = useNamedPoints(other?.points, inputs);
+  const values = usePageValueNames()[String(inputs.category)];
   const { fit, scale, categories, counts, place } = useMemo(() => {
     const everyPoint = [answer, other].flatMap(
       (each: MapAnswer | undefined) => each?.points ?? [],
@@ -338,9 +340,9 @@ function PlainMap(
       place,
       fit: place?.bounds ?? fitBounds(everyPlace),
       scale: valueRange(everyPoint),
-      categories: categoryNames(everyPoint),
+      categories: categoryNames(everyPoint, values),
     };
-  }, [answer, other, heatPoints, places, asked, inputs.opens]);
+  }, [answer, other, heatPoints, places, asked, inputs.opens, values]);
   const fitKey = JSON.stringify(fit);
   const roam = roamed?.fit === fitKey ? roamed.roam : null;
   const onRoam = useCallback(
@@ -529,12 +531,11 @@ function PlainMap(
       {answer.points.length === 0 ? (
         <BlockEmpty
           filtered
+          dated={answer.dated}
           nothing={
             choices.length === 1 && answer.data.rows.length === 0 && noHeat
           }
-        >
-          No points in this period.
-        </BlockEmpty>
+        />
       ) : (
         <div
           className={
@@ -574,6 +575,7 @@ function PlainMap(
                       scale={scale}
                       fit={fit}
                       categories={categories}
+                      values={values}
                       metric={answer.label}
                       format={text}
                       label={`${answer.label} by place, ${half.name.toLowerCase()}. The points in view are listed ${wide ? "beside" : "below"} the map.`}
