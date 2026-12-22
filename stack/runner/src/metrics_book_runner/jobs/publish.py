@@ -156,8 +156,10 @@ def publish_built(
             # as the default it ignores.
             **({"tables_later": True} if tables_later else {}),
         )
-    except (WarehouseRefusal, StepRefusal):
-        # A disk under the build floor refuses as a step does, before any switch.
+    except (WarehouseError, StepRefusal):
+        # A disk under the build floor refuses as a step does, and a failed copy
+        # of the marts as a warehouse error, both before any switch. Whether the
+        # switch landed is read from the warehouse, never from the error's class.
         abandon_unless_switched(context, run_id, started_at, served_before)
         raise
     try:

@@ -22,7 +22,7 @@ from metrics_book_runner.cli import take_and_run
 from metrics_book_runner.jobs import rollback
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.warehouses import Warehouse, WarehouseError
-from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse, copy_refusal
 from metrics_book_runner.warehouses.lake_generation import CATALOG_COPY
 
 
@@ -829,6 +829,26 @@ def test_a_rollback_the_warehouse_refuses_without_switching_clears_its_intent(
     (runs.warehouse.marts / target).chmod(0o2770)
     status, _, _ = attempt(runs, current)
     assert status == "RollbackError: export_unsealed_generation"
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 0
+    assert pending(database) == []
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_rollback_whose_copy_fails_before_the_switch_clears_its_intent(
+    runs: Runs, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#565: a failed copy is a plain WarehouseError, not a refusal. It never
+    switched, so it leaves no pending intent behind."""
+    _, target, current = three_runs(runs)
+
+    def fail(warehouse: Warehouse, **kwargs: object) -> str:
+        raise copy_refusal("export_disk_full", "copy_bytes", 1)
+
+    monkeypatch.setattr(type(runs.warehouse), "rollback", fail)
+    status, _, _ = attempt(runs, current)
+    assert status.startswith("RollbackError"), status
     assert runs.warehouse.current_run() == current
     assert intents_of(database, target) == 0
     assert pending(database) == []

@@ -127,6 +127,12 @@ def run(context: JobContext) -> None:
                 ],
             )
             raise RollbackError(error.code) from None
+        except WarehouseError:
+            # A failed copy is a plain warehouse error. The intent is cleared
+            # only while the warehouse still serves what it served before.
+            abandon_unless_switched(context, target, started_at, actual)
+            raise
+
         with context.connection.transaction():
             context.record_step(
                 "rollback",

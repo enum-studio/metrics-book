@@ -26,8 +26,8 @@ from metrics_book_runner.disk_floor import floor_refusal
 from metrics_book_runner.jobs import publish, rollback, transform
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.refusals import StepRefusal
-from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
-from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseRefusal
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse, copy_refusal
 
 
 def test_a_view_in_the_marts_folder_is_not_served_as_a_mart(
@@ -600,18 +600,20 @@ def test_publish_survives_an_enqueue_refusal(runs: Runs, database: "Database") -
             suggestion="Use distinct lower snake case aliases in the dbt manifest.",
         ),
         floor_refusal(1, 2),
+        copy_refusal("export_disk_full", "copy_bytes", 1),
+        copy_refusal("export_stalled", "copy_seconds", 300),
     ],
-    ids=["warehouse", "disk_floor"],
+    ids=["warehouse", "disk_floor", "copy_disk_full", "copy_stalled"],
 )
 def test_a_publish_the_warehouse_refuses_without_switching_clears_its_intent(
     runs: Runs,
     monkeypatch: pytest.MonkeyPatch,
     database: "Database",
-    refusal: WarehouseRefusal | StepRefusal,
+    refusal: WarehouseError | StepRefusal,
 ) -> None:
     """Round 6 general L2: a refused publish that never switched leaves no
     pending intent, so data exits are not over-masked or refused until the
-    next run."""
+    next run. A failed copy of the marts is a plain WarehouseError (#565)."""
     import psycopg
 
     previous = build_and_publish(runs)
