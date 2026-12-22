@@ -78,7 +78,7 @@ const route = (
           return h(CustomFrame, {
             script, data: [], datasets: {}, actions: [],
             brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: ${JSON.stringify(variant.inputs ?? {})},
-            filters: {input: {conditions: []}, range: {start: "2026-12-01", end: "2026-12-31"}}, parameter: null, width: "full", theme: "light",
+            filters: {input: {filters: []}, range: {start: "2026-12-01", end: "2026-12-31"}}, parameter: null, width: "full", theme: "light",
             figures: made,
           });
         }
