@@ -408,6 +408,16 @@ def live_bytes(connection: Any) -> int:
     return int(connection.execute(live_bytes_statement(ALIAS)).fetchone()[0])
 
 
+def catalog_bytes(folder: Path) -> int:
+    """What the catalog takes. The copy writes a new one beside it, and DuckLake keeps
+    a table's few rows there, not in a data file."""
+    return sum(
+        path.stat().st_size
+        for path in (folder / CATALOG, folder / f"{CATALOG}.wal")
+        if path.exists()
+    )
+
+
 def refuse_without_room(folder: Path, needed: int, kept: int) -> None:
     """A copy stands beside the lake it was made from, and leaves `kept` free: the
     floor, and what the build after it may write."""
@@ -481,7 +491,7 @@ def copy(arguments: list[str]) -> None:
     connection = connect(extension, settings)
     attach(connection, folder / CATALOG, ALIAS, "read_only")
     before = described(connection, ALIAS)
-    needed = live_bytes(connection)
+    needed = live_bytes(connection) + catalog_bytes(folder)
     refuse_without_room(folder, needed, kept)
     data = new_data(folder)
     make(connection, folder / NEW_CATALOG, data, FRESH)
