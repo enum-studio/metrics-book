@@ -90,7 +90,6 @@ def tile_link(
     dated: bool,
     every_date: bool,
     entity_field: str | None,
-    unfolded: bool,
     drawn: bool,
 ) -> TileLink | list[LinkProblem]:
     """The link a tile on page `source` writes, or why it cannot keep to the
@@ -107,17 +106,6 @@ def tile_link(
                 "A drawn block's script decides what a press does, so its "
                 "tiles take no link",
                 "Remove link, or remove draw",
-            )
-        ]
-    if unfolded:
-        return [
-            LinkProblem(
-                at,
-                codes.PAGES_LINK_BREAKDOWN,
-                link,
-                "A tile that unfolds by a breakdown takes no link: one gesture "
-                "per tile",
-                "Give this tile breakdown: none, or remove link",
             )
         ]
     if "[" in link:

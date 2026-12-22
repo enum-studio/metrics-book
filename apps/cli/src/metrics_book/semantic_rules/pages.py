@@ -933,7 +933,6 @@ def check_pages(
             if dataset not in holders if dataset else not holders:
                 continue
             dataset = dataset or min(holders)
-            split = entry.get("breakdown", inputs.get("breakdown"))
             limits = [
                 Where(name, field, where_values(given))
                 for name, given in entry.get("where", {}).items()
@@ -948,7 +947,6 @@ def check_pages(
                 dated=metric_date(values, dataset, bare) is not None,
                 every_date=inputs.get("period") is False,
                 entity_field=owned[0] if owned else None,
-                unfolded=split not in (None, "none"),
                 drawn="draw" in inputs,
             )
             for problem in found if isinstance(found, list) else []:

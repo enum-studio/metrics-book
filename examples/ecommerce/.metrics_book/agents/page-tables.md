@@ -67,7 +67,8 @@ once open tabs were reloaded.
 A tile's number can open the page that lists what it counts: `link:
 retention/at-risk` on a `kpi_tiles` metric entry, beside `where` and `label`. A
 press on the number opens that page with the same group as the number, and the
-metric's name still opens its definition. The page gets every filter it lists:
+metric's name still opens its definition. A tile with a `breakdown` keeps its
+link, folded and unfolded; its parts open nothing. The page gets every filter it lists:
 the tile's `where` values (only those the reader's own filter on that field
 keeps), this page's value for a filter on a field this page filters too, the
 period and comparison, and every other filter cleared, so no default narrows
@@ -75,9 +76,8 @@ it. While the reader has set a filter the opened page does not have, the number
 is no link, so list the tile's page filters on the opened page too. On an entity
 page the key goes to the opened page's filter on the parameter's dimension. `mb check` matches each `where` to the opened page's
 filter by field, not by name, and refuses a link that cannot keep to the group:
-the tile's own page (`pages.link_self`), with `draw` (`pages.link_draw`), on a
-tile that unfolds by a breakdown (`pages.link_breakdown`), a dated metric into a
-page with no period filter (`pages.link_period_missing`), tiles with `period:
+the tile's own page (`pages.link_self`), with `draw` (`pages.link_draw`), a
+dated metric into a page with no period filter (`pages.link_period_missing`), tiles with `period:
 false` into a page with no block that has `period: false`
 (`pages.link_period_differs`), a `where` field or an
 entity parameter the page has no filter on (`pages.link_filter_missing`) or two

@@ -168,9 +168,11 @@ def test_a_drawn_tile_takes_no_link(project: Path) -> None:
     assert codes.PAGES_LINK_DRAW in found(project)
 
 
-def test_a_tile_that_unfolds_takes_no_link(project: Path) -> None:
-    entry = {**DANISH, "breakdown": "is_gift", "link": "sales/orders"}
-    assert codes.PAGES_LINK_BREAKDOWN in refused(project, entry)
+def test_a_tile_that_unfolds_opens_the_same_group(project: Path) -> None:
+    write(project, {**DANISH, "link": "sales/orders"})
+    plain = link_of(project)
+    write(project, {**DANISH, "breakdown": "is_gift", "link": "sales/orders"})
+    assert link_of(project) == plain
 
 
 def test_a_dated_number_needs_the_period_on_the_opened_page(project: Path) -> None:

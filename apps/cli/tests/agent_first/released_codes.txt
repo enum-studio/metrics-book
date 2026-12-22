@@ -426,7 +426,6 @@ pages.header
 pages.hidden_dimension
 pages.hint_needs_title
 pages.hint_too_long
-pages.link_breakdown
 pages.link_draw
 pages.link_field_repeated
 pages.link_filter_missing
