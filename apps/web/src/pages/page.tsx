@@ -44,7 +44,7 @@ import {
   blockChoiceKeys,
   blockChoices,
 } from "./filters";
-import { FreshnessPill } from "./freshness";
+import { FreshnessPill, saysFreshness } from "./freshness";
 import { PageTabs } from "./page-tabs";
 import { Present } from "./present";
 import { exportFormat } from "./export-formats";
@@ -488,7 +488,7 @@ export default function PageScreen() {
               : undefined
       }
       trailing={
-        live && freshness !== undefined && freshness.inputs.length > 0 ? (
+        live && saysFreshness(freshness) ? (
           <FreshnessPill
             freshness={freshness}
             size={onScreen ? parts.freshness.size : undefined}

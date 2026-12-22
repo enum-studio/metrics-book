@@ -1399,7 +1399,9 @@ file and grants no read or write operation.
   sends a reader who may not open the page it names, on a tile, a table with its
   splits and columns, a map, a prose text, a script's block and an HTML app alike,
   so an open page never names a closed one that way
-  (`services/page-links_security_test.ts`). In a text the words of the link stay.
+  (`services/page-links_security_test.ts`). A table whose rows depended on such a
+  link keeps `keyed`, which shows the reader that a link was left out, and not
+  which page it opened. In a text the words of the link stay.
   The api finds it by one spelling, `[words](/pages/<path>)`, and `mb check`
   refuses every other (`pages.link_spelling`). The words of a page file or a script
   are the project's own and are sent as written, a full web address among them. The key, which a script may take from a row it read, then
