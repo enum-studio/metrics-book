@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Fixed**
+
+- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

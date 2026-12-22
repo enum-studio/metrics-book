@@ -416,6 +416,7 @@ pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
 pages.header
+pages.hidden_dimension
 pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter

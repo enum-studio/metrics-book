@@ -935,6 +935,7 @@ BLOCKS_DRAW_UNSUPPORTED: Final = "blocks.draw_unsupported"
 
 PAGES_UNKNOWN_METRIC: Final = "pages.unknown_metric"
 PAGES_UNKNOWN_DIMENSION: Final = "pages.unknown_dimension"
+PAGES_HIDDEN_DIMENSION: Final = "pages.hidden_dimension"
 PAGES_UNKNOWN_PAGE: Final = "pages.unknown_page"
 PAGES_UNKNOWN_FILTER: Final = "pages.unknown_filter"
 PAGES_FILTER_CONFLICT: Final = "pages.filter_conflict"
