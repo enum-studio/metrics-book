@@ -825,6 +825,20 @@ def test_a_saved_target_is_served_within_a_minute(
         [Decimal("123456.78")]
     ], seconds
     (refresh,) = stack.sql("jobs_rw", "metrics_book", REFRESHES)
+    # Where the time went, for the pull request: the wait before the run, then
+    # each of its steps.
+    (timeline,) = stack.sql(
+        "migrator",
+        "metrics_book",
+        "select extract(epoch from q.requested_at - c.changed_at) as asked_s, "
+        "extract(epoch from r.started_at - q.requested_at) as started_s, "
+        "extract(epoch from r.finished_at - r.started_at) as ran_s "
+        "from record_publish_change c, job_request q join run r on r.id = q.run_id "
+        "where c.type = 'budget' and q.job = 'records_refresh'",
+    )
+    print(f"a saved target: {timeline}")
+    for step in stack.steps(refresh["id"]):
+        print(f"  {step['kind']:<12} {step['name']:<40} {step['wall_ms']:>7} ms")
     assert (refresh["status"], refresh["trigger"], refresh["args"]) == (
         "passed",
         "schedule",
