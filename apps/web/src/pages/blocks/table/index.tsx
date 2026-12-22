@@ -1,3 +1,4 @@
+import { PictureChoice } from "../block-image";
 import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -89,7 +90,9 @@ import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import {
   BlockChoicesContext,
+  useBlockViews,
   useChosenRead,
+  usePicturedViews,
   useTableSplit,
 } from "../../block-choices";
 import { withTableSplit } from "../../filters";
@@ -201,8 +204,8 @@ function SplitTable({
   const { parameter, place } = asked;
   // A script that listens (mb.onData) keeps the table's controls and notes
   // around its drawing. One that does not gets what a drawing had before them:
-  // its answer as it was read, and nothing said around it but the download and
-  // the large view. Only its frame says which it is, and not back again.
+  // its answer as it was read, and nothing said around it but the download, the
+  // page's own hint and the large view. Only its frame says which it is, and not back again.
   const script = drawingScript(asked.inputs);
   const [heard, setHeard] = useState<{ script: string; listens: boolean }>();
   const onListening = useCallback(
@@ -303,7 +306,17 @@ function SplitTable({
     place === undefined
       ? `table.${String(inputs.rows)}.`
       : `table.${String(place.section)}.${String(place.block)}.`;
-  const state = inputsOf(search);
+  // A picture has no address: it draws the table as its reader had it.
+  const pictured = usePicturedViews("table");
+  const state =
+    pictured === undefined
+      ? inputsOf(search)
+      : Object.fromEntries(
+          Object.entries(pictured).map(([view, value]) => [
+            `${prefix}${view}`,
+            value,
+          ]),
+        );
   const term = text(state[`${prefix}search`]);
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
@@ -529,6 +542,21 @@ function SplitTable({
       ? [{ value: "mine", title: "Mine", matches: mine }]
       : []),
   ];
+  const chosenSegment = choices.find(({ value }) => value === segment);
+  // What of the address the table follows; a sort it does not have is no choice.
+  const followsSort = requested === "" || requestedSort !== "";
+  useBlockViews("table", {
+    sort: requestedSort || undefined,
+    direction:
+      followsSort && state[`${prefix}direction`] !== undefined
+        ? descending
+          ? "desc"
+          : "asc"
+        : undefined,
+    page: pageNumber >= 1 ? String(Math.floor(pageNumber)) : undefined,
+    segment: chosenSegment === undefined ? undefined : segment || undefined,
+    search: (inputs.search === true && term) || undefined,
+  });
   const readRows = answer.data?.rows ?? [];
   // A statement's table reads a missing count beside another count as 0. A
   // script that does not listen gets its answer as it was read.
@@ -640,8 +668,7 @@ function SplitTable({
       (shownLabel !== undefined && matches(row, shownLabel)),
   );
   const selected = searched.filter(
-    (row) =>
-      choices.find((choice) => choice.value === segment)?.matches(row) ?? true,
+    (row) => chosenSegment?.matches(row) ?? true,
   );
   // Sorted by its first column's field, a table follows the project's order of
   // that field's values.
@@ -722,7 +749,7 @@ function SplitTable({
         ? byRecord.slice(offset, offset + size)
         : pageRows;
   const actions =
-    privateViewer === null
+    privateViewer === null || pictured !== undefined
       ? []
       : (page?.actions?.filter(
           (entry) =>
@@ -2053,7 +2080,7 @@ function SplitTable({
                       </fieldset>
                     </div>
                   )}
-              {!staticGrouped && dates}
+              {!staticGrouped && pictured === undefined && dates}
               {breakdown !== undefined && (
                 <p role="status" className="sr-only">
                   {partsState}
@@ -2090,11 +2117,12 @@ function SplitTable({
               )}
             </>,
           )}
-          {csv &&
-            refusal === false &&
-            (answer.data.csv === null ||
-            openedCsv !== undefined ||
-            stale !== undefined ? (
+          <div className="ml-auto flex items-center gap-2 empty:hidden">
+            {refusal !== false ? null : !csv ? (
+              <DownloadCsv />
+            ) : answer.data.csv === null ||
+              openedCsv !== undefined ||
+              stale !== undefined ? (
               <DownloadText
                 name={`${label(text(inputs.rows))}.csv`}
                 text={() => tableCsv(answer.data, openedCsv)}
@@ -2106,16 +2134,26 @@ function SplitTable({
               />
             ) : (
               <DownloadCsv csv={answer.data.csv} />
-            ))}
-          {!whole && (
-            <div className="ml-auto flex items-center gap-2">
-              {beside("contents", <BlockToolsHint />)}
-              <LargeViewButton large={large} />
-            </div>
-          )}
+            )}
+            {!whole && (
+              <>
+                <BlockToolsHint />
+                <LargeViewButton large={large} />
+              </>
+            )}
+          </div>
         </div>
       )}
-      {staticGrouped && beside("", dates)}
+      {(staticGrouped || pictured !== undefined) && beside("", dates)}
+      {/* A drawing alone follows neither, so its picture names neither. */}
+      {(drawing === null || listens) && (
+        <>
+          {segment !== "" && chosenSegment !== undefined && (
+            <PictureChoice>{chosenSegment.title}</PictureChoice>
+          )}
+          {term !== "" && <PictureChoice>Rows matching “{term}”</PictureChoice>}
+        </>
+      )}
       {(missingTotalNote || cappedNote || hiddenNote) &&
         beside(
           "space-y-3",

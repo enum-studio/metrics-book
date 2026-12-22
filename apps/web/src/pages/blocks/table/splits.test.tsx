@@ -160,6 +160,7 @@ function answerTo({ filters }: Asked) {
 }
 afterEach(() => {
   close();
+  vi.unstubAllGlobals();
   drawn.given.length = 0;
   drawn.quiet = false;
   served.asked.length = 0;
@@ -617,10 +618,14 @@ it("keeps the last drawing, marked as the old one, while another split is read",
   expect(countries()).toEqual(["Denmark", "Sweden", "Malta", "Norway"]);
   expect(stale()?.getAttribute("aria-busy")).toBe("true");
   expect(document.body.textContent).toContain("Loading the table");
+  // A desktop width draws the download's menu as a panel.
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-download]")?.click();
+  });
+  await settle();
   expect(
-    [...document.querySelectorAll("button")].find(
-      (each) => each.textContent === "Download CSV",
-    )?.disabled,
+    document.querySelector<HTMLButtonElement>("button[data-csv]")?.disabled,
   ).toBe(true);
   read.resolve(undefined);
   await settle();
@@ -812,13 +817,13 @@ const surroundings = () => {
   };
 };
 const ALONE = {
-  text: "Download CSV",
-  controls: ["Download CSV", "View large"],
+  text: "",
+  controls: ["Download", "View large"],
   tables: 0,
 };
 
 it.each([false, true])(
-  "puts nothing but the download and the large view around a script that does not listen (totals: %s)",
+  "puts nothing but the download, the page's hint and the large view around a script that does not listen (totals: %s)",
   async (totals) => {
     await open("?table.0.0.sort=return_rate&table.0.0.search=malta", {
       ...TABLE,
@@ -826,7 +831,11 @@ it.each([false, true])(
       totals,
       hint: "How to read it",
     });
-    expect(surroundings()).toEqual(ALONE);
+    expect(surroundings()).toEqual({
+      ...ALONE,
+      text: "How to read it",
+      controls: ["Download", "About this table", "View large"],
+    });
     // It is given its answer as it was read, whatever the address holds of
     // controls it does not have.
     expect(countries()).toEqual(["Denmark", "Sweden", "Malta", "Norway"]);

@@ -1486,8 +1486,8 @@ made the sort control do nothing, and one that drew 4 lines over "8 rows". A scr
 before `mb.onData` draws for a frame with nothing around it, so it gets what it had:
 its answer as it was read, in the same order, refused whole when a number is
 withheld, started again for each answer, and nothing beside it on the screen,
-in print, in a slide or in a preview. Only Download CSV and the large view are
-added. No page setting says which a script is, as it would be one more thing to
+in print, in a slide or in a preview. Only the download menu, the page's own hint
+and the large view are added. No page setting says which a script is, as it would be one more thing to
 get wrong: the frame says it when the script calls `mb.onData`. The script's text is read only
 to guess what to start it with and to keep the room its controls will take. A script
 that names `mb.onData` and has not called it three seconds after it drew, as where

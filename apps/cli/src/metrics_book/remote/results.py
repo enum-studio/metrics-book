@@ -229,8 +229,7 @@ def remote_refusal(
                 *codes.ALERT_RESET_CODES,
                 codes.ALERTS_INVALID_PERIOD,
                 codes.SECRETS_SCOPE_REQUIRED,
-                codes.PAGES_EXPORT_NOT_YET,
-                codes.PAGES_EXPORT_OFF,
+                *codes.PAGES_EXPORT_CODES,
                 codes.PAGE_TOO_MANY_QUERIES,
             ):
                 code = api_error

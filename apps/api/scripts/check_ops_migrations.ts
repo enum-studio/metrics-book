@@ -249,6 +249,7 @@ const tags = [
   "0150_alert_message_limit",
   "0151_run_now",
   "0152_alert_limit_fixes",
+  "0153_page_export_png",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

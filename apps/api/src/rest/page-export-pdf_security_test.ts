@@ -1,6 +1,14 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import type { DatasetCatalog } from "../services/query.js";
-import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -53,7 +61,7 @@ const pages: PageCatalog = {
     filters: [
       { name: "channel", kind: "dimension", dimension: "orders.channel" },
     ],
-    exports: ["pdf", "pptx"],
+    exports: ["pdf", "pptx", "png"],
     csv: true,
   },
   pages: [
@@ -70,7 +78,7 @@ const pages: PageCatalog = {
       parameter: null,
       dimension: null,
       filters: ["channel"],
-      exports: ["pdf", "pptx"],
+      exports: ["pdf", "pptx", "png"],
       csv: true,
       sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
     },
@@ -204,6 +212,8 @@ async function queue(
   app = application(),
   filters: Record<string, string[]> = { channel: ["web"] },
   session = cookie,
+  /** A picture's own request: its block, width and theme. */
+  picture: Record<string, unknown> = {},
 ) {
   const response = await from(app, "/api/v1/pages/sales/overview/export", {
     method: "POST",
@@ -212,7 +222,7 @@ async function queue(
       origin: BASE,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ format, filters }),
+    body: JSON.stringify({ format, filters, ...picture }),
   });
   expect(response.status).toBe(202);
   return { app, ...queued.parse(await response.json()) };
@@ -229,6 +239,14 @@ beforeAll(async () => {
   closeFixture = () => fixture.close();
   cookie = await signIn(fixture.built, ["viewer"]);
 }, 180_000);
+// One person queues three file exports at a time: a test's own stay behind it,
+// so the next test starts with none waiting.
+afterEach(async () => {
+  await migrator.query(
+    "update page_export set status='failed',reason='render_failed' where status in ('pending','running')",
+  );
+});
+
 afterAll(async () => {
   await closeFixture?.();
 });
@@ -238,7 +256,14 @@ it.each(["pdf", "pptx"])(
   async (format) => {
     const count = async () =>
       (await migrator.query("select id from page_export")).rows.length;
+    const denied = async () =>
+      (
+        await migrator.query(
+          "select id from audit_event where action='export' and resource_id='page:sales/overview' and decision='deny' and status='pages.filters_too_long'",
+        )
+      ).rows.length;
     const before = await count();
+    const deniedBefore = await denied();
     const response = await from(
       application(),
       "/api/v1/pages/sales/overview/export",
@@ -261,6 +286,7 @@ it.each(["pdf", "pptx"])(
       field: "filters",
     });
     expect(await count()).toBe(before);
+    expect(await denied()).toBe(deniedBefore + 1);
   },
 );
 
@@ -747,6 +773,213 @@ it("answers an unfiltered export's own page read as its own results, pinned", as
   expect(results.rows.length).toBe(reads.length);
 });
 
+it("binds a picture's bearer to its one block, and a PDF's to none", async () => {
+  const render = createPageExportRender(fixture.built.auth);
+  const preview = async (
+    access_token: string,
+    format: string,
+    block: string | undefined,
+    theme: string,
+    width = "343",
+  ) => {
+    const probe = new Hono();
+    probe.get("/page-preview", async (c) =>
+      c.json(await render.authenticate(c, access_token)),
+    );
+    const search = new URLSearchParams({
+      path: "sales/overview",
+      theme,
+      export: format,
+      filters: JSON.stringify({ channel: ["web"] }),
+      ...(block === undefined ? {} : { block, width }),
+    });
+    return (await probe.request(`/page-preview?${search.toString()}`)).status;
+  };
+  const picture = await queue("png", application(), undefined, cookie, {
+    block: "0.0",
+    width: 343,
+    theme: "dark",
+  });
+  const { access_token: pictured } = await render.exchange(
+    await claim(picture.export_id),
+  );
+  expect(await preview(pictured, "png", "0.0", "dark")).toBe(200);
+  // Another block, or none: the bearer draws the one block it was made for.
+  expect(await preview(pictured, "png", "0.1", "dark")).toBe(401);
+  expect(await preview(pictured, "png", undefined, "dark")).toBe(401);
+  // Nor at another width than the one it was asked for.
+  expect(await preview(pictured, "png", "0.0", "dark", "900")).toBe(401);
+  const document = await queue("pdf");
+  const { access_token: whole } = await render.exchange(
+    await claim(document.export_id),
+  );
+  expect(await preview(whole, "pdf", undefined, "light")).toBe(200);
+  expect(await preview(whole, "pdf", "0.0", "light")).toBe(401);
+});
+
+it("plans only the pictured block when the page is read under a picture's bearer", async () => {
+  await withBlocks(
+    [
+      { kpi_tiles: { metrics: [RULE.metric] } },
+      { kpi_tiles: { metrics: [RULE.metric], sparkline: false } },
+    ],
+    "year_to_date",
+    async () => {
+      const app = application(undefined, { now: NOW });
+      const { export_id } = await queue("png", app, undefined, cookie, {
+        block: "0.1",
+        width: 900,
+        theme: "light",
+      });
+      const render = createPageExportRender(fixture.built.auth);
+      const { access_token } = await render.exchange(await claim(export_id));
+      const response = await from(app, "/api/v1/pages/sales/overview/read", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${access_token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ filters: { channel: ["web"] } }),
+      });
+      expect(response.status).toBe(200);
+      const lines = (await response.text())
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line): unknown => JSON.parse(line));
+      const parts = lines.slice(0, -1);
+      expect(parts.length).toBeGreaterThan(0);
+      for (const part of parts) expect(part).toMatchObject({ block: "0.1" });
+    },
+  );
+});
+
+it("refuses a fourth queued file export for one person, and counts only theirs", async () => {
+  const app = application();
+  const mine = await signIn(fixture.built, ["viewer"]);
+  const first = await queue("pdf", app, undefined, mine);
+  await queue("png", app, undefined, mine, {
+    block: "0.0",
+    width: 343,
+    theme: "light",
+  });
+  await queue("pptx", app, undefined, mine);
+  const ask = (session: string) =>
+    from(app, "/api/v1/pages/sales/overview/export", {
+      method: "POST",
+      headers: {
+        cookie: session,
+        origin: BASE,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ format: "pdf", filters: { channel: ["web"] } }),
+    });
+  const refused = await ask(mine);
+  expect(refused.status).toBe(429);
+  expect(refused.headers.get("retry-after")).not.toBeNull();
+  expect(await refused.json()).toMatchObject({
+    error: "pages.export_too_many",
+    field: "format",
+  });
+  const queuedByMine = async () =>
+    (
+      await migrator.query(
+        "select 1 from page_export where requested_by=(select requested_by from page_export where id=$1)",
+        [first.export_id],
+      )
+    ).rows.length;
+  expect(await queuedByMine()).toBe(3);
+  // The audit keeps the refusal as a denial, though the queue rolled back.
+  const { rows: audited } = await migrator.query<{ decision: string }>(
+    "select decision from audit_event where action='export' and resource_id='page:sales/overview' and status='pages.export_too_many' and principal_id=(select requested_by from page_export where id=$1)",
+    [first.export_id],
+  );
+  expect(audited).toEqual([{ decision: "deny" }]);
+  // Another person's downloads are their own.
+  const other = await signIn(fixture.built, ["viewer"]);
+  expect((await ask(other)).status).toBe(202);
+  // A finished download frees a place.
+  await migrator.query(
+    "update page_export set status='failed',reason='render_failed' where id=$1",
+    [first.export_id],
+  );
+  expect((await ask(mine)).status).toBe(202);
+  // So does one whose render grant has run out: it can no longer be drawn.
+  expect((await ask(mine)).status).toBe(429);
+  await migrator.query(
+    "update page_export set grant_expires_at=now()-interval '1 second' where id=(select id from page_export where requested_by=(select requested_by from page_export where id=$1) and status='pending' limit 1)",
+    [first.export_id],
+  );
+  expect((await ask(mine)).status).toBe(202);
+});
+
+it("queues three of six file exports one person asks for at once", async () => {
+  const app = application();
+  const mine = await signIn(fixture.built, ["viewer"]);
+  const statuses = await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      const response = await from(app, "/api/v1/pages/sales/overview/export", {
+        method: "POST",
+        headers: {
+          cookie: mine,
+          origin: BASE,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ format: "pdf", filters: { channel: ["web"] } }),
+      });
+      return response.status;
+    }),
+  );
+  expect(statuses.sort()).toEqual([202, 202, 202, 429, 429, 429]);
+});
+
+it("keeps how a picture's reader has the block, and its renderer reads the page so", async () => {
+  const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+  const other = {
+    dataset: "ecommerce_profit",
+    metric: "total_cost_of_goods_sold_excl_vat",
+  };
+  await withBlocks(
+    [
+      { trend: { metrics: [RULE.metric, other], annotations: false } },
+      { trend: { metrics: [other, RULE.metric], annotations: false } },
+    ],
+    "year_to_date",
+    async () => {
+      const app = application(undefined, { now: NOW });
+      const { export_id } = await queue(
+        "png",
+        app,
+        {
+          channel: ["web"],
+          "trend.0.1.view": ["table"],
+          "trend.0.1.metric": [`${RULE.metric.dataset}.${RULE.metric.metric}`],
+        },
+        session,
+        { block: "0.1", width: 560, theme: "light" },
+      );
+      const { rows } = await migrator.query<{ filters: unknown }>(
+        "select filters from page_export where id=$1",
+        [export_id],
+      );
+      expect(rows[0]?.filters).toMatchObject({
+        "trend.0.1.view": ["table"],
+        "trend.0.1.metric": [`${RULE.metric.dataset}.${RULE.metric.metric}`],
+      });
+      const render = createPageExportRender(fixture.built.auth);
+      const { access_token } = await render.exchange(await claim(export_id));
+      const response = await from(app, "/api/v1/pages/sales/overview/read", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${access_token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ filters: rows[0]?.filters }),
+      });
+      expect(response.status).toBe(200);
+    },
+  );
+});
+
 it("refuses a page block whose dataset the export did not pin, and never queries it", async () => {
   const reads: Parameters<QueryService["queryDataset"]>[1][] = [];
   const app = application(undefined, { onRead: (input) => reads.push(input) });
@@ -1085,8 +1318,16 @@ async function readNotesBothWays(
   app: ReturnType<typeof application>,
   session: string,
   metric: string,
+  /** Reads through a block's picture, which the trend at 0.0 draws, in place of the PDF. */
+  picture = false,
 ) {
-  const { export_id } = await queue("pdf", app, undefined, session);
+  const { export_id } = picture
+    ? await queue("png", app, undefined, session, {
+        block: "0.0",
+        width: 343,
+        theme: "dark",
+      })
+    : await queue("pdf", app, undefined, session);
   const scopes = z
     .array(z.unknown())
     .parse(
@@ -1481,6 +1722,74 @@ it("masks a note's tagged narrow for a reader without the tag on the page, the R
             (await readNotesBothWays(app, reader, RULE.metric.metric)).page,
           )?.narrow,
         ).toEqual(narrow);
+      },
+    );
+  } finally {
+    await remove();
+  }
+});
+
+it("masks a note's tagged narrow in a block's picture as in the page, and shows it to a pii reader", async () => {
+  const { remove } = await tagCustomer();
+  const real = "customer-4711";
+  const hashed = maskCell(
+    real,
+    tagPolicy("pii", null, { mask: "sha256", aggregates: "count_only" }),
+    "text",
+    MASKING_KEY,
+  );
+  expect(hashed).toMatch(/^h_[0-9a-f]{16}$/u);
+  try {
+    await withBlocks(
+      [{ trend: { metrics: [RULE.metric], grain: "month" } }],
+      "year_to_date",
+      async () => {
+        pages.record_types = [WIDE_NOTES];
+        await deployNotes(WIDE_NOTES);
+        const app = application(undefined, { now: NOW });
+        const narrow = { "orders.channel": "web", [CUSTOMER]: real };
+        const tagged = await writeNote(
+          RULE.metric.metric,
+          "2026-03-10",
+          narrow,
+          "A large order from one customer",
+        );
+        const viewer = await signIn(fixture.built, ["viewer"]);
+        const reader = await signIn(fixture.built, ["viewer", "pii_reader"]);
+        for (const [session, shown, masking] of [
+          [
+            viewer,
+            { "orders.channel": "web", [CUSTOMER]: hashed },
+            { unmasked: [], masked: ["pii"] },
+          ],
+          [reader, narrow, { unmasked: ["pii"], masked: [] }],
+        ] as const) {
+          // The picture's render reads with the export's bearer, as the
+          // trend inside it reads its notes.
+          const { exported, page, export_id } = await readNotesBothWays(
+            app,
+            session,
+            RULE.metric.metric,
+            true,
+          );
+          expect(exported).toEqual(page);
+          const note = exported.records?.find((entry) => entry.id === tagged);
+          expect(note?.narrow).toEqual(shown);
+          // A viewer's picture never holds the customer in the clear.
+          expect(JSON.stringify(exported)).toContain(
+            session === viewer ? hashed : real,
+          );
+          if (session === viewer)
+            expect(JSON.stringify(exported)).not.toContain(real);
+          expect(
+            (
+              await pool.query<{ masking: unknown; format: string }>(
+                "select masking,format from page_export where id=$1",
+                [export_id],
+              )
+            ).rows[0],
+          ).toMatchObject({ format: "png", masking });
+        }
       },
     );
   } finally {
@@ -1966,9 +2275,15 @@ it("pins nothing beyond the page's range for a malformed trend window", async ()
   const pinned = async () => {
     const app = application(undefined, { now: NOW });
     const { export_id } = await queue("pdf", app);
-    return (await pinnedConditions(export_id)).find(
+    const condition = (await pinnedConditions(export_id)).find(
       (entry) => entry.dataset === RULE.metric.dataset,
     )?.condition;
+    // Done with it, so the person's few queued places are free for the next.
+    await migrator.query(
+      "update page_export set status='failed',reason='render_failed' where id=$1",
+      [export_id],
+    );
+    return condition;
   };
   await withBlocks(
     [{ kpi_tiles: { metrics: [RULE.metric] } }],

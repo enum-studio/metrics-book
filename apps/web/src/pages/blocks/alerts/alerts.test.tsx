@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client";
 import { meQuery } from "../../../shell/theme";
 import { pageQuery } from "../../data";
-import { close, openAt, PAGE } from "../../test-open";
+import { close, csvWritten, openAt, PAGE } from "../../test-open";
 import { alertsQuery } from "./data";
 
 type Alert =
@@ -70,6 +70,23 @@ it("draws triggered alerts in severity order with metric links, groups, values, 
     "/catalog/metrics/shop/net_sales",
   );
 });
+
+it("shows a group's code by its name, and keeps the stored code in the CSV", async () => {
+  const alert = answer("critical");
+  await show([
+    {
+      ...alert,
+      groups: alert.groups.map((group) => ({
+        ...group,
+        by: { category: "gift_card" },
+      })),
+    },
+  ]);
+  const block = document.querySelector("[data-block=alerts]");
+  expect(block?.textContent).toContain("Gift Card");
+  expect(await csvWritten()).toContain("Category: gift_card,900.12");
+});
+
 it("displays the exact declared bounds of an expected range", async () => {
   await show([
     {

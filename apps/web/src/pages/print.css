@@ -25,6 +25,46 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
   width: calc(215.9mm - 32mm);
 }
 
+/*
+ * A block's picture is its frame: the block at the width its reader has it,
+ * with this margin on every side. The renderer counts the same margin
+ * (PICTURE_MARGIN in packages/charts/src/block-view.ts).
+ */
+[data-picture-frame] {
+  padding: var(--mb-space-6);
+  background: var(--mb-surface);
+}
+/* A guide's one column is a reading measure, which a frame is wider than. */
+.guide-reading[data-picture] {
+  display: block;
+}
+
+/*
+ * A reader of a picture has nothing to press, so it has no control of any
+ * block, and no row that held only controls. A button that is the content
+ * itself stays: a name with its meaning, a number with its rows, a column's
+ * heading. What a hidden picker had chosen stands as text (PictureChoice).
+ */
+[data-picture]
+  :is(
+    button:not(.explained-name, .rows-number, .data-heading > button),
+    select,
+    input,
+    textarea,
+    .mb-segmented,
+    [role="tablist"],
+    a[download],
+    .select-control,
+    label:has(select, input, textarea),
+    details:not([open]),
+    .mb-pl-fold-space,
+    [data-tools],
+    [data-table-toolbar],
+    [data-screen-only]
+  ) {
+  display: none !important;
+}
+
 @media print {
   .print-only {
     display: block;

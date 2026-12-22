@@ -20,7 +20,7 @@ import {
 import { useActionConfirm, useOpenPage } from "../../../reports/action-confirm";
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
+import { Loading, NothingDrawn } from "../../../shell/states";
 import { BlockFailure } from "../state";
 import {
   usePageMetricDescriptors,
@@ -28,6 +28,11 @@ import {
   type PageViewer,
 } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
+import { BlockToolsHint } from "../../hint";
+import { DownloadText, useCsvOffered } from "../download-csv";
+import { fileName } from "../block-image";
+import { DownloadMenu } from "../download-menu";
+import { drawnCsv } from "./csv";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
 import {
@@ -99,11 +104,14 @@ export function CustomFrame({
   pending = false,
   figures,
   onListening,
+  framed = false,
   ...props
 }: BlockProps &
   DrawnChoices & {
     script: string;
     data: unknown;
+    /** The block around the drawing has the download and the (?). */
+    framed?: boolean;
     /** The formats and meanings of the names the data uses. */
     figures?: DrawnFigures;
     /** A newer answer is being read; `data` is the last one. */
@@ -127,6 +135,17 @@ export function CustomFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
+  // What a custom block's script offers with `mb.csv`.
+  const [offering, setOffering] = useState<string>();
+  const offersCsv = useCsvOffered(props.inputs);
+  const file = useMemo(() => {
+    if (!offersCsv) return null;
+    // The host's own file wins; a script's rows fill in where it has none.
+    return (
+      drawnCsv(props.inputs.block, data) ??
+      (offering === undefined ? null : { text: offering })
+    );
+  }, [offersCsv, props.inputs.block, offering, data]);
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   // A script with datasets of its own queries under the page's filters, so a
   // filter or input change starts it again; one that only draws what it is
@@ -239,6 +258,7 @@ export function CustomFrame({
   useEffect(() => {
     if (!loaded) return;
     setError(undefined);
+    setOffering(undefined);
     let drawn = false;
     let silent: number | undefined;
     const body = frame.current?.contentDocument?.body;
@@ -277,7 +297,7 @@ export function CustomFrame({
             Object.keys(datasets),
             open,
             confirm,
-            { records, offered },
+            { records, offered, csv: setOffering },
             {
               ...drawnChoices,
               chosen: now.chosen,
@@ -378,6 +398,32 @@ export function CustomFrame({
     <>
       {error && <BlockFailure error={error} />}
       {dialog}
+      {/* A drawing that is the whole block has no row of controls of its own. */}
+      {!framed && (
+        <div
+          data-block-csv=""
+          data-tools
+          className="flex items-center justify-end gap-2 empty:hidden"
+        >
+          {error === undefined &&
+            (file === null ? (
+              <DownloadMenu />
+            ) : "href" in file ? (
+              <DownloadMenu
+                csv={{
+                  kind: "link",
+                  href: file.href,
+                  name: file.href.startsWith("data:")
+                    ? fileName(`${name}.csv`)
+                    : "",
+                }}
+              />
+            ) : (
+              <DownloadText name={`${name}.csv`} text={() => file.text} />
+            ))}
+          <BlockToolsHint />
+        </div>
+      )}
       <iframe
         ref={frame}
         hidden={error !== undefined}
@@ -455,6 +501,7 @@ export function DrawnMarks({
     <CustomFrame
       key={viewer ?? "shared"}
       {...props}
+      framed
       script={script}
       data={data}
       datasets={NO_DATASETS}
@@ -513,7 +560,7 @@ export default function CustomBlock(props: BlockProps) {
       ? { ...query, enabled: false }
       : query,
   );
-  if (hideMemberBlock) return null;
+  if (hideMemberBlock) return <NothingDrawn />;
   if (unresolved) return <Loading what="the custom block" />;
   const script = scriptText(props.inputs);
   if (script === undefined)

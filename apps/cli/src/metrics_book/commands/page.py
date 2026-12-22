@@ -545,8 +545,7 @@ def preview_page(
     (
         *codes.REMOTE_CODES,
         *codes.SHARED,
-        codes.PAGES_EXPORT_NOT_YET,
-        codes.PAGES_EXPORT_OFF,
+        *codes.PAGES_EXPORT_CODES,
     ),
 )
 def export_page(

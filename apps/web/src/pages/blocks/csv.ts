@@ -1,0 +1,135 @@
+import { isDecimal } from "@metrics-book/charts";
+import { tableText } from "@metrics-book/charts/page-queries";
+import {
+  statementValues,
+  type StatementLine,
+} from "@metrics-book/charts/profit-and-loss";
+
+/** One cell as the server's CSV writes it: text a spreadsheet would run as a formula is quoted off. */
+function cell(value: unknown) {
+  let written = tableText(value);
+  if (
+    typeof value === "string" &&
+    !isDecimal(value) &&
+    /^[=+\-@\t\r]/u.test(written)
+  )
+    written = `'${written}`;
+  return /[",\r\n]/u.test(written)
+    ? `"${written.replaceAll('"', '""')}"`
+    : written;
+}
+
+/** Lines of cells as a CSV file, the first of them its headings. */
+export const csvText = (lines: readonly (readonly unknown[])[]) =>
+  lines.map((line) => `${line.map(cell).join(",")}\r\n`).join("");
+
+type Points = readonly { date: string; value: number | null }[];
+
+/** Trends by the day each step starts, with the compared days beside them where the page compares. */
+export function trendCsv(
+  trends: readonly { label: string; current: Points; previous: Points }[],
+) {
+  // `previous` holds one point for each of `current`, or none at all.
+  const read = trends.map(({ current, previous }) => ({
+    current: new Map(current.map((point) => [point.date, point.value])),
+    previous: new Map(
+      current.map((point, index) => [point.date, previous[index]]),
+    ),
+  }));
+  const compared = trends.some((trend) => trend.previous.length > 0);
+  const dates = [
+    ...new Set(
+      trends.flatMap((trend) => trend.current.map((point) => point.date)),
+    ),
+  ].sort();
+  const labels = trends.map((trend) => trend.label);
+  return csvText([
+    [
+      "date",
+      ...labels,
+      ...(compared
+        ? ["comparison_date", ...labels.map((label) => `${label} comparison`)]
+        : []),
+    ],
+    ...dates.map((date) => [
+      date,
+      ...read.map((trend) => trend.current.get(date)),
+      ...(compared
+        ? [
+            read.map((trend) => trend.previous.get(date)?.date).find(Boolean),
+            ...read.map((trend) => trend.previous.get(date)?.value),
+          ]
+        : []),
+    ]),
+  ]);
+}
+
+/** A tile per line: its number, and the comparison where the page compares. */
+export const tileCsv = (
+  tiles: readonly {
+    label: string;
+    value: number | null;
+    comparison: number | null;
+  }[],
+) =>
+  csvText([
+    ["metric", "value", "comparison"],
+    ...tiles.map((tile) => [tile.label, tile.value, tile.comparison]),
+  ]);
+
+/** A waterfall's opening, movements and closing, as its table lists them. */
+export function waterfallCsv(
+  rows: readonly {
+    kind: string;
+    label: string;
+    current: unknown;
+    comparison: unknown;
+  }[],
+  { openingDate, closingDate }: { openingDate: string; closingDate: string },
+  compared: boolean,
+) {
+  const name = (row: (typeof rows)[number]) =>
+    row.kind === "opening"
+      ? `Opening ${openingDate}`
+      : row.kind === "closing"
+        ? `Closing ${closingDate}`
+        : row.label;
+  return csvText([
+    ["movement", "value", ...(compared ? ["comparison"] : [])],
+    ...rows.map((row) => [
+      name(row),
+      row.current,
+      ...(compared ? [row.comparison] : []),
+    ]),
+  ]);
+}
+
+/** A statement's lines by step, signed and totalled as it draws them; folded lines too. */
+export function statementCsv(data: {
+  lines: readonly (StatementLine & { name: string })[];
+  steps: readonly string[];
+  current: readonly (number | null)[];
+  comparison: readonly (number | null)[] | null;
+  cells: readonly (readonly (number | null)[])[];
+  withheld: readonly number[];
+}) {
+  const lines = [...data.lines];
+  const withheld = new Set(data.withheld);
+  const values = (raw: (index: number) => number | null) =>
+    statementValues(lines, raw, withheld);
+  const current = values((index) => data.current[index] ?? null);
+  const comparison =
+    data.comparison && values((index) => data.comparison?.[index] ?? null);
+  const steps = data.steps.map((_, column) =>
+    values((index) => data.cells[index]?.[column] ?? null),
+  );
+  return csvText([
+    ["line", ...data.steps, "total", ...(comparison ? ["comparison"] : [])],
+    ...lines.map((line) => [
+      line.name,
+      ...steps.map((column) => column[line.index]),
+      current[line.index],
+      ...(comparison ? [comparison[line.index]] : []),
+    ]),
+  ]);
+}

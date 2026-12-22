@@ -17,6 +17,7 @@ import {
   usePageViewerFailure,
 } from "../../viewer";
 import type { AreaMetric } from "../../../book/area-api";
+import { useCsvLines } from "../block-csv";
 import { directionOfTag, tileQuery } from "../data";
 import { partSource, useBlockRead, type BlockRead } from "../../page-read";
 
@@ -198,6 +199,12 @@ export function GuideFigure({
     descriptor === null || read === null ? { ...query, enabled: false } : query,
   );
   const hidden = isHidden(error);
+  useCsvLines(
+    ["metric", "value", "comparison"],
+    data === undefined || error !== null
+      ? null
+      : [[data.label, data.value, data.comparison]],
+  );
   useEffect(() => {
     if (hidden) onHidden?.();
   }, [hidden, onHidden]);

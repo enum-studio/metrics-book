@@ -14,6 +14,7 @@ import { pageSettled } from "../../settled";
 import { close, PAGE } from "../../test-open";
 import {
   button,
+  downloads,
   notes,
   open,
   press,
@@ -241,9 +242,13 @@ it("downloads the parts of the open rows, and says of each line what it is", asy
     }),
   );
   await open("", TABLE, { csv: true });
-  // With every row closed the file is the server's own.
+  // With every row closed the file is the server's own: a link.
+  await downloads();
+  expect(document.querySelector("a[data-csv]")).not.toBeNull();
   expect(() => button("Download CSV")).toThrow();
+  await downloads();
   await press("Show Footwear by sub category");
+  await downloads();
   await press("Download CSV");
   expect(written.split("\r\n")).toEqual([
     `level,category,sub_category,${METRICS.join(",")}`,
@@ -265,6 +270,7 @@ it("waits with the download until the parts are there, and leaves a row without 
       };
     });
   await open("?table.0.0.open=Footwear", TABLE, { csv: true });
+  await downloads();
   expect(button("Download CSV").disabled).toBe(true);
   release?.();
   await settle();

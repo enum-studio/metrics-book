@@ -61,8 +61,12 @@ def run(context: JobContext) -> None:
             kind="page",
             output_format=value["format"],
             filters=value["filters"],
+            # A picture's one block; every other file has none.
+            block=value.get("block"),
+            width=value.get("width"),
+            window_width=value.get("window_width"),
         )
-        checked_output(output, value["format"])
+        checked_output(output, value["format"], block=value.get("block"))
         with context.connection.transaction():
             saved = context.connection.execute(
                 "select public.page_export_finish(%s,%s)", (export_id, output)

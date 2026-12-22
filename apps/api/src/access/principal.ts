@@ -53,6 +53,8 @@ export type Principal = {
     reference_date: string;
     /** The export's format; its page read plans only the blocks the format draws. */
     format: string;
+    /** A picture's one block, by its place on the page the renderer draws; its read plans that block alone. */
+    block?: string;
     conditions: {
       dataset: string;
       condition: string;

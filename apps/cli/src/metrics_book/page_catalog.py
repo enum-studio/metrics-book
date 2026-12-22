@@ -61,7 +61,7 @@ from metrics_book.semantic_rules.rules import (
 from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
 from metrics_book.semantic_rules.writes import target_metrics
 
-EXPORTS = ["present", "markdown", "pdf", "pptx"]
+EXPORTS = ["present", "markdown", "pdf", "pptx", "png"]
 # How long a browser tab shows an answer again without asking (shell.yml cache).
 FRESH_SECONDS = 300
 
