@@ -220,7 +220,9 @@ def test_compiler_reports_core_conflicts(tmp_path: Path, requirement: str) -> No
     assert refusal["value"] == "uv exited with code 1"
     assert "--constraint" in refusal["suggestion"]
     argv = shlex.split(refusal["suggestion"])
-    assert argv[argv.index("--exclude-newer") + 1] == "24 hours"
+    assert "--exclude-newer" not in argv
+    # The flag wins over UV_PRERELEASE=allow in the environment.
+    assert argv[argv.index("--prerelease") + 1] == "if-necessary-or-explicit"
     assert lock.read_text() == "# reviewed lock\n"
 
 
@@ -355,8 +357,7 @@ def test_compile_failure_names_constraints_without_uv_text(tmp_path: Path) -> No
     assert finding["value"] == "uv exited with code 1"
     assert finding["rule"] == (
         "uv could not resolve pipelines/requirements.in with the core's constraints "
-        f"at {CONSTRAINTS.resolve()}; a package released in the last 24 hours or "
-        "uv older than 0.12.8 may also cause this refusal. "
+        f"at {CONSTRAINTS.resolve()}; "
         "--no-config skips required-version; run the suggestion to see why"
     )
     assert "tabulate" not in str(result)
