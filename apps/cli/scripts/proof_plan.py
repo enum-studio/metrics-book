@@ -258,7 +258,9 @@ CLI_SCRIPTS = "apps/cli/scripts/"
 CLI_TESTS = "apps/cli/tests/"
 # Source folders of data that code reads at run time, not by import.
 CLI_DATA = ("assets", "schemas")
-# A module this many test files import is read all over the app.
+# A module this many apps/cli test files import directly is read all over the
+# app. Only direct importers count: a test that reaches it through another
+# module is not seen, which is one more reason the limit is low.
 SHARED_MODULE = 25
 
 
@@ -267,20 +269,25 @@ def cli_folders(
 ) -> set[str] | None:
     """The test folders of apps/cli that the diff touches; None is all of them.
 
-    Only three kinds of file narrow the plan. A file under tests/<folder>/
-    touches that folder. A Python module under src/metrics_book/<package>/
+    Only three kinds of file narrow the plan, and only on what apps/cli's own
+    tests show. A file under tests/<folder>/ touches that folder. A Python
+    module under src/metrics_book/<package>/ that an apps/cli test imports
     touches the test folders named after its package or its own name:
     checks/lint.py touches tests/checks, commands/init.py touches tests/init. A
     script under scripts/ runs by its path, so it touches the folders of the
-    tests that name it. A security test in another folder that imports or names
-    a changed file is planned by that rule.
+    apps/cli tests that name it. A security test in another folder that imports
+    or names a changed file is planned by that rule.
 
     Anything else plans all of them, because nothing shows who reads it: a file
-    no test reaches, a file outside apps/cli that the release counts as apps/cli
-    (templates/, examples/, secrets/), a data file of the source, a module
-    directly in src/metrics_book, a module SHARED_MODULE test files import, a
-    helper directly in tests/ and a file that sets up the whole app (its
-    pyproject.toml)."""
+    no apps/cli test reaches, a module no apps/cli test imports (a test that
+    names only its file name may mean another file of that name), a module
+    whose package and name no test folder carries (commands/query.py), a file
+    outside apps/cli that the release counts as apps/cli (templates/,
+    examples/, secrets/), a data file of the source, a module directly in
+    src/metrics_book, a module SHARED_MODULE test files import, a helper
+    directly in tests/ and a file that sets up the whole app (its
+    pyproject.toml). Markdown at the top of apps/cli (README.md, the PyPI
+    readme) plans nothing here: its own tests are named above."""
     known = {
         path.split("/")[3]
         for path in tree.files
@@ -291,8 +298,13 @@ def cli_folders(
         if release.area_of(path) != {"apps/cli"}:
             continue
         if path.count("/") == 2 and is_markdown(path):
+            # apps/cli/README.md, the PyPI readme: no module reads it.
             continue
-        found = reached.get(path, {})
+        found = {
+            test: why
+            for test, why in reached.get(path, {}).items()
+            if test.startswith(CLI_TESTS)
+        }
         if not found:
             return None
         if path.startswith(CLI_TESTS):
@@ -322,10 +334,12 @@ def cli_folders(
         ):
             return None
         importers = [why for why in found.values() if why.startswith("imports")]
-        if len(importers) >= SHARED_MODULE:
+        if not importers or len(importers) >= SHARED_MODULE:
             return None
-        stem = parts[-1].removesuffix(".py")
-        touched |= known & {parts[0], stem}
+        names = known & {parts[0], parts[-1].removesuffix(".py")}
+        if not names:
+            return None
+        touched |= names
     return {f"{CLI_TESTS}{name}" for name in touched}
 
 

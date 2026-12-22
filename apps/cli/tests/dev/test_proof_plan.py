@@ -524,10 +524,20 @@ FOLDERS = {
     # Each of these files is named by a test, so it is reached: what decides
     # its plan is where it sits, never a folder name that only looks alike.
     "apps/cli/scripts/lonely.py": "x = 1\n",
+    "apps/cli/README.md": "# metrics-book\n",
+    "apps/cli/src/metrics_book/commands/query.py": "Q = 1\n",
+    "apps/cli/tests/slow/test_query.py": "from metrics_book.commands.query import Q\n",
+    "apps/cli/src/metrics_book/checks/access.py": "G = 1\n",
+    "stack/tests/test_names.py": 'NAMED = "app/checks/access.py"\n',
+    "apps/cli/src/metrics_book/checks/guard.py": "H = 1\n",
+    "apps/cli/src/metrics_book/checks/stack_only.py": "S = 1\n",
+    "stack/tests/test_imports.py": "from metrics_book.checks.stack_only import S\n",
+    "apps/cli/src/metrics_book/checks/rules.json": "{}\n",
     "apps/cli/scripts/named.py": "x = 1\n",
     "apps/cli/tests/slow/test_script.py": 'SCRIPT = "apps/cli/scripts/named.py"\n',
     "apps/cli/tests/dev/test_named.py": (
         'NAMED = ["apps/cli/src/metrics_book/assets/checks/domain.yaml",'
+        ' "apps/cli/src/metrics_book/checks/rules.json", "other/guard.py",'
         ' "apps/cli/tests/cli_support.py", "apps/cli/tests/slow/fixtures/case.yaml",'
         ' "templates/checks/policy.yaml"]\n'
     ),
@@ -605,6 +615,44 @@ def planned_security(result: dict[str, object]) -> set[str]:
             {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
             0,
         ),
+        # Imported, but no test folder carries its package or its name.
+        (
+            "apps/cli/src/metrics_book/commands/query.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # Named by file name alone, by a test outside apps/cli: another file
+        # of that name, so it is not reached.
+        (
+            "apps/cli/src/metrics_book/checks/access.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # Only a test outside apps/cli imports it.
+        (
+            "apps/cli/src/metrics_book/checks/stack_only.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # An apps/cli test names its file name but none imports it.
+        (
+            "apps/cli/src/metrics_book/checks/guard.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # Data in a package folder that carries a test folder's name.
+        (
+            "apps/cli/src/metrics_book/checks/rules.json",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # The PyPI readme plans no folder: the release runs them all.
+        ("apps/cli/README.md", [], set(), 5),
         # A helper beside every test folder.
         (
             "apps/cli/tests/cli_support.py",
