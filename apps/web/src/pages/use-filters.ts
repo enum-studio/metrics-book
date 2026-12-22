@@ -83,6 +83,12 @@ export function usePageFilters(
 export const ClearFilters = createContext<(() => void) | undefined>(undefined);
 export const useClearFilters = () => useContext(ClearFilters);
 
+/**
+ * Whether a filter narrows the page's data, also where nothing may be cleared,
+ * as in Present and in a file.
+ */
+export const Narrowed = createContext(false);
+
 type Arrival = {
   path: string;
   /** Whose shared values the page reads and writes. */

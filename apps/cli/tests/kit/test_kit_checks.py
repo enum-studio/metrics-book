@@ -20,7 +20,7 @@ from metrics_book.kit.checks import (
 )
 from metrics_book.kit.css import declarations
 from metrics_book.kit.files import files_of, is_kit_input
-from metrics_book.palettes import ROLES
+from metrics_book.palettes import ROLES, TONE_ROLES
 from metrics_book.palettes.render import block
 from metrics_book.palettes.resolve import resolve
 
@@ -581,7 +581,7 @@ def test_a_value_not_in_px_names_the_scale_not_a_token(
 
 
 def test_the_role_table_covers_every_palette_role() -> None:
-    assert set(ROLE_PROPERTIES) == set(ROLES)
+    assert set(ROLE_PROPERTIES) == {*ROLES, *TONE_ROLES}
 
 
 def test_the_role_each_family_falls_back_to_passes_in_that_family() -> None:

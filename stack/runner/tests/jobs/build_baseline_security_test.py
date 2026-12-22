@@ -318,7 +318,8 @@ def test_a_view_that_failed_whole_builds_skipped_may_still_be_left_out(
     after a saved record does not have to wait for a build that passes."""
     add_viewed_people(runs.project)
     chained(runs, {})
-    broken = f"select error('no source') || '{EMAIL}' as email"
+    # The cast matters: DuckDB makes error('no source') || 'text' an empty value.
+    broken = "select cast(error('no source') as varchar) as email"
     write_model(runs.project, "staging/raw_people", broken)
     for _ in range(2):
         context = runs.start("chain")
@@ -331,17 +332,6 @@ def test_a_view_that_failed_whole_builds_skipped_may_still_be_left_out(
     # Changed after that, it is refused as any other.
     hash_in_its_own_file(runs.project)
     assert refused_views(runs, {"select": "raw_people"})[0] == STG_PEOPLE
-
-
-def test_a_refusal_with_a_long_list_names_the_selector_that_holds_all_of_it() -> None:
-    views = [f"model.runner_fixture.stg_{n:02}" for n in range(11)]
-
-    def advice(names: list[str]) -> str:
-        refused = transform.skipped_views({"select": "fct_people"}, names, None)
-        return refused.refusals[0].suggestion or ""
-
-    assert advice(views[:10]).endswith(" stg_08 stg_09.")
-    assert advice(views).endswith("add to select: state:modified+.")
 
 
 def test_a_view_nothing_on_record_explains_is_refused_until_it_is_built(

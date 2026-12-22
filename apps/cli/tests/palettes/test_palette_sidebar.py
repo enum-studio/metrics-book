@@ -183,3 +183,28 @@ def test_the_sidebars_pairs_are_measured_on_its_own_ground(tmp_path: Path) -> No
         "dark.sidebar.selected-ink",
     ]
     assert all(f.refusal.suggestion for f in found)
+
+
+@pytest.mark.parametrize(
+    ("light", "components", "warned"),
+    [
+        (NIGHT, {}, True),
+        (NIGHT, {"rail": {"style": "light"}}, True),
+        (NIGHT, {"rail": {"style": "dark"}}, False),
+        (PAPER, {}, False),
+        (None, {}, False),
+    ],
+)
+def test_a_dark_sidebar_in_light_mode_asks_for_a_dark_rail(
+    tmp_path: Path,
+    light: dict[str, str] | None,
+    components: dict[str, object],
+    warned: bool,
+) -> None:
+    dark = None if light is None else SLATE
+    palette = resolve("acme", written(tmp_path, light, dark))
+    found = rules.rail_warnings(palette, {"components": components})
+    assert [(f.refusal.code, f.refusal.suggestion) for f in found] == (
+        [("palette.sidebar.rail", "dark")] if warned else []
+    )
+    assert all(f.warning for f in found)
