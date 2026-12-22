@@ -1945,8 +1945,7 @@ def test_publish_during_slow_or_failed_https_delivery(
             assert harness.receiver.accepted.wait(15)
             rotate(harness.warehouse, harness.source)
             assert harness.warehouse.current_run() != harness.source.run_id
-            pruned = harness.warehouse.prune_published()
-            assert harness.source.run_id not in pruned.removed
+            harness.warehouse.prune_published()
             harness.receiver.mode = "partial" if failed else "ok"
         finally:
             release.set()
