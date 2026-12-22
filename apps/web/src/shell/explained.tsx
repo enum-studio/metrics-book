@@ -316,12 +316,13 @@ function ExplainedBox({
    * the commit is kept is held too.
    */
   const opened = useRef(Number.POSITIVE_INFINITY);
-  // The focus goes in once the card is in the top layer (useTopLayer shows it
-  // in a layout effect, before this one).
   useLayoutEffect(() => {
-    if (!card) return;
-    opened.current = performance.now();
-    panel.current?.focus({ preventScroll: true });
+    if (card) opened.current = performance.now();
+  }, [card]);
+  // The focus goes in once the card is in the top layer (useTopLayer shows it
+  // in a layout effect of its owner, which runs after this component's own).
+  useEffect(() => {
+    if (card) panel.current?.focus({ preventScroll: true });
   }, [card, panel]);
   const words = (
     <>
