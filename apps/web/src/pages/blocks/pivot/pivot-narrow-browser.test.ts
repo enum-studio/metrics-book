@@ -150,3 +150,20 @@ it("keeps the grid in a wide pivot, its row names held as it scrolls", async () 
   ).toBe("flex");
   await page.close();
 }, 60_000);
+
+it("scrolls a grid too wide for its card inside the card, never the page", async () => {
+  const page = await open(700);
+  const pivot = page.locator("[data-frame=wide] .mb-pivot");
+  // The hidden full numbers are there, and the grid is wider than its card.
+  expect(await pivot.locator("td .sr-only").count()).toBeGreaterThan(30);
+  expect(
+    await pivot.evaluate((box) => box.scrollWidth - box.clientWidth),
+  ).toBeGreaterThan(100);
+  expect(
+    await page.evaluate(() => {
+      const { scrollWidth, clientWidth } = document.documentElement;
+      return scrollWidth - clientWidth;
+    }),
+  ).toBe(0);
+  await page.close();
+}, 60_000);

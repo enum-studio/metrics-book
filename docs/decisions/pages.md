@@ -1540,10 +1540,22 @@ A drawn block lists the metrics its script may ask about, and the script chooses
 the query. So `ignores` may also name a filter anfra refuses for one of them. In
 any other block that query fails, and `ignores` does not cover it.
 
-What the question cannot see: a filter that reaches a metric only through the
-calendar. The filter then picks dates, not rows, so the SQL does change and the
-figure is still not the filtered one. The api's rule answers the same, so
-neither refuses nor marks it.
+Different SQL is not enough where a filter reaches a metric only through the
+calendar. Two tables with a two-way join to one calendar are joined by the day,
+so a filter on the one keeps the days on which it has a matching row, and a
+metric of the other adds up everything on them. `picked_days.py` reads that from
+anfra's SQL: the filter sits in a CTE that hands on nothing but dates of a third
+table. It counts as not reaching. A part next to one that follows the filter
+passes, since that is a share's total or a latest day. "Some CTE hands on only
+dates" alone was tried on a real project and refused 36 right figures of 43.
+A list of days, such as campaign days, reads the same: there `ignores` says that
+picking days is meant.
+
+The page marks it too where the api can decide (`picksDays`). A calendar joined
+by an interval is no catalog relationship, so there `mb check` alone answers.
+
+Neither asks whether the page's period reaches a metric. One that leaves the
+date out with `of_all` shows the same number in every period.
 
 A sub page shows its parent's header under its own filters, so the header can
 miss a filter that only the sub page lists. `mb check` refuses that at the
@@ -1551,3 +1563,33 @@ parent's header, which is also where `ignores` says it is meant to.
 
 Stops being right when anfra answers which filters a metric ignores itself: both
 then read that answer.
+
+## A block that crashes leaves the rest of the page
+
+2026-12-22. A fault in one block's own code, such as a chart that throws, used to
+reach the router, whose one error screen replaced every block, the filters and
+the tabs. `BlockBoundary` (`apps/web/src/pages/blocks/block-boundary.tsx`) now
+stands around each block. The block says "Not available right now" with Try
+again, and the page says once above its sections that a part could not be drawn,
+as it does for a block whose data failed.
+
+It draws the block again when the page's filters, its entity or the block's own
+definition change. A change that breaks the block leaves it broken until the next
+one, so it cannot loop.
+
+Code that did not load, as after an upgrade when an open tab asks for a file that
+is gone, gets "Reload the page" instead. React keeps a failed load for good, so
+only a reload helps. It does not reload by itself: the reader may be in the
+middle of the page. A route's own code still does, once, through the router.
+
+In the export renderer the boundary also reports the error to the window. The
+export then fails at once with `preview_script_failed`. A file has no button to
+press, and one with a part missing would look finished. Before, the renderer's own
+router caught the error and said nothing, so the export waited out its time.
+
+The app sends browser errors nowhere. React writes the caught error to the
+reader's own console, as it did when the router caught it.
+
+Not covered: the page's title, header facts, filters and tabs, which stand outside
+any block. Stops being right when browser errors are collected: the boundary is
+then the place to send one from, without its message, which can hold a figure.

@@ -12,6 +12,7 @@ import {
   metricLabel,
   type Metric,
 } from "../metric-list/data";
+import { ShowAll } from "../show-all";
 import { BlockEmpty } from "../state";
 import type { BlockProps } from "../types";
 import { sentence as words } from "../../../shell/text";
@@ -151,18 +152,12 @@ function Metrics({
         ))}
       <FiguresCaption filters={props.filters} filtered={props.filtered} />
       {hidden && (
-        <button
-          type="button"
-          className="mb-button"
-          aria-expanded={expanded}
-          onClick={() => {
-            setExpanded(!expanded);
-          }}
-        >
-          {expanded
-            ? `Show the first ${String(show)}`
-            : `Show all ${String(metrics.length)}`}
-        </button>
+        <ShowAll
+          show={show}
+          total={metrics.length}
+          expanded={expanded}
+          onChange={setExpanded}
+        />
       )}
     </div>
   );

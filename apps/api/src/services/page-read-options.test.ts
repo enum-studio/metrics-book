@@ -195,7 +195,12 @@ describe("unapplied", () => {
       metrics: readonly string[],
     ) =>
       Promise.resolve(
-        metrics.map((metric) => ({ metric, field: MARKET, named: true })),
+        metrics.map((metric) => ({
+          metric,
+          field: MARKET,
+          named: true,
+          hidden: false,
+        })),
       ),
   };
 
