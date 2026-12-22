@@ -39,6 +39,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
@@ -58,6 +59,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- Present and an exported file say "No data for these filters" when a filter left a block empty. They blamed the period. A map whose rows have no usable latitude and longitude says "No points to show".
+- "Show all" is back on a list of metrics in Present.
+- After Try again on a block the keyboard stays at that block, and the notice above the Page names the button the block has.
 - One chart that crashes no longer replaces the whole Page with an error. Its block says "Not available right now" with a Try again button, and the other blocks, the filters and the tabs stay. Another filter value draws it again too. If the chart's code did not load, as in a tab left open over an upgrade, the button reloads the Page. An export of such a Page fails at once with `preview_script_failed` instead of leaving the chart out.
 - A `custom` block no longer carries the mark for a hidden metric its script only lists, such as the last day with data. The drawing's own figures follow the filter, so the mark warned of nothing. A hidden metric in any other block is still marked, and `mb check` still asks for `ignores`.
 - A wide pivot no longer makes the whole page scroll sideways. A pivot or statement that writes its numbers short keeps each full number as a hidden text for a screen reader, and those of the columns out of sight lay outside the card's own scroll box.
