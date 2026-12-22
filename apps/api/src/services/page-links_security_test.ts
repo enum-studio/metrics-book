@@ -238,7 +238,11 @@ it("names no linked page at all when what the reader may have cannot be decided"
       blocks: KINDS.map(
         ([, , plain]): unknown =>
           JSON.parse(JSON.stringify(plain), (key, value: unknown) =>
-            key === "link" || key === "links" ? undefined : value,
+            key === "link" || key === "links"
+              ? undefined
+              : key === "text" && typeof value === "string"
+                ? value.replace(/\[([^\]]*)\]\(\/pages\/[^)]*\)/gu, "$1")
+                : value,
           ) as unknown,
       ),
     },

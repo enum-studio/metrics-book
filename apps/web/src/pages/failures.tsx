@@ -13,9 +13,15 @@ import { demoLimitWait, EngineSaid } from "../shell/states";
 /**
  * Tells the page that a block could not draw because of `error`, or, with
  * `undefined`, that it no longer fails. Undefined outside a page's sections,
- * where a block says what went wrong itself.
+ * where a block says what went wrong itself. `again` says the block has a Try
+ * again button.
  */
-export type ReportFailure = (block: string, error: unknown) => void;
+export type ReportFailure = (
+  block: string,
+  error: unknown,
+  again?: boolean,
+) => void;
+type Failure = { error: unknown; again: boolean };
 
 export const PageFailures = createContext<ReportFailure | undefined>(undefined);
 
@@ -27,20 +33,21 @@ const NOT_SHOWN = "These numbers can't be shown right now";
 /**
  * The calm sentence for a failure, in the reader's words. The api's own
  * sentence and code are for the people who keep the data, so they stay out
- * of it; an admin reads them under Details.
+ * of it; an admin reads them under Details. Where the block has a Try again
+ * button (`again`), it names that and not a reload.
  */
-export function readerNotice(error: unknown): ReaderNotice {
+export function readerNotice(error: unknown, again = false): ReaderNotice {
   const wait = demoLimitWait(error);
   if (wait !== null) return { title: "Demo temporarily busy", text: wait };
   if (!(error instanceof ApiError))
     return {
       title: "Part of this page couldn't be drawn",
-      text: "Reload the page. If it keeps happening, tell your data team.",
+      text: `${again ? 'Press "Try again" in its place' : "Reload the page"}. If it keeps happening, tell your data team.`,
     };
   if (error.kind === "unreachable")
     return {
       title: NOT_SHOWN,
-      text: "The server could not be reached. Check your connection, then reload the page.",
+      text: `The server could not be reached. Check your connection, then ${again ? 'press "Try again"' : "reload the page"}.`,
     };
   if (error.status >= 500 || error.kind === "unavailable")
     return {
@@ -61,10 +68,10 @@ type Technical = {
 };
 type Group = ReaderNotice & { technical: Technical[] };
 
-function grouped(failures: ReadonlyMap<string, unknown>): Group[] {
+function grouped(failures: ReadonlyMap<string, Failure>): Group[] {
   const groups = new Map<string, Group>();
-  for (const error of failures.values()) {
-    const notice = readerNotice(error);
+  for (const { error, again } of failures.values()) {
+    const notice = readerNotice(error, again);
     const key = `${notice.title}\n${notice.text}`;
     const group = groups.get(key) ?? { ...notice, technical: [] };
     groups.set(key, group);
@@ -129,15 +136,17 @@ function Notice({ group, admin }: { group: Group; admin: boolean }) {
  * with a quiet line instead of its own error.
  */
 export function PageFailureNotices({ children }: { children: ReactNode }) {
-  const [failures, setFailures] = useState<ReadonlyMap<string, unknown>>(
+  const [failures, setFailures] = useState<ReadonlyMap<string, Failure>>(
     () => new Map(),
   );
-  const report = useCallback<ReportFailure>((block, error) => {
+  const report = useCallback<ReportFailure>((block, error, again = false) => {
     setFailures((previous) => {
-      if (previous.get(block) === error) return previous;
+      const was = previous.get(block);
+      if (was?.error === error && (was === undefined || was.again === again))
+        return previous;
       const next = new Map(previous);
       if (error === undefined) next.delete(block);
-      else next.set(block, error);
+      else next.set(block, { error, again });
       return next;
     });
   }, []);

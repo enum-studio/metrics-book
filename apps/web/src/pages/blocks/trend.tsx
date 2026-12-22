@@ -507,7 +507,7 @@ function TrendLine({
   const comparisonLabel = trendComparisonName(
     grain,
     filters.compare,
-    trendGrain(props.inputs.grain, filters.range),
+    trendGrain(props.inputs, filters),
   );
   const lines = useMemo(
     () =>
@@ -878,7 +878,7 @@ export default function Trend(given: BlockProps) {
   const metric = metrics[index];
   const { inputs } = props;
   const ranges = trendRanges(inputs, props.filters);
-  const own = trendGrain(inputs.grain, props.filters.range);
+  const own = trendGrain(inputs, props.filters);
   const stepRead = useChosenRead(
     step.at,
     // Another tab reads on its own, at any step.

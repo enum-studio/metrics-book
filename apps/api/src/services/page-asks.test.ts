@@ -240,8 +240,10 @@ describe("a page's blocks as asks", () => {
   it("asks a trend's ranges as their own series at its grain, a month trend against last year, without a comparison when told", async () => {
     const { asks } = await pageAsks(
       context([
-        { trend: { metrics: [SALES], grain: "month" } },
+        // One month by month opens by day, unless no other step is offered.
+        { trend: { metrics: [SALES], grain: "month", grain_switch: false } },
         { trend: { metrics: [ORDERS], compare: false } },
+        { trend: { metrics: [SALES], grain: "month", compare: false } },
       ]),
       lookups,
     );
@@ -260,6 +262,7 @@ describe("a page's blocks as asks", () => {
         ),
       ],
       ["0.1", "trend:0:current", seriesAql("orders", DATE, range, "day")],
+      ["0.2", "trend:0:current", seriesAql("net_sales", DATE, range, "day")],
     ]);
   });
 

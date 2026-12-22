@@ -3,8 +3,10 @@ import { join } from "node:path";
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { tableQuery } from "./blocks/table/data";
 import { pageQuery, type Page } from "./data";
-import { close, openAt, PAGE } from "./test-open";
+import { pageFilters } from "./filters";
+import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
 
 // The renderer reads a drawn page with selectors of its own. When the
 // page's markup moves and they do not, every PowerPoint comes out empty.
@@ -308,3 +310,40 @@ it.each([
     expect(words?.includes("Country: DK")).toBe(!whole);
   },
 );
+
+it.each([
+  ["", "Nothing in this period"],
+  ["&country=DK", "No data for these filters"],
+])("says in a file why a block is empty (%s)", async (search, line) => {
+  const table = {
+    rows: "shop.name",
+    columns: [{ metric: "sales", dataset: "shop", label: "Sales" }],
+  };
+  await openAt(`/pages/sales/overview?export=pptx${search}`, (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      exports: ["pdf", "pptx"],
+      sections: [{ blocks: [{ table }] }],
+    });
+    const filters = pageFilters(
+      SHELL.filters,
+      search === "" ? {} : { country: "DK" },
+      { today: TODAY, weekStarts: "monday" },
+    );
+    client.setQueryData(
+      tableQuery(table, filters, null, undefined, "person:viewer").queryKey,
+      {
+        rows: [],
+        key: "shop.name",
+        types: {},
+        data: { columns: [], rows: [] },
+        formats: {},
+        csv: "/api/v1/query-results/result.csv",
+        capped: false,
+      },
+    );
+  });
+  const empty = document.querySelector("[data-empty-state]");
+  expect(empty?.textContent).toBe(line);
+  expect(empty?.querySelector("button")).toBeNull();
+});
