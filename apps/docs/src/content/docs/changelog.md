@@ -7,13 +7,23 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.30 (2026-12-22)
+
+Project format 4. To upgrade: `mb upgrade 0.5.30`.
+
+Large amounts in tables shown short, a picture or CSV of any block, drawings that know their metrics and open what they mean, drawn tables that keep their table's controls and say what each column is, statement pages without empty sections, raw data in a DuckLake of its own, and a sample shop with redrawn pages and a street map of where it sells.
+
 **Added**
 
 - A saved target is in the plan seconds after saving, on a DuckDB stack. A save of a `publish: true` record wakes the worker, which loads that type alone, builds the models that read it and serves them, as a small run named `records_refresh`; it counts toward no daily run limit and checks no alert rule. While a chain waits or works, the chain serves the save; while a rollback is served, or after a deploy until its chain, the next chain does. The Targets tab watches for the new plan for a minute after a save. On another warehouse the next chain serves a save, as before.
 - A drawn table can list the metrics its rows are, as `metrics: [sales.net_sales]` (`dataset.metric` of the dataset it names, at most 30), so its script is told of them as a `custom` block is: `mb.metric`, `mb.meaning`, `mb.format`, `mb.change`, `mb.metricName` and `mb.rows` work for them, with the same access as the table's own columns. A table without `draw` or without `dataset` takes none (`pages.table_metrics_need_draw`, `pages.table_metrics_need_dataset`).
 - A drawn table's columns can say what they are to the script with `role`: `metric` (the row's governed metric name), `own`, `low` and `high` (the range the row is compared with), `healthy_low` and `healthy_high` (limits the metric itself calls healthy), `group` and `count` (who it is compared with, and how many), and `small` (true where the row rests on too few data points to be compared: the data sets the limit, the script reads the flag and writes no limit of its own) and `small_reason` (why, in a few words, as the data words it). The script reads `data.roles[role]` instead of a column's name; `mb check` refuses a role on a table with no `draw`, one role on two columns and half a pair (`pages.column_role_needs_draw`, `pages.column_role_repeated`, `pages.column_role_pair`).
-- A drawn table gives each row's change ready, as `data.changes[row][metric column]` with the fields `mb.change` gives (`change`, `text`, `arrow`, `tone`, `flat`), so a drawing never judges a cell itself. It names the columns whose values came masked in `data.masked`, and a drawing's own query says `masked: true` on a column it got masked. The drawing contract is 1.5.
+- A drawn table gives each row's change ready, as `data.changes[row][metric column]` with the fields `mb.change` gives (`change`, `text`, `arrow`, `tone`, `flat`), so a drawing never judges a cell itself. It names the columns whose values came masked in `data.masked`, and a drawing's own query says `masked: true` on a column it got masked.
 - A drawing can make any metric's name open what it means, as every name in the app does: `mb.metricName(element, name)`. Pointing at the name, or the keyboard's focus, shows the governed name and first sentence under it, on a phone too. A press, a tap or Enter opens a card the page draws, outside any button the name sits in, with "Open the metric page" where the project serves the page or names a link for it, and the focus in it; Escape or a press outside closes it and gives the focus back. The card opens only on the reader's own press in that drawing and never over a dialog of the page's own. `await mb.rows(name, groups, days)` opens the rows behind a number on the reader's press, for a number the page can name exactly: the page's own period, or the `days` (`{from, to}`) the script gives; any other answers false. In a table's headings the name and the sort are two controls: a press on the words opens what they mean, a press on the arrow beside them sorts. The design kit is 0.8.0: it draws the name (`mb-metric-name`) so a drawing writes no style, and its budget is 14 KB minified. Run `mb fmt` to bring a report's kit block level.
+- Every drawn block, whatever its kind, can read what the semantic layer already says of the metrics it uses, with no new line in the page file and no request: `await mb.metric(name)` answers the governed name, short name, first sentence, format, unit, rollup, direction and whether groups add up, in the words a table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics, and a `custom` block names its own in a new `metrics: [sales.net_sales, ...]` key (at most 30, each once and each from a dataset the block lists, checked by `mb check` with the nearest name); a block that names none is told of none. They come with the page's own read, for the screen, a PDF, a PowerPoint and a stored preview alike, and a metric the reader may not see, or that a policy tag withholds, is not described: a name for it answers `undefined` (a block that lists a dataset the reader may not open is not shown to them, as before). `mb.change` is one message per call, for a handful of figures. A bare name two datasets share is an error asking for `dataset.metric`. `mb.format` and `mb.meaning` then work in every drawn block, and the new `await mb.change(name, value, base)` writes a change as the table does (a share of the comparison, points for a rate) and says better, worse or neither from the metric's direction.
+- The drawing contract is 1.5, as `mb blocks list --json` states, and it only grows: a script written for an earlier one draws as before.
 - A table drawn by a script (`draw:`) can keep everything its table has. When the script listens with the new `mb.onData(draw)`, the table's switches, a sort control, search, change columns, the Total row, the row count, open rows and notes stand around the drawing, and the script draws only the marks. A script written before this does not listen, and keeps what it had: the same rows in the same order, and none of these controls, on the screen and in a PDF, a PowerPoint or a preview. The download menu, the page's `hint` and the large view are new around every drawn table. A script that listens reads every row the table lists, in its order, with the reader's choices. `mb.choose` makes one of the table's choices for each click in the drawing, or for each key once the reader moved into it with Tab, `mb.fit` sizes the drawing to its rows, so a short one leaves no empty space (as `height` does on a `custom` block), and `mb.onData` draws a new answer, choice or filter in place, without reloading; until it is read the last drawing stays, dimmed. An answer the script fails to draw shows an error instead of the older marks. What the table says of open rows' parts, that they overlap or do not add up, stands beside the drawing, with one line for all that overlap. `mb check` no longer refuses `draw` on a table with several `rows`, a `change` or a `breakdown`. A column the reader may not see is named beside the drawing. Each column of a drawn table now says what it is: its `heading` and `full_name`, and for a metric its `format`, `unit`, `rollup`, `direction` and `adds_up` (true for a count or amount whose groups add up, false for a rate, share or average), and a script that listens gets its rows in the order the table shows them, the reader's sort included. `mb.format(value, name)` writes a number in full and `mb.meaning(name)` gives a name's governed sentence. `mb blocks list --json` states the contract under each block's `drawing`.
 - A block's Download icon opens a menu with **Download image** and **Download CSV**.
   The image is a PNG of the block as you see it: in your theme, at the block's own
@@ -52,7 +62,6 @@ Each release gets an entry here, newest first, with what it adds, what it change
   an average or a mix. The metric is one of the map's own, or `mb check` refuses with `pages.map_count`.
 - The sample shop has a page `Where we sell`: a street map of its cities by net sales and average
   order value, with what each city buys more of and its number of orders.
-
 - On the `duckdb` warehouse a pipeline can keep its raw tables in a DuckLake of its own beside
   the build file: `store: lake` in its `pipeline.yml`, and `database: raw_lake` in its dbt source.
   Choose it for a source that lands whole documents as JSON, or for large tables that change a
@@ -114,10 +123,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - An entity page that only a `map` links to takes its name from the map's `label`, where it showed the key.
 - The list beside a street map leaves out the empty picture of a place with neither a photo nor a type.
 - The sample shop's `Delivery map` page is now `Deliveries`, a table of cities, worst first.
-
-- Every drawn block, whatever its kind, can read what the semantic layer already says of the metrics it uses, with no new line in the page file and no request: `await mb.metric(name)` answers the governed name, short name, first sentence, format, unit, rollup, direction and whether groups add up, in the words a table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics, and a `custom` block names its own in a new `metrics: [sales.net_sales, ...]` key (at most 30, each once and each from a dataset the block lists, checked by `mb check` with the nearest name); a block that names none is told of none. They come with the page's own read, for the screen, a PDF, a PowerPoint and a stored preview alike, and a metric the reader may not see, or that a policy tag withholds, is not described: a name for it answers `undefined` (a block that lists a dataset the reader may not open is not shown to them, as before). `mb.change` is one message per call, for a handful of figures. A bare name two datasets share is an error asking for `dataset.metric`. `mb.format` and `mb.meaning` then work in every drawn block, and the new `await mb.change(name, value, base)` writes a change as the table does (a share of the comparison, points for a rate) and says better, worse or neither from the metric's direction. The drawing contract is 1.3, additive: a script that ignores it draws as before.
-
-- Every drawn block, whatever its kind, can read what the semantic layer already says of the metrics it uses, with no new line in the page file and no request: `await mb.metric(name)` answers the governed name, short name, first sentence, format, unit, rollup, direction and whether groups add up, in the words a table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics, and a `custom` block names its own in a new `metrics: [sales.net_sales, ...]` key (at most 30, each once and each from a dataset the block lists, checked by `mb check` with the nearest name); a block that names none is told of none. They come with the page's own read, for the screen, a PDF, a PowerPoint and a stored preview alike, and a metric the reader may not see, or that a policy tag withholds, is not described: a name for it answers `undefined` (a block that lists a dataset the reader may not open is not shown to them, as before). `mb.change` is one message per call, for a handful of figures. A bare name two datasets share is an error asking for `dataset.metric`. `mb.format` and `mb.meaning` then work in every drawn block, and the new `await mb.change(name, value, base)` writes a change as the table does (a share of the comparison, points for a rate) and says better, worse or neither from the metric's direction. The drawing contract is 1.3, additive: a script that ignores it draws as before.
+- The sample shop's pages are redrawn. Retention's cohorts are a heat table with a switch from buyers
+  to sales. The overview and Profit walk from one figure to the next: what moved net sales, and gross
+  to net sales. Plans are bars with a plan tick. Split tables are one table with a row switch on the
+  funnel, acquisition, merchandising and products pages, and Profit by market is one table. The
+  delivery map gains clusters, last year beside this year, a country colour and a Delivery filter.
+  43 long metric names have a short name for tiles, chips and column heads.
+- For the core's own development, `stack/dev/test-vm.sh plan` lists the tests a branch needs, and
+  `proof --tests` runs them with the security tests of their areas.
 
 **Fixed**
 
@@ -126,6 +139,28 @@ Each release gets an entry here, newest first, with what it adds, what it change
   expect the short name in the answer.
 - An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.
 - An export waits for a drawing whose code is still loading. A page with little else on it could fail with `preview_block_not_drawn`.
+
+**After you upgrade**
+
+- Run `mb upgrade 0.5.30` and commit the result. It rewrites the topic files in
+  `.metrics_book/agents/` for pages, tables, maps and drawn blocks with the new calls.
+  Nothing else is required.
+- Tables and pivots show large amounts and counts short with no change to a page. The
+  full number stays on hover, in View large, in Present and in every download.
+- A project that lists `exports` in `shell.yml` or on a page adds `png` to get Download image.
+- A report that carries the design kit's block runs `mb fmt` to bring it level with kit 0.8.0.
+- A drawn table keeps what it had until its script calls `mb.onData(draw)`. To give it the
+  table's switches, sort, search, Total row and row count, call it and draw from the rows it
+  hands over. A `custom` block, or a drawn table, that wants `mb.metric` lists its metrics
+  under `metrics:`.
+- A pipeline that keeps its raw data in the lake (`store: lake`) cannot go back to an older core,
+  which refuses `store`; the lake stays, and loads go on once the project is on 0.5.30 again.
+- If the project runs the sample, run `mb templates install ecommerce`. It updates the template
+  files you have not edited: its pages, the new `Where we sell` page and its city page, the drawings
+  `blocks/bullet.js` and `blocks/net_sales_walk.js`, `pipelines/sample_ecommerce/cities.py`, the
+  datasets, `semantic/metric_values.yml` and `shell.yml`, and their digests in
+  `templates.lock.yml`. Where you edited one, make the same change by hand. An open demo must hold
+  them unedited. After the next chain every number split by city moves; totals do not.
 
 ## 0.5.29 (2026-12-21)
 
