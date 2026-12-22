@@ -18,7 +18,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 5. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
    `partial_build_view_skipped`. Add the views it names, or build everything once if it gives that
    command. Nightly runs of the whole project and `state:modified+` are not affected.
-6. Run `mb check` before you deploy. It refuses three things it let through:
+6. Let the first chain after the upgrade build the whole project, not named models. `skip_load` is
+   fine. A build of an older version did not record which views it left with their old SQL.
+7. Run `mb check` before you deploy. It refuses three things it let through:
    - `pages.filter_unreached` and `pages.rows_unreached`: a filter that reaches a metric only by picking
      days. Move the metric to another block, add the join, or write `ignores` on the block when picking
      days is meant.
