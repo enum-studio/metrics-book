@@ -83,9 +83,9 @@ never a template, supplies the words, in every shape (`table` rows and columns,
 | Each value arrives with | Example |
 |---|---|
 | its heading: the metric's short name (the full name for hover and for the text version) | "Net sales" |
-| its unit, where the format does not already show it | "AED", "visits", "per partner" |
+| its unit, where the format does not already show it | "DKK", "orders", "per customer" |
 | the comparison's name, from the named comparison | "vs last year", "vs prior period" |
-| its role's name, for every line, bar or marker that is not the plain actual | "Target", "Last year", "Normal for similar partners", "Unfinished week" |
+| its role's name, for every line, bar or marker that is not the plain actual | "Target", "Last year", "Normal for similar stores", "Unfinished week" |
 | both texts of the number itself: `short` and `full`, made in one place | "1.24M" and "1,238,450" |
 
 The roles are the series roles of Contract 2 (`actual, compare, plan, target,
@@ -134,8 +134,8 @@ actually is." So a drawn block cannot draw a metric that has no way in:
   table's number does today (`mb.rows`), through the same host panel and the same
   rule for when the rows add up to the number.
 - *A comparison says who it is with.* Beside its name ("vs last year"), a
-  comparison carries its group and size where there is one: "23 hotels in the UAE",
-  "Normal for similar partners (23)". The core works it out with the comparison
+  comparison carries its group and size where there is one: "23 stores in Copenhagen",
+  "Normal for similar stores (23)". The core works it out with the comparison
   and sends it as `with: {group, count}`; no template words it.
 - *A test finds the gap.* For each metric in a block's inputs the contract test
   opens it from the drawing and checks the card is the metric's; a drawing that
@@ -723,7 +723,7 @@ states; the first two keep a short template for their marks.
 - table: {rows: sales.market, columns: [{metric: net_sales, change: percent}, {metric: orders, change: percent}], choose_measure: true, totals: true, template: bars}
 
 # 2 Is a group's use normal for its type: low, high and its own value
-- table: {rows: usage.group, columns: [{metric: visits_per_member, range: {low: visits_low, high: visits_high}}], template: range_band}
+- table: {rows: stores.city, columns: [{metric: orders_per_customer, range: {low: orders_low, high: orders_high}}], template: range_band}
 
 # 3 Ahead or behind this month: running total, last year's, the target
 - trend: {metrics: [net_sales], running: month, compare: same_month_last_year, target: true}
@@ -734,7 +734,7 @@ states; the first two keep a short template for their marks.
     columns:
       - {metric: net_sales, window: latest_complete_week, compare: same_iso_week_last_year, change: percent, change_min: {value: 20, below: difference}}
       - {metric: net_sales, window: latest_complete_week, compare: {average_of: 4}, change: percent}
-      - {metric: memberships_ending, window: {from: today, days: 30}}
+      - {metric: subscriptions_ending, window: {from: today, days: 30}}
 
 # 5 Which part of a step moved
 - waterfall: {count: closing_stock, steps: [units_received, {metric: units_sold, sign: -1}], parts_table: true}
