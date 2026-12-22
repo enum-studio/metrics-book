@@ -27,6 +27,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- A filter a reader sets follows them from page to page in the same tab, and no longer changes a page open in another tab. A new tab starts from the choice made last.
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
 - A partial build that leaves out a view whose SQL changed stops before dbt builds anything (`partial_build_view_skipped`) and names the views to add. The warehouse kept the view's old SQL while the policy tag check read the new, so the check could clear a tag that the old view still showed ([#952](https://github.com/enum-studio/metrics-book/issues/952)).
 - After the upgrade, a block with nothing to show is one quiet line in place of a large box. It reads "Nothing in this period", or "Nothing to show" where the block does not follow the period, such as a table with `period: false` or figures without a date. While a filter is set it still reads "No data for these filters" and offers to clear them. On a Page with a `statement`, a section that holds only a `map` or a `pivot` without dates now stays, since the closing line says "in this period". You change nothing.

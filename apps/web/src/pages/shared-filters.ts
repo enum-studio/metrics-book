@@ -8,9 +8,11 @@ import {
 
 /**
  * Filter values a person set on one page, offered to the next page that has
- * the same filter. Held by filter name in this browser's localStorage only,
- * with the id of the person whose data the page shows: another person's
- * entry is never read. It never goes to the server and grants nothing, since
+ * the same filter. Each tab holds its own, in its sessionStorage, so a choice
+ * made in another tab never changes this one. The one made last, in any tab, is
+ * kept in this browser's localStorage, and a new tab starts from it. Both are held
+ * by filter name with the id of the person whose data the page shows: another
+ * person's entry is never read. They never go to the server and grant nothing, since
  * every query is still decided per person by the api. An entry a document
  * another site opened wrote says so, and a document the person opened never
  * reads it: its values came from an address that site chose, and this
@@ -32,6 +34,36 @@ function browserStore(): Store | undefined {
     return globalThis.localStorage;
   } catch {
     return undefined;
+  }
+}
+
+/** What this tab alone holds. */
+function tabStore(): Store | undefined {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/** This tab holds no choice, as opposed to not having looked yet (null). */
+const NONE = "";
+
+/** Where the choices are kept: a tab's own, and the last made in any. */
+export type SharedStores = { tab: Store | undefined; last: Store | undefined };
+const browserStores = (): SharedStores => ({
+  tab: tabStore(),
+  last: browserStore(),
+});
+
+/** This tab's shared values as stored, or the ones it would start from; null for none. */
+export function sharedText({ tab, last }: SharedStores = browserStores()) {
+  try {
+    const held =
+      tab?.getItem(SHARED_FILTERS_KEY) ?? last?.getItem(SHARED_FILTERS_KEY);
+    return held === undefined || held === NONE ? null : held;
+  } catch {
+    return null;
   }
 }
 
@@ -57,14 +89,58 @@ function cleanValues(parsed: unknown): SharedFilters {
 }
 
 /**
- * The shared values of one person, or none when that person is not known yet,
- * the stored entry belongs to someone else or has the old flat format, or
- * storage is missing, refuses or holds something else.
+ * The shared values of one person in this tab, or none when that person is not
+ * known yet, the stored entry belongs to someone else or has the old flat format,
+ * or storage is missing, refuses or holds something else. A tab that holds none
+ * of this person's takes the last made in any tab, once: from then on it has its
+ * own, even where that is nothing.
  */
-export const readShared = (
+export function readShared(
   person: string | undefined,
-  storage: Store | undefined = browserStore(),
-): SharedFilters => readEntry(SHARED_FILTERS_KEY, person, storage);
+  { tab, last }: SharedStores = browserStores(),
+): SharedFilters {
+  if (person === undefined) return {};
+  try {
+    const held = tab?.getItem(SHARED_FILTERS_KEY);
+    if (held === NONE) return {};
+    const own = valuesOf(held, person);
+    if (own !== undefined) return own;
+  } catch {
+    // Storage blocked: the last made in any tab is read below, and not kept.
+  }
+  const values = readEntry(SHARED_FILTERS_KEY, person, last);
+  try {
+    // As it is stored, so a read recorded with the one text is found by the other.
+    tab?.setItem(
+      SHARED_FILTERS_KEY,
+      Object.keys(values).length === 0
+        ? NONE
+        : (last?.getItem(SHARED_FILTERS_KEY) ?? NONE),
+    );
+  } catch {
+    // Full or blocked storage: the tab reads the last made again.
+  }
+  return values;
+}
+
+/** The values of a stored entry this person may take here; undefined for none. */
+function valuesOf(
+  stored: string | null | undefined,
+  person: string,
+): SharedFilters | undefined {
+  if (stored === null || stored === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+      return undefined;
+    const entry = parsed as Record<string, unknown>;
+    if (entry["person"] !== person) return undefined;
+    if (entry["opened_elsewhere"] === true && openedHere()) return undefined;
+    return cleanValues(entry["values"]);
+  } catch {
+    return undefined;
+  }
+}
 
 function readEntry(
   key: string,
@@ -73,31 +149,31 @@ function readEntry(
 ): SharedFilters {
   if (person === undefined) return {};
   try {
-    const stored = storage?.getItem(key);
-    if (stored === null || stored === undefined) return {};
-    const parsed: unknown = JSON.parse(stored);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
-      return {};
-    const entry = parsed as Record<string, unknown>;
-    if (entry["person"] !== person) return {};
-    if (entry["opened_elsewhere"] === true && openedHere()) return {};
-    return cleanValues(entry["values"]);
+    return valuesOf(storage?.getItem(key), person) ?? {};
   } catch {
     return {};
   }
 }
 
 /**
- * Store one person's shared values, dropping whatever entry was there. Nothing
- * is stored before the person is known; without storage nothing is shared and
- * nothing fails.
+ * Store one person's shared values, for this tab and as the last made, dropping
+ * whatever entry was there. Nothing is stored before the person is known; without
+ * storage nothing is shared and nothing fails.
  */
 export function writeShared(
   next: SharedFilters,
   person: string | undefined,
-  storage: Store | undefined = browserStore(),
+  { tab, last }: SharedStores = browserStores(),
 ) {
-  writeEntry(SHARED_FILTERS_KEY, next, person, storage);
+  writeEntry(SHARED_FILTERS_KEY, next, person, last);
+  if (person === undefined || Object.keys(next).length > 0)
+    writeEntry(SHARED_FILTERS_KEY, next, person, tab);
+  else
+    try {
+      tab?.setItem(SHARED_FILTERS_KEY, NONE);
+    } catch {
+      // Blocked storage: nothing was held.
+    }
 }
 
 function writeEntry(
@@ -127,9 +203,9 @@ function writeEntry(
  * Forget every shared value and last entity. Sign-out and the start and end of a view as
  * another person call it, so the next person in this browser starts clean.
  */
-export function clearShared(storage: Store | undefined = browserStore()) {
-  writeShared({}, undefined, storage);
-  writeEntry(LAST_ENTITIES_KEY, {}, undefined, storage);
+export function clearShared(stores: SharedStores = browserStores()) {
+  writeShared({}, undefined, stores);
+  writeEntry(LAST_ENTITIES_KEY, {}, undefined, stores.last);
 }
 
 /** The key of the entity this person last opened on an entity page, by the page's path. */

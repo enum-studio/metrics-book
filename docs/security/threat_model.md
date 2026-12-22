@@ -518,7 +518,7 @@ file and grants no read or write operation.
   values. The export reads the parts of every row by the same queries as the
   screen, each decided, masked and audited, and the open keys only choose what
   is drawn. On a later load of that exact address, with the shared filters
-  unchanged and no kept answer, the boot script sends that body to the read
+  the tab holds unchanged and no kept answer, the boot script sends that body to the read
   URL it builds from the address, never one from storage, so it can only send
   the open page's read. The api decides and audits it for the session like
   any read. The SPA takes the response only when its own read is the same
@@ -1080,7 +1080,8 @@ file and grants no read or write operation.
   reuse of them included. What an unmarked document stores is
   kept out of a marked one: its shared filters, and the last entity it opened
   on each entity page (`mb-last-entities`), carry `opened_elsewhere`, which
-  a marked document does not read, and it records no early read
+  a marked document does not read, in the tab's own copy or in the last one
+  made, and it records no early read
   (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
   remains: a person who reloads, signs in again or follows an in-app link
   inside a document another site opened makes a same-origin navigation to an

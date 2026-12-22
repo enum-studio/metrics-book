@@ -36,6 +36,12 @@ const INLINE_ID = "mb-page";
 // The build's list of a page screen's code (vite.config.ts, pageCode).
 const CODE_ID = "mb-page-code";
 
+/** The shared filters the app will read here: the tab's own, or the last made in any (`sharedText`). */
+const sharedText = () =>
+  (sessionStorage.getItem(SHARED_FILTERS_KEY) ??
+    localStorage.getItem(SHARED_FILTERS_KEY)) ||
+  null;
+
 /** The page the address names, or undefined where no read URL can. */
 function openPath(): string | undefined {
   const path = decodeURIComponent(location.pathname.slice(PAGES.length));
@@ -95,7 +101,7 @@ function replay(path: string): boolean {
     typeof body !== "string" ||
     typeof at !== "number" ||
     Date.now() - at > EARLY_READ_FOR_MS ||
-    shared !== localStorage.getItem(SHARED_FILTERS_KEY)
+    shared !== sharedText()
   )
     return false;
   // A kept answer is drawn without a read, or asked again once it is checked.
@@ -135,9 +141,7 @@ function carried(path: string) {
   const filters: unknown = Reflect.get(answer, "filters");
   if (!Array.isArray(filters)) return;
   // A stored shared value of one of the page's filters joins the app's body.
-  const stored: unknown = JSON.parse(
-    localStorage.getItem(SHARED_FILTERS_KEY) ?? "null",
-  );
+  const stored: unknown = JSON.parse(sharedText() ?? "null");
   const values: unknown =
     typeof stored === "object" && stored !== null
       ? Reflect.get(stored, "values")

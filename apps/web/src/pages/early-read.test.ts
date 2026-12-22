@@ -235,6 +235,12 @@ it.each([
     },
   ],
   [
+    "shared filters the tab alone holds",
+    () => {
+      sessionStorage.setItem(SHARED_FILTERS_KEY, '{"p-1":{}}');
+    },
+  ],
+  [
     "a kept answer for the page",
     () => {
       sessionStorage.setItem(
@@ -491,3 +497,24 @@ it("sends the carried read when a shared value names none of the page's filters"
   carry();
   expect(await boot()).toMatchObject({ body: FIRST_BODY });
 });
+
+it.each([
+  ["holds none", ""],
+  [
+    "holds its own",
+    JSON.stringify({ person: "p-1", values: { market: "DK" } }),
+  ],
+])(
+  "sends the carried read in a tab that %s, whatever another tab chose last",
+  async (_, held) => {
+    window.history.replaceState(null, "", `/pages/${PATH}`);
+    vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+    localStorage.setItem(
+      SHARED_FILTERS_KEY,
+      JSON.stringify({ person: "p-1", values: { period: "last_7_days" } }),
+    );
+    sessionStorage.setItem(SHARED_FILTERS_KEY, held);
+    carry();
+    expect(await boot()).toMatchObject({ body: FIRST_BODY });
+  },
+);
