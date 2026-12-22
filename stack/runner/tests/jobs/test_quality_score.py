@@ -207,14 +207,21 @@ def rows(connection: psycopg.Connection[Any], sql: str) -> list[tuple[Any, ...]]
     return connection.execute(sql).fetchall()
 
 
-def test_the_job_reads_which_tables_are_frozen(scored_context: JobContext) -> None:
+def test_the_job_scores_a_frozen_table_as_within_its_target(
+    scored_context: JobContext,
+) -> None:
     connection = scored_context.connection
-    assert "raw_table:raw.orders" not in quality.frozen_tables(connection)
     connection.execute(
         "update catalog_node set attrs = attrs || '{\"frozen\": true}'::jsonb "
         "where id = 'raw_table:raw.orders'"
     )
-    assert "raw_table:raw.orders" in quality.frozen_tables(connection)
+
+    quality.run(scored_context)
+
+    ((checks,),) = rows(
+        connection, "select checks from quality_score where resource_kind = 'source'"
+    )
+    assert "frozen, loaded 52 hours ago" in [check["detail"] for check in checks]
 
 
 def test_the_job_replaces_scores_and_keeps_400_days(

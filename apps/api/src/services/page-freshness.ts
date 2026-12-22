@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isSettled } from "./catalog-data-freshness.js";
+import { byUrgency, isSettled } from "./catalog-data-freshness.js";
 import { dataFreshness, type DataFreshness } from "./catalog-shapes.js";
 
 /**
@@ -44,12 +44,7 @@ export function mergePageFreshness(
       if (seen === undefined || time(input.loaded_at) < time(seen.loaded_at))
         inputs.set(input.node_id, input);
     }
-  const ordered = [...inputs.values()].sort(
-    (left, right) =>
-      Number(isSettled(left)) - Number(isSettled(right)) ||
-      time(left.loaded_at) - time(right.loaded_at) ||
-      left.node_id.localeCompare(right.node_id),
-  );
+  const ordered = [...inputs.values()].sort(byUrgency);
   const builds = known.map(({ transformed_at }) => transformed_at);
   const behindBefore = now - INPUT_BEHIND_HOURS * 3_600_000;
   return pageDataFreshness.parse({

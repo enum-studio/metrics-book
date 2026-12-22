@@ -1375,6 +1375,22 @@ describe("a column pasted down the year", () => {
       });
       await show({ year: 2026 });
       expect(monthCell("Variance", 10)).toBe("Not yet");
+      // A copy that ended before the year leaves its last month whole.
+      Object.assign(metric, {
+        data_freshness: {
+          complete: true,
+          inputs: [
+            { loaded_at: later, source_updated_at: later },
+            {
+              loaded_at: "2025-12-04T04:00:00Z",
+              source_updated_at: null,
+              frozen: true,
+            },
+          ],
+        },
+      });
+      await show({ year: 2026 });
+      expect(monthCell("Variance", 10)).not.toBe("Not yet");
       // One input that seldom changes is old while the metric goes on.
       const now = "2026-11-30T04:00:00Z";
       const old = "2026-03-10T04:00:00Z";

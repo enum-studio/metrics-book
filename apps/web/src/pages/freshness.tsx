@@ -33,7 +33,7 @@ const shortTime = new Intl.DateTimeFormat("en-GB", {
  * The inputs whose age says how fresh the numbers are: a frozen one brings no
  * new rows, so it counts only where every input is frozen.
  */
-function loading<T extends Input>(inputs: readonly T[]): readonly T[] {
+export function loading<T extends Input>(inputs: readonly T[]): readonly T[] {
   const live = inputs.filter((input) => input.frozen !== true);
   return live.length > 0 ? live : inputs;
 }

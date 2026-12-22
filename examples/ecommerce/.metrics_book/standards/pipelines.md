@@ -304,6 +304,8 @@ count as behind, and the Page's age is that of its other inputs.
 
 - Only for a source that is meant to bring no new rows. A source that waits for
   a login or whose load is broken is behind, and must keep warning.
+- The package still runs in every load. Its resource must pass without the old
+  system, for example by yielding no rows once the copy is in.
 - When a frozen source brings rows again, the load's log says
   `pipelines.frozen_source_loaded` and the resource's step carries
   `frozen_source_loaded`. A new copy is fine; for a source that loads, remove

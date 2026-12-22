@@ -139,6 +139,18 @@ function oldestFirst(left: string | null, right: string | null): number {
   );
 }
 
+/** The order a list is cut in: undated, then oldest, then settled inputs. */
+export function byUrgency(
+  left: DataFreshness["inputs"][number],
+  right: DataFreshness["inputs"][number],
+): number {
+  return (
+    Number(isSettled(left)) - Number(isSettled(right)) ||
+    oldestFirst(left.loaded_at, right.loaded_at) ||
+    left.node_id.localeCompare(right.node_id)
+  );
+}
+
 const BUILT_AFTER = `with published as (
   select coalesce(s.detail->>'run_id', s.run_id::text) as run_id, max(s.started_at) as at
     from run_step s join run r on r.id = s.run_id
@@ -419,13 +431,7 @@ export async function readDataFreshness(
         });
       }
     }
-    // Settled inputs come last, so a cut list never drops a late one for them.
-    const ordered = [...inputs.values()].sort(
-      (left, right) =>
-        Number(isSettled(left)) - Number(isSettled(right)) ||
-        oldestFirst(left.loaded_at, right.loaded_at) ||
-        left.node_id.localeCompare(right.node_id),
-    );
+    const ordered = [...inputs.values()].sort(byUrgency);
     const transformedAt = unknownTransform
       ? null
       : (transforms.sort(oldestFirst)[0] ?? null);
