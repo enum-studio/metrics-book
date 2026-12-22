@@ -192,8 +192,23 @@ const shell = z.strictObject({
       }),
     )
     .optional(),
-  /** The home's key numbers in their order; mb check allows at most 8. */
-  home: z.strictObject({ metrics: z.array(metric).max(8) }).optional(),
+  /**
+   * The home's key numbers in their order, and each team's own; mb check
+   * allows at most 8 a list and only teams a group names.
+   */
+  home: z
+    .strictObject({
+      metrics: z.array(metric).max(8).optional(),
+      teams: z
+        .array(
+          z.strictObject({
+            team: name,
+            metrics: z.array(metric).min(1).max(8),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
   exports: exportsSchema,
   csv: z.boolean(),
   /** What the stack serves; mb build always writes it, a catalog built before the block has none. */

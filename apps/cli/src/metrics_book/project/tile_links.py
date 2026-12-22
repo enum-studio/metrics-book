@@ -70,6 +70,16 @@ def as_text(value: Any) -> str:
     return str(value)
 
 
+def reads_every_date(document: Mapping[str, Any]) -> bool:
+    """Whether a block of the page reads without the page's period."""
+    return any(
+        isinstance(inputs, dict) and inputs.get("period") is False
+        for section in document.get("sections", [])
+        for block in section.get("blocks", [])
+        for inputs in block.values()
+    )
+
+
 def tile_link(
     link: str,
     *,
@@ -78,13 +88,15 @@ def tile_link(
     shell_filters: Sequence[Mapping[str, Any]],
     where: Sequence[Where],
     dated: bool,
+    every_date: bool,
     entity_field: str | None,
     unfolded: bool,
     drawn: bool,
 ) -> TileLink | list[LinkProblem]:
     """The link a tile on page `source` writes, or why it cannot keep to the
     number's group. `pages` holds each page's document by path; `entity_field`
-    is the source page's parameter as `model.field`."""
+    is the source page's parameter as `model.field`; `every_date` says the tile
+    reads without the period (`period: false`)."""
     at = ("link",)
     if drawn:
         return [
@@ -167,7 +179,20 @@ def tile_link(
     shown, _ = page_filters(dict(pages[source]), names) if source in pages else ([], {})
     dimensions = [name for name in listed if name in fields]
     problems: list[LinkProblem] = []
-    if dated and not any(kinds[name] == "period" for name in listed):
+    # A page that lists no period filter still follows the default period.
+    if every_date and not reads_every_date(document):
+        problems.append(
+            LinkProblem(
+                at,
+                codes.PAGES_LINK_PERIOD_DIFFERS,
+                link,
+                "A tile with period: false counts every date, so the page it "
+                "opens has a block that reads every date too",
+                f"Give the list in pages/{link}.yml period: false, or remove "
+                "period: false from the tiles",
+            )
+        )
+    if dated and not every_date and not any(kinds[name] == "period" for name in listed):
         problems.append(
             LinkProblem(
                 at,

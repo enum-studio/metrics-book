@@ -79,7 +79,9 @@
  */
 .data-matrix tr.link-card :is(.link-card-target, .data-title .row-link)::after {
   inset: 0 auto 0 0;
-  width: 100cqw;
+  /* The frame's container width counts the room of a vertical scrollbar,
+     which the frame shows nothing in (DataTable writes it). */
+  width: calc(100cqw - var(--mb-frame-gutter, 0px));
 }
 
 /*

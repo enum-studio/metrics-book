@@ -426,6 +426,10 @@
         "sparkline": {
           "type": "boolean"
         },
+        "period": {
+          "const": false,
+          "description": "Read the tiles without the page's period, such as figures that sum up a list of how things stand now: each figure and breakdown covers every date, so a snapshot metric reads its latest loaded day and a count or amount its total, as the Total row of a table with period: false does. Every other filter still narrows them. The tiles say Latest and show no change. Not with sparkline, which draws the period's weeks."
+        },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -604,8 +608,8 @@
           "default": "full"
         },
         "rows": {
-          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link, breakdown}",
-          "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label and the page its rows open. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
+          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link, filter, breakdown}",
+          "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label, the page its rows open and the page filter a press on a row narrows. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
           "oneOf": [
             {
               "type": "string",
@@ -648,6 +652,12 @@
                         "minLength": 1,
                         "description": "The entity page a row of this dimension opens, as a table's link.",
                         "examples": ["partners/[partner]"]
+                      },
+                      "filter": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The page filter a press on a row of this dimension narrows the page by, as a table's filter.",
+                        "examples": ["market"]
                       },
                       "breakdown": {
                         "type": "string",
@@ -847,6 +857,12 @@
           "type": "string",
           "minLength": 1
         },
+        "filter": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of a filter of shell.yml that the page lists, on the dimension of rows. A press on a row's name sets that filter to the row's value, so every block of the page narrows to it, and a second press takes it off. It is the filter bar's own value: the chip shows it, Back undoes it. A row without a value is not pressable. Not with link. A drawn table (draw) does not offer it yet. mb check refuses a filter the page does not list, one on another dimension, and one beside link.",
+          "examples": ["market"]
+        },
         "actions": {
           "type": "array",
           "items": {
@@ -871,6 +887,11 @@
         "sortable": {
           "const": false,
           "description": "For a drawn table (draw): offer no Sort by control, and no sort on the Total row's headings. The rows come in the order of sort and direction, and the script may order them itself. A table without draw keeps its headings' sort."
+        },
+        "screen": {
+          "enum": ["open", "collapsed"],
+          "default": "open",
+          "description": "collapsed: on screen the table sits behind a View table button and starts closed, for numbers a reader may want but a page does not need to show. Printing, the PDF, PowerPoint and Present, and the PNG show it in full, and get_page and Markdown list it in full, as before. The large view of the table is always open."
         },
         "totals": {
           "enum": [false, true, "rows"],
@@ -2142,6 +2163,10 @@
           "type": "boolean",
           "default": true,
           "description": "Add each line's change on the page's comparison period, coloured by whether it helps the bottom line."
+        },
+        "amounts": {
+          "const": "short",
+          "description": "Write the statement's amounts short: a million with two decimals and a thousand with one, such as AED 13.58M and AED 56.7K, where the brand's language has a short form for the size (English K, M and B). Below a thousand stays whole. The exact amount is the cell's title, and the CSV, the exports of the data and get_page keep exact amounts. Left out, amounts are whole units."
         },
         "expanded": {
           "type": "boolean",

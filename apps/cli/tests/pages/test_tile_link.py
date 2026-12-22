@@ -178,6 +178,21 @@ def test_a_dated_number_needs_the_period_on_the_opened_page(project: Path) -> No
     assert codes.PAGES_LINK_PERIOD_MISSING in refused(project, entry, ["country"])
 
 
+def test_tiles_of_every_date_open_a_page_that_reads_every_date(project: Path) -> None:
+    write(project, {**DANISH, "link": "sales/orders"})
+    source, opened = (project / f"pages/sales/{n}.yml" for n in ("overview", "orders"))
+    document = yaml.safe_load(source.read_text())
+    document["sections"][0]["blocks"][0]["kpi_tiles"]["period"] = False
+    source.write_text(yaml.safe_dump(document))
+    assert codes.PAGES_LINK_PERIOD_DIFFERS in found(project)
+
+    listed = yaml.safe_load(opened.read_text())
+    tiles = {"metrics": [{"metric": ORDERS}], "period": False}
+    listed["sections"] = [{"blocks": [{"kpi_tiles": tiles}]}]
+    opened.write_text(yaml.safe_dump(listed))
+    assert found(project) == []
+
+
 def test_the_opened_page_lists_a_filter_on_each_where_field(project: Path) -> None:
     entry = {**DANISH, "link": "sales/orders"}
     assert codes.PAGES_LINK_FILTER_MISSING in refused(

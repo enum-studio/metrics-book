@@ -4,6 +4,7 @@ import type { Authorizer } from "../access/authorize.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import type { EntityKey, EntityLookup } from "./entity-lookup.js";
 import { createPageService } from "./pages.js";
 import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
@@ -79,12 +80,16 @@ const store = {
   ...overview,
   path: "stores/[store]",
   parameter: "store",
+  dimension: "stores.store",
+  entity_datasets: ["sales"],
   subpages: ["stores/[store]/usage"],
 };
 const usage = {
   ...overview,
   path: "stores/[store]/usage",
   parameter: "store",
+  dimension: "stores.store",
+  entity_datasets: ["sales"],
   parent: "stores/[store]",
 };
 
@@ -139,10 +144,13 @@ function service(
     filters = [],
     header,
     valueNames,
+    entities,
   }: {
     filters?: string[];
     header?: object;
     valueNames?: PageCatalog["value_names"];
+    /** Whether the reader sees an entity page's key; without it any key opens. */
+    entities?: EntityLookup;
   } = {},
 ) {
   const warned: string[] = [];
@@ -242,6 +250,7 @@ function service(
     },
     audit,
     logger: { warn: (message: string) => warned.push(message) },
+    ...(entities && { entities }),
   } as unknown as Parameters<typeof createPageService>[0]);
   return { pageService, asked, warned };
 }
@@ -1070,4 +1079,156 @@ it("asks nothing for a page that draws nothing", async () => {
   const answer = await pageService.getPage(person, "overview");
   expect(drawnAsked).toEqual([]);
   expect(answer.drawn_metrics).toBeUndefined();
+});
+
+/** A lookup that finds only these keys, and each key it was asked for. */
+function lookup(keys: readonly string[]) {
+  const asked: EntityKey[] = [];
+  const entities: EntityLookup = (_principal, entity) => {
+    asked.push(entity);
+    return Promise.resolve(keys.includes(entity.value));
+  };
+  return { entities, asked };
+}
+
+/** A refusal as its bytes are made: every field it carries. */
+const refusalOf = (error: unknown) =>
+  error instanceof Error
+    ? {
+        ...Object.fromEntries(Object.entries(error)),
+        name: error.name,
+        message: error.message,
+      }
+    : error;
+
+const entityService = (
+  keys: readonly string[],
+  refused: ReadonlySet<string> = new Set(),
+) => {
+  const found = lookup(keys);
+  const { pageService } = service(
+    refused,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { entities: found.entities },
+  );
+  return { pageService, asked: found.asked };
+};
+
+it("answers an entity page, its sub page and an export's key that no row has as a missing page", async () => {
+  const { pageService, asked } = entityService(["SKU-1", "S-1"]);
+  const missing = refusalOf(
+    await pageService
+      .getPage(person, "no/such")
+      .catch((error: unknown) => error),
+  );
+  expect(missing).toMatchObject({ status: 404, code: "page_not_found" });
+  for (const [path, key] of [
+    ["products/SKU-404", undefined],
+    ["stores/S-404", undefined],
+    ["stores/S-404/usage", undefined],
+    // An export names the key beside the page's own path, or in place of the one in it.
+    ["products/[product]", "SKU-404"],
+    ["products/SKU-1", "SKU-404"],
+  ] as const)
+    expect(
+      refusalOf(
+        await pageService.getPage(person, path, undefined, "display", key).then(
+          () => "opened",
+          (error: unknown) => error,
+        ),
+      ),
+      `${path} ${String(key)}`,
+    ).toStrictEqual(missing);
+  // The key is looked up alone, where the page reads its entities.
+  expect(asked).toContainEqual({
+    dataset: "sales",
+    dimension: "products.product",
+    value: "SKU-404",
+  });
+  expect(asked).toContainEqual({
+    dataset: "sales",
+    dimension: "stores.store",
+    value: "S-404",
+  });
+});
+
+it("opens an entity page, its sub page and an export for a key the reader sees, once each", async () => {
+  const { pageService, asked } = entityService(["SKU-1", "S-1"]);
+  for (const [path, key, value] of [
+    ["products/SKU-1", undefined, "SKU-1"],
+    ["stores/S-1", undefined, "S-1"],
+    ["stores/S-1/usage", undefined, "S-1"],
+    ["products/[product]", "SKU-1", "SKU-1"],
+  ] as const) {
+    asked.length = 0;
+    const page = await pageService.getPage(
+      person,
+      path,
+      undefined,
+      "display",
+      key,
+    );
+    expect(page.parameter?.value, path).toBe(value);
+    expect(
+      asked.map((entity) => entity.value),
+      path,
+    ).toEqual([value]);
+  }
+});
+
+it("asks nothing for an entity page at its own path, a plan of it or a print of it", async () => {
+  const { pageService, asked } = entityService([]);
+  // Opened to choose an entity.
+  const choosing = await pageService.getPage(person, "products/[product]");
+  expect(choosing.parameter?.value).toBe("[product]");
+  // A plan runs no query of its own; the read's queries are the reader's.
+  await pageService.getPage(person, "products/SKU-404", undefined, "plan");
+  // A print was asked for by a reader whose own page answered it.
+  await pageService.getPage(
+    {
+      ...person,
+      page_export: {
+        id: "print",
+        catalog_datasets: ["sales"],
+        query_datasets: ["sales"],
+        row_scopes: {},
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        conditions: [],
+        filters: [],
+        reference_date: "2026-12-01",
+        format: "pdf",
+      },
+    },
+    "products/SKU-404",
+  );
+  expect(asked).toEqual([]);
+});
+
+it("answers an entity page as a missing page, asking nothing, where the reader may query no dataset that holds its entities", async () => {
+  const { pageService, asked } = entityService(
+    ["SKU-1"],
+    new Set(["query sales", "query profit"]),
+  );
+  const missing = refusalOf(
+    await pageService
+      .getPage(person, "no/such")
+      .catch((error: unknown) => error),
+  );
+  expect(
+    refusalOf(
+      await pageService.getPage(person, "products/SKU-1").then(
+        () => "opened",
+        (error: unknown) => error,
+      ),
+    ),
+  ).toStrictEqual(missing);
+  expect(asked).toEqual([]);
 });

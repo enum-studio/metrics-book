@@ -9,7 +9,11 @@ from warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built
-from metrics_book_runner.warehouses import WarehouseRefusal, cloud_sql
+from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
+    WarehouseRefusal,
+    cloud_sql,
+)
 from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE, BigQueryWarehouse
 from metrics_book_runner.warehouses.run_schemas import (
     ReplayPublication,
@@ -121,8 +125,12 @@ def test_first_flip_crash_is_replaced_without_a_marker(
     failure = FailingDriver(driver, "query", 2, "create or replace view")
     with monkeypatch.context() as patch:
         patch.setattr(warehouse, "_driver", lambda variable: failure)
-        with pytest.raises(RuntimeError, match="injected crash"):
+        # Past the first view the switch's outcome is unknown.
+        with pytest.raises(
+            SwitchOutcomeUnknownError, match=r"^switch_outcome_unknown: RuntimeError$"
+        ) as raised:
             warehouse.publish(a, export_models=(), manifest=manifest("fct", "dim"))
+    assert str(raised.value.__cause__) == "injected crash"
     assert warehouse.current_run() is None
     build(warehouse, b, 2, "fct", "dim")
     publish_built(context, b, empty=False, manifest=manifest("fct", "dim"))

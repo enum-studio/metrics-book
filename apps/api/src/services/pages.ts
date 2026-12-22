@@ -41,6 +41,7 @@ import { invalidName } from "./audit-name.js";
 import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
 import { catalogTag } from "./catalog-tree.js";
+import type { EntityLookup } from "./entity-lookup.js";
 import type { HiddenNumbers, NumberRef } from "./hidden-numbers.js";
 import { isListedForWords } from "./listed-for-words.js";
 import { served } from "./ui.js";
@@ -130,6 +131,11 @@ export type PageDeps = {
   logger?: Logger;
   /** Which key numbers a reader may not see, as their home leaves them out. */
   hidden?: HiddenNumbers;
+  /**
+   * Whether the reader sees the open entity of an entity page. Without it an
+   * entity page opens for any key, as a plan of the pages does.
+   */
+  entities?: EntityLookup;
 };
 
 /** A shell filter as one page offers it. */
@@ -569,6 +575,7 @@ export function createPageService({
   audit,
   logger,
   hidden,
+  entities,
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
   // The menu and the pages are one build, so this is empty. When it is not,
@@ -902,6 +909,50 @@ export function createPageService({
   }
 
   /**
+   * Whether the reader sees the entity an entity page is opened for (issue
+   * #904). A key no row has and a key the reader may not see take the same
+   * path and the same query, and both answer as a missing page. The page at
+   * its own path, `[name]`, opens to choose one. A page no dataset holds the
+   * entities of has nothing to look the key up in, for anyone, and opens.
+   */
+  async function entityShown(
+    principal: Principal,
+    page: CatalogPage,
+    value: string | null,
+    queryable: ReadonlySet<string>,
+    requestId: string | undefined,
+  ): Promise<boolean> {
+    if (
+      entities === undefined ||
+      page.parameter === null ||
+      value === null ||
+      value === `[${page.parameter}]`
+    )
+      return true;
+    const entity = entityParameter(page, queryable);
+    if (entity === null) return true;
+    const holding = [
+      ...(page.entity_datasets ?? []),
+      ...(page.entity_label?.dataset == null
+        ? []
+        : [page.entity_label.dataset]),
+    ];
+    if (holding.length === 0) return true;
+    // Every dataset that holds the entities is one the reader may not query:
+    // no key is theirs to see.
+    if (entity.choices === undefined) return false;
+    return entities(
+      principal,
+      {
+        dataset: entity.choices.dataset,
+        dimension: entity.dimension,
+        value,
+      },
+      requestId,
+    );
+  }
+
+  /**
    * Keep the shell's calendar defaults even on a page with no date controls.
    * Reads and exports pass page.filters as shown, so the URL can only change
    * a listed filter. Never inherit a hidden dimension or its choices.
@@ -1218,14 +1269,37 @@ export function createPageService({
             keyNumbers.length > 0 || leftOut === undefined
               ? described
               : await northStars(datasets);
+          // Each team's own key numbers, for the teams of the groups shown
+          // here: the reader can pick one of those, and its numbers then lead.
+          const shownTeams = new Set(
+            groups.flatMap((group) => group.teams ?? []),
+          );
+          const teamLists = (pages.shell.home?.teams ?? [])
+            .filter(({ team }) => shownTeams.has(team))
+            .map(({ team, metrics }) => ({
+              team,
+              metrics: metrics.filter((metric) => datasets.has(metric.dataset)),
+            }));
           const unseen =
-            (await leftOut?.(principal, leads, requestId)) ?? new Set<string>();
+            (await leftOut?.(
+              principal,
+              [...leads, ...teamLists.flatMap(({ metrics }) => metrics)],
+              requestId,
+            )) ?? new Set<string>();
           const seen = (metric: NumberRef) =>
             !unseen.has(`${metric.dataset}.${metric.metric}`);
           const home =
             keyNumbers.length === 0
               ? {}
               : { home: { metrics: described.filter(seen) } };
+          const homeTeams = teamLists
+            .map(({ team, metrics }) => ({
+              team,
+              metrics: metrics.filter(seen),
+              member:
+                principal.kind === "person" && principal.roles.includes(team),
+            }))
+            .filter(({ metrics }) => metrics.length > 0);
           const homeHidden =
             keyNumbers.length === 0 ? leads.filter((each) => !seen(each)) : [];
           return {
@@ -1243,6 +1317,7 @@ export function createPageService({
               ...(Object.keys(value_names).length > 0 && { value_names }),
               ...home,
               ...(homeHidden.length > 0 && { home_hidden: homeHidden }),
+              ...(homeTeams.length > 0 && { home_teams: homeTeams }),
               exports,
               csv,
               ui,
@@ -1264,6 +1339,8 @@ export function createPageService({
       path: string,
       requestId?: string,
       mode: "display" | "plan" = "display",
+      /** The key an entity page is read for, in place of the one in its path, as an export names it. */
+      key?: string,
     ) => {
       const found = candidates(path);
       return auditedRead(
@@ -1338,7 +1415,9 @@ export function createPageService({
             await early?.catch(() => undefined);
             throw error;
           }
-          const { page, value } = chosen;
+          const { page } = chosen;
+          const value =
+            key !== undefined && page.parameter !== null ? key : chosen.value;
           // A print sees only the datasets its export pinned. The same person
           // without those pins is the reader whose screen it draws.
           const { page_export: pins, ...reader } = principal;
@@ -1404,6 +1483,14 @@ export function createPageService({
               : new Set(
                   pins.query_datasets.filter((name) => allowed.has(name)),
                 );
+          // Whether the reader sees the entity the page is opened for, asked
+          // beside the page's other reads. A print was asked for by a reader
+          // whose own page answered it, and a plan runs no query of its own.
+          const entityFound =
+            mode === "display" && pins === undefined
+              ? entityShown(principal, page, value, queryable, requestId)
+              : Promise.resolve(true);
+          entityFound.catch(() => undefined);
           // The hidden figures leave their blocks before the export's pins are
           // applied: the export pinned no dataset for them, and the pins drop a
           // whole block for one dataset they lack. So a print keeps the blocks,
@@ -1489,46 +1576,50 @@ export function createPageService({
           // it is shown; a plan reads none.
           const wantsDrawn =
             mode === "display" ? drawnMetricWants(visible) : [];
-          const [tree, descriptors, descriptions, freshness, labels, drawn] =
-            inOrder(
-              await Promise.allSettled([
-                needsAreas ? catalogService.catalogTree(principal) : null,
-                nativeMetrics.length === 0
-                  ? undefined
-                  : catalogService.pageMetricDescriptors(
-                      principal,
-                      nativeMetrics,
-                    ),
-                shownNames.metrics.length + shownNames.dimensions.length === 0
-                  ? undefined
-                  : catalogService.pageDescriptions(principal, shownNames),
-                freshnessMetrics.length === 0
-                  ? undefined
-                  : catalogService.pageDataFreshness(
-                      principal,
-                      freshnessMetrics,
-                    ),
-                figureNames([page.path], datasets),
-                wantsDrawn.length === 0
-                  ? undefined
-                  : catalogService.drawnMetrics(principal, wantsDrawn).then(
-                      (answer) => answer,
-                      // Not decided: the page comes without its words, never
-                      // with metrics nobody has ruled on.
-                      (error: unknown) => {
-                        logger?.warn(
-                          "a drawing's metric words are not decided",
-                          {
-                            page: page.path,
-                            error:
-                              error instanceof Error ? error.message : "failed",
-                          },
-                        );
-                        return undefined;
-                      },
-                    ),
-              ]),
-            );
+          const [
+            tree,
+            descriptors,
+            descriptions,
+            freshness,
+            labels,
+            drawn,
+            shown,
+          ] = inOrder(
+            await Promise.allSettled([
+              needsAreas ? catalogService.catalogTree(principal) : null,
+              nativeMetrics.length === 0
+                ? undefined
+                : catalogService.pageMetricDescriptors(
+                    principal,
+                    nativeMetrics,
+                  ),
+              shownNames.metrics.length + shownNames.dimensions.length === 0
+                ? undefined
+                : catalogService.pageDescriptions(principal, shownNames),
+              freshnessMetrics.length === 0
+                ? undefined
+                : catalogService.pageDataFreshness(principal, freshnessMetrics),
+              figureNames([page.path], datasets),
+              wantsDrawn.length === 0
+                ? undefined
+                : catalogService.drawnMetrics(principal, wantsDrawn).then(
+                    (answer) => answer,
+                    // Not decided: the page comes without its words, never
+                    // with metrics nobody has ruled on.
+                    (error: unknown) => {
+                      logger?.warn("a drawing's metric words are not decided", {
+                        page: page.path,
+                        error:
+                          error instanceof Error ? error.message : "failed",
+                      });
+                      return undefined;
+                    },
+                  ),
+              entityFound,
+            ]),
+          );
+          // The answer a missing page gets, after the same reads.
+          if (!shown) throw notFound("page_not_found");
           const sections = namedFigures(visible, labels);
           const visibleMetrics = new Set(
             tree?.domains.flatMap((domain) =>

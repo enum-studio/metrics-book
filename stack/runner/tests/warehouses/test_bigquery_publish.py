@@ -1,6 +1,7 @@
 import uuid
 from typing import Any
 
+import psycopg
 import pytest
 from bigquery_support import (
     CONFIG,
@@ -18,11 +19,17 @@ from google.auth.credentials import AnonymousCredentials
 from google.cloud.bigquery import Client, SchemaField, Table
 from requests import PreparedRequest, Response
 from requests.adapters import HTTPAdapter
+from testkit.postgres import Database
 from warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built
-from metrics_book_runner.warehouses import WarehouseRefusal, cloud_sql
+from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
+    WarehouseError,
+    WarehouseRefusal,
+    cloud_sql,
+)
 from metrics_book_runner.warehouses.bigquery import (
     OWNER_VARIABLE,
     READER_VARIABLE,
@@ -147,11 +154,15 @@ def test_crash_is_repaired(
     )
     with monkeypatch.context() as crash:
         crash.setattr(served, "_driver", lambda variable: failing)
-        with pytest.raises(RuntimeError, match="injected crash"):
+        # Past the first view the switch's outcome is unknown, whatever failed.
+        with pytest.raises(
+            SwitchOutcomeUnknownError, match=r"^switch_outcome_unknown: RuntimeError$"
+        ) as raised:
             if operation == "publish":
                 served.publish(d, export_models=(), manifest=manifest("fct", "dim"))
             else:
                 served.rollback(expected=(c, b))
+        assert str(raised.value.__cause__) == "injected crash"
     actual = (d if operation == "publish" else b) if boundary == "after_marker" else c
     assert served.current_run() == actual
     values = sorted(
@@ -264,3 +275,62 @@ def test_export_models_serve_the_same_marts_and_copy_nothing(
         "extra",
         "fct",
     ]
+
+
+@pytest.mark.parametrize("failure", ["lock_between_views_and_marker", "view_timed_out"])
+def test_a_switch_that_fails_after_its_first_view_keeps_the_publish_intent(
+    served: EmulatedWarehouse,
+    context: JobContext,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    """The views move one by one and the marker last. Past the first view the
+    marker can still name the old run while a view serves the new one, so the
+    intent of the new run stays pending: data exits mask by both runs' tags."""
+    old, new = recorded_run(context), recorded_run(context)
+    build(served, old, 1, "fct", "dim")
+    publish_built(context, old, empty=False, manifest=manifest("fct", "dim"))
+    build(served, new, 2, "fct", "dim")
+    driver = served._driver(OWNER_VARIABLE)
+    failing: Any
+    if failure == "lock_between_views_and_marker":
+        viewed: list[bool] = []
+        failing = EffectDriver(
+            driver, "create or replace view", lambda: viewed.append(True)
+        )
+        locks = served._locks
+
+        def lose_locks() -> None:
+            if viewed:
+                raise WarehouseError("prune_locks")
+            locks()
+
+        monkeypatch.setattr(served, "_locks", lose_locks)
+    else:
+        failing = FailingDriver(
+            driver,
+            "query",
+            2,
+            "create or replace view",
+            failure=WarehouseRefusal(
+                "warehouse_query_timeout",
+                field="warehouse.settings.job_timeout_seconds",
+                value=300,
+                rule="The warehouse query exceeded its deadline.",
+                suggestion="Narrow the query or raise job_timeout_seconds.",
+            ),
+        )
+    with monkeypatch.context() as crash:
+        crash.setattr(served, "_driver", lambda variable: failing)
+        with pytest.raises(SwitchOutcomeUnknownError):
+            publish_built(context, new, empty=False, manifest=manifest("fct", "dim"))
+    # The marker still names the old run, while a view already serves the new.
+    assert served.current_run() == old
+    assert [(2,)] in [
+        driver.query(cloud_sql.bigquery_read("marts", name)) for name in ("fct", "dim")
+    ]
+    with psycopg.connect(database.url("migrator")) as db:
+        assert db.execute(
+            "select count(*) from publish_intent where run_id::text = %s", (new,)
+        ).fetchone() == (1,)

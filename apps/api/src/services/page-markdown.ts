@@ -116,6 +116,8 @@ import {
   pivotQuery,
   pivotShown,
   tilesBreakDown,
+  tilesUndated,
+  undatedScalarAql,
   type PivotPart,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -1050,6 +1052,19 @@ export function createPageMarkdown(deps: Deps) {
         null
       );
     }
+    /** A tile of a block with `period: false`: the metric over every date. */
+    async function undatedValue(ref: Omit<FigureRef, "label">) {
+      await metric(ref);
+      const answer = await query({
+        dataset: ref.dataset,
+        aql: undatedScalarAql(figureAql(ref)),
+        input,
+      });
+      return (
+        answer.result.records[0]?.[answer.result.fields.indexOf("value")] ??
+        null
+      );
+    }
     async function waterfallTable(inputs: CatalogBlock[string]) {
       const spec = waterfallOf(inputs);
       if (!spec) return "";
@@ -1946,7 +1961,19 @@ export function createPageMarkdown(deps: Deps) {
       }
       let text = "";
       if (kind === "prose") text = prose(inputs.text);
-      else if (kind === "kpi_tiles") {
+      else if (kind === "kpi_tiles" && tilesUndated(inputs)) {
+        // Read without the page's period: the latest figure, with no change.
+        const rows = await mapReads(named, async (ref) => {
+          const row = [figureName(ref), await undatedValue(ref)];
+          checkPending(markdownRow(row));
+          return row;
+        });
+        text = markdownTable(["Metric", "Latest"], rows);
+        const parts = await tileBreakdowns(inputs, named, checkPending);
+        if (typeof inputs.title === "string")
+          text = `### ${cell(inputs.title)}\n\n${text}`;
+        text = [text, ...parts].join("\n\n");
+      } else if (kind === "kpi_tiles") {
         const rows = await mapReads(named, async (ref) => {
           const [current, prior] = await mapReads(
             [applied.range, applied.comparison],

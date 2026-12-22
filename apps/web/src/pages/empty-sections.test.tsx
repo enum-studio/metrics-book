@@ -458,8 +458,15 @@ it("shows 0 for a count that is missing beside another count, and no value for a
     gaps(page(STATEMENT, section("Visits")), 1),
   );
   expect(cells()).toEqual([
-    ["4", "0", "No value"],
-    ["No value", "No value", "90"],
+    ["4", "0", "–"],
+    ["–", "–", "90"],
+  ]);
+  // The mark is for the eye; a screen reader is told "No value".
+  const empty = [...document.querySelectorAll("tbody td [aria-label]")];
+  expect(empty.map((cell) => cell.getAttribute("aria-label"))).toEqual([
+    "No value",
+    "No value",
+    "No value",
   ]);
 });
 
@@ -536,7 +543,7 @@ it("never shows 0 for a latest value, a rate or a count withheld from the reader
     answers(page(STATEMENT, KINDS), { 1: KIND_ROWS }),
   );
   const [row] = cells();
-  expect(row?.slice(0, 4)).toEqual(["4", "0", "No value", "No value"]);
+  expect(row?.slice(0, 4)).toEqual(["4", "0", "–", "–"]);
   expect(row?.[4]).not.toMatch(/\d/u);
   expect(
     document.querySelector('tbody [data-masked-value="supplier_terms"]'),
@@ -559,7 +566,7 @@ it.each([
 
 it("leaves a missing count without a value on a page without a statement", async () => {
   await openAt("/pages/sales/overview", gaps(page(section("Visits")), 0));
-  expect(cells()[0]).toEqual(["4", "No value", "No value"]);
+  expect(cells()[0]).toEqual(["4", "–", "–"]);
 });
 
 /** A section whose only block is a table drawn by a script: one that listens, and one written before it could. */

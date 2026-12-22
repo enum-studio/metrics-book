@@ -190,6 +190,8 @@ def page_catalog_json(project_root: Path) -> str:
             codes.SHELL_HOME_METRIC_UNKNOWN,
             codes.SHELL_HOME_METRIC_REPEATED,
             codes.SHELL_HOME_METRICS_TOO_MANY,
+            codes.SHELL_HOME_TEAM_UNKNOWN,
+            codes.SHELL_HOME_TEAM_REPEATED,
             *UI_CODES,
         )
     ]
@@ -534,6 +536,7 @@ def page_catalog_json(project_root: Path) -> str:
                         ],
                         dated=metric_date(values, entry["dataset"], entry["metric"])
                         is not None,
+                        every_date=inputs.get("period") is False,
                         entity_field=entity,
                         unfolded="breakdown" in entry,
                         drawn="draw" in inputs,

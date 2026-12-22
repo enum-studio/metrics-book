@@ -69,7 +69,7 @@ type Menu = string | null;
  * dimension that opens on a default: it stays as `country=`, which says the
  * reader cleared it, where a missing key would bring the default back.
  */
-function useSetFilter() {
+export function useSetFilter() {
   const write = useFilterAddress();
   return (filter: ShellFilter, value: string | string[]) =>
     write(
@@ -80,6 +80,19 @@ function useSetFilter() {
           ? ""
           : undefined,
     );
+}
+
+/**
+ * Takes a dimension filter off: its cross on the bar, and a table's second
+ * press on a row. One the page always shows stays as `country=`, which says
+ * the reader cleared it; any other leaves the address, or stays empty where it
+ * opens on a default.
+ */
+export function useRemoveFilter() {
+  const set = useSetFilter();
+  const write = useFilterAddress();
+  return (filter: ShellFilter) =>
+    filter.show === "always" ? write(filter.name, "") : set(filter, []);
 }
 
 /** Writes one filter's key as given; undefined takes the key out. */
@@ -520,7 +533,7 @@ function DimensionChip({
   removed: () => void;
 }) {
   const set = useSetFilter();
-  const write = useFilterAddress();
+  const remove = useRemoveFilter();
   const named = useNameOf();
   const others = useContext(ChosenContext);
   const outside = useOutside(filter, chosen, others);
@@ -608,9 +621,7 @@ function DimensionChip({
           onClick={() => {
             setOpen(false);
             removed();
-            void (filter.show === "always"
-              ? write(filter.name, "")
-              : set(filter, []));
+            void remove(filter);
           }}
         >
           <X size={16} aria-hidden="true" />
