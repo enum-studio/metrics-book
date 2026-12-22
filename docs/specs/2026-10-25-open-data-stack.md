@@ -103,7 +103,7 @@ Newest set that works together on 25 October 2026:
 | Component | Pin | Note |
 |---|---|---|
 | Python | 3.13 | 3.14 has a DuckDB crash at exit (duckdb-python#714). |
-| DuckDB (dlt, dbt, runner) | `duckdb==1.5.6`, constraint `duckdb<2` | DuckDB 2 waits on a dlt release and a dbt-duckdb release that support it; status below. |
+| DuckDB (dlt, dbt, runner) | `duckdb==1.5.6`, constraint `duckdb<2` | DuckDB 2 waits on its 2.0.2 release; see [DuckDB 2](#duckdb-2) below. |
 | dlt | `dlt[duckdb]==1.31.0` | Python `>=3.10,<3.15`; no DuckDB upper cap, so the constraint above holds it. |
 | dbt | `dbt-core==1.12.6`, `dbt-duckdb==1.11.0`, `dbt-postgres==1.11.0` (the second warehouse in tests) | dbt-duckdb master CI is green on 1.12; issue #801 tracks it. dbt v2 waits: its DuckDB adapter cannot publish marts as files, it has no Postgres adapter, and it downloads an unpinned driver. Decide by 1 March 2027 (`docs/decisions/dbt_version.md`). |
 | sqlglot | 30.24.0 | Column lineage. |
@@ -177,26 +177,67 @@ The fixed env-to-file entrypoint writes
 with umask 077 and no eval/tracing, then execs the stock binary. Webhook bearer
 file support was not proven and is not part of this frozen contract.
 
-**DuckDB 2.0** is tracked, not scheduled. Status on 29 November 2026:
-- **DuckDB 2.0.1 LTS** shipped on 20 November and fixes 2.0.0 missing rows
-  with NULL values in files written by 1.x. Open regressions rose after the
-  release, so prefer 2.0.2.
-- **dlt** merged its DuckDB 2 compatibility (dlt#4600) on 24 November, but
-  1.32.0, the latest release, still requires `duckdb<2`. Only the 1.33.0
-  pre-releases lift it, and the DuckLake failure (dlt#4595) was still open.
-- **dbt-duckdb** 1.11.1 has no upper bound on DuckDB but does not claim 2.0
-  support. PR #858 only adds DuckDB 2.0 to its nightly CI.
+### DuckDB 2
 
-Move when dlt and dbt-duckdb each ship a release that supports DuckDB 2,
-preferably on 2.0.2. DuckDB 1.5 keeps working meanwhile, and 2.0 LTS is
-supported until at least October 2027.
+**Decision, 22 December 2026: stay on DuckDB 1.5.6 and test the move on 2.0.2.**
+DuckDB's [release calendar](https://duckdb.org/release_calendar.html) plans 2.0.2
+for 13 January 2027 and ends support for 1.5 on 1 March 2027, so the move has to
+be tested between those dates. Skip 2.0.1: it gives the same four wrong results
+as 1.5.6.
 
-Parquet is the contract between dbt and anfra (Data path), so dbt's DuckDB
-can move without anfra's, with one exception. anfra's query runner (DuckDB
-1.5.6) opens the files the runner writes: the views in storage version 64, the
-tables in DuckDB's 1.5 format. DuckDB 2 writes a newer storage version by default,
-which 1.5.6 cannot open. The move keeps both versions, or waits for an anfra release
-on DuckDB 2.
+What we wait for:
+
+- **DuckDB 2.0.2.** Not released yet.
+- **anfra on DuckDB 2.** anfra 0.28.0 still reads files with canal-query 2.28.1,
+  the version that has DuckDB 1.5.6 inside. [anfra#241](https://github.com/holistics/anfra/issues/241)
+  asks for the upgrade and is open. We can move the runner first, on the
+  condition under "Moving before anfra does".
+
+No longer in the way: dlt accepts DuckDB 2 since 1.33.0, and dbt-duckdb 1.12.0
+sets no upper bound. dlt's own `ducklake` destination has an open fault on DuckDB 2
+([dlt#4595](https://github.com/dlt-hub/dlt/issues/4595)), but we do not use it.
+
+#### Four wrong results on 1.5.6
+
+Each returns a wrong answer without an error. We ran all four on made-up data on
+22 December: 1.5.6 and 2.0.1 fail them, and the 2.0.2 preview of 18 December
+passes them.
+
+| Pattern | Example | Right | 1.5.6 |
+|---|---|---|---|
+| Text with many zeros after the point and a positive exponent, cast to a decimal ([#29448](https://github.com/duckdb/duckdb/pull/29448)) | `'0.0000000001234e10'` as `decimal(5,2)` | 1.23 | 0.00 |
+| A filter on `date_trunc('hour', ...)` of a `timestamptz`, on the day the clocks go back ([#29078](https://github.com/duckdb/duckdb/pull/29078)) | Two hours in New York, one of them repeated | 180 rows | 120 rows |
+| `order by` with `limit`, when blocks of rows share the same highest or lowest value ([#29317](https://github.com/duckdb/duckdb/pull/29317)) | `order by k desc limit 2 offset 4097` | 2, 2 | 0, 0 |
+| A range join that also has `is not distinct from`, where the key is null ([#29993](https://github.com/duckdb/duckdb/pull/29993)) | Two tables of 1,500 rows | 96,075 rows | 52,650 rows |
+
+How far each one reaches:
+
+- The cast was right for 200,000 numbers written the way Python writes them,
+  exponents included, as `decimal(18,4)`.
+- The hour filter was right in a time zone without clock changes. The same bug
+  makes `date_trunc('hour', ...)` on a `date` column find no rows in any zone.
+- The `order by` fault does not need an `offset`: a large `limit` alone also
+  triggers it. The same data read from Parquet came out right.
+- The range join is only wrong with `prefer_range_joins` on, which is off by
+  default.
+
+#### Moving before anfra does
+
+Parquet is the contract between dbt and anfra (Data path), so dbt's DuckDB can
+move without anfra's, with one exception. anfra opens the files the runner
+writes: the views in storage version 64, the tables in DuckDB's 1.5 format.
+DuckDB 2 writes a newer format by default, which 1.5.6 cannot open. So the runner
+keeps writing both older formats until anfra reads the new one. Until then
+dashboards and MCP still have the four faults, whatever the runner uses.
+
+Before the pins change:
+
+1. Load, build, publish, roll back and sync with the new versions together.
+   Compare closed periods and explain every number that moved.
+2. Open both kinds of serving file through anfra, and roll back to one that 1.5.6
+   wrote.
+3. Measure the refresh, a page's load and the peak memory against 1.5.6 on the
+   same machine. We have not measured any gain yet.
 
 ## Architecture
 

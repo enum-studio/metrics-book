@@ -17,6 +17,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
 
+**Fixed**
+
+- `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
+
 ## 0.5.34 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.34`.
