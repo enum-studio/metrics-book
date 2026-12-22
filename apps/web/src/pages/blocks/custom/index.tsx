@@ -204,6 +204,9 @@ export function CustomFrame({
   const nameBus = useRef<{ closed?: (back: boolean) => void }>({}).current;
   const closeName = useCallback(
     (back = false) => {
+      ((window as unknown as { __dbg?: string[] }).__dbg ??= []).push(
+        `closeName ${String(back)} ${new Error().stack?.split("\n").slice(2, 5).join(" | ") ?? ""}`,
+      );
       setNamed(null);
       nameBus.closed?.(back);
       if (back) mounted.current?.frame.focus({ preventScroll: true });
@@ -227,6 +230,9 @@ export function CustomFrame({
         return true;
       }
       // Nothing opens over a dialog to answer first, nor in a view that has no reader.
+      ((window as unknown as { __dbg?: string[] }).__dbg ??= []).push(
+        `showName ${String(rowsFrom.current.withCards)} ${String(foreignDialog())} ${String(mounted.current?.frame.tagName)} ${String(mounted.current?.frame.closest("dialog") !== null)}`,
+      );
       if (!rowsFrom.current.withCards || foreignDialog()) {
         setNamed(null);
         return false;

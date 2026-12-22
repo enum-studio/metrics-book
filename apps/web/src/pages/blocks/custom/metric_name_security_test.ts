@@ -426,6 +426,7 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
           })),
           panels: document.querySelectorAll(".hint-panel").length,
           all: document.querySelectorAll("[data-explained]").length,
+          dbg: (window as unknown as { __dbg?: string[] }).__dbg,
         })),
       ),
       large.said.join(" ¦ "),
