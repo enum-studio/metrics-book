@@ -13,7 +13,7 @@ import {
   type QueryKey,
   type QueryState,
 } from "@tanstack/react-query";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import { freshWindow } from "../api/answer-cache";
 import { api, ApiError, failed, openedHere, read } from "../api/client";
 import { noteReader } from "../api/reader";
@@ -79,7 +79,32 @@ export type PageReadLine =
     }
   /** The read stopped: every part still pending fails with this refusal. */
   | { kind: "stop"; error: ApiError }
-  | { kind: "done"; queries: number; timing?: ServerTiming };
+  | {
+      kind: "done";
+      queries: number;
+      timing?: ServerTiming;
+      unapplied?: readonly Unapplied[];
+    };
+
+/**
+ * Something of the page that one figure does not follow, from the read's done
+ * line: a filter that is on (or the entity the page is open for), the page's
+ * period, or what the block groups by, so each row repeats the metric's total.
+ */
+export type Unapplied = {
+  /** The block's id, `<section>.<block>`, or `header`. */
+  block: string;
+  dataset: string;
+  metric: string;
+  field: string;
+} & (
+  | {
+      kind: "filter";
+      /** The filter's or the parameter's name. */ filter: string;
+    }
+  | { kind: "period" }
+  | { kind: "rows" }
+);
 
 /**
  * Where the server spent the read's time, on a signed-in reader's done line
@@ -114,6 +139,8 @@ export type PageReadSnapshot = {
   queries: number | null;
   /** The server's timing, from a signed-in reader's done line. */
   timing?: ServerTiming;
+  /** What the figures do not follow, from the done line; absent when they follow it all. */
+  unapplied?: readonly Unapplied[];
 };
 
 export const partKey = (block: string, part: string) => `${block} ${part}`;
@@ -288,6 +315,27 @@ const unreadable = () =>
     "The page's data arrived in a form this page cannot read. Reload the page.",
   );
 
+/** The done line's list without the entries this page cannot read: a mark is never worth the page. */
+function unappliedOf(value: unknown): readonly Unapplied[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown): Unapplied[] => {
+    if (!isRecord(entry)) return [];
+    const { block, dataset, metric, field, kind, filter } = entry;
+    if (
+      typeof block !== "string" ||
+      typeof dataset !== "string" ||
+      typeof metric !== "string" ||
+      typeof field !== "string"
+    )
+      return [];
+    const figure = { block, dataset, metric, field };
+    if (kind === "period" || kind === "rows") return [{ ...figure, kind }];
+    return kind === "filter" && typeof filter === "string" && filter !== ""
+      ? [{ ...figure, kind, filter }]
+      : [];
+  });
+}
+
 /** One line of the read's body, or a failure that names it unreadable. */
 export function parseLine(text: string): PageReadLine {
   let value: unknown;
@@ -301,12 +349,15 @@ export function parseLine(text: string): PageReadLine {
   if (!isRecord(value)) throw unreadable();
   if (Array.isArray(value.deferred))
     return { kind: "deferred", queries: deferredQueries(value.deferred) };
-  if (value.done === true && typeof value.queries === "number")
+  if (value.done === true && typeof value.queries === "number") {
+    const unapplied = unappliedOf(value.unapplied);
     return {
       kind: "done",
       queries: value.queries,
       ...(isRecord(value.timing) && { timing: value.timing }),
+      ...(unapplied.length > 0 && { unapplied }),
     };
+  }
   const error = value.error === undefined ? undefined : refusalOf(value.error);
   if (typeof value.block === "string" && typeof value.part === "string") {
     const { block, part } = value;
@@ -363,6 +414,7 @@ export function applyLine(
         phase: "done",
         queries: line.queries,
         ...(line.timing !== undefined && { timing: line.timing }),
+        ...(line.unapplied !== undefined && { unapplied: line.unapplied }),
       };
   }
 }
@@ -716,6 +768,29 @@ export function useBlockRead(): BlockRead | null | undefined {
   };
 }
 const NO_READ = pageReadQuery("", {}, null, null);
+
+const FOLLOWS_ALL: readonly Unapplied[] = [];
+
+/**
+ * What the figures of the block being drawn do not follow. It lands with the
+ * read's last line, and a new read of the page starts without it.
+ */
+export function useUnapplied(): readonly Unapplied[] {
+  const options = useContext(PageReadContext);
+  const block = useContext(BlockIdContext);
+  const { data } = useQuery({
+    ...(options ?? NO_READ),
+    enabled: false,
+    select: (snapshot) => snapshot.unapplied ?? FOLLOWS_ALL,
+  });
+  return useMemo(() => {
+    const own =
+      options === undefined
+        ? []
+        : (data ?? []).filter((entry) => entry.block === block);
+    return own.length === 0 ? FOLLOWS_ALL : own;
+  }, [options, data, block]);
+}
 
 /** Whether the read refused this part because its metric is withheld from the reader. */
 export const partWithheld = (

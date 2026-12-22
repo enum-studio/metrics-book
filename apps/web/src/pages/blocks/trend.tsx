@@ -78,6 +78,7 @@ import {
   type Point,
 } from "./data";
 import { BlockToolsHint } from "../hint";
+import { BlockReach } from "../reach";
 import { trendCsv } from "./csv";
 import { PictureChoice } from "./block-image";
 import { DownloadText, useCsvOffered } from "./download-csv";
@@ -894,6 +895,7 @@ export default function Trend(given: BlockProps) {
   const { choose } = step;
   const tools = (
     <div className="flex shrink-0 items-center gap-2">
+      <BlockReach />
       {choose !== undefined && (
         <StepSwitch
           steps={trendSteps(inputs, props.filters)}

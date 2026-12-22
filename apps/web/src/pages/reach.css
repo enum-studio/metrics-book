@@ -1,0 +1,99 @@
+/* The mark beside a figure that does not follow a filter of its page
+   (reach.tsx). It lands with the last line of the page's read, after the
+   figures are drawn, so it takes no room: its box is empty, and the button
+   hangs beside it in the space between two things. */
+.reach-mark {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  inline-size: 0;
+  block-size: 0;
+  vertical-align: middle;
+}
+
+/* The icon is 12px in a target of 24: it starts 2px from the words. */
+.reach-mark > .hint {
+  position: absolute;
+  inset-block-start: calc(var(--space-6) / -2);
+  inset-inline-start: calc(var(--space-1) * -1);
+}
+
+.reach-mark[data-side="before"] > .hint {
+  inset-inline-start: auto;
+  inset-inline-end: calc(var(--space-1) * -1);
+}
+
+/* A table's rules for the buttons in its headings are for the sort. */
+.reach-mark .hint-button {
+  min-inline-size: 0;
+}
+
+/* First in a row of controls that ends at the block's edge. It gives back the
+   row's gap, so no control moves when it arrives. */
+.reach-mark[data-in-tools] {
+  margin-inline-end: calc(var(--space-2) * -1);
+}
+
+/* A block with no row of controls: just above its top right corner, left of
+   where Add to Your space shows (space.css). */
+[data-block]:has(> .reach-corner) {
+  position: relative;
+}
+
+.reach-corner {
+  position: absolute;
+  inset-block-start: calc(var(--space-3) * -1);
+  inset-inline-end: calc(var(--space-7) + var(--space-4));
+  z-index: 1;
+  line-height: 0;
+}
+
+/* Add is a full tap target there. */
+@media (pointer: coarse), (width < 640px) {
+  .reach-corner {
+    inset-inline-end: calc(var(--tap) + var(--space-5));
+  }
+}
+
+/* A tile's name is in the tile's link, where no button may stand. This lies
+   over it with the same words unseen, so the mark follows their last one. */
+.reach-tile {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  padding: inherit;
+  pointer-events: none;
+}
+
+.reach-tile .mb-kpi-label {
+  display: block;
+}
+
+.reach-tile [data-name]::before {
+  content: attr(data-name);
+  content: attr(data-name) / "";
+  visibility: hidden;
+}
+
+.reach-tile .hint {
+  pointer-events: auto;
+}
+
+/* The mark after a header's last fact hangs past the line, which is no reason
+   for a phone to scroll sideways. */
+.page-fact:has(.reach-mark) {
+  contain: layout;
+}
+
+/* On paper, a slide and a picture nobody can open a mark: the reasons are
+   written out under the block. In a grid of tiles they take a line. */
+.reach-note {
+  flex: 1 1 100%;
+  margin-block-start: var(--space-2);
+}
+
+@media print {
+  .reach-mark {
+    display: none;
+  }
+}
