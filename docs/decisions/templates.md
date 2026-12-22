@@ -459,7 +459,11 @@ scripts follow the same rule: `bullet` draws a month against its plan and its
 variance (overview, profit, acquisition, retention), and `net_sales_walk` draws the walk from
 gross to net sales (profit) and what moved net sales on the comparison period
 (overview). Sales are flows, so the built-in `waterfall`, which needs a balance
-on one day, does not fit them; the scripts add up the trend's own series.
+on one day, does not fit them. The walk draws `kpi_tiles`, so its totals and its
+comparison are the page's, the same as the tiles above it. It drew a trend by
+month until 0.5.33, which compares with a year earlier whatever the page
+compares: on 22 December 2026 the public demo's overview showed net sales up
+51% in the tile and slightly down in the walk, under the name Previous period.
 
 Four pages are there to act on, not only to read:
 

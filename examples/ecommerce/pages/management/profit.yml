@@ -74,9 +74,9 @@ sections:
   - title: From gross sales to net sales
     hint: List-price sales, less price cuts and refunds, down to what the shop kept. Hover a row for its change on the comparison period.
     blocks:
-      - trend:
-          grain: month
-          annotations: false
+      - kpi_tiles:
+          query_together: true
+          sparkline: false
           draw: net_sales_walk
           metrics:
             - total_gross_sales_excl_vat

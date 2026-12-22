@@ -374,6 +374,7 @@ function PageBlock({
       // An export that finds this block still loading names it by this id.
       data-block-id={id}
       data-width={width}
+      data-drawing={draw === undefined ? undefined : ""}
       tabIndex={-1}
       data-statement-size={
         name === "statement"
