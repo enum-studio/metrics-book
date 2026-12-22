@@ -111,6 +111,12 @@ them as a `custom` block is, by name and meaning only, so no join is made
 who may not open a listed metric's dataset is not told of it: the drawing shows
 the plain text.
 
+A drawn table has one Sort by control, above the drawing; the Total row's
+headings below it name the columns and sort nothing. `sortable: false` takes the
+control away, for a table whose rows are few or in one meaningful order: they
+come in the order of `sort` and `direction`. A metric with no total reads `–` in
+that row.
+
 Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
 a dimension name or `{dimension: orders.country, button: Country, label:
 orders.country_name, link: "countries/[country]"}`. The table opens on the first

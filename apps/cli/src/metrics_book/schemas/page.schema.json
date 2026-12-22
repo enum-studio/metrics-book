@@ -862,6 +862,10 @@
           "const": false,
           "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. The table says All dates, unless a script that does not listen with mb.onData draws it. Not with a column's change, which compares two periods."
         },
+        "sortable": {
+          "const": false,
+          "description": "For a drawn table (draw): offer no Sort by control, and no sort on the Total row's headings. The rows come in the order of sort and direction, and the script may order them itself. A table without draw keeps its headings' sort."
+        },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,
