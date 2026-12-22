@@ -173,3 +173,97 @@ it("opens no page with the click that mounted the drawing", async () => {
     await vite.close();
   }
 }, 60_000);
+
+// One drawing's script asks to open a page all the time; the reader presses
+// only in the other. A press opens one page, from a key as from the mouse, and
+// only in the drawing it was in (#907).
+const TICKER = `
+  setInterval(() => {
+    mb.open("A").then(
+      () => console.log("mb tick: done"),
+      (error) => console.log("mb tick: " + error.message),
+    );
+  }, 200);`;
+const PRESSED = `
+  const call = async (name, run) => {
+    let answer = "done";
+    try { await run(); } catch (error) { answer = error.message; }
+    console.log("mb " + name + ": " + answer);
+  };
+  const once = document.createElement("button");
+  once.textContent = "Once";
+  once.onclick = async () => {
+    await call("first", () => mb.open("A"));
+    await call("second", () => mb.open("A"));
+  };
+  const key = document.createElement("button");
+  key.textContent = "Key";
+  key.onclick = () => { void call("key", () => mb.open("A")); };
+  document.body.append(once, key);`;
+
+it("opens one page per press, from a key too, and never from a press in another drawing", async () => {
+  const vite = await startTestVite({
+    name: "custom-block-presses",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url === "/custom-block-presses") {
+          response.setHeader("content-type", "text/html");
+          const html = `<!doctype html><body><script type="module">
+        import {mountReport} from "/src/reports/host.ts";
+        import {blockDefinition} from "/src/pages/blocks/custom/index.tsx";
+        import {blockPlugin} from "/src/pages/blocks/custom/bridge.ts";
+        const brand = ${JSON.stringify(DEFAULT_NUMBER_BRAND)};
+        for (const [script, name] of [[${JSON.stringify(TICKER)}, "ticker"], [${JSON.stringify(PRESSED)}, "pressed"]]) {
+          const box = document.body.appendChild(document.createElement("div"));
+          mountReport(box, blockDefinition(script), {}, "light", name, false, brand, {plugins:[blockPlugin({filters:{}, parameter:null, width:"full", inputs:{link:"stores/[store]"}}, [], [], [], async (page) => { console.log("mb opened by " + name + ": " + page); })]});
+        }
+      </script>`;
+          void server
+            .transformIndexHtml("/custom-block-presses", html)
+            .then((html) => {
+              response.end(html);
+            }, next);
+        } else next();
+      });
+    },
+  });
+  let browser: Browser | undefined;
+  try {
+    const launched = await chromium.launch();
+    browser = launched;
+    const page = await launched.newPage();
+    const said: string[] = [];
+    page.on("console", (message) => {
+      if (message.text().startsWith("mb ")) said.push(message.text());
+    });
+    await page.goto(`${vite.origin}/custom-block-presses`);
+    const refused =
+      "mb tick: Opening a page requires transient user activation on the page";
+    await expect.poll(() => said).toContain(refused);
+    const pressed = page.locator("iframe").nth(1).contentFrame();
+    said.length = 0;
+    await pressed.getByRole("button", { name: "Once" }).click();
+    await expect
+      .poll(() => said.filter((line) => !line.startsWith("mb tick")))
+      .toEqual([
+        "mb opened by pressed: stores/A",
+        "mb first: done",
+        "mb second: One press opens one thing",
+      ]);
+    // The other drawing kept asking while the press was live, and was refused.
+    await expect.poll(() => said).toContain(refused);
+    said.length = 0;
+    await pressed.getByRole("button", { name: "Key" }).focus();
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => said.filter((line) => !line.startsWith("mb tick")))
+      .toEqual(["mb opened by pressed: stores/A", "mb key: done"]);
+    await expect.poll(() => said).toContain(refused);
+    expect(said.filter((line) => line.startsWith("mb tick"))).toEqual(
+      said.filter((line) => line === refused),
+    );
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 60_000);

@@ -546,7 +546,7 @@ export function blockPlugin(
             () => {
               if (!arrived() || !pressed() || latest === undefined)
                 return false;
-              if (latest.used) return false;
+              if (latest.used) throw forbidden("One press opens one thing");
               latest.used = true;
               return true;
             },
@@ -736,7 +736,8 @@ export function blockPlugin(
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
       // mb is Metrics Book's own name in the frame; Anfra stays the SDK's.
       const action = (name, body) => context.call("block.action", {name, body});
-      const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
+      // As a choice: the host has heard the press before it is asked to open.
+      const open = async (key, page) => { await heard; return context.call("block.open", page === undefined ? key : {key, page}); };
       const records = (type, keys) => context.call("block.records", {type, keys});
       const recordList = (type, filter) => context.call("block.recordList", {type, filter});
       const csv = rows => context.call("block.csv", rows);
