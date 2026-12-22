@@ -77,13 +77,22 @@ own data was 0.4 GB. Nothing here needs a person to clean up:
   cap is 10% of the disk Docker keeps its data on, from 10 to 50 GB, the
   daemon's own limit above, and over it younger idle cache goes too, longest
   idle first, until the cache fits, but never cache used within the last
-  hour (or within `--older-than`, if that is shorter). BuildKit's own collection lets the cache run past its limit between
-  rounds, and pruning only cache six hours idle left 79 GB on a busy 1 TB VM.
-  On this daemon it also removes anonymous volumes, and untagged images an
+  hour (or within `--older-than`, if that is shorter). BuildKit's own
+  collection lets the cache run past its limit between rounds, and pruning
+  only cache six hours idle left 79 GB on a busy 1 TB VM.
+- Over the cap on this daemon, the images `mb build` and `mb dev up` made more
+  than six hours ago go first, if no container uses them. They carry no test
+  label, and their layers are cache no prune can take: on 22 December 2026 they
+  held 68 of 81 GB. A later build makes such an image again.
+- The clean measures the cache after each prune, and reports the bytes that
+  went. Where the cache is still over its cap, `build_cache_left` in the JSON
+  says what holds it: images that stay, a running build, cache used within the
+  hour, or idle records Docker kept.
+- On this daemon it also removes anonymous volumes, and untagged images an
   hour old, that nothing uses: the layers each rebuild leaves behind. An image
   pulled by digest alone, as compose pulls a pin, has no tag but keeps its
-  digest, and stays. It never touches an object
-  without the label, one labelled `docker-stack-reaper.keep`, a pulled base
+  digest, and stays. Beyond these it never touches an object without the
+  label, and never one labelled `docker-stack-reaper.keep`, a pulled base
   image such as anfra's pins, or a running container whose owner and
   checkout still exist. `--dry-run --json` lists each object, why and its
   bytes.

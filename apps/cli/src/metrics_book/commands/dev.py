@@ -361,6 +361,28 @@ def run(
     )
 
 
+def _cache_note(outcome: clean_module.Outcome) -> str:
+    """What still holds a build cache that a clean could not bring to its cap."""
+    left = outcome.build_cache_left
+    if left is None or not outcome.over_cap_bytes:
+        return ""
+    held = ", ".join(
+        f"{size / clean_module.GB:.1f} GB {what}"
+        for size, what in (
+            (left.held_by_images, "in layers of images that stay"),
+            (left.in_use, "in use by a build"),
+            (left.recent, "used too recently"),
+            (left.idle, "that Docker kept"),
+        )
+        if size
+    )
+    return (
+        f" The build cache still holds {left.bytes / clean_module.GB:.1f} GB, over "
+        f"its cap of {outcome.build_cache_cap_bytes / clean_module.GB:.1f} GB"
+        f"{': ' + held if held else ''}."
+    )
+
+
 @app.command()
 @refusing("dev clean", (codes.DEV_REFUSED,))
 def clean(
@@ -429,12 +451,15 @@ def clean(
     On a daemon labelled org.metrics-book.test-host=true (the test image's),
     anonymous volumes and untagged images an hour old that no container uses
     go too, unless labelled docker-stack-reaper.keep or pulled by digest.
-    There the cap is sized from the disk, and over it younger idle cache goes
-    too, longest idle first, until the cache fits, never cache used within
-    the last hour.
+    There the cap is sized from the disk. Over it, images that mb build and
+    mb dev up made more than --older-than hours ago and no container uses go,
+    since their layers count as cache, and then younger idle cache, longest
+    idle first, until the cache fits, never cache used within the last hour.
 
     The JSON lists each object with its kind, id, bytes, age and reason, the
     totals by kind, the build cache's size and the free disk before and after.
+    A cache over its cap is measured again after the clean: build_cache_left
+    has its size and what holds it, build_cache_over_cap_bytes what is over.
     A removal Docker refuses stays in kept and the command exits 1.
 
     Example: mb dev clean --dry-run --json
@@ -487,7 +512,7 @@ def clean(
             "Free disk is above the threshold; nothing to do."
             if outcome.skipped
             else f"{'Would remove' if dry_run else 'Removed'} {count} objects, "
-            f"{size / clean_module.GB:.1f} GB."
+            f"{size / clean_module.GB:.1f} GB.{_cache_note(outcome)}"
         ),
     )
 

@@ -5,9 +5,12 @@ A test object is a container, network, volume or image labelled with
 setup) or `metrics-book.api-run` (the api's per-run fixtures). Nothing else
 is ever listed for removal, except on a daemon labelled
 `org.metrics-book.test-host=true`, which serves tests only: there anonymous
-volumes and untagged images without a digest that no container uses go too.
-Build cache carries no label; it goes only over its cap, and younger than
-`--older-than` hours only on such a daemon.
+volumes and untagged images without a digest that no container uses go too,
+and over the build cache's cap so do the images `mb build` and `mb dev up`
+tagged there, whose layers the cap cannot reach while they stand. Build cache
+carries no label; it goes only over its cap, and younger than `--older-than`
+hours only on such a daemon. The cache is measured again after each prune: a
+clean reports the bytes that went, not the bytes it meant to remove.
 """
 
 import fcntl
@@ -18,7 +21,7 @@ import shutil
 import subprocess
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -52,6 +55,16 @@ CACHE_CAP_CEILING_BYTES = 50 * GB
 # as far as the image's own times go; Docker refuses to remove an image any
 # container uses.
 CACHE_MIN_IDLE_HOURS = 1.0
+# A prune can free less than its records add up to: Docker keeps a record that
+# another one builds on. Each round measures, then prunes younger cache.
+CACHE_ROUNDS = 5
+# The tags core_images and image_tag (dev/images.py) give what a checkout
+# builds: metrics-book-api:mb_1a2b3c4d and shop-api:<commit>. A pulled image's
+# name has a registry or no such tag.
+BUILT_TAG = re.compile(
+    r"metrics-book-(api|jobs):mb_[0-9a-f]{8}(-[a-z0-9_-]+)?"
+    r"|[a-z0-9][a-z0-9_-]*-(api|jobs|anfra|cerbos|postgres):[0-9a-f]{40}"
+)
 
 Kind = Literal["container", "network", "volume", "image", "build_cache", "checkout"]
 Reason = Literal[
@@ -93,6 +106,19 @@ class FreeDisk:
 
 
 @dataclass(frozen=True)
+class CacheLeft:
+    """The build cache after a clean, and what holds it, in bytes."""
+
+    bytes: int
+    # Layers an image still uses, records a build is using, records used too
+    # recently to go, and idle records Docker kept.
+    held_by_images: int
+    in_use: int
+    recent: int
+    idle: int
+
+
+@dataclass(frozen=True)
 class Outcome:
     items: tuple[Item, ...]
     kept: tuple[Kept, ...]
@@ -101,6 +127,14 @@ class Outcome:
     free_after: FreeDisk | None
     skipped: bool
     build_cache_cap_bytes: int = 0
+    # None: the cache was not over its cap, or this was a dry run.
+    build_cache_left: CacheLeft | None = None
+
+    @property
+    def over_cap_bytes(self) -> int:
+        """What the build cache still holds over its cap after a clean."""
+        left = self.build_cache_left
+        return max(0, left.bytes - self.build_cache_cap_bytes) if left else 0
 
     def document(self, *, dry_run: bool) -> dict[str, object]:
         by_kind: dict[str, dict[str, int]] = {}
@@ -122,6 +156,10 @@ class Outcome:
             },
             "build_cache_bytes": self.build_cache_bytes,
             "build_cache_cap_bytes": self.build_cache_cap_bytes,
+            "build_cache_left": (
+                asdict(self.build_cache_left) if self.build_cache_left else None
+            ),
+            "build_cache_over_cap_bytes": self.over_cap_bytes,
             "free_disk_before": asdict(self.free_before) if self.free_before else None,
             "free_disk_after": asdict(self.free_after) if self.free_after else None,
         }
@@ -476,6 +514,15 @@ def _volumes(test_host: bool) -> list[_Labelled]:
     ]
 
 
+def _built_images() -> list[tuple[_Labelled, list[str]]]:
+    """Images whose every tag is one a checkout's build gives."""
+    return [
+        (image, tags)
+        for image, tags, _ in _inspect_images(_listed("image", "dangling=false"))
+        if tags and all(BUILT_TAG.fullmatch(tag) for tag in tags)
+    ]
+
+
 def _images() -> list[tuple[_Labelled, list[str]]]:
     return [
         (image, tags)
@@ -579,17 +626,20 @@ def _over_cap(
     old: float,
     floor: float,
     now: datetime,
+    tried: float | None = None,
 ) -> tuple[float, list[dict[str, str]]]:
     """The idle time to prune from and the records that go: every record idle
     for old hours, then younger ones, longest idle first, until the cache fits
     the cap, but none idle less than floor hours. builder prune without --all
-    leaves records in use or shared, so they never count."""
+    leaves records in use or shared, so they never count, and neither do those
+    idle for tried hours, which an earlier prune already left."""
     idle = sorted(
         (
             (_hours(_cache_time(record), now), record)
             for record in records
             if str(record.get("InUse")) != "true"
             and str(record.get("Shared")) != "true"
+            and (tried is None or _hours(_cache_time(record), now) < tried)
         ),
         key=lambda pair: pair[0],
         reverse=True,
@@ -777,19 +827,42 @@ def plan(
                     "dangling",
                 )
             )
-    if cache_total > cap:
-        floor = min(old, CACHE_MIN_IDLE_HOURS) if test_host else old
-        hours, idle = _over_cap(records, cache_total, cap, old, floor, now)
-        items.append(
-            Item(
-                "build_cache",
-                f"until={_until(hours)}",
-                f"{len(idle)} cache records unused for {_until(hours)}",
-                sum(_size(str(record.get("Size") or "0B")) for record in idle),
-                None,
-                "over_cap",
+    # An image's layers are cache no prune can take, so over the cap on a test
+    # host the images checkouts built go first. Their layers stay as cache, and
+    # the longest unused of it goes next; a later build makes the image again.
+    if test_host and cache_total > cap:
+        listed = {item.id for item in items if item.kind == "image"}
+        for image, tags in _built_images():
+            if (
+                KEEP in image.labels
+                or image.id in used_images | listed
+                or _hours(image.created, now) < old
+            ):
+                continue
+            items.append(
+                Item(
+                    "image",
+                    image.id,
+                    ",".join(tags),
+                    images_bytes.get(image.id, 0),
+                    _hours(image.created, now),
+                    "over_cap",
+                )
             )
-        )
+    if cache_total > cap:
+        floor = _cache_floor(settings, test_host)
+        hours, idle = _over_cap(records, cache_total, cap, old, floor, now)
+        if idle:
+            items.append(
+                Item(
+                    "build_cache",
+                    f"until={_until(hours)}",
+                    f"{len(idle)} cache records unused for {_until(hours)}",
+                    sum(_size(str(record.get("Size") or "0B")) for record in idle),
+                    None,
+                    "over_cap",
+                )
+            )
     for path, why in finished:
         items.append(
             Item(
@@ -802,6 +875,12 @@ def plan(
             )
         )
     return Outcome(tuple(items), (), cache_total, measured, None, False, cap)
+
+
+def _cache_floor(settings: Settings, test_host: bool) -> float:
+    """The idle hours below which build cache stays even over the cap."""
+    old = settings.older_than_hours
+    return min(old, CACHE_MIN_IDLE_HOURS) if test_host else old
 
 
 def _cache_time(record: dict[str, str]) -> datetime:
@@ -855,13 +934,71 @@ def clean(settings: Settings, *, dry_run: bool) -> Outcome:
         planned = plan(settings, stack=stack)
         if planned.skipped:
             return planned
-        return _apply(planned)
+        return _apply(planned, settings)
 
 
-def _apply(planned: Outcome) -> Outcome:
+def _left(
+    records: list[dict[str, str]], total: int, floor: float, now: datetime
+) -> CacheLeft:
+    held = {"images": 0, "in_use": 0, "recent": 0, "idle": 0}
+    for record in records:
+        if str(record.get("InUse")) == "true":
+            why = "in_use"
+        elif str(record.get("Shared")) == "true":
+            why = "images"
+        elif _hours(_cache_time(record), now) < floor:
+            why = "recent"
+        else:
+            why = "idle"
+        held[why] += _size(str(record.get("Size") or "0B"))
+    return CacheLeft(
+        total, held["images"], held["in_use"], held["recent"], held["idle"]
+    )
+
+
+def _trim_cache(
+    settings: Settings, cap: int
+) -> tuple[list[Item], list[Kept], CacheLeft]:
+    """Prune the build cache until it measures at most cap, and say what is
+    left. Removed images have just handed their layers to the cache, so what
+    may go is read again here, and again after every prune."""
+    _, test_host = _daemon()
+    old, floor = settings.older_than_hours, _cache_floor(settings, test_host)
+    removed: list[Item] = []
+    kept: list[Kept] = []
+    tried: float | None = None
+    now = datetime.now(UTC)
+    _, _, records, total = _usage()
+    for _ in range(CACHE_ROUNDS):
+        if total <= cap:
+            break
+        hours, idle = _over_cap(records, total, cap, old, floor, now, tried)
+        if not idle:
+            break
+        tried = hours
+        name = f"{len(idle)} cache records unused for {_until(hours)}"
+        item = Item("build_cache", f"until={_until(hours)}", name, 0, None, "over_cap")
+        before = total
+        try:
+            _remove(item)
+        except (OSError, subprocess.SubprocessError) as error:
+            message = str(getattr(error, "stderr", None) or error).strip()
+            kept.append(Kept(item.kind, item.id, item.name, message))
+        now = datetime.now(UTC)
+        _, _, records, total = _usage()
+        if total < before:
+            removed.append(replace(item, bytes=before - total))
+        if kept:
+            break
+    return removed, kept, _left(records, total, floor, now)
+
+
+def _apply(planned: Outcome, settings: Settings) -> Outcome:
     removed: list[Item] = []
     kept: list[Kept] = []
     for item in planned.items:
+        if item.kind == "build_cache":
+            continue
         try:
             _remove(item)
         except subprocess.CalledProcessError as error:
@@ -874,6 +1011,11 @@ def _apply(planned: Outcome) -> Outcome:
             kept.append(Kept(item.kind, item.id, item.name, str(error)))
             continue
         removed.append(item)
+    left = None
+    if planned.build_cache_bytes > planned.build_cache_cap_bytes:
+        pruned, refused, left = _trim_cache(settings, planned.build_cache_cap_bytes)
+        removed.extend(pruned)
+        kept.extend(refused)
     before = planned.free_before
     return Outcome(
         tuple(removed),
@@ -883,4 +1025,5 @@ def _apply(planned: Outcome) -> Outcome:
         free_disk(Path(before.path)) if before else None,
         False,
         planned.build_cache_cap_bytes,
+        left,
     )
