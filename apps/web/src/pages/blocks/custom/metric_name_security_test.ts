@@ -428,7 +428,7 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
           all: document.querySelectorAll("[data-explained]").length,
         })),
       ),
-      large.said,
+      large.said.join(" ¦ "),
     );
     await expect
       .poll(() => card(large.page).getAttribute("data-explained"))
