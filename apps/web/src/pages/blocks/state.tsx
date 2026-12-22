@@ -14,9 +14,16 @@ import { useClearFilters } from "../use-filters";
  * A block that could not draw. On a page, the page says what went wrong once
  * above its sections, and the block keeps its place with a quiet line; a
  * refusal stays with its block, since it names what this reader may not see.
- * Elsewhere the block says what went wrong itself.
+ * Elsewhere the block says what went wrong itself. `retry` offers to draw it
+ * again, or to reload the page where only that helps.
  */
-export function BlockFailure({ error }: { error: unknown }) {
+export function BlockFailure({
+  error,
+  retry,
+}: {
+  error: unknown;
+  retry?: (() => void) | "reload";
+}) {
   useVacant();
   const report = useContext(PageFailures);
   const block = useId();
@@ -29,16 +36,34 @@ export function BlockFailure({ error }: { error: unknown }) {
       report(block, undefined);
     };
   }, [collected, report, block, error]);
-  if (collected)
-    return (
+  if (collected) {
+    const line = (
       <p data-block-unavailable className="py-2 text-meta text-ink-muted">
         Not available right now
       </p>
     );
+    return retry === undefined ? (
+      line
+    ) : (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {line}
+        <button
+          type="button"
+          className="mb-button"
+          onClick={() => {
+            if (retry === "reload") window.location.reload();
+            else retry();
+          }}
+        >
+          {retry === "reload" ? "Reload the page" : "Try again"}
+        </button>
+      </div>
+    );
+  }
   return refused ? (
     <RefusalState error={error} />
   ) : (
-    <ErrorState error={error} />
+    <ErrorState error={error} retry={retry === "reload" ? undefined : retry} />
   );
 }
 
