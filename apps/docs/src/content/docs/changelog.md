@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- A tile's number can open a page: `link: retention/at-risk` on a `kpi_tiles` metric entry. A press on the number opens that page with the same group as the number, its `where` values, the page's filters on the same fields, the period and the comparison, and every other filter on the opened page cleared. The metric's name still opens its definition. `mb check` refuses a link that cannot keep to that group, with eight new codes from `pages.link_self` to `pages.link_needed_open`, and the api leaves the link out for a reader who may not open the page. No link in a file, a preview, print or Present.
+
 **Fixed**
 
 - `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).

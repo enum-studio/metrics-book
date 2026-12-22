@@ -127,6 +127,21 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
   Upgrade before you use `where`. A browser tab opened before the upgrade does not know it and can show the whole metric's number in a limited table column. Add `where` in a later deploy, after open tabs were reloaded.
 
+- To let a tile's number open the page that lists what it counts, give its metric entry `link:` and the page's path. A press on the number opens that page with the same group as the number; the metric's name still opens its definition.
+
+  ```yaml
+  - kpi_tiles:
+      metrics:
+        - metric: members_at_risk
+          where: { risk_status: at_risk }
+          label: At risk
+          link: retention/at-risk
+  ```
+
+  The opened page gets every filter it lists. A filter on a `where` field gets the tile's values, and of them only those the reader's own filter on that field keeps. A filter on a field this page also filters gets this page's value. The period and the comparison come along. Every other filter is cleared, so a default cannot narrow the page. On an entity page, the key goes to the opened page's filter on the parameter's dimension. A `where` and a filter are matched by their field, not their name. A link without `where` is allowed: only the `where` fields are promised to match.
+
+  `mb check` refuses a link to the tile's own page (`pages.link_self`), one beside `draw` (`pages.link_draw`), and one on a tile that unfolds by a breakdown (`pages.link_breakdown`), so a tile has one gesture. The opened page must list a period filter for a dated metric (`pages.link_period_missing`), and exactly one filter on each `where` field and on an entity page's parameter (`pages.link_filter_missing`, `pages.link_field_repeated`). A list cannot fill a filter marked `needed: one` (`pages.link_needed_one`), and a needed filter must get a value from the tile or this page (`pages.link_needed_open`). The link names a page of the project (`pages.unknown_page`), not one of the app's own (`pages.reserved_path`), with no entity parameter (`pages.link_parameter`). A reader who may not open the page gets the tile without the link. A file, print, a preview and Present show the number alone.
+
 - Use a `waterfall` to show how a balance changed. For example, start with stock on hand, add deliveries and subtract shipments.
 
   ```yaml
