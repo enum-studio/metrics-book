@@ -465,11 +465,15 @@ describe("a list whose rows open as a whole", () => {
               ),
             );
           // The state layer's fade, however long a busy machine takes over it.
+          // A frame's edge fade follows its scroll, not the clock: it never ends.
           const settled = () =>
             tab.evaluate(async () => {
               await new Promise(requestAnimationFrame);
               await Promise.all(
-                document.getAnimations().map((each) => each.finished),
+                document
+                  .getAnimations()
+                  .filter((each) => each.timeline === document.timeline)
+                  .map((each) => each.finished),
               );
             });
           const [resting] = await ground();
