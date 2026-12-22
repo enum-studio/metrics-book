@@ -34,6 +34,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - `mb check` and `mb brand check` warn with `palette.sidebar.rail` when a palette's light mode has a dark `sidebar` and `components.rail.style` is not `dark`. A mark on the sidebar that the palette does not name was then dark on dark.
 - A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
+- A metric that is a date, such as a latest order date, reads "1 Dec 2026" in a table, as a field that is a date does. It was the stored "2026-12-01", so one table could hold both. Sorting and the CSV keep the stored value.
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
