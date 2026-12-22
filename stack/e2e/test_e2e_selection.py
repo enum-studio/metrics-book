@@ -596,8 +596,8 @@ def test_postgres_keeps_warehouse_proofs_and_samples_the_oracle() -> None:
     assert not full_warning_sweep(False, "duckdb")
 
 
-def test_memory_bound_is_duckdb_only_and_volume_security_keeps_both() -> None:
-    assert warehouses("test_dbt_memory_bound") == ("duckdb",)
+def test_memory_bound_and_volume_security_run_on_both_warehouses() -> None:
+    assert warehouses("test_dbt_memory_bound") == ("duckdb", "postgres")
     assert warehouses("volume_previews_security_test") == ("duckdb", "postgres")
 
 
@@ -910,6 +910,7 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
         node.split("::")[0] for node, group in rows if group == "scale_1_postgres"
     ]
     assert set(postgres) == {
+        "stack/e2e/test_dbt_memory_bound.py",
         "stack/e2e/volume_previews_security_test.py",
     }
     reverse = [

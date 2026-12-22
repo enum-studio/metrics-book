@@ -142,6 +142,43 @@ def test_only_fully_read_fixed_date_sources_qualify_for_calendar_replay(tmp_path
     assert "calendar_replay_version" not in json.loads(catalog_json(project))
 
 
+def test_the_catalog_lists_the_dimensions_declared_text(tmp_path: Path) -> None:
+    """The api holds a value filtered on one across days: a text value is
+    compared as text, never read as a date or a time."""
+    project = project_with(tmp_path, {"sales.aml": dataset("sales")})
+    (project / "semantic/partners.aml").write_text(
+        "Model partners {\n"
+        "  dimension partner { type: 'text' definition: @sql {{ #SOURCE.id }};; }\n"
+        "  dimension untyped { definition: @sql {{ #SOURCE.u }};; }\n"
+        "  dimension opened_on { type: 'date' definition: @sql {{ #SOURCE.d }};; }\n"
+        "  dimension code { type: 'number' definition: @sql {{ #SOURCE.c }};; }\n"
+        "  measure n { definition: @aql count(partners.partner) ;; }\n"
+        "}\n"
+    )
+    assert json.loads(catalog_json(project))["text_fields"] == ["partners.partner"]
+    # A property written twice is not read plainly, and a dataset that
+    # declares the dimension again through `model:` may say another type.
+    (project / "semantic/partners.aml").write_text(
+        "Model partners {\n"
+        "  dimension partner { type: 'text' definition: @sql {{ #SOURCE.id }};; }\n"
+        "  dimension twice {\n"
+        "    type: 'text' type: 'date' definition: @sql {{ #SOURCE.t }};;\n"
+        "  }\n"
+        "  dimension again { type: 'text' definition: @sql {{ #SOURCE.a }};; }\n"
+        "  measure n { definition: @aql count(partners.partner) ;; }\n"
+        "}\n"
+        "Dataset sales {\n  label: 'sales'\n  models: [partners]\n"
+        "  dimension again {\n"
+        "    model: partners type: 'date' definition: @aql partners.again ;;\n"
+        "  }\n"
+        "}\n"
+    )
+    (project / "semantic/sales.aml").unlink()
+    assert json.loads(catalog_json(project))["text_fields"] == ["partners.partner"]
+    (project / "semantic/partners.aml").unlink()
+    assert "text_fields" not in json.loads(catalog_json(project))
+
+
 def model_defined_as(sql: str, table: str = "marts.orders") -> str:
     return (
         f"Model m {{\n  table_name: '{table}'\n"

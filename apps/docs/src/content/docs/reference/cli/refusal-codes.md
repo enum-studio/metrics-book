@@ -131,6 +131,8 @@ and add a line under Changes. Do not delete the row.
 | `load.scratch_ceiling` | current |
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
+| `step.out_of_memory` | current |
+| `step.host_out_of_memory` | current |
 | `publish.lake_refused` | current |
 | `publish.served_tables` | current |
 | `lake.setting_out_of_range` | current |
@@ -283,6 +285,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.upstream_untagged` | current |
 | `policy_tags.value_descriptions_tagged` | current |
 | `policy_tags.value_names_tagged` | current |
+| `policy_tags.entity_key_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
 | `metric_values.rows_unknown_model` | current |
 | `metric_values.rows_no_key` | current |
@@ -515,6 +518,9 @@ and add a line under Changes. Do not delete the row.
 | `pages.book_too_long` | current |
 | `pages.breakdown_not_offered` | current |
 | `pages.bridge_needs_sum` | current |
+| `pages.click_filter_dimension` | current |
+| `pages.click_filter_unknown` | current |
+| `pages.click_filter_with_link` | current |
 | `pages.drivers_needs_product` | current |
 | `pages.exists` | current |
 | `pages.figure_label` | current |
@@ -523,6 +529,15 @@ and add a line under Changes. Do not delete the row.
 | `pages.hidden_dimension` | current |
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
+| `pages.link_self` | current |
+| `pages.link_draw` | current |
+| `pages.link_breakdown` | current |
+| `pages.link_period_differs` | current |
+| `pages.link_period_missing` | current |
+| `pages.link_filter_missing` | current |
+| `pages.link_field_repeated` | current |
+| `pages.link_needed_one` | current |
+| `pages.link_needed_open` | current |
 | `pages.map_dataset` | current |
 | `pages.map_heat_dataset` | current |
 | `pages.map_heat_views` | current |
@@ -553,6 +568,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.table_metrics_need_dataset` | current |
 | `pages.table_metrics_need_draw` | current |
 | `pages.table_period` | current |
+| `pages.tiles_period` | current |
 | `pages.table_sort` | current |
 | `pages.table_splits` | current |
 | `pages.table_totals` | current |
@@ -702,6 +718,8 @@ and add a line under Changes. Do not delete the row.
 | `shell.home_metric_repeated` | current |
 | `shell.home_metric_unknown` | current |
 | `shell.home_metrics_too_many` | current |
+| `shell.home_team_repeated` | current |
+| `shell.home_team_unknown` | current |
 | `shell.link_kind_unknown` | current |
 | `shell.link_not_https` | current |
 | `shell.link_placeholder` | current |
@@ -811,6 +829,10 @@ and add a line under Changes. Do not delete the row.
 | `usage.root_option` | current |
 | `usage.unknown_help_topic` | current |
 | `usage` | current |
+| `entity_keys.unknown_field` | current |
+| `entity_keys.unknown_page` | current |
+| `entity_keys.untested` | current |
+| `entity_keys.worked_out` | current |
 | `value_descriptions.hidden` | current |
 | `value_descriptions.key_collision` | current |
 | `value_descriptions.not_text` | current |
@@ -1219,10 +1241,54 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.link_self`, `pages.link_draw`, `pages.link_breakdown`,
+  `pages.link_period_missing`, `pages.link_period_differs`,
+  `pages.link_filter_missing`,
+  `pages.link_field_repeated`, `pages.link_needed_one` and
+  `pages.link_needed_open` added for a tile's `link`, the page its number opens
+  with the same group as the number. `mb check` refuses a link to the tile's own
+  page, one beside `draw` or on a tile that unfolds by a breakdown, and a page
+  that lists no period for a dated metric. Tiles with `period: false` count
+  every date, so the page must have a block with `period: false` too. The page
+  must list one filter on each `where` field, and on an entity page's parameter, never two on one field; a
+  filter it needs must get one value where it takes one, and must get a value
+  at all. `pages.unknown_page`, `pages.reserved_path` and `pages.link_parameter`
+  also cover the link: a page of the project, not the app's own, with no entity
+  parameter.
+- 2026-12-22: `entity_keys.unknown_field`, `entity_keys.unknown_page`,
+  `entity_keys.worked_out`, `entity_keys.untested` and
+  `policy_tags.entity_key_tagged` added. `entity_keys` in
+  `semantic/metric_values.yml` declares that a dimension holds an entity page's
+  key under another name, so a table's rows or a map's points may link to the
+  page. `mb check` refuses one that names no dimension or no entity page, one
+  that is not a dbt column shown as it is stored, one without a dbt
+  `relationships` test to the page's column (severity error; no `where`, `limit`
+  or `error_if`), and one whose column carries a policy tag.
+  `pages.link_parameter` accepts a declared key.
+- 2026-12-22: `pages.click_filter_unknown`, `pages.click_filter_dimension` and
+  `pages.click_filter_with_link` added. A table's `filter: <name>` (also in an
+  entry of a list of `rows`) makes a press on a row's name set that page filter
+  to the row's value. `mb check` refuses a filter the page does not list, one
+  that is not a filter on the rows' dimension, and `filter` beside `link` on
+  the same table or entry. A table whose `rows` is a list takes `filter` only in
+  an entry (`pages.table_splits`).
+- 2026-12-22: `step.out_of_memory` added. The kernel killed a build step for
+  memory, where the run said only `exited with code -9`. It names the jobs
+  container's limit, the step's peak and DuckDB's own limit, and suggests
+  `mb sizing set MB_JOBS_MEMORY` with twice the limit, or `MB_STACK_MEMORY` when
+  that pin is past the budget. The run fails with no retry.
+- 2026-12-22: `step.host_out_of_memory` added. The host's out-of-memory killer
+  took a build step while the jobs container stayed under its own limit. It
+  names the limit and the peaks, and suggests freeing host memory or rerunning
+  `mb sizing apply`, never a larger `MB_JOBS_MEMORY`. The run fails with no
+  retry.
 - 2026-12-22: `pages.hidden_dimension` added. A table's `rows` that name only a
   dimension marked `hidden: true` are refused: a page reads the catalog's shown
   dimensions, so such a table could not be read. Remove `hidden: true` or name
   another dimension.
+- 2026-12-22: `pages.tiles_period` added. `kpi_tiles` may say `period: false`
+  and read every date; `mb check` refuses `sparkline` beside it, because a
+  sparkline draws the weeks of the page's period.
 - 2026-12-22: `pages.table_metrics_need_draw` and `pages.table_metrics_need_dataset`
   added. A drawn table may list `metrics` (`dataset.metric`, at most 30) its script
   is told of, besides its metric columns. A table with no `draw`, or with no

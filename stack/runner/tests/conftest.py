@@ -6,6 +6,7 @@ import sys
 import sysconfig
 import threading
 import venv
+import zlib
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -146,7 +147,16 @@ def snapshot_group(item: pytest.Item) -> str:
         state = "proven"
     if "removed_project" in names:
         state = "removed"
+    if item.path.name == "policy_tag_lineage_security_test.py":
+        # Fifteen cases of about four minutes each, one after another on one
+        # worker, ran past the hour a release shard has. Each part builds the
+        # snapshot once on a worker of its own. crc32, not hash(): every
+        # xdist process must put a case in the same part.
+        state += f"_lineage{zlib.crc32(item.name.encode()) % LINEAGE_PARTS}"
     return f"runner_snapshots_{warehouse}_{state}"
+
+
+LINEAGE_PARTS = 3
 
 
 # The slowest restore cases, split so each sandbox worker stays near 200 s.

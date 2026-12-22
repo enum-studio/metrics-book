@@ -75,6 +75,21 @@ const where = z
   )
   .min(1)
   .max(3);
+/**
+ * The page a tile's number opens, as mb build resolved it: its title, and every
+ * filter it lists with the values the tile's `where` promises it (none for the
+ * others), plus the filter that takes an entity page's key. The api leaves it
+ * out for a reader who may not open the page (`readableFigures`).
+ */
+const tileLink = z.strictObject({
+  page: name.refine(
+    (path) => validPagePath(path) && !path.includes("["),
+    "is no page path without an entity parameter",
+  ),
+  title: name,
+  filters: z.record(name, z.array(name).max(20)),
+  entity: name.optional(),
+});
 /** The blocks whose metrics may be limited by `where`. */
 const LIMITED_BLOCKS: ReadonlySet<string> = new Set(["kpi_tiles", "trend"]);
 /** The grains a period record attaches to, as Postgres checks them. */
@@ -177,8 +192,23 @@ const shell = z.strictObject({
       }),
     )
     .optional(),
-  /** The home's key numbers in their order; mb check allows at most 8. */
-  home: z.strictObject({ metrics: z.array(metric).max(8) }).optional(),
+  /**
+   * The home's key numbers in their order, and each team's own; mb check
+   * allows at most 8 a list and only teams a group names.
+   */
+  home: z
+    .strictObject({
+      metrics: z.array(metric).max(8).optional(),
+      teams: z
+        .array(
+          z.strictObject({
+            team: name,
+            metrics: z.array(metric).min(1).max(8),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
   exports: exportsSchema,
   csv: z.boolean(),
   /** What the stack serves; mb build always writes it, a catalog built before the block has none. */
@@ -245,6 +275,7 @@ const inputs = z
           breakdown: breakdown.optional(),
           label: heading.optional(),
           where: where.optional(),
+          link: tileLink.optional(),
         }),
       )
       .optional(),

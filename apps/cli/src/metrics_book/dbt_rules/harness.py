@@ -62,6 +62,11 @@ SAMPLE_LOADER = "metrics_book.templates.sample_loader"
 SAMPLE_SCALE = "0.1"
 SAMPLE_END_DATE = "2026-10-24"
 OUTPUT_TAIL_LINES = 25
+# Set to "1", every harness of the process and its children runs sealed. The
+# agent eval grader sets it for its file phase, so a check misclassified there
+# that ran agent Jinja with `execute` on still cannot read or write a file
+# outside its own lake, another check's private copy included.
+SEALED_ENVIRONMENT = "MB_DBT_SEALED"
 
 
 class HarnessError(Exception):
@@ -369,7 +374,11 @@ def dev_harness(
     end_seconds: float | None = None,
     sealed: bool = False,
 ) -> Iterator[Harness]:
-    """The project with a dev profile on a DuckDB file, its packages installed."""
+    """The project with a dev profile on a DuckDB file, its packages installed.
+
+    Sealed, its DuckDB runs with external access off and its configuration
+    locked, as `SEALED_ENVIRONMENT` makes every harness."""
+    sealed = sealed or os.environ.get(SEALED_ENVIRONMENT) == "1"
     project = dbt_project_of(project) or Path(os.path.abspath(project))
     managed_project = os.path.lexists(project.parent / STACK_FILE)
     if managed_project:

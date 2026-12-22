@@ -168,11 +168,15 @@ export function createHomeReads(deps: {
       deps.teamNumbers?.(principal, requestId) ?? [],
     ]);
     const visible = tree.domains.flatMap(({ metrics }) => metrics);
-    // The project's list and each held team's: a member's home shows one.
+    // The project's list and each held team's, curated or from shell.yml: a
+    // member's home shows one.
     const targets = new Set(
       [
         keyNumbers(visible, shell.home?.metrics, shell.home_hidden),
         ...teams.map((team) => keyNumbers(visible, team)),
+        ...(shell.home_teams ?? [])
+          .filter(({ team }) => principal.roles.includes(team))
+          .map(({ metrics }) => keyNumbers(visible, metrics)),
       ].flatMap((list) =>
         list.map(({ dataset, name }) => `${dataset}.${name}`),
       ),

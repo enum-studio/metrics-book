@@ -162,6 +162,33 @@ def child_command(argv: Sequence[str], *, maintenance: bool = False) -> list[str
     ]
 
 
+# A step raises its own oom_score_adj to this, the most the kernel takes, and
+# the worker runs at 500 (stack/compose.yml): when the jobs container runs out
+# of memory the kernel kills a step that keeps this value before the worker. A
+# step can lower its own value again, no further than it was before, and then
+# the worker may be picked. Raising a process's own value needs no privilege
+# (docs/decisions/runner.md).
+STEP_OOM_SCORE_ADJ = 1000
+# util-linux's choom, beside setpriv in the jobs image.
+CHOOM = "/usr/bin/choom"
+
+
+def step_command(command: Sequence[str]) -> list[str]:
+    """command, a child_command result, with choom between the identity
+    switch and the step: choom runs as the step's own uid with no
+    capabilities, raises its own oom_score_adj and execs the step, so the step
+    keeps the process id, the identity, the descendants and the environment
+    it would have had. Where the value cannot be written choom exits non-zero
+    and the step never starts."""
+    if platform.system() != "Linux":
+        return list(command)
+    raised = [CHOOM, "-n", str(STEP_OOM_SCORE_ADJ), "--"]
+    if command[:1] == ["/usr/bin/setpriv"]:
+        split = list(command).index("--") + 1
+        return [*command[:split], *raised, *command[split:]]
+    return [*raised, *command]
+
+
 def render_command(argv: Sequence[str]) -> list[str]:
     if platform.system() != "Linux":
         return list(argv)
@@ -418,7 +445,7 @@ def launch_child(
     enable_subreaper()
     existing = descendant_ids(set())
     return subprocess.Popen(
-        child_command(argv),
+        step_command(child_command(argv)),
         stdin=stdin,
         env=environment,
         stdout=subprocess.PIPE,

@@ -80,6 +80,7 @@ A label says exactly what a number is, so it can be too long for a tile. Add a *
 
 - Tiles, chart labels, table headings, the home's key numbers and exports show the short name. Hovering it shows the full one, and the catalog keeps showing the label.
 - A metric without a short name shows its label, as before.
+- A metric marked `hidden: true` in its dataset stays out of the catalog's lists and search, but a page that draws it still shows its short name and the same freshness chip as any other metric. `hidden` is a display flag, not access: a metric the reader may not see shows neither.
 - A page's own `label:` replaces the short name on that page.
 - Queries, filters, page addresses and CSV headings keep the metric's key, so a new short name breaks nothing.
 - A short name is one plain name of at most 30 characters. `mb check` refuses a short name that another metric has as its short name, label, key or alias.
