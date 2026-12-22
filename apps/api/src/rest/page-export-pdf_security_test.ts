@@ -2424,10 +2424,11 @@ it.each([
           );
           expect(drawn.length).toBeGreaterThan(0);
           for (const { aql } of drawn) expect(aql).toContain("week()");
-          // The trend beside it keeps its author's month.
+          // The trend beside it keeps the step it opens on: days, since a month
+          // to date by month is a single point.
           for (const { aql, parts } of queries)
             if (trend !== "0.1" && parts.some(({ block }) => block === "0.1"))
-              expect(aql).toContain("month()");
+              expect(aql).toContain("day()");
           expect(
             queries.some(({ parts }) =>
               parts.some(({ block }) => block !== trend),
