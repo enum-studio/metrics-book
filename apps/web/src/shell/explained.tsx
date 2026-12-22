@@ -322,16 +322,23 @@ function ExplainedBox({
       // The card is in the body but in the React tree of the heading it
       // explains: a press in it is no press on that heading. The link's own
       // click goes to the link.
+      // A second click of a double click, or a script that put the card under a
+      // press, is no choice of the link: it waits as long as a dialog's Confirm
+      // does. Before the link's own handler hears it.
+      onClickCapture={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest("a") !== null &&
+          performance.now() - opened.current < LINK_READY_MS
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       onClick={(event) => {
         event.stopPropagation();
-        if (event.target instanceof Element && event.target.closest("a")) {
-          // A second click of a double click, or a script that put the card under
-          // a press, is no choice of the link: it waits as long as a dialog's
-          // Confirm does.
-          if (performance.now() - opened.current < LINK_READY_MS)
-            event.preventDefault();
+        if (event.target instanceof Element && event.target.closest("a"))
           return;
-        }
         event.preventDefault();
       }}
       onKeyDown={(event) => {

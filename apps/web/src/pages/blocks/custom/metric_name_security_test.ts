@@ -316,6 +316,11 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     await expect
       .poll(() => keys.page.locator('[data-explained="kept"]').count())
       .toBe(0);
+    await expect
+      .poll(() =>
+        keys.name.evaluate((el) => el.ownerDocument.activeElement === el),
+      )
+      .toBe(true);
     await keys.page.keyboard.press("Enter");
     await expect
       .poll(() => card(keys.page).getAttribute("data-explained"))
@@ -439,16 +444,19 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
       return click.defaultPrevented;
     });
     expect(first).toBe(true);
-    await early.page.waitForTimeout(700);
-    const later = await early.page.evaluate(() => {
-      const click = new MouseEvent("click", {
-        bubbles: true,
-        cancelable: true,
-      });
-      document.querySelector(".hint-panel a")?.dispatchEvent(click);
-      return click.defaultPrevented;
+    await early.page.waitForTimeout(300);
+    expect(new URL(early.page.url()).pathname).toBe("/pages/sales/overview");
+    await early.page.waitForTimeout(500);
+    await early.page.evaluate(() => {
+      document
+        .querySelector(".hint-panel a")
+        ?.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true }),
+        );
     });
-    expect(later).toBe(false);
+    await expect
+      .poll(() => new URL(early.page.url()).pathname)
+      .toBe("/catalog/metrics/sales/net_sales");
 
     // A dialog of the page's own (a save to confirm) closes a card that is
     // open, and a script's own events open nothing at all.
