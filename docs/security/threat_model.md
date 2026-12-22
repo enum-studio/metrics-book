@@ -326,6 +326,14 @@ Tests: `apps/api/src/auth/anonymous_security_test.ts` and
 
 Crossing: people's browsers, MCP clients, the CLI and service accounts.
 
+Search also finds the entities of entity pages by name. It holds no names: each
+search reads every list through the query service as the reader, so Cerbos, row
+rules, masking and the audit apply, and `keepRows` then drops the rows that do
+not match before any is stored. A list that touches a policy tag is never
+searched, for any reader. A page, dataset, row or tagged list the reader may not
+see answers exactly as a name nobody has
+(`apps/api/src/services/search-names_security_test.ts`).
+
 Catalog, tree, lineage, search, dataset-describe and report metadata text share
 one tokeniser and per-snapshot Set lookups. A report's `answers` is its
 description's first sentence, redacted as the description is, for both REST

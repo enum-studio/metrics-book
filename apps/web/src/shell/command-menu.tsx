@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   BookOpen,
   BookOpenText,
+  Box,
   CalendarRange,
   ChartNoAxesCombined,
   ChevronsLeft,
@@ -49,6 +50,8 @@ import { demoTheme, type ThemeChoice } from "./theme";
 
 const SEARCH_WAIT_MS = 150;
 const METRIC_LIMIT = 8;
+/** Half for names, half for metrics, and more of one where the other has few. */
+const MENU_LIMIT = 2 * METRIC_LIMIT;
 const NOTICE_MS = 4000;
 
 /* ---------- A short message after an action, read out by screen readers ---------- */
@@ -172,6 +175,19 @@ export const metricSearch = (q: string) =>
       ),
   });
 
+/** What ⌘K finds for `q`: partners, stores and the like by name, and metrics. */
+const menuSearch = (q: string, kinds: string) =>
+  queryOptions({
+    queryKey: ["search", "command-menu", q, kinds],
+    queryFn: ({ signal }) =>
+      read(
+        api.GET("/api/v1/search", {
+          params: { query: { q, kinds, limit: MENU_LIMIT } },
+          signal,
+        }),
+      ),
+  });
+
 const THEMES: { theme: ThemeChoice; label: string; icon: LucideIcon }[] = [
   { theme: "light", label: "Use the light theme", icon: Sun },
   { theme: "dark", label: "Use the dark theme", icon: Moon },
@@ -180,8 +196,8 @@ const THEMES: { theme: ThemeChoice; label: string; icon: LucideIcon }[] = [
 
 /**
  * ⌘K's menu: a combobox over a listbox in a modal dialog. Empty, it lists
- * where to go and what to do; typed, the matching pages, metrics and actions,
- * and last a row that searches everything.
+ * where to go and what to do; typed, what carries that name, the matching
+ * pages, metrics and actions, and last a row that searches everything.
  */
 export function CommandMenu({
   open,
@@ -247,9 +263,13 @@ function useRows(query: string, close: () => void): Group[] {
       window.clearTimeout(timer);
     };
   }, [query]);
-  const metrics = useQuery({
-    ...metricSearch(searched),
-    enabled: searched !== "" && on("catalog"),
+  const kinds = [
+    ...(on("pages") ? ["entity"] : []),
+    ...(on("catalog") ? ["metric"] : []),
+  ].join(",");
+  const found = useQuery({
+    ...menuSearch(searched, kinds),
+    enabled: searched !== "" && kinds !== "",
   });
   const run = (action: () => void) => () => {
     close();
@@ -437,33 +457,51 @@ function useRows(query: string, close: () => void): Group[] {
       domain.metrics.map((metric) => [metric.name, metric.label] as const),
     ),
   );
-  const metricRows: Row[] =
-    searched === query.trim() && on("catalog")
-      ? (metrics.data?.anchors ?? []).map((hit) => {
-          const name = hit.id.replace(/^[^:]+:/u, "");
-          return {
-            id: `metric:${hit.id}`,
-            label: labels.get(hit.name) ?? sentence(formulaWords(hit.name)),
-            title: hit.name,
-            kind: "Metric",
-            icon: Sigma,
-            run: run(() => {
-              if (hit.from_template)
-                void navigate({
-                  to: "/catalog/lineage/$node",
-                  params: { node: hit.id },
-                });
-              else
-                void navigate({
-                  to: "/catalog/metrics/$dataset/$metric",
-                  params: splitMetricName(name),
-                });
-            }),
-          };
-        })
+  const hits =
+    searched === query.trim() && kinds !== ""
+      ? (found.data?.anchors ?? [])
       : [];
+  const nameRows: Row[] = hits
+    .filter((hit) => hit.kind === "entity")
+    .map((hit) => ({
+      id: hit.id,
+      label: hit.name,
+      kind: hit.summary,
+      icon: Box,
+      run: run(() => {
+        void navigate({
+          to: "/pages/$",
+          params: { _splat: hit.id.replace(/^entity:/u, "") },
+        });
+      }),
+    }));
+  const metricRows: Row[] = hits
+    .filter((hit) => hit.kind === "metric")
+    .map((hit) => {
+      const name = hit.id.replace(/^[^:]+:/u, "");
+      return {
+        id: `metric:${hit.id}`,
+        label: labels.get(hit.name) ?? sentence(formulaWords(hit.name)),
+        title: hit.name,
+        kind: "Metric",
+        icon: Sigma,
+        run: run(() => {
+          if (hit.from_template)
+            void navigate({
+              to: "/catalog/lineage/$node",
+              params: { node: hit.id },
+            });
+          else
+            void navigate({
+              to: "/catalog/metrics/$dataset/$metric",
+              params: splitMetricName(name),
+            });
+        }),
+      };
+    });
   const trimmed = query.trim();
   return [
+    { title: "By name", rows: nameRows },
     {
       title: "Pages",
       rows: goTo.filter((row) => matches(`${row.label} ${row.kind}`, words)),
@@ -496,12 +534,23 @@ function useRows(query: string, close: () => void): Group[] {
 
 function MenuBody({ close }: { close: () => void }) {
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The row the reader moved to, by its id: rows that arrive later, above it,
+  // never change what Enter opens. Null is the first row.
+  const [active, setActive] = useState<string | null>(null);
   const groups = useRows(query, close);
   const rows = groups.flatMap((group) => group.rows);
   const list = useId();
   const optionId = (index: number) => `${list}-option-${String(index)}`;
-  const shown = rows.length === 0 ? -1 : Math.min(active, rows.length - 1);
+  const shown =
+    rows.length === 0
+      ? -1
+      : Math.max(
+          0,
+          rows.findIndex((row) => row.id === active),
+        );
+  const move = (index: number) => {
+    setActive(rows[index]?.id ?? null);
+  };
   const words = queryWords(query);
   const path = useLocation({ select: (location) => location.pathname });
   const opened = useRef(path);
@@ -522,13 +571,13 @@ function MenuBody({ close }: { close: () => void }) {
       event.preventDefault();
       if (count === 0) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((((shown + step) % count) + count) % count);
+      move((((shown + step) % count) + count) % count);
     } else if (event.key === "Home" && count > 0) {
       event.preventDefault();
-      setActive(0);
+      move(0);
     } else if (event.key === "End" && count > 0) {
       event.preventDefault();
-      setActive(count - 1);
+      move(count - 1);
     } else if (event.key === "Enter") {
       event.preventDefault();
       rows[shown]?.run();
@@ -563,7 +612,7 @@ function MenuBody({ close }: { close: () => void }) {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            setActive(null);
           }}
           onKeyDown={onKeyDown}
         />
@@ -603,7 +652,7 @@ function MenuBody({ close }: { close: () => void }) {
                   title={row.title}
                   className="command-row"
                   onPointerMove={() => {
-                    if (own !== shown) setActive(own);
+                    if (own !== shown) move(own);
                   }}
                   onPointerDown={(event) => {
                     // Keep the caret in the field, so the keys still work after a click.
