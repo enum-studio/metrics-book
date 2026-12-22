@@ -58,6 +58,9 @@ and sort one way, and no empty rail for a figure a comparison does not rank.
   hold. Backups leave the marts out, so restored counts would describe another warehouse. After a
   restore the table starts empty, and the next chain serves every save from before it
   ([#957](https://github.com/enum-studio/metrics-book/pull/957)).
+- `mb check` asks the warehouse traits which warehouse keeps a raw lake, instead of naming
+  `duckdb` outside the warehouse code. `warehouse_traits.yml` gives `duckdb` a `local_file` trait.
+  The check refuses and allows the same projects as before ([#966](https://github.com/enum-studio/metrics-book/pull/966)).
 
 **After you upgrade**
 
