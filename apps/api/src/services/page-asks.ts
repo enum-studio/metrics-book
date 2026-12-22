@@ -206,6 +206,62 @@ const tag = (metric: ListedMetric, family: string) =>
 const buildingBlock = (metric: ListedMetric) =>
   tag(metric, "role") === "building_block";
 
+/** The catalog tree's metrics, as the guide blocks that list them select them. */
+export const listedMetricsOf = (
+  domains: readonly {
+    name: string | null;
+    metrics: readonly {
+      dataset: string;
+      name: string;
+      tier: string | null;
+      tags?: readonly string[] | null;
+    }[];
+  }[],
+): ListedMetric[] =>
+  domains.flatMap(({ name, metrics }) =>
+    metrics.map((each) => ({
+      dataset: each.dataset,
+      metric: each.name,
+      area: (name ?? "").split(".").find(Boolean) ?? "",
+      tier: each.tier,
+      tags: each.tags ?? [],
+    })),
+  );
+
+/**
+ * The metrics whose values an `areas` or a `metrics` block draws: an area
+ * card's headlines, or every metric of the block's area, also those behind
+ * "Show all". The page's read and an export's scope both ask here, so an
+ * export pins exactly what its lists read.
+ */
+export function listedFigures(
+  kind: "areas" | "metrics",
+  inputs: Readonly<Record<string, unknown>>,
+  listed: readonly ListedMetric[],
+): ListedMetric[] {
+  // A script gets the catalog tree, never a figure value.
+  if (drawnByScript(inputs)) return [];
+  const metrics = listed.filter((metric) => !buildingBlock(metric));
+  if (kind === "metrics")
+    return metrics.filter(
+      (metric) =>
+        metric.area === inputs.area && !metric.metric.startsWith("plan_"),
+    );
+  const names = [...new Set(metrics.map((metric) => metric.area))].filter(
+    (name) =>
+      name !== "" &&
+      (!Array.isArray(inputs.areas) || inputs.areas.includes(name)),
+  );
+  return names.flatMap((name) =>
+    metrics.filter(
+      (metric) =>
+        metric.area === name &&
+        metric.tier === "north_star" &&
+        tag(metric, "importance") === "critical",
+    ),
+  );
+}
+
 /**
  * How many of one plan's catalog reads (a metric's latest date, a table's
  * schema) run at once: as many as four block lanes held before the plan
@@ -779,39 +835,16 @@ export async function pageAsks(
       );
       await lookAhead([...terms, root]);
       for (const ref of [...terms, root]) await figure(ref);
-    } else if (kind === "areas") {
-      const metrics = (
-        await refusing(partNames.figures, listedMetrics())
-      ).filter((metric) => !buildingBlock(metric));
-      const names = [...new Set(metrics.map((metric) => metric.area))].filter(
-        Boolean,
-      );
-      const selected = names.filter(
-        (name) => !Array.isArray(inputs.areas) || inputs.areas.includes(name),
-      );
-      const shown = selected.flatMap((name) =>
-        metrics.filter(
-          (metric) =>
-            metric.area === name &&
-            metric.tier === "north_star" &&
-            tag(metric, "importance") === "critical",
-        ),
+    } else if (kind === "areas" || kind === "metrics") {
+      // Those behind "Show all" too: they merge into the same scalar
+      // queries, so the click reads nothing.
+      const shown = listedFigures(
+        kind,
+        inputs,
+        await refusing(partNames.figures, listedMetrics()),
       );
       await lookAhead(shown);
       for (const metric of shown) await figure(metric);
-    } else if (kind === "metrics") {
-      // Every metric the block may show, also those behind "Show all": they
-      // merge into the same scalar queries, so the click reads nothing.
-      const metrics = (
-        await refusing(partNames.figures, listedMetrics())
-      ).filter(
-        (metric) =>
-          metric.area === inputs.area &&
-          !buildingBlock(metric) &&
-          !metric.metric.startsWith("plan_"),
-      );
-      await lookAhead(metrics);
-      for (const metric of metrics) await figure(metric);
     }
   }
 

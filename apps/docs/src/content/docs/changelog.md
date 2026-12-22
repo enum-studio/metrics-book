@@ -11,6 +11,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - The bars of a `bridge` share one scale on a wide window. A row with a longer amount drew a shorter bar.
 - A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file.
+- A guide whose `areas` or `metrics` list reads a dataset no other block of the Page reads exports to PDF and PowerPoint. The export failed. One is refused with `metric_values.not_offered` where the list holds metrics of one dataset with different dates in `semantic/metric_values.yml`.
+- A `bridge` or `drivers` on a Page narrowed by a filter, or on an entity's Page, says "Page filters not applied" beside its period, on screen as in a file. It reads the whole metric, which nothing said.
 
 ## 0.5.33 (2026-12-22)
 

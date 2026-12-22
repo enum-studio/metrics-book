@@ -89,18 +89,34 @@ export function guidePeriodWords(on?: string) {
   return periodWords(range, comparison, on);
 }
 
+/**
+ * What a bridge and drivers say on a page that is narrowed: they read the whole
+ * metric, so no chosen value and no entity holds for their numbers.
+ */
+export const wholeWords = (
+  filters: PageFilters,
+  parameter: Page["parameter"],
+) =>
+  parameter !== null ||
+  Object.values(filters.dimensions).some((values) => values.length > 0)
+    ? ["Page filters not applied"]
+    : [];
+
 /** One caption under a guide block with values, naming the period they cover. */
 export function PeriodCaption({
   range,
   comparison,
+  also = [],
 }: {
   range: Range;
   comparison: Range | null;
+  /** What else holds for the block's numbers (`wholeWords`). */
+  also?: readonly string[];
 }) {
   const on = useGuideDay();
   return (
     <p data-guide-period className="text-meta text-ink-muted">
-      {periodWords(range, comparison, on)}
+      {[periodWords(range, comparison, on), ...also].join(" · ")}
     </p>
   );
 }

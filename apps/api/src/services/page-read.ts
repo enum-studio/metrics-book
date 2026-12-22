@@ -32,7 +32,7 @@ import {
 import {
   pageAsks,
   partRefusal,
-  type ListedMetric,
+  listedMetricsOf,
   type MetricRef,
   type PageLookups,
   type RefusedPart,
@@ -607,16 +607,7 @@ export function createPageRead(deps: Deps) {
         withheld: (ref) => withholding.withheld(ref.dataset, ref.metric),
       }),
       async metrics() {
-        const answer = await catalogTree();
-        return answer.domains.flatMap(({ name, metrics: listed }) =>
-          listed.map((each): ListedMetric => ({
-            dataset: each.dataset,
-            metric: each.name,
-            area: (name ?? "").split(".").find(Boolean) ?? "",
-            tier: each.tier,
-            tags: each.tags ?? [],
-          })),
-        );
+        return listedMetricsOf((await catalogTree()).domains);
       },
     };
   }
