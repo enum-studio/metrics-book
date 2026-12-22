@@ -141,13 +141,23 @@ export default function CityBlock({
   >) {
   const metrics = useMemo(() => metricRefs(inputs.metrics), [inputs.metrics]);
   const [chosen, setChosen] = useBlockView("map", "metric");
-  const index = Math.max(
-    0,
-    metrics.findIndex((each) => figureId(each) === chosen),
-  );
+  // "Buys more of" stands after the metrics, as the choice `mix`.
+  const index =
+    chosen === "mix" && inputs.mix != null
+      ? metrics.length
+      : Math.max(
+          0,
+          metrics.findIndex((each) => figureId(each) === chosen),
+        );
   const setIndex = (at: number) => {
     const picked = metrics[at];
-    setChosen(picked && figureId(picked));
+    setChosen(
+      picked === undefined
+        ? at === metrics.length
+          ? "mix"
+          : undefined
+        : figureId(picked),
+    );
   };
   const [filtering, setFiltering] = useState(false);
   const still = useContext(PreviewIdentity) !== undefined;

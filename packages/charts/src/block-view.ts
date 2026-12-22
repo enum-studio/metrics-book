@@ -94,6 +94,10 @@ const VIEWS = {
       values: [
         ...metricsOf(inputs),
         ...(typeof inputs.category === "string" ? ["category"] : []),
+        // What each place has more of, where the map compares its parts.
+        ...(inputs.mix !== null && typeof inputs.mix === "object"
+          ? ["mix"]
+          : []),
       ],
     }),
     view: (inputs) => ({ values: mapViews(inputs) }),
