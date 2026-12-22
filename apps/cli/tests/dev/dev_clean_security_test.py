@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from metrics_book.cli import app
 from metrics_book.dev import clean
+from metrics_book.dev.images import BUILT_IMAGE, CoreImages, core_build_commands
 from metrics_book.dev.test_resources import CHECKOUT, OWNER, RUN
 
 NOW = datetime.now(UTC)
@@ -80,8 +81,6 @@ class FakeDocker:
             "volume": self.volumes,
             "image": self.images,
         }[kind]
-        if verb == "ls" and "--filter=dangling=false" in rest:
-            return "\n".join(key for key, value in store.items() if value["RepoTags"])
         if verb == "ls" and "--filter=dangling=true" in rest:
             # As the classic image store: an image pulled by digest alone has
             # no tag and is listed too.
@@ -98,7 +97,7 @@ class FakeDocker:
                 if any(label in value["Labels"] for label in wanted)
             )
         assert verb == "inspect"
-        names = rest[1:]
+        names = [self.named(name) if kind == "image" else name for name in rest[1:]]
         found = "".join(
             self.inspect(kind, store[name])
             for name in names
@@ -113,6 +112,15 @@ class FakeDocker:
                 stderr="".join(f"Error: No such object: {name}\n" for name in gone),
             )
         return found
+
+    def named(self, name: str) -> str:
+        """The id of the image a tag points to, as docker resolves it."""
+        for key, value in self.images.items():
+            if name in value["RepoTags"]:
+                return key
+        if name not in self.images:
+            self.vanished.add(name)
+        return name
 
     def inspect(self, kind: str, value: dict[str, Any]) -> str:
         columns = {
@@ -194,7 +202,7 @@ class FakeDocker:
             "RepoDigests": [tag.split(":")[0] + "@sha256:" + "b" * 64],
             "Created": created,
             "LastTagTime": created,
-            "Labels": label,
+            "Labels": {BUILT_IMAGE: tag.rpartition(":")[0]} | label,
         }
 
 
@@ -499,12 +507,88 @@ def test_over_the_cap_images_checkouts_built_go_only_on_a_test_host(
     # One tag a build gives and one it does not.
     docker.built(f"two-api:{commit}")
     docker.images[f"two-api:{commit}"]["RepoTags"].append("mine:1")
+    # Another tool's image with such a tag, one built on an image mb built, whose
+    # label it inherits, and one tagged again under another name.
+    docker.built(f"foreign-api:{commit}")
+    docker.images[f"foreign-api:{commit}"]["Labels"] = {}
+    docker.built(f"child-api:{commit}", **{BUILT_IMAGE: "shop-api"})
+    docker.built(f"again-api:{commit}")
+    docker.images[f"again-api:{commit}"]["RepoTags"].append(f"site-api:{commit}")
     docker.cache = "60GB"
 
     assert planned(docker) == {}
     docker.test_host = True
     assert planned(docker) == dict.fromkeys(built, "over_cap")
     assert planned(docker, build_cache_cap_bytes=60 * clean.GB) == {}
+
+
+def test_every_core_image_a_checkout_builds_carries_the_label(tmp_path: Path) -> None:
+    images = CoreImages("metrics-book-api:mb_1", "metrics-book-jobs:mb_1")
+    commands = core_build_commands(tmp_path, "c" * 40, images)
+
+    for argv, name in zip(
+        commands, ("metrics-book-api", "metrics-book-jobs"), strict=True
+    ):
+        assert argv[argv.index("--label") + 1] == f"{BUILT_IMAGE}={name}"
+
+
+def test_an_image_whose_tag_moved_since_the_listing_stays(docker: FakeDocker) -> None:
+    docker.test_host = True
+    docker.cache = "60GB"
+    tag = "shop-api:" + "c" * 40
+    docker.built(tag)
+    docker.images["listed"] = docker.images.pop(tag) | {"Id": "listed"}
+    listed = clean.plan(settings())
+    assert [item.id for item in listed.items] == ["listed"]
+    # A build ran in between: the tag names its image now.
+    docker.images["listed"]["RepoTags"] = []
+    docker.built(tag)
+
+    outcome = clean._apply(listed, settings())
+
+    assert set(docker.images) == {"listed", tag}
+    assert not outcome.kept
+    assert not [item for item in outcome.items if item.kind == "image"]
+
+
+def test_an_untagged_image_that_got_a_tag_since_the_listing_stays(
+    docker: FakeDocker,
+) -> None:
+    docker.test_host = True
+    docker.built("listed")
+    docker.images["listed"] |= {"RepoTags": [], "RepoDigests": [], "Labels": {}}
+    listed = clean.plan(settings())
+    assert [item.reason for item in listed.items] == ["dangling"]
+    docker.images["listed"]["RepoTags"] = ["mine:1"]
+
+    clean._apply(listed, settings())
+
+    assert set(docker.images) == {"listed"}
+
+
+def test_a_container_with_a_kept_volume_goes_without_its_volumes(
+    docker: FakeDocker, tmp_path: Path
+) -> None:
+    for name, extra in (("plain", {}), ("kept", {clean.KEEP: "true"})):
+        docker.volumes[f"{name}-volume"] = {
+            "Name": f"{name}-volume",
+            "Created": OLD,
+            "Labels": {clean.ANONYMOUS: "", **extra},
+        }
+        docker.container(
+            name,
+            "image",
+            OLD,
+            Labels=labels(tmp_path),
+            Mounts=[{"Type": "volume", "Name": f"{name}-volume"}],
+        )
+
+    clean.clean(settings(), dry_run=False)
+
+    assert not docker.containers
+    removals = {call[-1]: call for call in docker.calls if call[1] == "rm"}
+    assert "--volumes" in removals["plain"]
+    assert "--volumes" not in removals["kept"]
 
 
 def test_a_clean_prunes_the_layers_of_the_images_it_removed(

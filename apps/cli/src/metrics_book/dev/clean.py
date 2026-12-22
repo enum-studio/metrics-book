@@ -7,7 +7,8 @@ is ever listed for removal, except on a daemon labelled
 `org.metrics-book.test-host=true`, which serves tests only: there anonymous
 volumes and untagged images without a digest that no container uses go too,
 and over the build cache's cap so do the images `mb build` and `mb dev up`
-tagged there, whose layers the cap cannot reach while they stand. Build cache
+made and labelled there, whose layers the cap cannot reach while they stand.
+An object labelled `docker-stack-reaper.keep` always stays. Build cache
 carries no label; it goes only over its cap, and younger than `--older-than`
 hours only on such a daemon. The cache is measured again after each prune: a
 clean reports the bytes that went, not the bytes it meant to remove.
@@ -27,6 +28,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from metrics_book.dev import DevError
+from metrics_book.dev.images import BUILT_IMAGE
 from metrics_book.dev.test_resources import CHECKOUT, OWNER, owner_gone
 
 API_RUN = "metrics-book.api-run"
@@ -417,7 +419,12 @@ def _tree_bytes(path: Path) -> int:
 
 
 def _containers() -> list[_Container]:
-    ids = _read("container", "ls", "--all", "--quiet", "--no-trunc").split()
+    return _inspect_containers(
+        _read("container", "ls", "--all", "--quiet", "--no-trunc").split()
+    )
+
+
+def _inspect_containers(ids: list[str]) -> list[_Container]:
     columns = (
         "{{json .Id}}\t{{json .Name}}\t{{json .State.Running}}\t{{json .Created}}"
         "\t{{json .Image}}\t{{json .Config.Labels}}\t{{json .Mounts}}"
@@ -515,11 +522,18 @@ def _volumes(test_host: bool) -> list[_Labelled]:
 
 
 def _built_images() -> list[tuple[_Labelled, list[str]]]:
-    """Images whose every tag is one a checkout's build gives."""
+    """Images mb build or mb dev up made: labelled with their own repository, and
+    every tag is one a checkout's build gives. Another tool's image can have such
+    a tag, and an image built on one of these inherits its label."""
     return [
         (image, tags)
-        for image, tags, _ in _inspect_images(_listed("image", "dangling=false"))
-        if tags and all(BUILT_TAG.fullmatch(tag) for tag in tags)
+        for image, tags, _ in _inspect_images(_listed("image", f"label={BUILT_IMAGE}"))
+        if tags
+        and all(
+            BUILT_TAG.fullmatch(tag)
+            and tag.rpartition(":")[0] == image.labels[BUILT_IMAGE]
+            for tag in tags
+        )
     ]
 
 
@@ -745,7 +759,8 @@ def plan(
             )
         )
     remaining = [c for c in containers if c.id not in removed_containers]
-    # `rm --volumes` takes a removed container's anonymous volumes with it.
+    # `rm --volumes` takes a removed container's anonymous volumes with it, unless
+    # one of its volumes is kept (_remove).
     taken = {
         volume for c in containers if c.id in removed_containers for volume in c.volumes
     }
@@ -903,9 +918,36 @@ def _until(hours: float) -> str:
     return f"{max(1, round(hours * 60))}m"
 
 
-def _remove(item: Item) -> None:
+def _keeps_a_volume(container: str) -> bool:
+    kept = set(_listed("volume", f"label={KEEP}"))
+    return any(each.volumes & kept for each in _inspect_containers([container]))
+
+
+def _remove_image(item: Item) -> bool:
+    """Remove the image by the names it was listed with, unless a build has given
+    a name to another image, or this image a name, since the listing."""
+    tags = [tag for tag in item.name.split(",") if tag and tag != item.id]
+    if not tags:
+        if any(found for _, found, _ in _inspect_images([item.id])):
+            return False
+        _docker("image", "rm", item.id)
+        return True
+    same = [
+        tag
+        for tag in tags
+        if any(image.id == item.id for image, _, _ in _inspect_images([tag]))
+    ]
+    if same:
+        _docker("image", "rm", *same)
+    return bool(same)
+
+
+def _remove(item: Item) -> bool:
+    """Whether the item went; False when it is no longer what was listed."""
     if item.kind == "container":
-        _docker("container", "rm", "--force", "--volumes", item.id)
+        # --volumes asks no label, so a kept volume keeps the others with it.
+        volumes = [] if _keeps_a_volume(item.id) else ["--volumes"]
+        _docker("container", "rm", "--force", *volumes, item.id)
     elif item.kind == "network":
         _docker("network", "rm", item.id)
     elif item.kind == "volume":
@@ -913,8 +955,7 @@ def _remove(item: Item) -> None:
         # listing would go too. Docker has no conditional remove.
         _docker("volume", "rm", item.id)
     elif item.kind == "image":
-        tags = [tag for tag in item.name.split(",") if tag and tag != item.id]
-        _docker("image", "rm", *(tags or [item.id]))
+        return _remove_image(item)
     elif item.kind == "build_cache":
         _docker("builder", "prune", "--force", f"--filter={item.id}")
     else:
@@ -922,6 +963,7 @@ def _remove(item: Item) -> None:
         shutil.rmtree(clone)
         # Its lock file goes too; the clean still holds the lock it opened.
         (clone.parent / f"{clone.name}.lock").unlink(missing_ok=True)
+    return True
 
 
 def clean(settings: Settings, *, dry_run: bool) -> Outcome:
@@ -1002,14 +1044,15 @@ def _apply(planned: Outcome, settings: Settings) -> Outcome:
         if item.kind == "build_cache":
             continue
         try:
-            _remove(item)
+            if not _remove(item):
+                continue
         except subprocess.CalledProcessError as error:
             message = str(error.stderr or error).strip()
             # Another cleanup, or the container's own --rm, got there first.
             if "No such" not in message:
                 kept.append(Kept(item.kind, item.id, item.name, message))
                 continue
-        except (OSError, subprocess.SubprocessError) as error:
+        except (DevError, OSError, subprocess.SubprocessError) as error:
             kept.append(Kept(item.kind, item.id, item.name, str(error)))
             continue
         removed.append(item)

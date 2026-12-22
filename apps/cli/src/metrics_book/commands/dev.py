@@ -452,9 +452,10 @@ def clean(
     anonymous volumes and untagged images an hour old that no container uses
     go too, unless labelled docker-stack-reaper.keep or pulled by digest.
     There the cap is sized from the disk. Over it, images that mb build and
-    mb dev up made more than --older-than hours ago and no container uses go,
-    since their layers count as cache, and then younger idle cache, longest
-    idle first, until the cache fits, never cache used within the last hour.
+    mb dev up made and labelled org.metrics-book.built-image more than
+    --older-than hours ago and no container uses go, since their layers count
+    as cache, and then younger idle cache, longest idle first, until the cache
+    fits, never cache used within the last hour.
 
     The JSON lists each object with its kind, id, bytes, age and reason, the
     totals by kind, the build cache's size and the free disk before and after.
