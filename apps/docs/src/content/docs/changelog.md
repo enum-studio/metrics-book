@@ -14,7 +14,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
-- dbt starts from the last build's parse. The worker keeps what the last passed build's dbt parsed and gives it to the next run of the same commit, so a run's dbt calls parse only what changed. A saved target's refresh and every chain start faster; a new worker's first run parses the whole project, as before.
+- dbt starts from the last build's parse. The worker keeps what the last passed build's dbt parsed and gives it to the next run of the same commit, so a run's dbt calls parse only what changed. On the example project such a parse took 5.9 s, not 16.5 s. The first run of a new commit, and of a new worker, parses the whole project, as before.
 
 **Fixed**
 
