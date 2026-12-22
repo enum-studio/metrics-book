@@ -113,6 +113,37 @@ it.each([1280, 375])(
       }),
     );
     expect(linked).toEqual(plain);
+    // A narrow window, as a phone, has the mark; a wide one says it on hover.
+    expect(await tiles.locator(".kpi-opens-mark:visible").count()).toBe(
+      width < 640 ? 1 : 0,
+    );
+    const look = (tile: number) =>
+      tiles.nth(tile).evaluate((all) => {
+        const value = all.querySelector("[data-kpi-value]");
+        const hint = all.querySelector<HTMLElement>("[data-kpi-hint]");
+        return {
+          line: value && getComputedStyle(value).textDecorationLine,
+          says: hint?.checkVisibility() === true ? hint.innerText : "",
+        };
+      });
+    const quiet = { line: "none", says: "" };
+    expect(await look(1)).toEqual(quiet);
+    await tiles.nth(1).locator("[data-kpi-value]").hover();
+    expect(await look(1)).toEqual({
+      line: "underline",
+      says: "Open Orders list",
+    });
+    // The change keeps its own sentence, and a tile without a link its look.
+    await tiles.nth(1).locator("[data-kpi-change]").hover();
+    expect((await look(1)).says).toMatch(/^Up 171 on 2,964/u);
+    await tiles.nth(0).locator("[data-kpi-value]").hover();
+    expect(await look(0)).toEqual(quiet);
+    await page.mouse.move(1, 1);
+    await name.focus();
+    await page.keyboard.press("Tab");
+    const focused = await look(1);
+    expect(focused.line).toBe("underline");
+    expect(focused.says).toMatch(/^Open Orders list\s+Up 171/u);
     // A finger has room on the number.
     expect((await number.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   },

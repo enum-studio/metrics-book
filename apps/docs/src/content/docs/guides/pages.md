@@ -127,7 +127,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
   Upgrade before you use `where`. A browser tab opened before the upgrade does not know it and can show the whole metric's number in a limited table column. Add `where` in a later deploy, after open tabs were reloaded.
 
-- To let a tile's number open the page that lists what it counts, give its metric entry `link:` and the page's path. A press on the number opens that page with the same group as the number; the metric's name still opens its definition.
+- To let a tile's number open the page that lists what it counts, give its metric entry `link:` and the page's path. A press on the number opens that page with the same group as the number; the metric's name still opens its definition. The number looks like a link and names the page when a reader points at it or tabs to it, and wears a small chevron on a phone.
 
   ```yaml
   - kpi_tiles:

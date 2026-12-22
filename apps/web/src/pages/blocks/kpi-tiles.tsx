@@ -18,6 +18,7 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -479,27 +480,32 @@ function TileView({
   const figures = (
     <div className="kpi-figures">
       <Figures {...reading} value={value} comparison={comparison}>
-        {described && (
+        {(described || opens !== null) && (
           <span
-            id={hintId}
             role="tooltip"
             aria-hidden="true"
             aria-busy={weekly?.isFetching || undefined}
             data-kpi-hint
           >
-            {/* The keyboard reads the name's text and the change's in one. */}
-            {meaning !== undefined && (
-              <span data-kpi-meaning>
-                <span className="explained-title">{meaning.name}</span>{" "}
-                {meaning.text}{" "}
-              </span>
+            {/* The link's own name says it to a screen reader. */}
+            {opens !== null && (
+              <span data-kpi-goes>Open {opens.link.title}</span>
             )}
-            {renamed !== undefined && (
-              <>
-                <span className="block">{renamed}</span>{" "}
-              </>
-            )}
-            {changed && hint}
+            <span id={hintId} data-kpi-said>
+              {/* The keyboard reads the name's text and the change's in one. */}
+              {meaning !== undefined && (
+                <span data-kpi-meaning>
+                  <span className="explained-title">{meaning.name}</span>{" "}
+                  {meaning.text}{" "}
+                </span>
+              )}
+              {renamed !== undefined && (
+                <>
+                  <span className="block">{renamed}</span>{" "}
+                </>
+              )}
+              {changed && hint}
+            </span>
           </span>
         )}
       </Figures>
@@ -606,6 +612,12 @@ function TileView({
                 from a screen reader. */}
             <span className="sr-only">{`Open ${opens.link.title}: ${label}`}</span>
             {figures}
+            <ChevronRight
+              size={16}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="kpi-opens-mark"
+            />
           </Link>
           {aboutLine}
         </>
