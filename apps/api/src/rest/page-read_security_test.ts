@@ -4482,7 +4482,7 @@ describe("a metric no aggregate of may reach the reader", () => {
     const nodes = await migrator.query<{ id: string }>(
       `insert into catalog_node(id,kind,layer,name,attrs,datasets)
        select kind || ':' || field, kind, case kind when 'dimension' then 'semantic' else 'mart' end,
-              split_part(field,'.',2), '{}'::jsonb, array['ecommerce_sales']
+              case kind when 'dimension' then field else split_part(field,'.',2) end, '{}'::jsonb, array['ecommerce_sales']
        from unnest($1::text[]) field, unnest(array['dimension','dbt_column']) kind
        on conflict (id) do nothing returning id`,
       [placed],
@@ -4529,12 +4529,12 @@ describe("a metric no aggregate of may reach the reader", () => {
         const reader = person(["viewer", "cost_reader"]);
         const seen = await appliesMarkdown(viewer);
         // Its neighbour, which this reader may have, is named.
-        expect(seen.text).toContain("_Doesn't apply here: Parking income._");
+        expect(seen.text).toContain("_Doesn't apply here: Parking income (");
         expect(seen.text).toContain("_Not shown: kpi tiles._");
         expect(seen.text).not.toContain("Secret");
         expect(seen.text).not.toContain(GROSS.metric);
         const all = await appliesMarkdown(reader);
-        expect(all.text).toContain("_Doesn't apply here: Secret income._");
+        expect(all.text).toContain("_Doesn't apply here: Secret income (");
         // The screen decides from these lines: a refused part has no number to
         // be missing, so the tile stays locked and no line names it.
         const { lines } = await readLines(viewer, "applies/DK");
