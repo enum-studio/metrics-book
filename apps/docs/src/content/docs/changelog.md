@@ -26,6 +26,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - Dark mode, on pages without an inset: the phone's top bar and the filters have the page's colour instead of the cards'. A pivot's lowest value has the card's colour, so it no longer looks like a hole. An open "Hide breakdowns" is an outline instead of a filled button. Light mode is unchanged.
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
+- Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
+- Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
+- To go back, go back to the earlier core version whole, never the anfra image alone.
+
+**Changed**
+
+- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
+- anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">` when anfra serves the report itself. Metrics Book serves reports through its api, so no report stops working. Add the line, naming the datasets the report queries, only if you also open it in anfra's own console.
+- `mb ops health` says when anfra may be down because its image is another core version's.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - When a live input of a metric is not shown to the reader, `data_freshness` says so with `live_input_withheld: true`, never which input or its date. The metric page, its dataset, lineage and the Page's freshness list say it in words. The Targets tab then compares a period that is over only once the metric has numbers from after it.
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.

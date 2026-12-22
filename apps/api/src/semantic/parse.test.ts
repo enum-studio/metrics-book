@@ -30,14 +30,47 @@ test("status reads server health separately from repository metadata", () => {
       state: "healthy",
       url: "http://[::]:7878",
       instance_id: "sample",
-      version: "0.18.0",
-      sidecars: { node: "ok", "canal-query": "ok" },
+      version: "0.28.0",
+      sidecars: { node: { health: "ok" }, "canal-query": { health: "ok" } },
     },
   };
   expect(parseStatusResult(status, "core.status")).toEqual(status);
   expect(() =>
     parseStatusResult(
       { ...status, server: { state: "unknown" } },
+      "core.status",
+    ),
+  ).toThrow();
+});
+
+test("status reads each sidecar as an object and drops anfra-node's pool", () => {
+  const server = (sidecars: unknown) => ({
+    repo: { id: "sample" },
+    server: { state: "healthy", sidecars },
+  });
+  const pool = {
+    status: "ready",
+    max_workers: 1,
+    workers: 1,
+    busy: 0,
+    queued: 0,
+  };
+  expect(
+    parseStatusResult(
+      server({
+        node: { health: "ok", pool },
+        "canal-query": { health: "unavailable" },
+      }),
+      "core.status",
+    ).server.sidecars,
+  ).toEqual({
+    node: { health: "ok" },
+    "canal-query": { health: "unavailable" },
+  });
+  // anfra 0.26.0's strings are refused: the core pins 0.28.0.
+  expect(() =>
+    parseStatusResult(
+      server({ node: "ok", "canal-query": "ok" }),
       "core.status",
     ),
   ).toThrow();
