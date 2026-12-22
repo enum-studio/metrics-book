@@ -48,6 +48,7 @@ jobs:
         run: >-
           uv run --frozen pytest -m "not docker"
           apps/cli/tests/agent_first
+          apps/cli/tests/dev/test_railway_build.py
           apps/cli/tests/dev/test_shipped_files.py
           apps/cli/tests/test_help.py
           apps/cli/tests/secrets/host_launch_security_test.py::test_every_compose_interpolation_is_reserved_for_projects
