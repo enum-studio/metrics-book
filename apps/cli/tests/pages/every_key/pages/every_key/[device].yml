@@ -1,8 +1,10 @@
 page: Every key of an entity page
 filters: [period, compare, delivery]
+search: false
 header:
   dataset: ecommerce_site
   status: fct_web_analytics_base__daily_sessions.device
+  image: fct_web_analytics_base__daily_sessions.device
   facts:
     - fct_web_analytics_base__daily_sessions.device
     - {
@@ -13,6 +15,14 @@ header:
   ignores: { number_of_sessions: [delivery] }
 sections:
   - blocks:
+      - kpi_tiles:
+          metrics:
+            - metric: number_of_sessions
+              applies_when:
+                {
+                  fct_web_analytics_base__daily_sessions.device:
+                    [mobile, desktop],
+                }
       - statement:
           width: half
           size: letter

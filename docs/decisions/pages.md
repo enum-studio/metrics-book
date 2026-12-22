@@ -1032,6 +1032,13 @@ or month, the steps an author opens a page on.
 - **A step is offered where it gives 3 to 120 points.** Fewer is no line, and
   more is a line nobody reads a point on. The author's own step always stays,
   so a chart never loses the picture it was made for.
+- **A chart never opens on one or two points if it can help it.** Seven days by
+  month is a single point on an empty chart. Where the page's period gives the
+  author's step fewer than three, the chart opens on the finest step it offers
+  that gives three or more, and compares as a chart of that step does. The
+  author's step stays in the menu. A `window`, `grain_switch: false` and a
+  `draw` script keep the author's step, since each was made for it, and so does
+  a period no step gives three points, such as yesterday.
 - **A chart with a `window` keeps its stretch of time.** Thirteen months by
   week is the same thirteen months, from the start of the week that holds the
   first day. Reading thirteen weeks instead would answer another question.

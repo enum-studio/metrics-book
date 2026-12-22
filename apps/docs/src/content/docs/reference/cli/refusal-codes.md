@@ -619,6 +619,7 @@ and add a line under Changes. Do not delete the row.
 | `palette.report.stale` | current |
 | `palette.role.missing` | current |
 | `palette.sequential.order` | current |
+| `palette.sidebar.rail` | current |
 | `palette.unknown` | current |
 | `perf_rules_invalid` | current |
 | `perf_rules_stale` | current |
@@ -1262,6 +1263,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.
+- 2026-12-22: `palette.sidebar.rail` added, a warning. A palette whose light mode has a
+  dark `sidebar` needs `components.rail.style: dark`, or a mark on the sidebar that the
+  palette does not name is drawn in light mode's colours, dark on dark.
 - 2026-12-22: `pages.link_spelling` added. A `prose` text may link to a page as
   `[words](/pages/<path>)`, and no other spelling passes. `pages.unknown_page`
   also covers this link: a page of the project that opens without a key.

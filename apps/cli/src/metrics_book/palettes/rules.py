@@ -11,7 +11,7 @@ from itertools import pairwise
 
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
-from metrics_book.palettes import SIDEBAR, Finding, Palette, sidebar
+from metrics_book.palettes import SIDEBAR, Finding, Palette, panel, sidebar
 from metrics_book.palettes.colour import contrast, oklch, over, separation
 from metrics_book.palettes.status import STATUSES, trio
 from metrics_book.palettes.suggest import nearest, nearest_passing
@@ -173,6 +173,31 @@ def warnings(palette: Palette) -> list[Finding]:
         finding
         for mode in palette
         for finding in _on_surface(mode, palette[mode], "ink", INK_CONTRAST)
+    ]
+
+
+def rail_warnings(palette: Palette, settings: Mapping[str, object]) -> list[Finding]:
+    """A dark sidebar in light mode under a light rail. The sidebar names the colours it
+    is drawn in; what else stands on it, such as a warning, follows
+    components.rail.style and would be dark on dark. It warns, since the sidebar's own
+    text is held to its pairs either way."""
+    components = settings.get("components")
+    rail = components.get("rail") if isinstance(components, Mapping) else None
+    style = rail.get("style") if isinstance(rail, Mapping) else None
+    if style == "dark" or not panel(palette):
+        return []
+    return [
+        Finding(
+            f"light: the {SIDEBAR} is dark, and components.rail.style is not",
+            Refusal(
+                codes.PALETTE_SIDEBAR_RAIL,
+                "components.rail.style",
+                style or "light",
+                f"dark where light's {SIDEBAR} is dark",
+                "dark",
+            ),
+            warning=True,
+        )
     ]
 
 

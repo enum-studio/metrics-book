@@ -198,6 +198,19 @@ it("says that a live input is not shown, without a name or a date", async () => 
   expect(panel.textContent).not.toContain("only part of the upstream data");
 });
 
+it("keeps its mark when every input is kept from the reader", async () => {
+  await openWith({
+    complete: false,
+    transformed_at: null,
+    inputs: [],
+    live_input_withheld: true,
+  });
+  expect(pill()?.getAttribute("aria-label")).toBe("Load time unknown");
+  const panel = openList();
+  expect(rows(panel)).toHaveLength(0);
+  expect(panel.textContent).toContain("A live input is not shown");
+});
+
 it("says the load time is unknown when no input has a load record", async () => {
   await openWith({
     complete: false,

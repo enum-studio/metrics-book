@@ -35,13 +35,18 @@ def check_project(root: Path, *, write: bool) -> list[Finding]:
         name, palette = resolve_project(root)
         # The rules hold in every mode the screen draws: a dark rail's under light
         # only too. Reports offer the project's modes alone.
-        drawn = with_modes(palette, name, root, drawn_modes(_settings(root)))
+        settings = _settings(root)
+        drawn = with_modes(palette, name, root, drawn_modes(settings))
     except PaletteError as error:
         return [Finding(str(error), error.refusal, error.file)]
     file = str(palette_file(name, root))
     found = [
         replace(finding, file=file)
-        for finding in [*rules.check(drawn), *rules.warnings(drawn)]
+        for finding in [
+            *rules.check(drawn),
+            *rules.warnings(drawn),
+            *rules.rail_warnings(drawn, settings),
+        ]
     ]
     look = _look_block(root, name)
     return found + [

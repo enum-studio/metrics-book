@@ -111,7 +111,9 @@ filters people use most; mark one needed only when the page means nothing
 without it. `mb page list --json` gives `needed_filters`: pass one on every
 read and export, such as `--filter customer=Acme`, or get `pages.filter_needed`.
 A reader may draw a trend by another step: day, week, month, quarter or year,
-where it gives 3 to 120 points. Pass the same choice as
+where it gives 3 to 120 points. Where the period gives the page file's step
+fewer than 3, a trend without a `window` opens on the finest step it offers, so
+"Last 7 days" by month shows days. Pass the same choice as
 `--filter trend.net_sales.grain=week`, which names the trend by its first
 metric, also on `mb pages plan` and in `get_page`'s `filters`. A page's second
 trend with that first metric is `trend.net_sales.2.grain`. A step the trend does

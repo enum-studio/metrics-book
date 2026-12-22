@@ -231,6 +231,7 @@
     "header": {
       "dataset": "ecommerce_site",
       "status": "fct_web_analytics_base__daily_sessions.device",
+      "image": "fct_web_analytics_base__daily_sessions.device",
       "facts": [
         {
           "label": "Device",
@@ -262,10 +263,36 @@
     ],
     "csv": true,
     "audience": "everyone",
+    "search": false,
     "labels": [],
     "sections": [
       {
         "blocks": [
+          {
+            "kpi_tiles": {
+              "metrics": [
+                {
+                  "metric": "number_of_sessions",
+                  "dataset": "ecommerce_site",
+                  "applies_when": {
+                    "field": "fct_web_analytics_base__daily_sessions.device",
+                    "values": [
+                      "mobile",
+                      "desktop"
+                    ],
+                    "source": "ecommerce_site"
+                  }
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
+            }
+          },
           {
             "statement": {
               "width": "half",
