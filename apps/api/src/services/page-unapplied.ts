@@ -59,12 +59,19 @@ export type UnappliedLookups = {
   date(ref: Ref): Promise<string | null>;
   /** The refusal of a metric whose figure this reader is not shown, or null. */
   withheld?: ((ref: Ref) => Promise<unknown>) | undefined;
-  /** Which fields do not reach which metrics, and which of them this reader may be told by name (`QueryService.fieldsMissed`). */
+  /** Which fields do not reach which metrics, which of them this reader may be told by name, and whether the metric is hidden (`QueryService.fieldsMissed`). */
   missed(
     dataset: string,
     metrics: readonly string[],
     fields: readonly string[],
-  ): Promise<readonly { metric: string; field: string; named: boolean }[]>;
+  ): Promise<
+    readonly {
+      metric: string;
+      field: string;
+      named: boolean;
+      hidden: boolean;
+    }[]
+  >;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -136,7 +143,10 @@ function splitOf(kind: string, inputs: Inputs): Split {
  * The page's figures that a filter, the entity, the period or their own rows
  * do not reach, for this reader. A metric they may not see, or whose figure is
  * withheld from them, is never named. A field they see masked is not named
- * either: the figure is still said to miss something.
+ * either: the figure is still said to miss something. A hidden metric that a
+ * drawn block lists for its script is left out: it is a helper, such as the
+ * last day with data, and no figure on the page. Any other block draws the
+ * hidden metric it names, so that one is marked.
  */
 export async function unappliedFigures(
   page: NarrowedPage,
@@ -219,24 +229,27 @@ export async function unappliedFigures(
           wanted.push({ ...figure, field, kind: "rows" });
     }
   }
-  const missed = new Map<string, boolean>();
+  const scripts = new Set(
+    blocks.filter(({ kind }) => kind === "custom").map(({ block }) => block),
+  );
+  const missed = new Map<string, { named: boolean; hidden: boolean }>();
   await Promise.all(
     [...new Set(wanted.map(({ dataset }) => dataset))].map(async (dataset) => {
       const own = wanted.filter((each) => each.dataset === dataset);
-      for (const { metric, field, named } of await lookups.missed(
+      for (const { metric, field, named, hidden } of await lookups.missed(
         dataset,
         [...new Set(own.map(({ metric }) => metric))],
         [...new Set(own.map(({ field }) => field))],
       ))
-        missed.set(JSON.stringify([dataset, metric, field]), named);
+        missed.set(JSON.stringify([dataset, metric, field]), { named, hidden });
     }),
   );
   const found = wanted.flatMap((figure): UnappliedFigure[] => {
     const { dataset, metric, field, ...rest } = figure;
-    const named = missed.get(JSON.stringify([dataset, metric, field]));
-    if (named === undefined) return [];
-    if (named) return [figure];
+    const miss = missed.get(JSON.stringify([dataset, metric, field]));
     const { block, kind } = rest;
+    if (miss === undefined || (miss.hidden && scripts.has(block))) return [];
+    if (miss.named) return [figure];
     return [{ block, dataset, metric, kind }];
   });
   // Two fields left unnamed say the same.

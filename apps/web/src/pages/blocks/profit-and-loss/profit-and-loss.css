@@ -30,6 +30,8 @@
   background: var(--mb-surface);
 }
 .mb-pl {
+  /* As in .mb-pivot: its hidden texts stay in it. */
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
