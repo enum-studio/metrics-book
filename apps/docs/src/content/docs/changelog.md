@@ -10,6 +10,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Fixed**
 
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
+- A drawing that asks for its height too late keeps standing. A tall one below the fold could be replaced by "Not available right now" as the reader scrolled to it.
 
 ## 0.5.34 (2026-12-22)
 
