@@ -90,6 +90,7 @@ from metrics_book_runner.warehouses import (
     ServingRetirementError,
     StoragePart,
     StorageReport,
+    SwitchOutcomeUnknownError,
     WarehouseError,
     WarehouseRefusal,
     anfra_limits,
@@ -237,7 +238,7 @@ class PublishServedError(WarehouseError):
     pass
 
 
-class PublishOutcomeUnknownError(WarehouseError):
+class PublishOutcomeUnknownError(SwitchOutcomeUnknownError):
     pass
 
 

@@ -131,6 +131,27 @@ class WarehouseRefusal(WarehouseError):  # noqa: N818 - fixed public interface
         self.rule, self.suggestion = rule, suggestion
 
 
+class SwitchOutcomeUnknownError(WarehouseError):
+    """A switch that failed after its first statement reached the warehouse.
+    The warehouse may serve the new run, the old one or a mix of both, and the
+    run it reports serving can still be the old one, so the publish intent
+    stays pending (jobs/publish.abandon_unless_switched)."""
+
+    @classmethod
+    def after(cls, error: Exception) -> "SwitchOutcomeUnknownError":
+        """Keeps a warehouse error's own text; any other error is named by its
+        class only, as it was never written for a record."""
+        if isinstance(error, WarehouseError):
+            return cls(
+                str(error),
+                field=error.field,
+                value=error.value,
+                suggestion=error.suggestion,
+                rule=error.rule,
+            )
+        return cls(f"switch_outcome_unknown: {type(error).__name__}")
+
+
 class ServingRefusalError(WarehouseError):
     pass
 
