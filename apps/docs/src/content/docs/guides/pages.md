@@ -298,10 +298,11 @@ When a figure is meant to stay whole, such as all partners beside the partners o
 - It covers that block, that metric and that name alone. `mb check` refuses a name that does reach the metric (`pages.ignores_unused`), so it goes away when the join arrives.
 - A `custom` block lists the metrics its script may ask about, and the script chooses how. There `ignores` also covers a filter that anfra refuses for the metric. In any other block that figure cannot be drawn, so move it or add the join.
 - A sub page of an entity Page shows its parent's `header`. When only the sub page lists the filter, `mb check` still refuses the header, and `ignores` goes there.
-- The check does not see a filter that reaches a metric only through the calendar, such as a market that only picks the days it was active. Open such a Page with the filter on, and compare the figure with what you expect.
+- A filter can reach a metric only through the calendar: leads have no plan, but share their days with the members who do. It then picks the days on which anyone held the plan, and the figure is everyone's total on them. `mb check` refuses that as a filter that does not reach the metric. A filter on the calendar itself, such as a weekday, is fine.
+- The check does not ask whether the Page's period reaches each metric. A metric that leaves the date out on purpose, with `of_all`, shows the same number in every period.
 - For the period, write `period: false` on a table, `kpi_tiles` or a `custom` block, as before.
 
-The Page still marks such a figure, meant or not: a small mark beside it gives the reason on hover, focus or tap, such as "Not filtered by Market." Print, the PDF and the PowerPoint write the reason under the block, and so do Markdown and `get_page`. A filter with no value marks nothing. The CSV holds the numbers alone. A figure the api cannot decide for itself, such as one defined with `keep_grains`, is not marked, and `mb check` still decides it.
+The Page still marks such a figure, meant or not: a small mark beside it gives the reason on hover, focus or tap, such as "Not filtered by Market." Print, the PDF and the PowerPoint write the reason under the block, and so do Markdown and `get_page`. A filter with no value marks nothing. A metric with `hidden: true` that a `custom` block lists in `metrics` is not marked, since it is a helper of the script, such as the last day with data. `mb check` still asks for it under `ignores`. The CSV holds the numbers alone. A figure the api cannot decide for itself, such as one defined with `keep_grains`, is not marked, and `mb check` still decides it.
 
 ### Filters narrow each other's lists
 
@@ -413,7 +414,9 @@ entity_keys:
 
 `mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`), because the key is written in the page's address.
 
-A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key:
+A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key.
+
+**Not in 0.5.34:** `mb check` accepts a link on a column there, but the api does not start with it. The fix is planned for 0.5.35.
 
 ```yaml
 - table:
