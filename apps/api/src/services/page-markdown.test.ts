@@ -2395,6 +2395,70 @@ it("orders a table's rows by its declared sort and shows its label in the first 
   expect(text).toContain("| Zest Foods |");
 });
 
+it("heads a table's dimension columns with their governed labels, the page's own words first", async () => {
+  const { markdown, dependencies, table } = recordTableReader();
+  const query = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (...args) => ({
+    ...(await query(...args)),
+    total_rows: 1,
+    result: {
+      fields: ["column_0", "column_2", "record_key", "row_label"],
+      records: [["p-1", "123.4500", "stable-1", "Zest Foods"]],
+    },
+  });
+  const [section] = table.sections;
+  const block = section?.blocks[0]?.table;
+  if (block === undefined) throw new Error("Missing table");
+  const shown = (
+    descriptions?: Record<string, { label: string | null; text: string }>,
+  ) =>
+    markdown(principal, {
+      ...table,
+      ...(descriptions && {
+        descriptions: {
+          viewer: "person:viewer",
+          metrics: {},
+          dimensions: descriptions,
+        },
+      }),
+      sections: [
+        {
+          blocks: [
+            {
+              table: {
+                ...block,
+                label: "partners.trading_name",
+                columns: [
+                  ...(Array.isArray(block.columns) ? block.columns : []),
+                  { dimension: "partners.sales_region", label: "Where" },
+                  "partners.sign_up_date",
+                ],
+                sort: "net_sales",
+                direction: "asc",
+              },
+            },
+          ],
+        },
+      ],
+    });
+  const governed = await shown({
+    "partners.trading_name": {
+      label: "Heard from",
+      text: "How they found us.",
+    },
+    "partners.sales_region": { label: "Region", text: "Where they sell." },
+    "partners.sign_up_date": { label: null, text: "When they joined." },
+  });
+  // The label where the model gives one; the page's own words over it; the
+  // name in words where neither is there.
+  expect(governed).toContain(
+    "| Heard from | Partner note | net_sales | Partner note count | Where | Sign up date |",
+  );
+  expect(await shown()).toContain(
+    "| Trading name | Partner note | net_sales | Partner note count | Where | Sign up date |",
+  );
+});
+
 it("writes a pivot as a grid per metric, a missing cell left empty", async () => {
   const { markdown, reads, dependencies } = reader();
   dependencies.queries.queryDataset = (as, input) => {
