@@ -5,12 +5,12 @@ from collections.abc import Mapping
 from typing import Any
 
 # What a split says of itself; the rest of the table is every split's.
-SPLIT_KEYS = ("button", "label", "link", "breakdown")
+SPLIT_KEYS = ("button", "label", "link", "filter", "breakdown")
 
 
 def table_splits(inputs: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """A table's splits as {rows, button?, label?, link?, breakdown?}; none for a
-    table whose `rows` is one name."""
+    """A table's splits as {rows, button?, label?, link?, filter?, breakdown?}; none
+    for a table whose `rows` is one name."""
     rows = inputs.get("rows")
     if not isinstance(rows, list):
         return []
@@ -34,7 +34,7 @@ def split_tables(inputs: Mapping[str, Any]) -> list[dict[str, Any]]:
     shared = {
         key: value
         for key, value in inputs.items()
-        if key not in ("rows", "label", "link", "breakdown")
+        if key not in ("rows", "label", "link", "filter", "breakdown")
     }
     return [
         {**shared, **{key: value for key, value in split.items() if key != "button"}}

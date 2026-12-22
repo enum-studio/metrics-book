@@ -45,7 +45,9 @@ import {
   tableRecordKey,
   tableTotalQuery,
   tableWithout,
+  tilesUndated,
   trendTabPlanned,
+  undatedScalarAql,
   type FigureFilter,
   type PageHeader,
   type PartPeriod,
@@ -534,6 +536,20 @@ export async function pageAsks(
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
         const name = partNames.tile(index);
         const part = (period: PartPeriod) => partNames.period(name, period);
+        if (tilesUndated(inputs)) {
+          // Every date, so no comparison and no sparkline: a withheld
+          // metric's part is still refused alone (`shownDate`).
+          const before = refused.length;
+          await shownDate(part("current"), ref);
+          if (refused.length === before)
+            asks.push(
+              own(part("current"), {
+                dataset: ref.dataset,
+                aql: undatedScalarAql(figureAql(ref)),
+              }),
+            );
+          continue;
+        }
         const date = await shownDate(part("current"), ref);
         if (date === null) continue;
         asks.push(scalar(part("current"), ref, date, range));
@@ -1034,12 +1050,13 @@ export async function pageAsks(
     throw new ServiceError(
       400,
       "invalid_query",
-      "The table's row dimension is not in an available dataset.",
+      "The table's row dimension is hidden (hidden: true) or not in a dataset you may read.",
       undefined,
       {
         field: "rows",
-        rule: "A table's rows name a dimension of a dataset you may read.",
-        suggestion: "Name a dimension of the table's metric's dataset.",
+        rule: "A table's rows name a shown dimension of a dataset you may read.",
+        suggestion:
+          "Name a dimension of the table's metric's dataset that is not hidden, and run mb check.",
       },
     );
   }

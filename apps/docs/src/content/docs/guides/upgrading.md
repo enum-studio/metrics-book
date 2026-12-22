@@ -43,10 +43,10 @@ Merge any local changes you still need. Do not edit lock hashes to force replace
 A failed check leaves the upgrade installed for you to fix. To undo it, use the result's top-level `undo` commands, which restore tracked files and remove only files the upgrade added.
 Fix what `mb check --all` names, rerun it, then commit and open a pull request.
 
-On the host, after the upgraded images are built, size the jobs and anfra containers again with the new CLI before you start them: `mb sizing apply --to /etc/metrics-book/acme.sizing.env --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json` on a VM, or `--to ../files/mb.sizing.env` on Dokploy. A release may change the other services' limits, and so what is left for these two.
+On the host, after the upgraded images are built, size the stack again with the new CLI, in the project's checkout, before you start it: `mb sizing apply --to /etc/metrics-book/acme.sizing.env --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json` on a VM, or `--to ../files/mb.sizing.env` on Dokploy. A release may change the other services' limits, and so what is left for jobs, anfra and Postgres.
 After the api upgrade, a host that still runs the old collector fails `mb ops doctor` and `mb verify` until the collector is reinstalled with `mb host-metrics install --sized-file`.
 
-Once the upgraded stack runs, `mb sizing check` with the same `--to`, `--env-file` and `--project-name` exits 0 when every container took its new limits.
+Once the upgraded stack runs, `mb sizing check` with the same `--to`, `--env-file` and `--project-name`, in the project's checkout, exits 0 when every container took its new limits and settings.
 
 Remake a public demo on a fresh volume instead of upgrading it; follow the [demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).
 

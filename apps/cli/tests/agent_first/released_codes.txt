@@ -399,6 +399,9 @@ pages.book_group_repeated
 pages.book_too_long
 pages.breakdown_not_offered
 pages.bridge_needs_sum
+pages.click_filter_dimension
+pages.click_filter_unknown
+pages.click_filter_with_link
 pages.column_label_empty
 pages.column_label_long
 pages.column_role_needs_draw
@@ -416,6 +419,7 @@ pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
 pages.header
+pages.hidden_dimension
 pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
@@ -453,6 +457,7 @@ pages.table_period
 pages.table_sort
 pages.table_splits
 pages.table_totals
+pages.tiles_period
 pages.unknown_action
 pages.unknown_alert_rule
 pages.unknown_area
@@ -693,6 +698,8 @@ shell.guide_unknown
 shell.home_metric_repeated
 shell.home_metric_unknown
 shell.home_metrics_too_many
+shell.home_team_repeated
+shell.home_team_unknown
 shell.link_kind_unknown
 shell.link_not_https
 shell.link_placeholder
@@ -729,6 +736,8 @@ state_baseline_project_changed
 state_baseline_unreadable
 statement_footer_control_character
 statement_footer_length
+step.host_out_of_memory
+step.out_of_memory
 support_invalid
 svg_attribute
 svg_doctype

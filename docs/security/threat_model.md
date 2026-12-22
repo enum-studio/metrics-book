@@ -377,7 +377,10 @@ metric" can tell a reader that hidden content was mentioned. This is accepted.
 
 This does not remove a metric's label, a key inside a longer word or encoded
 form, or every dataset name next to a redacted metric. A reader receives an inferred metric short name on a page or
-tree edge only when the catalog can show the entire name. Page-authored labels
+tree edge only when the catalog can show the entire name. On a page that holds
+for a metric AML hides too: `hidden` keeps it out of lists and search, not off
+the figure, and a metric whose dataset the reader may not describe gets none
+(`metric-explain_security_test.ts`). Page-authored labels
 keep their wording. Exact lookup and search match only readable aliases. For a
 node with a withheld alias, search ranks the redacted document by words and
 omits its shared embedding, which was built from the full document.
@@ -438,8 +441,25 @@ file and grants no read or write operation.
   entry is Goals reaches only people who hold one of its teams, and admins.
   Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that
   does not exist; an entity page is reached by value (`customers/C-1042`
-  resolves to `customers/[customer]`) and the value is never checked against
-  the warehouse here. The page answer omits `audience`. A table's columns from
+  resolves to `customers/[customer]`). Its page answer, a sub page's, MCP and
+  REST `get_page` and an export's `--parameter` then look the value up as the
+  reader (`entity-lookup.ts`): one row of the key alone, no period or other
+  filter, on a dataset that holds the entities and that the reader may query,
+  through the query service, so Cerbos decides it, `audit_event` records it
+  and row rules and masking apply. No row, a masked key, a refused lookup and
+  no queryable dataset that holds the entities all answer `page_not_found`
+  with the bytes of a missing page. A key no row has and a key a row rule,
+  policy tag or restricted domain hides from the reader take the same path,
+  send the same query, get no row and wait for the same reads, so neither the
+  answer nor its timing tells them apart
+  (`apps/api/src/rest/page-read_security_test.ts`, "an entity page's key").
+  The lookup pays as a page read does: a browser session's, the hover
+  prefetch's included, draws on the `browser_read` bucket, and any other
+  reader pays one `query` token.
+  The page at its own path (`customers/[customer]`) opens to choose a key; a
+  plan of the page and a print ask nothing of their own, and a read for a key
+  the reader does not see answers no rows, as for a key no row has. The page
+  answer omits `audience`. A table's columns from
   a dataset the person may not read are cut from the answer before the plan,
   the read, the exports and MCP `get_page` see it, with the sort that names
   one, and a split whose dataset they may not read is cut from its list
@@ -662,7 +682,11 @@ file and grants no read or write operation.
   does, or one in a dataset they may not query. It audits the withheld ones as
   a page read does. When the project names no key numbers, the answer's
   `home_hidden` names the `tier:north_star` metrics a home must drop, each one
-  the reader's catalog tree already lists. `GET /api/v1/me/pins` marks such a
+  the reader's catalog tree already lists. A team's own list (`home.teams`)
+  comes as `home_teams` only for the teams of the groups the shell shows that
+  reader, after the same describe and withheld-number decisions; its `member`
+  is true only for a person who holds the team's role. Tests:
+  `pages_security_test.ts` and `page-read_security_test.ts`. `GET /api/v1/me/pins` marks such a
   pinned metric `hidden` by the same function (`services/hidden-numbers.ts`).
   Neither is the control on the value: a query of it is still decided and
   refused. Test: `page-read_security_test.ts`. Each home tile with a number makes
@@ -1394,7 +1418,11 @@ file and grants no read or write operation.
   `custom` block may name only metrics of the datasets it lists (`mb check`
   refuses another), so a block that lists a dataset the reader may not open is
   not shown to them, as before, and no dataset outside the list is described to
-  them through it. The policy-tag decision is made inside the snapshot, before
+  them through it. A table that lists metrics for their words is cut instead of
+  dropped: `tableInView` leaves out each listed metric of a dataset the reader
+  may not open and keeps the rest, so the drawing learns neither a name nor a
+  definition it may not have (`table-in-view_security_test.ts`, and the `mixed`
+  page of `pages_security_test.ts`). The policy-tag decision is made inside the snapshot, before
   anything is answered, and the decision comes with its audit row (action
   `describe`, resource `drawn-metrics`); a failure of that decision gives
   the page without these words, never metrics nobody has ruled on. A name is
@@ -4908,6 +4936,29 @@ This is the first store of warehouse rows in the api's memory.
   spelling through each function on both warehouses, and
   `masked-plan-functions_security_test.ts` runs the same spellings through
   the replay plan check.
+- **A text value is held across days only on a field declared text.** The
+  api keeps SQL whose filter values name no time (`fixedValue`,
+  `compiled-sql.ts`), because anfra reads text on a date field as a time
+  (`2hours`, `now`). A value filtered on a dimension its model declares
+  `type: 'text'` is exempt: anfra writes it as a plain string literal and
+  compares it as text (`compile-once-probe.test.ts`, case d, compiles
+  `2hours`, `now` and a UUID to the SQL of any other value, with no date in
+  it). The build lists those dimensions (`text_fields` in the catalog,
+  `semantic_source.text_fields`) and leaves out one whose properties the
+  parser could not read plainly (a property written twice) and one a dataset
+  declares again through `model:`. The horizon is cached per served source
+  digest, and a field the list does not name is judged as a date field's.
+  `@` stays refused on any field, and so does a word Postgres reads as the
+  clock when the warehouse casts the literal to a time (`now`, `today`,
+  `tomorrow`, `yesterday` beside no letter), as the source check refuses
+  them. The value stays in the key, which hashes the whole input with the row
+  rules' filters, so one reader's key or rule value never selects another's
+  SQL (`compiled-sql.test.ts`, "a value filtered on a field declared text").
+  A wrong `type: 'text'` on a date column does not make anfra hold a time by
+  itself, since the literal stays text. The residual is a warehouse that
+  turns such a literal into a time inside a kept answer, which a
+  type that says text and a column that holds dates could allow; the list is
+  built from declared types, reviewed in git like any definition.
 - **Bounds.** Per api process, in memory only, never on disk: 500 entries,
   32 MiB charged at eight bytes a character of the rows' JSON, and an hour
   from the run. No row is logged. The api's heap is the exposure: a process
@@ -5081,7 +5132,8 @@ nothing until someone reads.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
   read's rows in `audit_event`: about pages times shapes times one plus three
   per query each pass. For each shape add three for the rail and the home,
-  four per badge, and for each of at most 8 key numbers one plus three per
+  four per badge, and for each key number (at most 8 a list: the project's,
+  and each held team's curated list and its `shell.yml` list) one plus three per
   query, two queries each or at most 9 under row rules. A pass follows each
   publish, catalog sync and UTC day. A page read the engine failed (5xx) or
   that something else shed with a 429 is read again, at most 6 times per shape
@@ -5101,7 +5153,7 @@ nothing until someone reads.
   it read, under the 60 tokens a minute each principal has, which made a pass
   of 43 pages take 70 s on one shape even when every answer was kept. The
   query rate limit bounds a caller; the warm-up is the core's own, bounded by
-  pages, the badges `shell.yml` declares and 8 key numbers, times shapes (at
+  pages, the badges `shell.yml` declares and 8 key numbers a list, times shapes (at
   most 50) per pass, plus at most 500 repeated reads,
   each paid for twice by its own caller, so it takes no token, and the api's
   query limiter writes no `query_rate` row for it. Only that limiter turns the
@@ -6471,6 +6523,18 @@ DuckDB external access is not a sandbox against a malicious catalog.
   This covers dlt load steps, bench, the native warehouse child and the
   input-permission checker. dbt console scripts do not match this selector.
   Exec restores that step's self-inspection and its Python descendants' controls.
+  Every step and maintenance child then starts through util-linux `choom`,
+  root-owned and mode 0755, which setpriv execs after its uid switch and
+  capability drop: choom runs as the child's own uid with no capabilities,
+  raises its own `oom_score_adj` to 1000, which needs none, and execs the
+  child with the environment it was given; it adds no name and fails the child
+  before it starts when the write fails. No shell runs between the worker and
+  a step. Being readable, choom leaves a uid 1000 step inspectable by other
+  uid 1000 processes from setpriv's exec until the step's own exec, which a
+  dbt step's execute-only interpreter otherwise prevents; step peers can
+  already inspect each other. No peer is expected in that window: steps run
+  one at a time under the child lock, and the lane's descendants are killed
+  after each step.
   Workers, maintenance and sync processes keep the execute-only interpreter.
   Every Compose service sets both soft and hard RLIMIT_CORE to 1, including
   Postgres, the API, restore, the monitors and the warehouse gateway.
@@ -9431,7 +9495,7 @@ built into the eval image. Its SHA-256 is recorded for audit, not checked at run
 These validators parse the agent's semantic definitions,
 report queries and policies only inside the grading container. Anfra gets an
 empty configuration. Trusted contracts require `mb check` with the seed's check
-settings unchanged. File-only checks run first on the host-prepared read-only bind. Progress uses MB_CHECK_STATE_DIR in private grader tmpfs; an empty, relative or unwritable selected directory refuses without fallback. Each dbt check reinstalls packages from root-owned, read-only Git mirrors containing only the template lock commits. Grader-owned Git configuration maps locked URLs to those mirrors and denies network transports. The file phase refuses packages requested by `/work` outside the mirror, and corrupt mirror objects. The agent-code phase permits file transports to any repository in the container and proves only the agent's own claims. Read-only dbt sources run in private copies with freshly verified packages; inherited Git repository context cannot redirect dependency operations. The agent-code phase runs on a fresh throwaway copy. PID 1 reaps every child before the next step. Trusted python, git, node and validator executables are unreadable to the grader's user and non-dumpable from exec, so children cannot rewrite trusted process memory. The image builds a raw-only DuckDB from core sample code and retains the clean seed's full build. From that build it writes a compile catalog with the same schemas, tables, views, columns and types and no rows. The grader copies the read-only `/work` bind for capture, independently of the agent-code phase's writable copy, and compiles it against a private copy of the compile catalog, captures its manifest in PID 1 memory, and discards both copies. That compile's DuckDB connection starts with external access off and its configuration locked. `run_query`, `statement` blocks, `load_result`, `adapter.execute`, `dbt_utils.get_column_values` and hooks therefore see zero rows, and `read_parquet`, `read_csv`, `read_duckdb`, `ATTACH` and turning file access back on are refused. SQLFluff lints the captured SQL with pinned raw configuration and refuses directives in source and rendered text. This captured lint is the grader's only SQLFluff pass. Its mb check runs `sqlfluff_lint` in neither phase, because it would lint the same files again and, in the agent-code phase, run agent dbt Jinja with `execute` true against the DuckDB compile. `dbt_dialect` still compiles agent Jinja with `execute` true in the agent-code phase when the tree's `stack.yml` names BigQuery or Snowflake and that adapter is installed. It compiles against a stand-in profile with no live warehouse, so a `run_query` there has no warehouse to write through; on DuckDB it exits before opening a dbt project. The captured lint covers every dbt SQL file under `transform/`, singular tests and stray files included, and `dbt_project.yml`. It leaves out only the folders dbt writes into, as the seed's `dbt_project.yml` places them (`target-path`, `log-path` and `packages-install-path`, by default `target`, `logs` and `dbt_packages`), and only at the top of `transform/`; a folder of that name deeper is linted. The grader refuses a tree whose `*-path` settings differ from the seed's, so these are the folders the tree uses. The captured lint also lints every singular test node of the project wherever dbt finds it, so a singular test under `tests/<folder>/fixtures/`, which the file selection leaves out, is linted as dbt runs it. Its dialect is the seed's warehouse type; a seed warehouse other than DuckDB, or a seed `stack.yml` that does not read, refuses. A `conventions.yml`, `.metrics_book/conventions.md` or `templates.lock.yml` that differs from the seed refuses, so the agent cannot reconfigure the lint. Every refusal of this lint starts with "captured SQL lint failed". SQLfmt checks source layout. Missing seed models or the dbt project, disabled project nodes, Python models and new or changed seeds refuse. The grader never runs dbt build on the agent tree or imports its loader. After all agent code is reaped, a trusted child executes each captured project SELECT in dependency order against a copy of the raw-only database. Each data test must return zero rows, regardless of severity, fail calculation or selectors. The executor disables external access and replacement scans and locks filesystem access to the warehouse directory after loading trusted inputs. Task numbers read only this warehouse; wholesale inputs come from the task's trusted CSV. The warehouse executor never runs project hooks, materializations or SQL headers. Unit tests run through dbt on a separate throwaway database before the verdict warehouse exists; their result counts only as "unit tests passed". A unit test renders the model body and may run statements in that throwaway database, but cannot reach the later warehouse. A killed grader step has outcome `grader_killed` and counts as an agent failure. Docker setup, start, creation and cleanup failures and the grader's package lock timeout have outcome `infrastructure_unavailable`, retain measured usage and are excluded from pass rate. The host harness in `agent_evals/harness.py` treats a grader-reported infrastructure verdict as an infrastructure error. All cases continue and the report is written before an infrastructure refusal names it in `changed` and gives the failed case count. Reports count excluded and unmeasured cases and sum known usage. Agent-controlled tree, export and cleanup failures stay per case failures; their diagnostics never print agent filenames. Cleanup preserves an error already in flight. Docker diagnostics redact eval credentials, URL userinfo, query strings and fragments.
+settings unchanged. File-only checks run first on the host-prepared read-only bind. Progress uses MB_CHECK_STATE_DIR in private grader tmpfs; an empty, relative or unwritable selected directory refuses without fallback. Each dbt check reinstalls packages from root-owned, read-only Git mirrors containing only the template lock commits. Grader-owned Git configuration maps locked URLs to those mirrors and denies network transports. The file phase refuses packages requested by `/work` outside the mirror, and corrupt mirror objects. The agent-code phase permits file transports to any repository in the container and proves only the agent's own claims. Read-only dbt sources run in private copies with freshly verified packages; inherited Git repository context cannot redirect dependency operations. Every dbt harness in the file phase runs sealed, as the captured lint's compile does: the grader sets `MB_DBT_SEALED=1`, so each DuckDB connection starts with external access off and its configuration locked. A check misclassified into the file phase that ran agent dbt Jinja with `execute` true could then neither find nor rewrite a file anywhere, another check's private copy under the phase's HOME or TMPDIR included, which the phase's snapshot of the graded tree cannot see. The seal removes DuckDB's file access only: dbt itself still writes its target and logs, and those land in the harness's own state folder, which no other check reads. The snapshot still refuses a file check that changes the graded tree some other way. The agent-code phase runs on a fresh throwaway copy. PID 1 reaps every child before the next step. Trusted python, git, node and validator executables are unreadable to the grader's user and non-dumpable from exec, so children cannot rewrite trusted process memory. The image builds a raw-only DuckDB from core sample code and retains the clean seed's full build. From that build it writes a compile catalog with the same schemas, tables, views, columns and types and no rows. The grader copies the read-only `/work` bind for capture, independently of the agent-code phase's writable copy, and compiles it against a private copy of the compile catalog, captures its manifest in PID 1 memory, and discards both copies. That compile's DuckDB connection starts with external access off and its configuration locked. `run_query`, `statement` blocks, `load_result`, `adapter.execute`, `dbt_utils.get_column_values` and hooks therefore see zero rows, and `read_parquet`, `read_csv`, `read_duckdb`, `ATTACH` and turning file access back on are refused. SQLFluff lints the captured SQL with pinned raw configuration and refuses directives in source and rendered text. This captured lint is the grader's only SQLFluff pass. Its mb check runs `sqlfluff_lint` in neither phase, because it would lint the same files again and, in the agent-code phase, run agent dbt Jinja with `execute` true against the DuckDB compile. `dbt_dialect` still compiles agent Jinja with `execute` true in the agent-code phase when the tree's `stack.yml` names BigQuery or Snowflake and that adapter is installed. It compiles against a stand-in profile with no live warehouse, so a `run_query` there has no warehouse to write through; on DuckDB it exits before opening a dbt project. The captured lint covers every dbt SQL file under `transform/`, singular tests and stray files included, and `dbt_project.yml`. It leaves out only the folders dbt writes into, as the seed's `dbt_project.yml` places them (`target-path`, `log-path` and `packages-install-path`, by default `target`, `logs` and `dbt_packages`), and only at the top of `transform/`; a folder of that name deeper is linted. The grader refuses a tree whose `*-path` settings differ from the seed's, so these are the folders the tree uses. The captured lint also lints every singular test node of the project wherever dbt finds it, so a singular test under `tests/<folder>/fixtures/`, which the file selection leaves out, is linted as dbt runs it. Its dialect is the seed's warehouse type; a seed warehouse other than DuckDB, or a seed `stack.yml` that does not read, refuses. A `conventions.yml`, `.metrics_book/conventions.md` or `templates.lock.yml` that differs from the seed refuses, so the agent cannot reconfigure the lint. Every refusal of this lint starts with "captured SQL lint failed". SQLfmt checks source layout. Missing seed models or the dbt project, disabled project nodes, Python models and new or changed seeds refuse. The grader never runs dbt build on the agent tree or imports its loader. After all agent code is reaped, a trusted child executes each captured project SELECT in dependency order against a copy of the raw-only database. Each data test must return zero rows, regardless of severity, fail calculation or selectors. The executor disables external access and replacement scans and locks filesystem access to the warehouse directory after loading trusted inputs. Task numbers read only this warehouse; wholesale inputs come from the task's trusted CSV. The warehouse executor never runs project hooks, materializations or SQL headers. Unit tests run through dbt on a separate throwaway database before the verdict warehouse exists; their result counts only as "unit tests passed". A unit test renders the model body and may run statements in that throwaway database, but cannot reach the later warehouse. A killed grader step has outcome `grader_killed` and counts as an agent failure. Docker setup, start, creation and cleanup failures and the grader's package lock timeout have outcome `infrastructure_unavailable`, retain measured usage and are excluded from pass rate. The host harness in `agent_evals/harness.py` treats a grader-reported infrastructure verdict as an infrastructure error. All cases continue and the report is written before an infrastructure refusal names it in `changed` and gives the failed case count. Reports count excluded and unmeasured cases and sum known usage. Agent-controlled tree, export and cleanup failures stay per case failures; their diagnostics never print agent filenames. Cleanup preserves an error already in flight. Docker diagnostics redact eval credentials, URL userinfo, query strings and fragments.
 
 A model that renders different SQL under `flags.WHICH` passes on what it renders at compile, so a deliberately gamed tree can differ from what `dbt build` would run. The grader proves the compile, not a later build. The capture compile cannot read built rows, but the agent's own container still holds the full build under `/opt/eval-cache/catalog` during its run, so an agent can read it there and hardcode a right answer; that is not closed. The unit test step compiles the project again on its own copy of the raw data, with the same external access off and configuration locked, so it cannot read the build either; only its pass or fail survives. A SELECT can create a file with `enable_logging`; no later step reads it, and a planted verdict path makes `O_EXCL` fail closed. `sql_header`, `run_query` and other statements dbt would run at build are not read, so a tree that is right in its compiled SELECT and wrong only in those mechanisms passes, because the grader proves the compile, not a later build. Grading runs `mb check` without `--all`, so `dbt_catalog`, `dbt_project_evaluator`, `template_semantics` and the scanners do not gate a verdict. Nodes from the pinned `dbt_project_evaluator` package are not executed. Checks in the agent-code phase prove only what the agent claims about itself. `# yamllint disable-file`, `# ruff: noqa` and `-- fmt: off` pass outside `wholesale_portal`. An agent can diff `/opt/core/templates/ecommerce/transform` against its seed and find the `late_morning_numbers` fragment without measuring anything. `late_morning_numbers` accepts any cause that contains "cross join" and no negating word. `sales_by_channel` reads queries out of the HTML with a regex, so a comparison query in dead code passes. A semantic error outside a task's checks, or a model that passes by luck, gets a pass. The grader trusts dbt, DuckDB and the container runtime.
 
@@ -9478,11 +9542,31 @@ sizes test stacks to half the Docker host each, so several stacks on one test
 VM can promise more than it has; that is test capacity, not a production
 boundary.
 
+Since 22 December 2026 Postgres is sized too (#527): its memory limit, its
+`/dev/shm` and four startup settings (`shared_buffers`, `effective_cache_size`,
+`maintenance_work_mem`, `work_mem`) come from the same sized file, and on a
+`postgres` warehouse it takes the build's share. Compose passes each setting as
+one `-c name=value` argument with Postgres's own default after `:-`, so a value
+is never split into more arguments; a value Postgres does not accept stops it
+from starting, which fails closed. `apply` writes only whole numbers it
+computed. `work_mem` is pgtune's rule, `(L - L / 4) / 1200`, so 100 connections
+each running sorts and hashes with their parallel workers fit inside the limit
+beside `shared_buffers`, `/dev/shm` and autovacuum: a larger one would let a
+build's join or a reader's wide group-by get a Postgres backend killed, which
+restarts every session on the server, the audit included. A
+`MB_POSTGRES_MEMORY` pin in the host env file is read by compose directly while
+the settings come from `apply`, so `mb sizing set` says to run `apply` before
+Postgres is recreated. Every name `mb sizing` writes is reserved, so a
+project's `secrets.yml` cannot claim one (`sizing_security_test.py`).
+
 Drift between the host and its sizing is read, never written. `mb sizing
 check` runs `docker ps` filtered to the stack's compose project and `docker
-inspect` with a format of three fields only: the compose service label, the
-memory limit and NanoCpus. No environment, mount or other label leaves Docker,
-and it changes nothing. The host collector adds three reads to the inventory it
+inspect` with a format of five fields only: the compose service label, the
+memory limit, NanoCpus, `ShmSize` and, only for a service whose compose command
+takes a sized setting (postgres), its arguments (`.Args`). Of those it keeps
+the `-c name=value` pairs compose sizes, and prints a value back only when it
+is a plain size. No environment, mount or other label leaves Docker, no whole
+inspect document is read, and it changes nothing. The host collector adds three reads to the inventory it
 already takes: the memory limit `docker stats` reports beside the use, the
 `oom_kill` line of each container's cgroup `memory.events` (read-only under
 `ProtectControlGroups`; an unreadable one is left out, never reported as 0),
@@ -11271,7 +11355,21 @@ in this model continue to apply.
   Cerbos plans every declared admin action without fixing a resource ID;
   conditional resource grants also exclude the target. An unavailable plan
   refuses the read. The operation allowlist permits query POST and named
-  data reads. New operations stay closed. Audit records fixed operation names,
+  data reads, among them a page's definition (`GET /api/v1/pages/{path}`), its
+  streamed read (`POST /api/v1/pages/{path}/read`) and the goals
+  (`GET /api/v1/goals`, JSON or CSV answered in the request). Each query a page
+  or goal read runs keeps its own Cerbos decision, made as the person viewed,
+  and its audit row names both people and the impersonation. A page's export,
+  its stored preview and the report that a page read ahead was opened stay
+  refused: an export mints a download that could outlive the view, and the
+  report counts the read as the viewed person's own use. The preview stays
+  refused with a trailing slash or an escaped letter: Hono decodes the path
+  for the guard and its router alike. The guard admits any other GET under
+  `/api/v1/pages/`, so `http/public-paths_security_test.ts` pins the GET
+  routes there to the definition and the preview. A page's alerts block shows
+  the project's alert values during a view, each decided as the person
+  viewed. New operations stay
+  closed. Audit records fixed operation names,
   never a bearer download path. Result pages and CSV use the browser cookie;
   impersonation creates no bearer download link. Session and OAuth credential
   resolution refuses impersonated sessions outside the checked browser context.
@@ -11606,8 +11704,8 @@ their Gatus endpoint. Enabled previews without a key record `preview_key_missing
 Pages without a declared `report_preview` account record `preview_account_missing`
 with the file to change and a suggestion; nothing renders and no token is asked for.
 
-PostgreSQL has a 256 MiB shared-memory ceiling within its existing 1 GiB
-container memory limit. The template's parallel Profit queries exhausted
+PostgreSQL's shared-memory ceiling is a quarter of its sized memory limit, at
+least 256 MiB, within that limit (B10). The template's parallel Profit queries exhausted
 Docker's default 64 MiB shared-memory filesystem even with serialized reads.
 
 The preview step has a 360-second total budget, below backup's 600-second
@@ -12255,6 +12353,10 @@ the reader's chosen split has it, and those of its metric columns. A split that
 is not open lifts nothing. The dates go for those datasets on the whole page, so
 a waterfall or another block that reads one of them is not pinned there either.
 The same limits still apply, and no request, saved view or script can set it.
+A `kpi_tiles` block whose reviewed page file says `period: false` lifts the dates
+the same way: the export pins no dates for its tiles' datasets on the whole page,
+as for a table. It carries no sparkline (`mb check` refuses the pair), so it adds
+no sparkline weeks. The same limits apply, and no request or script can set it.
 
 On a dataset with date pins, the waterfall's opening balance can use the
 preceding day. If measures use different date fields, each waterfall query

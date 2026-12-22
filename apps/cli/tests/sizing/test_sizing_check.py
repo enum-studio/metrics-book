@@ -23,20 +23,32 @@ def containers(text: str, **changed: str) -> list[str]:
     values = {**sizing.sized_values(text), **changed}
     limits = sizing.shipped_limits()
     services: dict[str, dict[str, str]] = {}
+    arguments: dict[str, list[str]] = {}
     replicas: dict[str, int] = {}
     for name, feeds in limits.items():
         for limit in feeds:
             value = values.get(name, limit.floor)
             if limit.kind == "replicas":
                 replicas[limit.service] = int(value)
+            elif limit.kind == "argument":
+                arguments.setdefault(limit.service, []).extend(
+                    ["-c", f"{limit.argument}={value}"]
+                )
             else:
                 services.setdefault(limit.service, {})[limit.kind] = value
     rows = []
     for service, found in services.items():
         memory = sizing.memory_mib(found.get("memory", "256m"), field="memory")
         nano = int(float(found.get("cpus", "1")) * 1e9)
-        rows += [f"{service}|{memory * MIB}|{nano}"] * replicas.get(service, 1)
-    return [*rows, "serve_init|536870912|1000000000"]
+        shm = sizing.memory_mib(found.get("shm_size", "64m"), field="shm_size")
+        args = (
+            json.dumps([service, "-c", "jit=off", *arguments[service]])
+            if service in arguments
+            else ""
+        )
+        row = f"{service}|{memory * MIB}|{nano}|{shm * MIB}|{args}"
+        rows += [row] * replicas.get(service, 1)
+    return [*rows, "serve_init|536870912|1000000000|67108864|"]
 
 
 def fake_docker(rows: list[str], calls: list[list[str]]) -> sizing.Capture:
@@ -86,6 +98,8 @@ def test_compose_names_every_sized_container_limit() -> None:
     } <= kinds
     assert limits["MB_HOST_JOBS_MEMORY"][0].pin == "MB_JOBS_MEMORY"
     assert set(limits) <= set(sizing.SIZED_VARIABLES)
+    # Only the api's query slots reach no container setting Docker holds.
+    assert set(sizing.SIZED_VARIABLES) - set(limits) == {sizing.API_QUERY_SLOTS}
 
 
 def test_it_passes_after_an_apply_and_a_recreate(
@@ -112,6 +126,9 @@ def test_it_passes_after_an_apply_and_a_recreate(
     assert calls[0][-1] == "label=com.docker.compose.project=acme"
     assert calls[1][2:3] == ["--format"]
     assert ".Config.Env" not in calls[1][3] and "Mounts" not in calls[1][3]
+    # Arguments leave Docker only for a service whose command takes a setting.
+    assert 'eq $service "postgres"}}{{json .Args}}' in calls[1][3]
+    assert calls[1][3].count(".Args") == 1
 
 
 def test_a_setting_changed_without_apply_names_apply(
@@ -224,6 +241,52 @@ def test_a_stopped_service_and_a_missing_file_are_drift(
     assert "not running" in document["refusals"][0]["rule"]
 
 
+POSTGRES_SETTING_NAMES = {
+    sizing.POSTGRES_SHM_SIZE,
+    *(variable for variable, _ in sizing.POSTGRES_SETTINGS.values()),
+}
+
+
+def test_postgres_recreated_before_apply_still_runs_old_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    stack = tmp_path / "acme.env"
+    stack.write_text("")
+    flags = ("--to", str(sized), "--env-file", str(stack), *HOST)
+    apply(*flags)
+    old = sizing.sized_values(sized.read_text())
+    stack.write_text("MB_POSTGRES_MEMORY=8g\n")
+    apply(*flags)
+    # Compose read the pin at once, the settings from the file as it then was.
+    rows = containers(
+        sized.read_text(), **{name: old[name] for name in POSTGRES_SETTING_NAMES}
+    )
+
+    code, document = check(monkeypatch, rows, *flags)
+
+    assert code == 1
+    refusals = document["refusals"]
+    assert {each["field"] for each in refusals} == POSTGRES_SETTING_NAMES
+    fix = refusals[0]["suggestion"]
+    assert "up -d --force-recreate postgres" in fix
+    assert "mb sizing apply" not in fix
+    code, document = check(monkeypatch, containers(sized.read_text()), *flags)
+    assert code == 0, document["refusals"]
+
+
+def test_an_unsized_stack_runs_postgres_at_the_compose_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    code, document = check(monkeypatch, containers(""), "--to", str(sized), *HOST)
+    assert code == 1
+    values = {each["name"]: each for each in document["values"]}
+    for name in POSTGRES_SETTING_NAMES:
+        assert values[name]["file_behind"], name
+        assert not values[name]["containers_behind"], values[name]
+
+
 def test_it_refuses_a_foreign_file_and_needs_a_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -258,9 +321,19 @@ def host_docker(rows: list[str], usage_mib: int) -> sizing.Capture:
     return capture
 
 
+@pytest.mark.parametrize("warehouse", ["duckdb", "postgres"])
 def test_a_neighbours_usage_moving_is_not_drift(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warehouse: str
 ) -> None:
+    example = Path(__file__).resolve().parents[4] / "examples/ecommerce/stack.yml"
+    # The text, not a YAML round trip, which would turn its off: keys to false.
+    (tmp_path / "stack.yml").write_text(
+        example.read_text().replace(
+            "warehouse:\n  type: duckdb\n", f"warehouse:\n  type: {warehouse}\n"
+        )
+    )
+    monkeypatch.delenv("PROJECT_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
     sized = tmp_path / "acme.sizing.env"
     monkeypatch.setattr(command, "capture", host_docker([], 2048))
     apply("--to", str(sized), "--project-name", "acme")

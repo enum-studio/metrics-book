@@ -14,7 +14,11 @@ import { Statement } from "./index";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 let root: Root | undefined;
+let shown: StatementData;
+let short = false;
 afterEach(() => {
+  shown = data;
+  short = false;
   act(() => root?.unmount());
   document.body.replaceChildren();
 });
@@ -71,6 +75,7 @@ const data: StatementData = {
   withheld: [],
 };
 
+shown = data;
 const GROUPS = data.lines
   .filter((line) => line.children.length > 0)
   .map((line) => line.index);
@@ -81,7 +86,8 @@ function Folding({ expanded }: { expanded: boolean }) {
   );
   return (
     <Statement
-      data={data}
+      data={shown}
+      short={short}
       brand={{ locale: "en-GB", currency: "EUR" }}
       filters={{
         compare: "prior_year",
@@ -165,7 +171,7 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
     [
       "Return costs",
       "−€20",
-      "-",
+      "–",
       "−€30",
       "−3.0%",
       expect.stringContaining("50.0%"),
@@ -244,4 +250,37 @@ it("folds a group's lines away and opens them again", async () => {
   act(() => fold?.click());
   expect(fold?.getAttribute("aria-expanded")).toBe("true");
   expect(rows().map((row) => row[0])).toContain("Order costs");
+});
+
+it("writes amounts short on request: millions with two decimals, thousands with one, the exact amount in the title", async () => {
+  shown = {
+    ...data,
+    current: [null, 13_580_136, 7_320_315, null, 56_700, 999, 5_940_000, 0.32],
+    comparison: [null, 800, 500, null, 50, 20, 230, 0.2875],
+    cells: data.cells.map(() => [null, null]),
+  };
+  short = true;
+  await show();
+  const total = (name: string) => {
+    const row = [...document.querySelectorAll("tbody tr")].find((each) =>
+      each.querySelector("th")?.textContent.includes(name),
+    );
+    return row?.querySelector("td[data-total] span");
+  };
+  expect(total("Net sales")?.textContent).toBe("€13.58M");
+  expect(total("Net sales")?.getAttribute("title")).toBe("€13,580,136");
+  expect(total("Cost of goods")?.textContent).toBe("\u2212€7.32M");
+  expect(total("Order costs")?.textContent).toBe("\u2212€56.7K");
+  // Below a thousand stays whole and has no other title.
+  expect(total("Return costs")?.textContent).toBe("\u2212€999");
+  expect(total("Return costs")?.getAttribute("title")).toBeNull();
+});
+
+it("keeps whole amounts without the option", async () => {
+  shown = { ...data, current: [null, 13_580_136, 0, null, 0, 0, 0, 0.32] };
+  await show();
+  const row = [...document.querySelectorAll("tbody tr")].find((each) =>
+    each.querySelector("th")?.textContent.includes("Net sales"),
+  );
+  expect(row?.querySelector("td[data-total]")?.textContent).toBe("€13,580,136");
 });

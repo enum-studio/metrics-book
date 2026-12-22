@@ -143,16 +143,27 @@ services:
     init: true
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     # Parallel warehouse queries outgrow Docker's 64 MiB default. This is
-    # charged within the existing 1 GiB container memory limit.
-    shm_size: 256m
+    # charged within the container's memory limit; mb sizing gives it a
+    # quarter of that limit, at least 256m.
+    shm_size: ${MB_HOST_POSTGRES_SHM_SIZE:-256m}
     # Constraint details and failed statements can contain SQL; suppress both on every start.
     # JIT is off: with one CPU, compiling each parallel worker's code cost more than
     # it saved on the marts' scans (docs/decisions/warehouses.md, Turn JIT off).
+    # The memory settings follow the container's limit, as mb sizing writes
+    # them; unsized, each is Postgres's own default (docs/decisions/runner.md).
     command:
       [
         postgres,
         -c,
         jit=off,
+        -c,
+        "shared_buffers=${MB_HOST_POSTGRES_SHARED_BUFFERS:-128MB}",
+        -c,
+        "effective_cache_size=${MB_HOST_POSTGRES_EFFECTIVE_CACHE_SIZE:-4GB}",
+        -c,
+        "maintenance_work_mem=${MB_HOST_POSTGRES_MAINTENANCE_WORK_MEM:-64MB}",
+        -c,
+        "work_mem=${MB_HOST_POSTGRES_WORK_MEM:-4MB}",
         -c,
         log_error_verbosity=terse,
         -c,
@@ -228,7 +239,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1g
+          memory: "${MB_POSTGRES_MEMORY:-${MB_HOST_POSTGRES_MEMORY:-1024m}}"
           cpus: "${MB_POSTGRES_CPUS:-${MB_HOST_POSTGRES_CPUS:-1}}"
         reservations: { memory: 512m }
 
@@ -529,14 +540,14 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
-    # Builds yield to serving: an eighth of its CPU weight, and the first
+    # Builds yield to serving: about a fifth of its CPU weight, and the first
     # container the kernel's OOM killer picks when the host runs out.
     cpu_shares: 256
     oom_score_adj: 500
     deploy:
       resources:
         # The largest share: dlt and dbt run DuckDB here. mb sizing sizes
-        # jobs and anfra from the host into MB_HOST_*; an operator's
+        # jobs, anfra and Postgres from the host into MB_HOST_*; an operator's
         # MB_JOBS_MEMORY and MB_JOBS_CPUS pin it. Unsized, the limits add up to 7,968 MiB including the sandbox,
         # restore, serve_init and monitoring, which fits an 8 GiB VM, the
         # smallest supported (deploy/vm.md, docs/decisions/runner.md).

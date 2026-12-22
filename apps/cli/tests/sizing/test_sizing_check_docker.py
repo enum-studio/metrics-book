@@ -39,12 +39,17 @@ def recreate(docker: Callable[..., str], project: str, sized: Path) -> None:
     image = json.loads(PINS.read_text())["images"]["node_exporter"]
     values = sizing.sized_values(sized.read_text())
     services: dict[str, dict[str, str]] = {}
+    arguments: dict[str, list[str]] = {}
     replicas: dict[str, int] = {}
     for name, feeds in sizing.shipped_limits().items():
         for limit in feeds:
             value = values.get(name, limit.floor)
             if limit.kind == "replicas":
                 replicas[limit.service] = int(value)
+            elif limit.kind == "argument":
+                arguments.setdefault(limit.service, []).extend(
+                    ["-c", f"{limit.argument}={value}"]
+                )
             else:
                 services.setdefault(limit.service, {})[limit.kind] = value
     for service, limits in services.items():
@@ -70,11 +75,14 @@ def recreate(docker: Callable[..., str], project: str, sized: Path) -> None:
                 "16",
                 *(["--memory", limits["memory"]] if "memory" in limits else []),
                 *(["--cpus", limits["cpus"]] if "cpus" in limits else []),
+                *(["--shm-size", limits["shm_size"]] if "shm_size" in limits else []),
                 "--entrypoint",
                 "/bin/sh",
                 f"{image['candidate']}@{image['index']}",
                 "-c",
                 "sleep 600",
+                # Never run: the settings stand where docker inspect shows them.
+                *(["sh", *arguments[service]] if service in arguments else []),
             )
 
 
@@ -126,3 +134,6 @@ def test_check_follows_apply_and_recreate(
     recreate(docker, project, sized)
     code, document = check(project, *flags)
     assert code == 0, document["refusals"]
+    settings = {e["name"]: e for e in document["values"] if "POSTGRES_" in e["name"]}
+    assert settings["MB_HOST_POSTGRES_SHM_SIZE"]["running"] == ["256m"]
+    assert settings["MB_HOST_POSTGRES_WORK_MEM"]["running"] == ["4MB"]

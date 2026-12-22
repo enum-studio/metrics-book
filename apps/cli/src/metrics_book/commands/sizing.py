@@ -17,7 +17,7 @@ from metrics_book.output.result import Check, Result, emit, refusing
 app = typer.Typer(
     help=(
         "See, check and change how much of the host the stack uses: the "
-        "budget, the jobs and anfra split, and pins."
+        "budget, the split among jobs, anfra, Postgres and the api, and pins."
     )
 )
 
@@ -30,6 +30,7 @@ REFUSALS = (
     codes.SIZING_VALUE_INVALID,
     codes.SIZING_SETTING_UNKNOWN,
     codes.SIZING_ENV_FILE_FOREIGN,
+    codes.PROJECT_UNUSABLE,
 )
 CHECK_REFUSALS = (*REFUSALS, codes.SIZING_DRIFT)
 KINDS = {
@@ -40,6 +41,7 @@ KINDS = {
     "pins_exceed_budget": codes.SIZING_PINS_EXCEED_BUDGET,
     "value_invalid": codes.SIZING_VALUE_INVALID,
     "env_file_foreign": codes.SIZING_ENV_FILE_FOREIGN,
+    "project_unusable": codes.PROJECT_UNUSABLE,
 }
 
 EnvFilesOption = Annotated[
@@ -137,7 +139,15 @@ def measure(
         found = sizing.neighbours(capture, project)
     if settings is None:
         settings = sizing.read_settings(env_files or (), os.environ)
-    return sizing.size(host, settings, project=project, neighbours=found)
+    warehouse, source = sizing.project_warehouse()
+    return sizing.size(
+        host,
+        settings,
+        project=project,
+        neighbours=found,
+        warehouse=warehouse,
+        warehouse_source=source,
+    )
 
 
 def summary(result: sizing.Sizing) -> str:
@@ -148,6 +158,7 @@ def summary(result: sizing.Sizing) -> str:
         f"({result.budget_memory.source}), "
         f"{sizing.cpus_text(result.budget_cpus.value)} CPUs "
         f"({result.budget_cpus.source}), CPU mode {result.cpu_mode}",
+        f"warehouse: {result.warehouse or 'not postgres'} ({result.warehouse_source})",
     ]
     for name, values in result.services.items():
         cpus = values["cpus"]
@@ -156,6 +167,14 @@ def summary(result: sizing.Sizing) -> str:
             amounts.append(f"{int(memory.value)} MiB ({memory.source})")
         amounts.append(f"{sizing.cpus_text(cpus.value)} CPUs ({cpus.source})")
         lines.append(f"{name}: {', '.join(amounts)}")
+    postgres = result.services[sizing.POSTGRES.name]
+    lines.append(
+        "postgres settings: "
+        + ", ".join(
+            f"{setting} {int(postgres[f'{setting}_mib'].value)} MiB"
+            for setting in (*sizing.POSTGRES_SETTINGS, "shm_size")
+        )
+    )
     lines.append(
         f"load scratch ceiling: {sizing.SCRATCH_CEILING_RULE} "
         f"(measured by each load; {sizing.SCRATCH_CEILING} sets it)"
@@ -182,7 +201,9 @@ def show(
     """Show the host, the stack's budget and every sized limit, with why.
 
     Measures the Docker host (docker info) and the other containers on it, reads
-    the sizing settings from the stack env files and the shell, and reports each
+    the sizing settings from the stack env files and the shell and the
+    warehouse from the project's stack.yml, here or in a folder above (on
+    postgres, Postgres takes the build's share), and reports each
     value with its source (default from host, operator override, clamped to
     bound), the rule that produced it and its bounds. Exits 1 when a setting is
     refused, so it doubles as the check before a deploy. Changes nothing.
@@ -225,8 +246,9 @@ def apply(
 ) -> None:
     """Write the sized service limits where compose reads them.
 
-    Writes the jobs, anfra, api, Postgres and Cerbos limits and the api's anfra
-    query slots to --to. It refuses
+    Writes the jobs, anfra, api, Postgres and Cerbos limits, Postgres's memory
+    settings and the api's anfra query slots to --to. Run it in the project's
+    checkout: the split follows the warehouse its stack.yml names. It refuses
     a file it did not write. Run it at every deploy and upgrade and after
     resizing the host, then recreate the sized services. mb dev up sizes its
     own stack on every start.
@@ -395,12 +417,14 @@ def check(
     """Check that the sized file and the running containers match the host.
 
     Compares three things for every sized value: what mb sizing apply would
-    write now, with the same options, the sized file --to, and the limits Docker
-    holds for each running container of the compose project. Exits 0 when all
-    three agree. Exits 1 with sizing.drift for each value that differs and the
+    write now, with the same options, the sized file --to, and what Docker holds
+    for each running container of the compose project: its limits, its /dev/shm
+    size and Postgres's startup settings. Run it in the project's checkout: the
+    split follows the warehouse its stack.yml names. Exits 0 when all three
+    agree. Exits 1 with sizing.drift for each value that differs and the
     command that fixes it: mb sizing apply when the file is behind the host or
     a setting, recreating the named services when their containers still run
-    with the file's old limits. Run it after every deploy and upgrade, and
+    with the file's old limits or settings. Run it after every deploy and upgrade, and
     after resizing the host. Changes nothing.
 
     Example: mb sizing check --to /etc/metrics-book/acme.sizing.env
@@ -422,12 +446,19 @@ def check(
     except sizing.SizingError as error:
         raise refusal(error) from None
     compose = sizing.shipped_compose()
+    limits = sizing.compose_limits(compose)
+    arguments = {
+        limit.service
+        for feeds in limits.values()
+        for limit in feeds
+        if limit.kind == "argument"
+    }
     compared = sizing.compare(
         result.variables(),
         sized_text,
         settings,
-        sizing.running_limits(capture, project),
-        sizing.compose_limits(compose),
+        sizing.running_limits(capture, project, arguments),
+        limits,
         sizing.compose_environment(compose),
         result.cpu_mode,
     )
@@ -575,11 +606,13 @@ def set_(
 
     MB_STACK_MEMORY and MB_STACK_CPUS set the stack budget (24g, 6 or a share
     such as 50%). MB_STACK_CPU_MODE selects share or cap. MB_API_MEMORY,
-    MB_API_CPUS, MB_POSTGRES_CPUS, MB_CERBOS_CPUS, MB_JOBS_MEMORY, MB_JOBS_CPUS,
-    MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin a service limit. The command sizes
+    MB_API_CPUS, MB_POSTGRES_MEMORY, MB_POSTGRES_CPUS, MB_CERBOS_CPUS,
+    MB_JOBS_MEMORY, MB_JOBS_CPUS, MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin a
+    service limit. The command sizes
     the host before saving the setting and refuses values outside the budget.
-    The diff shows only sizing settings. Run mb sizing apply to generate the
-    sized file.
+    The diff shows only sizing settings. Run mb sizing apply before you
+    recreate the sized services: compose reads a pin at once, but Postgres's
+    settings follow it only through the sized file.
 
     Example: mb sizing set MB_STACK_MEMORY 50% --env-file acme.env --dry-run --json
     Example: mb sizing set MB_JOBS_MEMORY 24g --env-file acme.env --json
