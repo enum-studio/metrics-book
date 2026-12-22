@@ -69,6 +69,7 @@ from metrics_book_runner.artifacts import (
 from metrics_book_runner.baseline import EVALUATOR_PACKAGE, SELECT_STEP, Baseline
 from metrics_book_runner.catalog.graph import dbt_model_id
 from metrics_book_runner.context import JobContext, StepFailed
+from metrics_book_runner.dbt_parse import KEPT_PARSE
 from metrics_book_runner.disk_floor import (
     FloorWatch,
     build_floor_bytes,
@@ -569,6 +570,7 @@ def workspace(context: JobContext) -> Iterator[tuple[Path, list[str], dict[str, 
         ]
         environment = dbt_environment(context, run_dir)
         context.warehouse.refuse_unsafe_build_file()
+        KEPT_PARSE.seed(context, run_dir / "target")
         yield run_dir, shared, environment
 
 
@@ -685,6 +687,7 @@ def run(context: JobContext) -> None:
             carried_from=carried_from,
             baseline=describe if known else None,
         )
+        KEPT_PARSE.keep(context, run_dir / "target")
 
 
 @contextmanager

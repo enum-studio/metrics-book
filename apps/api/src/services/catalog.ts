@@ -70,6 +70,7 @@ import { catalogSync, type Queryable, servedRun } from "./freshness.js";
 import {
   hasDataFreshness,
   readDataFreshness,
+  recordedRun,
 } from "./catalog-data-freshness.js";
 import {
   INPUT_BEHIND_HOURS,
@@ -825,7 +826,7 @@ function catalogService(
       allowed,
       roots,
       unscoped,
-      publication.run_id,
+      await recordedRun(db, publication.run_id),
       hiddenMetrics,
     );
   }

@@ -773,7 +773,7 @@ function PageBody({
     pageDates(shownBlocks, waiting || guide || !parameter ? undefined : page) ??
     // A guide's figures read their own period, as the caption under each says.
     (onlyGuidePeriod(shownBlocks, page.filters.length > 0)
-      ? [guidePeriodWords()]
+      ? [guidePeriodWords(page.reference_date)]
       : undefined);
   // The page's period and comparison, then its dimension filters and currency,
   // in the words of its filter chips. A block's picture says them above it.
