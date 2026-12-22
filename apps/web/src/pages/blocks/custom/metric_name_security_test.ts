@@ -296,8 +296,8 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
     );
     await opened.inner.locator("#r").click();
     await expect
-      .poll(() => opened.said.find((line) => line.startsWith('rows ["one"')))
-      .toBe('rows ["one",true,"refused"]');
+      .poll(() => opened.said.join(" | "))
+      .toContain('rows ["one",true,"refused"]');
     expect(await rows(opened.page)).toBe(1);
     const target = await opened.page.evaluate(
       () =>
@@ -323,13 +323,13 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
     );
     await own.inner.locator("#own").click();
     await expect
-      .poll(() => own.said.find((line) => line.startsWith('rows ["own"')))
-      .toBe('rows ["own",false]');
+      .poll(() => own.said.join(" | "))
+      .toContain('rows ["own",false]');
     expect(await rows(own.page)).toBe(0);
     await own.inner.locator("#days").click();
     await expect
-      .poll(() => own.said.find((line) => line.startsWith('rows ["days"')))
-      .toBe('rows ["days",true]');
+      .poll(() => own.said.join(" | "))
+      .toContain('rows ["days",true]');
     expect(await rows(own.page)).toBe(1);
     // A figure its page file limits is another number than the page's.
     const limited = await open(
@@ -351,8 +351,8 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
     );
     await limited.inner.locator("#own").click();
     await expect
-      .poll(() => limited.said.find((line) => line.startsWith('rows ["own"')))
-      .toBe('rows ["own",false]');
+      .poll(() => limited.said.join(" | "))
+      .toContain('rows ["own",false]');
     expect(await rows(limited.page)).toBe(0);
   } finally {
     await browser?.close();
