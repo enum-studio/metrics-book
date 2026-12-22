@@ -289,3 +289,39 @@ def test_memory_drift_beyond_the_slack_is_reported() -> None:
     assert not near.file_behind and far.file_behind
     # CPUs, replicas and slots stay exact.
     assert sizing.Compared(sizing.API_QUERY_SLOTS, "8", "9").file_behind
+
+
+def derived(memory_mib: int, cpus: int, usage_mib: int) -> dict[str, str]:
+    host = sizing.Host(memory_mib=memory_mib, cpus=cpus, source="docker info")
+    result = sizing.size(
+        host, neighbours=[sizing.Neighbour("other", usage_mib, 0, "usage")]
+    )
+    return result.variables()
+
+
+def compared_slots(
+    sized: dict[str, str], now: dict[str, str]
+) -> dict[str, sizing.Compared]:
+    text = "".join(f"{name}={value}\n" for name, value in sized.items())
+    found = sizing.compare(now, sizing.HEADER + "\n" + text, {}, (), {})
+    return {each.name: each for each in found}
+
+
+@pytest.mark.parametrize(
+    ("memory", "cpus", "before", "after"),
+    [(16000, 4, 920, 940), (32768, 8, 1300, 1336)],
+)
+def test_derived_slots_follow_the_sized_files_memory(
+    memory: int, cpus: int, before: int, after: int
+) -> None:
+    sized = derived(memory, cpus, before)
+    now = derived(memory, cpus, after)
+    found = compared_slots(sized, now)
+    assert not any(each.file_behind for each in found.values())
+
+
+def test_a_cpu_change_still_reports_the_derived_values() -> None:
+    sized = derived(32768, 8, 1300)
+    now = derived(32768, 4, 1300)
+    found = compared_slots(sized, now)
+    assert found[sizing.ANFRA_PROCESSES].file_behind

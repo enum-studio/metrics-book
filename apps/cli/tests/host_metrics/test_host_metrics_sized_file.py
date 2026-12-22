@@ -9,7 +9,12 @@ from host_metrics_support import ExecutorFake, Host
 
 from metrics_book import sizing
 from metrics_book.assets import ASSETS
-from metrics_book.host_metrics_install import _sized_file, install, render_service
+from metrics_book.host_metrics_install import (
+    _sized_file,
+    _untrusted_folder,
+    install,
+    render_service,
+)
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError
 
@@ -88,9 +93,9 @@ def test_a_file_another_user_could_change_or_apply_did_not_write_refuses(
     assert not host.units[0].exists()
 
 
-DOCKER_SIZED = (
-    sizing.HEADER + "\n# Sized from 8192 MiB and 2 CPUs (docker info) for a budget\n"
-)
+DOCKER_SIZED = sizing.size(
+    sizing.Host(memory_mib=8192, cpus=2, source="docker info")
+).env_file()
 
 
 def mine(directory: Path, name: str = "acme.sizing.env", text: str = "") -> Path:
@@ -129,3 +134,23 @@ def test_a_folder_others_can_write_or_a_symlink_refuses(tmp_path: Path) -> None:
     (tmp_path / "link").symlink_to(real)
     with pytest.raises(RefusalError):
         check(tmp_path / "link" / "acme.sizing.env", tmp_path)
+
+
+def test_the_untrusted_folder_helper_names_a_symlink_or_a_foreign_owner(
+    tmp_path: Path,
+) -> None:
+    tmp_path.chmod(0o755)
+    real = tmp_path / "real"
+    real.mkdir(mode=0o755)
+    real.chmod(0o755)
+    file = real / "acme.sizing.env"
+    assert _untrusted_folder(file, os.getuid(), tmp_path) is None
+
+    # lstat reports a symlink as 0777 on Linux, so only the symlink clause is
+    # asked here: the link's own target is a trusted folder.
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    assert _untrusted_folder(link / "acme.sizing.env", os.getuid(), tmp_path) == link
+
+    # A folder owned by someone other than `owner` is refused on its own.
+    assert _untrusted_folder(file, os.getuid() + 1, tmp_path) == real

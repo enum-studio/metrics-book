@@ -421,13 +421,14 @@ def check(
         sized_text = sizing.read_sized_file(to)
     except sizing.SizingError as error:
         raise refusal(error) from None
+    compose = sizing.shipped_compose()
     compared = sizing.compare(
         result.variables(),
         sized_text,
         settings,
         sizing.running_limits(capture, project),
-        sizing.shipped_limits(),
-        sizing.shipped_environment(),
+        sizing.compose_limits(compose),
+        sizing.compose_environment(compose),
     )
     refusals = drift_refusals(compared, to, env_file, project, host_memory, host_cpus)
     emit(

@@ -9,7 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
-- `mb sizing check` says when the stack's sizing no longer matches its host: it compares what `mb sizing apply` would write now, the sized file and the limits of the running containers, and names each value that differs with the command that fixes it. A sized memory value within 256 MiB of what apply would write counts as current, so a neighbour container's changing use does not read as drift. Advice from real runs, the last item of issue 529, is still open.
+- `mb sizing check` says when the stack's sizing no longer matches its host: it compares what `mb sizing apply` would write now, the sized file and the limits of the running containers, and names each value that differs with the command that fixes it. A sized memory value within 256 MiB of what apply would write counts as current, and so do the api's query slots and anfra's processes that follow it, so a neighbour container's changing use does not read as drift. Advice from real runs, the last item of issue 529, is still open.
 - Alerts for a serving container near its memory limit, for an out-of-memory kill of a child process in the stack (a container's main process killed shows as `metrics_book_container_restarted`), and for a host resized since the stack was sized. `mb ops doctor` and `mb verify` fail on such a host too, with `verify.sizing_drift`. Both need the host collector installed again with `mb host-metrics install --sized-file`.
 
 **Changed**

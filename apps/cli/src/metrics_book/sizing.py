@@ -1362,6 +1362,10 @@ class Compared:
     # Services that read this name through their environment, such as the api's
     # query slots: a value change reaches them only when they are recreated.
     environment: tuple[str, ...] = ()
+    # What apply would write for a value derived from memory when the memory it
+    # comes from only moved within the slack: worked out from the sized file's
+    # own memory, so a neighbour's usage moving is not drift in the slots.
+    basis: str | None = None
 
     @property
     def services(self) -> tuple[str, ...]:
@@ -1371,7 +1375,9 @@ class Compared:
 
     @property
     def file_behind(self) -> bool:
-        if self.sized == self.expected:
+        if self.sized == self.expected or (
+            self.basis is not None and self.sized == self.basis
+        ):
             return False
         if self.name in MEMORY_NAMES and self.sized is not None:
             try:
@@ -1447,14 +1453,72 @@ def compose_environment(compose: Mapping[str, object]) -> dict[str, tuple[str, .
     return {name: tuple(sorted(each)) for name, each in found.items()}
 
 
-def shipped_environment() -> dict[str, tuple[str, ...]]:
+def shipped_compose() -> dict[str, object]:
     compose = yaml.safe_load((ASSETS / "compose.yml").read_text())
-    return compose_environment(compose if isinstance(compose, dict) else {})
+    return compose if isinstance(compose, dict) else {}
 
 
-def shipped_limits() -> dict[str, tuple[Limit, ...]]:
-    compose = yaml.safe_load((ASSETS / "compose.yml").read_text())
-    return compose_limits(compose if isinstance(compose, dict) else {})
+def shipped_environment(
+    compose: Mapping[str, object] | None = None,
+) -> dict[str, tuple[str, ...]]:
+    return compose_environment(shipped_compose() if compose is None else compose)
+
+
+def shipped_limits(
+    compose: Mapping[str, object] | None = None,
+) -> dict[str, tuple[Limit, ...]]:
+    return compose_limits(shipped_compose() if compose is None else compose)
+
+
+def within_slack(expected: str | None, sized: str | None, name: str) -> int | None:
+    """The sized file's memory in MiB when it is within the slack of the memory
+    apply would write now, otherwise None."""
+    if expected is None or sized is None:
+        return None
+    try:
+        sized_mib = memory_mib(sized, field=name)
+        gap = abs(sized_mib - memory_mib(expected, field=name))
+    except SizingError:
+        return None
+    return sized_mib if gap <= SIZING_MEMORY_SLACK_MIB else None
+
+
+def derived_basis(
+    name: str,
+    expected: Mapping[str, str],
+    sized: Mapping[str, str],
+    settings: Mapping[str, str],
+) -> str | None:
+    """The value of a name derived from memory, worked out from the sized file's
+    own memory when that memory is within the slack of what apply would write.
+    Its other inputs stay the ones apply would use, so a changed core count or
+    an anfra pin still shows."""
+    try:
+        if name == ANFRA_PROCESSES:
+            if settings.get(ANFRA.pin_memory) or settings.get(ANFRA.pin_cpus):
+                return None
+            memory = within_slack(
+                expected.get(ANFRA.host_memory),
+                sized.get(ANFRA.host_memory),
+                ANFRA.host_memory,
+            )
+            if memory is None:
+                return None
+            cpus = cpus_number(expected[ANFRA.host_cpus], field=ANFRA.host_cpus)
+            return str(anfra_processes(memory, cpus))
+        if name == API_QUERY_SLOTS:
+            memory = within_slack(
+                expected.get(API.host_memory),
+                sized.get(API.host_memory),
+                API.host_memory,
+            )
+            if memory is None:
+                return None
+            processes = int(sized.get(ANFRA_PROCESSES) or expected[ANFRA_PROCESSES])
+            return str(api_query_slots(memory, processes))
+    except (KeyError, ValueError, SizingError):
+        return None
+    return None
 
 
 def running_limits(capture: Capture, project: str) -> tuple[Running, ...]:
@@ -1558,6 +1622,7 @@ def compare(
                 environment=(environment or {}).get(name, ()),
                 wanted=wanted,
                 running=tuple(sorted(set(seen))),
+                basis=derived_basis(name, expected, sized, settings),
             )
         )
     return tuple(found)
