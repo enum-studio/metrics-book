@@ -93,7 +93,7 @@ function cleanValues(parsed: unknown): SharedFilters {
  * known yet, the stored entry belongs to someone else or has the old flat format,
  * or storage is missing, refuses or holds something else. A new tab takes the
  * last made in any tab, once: from then on it has its own, even where that is
- * nothing. One that holds another person's reads the last made and keeps theirs.
+ * nothing. What it holds for another person stays until this one has a choice.
  */
 export function readShared(
   person: string | undefined,
@@ -111,15 +111,14 @@ export function readShared(
     // Storage blocked: the last made in any tab is read below, and not kept.
   }
   const values = readEntry(SHARED_FILTERS_KEY, person, last);
-  // What the tab holds for another person stays theirs until this one chooses.
-  if (!unread) return values;
+  const none = Object.keys(values).length === 0;
+  // What the tab holds for another person stays theirs until this one has a choice.
+  if (none && !unread) return values;
   try {
     // As it is stored, so a read recorded with the one text is found by the other.
     tab?.setItem(
       SHARED_FILTERS_KEY,
-      Object.keys(values).length === 0
-        ? NONE
-        : (last?.getItem(SHARED_FILTERS_KEY) ?? NONE),
+      none ? NONE : (last?.getItem(SHARED_FILTERS_KEY) ?? NONE),
     );
   } catch {
     // Full or blocked storage: the tab reads the last made again.
