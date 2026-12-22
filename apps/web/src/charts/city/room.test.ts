@@ -53,7 +53,8 @@ it("fits the land a phone's map showed into what its risen list leaves, once", (
 it("fits the land once a move ends, in the room it was set out in", () => {
   const { map, calls, end } = stubMap(true);
   const room = state();
-  followRoom(map, room, RISEN);
+  // React undoes an effect's wait before it runs the effect again.
+  followRoom(map, room, RISEN)?.();
   // A second change during the same move counts from where the move began.
   const undo = followRoom(map, room, { ...RISEN, bottom: 340 });
   expect(calls).toEqual([]);
