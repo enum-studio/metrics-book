@@ -45,6 +45,7 @@ const usage: components["schemas"]["OpsUsage"] = {
   chain_runs: [{ start: "2026-11-01T00:00:00Z", end: null }],
 };
 const theme: ChartTheme = {
+  tones: { bad: "bad", watch: "watch", fine: "fine" },
   roles: {
     "chart-text": "var(--mb-chart-text)",
     "chart-grid": "var(--mb-chart-grid)",

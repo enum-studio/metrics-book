@@ -9,7 +9,7 @@ from brand_support import HARBOR
 from metrics_book.brand.assets import effective
 from metrics_book.brand.icons import render_icons
 from metrics_book.brand.preview import GROUPS, scene, swatches
-from metrics_book.palettes import GRADIENT_ROLES, ROLES
+from metrics_book.palettes import GRADIENT_ROLES, ROLES, TONE_ROLES
 from metrics_book.palettes.colour import contrast, over
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -22,7 +22,7 @@ def drawn(settings: dict[str, object], mode: str = "light") -> str:
 
 def test_every_role_is_drawn_once_in_its_group() -> None:
     grouped = [role for _, roles in GROUPS for role in roles]
-    assert sorted(grouped) == sorted({*ROLES, *GRADIENT_ROLES})
+    assert sorted(grouped) == sorted({*ROLES, *GRADIENT_ROLES, *TONE_ROLES})
     for mode in HARBOR:
         svg = drawn({}, mode)
         texts = [node.text for node in ET.fromstring(svg).iter(f"{SVG}text")]

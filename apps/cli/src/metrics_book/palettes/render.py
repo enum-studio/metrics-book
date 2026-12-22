@@ -9,6 +9,7 @@ from metrics_book.palettes import (
     ROLES,
     SELECTED_ROLES,
     SIDEBAR_ROLES,
+    TONE_ROLES,
     Palette,
     panel,
     sidebar,
@@ -281,13 +282,14 @@ def _sidebar_rules(palette: Palette) -> list[str]:
 
 
 def stylesheet(palette: Palette, offered: tuple[str, ...] | None = None) -> str:
-    """The same properties as palette.css, with no markers, and the gradient's
-    two ends, which only the app draws. offered are the modes the project offers,
-    every mode of palette unless given. Under light only, a palette that also has
-    dark (brand.look.drawn_modes: a dark rail or the sign-in brand panel) keeps
-    those roles, the gradient's included, under `.dark`, and nothing follows the
-    system into dark. The sidebar's own colours follow (_sidebar_rules)."""
-    roles = (*ROLES, *GRADIENT_ROLES)
+    """The same properties as palette.css, with no markers, the gradient's two
+    ends, which only the app draws, and the tones of a value. offered are the modes
+    the project offers, every mode of palette unless given. Under light only, a
+    palette that also has dark (brand.look.drawn_modes: a dark rail or the sign-in
+    brand panel) keeps those roles, the gradient's included, under `.dark`, and
+    nothing follows the system into dark. The sidebar's own colours follow
+    (_sidebar_rules)."""
+    roles = (*ROLES, *GRADIENT_ROLES, *TONE_ROLES)
     lines = _rules(palette, "", roles) + _sidebar_rules(palette)
     if len(palette) == 1 or len(offered or palette) == 1:
         return "\n".join(lines) + "\n"

@@ -8044,7 +8044,13 @@ guard in Phase 7.
   other answer of the select step, a project that lies there can hide its own view.
   SQL that depends on an environment variable, on when or how dbt runs or on what a
   macro reads from the warehouse at compile, and a source's `external_location`,
-  are not compared.
+  are not compared. Nor is what a macro reads through `graph` about a model that the
+  node calling it has no `ref()` to, such as another model's declared columns: that
+  model can change and the view's SQL with it, while neither dbt nor
+  `Comparison.same` sees a change of the view (`dbt_select.py`). `earlier_tags`
+  looks for a kept view only under a model that is neither a view nor external, so
+  for a seed, snapshot or external model that takes a view's place the refusal is
+  the only guard.
 Selectors reach dbt only from `mbr run --args`inside the jobs container, as
 one argv element each in dbt's selector syntax.
 The worker still opens catalogs it authored in protected config. It never

@@ -15,6 +15,7 @@ const page = {
   value_names: {
     [FIELD]: {
       names: { unfulfilled: "Not shipped" },
+      tones: { unfulfilled: "bad" },
       descriptions: {
         partial: "Some lines have shipped and the rest are still to go.",
         unfulfilled: "Nothing has shipped, or the order was cancelled first.",
@@ -82,6 +83,15 @@ it("opens it on hover, and draws a value with no description as plain text", () 
   expect(document.querySelector("#label")?.textContent).toBe("Fulfilled");
 });
 
+it("marks a state before its name, and nothing else", () => {
+  render("unfulfilled");
+  const marked = document.querySelector<HTMLElement>("#label .value-tone");
+  expect(marked?.dataset.tone).toBe("bad");
+  expect(marked?.textContent).toBe("Not shipped");
+  render("partial");
+  expect(document.querySelector("#label .value-tone")).toBeNull();
+});
+
 it("makes the headings of a pivot buttons only where a value has a meaning", () => {
   const pivot = {
     rows: "dim_ecommerce_high_level__countries.shipping_country_code",
@@ -96,6 +106,7 @@ it("makes the headings of a pivot buttons only where a value has a meaning", () 
         cells={[
           { r: "SE", c: "partial", v: 1 },
           { r: "SE", c: "fulfilled", v: 2 },
+          { r: "SE", c: "unfulfilled", v: 3 },
         ]}
         partial={false}
         truncated={false}
@@ -110,4 +121,7 @@ it("makes the headings of a pivot buttons only where a value has a meaning", () 
     /<th role="columnheader" scope="col"><span class="explained"><button[^>]*>Partial<\/button><\/span><\/th>/,
   );
   expect(html).toContain('<th role="columnheader" scope="col">Fulfilled</th>');
+  expect(html).toContain(
+    '<th role="columnheader" scope="col"><span class="value-tone" data-tone="bad">',
+  );
 });

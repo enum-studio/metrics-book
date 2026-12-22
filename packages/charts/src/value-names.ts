@@ -6,10 +6,14 @@
 import { ACRONYM_WORDS } from "./acronyms.js";
 import { namedReferences } from "./references.js";
 
+/** What a value that is a state means (`value_tones`). */
+export type ValueTone = "bad" | "watch" | "fine";
+
 /**
  * What the api sends about those dimensions, by `model.field`: the project's
- * own names by stored value, the order of its values (`value_order`) and
- * whether the field is a primary key.
+ * own names by stored value, the order of its values (`value_order`), what
+ * they mean where they are states (`value_tones`) and whether the field is a
+ * primary key.
  */
 export type ValueNames = Readonly<
   Record<
@@ -18,6 +22,7 @@ export type ValueNames = Readonly<
       readonly key?: true;
       readonly names?: Readonly<Record<string, string>>;
       readonly order?: string[];
+      readonly tones?: Readonly<Record<string, ValueTone>>;
       /** What each stored value means, in one or two sentences, by stored value. */
       readonly descriptions?: Readonly<Record<string, string>>;
     }
@@ -81,6 +86,16 @@ export const valueName = (
 export const valueNamerSource = (fields: ValueNames): string =>
   `(${valueNamer.toString()})(${JSON.stringify(fields).replaceAll("<", "\\u003c")}, ${JSON.stringify(ACRONYM_WORDS)})`;
 
+/** Each field's order and tones as the source of an object, for a frame's own script. */
+export const valueSettingsSource = (fields: ValueNames): string =>
+  JSON.stringify(
+    Object.fromEntries(
+      Object.entries(fields).flatMap(([field, { order, tones }]) =>
+        order || tones ? [[field, { order, tones }]] : [],
+      ),
+    ),
+  ).replaceAll("<", "\\u003c");
+
 /** Whether a search finds a stored value: by the name it is shown by, or by the value itself. */
 export function valueMatches(
   query: string,
@@ -91,6 +106,16 @@ export function valueMatches(
   return [name, value].some((text) =>
     text.toLocaleLowerCase().includes(wanted),
   );
+}
+
+/** Whether a stored value is a bad state, one to watch or a fine one, or undefined. */
+export function valueTone(
+  value: string,
+  field: string,
+  fields: ValueNames = {},
+): ValueTone | undefined {
+  const tones = Object.hasOwn(fields, field) ? fields[field]?.tones : undefined;
+  return tones && Object.hasOwn(tones, value) ? tones[value] : undefined;
 }
 
 /**

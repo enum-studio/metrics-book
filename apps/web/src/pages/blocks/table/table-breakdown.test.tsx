@@ -439,6 +439,17 @@ it("a table without a breakdown has no button to open a row", async () => {
   expect(served.queries).toEqual([]);
 });
 
+it("marks a part whose value is a state", async () => {
+  await open("", TABLE, {
+    value_names: { "products.sub_category": { tones: { Boots: "watch" } } },
+  });
+  await press("Show Footwear by sub category");
+  const marked = [...document.querySelectorAll(".data-part .value-tone")];
+  expect(
+    marked.map((each) => [each.textContent, each.getAttribute("data-tone")]),
+  ).toEqual([["Boots", "watch"]]);
+});
+
 it("draws a part's name as something to read when its value has a description", async () => {
   await open("", TABLE, {
     value_names: {

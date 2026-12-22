@@ -436,7 +436,7 @@ def tagged_fields(
 
 
 def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[Finding]:
-    """Refuses an order or names over the values of a dimension that carries a
+    """Refuses an order, tones or names over the values of a dimension that carries a
     policy tag. Both hold the values as written and reach readers with a page,
     where a query would mask them."""
     path = root / "semantic" / METRIC_VALUES
@@ -448,6 +448,12 @@ def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[F
             codes.POLICY_TAGS_VALUE_ORDER_TAGGED,
             "An order is",
             "its values sort on their own",
+        ),
+        (
+            "value_tones",
+            codes.POLICY_TAGS_VALUE_TONES_TAGGED,
+            "Tones are",
+            "its values need no colour",
         ),
         (
             "value_names",
@@ -526,12 +532,14 @@ def _entity_keys_tagged(
             model = key.rpartition(".")[0]
             # A row can open its page by its model's own key in place of the
             # field the table is written with.
+            # A bare name is that of any field so named.
             for name in (
-                key,
+                *([key] if model else ()),
                 *(
                     name
                     for name, field in dimensions
-                    if field.primary_key and field.owner == model and name != key
+                    if (field.primary_key and field.owner == model and name != key)
+                    or (not model and field.name == key)
                 ),
             ):
                 if key in declared or not (tags := sorted(tags_of(name))):
@@ -543,7 +551,7 @@ def _entity_keys_tagged(
                         (
                             number
                             for number, line in enumerate(text.splitlines(), 1)
-                            if key in line
+                            if key in line or f" {key.rpartition('.')[2]}" in line
                         ),
                         None,
                     ),

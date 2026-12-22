@@ -29,7 +29,7 @@ from metrics_book.kit.files import BLOCK_SUFFIX, BLOCKS_FOLDER, PAGES_FOLDER
 from metrics_book.kit.variants import check_variants
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
-from metrics_book.palettes import Finding
+from metrics_book.palettes import TONE_ROLES, Finding
 
 # The one list of properties each literal check reads, shared with the SPA's own
 # test (apps/web/src/look_tokens.test.ts).
@@ -118,6 +118,7 @@ ROLE_PROPERTIES: dict[str, tuple[str, ...]] = {
     ),
     **{f"cat-{n}": ("fill", "stroke") for n in range(1, 9)},
     **{f"seq-{n}": ("fill", "background") for n in range(1, 8)},
+    **dict.fromkeys(TONE_ROLES, ("fill", "stroke", "background")),
     **dict.fromkeys(("better", "worse", "warning"), ("color",)),
 }
 # The role a property's family takes when the one used is outside its row.
