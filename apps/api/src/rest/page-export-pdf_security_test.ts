@@ -1031,140 +1031,176 @@ it("refuses a page block whose dataset the export did not pin, and never queries
   expect(results.rows).toEqual([]);
 });
 
-it("names an entity with no row in the period, by the export's own recorded query alone", async () => {
-  const dataset = RULE.metric.dataset;
-  const key = "fct_orders_base__orders.order";
-  const label = "fct_orders_base__orders.order_number";
-  const [first] = pages.pages;
-  if (!first) throw new Error("Missing test page");
-  const page = {
-    ...first,
-    path: "orders/[order]",
-    title: "Order",
-    tab: "Order",
-    parameter: "order",
-    dimension: key,
-    filters: [],
-    // The label is first read from a dataset no block of the page reads.
-    entity_datasets: ["ecommerce_profit", dataset],
-    entity_label: {
-      dimension: label,
-      dataset: "ecommerce_profit",
-      datasets: ["ecommerce_profit", dataset],
-    },
-  };
-  pages.pages.push(page);
-  onTestFinished(() => {
-    pages.pages.splice(pages.pages.indexOf(page), 1);
-  });
-  const reads: Parameters<QueryService["queryDataset"]>[1][] = [];
-  // Years after the sample's last order.
-  const app = application(undefined, {
-    now: () => new Date("2035-06-15T12:00:00Z"),
-    onRead: (input) => reads.push(input),
-  });
-  const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
-  const answered = z.object({
-    result: z.object({ records: z.array(z.array(z.unknown())) }),
-  });
-  const post = (path: string, headers: Record<string, string>, body: object) =>
-    from(app, path, {
-      method: "POST",
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify(body),
+it.each([
+  ["names an entity", undefined],
+  ["names and pictures an entity", "fct_orders_base__orders.sales_channel"],
+])(
+  "%s with no row in the period, by the export's own recorded queries alone",
+  async (_, image) => {
+    const dataset = RULE.metric.dataset;
+    const key = "fct_orders_base__orders.order";
+    const label = "fct_orders_base__orders.order_number";
+    const [first] = pages.pages;
+    if (!first) throw new Error("Missing test page");
+    const page = {
+      ...first,
+      path: "orders/[order]",
+      title: "Order",
+      tab: "Order",
+      parameter: "order",
+      dimension: key,
+      filters: [],
+      // The label is first read from a dataset no block of the page reads.
+      entity_datasets: ["ecommerce_profit", dataset],
+      entity_label: {
+        dimension: label,
+        dataset: "ecommerce_profit",
+        datasets: ["ecommerce_profit", dataset],
+      },
+      ...(image !== undefined && { header: { dataset, facts: [], image } }),
+    };
+    pages.pages.push(page);
+    onTestFinished(() => {
+      pages.pages.splice(pages.pages.indexOf(page), 1);
     });
-  const orders = await post(
-    "/api/v1/query",
-    { cookie: session, origin: BASE },
-    {
-      dataset,
-      aql: `explore { dimensions { key: ${key}, name: ${label} } }`,
-      limit: 1,
-      page_size: 1,
-    },
-  );
-  const [order, number] =
-    answered.parse(await orders.json()).result.records[0] ?? [];
-  if (typeof order !== "string") throw new Error("Expected an order");
-  const queuedExport = await post(
-    `/api/v1/pages/${encodeURIComponent(page.path)}/export`,
-    { cookie: session, origin: BASE },
-    { format: "pdf", filters: {}, parameter: order },
-  );
-  expect(queuedExport.status).toBe(202);
-  const { export_id } = queued.parse(await queuedExport.json());
-  const { rows } = await pool.query<{ required_filters: unknown }>(
-    "select required_filters from page_export where id=$1",
-    [export_id],
-  );
-  const recorded = z
-    .array(z.unknown())
-    .parse(rows[0]?.required_filters)
-    .flatMap((entry) => {
-      const parsed = z
-        .object({
-          entity_reads: z.array(
-            z.object({
-              dataset: z.string(),
-              aql: z.string(),
-              filters: z.array(z.unknown()),
-            }),
-          ),
-        })
-        .safeParse(entry);
-      return parsed.success ? parsed.data.entity_reads : [];
+    const reads: Parameters<QueryService["queryDataset"]>[1][] = [];
+    // Years after the sample's last order.
+    const app = application(undefined, {
+      now: () => new Date("2035-06-15T12:00:00Z"),
+      onRead: (input) => reads.push(input),
     });
-  // One query, on the export's own dataset, for this order and no other filter.
-  const entity = { field: key, operator: "is", values: [order] };
-  expect(recorded).toEqual([
-    {
-      dataset,
-      aql: `explore { dimensions { entity_key: ${key}, entity_name: ${label} } }`,
-      filters: [entity],
-    },
-  ]);
-  const aql = recorded[0]?.aql ?? "";
-  const render = createPageExportRender(fixture.built.auth);
-  const { access_token } = await render.exchange(await claim(export_id));
-  const bearer = { authorization: `Bearer ${access_token}` };
-  const read = await post(
-    `/api/v1/pages/orders/${encodeURIComponent(order)}/read`,
-    bearer,
-    { filters: {}, parameter: order },
-  );
-  expect(read.status).toBe(200);
-  const named = (await read.text())
-    .split("\n")
-    .filter((line) => line !== "")
-    .flatMap((line) => {
-      const parsed = z
-        .object({ block: z.literal("header"), answer: answered })
-        .safeParse(JSON.parse(line));
-      return parsed.success ? parsed.data.answer.result.records : [];
+    const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+    const answered = z.object({
+      result: z.object({ records: z.array(z.array(z.unknown())) }),
     });
-  expect(named).toEqual([[order, number]]);
-  // The page's numbers keep the pinned dates, on the same dataset.
-  const own = { filters: [entity], conditions: [], sorts: [], dateDrills: [] };
-  expect(reads.find((each) => each.aql === aql)?.input).toEqual(own);
-  const pinned = await pinnedConditions(export_id);
-  expect(pinned.length).toBeGreaterThan(0);
-  const others = reads.filter((each) => each.aql !== aql);
-  expect(others.length).toBeGreaterThan(0);
-  for (const each of others)
-    expect(each.input?.conditions).toEqual(
-      expect.arrayContaining(
-        pinned.map((entry) => ({ expr: entry.condition })),
-      ),
+    const post = (
+      path: string,
+      headers: Record<string, string>,
+      body: object,
+    ) =>
+      from(app, path, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const orders = await post(
+      "/api/v1/query",
+      { cookie: session, origin: BASE },
+      {
+        dataset,
+        aql: `explore { dimensions { key: ${key}, name: ${label}, picture: ${image ?? label} } }`,
+        limit: 1,
+        page_size: 1,
+      },
     );
-  // The renderer sends the very same query itself: it keeps the period.
-  const direct = await post("/api/v1/query", bearer, {
-    dataset,
-    aql,
-    input: own,
-  });
-  expect(direct.status).toBe(200);
-  expect(answered.parse(await direct.json()).result.records).toEqual([]);
-});
+    const [order, number, picture] =
+      answered.parse(await orders.json()).result.records[0] ?? [];
+    if (typeof order !== "string") throw new Error("Expected an order");
+    const queuedExport = await post(
+      `/api/v1/pages/${encodeURIComponent(page.path)}/export`,
+      { cookie: session, origin: BASE },
+      { format: "pdf", filters: {}, parameter: order },
+    );
+    expect(queuedExport.status).toBe(202);
+    const { export_id } = queued.parse(await queuedExport.json());
+    const { rows } = await pool.query<{ required_filters: unknown }>(
+      "select required_filters from page_export where id=$1",
+      [export_id],
+    );
+    const recorded = z
+      .array(z.unknown())
+      .parse(rows[0]?.required_filters)
+      .flatMap((entry) => {
+        const parsed = z
+          .object({
+            entity_reads: z.array(
+              z.object({
+                dataset: z.string(),
+                aql: z.string(),
+                filters: z.array(z.unknown()),
+              }),
+            ),
+          })
+          .safeParse(entry);
+        return parsed.success ? parsed.data.entity_reads : [];
+      });
+    // The export's own dataset, this order and no other filter: one query for the
+    // name, and one for the picture where the header names one.
+    const entity = { field: key, operator: "is", values: [order] };
+    const named = `explore { dimensions { entity_key: ${key}, entity_name: ${label} } }`;
+    const aqls = [
+      named,
+      ...(image === undefined
+        ? []
+        : [`explore { dimensions { entity_key: ${key}, value_0: ${image} } }`]),
+    ];
+    expect(recorded).toEqual(
+      aqls.map((aql) => ({ dataset, aql, filters: [entity] })),
+    );
+    const render = createPageExportRender(fixture.built.auth);
+    const { access_token } = await render.exchange(await claim(export_id));
+    const bearer = { authorization: `Bearer ${access_token}` };
+    const readOf = (parameter: string) =>
+      post(
+        `/api/v1/pages/orders/${encodeURIComponent(parameter)}/read`,
+        bearer,
+        { filters: {}, parameter },
+      );
+    expect((await readOf(`${order}0`)).status).toBe(401);
+    const read = await readOf(order);
+    expect(read.status).toBe(200);
+    const parts = (await read.text())
+      .split("\n")
+      .filter((line) => line !== "")
+      .flatMap((line) => {
+        const parsed = z
+          .object({
+            block: z.literal("header"),
+            part: z.string(),
+            answer: answered,
+          })
+          .safeParse(JSON.parse(line));
+        return parsed.success
+          ? [[parsed.data.part, parsed.data.answer.result.records]]
+          : [];
+      });
+    expect(Object.fromEntries(parts)).toEqual({
+      entity: [[order, number]],
+      ...(image !== undefined && {
+        image: [[order, picture]],
+      }),
+    });
+    // The page's numbers keep the pinned dates, on the same dataset.
+    const own = {
+      filters: [entity],
+      conditions: [],
+      sorts: [],
+      dateDrills: [],
+    };
+    for (const aql of aqls)
+      expect(reads.find((each) => each.aql === aql)?.input).toEqual(own);
+    const pinned = await pinnedConditions(export_id);
+    expect(pinned.length).toBeGreaterThan(0);
+    const others = reads.filter(({ aql }) => !aqls.includes(aql));
+    expect(others.length).toBeGreaterThan(0);
+    for (const each of others)
+      expect(each.input?.conditions).toEqual(
+        expect.arrayContaining(
+          pinned.map((entry) => ({ expr: entry.condition })),
+        ),
+      );
+    // The renderer sends the very same queries itself: they keep the period.
+    for (const aql of aqls) {
+      const direct = await post("/api/v1/query", bearer, {
+        dataset,
+        aql,
+        input: own,
+      });
+      expect(direct.status).toBe(200);
+      expect(answered.parse(await direct.json()).result.records).toEqual([]);
+    }
+  },
+);
 
 async function pinnedConditions(exportId: string) {
   const { rows } = await pool.query<{ required_filters: unknown }>(
