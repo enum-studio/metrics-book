@@ -510,6 +510,7 @@ palette.unknown
 partial_build_mart_unserved
 partial_build_synced_mart_skipped
 partial_build_unsupported
+partial_build_view_skipped
 perf_rules_invalid
 perf_rules_stale
 pins.limit

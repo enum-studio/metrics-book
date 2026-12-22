@@ -6,8 +6,9 @@ selection flags}, "answer": the path to write, "state": null or what the
 worker's baseline knows (baseline.state_request)}.
 
 One process parses the project once, into the target folder the build then
-reuses. With a state it writes the manifest a `state:` selector compares with,
-and then answers each query with `dbt ls` on the manifest it parsed.
+reuses. With a state it writes the manifest a `state:` selector compares with, and
+a second one where views are behind (views_manifest). It then answers each query
+with `dbt ls` on the manifest it parsed.
 
 dbt compares a node's own file and configuration. What it calls and reads is
 compared here, by one rule: a node whose data was built from macros, parents or
@@ -87,6 +88,8 @@ COLUMNS_READ = re.compile(
 )
 # Prose about a column. Every other field counts, the ones a later dbt adds too.
 COLUMN_PROSE = frozenset({"description", "doc_blocks"})
+# Beside the state manifest, where views_manifest goes when it holds more.
+VIEWS_FOLDER = "views"
 SOURCE_FIELDS = ("database", "schema", "identifier", "quoting", "external")
 
 
@@ -336,6 +339,28 @@ def state_manifest(
     return manifest, hooks_changed, sorted(overrides_changed)
 
 
+def views_manifest(
+    state: Mapping[str, Any], parsed: Mapping[str, Any], manifest: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The state manifest with the views too whose data is behind but whose SQL is
+    known, so dbt says of each only whether the view itself changed."""
+    nodes = dict(manifest["nodes"])
+    for built in state["halves"]:
+        if built["views"]:
+            comparison = Comparison(built, parsed)
+            nodes |= {
+                unique_id: node
+                for unique_id, node in built["views"].items()
+                if comparison.same(
+                    unique_id,
+                    node,
+                    parsed["nodes"].get(unique_id),
+                    comparison.overrides,
+                )
+            }
+    return {**manifest, "nodes": nodes}
+
+
 def ask(runner: "dbtRunner", argv: list[str]) -> list[str] | None:
     """The unique ids `dbt ls` lists; it prints them too, which no log needs."""
     output = io.StringIO()
@@ -386,12 +411,18 @@ def main() -> None:
     if parsed.success and isinstance(parsed.result, Manifest):
         target = Path(shared[shared.index("--target-path") + 1])
         if request["state"] is not None:
-            manifest, hooks_changed, overrides_changed = state_manifest(
-                request["state"], json.loads((target / "manifest.json").read_text())
-            )
-            folder = Path(request["state"]["folder"])
+            state = request["state"]
+            now = json.loads((target / "manifest.json").read_text())
+            manifest, hooks_changed, overrides_changed = state_manifest(state, now)
+            folder = Path(state["folder"])
             folder.mkdir()
             (folder / "manifest.json").write_text(json.dumps(manifest))
+            if any(built["views"] for built in state["halves"]):
+                views = folder / VIEWS_FOLDER
+                views.mkdir()
+                (views / "manifest.json").write_text(
+                    json.dumps(views_manifest(state, now, manifest))
+                )
         runner = dbtRunner(manifest=parsed.result)
         quiet = warnings_are_errors()
         quiet_flags, quiet_environment = QUIET[quiet]

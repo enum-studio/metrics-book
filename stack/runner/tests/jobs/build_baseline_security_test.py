@@ -33,7 +33,7 @@ from metrics_book.project import Project
 from metrics_book_runner import dbt_select
 from metrics_book_runner.artifacts import MAX_BYTES, ArtifactError
 from metrics_book_runner.jobs import chain, policy_tag_lineage, publish, transform
-from metrics_book_runner.warehouses import Warehouse
+from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 pytestmark = pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
@@ -203,6 +203,131 @@ def test_a_mart_whose_mask_a_macro_finds_by_name_is_built_again_when_it_changes(
     assert served_emails(warehouse) == [HASHED]
 
 
+STG_PEOPLE = "model.runner_fixture.stg_people"
+RAW_PEOPLE = "model.runner_fixture.raw_people"
+VIEW = "{{ config(materialized='view') }} "
+HASH_EMAIL = "select md5(email) as email from {{ ref('raw_people') }}"
+
+
+def add_viewed_people(project: Project) -> None:
+    """A table with an email, a view that passes it on and a mart over the view."""
+    write_model(project, "staging/raw_people", f"select '{EMAIL}' as email")
+    write_model(
+        project,
+        "staging/stg_people",
+        VIEW + "select email from {{ ref('raw_people') }}",
+    )
+    write_model(
+        project, "marts/fct_people", "select email from {{ ref('stg_people') }}"
+    )
+
+
+def refused_views(runs: Runs, arguments: dict[str, object]) -> tuple[str, str]:
+    """The views a partial run is refused for, before it builds, and its advice."""
+    context = runs.start("chain")
+    context.args = arguments
+    with pytest.raises(RefusalError) as refused:
+        transform.run(context)
+    ended(context, str(refused.value))
+    (refusal,) = refused.value.refusals
+    assert refusal.code == "partial_build_view_skipped"
+    (selected,) = steps(context.run_id)
+    assert (selected.name, selected.status) == ("dbt select", "failed")
+    return str(refusal.value), refusal.suggestion or ""
+
+
+def hash_in_its_own_file(project: Project) -> None:
+    write_model(project, "staging/stg_people", VIEW + HASH_EMAIL)
+
+
+def hash_as_a_table(project: Project) -> None:
+    """The warehouse still has the view of the last build under this name."""
+    write_model(project, "staging/stg_people", HASH_EMAIL)
+
+
+@pytest.mark.parametrize("edit", [hash_in_its_own_file, hash_as_a_table])
+def test_a_selection_never_serves_a_changed_view_it_left_out(
+    runs: Runs, warehouse: Warehouse, edit: Callable[[Project], None]
+) -> None:
+    """The new SQL hashes the email, so the policy tag check would clear it, while
+    the mart is built over the old view, which does not."""
+    add_viewed_people(runs.project)
+    chained(runs, {})
+    assert served_emails(warehouse) == [EMAIL]
+    served = served_run(warehouse)
+
+    edit(runs.project)
+    left_out, advice = refused_views(runs, {"select": "raw_people fct_people"})
+    assert left_out == STG_PEOPLE
+    assert "add to select: stg_people." in advice
+    left_out, advice = refused_views(runs, {"exclude": "stg_people"})
+    assert left_out == STG_PEOPLE
+    assert advice.endswith("in the same run: leave them out of exclude.")
+    assert served_run(warehouse) == served
+
+    chained(runs, {"select": "raw_people stg_people fct_people"})
+    assert served_emails(warehouse) == [HASHED]
+
+
+def test_a_view_is_refused_for_the_sql_of_an_ephemeral_model_it_inlines(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    add_viewed_people(runs.project)
+    inlined = "{{ config(materialized='ephemeral') }} select {} as email from "
+    raw = "{{ ref('raw_people') }}"
+    write_model(
+        runs.project, "staging/eph_people", inlined.replace("{}", "email") + raw
+    )
+    write_model(
+        runs.project,
+        "staging/stg_people",
+        VIEW + "select email from {{ ref('eph_people') }}",
+    )
+    chained(runs, {})
+    write_model(
+        runs.project, "staging/eph_people", inlined.replace("{}", "md5(email)") + raw
+    )
+
+    # dbt itself says the view did not change.
+    assert refused_views(runs, {"select": "fct_people"})[0] == STG_PEOPLE
+    chained(runs, dict(CHANGED))
+    assert served_emails(warehouse) == [HASHED]
+
+
+def test_a_view_that_is_only_behind_may_be_left_out_until_its_sql_changes(
+    runs: Runs,
+) -> None:
+    add_viewed_people(runs.project)
+    chained(runs, {})
+    write_model(runs.project, "staging/raw_people", f"select '{EMAIL}' || '' as email")
+    assert chained(runs, {"select": "raw_people"}) == {RAW_PEOPLE}
+    # Again from the bundle that run left, as the refresh after a saved record does.
+    assert chained(runs, {"select": "raw_people"}) == {RAW_PEOPLE}
+
+    hash_in_its_own_file(runs.project)
+    assert refused_views(runs, {"select": "raw_people"})[0] == STG_PEOPLE
+    # What the refused runs left is still what a state: run compares with.
+    assert chained(runs, dict(CHANGED)) == {STG_PEOPLE, FCT_PEOPLE}
+
+
+def test_a_view_nothing_on_record_explains_is_refused_until_it_is_built(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    add_viewed_people(runs.project)
+    # Nothing was ever built, so no view is left to read.
+    with pytest.raises(WarehouseRefusal) as unserved:
+        transformed(runs, {"select": "raw_people stg_orders+"})
+    assert unserved.value.code == "partial_build_mart_unserved"
+
+    assert refused_views(runs, {"select": "raw_people"})[0] == STG_PEOPLE
+    chained(runs, {})
+    served = runs.start("chain")
+    served.run_id = served_run(warehouse)
+    rewrite_bundle(served, stale_list)
+    assert refused_views(runs, {"select": "raw_people"})[0] == STG_PEOPLE
+    chained(runs, {"select": "raw_people config.materialized:view"})
+
+
 def no_macro_sql(bundle: dict[str, Any]) -> None:
     del next(iter(bundle["manifest"]["macros"].values()))["macro_sql"]
 
@@ -219,9 +344,13 @@ def stale_list(bundle: dict[str, Any]) -> None:
     bundle["baseline"]["stale"] = [FCT_PEOPLE]
 
 
+def view_numbers(bundle: dict[str, Any]) -> None:
+    bundle["baseline"]["views"] = [1]
+
+
 @pytest.mark.usefixtures("built_runs")
 @pytest.mark.parametrize(
-    "edit", [no_macro_sql, nameless_source, column_list, stale_list]
+    "edit", [no_macro_sql, nameless_source, column_list, stale_list, view_numbers]
 )
 def test_a_malformed_saved_manifest_refuses_a_state_run_and_a_whole_build_repairs_it(
     runs: Runs, warehouse: Warehouse, edit: Callable[[dict[str, Any]], None]

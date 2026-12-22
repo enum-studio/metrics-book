@@ -154,6 +154,7 @@ def saved(run_id: str, manifest: Manifest, **changes: Any) -> Saved:
         changes.get("stale", {}),
         dict.fromkeys(EVERY, "first") | changes.get("versions", {}),
         {"vars": changes.get("vars", "v1")},
+        views=frozenset(changes.get("views", ())),
     )
 
 
@@ -800,6 +801,116 @@ def test_what_a_build_leaves_behind_is_what_changed_and_did_not_pass(
     }
     # No results at all: everything it was building is in doubt.
     assert set(left({}, None)["stale"]) == EVERY
+
+
+def viewed(parsed: Manifest, *views: str) -> Manifest:
+    manifest = copy.deepcopy(parsed)
+    for unique_id in views:
+        manifest["nodes"][unique_id]["config"]["materialized"] = "view"
+    return manifest
+
+
+def test_a_build_says_which_views_behind_still_hold_the_sql_of_its_manifest(
+    parsed: Manifest,
+) -> None:
+    manifest = viewed(parsed, FCT_ORDERS, FCT_ITEMS)
+
+    def views(
+        results: Mapping[str, str], building: set[str], changed_sql: set[str] | None
+    ) -> object:
+        return baseline.after_build(
+            "second",
+            manifest,
+            results,
+            {"vars": "v1"},
+            start=after(manifest),
+            building=building,
+            changed=EVERY,
+            changed_sql=changed_sql,
+        )["views"]
+
+    # The mart over items changed itself, and the table is no view.
+    assert views({}, set(), {FCT_ITEMS}) == [FCT_ORDERS]
+    # Skipped is not built. Failed, cut off or without dbt's answer is not known.
+    orders = {FCT_ORDERS}
+    assert views({FCT_ORDERS: "skipped"}, orders, {FCT_ITEMS}) == [FCT_ORDERS]
+    assert views({FCT_ORDERS: "error"}, orders, {FCT_ITEMS}) == []
+    assert views({}, orders, {FCT_ITEMS}) == []
+    assert views({}, set(), None) == []
+
+
+def test_a_view_behind_is_known_until_a_run_was_cut_off_or_another_is_served(
+    parsed: Manifest,
+) -> None:
+    both = {STG_ITEMS, FCT_ITEMS}
+    manifest = viewed(parsed, *both)
+    behind = dict.fromkeys(both, True)
+    run = saved("first", manifest, stale=behind, views=both)
+    assert set(baseline.compose(run, run, [], "v1").views) == both
+    # A mart is restored from the served run, whatever was cut off since.
+    for cut_off in (both, None):
+        assert set(baseline.compose(run, run, [cut_off], "v1").views) == {FCT_ITEMS}
+    # A served mart may inline what the latest build has other SQL of.
+    latest = saved("second", manifest, stale=behind, views=both)
+    assert set(baseline.compose(run, latest, [], "v1").views) == {STG_ITEMS}
+
+
+def test_a_view_behind_is_compared_on_its_own_sql_alone(
+    shop: Shop,
+) -> None:
+    config = "{{ config(materialized='view') }} "
+    shop.write("models/marts/fct_items.sql", config + MODELS["marts/fct_items"])
+    shop.answer()
+    run = saved("first", shop.manifest(), stale={FCT_ITEMS: True}, views={FCT_ITEMS})
+    start = baseline.compose(run, run, [], "v1")
+
+    def own_changes() -> list[str] | None:
+        folder = shop.root / f"state{shop.asked + 1}" / dbt_select.VIEWS_FOLDER
+        flags = ("--select", "state:modified", "--state", str(folder))
+        return shop.answer(start, *flags)[0]
+
+    # For a state: selector it is behind, and its own SQL is the same.
+    assert shop.changed(start) == {FCT_ITEMS}
+    assert own_changes() == []
+    shop.write("models/marts/fct_items.sql", config + "select 2 as item_id")
+    assert own_changes() == [FCT_ITEMS]
+
+
+def test_a_parent_with_another_table_or_other_inlined_sql_changes_a_nodes_sql(
+    parsed: Manifest,
+) -> None:
+    start = after(parsed)
+    assert baseline.with_changed_sql(start, parsed, set()) == set()
+    # A changed table is read as before. One under another name is not.
+    assert baseline.with_changed_sql(start, parsed, {STG_ORDERS}) == {STG_ORDERS}
+    renamed = copy.deepcopy(parsed)
+    renamed["nodes"][STG_ORDERS]["relation_name"] = '"other"."stg_orders"'
+    assert baseline.with_changed_sql(start, renamed, set()) == {FCT_ORDERS}
+    inlined = copy.deepcopy(parsed)
+    inlined["nodes"][STG_ORDERS]["config"]["materialized"] = "ephemeral"
+    assert baseline.with_changed_sql(start, inlined, set()) == {FCT_ORDERS}
+    assert baseline.with_changed_sql(after(inlined), parsed, set()) == {FCT_ORDERS}
+    # Through one ephemeral model into the next.
+    inlined["nodes"][FCT_ORDERS]["config"]["materialized"] = "ephemeral"
+    inlined["nodes"][FCT_ITEMS]["depends_on"]["nodes"] = [FCT_ORDERS]
+    everything = {STG_ORDERS, FCT_ORDERS, FCT_ITEMS}
+    start = after(inlined)
+    assert baseline.with_changed_sql(start, inlined, {STG_ORDERS}) == everything
+
+
+def test_only_a_view_the_warehouse_may_still_have_is_left_out_with_other_sql(
+    parsed: Manifest,
+) -> None:
+    start = after(viewed(parsed, STG_ITEMS, STG_PEOPLE))
+    now = viewed(parsed, STG_ORDERS)
+    now["nodes"][STG_PEOPLE]["config"]["materialized"] = "ephemeral"
+    # A view now, and one that was a view and is a table now. Not a table, nor
+    # what nothing reads a relation of any more.
+    assert baseline.left_out_views(start, now, set(), EVERY) == [STG_ITEMS, STG_ORDERS]
+    assert baseline.left_out_views(start, now, {STG_ITEMS}, EVERY) == [STG_ORDERS]
+    assert baseline.left_out_views(start, now, set(), {STG_ITEMS}) == [STG_ITEMS]
+    # Without an answer or a baseline every view is in doubt.
+    assert baseline.left_out_views(None, now, set(), None) == [STG_ORDERS]
 
 
 def test_old_rows_are_named_for_every_changed_incremental_model_that_has_some(

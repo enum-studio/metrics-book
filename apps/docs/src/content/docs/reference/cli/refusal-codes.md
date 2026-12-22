@@ -112,6 +112,7 @@ and add a line under Changes. Do not delete the row.
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
+| `partial_build_view_skipped` | current |
 | `quality.documentation_missing` | current |
 | `quality.freshness_missing` | current |
 | `quality.manifest_unavailable` | current |

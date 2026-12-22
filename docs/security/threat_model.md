@@ -8007,6 +8007,16 @@ guard in Phase 7.
   A selected run builds the marts a sync sends, and one whose `exclude` names
   such a mart is refused (`partial_build_synced_mart_skipped`), so a sync's
   evidence is always its mart's own build and tests.
+  A selected run that leaves out a view whose compiled SQL changed is refused
+  before dbt builds (`partial_build_view_skipped`). The warehouse would run the
+  view's old SQL over the parents the run builds, while the policy tag check
+  traces the SQL this commit compiles, so it could clear a tag the old view still
+  carries. The worker takes dbt's comparison and adds the nodes that inline a
+  changed ephemeral model or read a parent under another name
+  (`baseline.with_changed_sql`). A view with no record of the SQL it was made with
+  is refused too. As for every other answer of the select step, a project that lies
+  there can hide its own view. SQL that depends on an environment variable or on
+  what a macro reads from the warehouse at compile is not compared.
 Selectors reach dbt only from `mbr run --args`inside the jobs container, as
 one argv element each in dbt's selector syntax.
 The worker still opens catalogs it authored in protected config. It never
