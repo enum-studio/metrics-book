@@ -270,11 +270,15 @@ def _chain(
 
 
 def _loaded(
-    context: JobContext, monkeypatch: pytest.MonkeyPatch, served: str
+    context: JobContext,
+    monkeypatch: pytest.MonkeyPatch,
+    served: str,
+    renamed: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """The load date of each raw table: orders is read by stg_orders, that by
     fct_orders and that by fct_daily; refunds by fct_refunds, and by a model new
-    in this commit that nothing has built."""
+    in this commit that nothing has built. `renamed` gives models new names."""
+    names = {model: model for model in (*MODELS, "fct_new")} | (renamed or {})
     graph = Graph(
         [
             Node("source:shop", "source", "source", "shop"),
@@ -290,15 +294,15 @@ def _loaded(
                     model,
                     attrs={"unique_id": f"model.example.{model}"},
                 )
-                for model in (*MODELS, "fct_new")
+                for model in names.values()
             ),
         ],
         [
-            Edge(f"dbt_model:{child}", parent, "table", "depends_on")
+            Edge(f"dbt_model:{names[child]}", parent, "table", "depends_on")
             for child, parent in (
                 ("stg_orders", "raw_table:raw_shop.orders"),
-                ("fct_orders", "dbt_model:stg_orders"),
-                ("fct_daily", "dbt_model:fct_orders"),
+                ("fct_orders", f"dbt_model:{names['stg_orders']}"),
+                ("fct_daily", f"dbt_model:{names['fct_orders']}"),
                 ("fct_refunds", "raw_table:raw_shop.refunds"),
                 ("fct_new", "raw_table:raw_shop.refunds"),
             )
@@ -336,6 +340,19 @@ def test_a_load_is_no_news_to_a_model_the_build_skipped(
     # Once one build takes them all along, the load counts.
     served = _chain(context, 24)
     assert _loaded(context, monkeypatch, served)["orders"] == "2026-12-24"
+
+
+def test_a_deploy_that_renames_a_skipped_model_clears_no_warning(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _chain(context, 11)
+    # fct_daily is built on the fct_orders of day 11.
+    served = _chain(context, 21, ("fct_orders",))
+    monkeypatch.setattr(context, "git_sha", "f" * 40)
+    assert (
+        _loaded(context, monkeypatch, served, {"fct_orders": "fct_orders_v2"})["orders"]
+        == "2026-12-11"
+    )
 
 
 def test_a_publication_with_no_build_on_record_dates_nothing_behind_it(

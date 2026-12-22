@@ -68,7 +68,8 @@ def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str
         return {}
     if not history or history[0].run_id != publication:
         return _unread("the warehouse serves a run the publish history does not end in")
-    builds = _builds(context.connection, [run.run_id for run in history], graph)
+    publications = [run.run_id for run in history]
+    builds = _builds(context.connection, publications, context.git_sha, graph)
     if not builds:
         return _unread("the served run has no passed build on record")
     return {
@@ -91,6 +92,8 @@ class Build:
     began: datetime
     # No selection: it built every model of the project.
     whole: bool
+    # It ran at the commit the graph describes, so the graph names its models.
+    of_graph: bool
     # When it finished each model it built, by graph node id.
     models: dict[str, datetime]
 
@@ -107,30 +110,30 @@ def _models(graph: Graph) -> dict[str, str]:
 
 
 def _builds(
-    connection: Connection, publications: list[str], graph: Graph
+    connection: Connection, publications: list[str], git_sha: str, graph: Graph
 ) -> list[Build]:
     """The builds that made what is served, newest first: the served one, and
     behind partial ones each earlier one, up to the last that built the whole
     project. They stop before a publication with no build on record, since what
     it built is not known."""
-    recorded: dict[str, tuple[datetime, bool]] = {
-        run_id: (began, whole)
-        for run_id, began, whole in connection.execute(
+    recorded: dict[str, tuple[datetime, bool, bool]] = {
+        run_id: (began, whole, of_graph)
+        for run_id, began, whole, of_graph in connection.execute(
             "select distinct on (s.run_id) s.run_id::text, s.started_at, "
-            "not coalesce(s.detail ? 'selection', false) "
+            "not coalesce(s.detail ? 'selection', false), r.git_sha=%s "
             "from run_step s join run r on r.id=s.run_id "
             "where s.run_id=any(%s::uuid[]) and r.trigger<>'bench' "
             "and s.kind='dbt_build' and s.name=%s and s.status='passed' "
             "order by s.run_id, s.id desc",
-            (publications, BUILD_STEP),
+            (git_sha, publications, BUILD_STEP),
         )
     }
     made: dict[str, Build] = {}
     for publication in publications:
         if publication not in recorded:
             break
-        began, whole = recorded[publication]
-        made[publication] = Build(began, whole, {})
+        began, whole, of_graph = recorded[publication]
+        made[publication] = Build(began, whole, of_graph, {})
         if whole:
             break
     nodes = _models(graph)
@@ -165,7 +168,11 @@ def _read_by(graph: Graph, builds: list[Build]) -> dict[str, datetime]:
     served model that reads it, through any number of models: the start of the
     newest build that made all of them in one run. A build that skipped one
     serves its old rows, or built another on them, so a load since is no news to
-    every reader. A table no known build made all the readers of has no time."""
+    every reader. A table no known build made all the readers of has no time.
+
+    The graph cannot tell what a partial build of another commit skipped: a model
+    may have been renamed or removed since. Behind a deploy only the last whole
+    build counts, until the next chain."""
     children: dict[str, list[str]] = {}
     for edge in graph.edges:
         if edge.edge_type == "depends_on" and edge.level == "table":
@@ -187,8 +194,10 @@ def _read_by(graph: Graph, builds: list[Build]) -> dict[str, datetime]:
                     readers.add(child)
                     pending.append(child)
         readers &= built
+        of_graph = True
         for build in builds:
-            if build.whole or readers <= build.models.keys():
+            of_graph = of_graph and build.of_graph
+            if build.whole or (of_graph and readers <= build.models.keys()):
                 limits[table.id] = build.began
                 break
     return limits

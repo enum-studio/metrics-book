@@ -472,8 +472,10 @@ A partial build serves the models it skipped with their old rows, and may build
 others on them. So a raw table takes the last load before the newest build that
 made every model reading it, through any number of models, in one run: a chain
 with a selection that loaded new rows clears no warning on what it did not
-build. That can date a table too old for the models it did build, until the
-next whole build, which every scheduled chain is.
+build. After a deploy of a new commit only the last whole build counts, since
+a model that a partial one skipped may have been renamed or removed. Both can
+date a table too old for the models that were built, until the next whole
+build, which every scheduled chain is.
 
 A failed load of a source may have written some of its rows, so only its loads
 after the last failure count. A source that failed and has since passed with 0
