@@ -414,10 +414,13 @@ project's policies. The Metrics Book holds two guides: how the shop makes
 money (the one sum, where a euro goes, what moves sales, the eight areas and
 three cautions) and reading a metric name.
 
-Pages use built-in blocks. The management overview uses the level 2
-`step_chart` drawing to compare discrete monthly totals without interpolating
-a slope between months. The built-in trend does not draw horizontal steps.
-Its data stays in the built-in trend and the script runs in the report frame.
+Pages use built-in blocks. Retention draws its cohorts as a heat table with
+the pivot block. The profit and overview pages draw the walk between sales
+figures with `net_sales_walk`, and four pages draw plan against actual with
+`bullet`. The inventory page draws the stock value at each month's end with
+`step_chart`: stock is a level that holds, and the built-in trend draws a slope
+between months. The data of all three stays in the built-in trend and the
+scripts run in the report frame.
 Orders have fulfillment segments, search, CSV,
 row actions and notes with history. Products have an entity page and notes.
 The order page includes a printable statement. Period and comparison filters

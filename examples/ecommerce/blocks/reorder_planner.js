@@ -21,7 +21,7 @@ const money = new Intl.NumberFormat("en", {
 const style = document.createElement("style");
 style.textContent = `
   html, body { height: 100%; margin: 0 }
-  .planner { height: 100%; display: flex; flex-direction: column; gap: var(--mb-space-4); box-sizing: border-box; padding: var(--mb-space-4) var(--mb-space-6) 0 }
+  .planner { height: 100%; display: flex; flex-direction: column; gap: var(--mb-space-4); box-sizing: border-box; padding: var(--mb-space-4) var(--mb-space-6) 0; font: 400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text); color: var(--mb-ink) }
   .controls { display: flex; flex-wrap: wrap; gap: var(--mb-space-3) var(--mb-space-6); align-items: end }
   .control { display: grid; gap: var(--mb-space-1); border: 0; margin: 0; padding: 0; min-width: 0 }
   .control > span, .control > legend { padding: 0; margin: 0 0 var(--mb-space-1); color: var(--mb-ink-secondary) }

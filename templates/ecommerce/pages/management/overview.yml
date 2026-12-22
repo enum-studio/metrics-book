@@ -21,13 +21,32 @@ sections:
       - alerts:
           rules:
             - net_sales_down
-  - title: Monthly net sales
+  - title: Sales and orders against plan
+    hint: A bar is one month and the line across it is the plan. A full bar reached its plan, a light one did not. Hover a bar for both numbers.
     blocks:
       - trend:
+          grain: month
+          annotations: false
+          draw: bullet
           metrics:
             - total_net_sales_excl_vat
+            - plan_total_net_sales_excl_vat
+            - plan_variance_of_total_net_sales_excl_vat
+            - number_of_orders
+            - plan_number_of_orders
+            - plan_variance_of_number_of_orders
+  - title: What moved net sales
+    hint: From net sales in the comparison period to this one, through the number of orders, what an order was worth and refunds. The two total bars are cut short at the left, so the steps between them can be seen.
+    blocks:
+      - trend:
           grain: month
-          draw: step_chart
+          annotations: false
+          draw: net_sales_walk
+          metrics:
+            - total_net_sales_excl_vat
+            - number_of_orders
+            - total_net_sales_before_refunds_excl_vat
+            - total_refunds_excl_vat
   - title: Where sales grow and fall
     blocks:
       - table:
@@ -47,13 +66,3 @@ sections:
             - average_order_value_excl_vat
             - share_of_total_net_sales_excl_vat
           totals: true
-  - title: Sales and orders against plan
-    blocks:
-      - trend:
-          grain: month
-          annotations: false
-          metrics:
-            - plan_variance_of_total_net_sales_excl_vat
-            - plan_total_net_sales_excl_vat
-            - plan_variance_of_number_of_orders
-            - plan_number_of_orders
