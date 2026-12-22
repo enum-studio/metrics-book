@@ -100,7 +100,8 @@ def test_a_reader_cannot_write_to_the_lake(loaded: DuckdbWarehouse) -> None:
 
 @pytest.mark.parametrize("kind", ["link", "fifo"])
 @pytest.mark.parametrize(
-    "name", ["raw_lake.ducklake", "raw_lake.ducklake.wal", "planted"]
+    "name",
+    ["raw_lake.ducklake", "raw_lake.ducklake.wal", "planted", "x\nremove $(build)"],
 )
 def test_a_planted_link_or_fifo_is_refused_before_anything_opens_it(
     loaded: DuckdbWarehouse, tmp_path: Path, kind: str, name: str
@@ -117,8 +118,11 @@ def test_a_planted_link_or_fifo_is_refused_before_anything_opens_it(
         os.mkfifo(planted)
 
     # The path alone: whoever removes the folder it is in loses every load.
-    with pytest.raises(WarehouseError, match=f"{re.escape(str(planted))} is not what"):
+    # Quoted, as a step chose the name: no line or command of its own gets out.
+    quoted = re.escape(repr(str(planted)))
+    with pytest.raises(WarehouseError, match=f"{quoted} is not what") as refused:
         loaded.refuse_unsafe_build_file()
+    assert "\n" not in str(refused.value)
     with pytest.raises(WarehouseError):
         loaded.refuse_moved_raw("raw_other", in_lake=False)
     assert loaded.read_model_previews(VIEW) == {}

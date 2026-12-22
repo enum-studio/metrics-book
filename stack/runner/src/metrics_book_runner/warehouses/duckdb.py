@@ -3901,8 +3901,8 @@ def invalid_saved_marts(run: str) -> WarehouseError:
 
 def build_file_unsafe(path: Path) -> WarehouseError:
     return WarehouseError(
-        f"build_file_unsafe: {path} is not what DuckDB leaves there; a step planted "
-        "it, so treat it as an incident and remove it"
+        f"build_file_unsafe: {str(path)!r} is not what DuckDB leaves there; a step "
+        "planted it, so treat it as an incident and remove it"
     )
 
 
@@ -3915,9 +3915,10 @@ def refuse_planted_in(folder: Path) -> None:
         raise build_file_unsafe(Path(error.filename or folder)) from error
     if planted is not None:
         raise WarehouseError(
-            f"build_file_unsafe: {planted} is not what a load leaves there; a step "
-            "planted it, so treat it as an incident and remove that path alone: the "
-            f"rest of {folder} is loaded data (docs/operations/serving-state.md)"
+            # Quoted: a step chose the name, and it may hold a newline or a command.
+            f"build_file_unsafe: {str(planted)!r} is not what a load leaves there; "
+            "a step planted it, so treat it as an incident and remove that path alone: "
+            f"the rest of {folder} is loaded data (docs/operations/serving-state.md)"
         )
 
 
