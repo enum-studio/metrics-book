@@ -150,7 +150,8 @@ describe("a trend's ranges", () => {
   });
 
   it("compares a month trend without a window a year earlier under the previous period", () => {
-    expect(trendRanges({ grain: "month" }, page())).toEqual({
+    const month = { grain: "month", grain_switch: false };
+    expect(trendRanges(month, page())).toEqual({
       grain: "month",
       range: { start: "2026-12-01", end: "2026-12-05" },
       comparison: { start: "2025-12-01", end: "2025-12-05" },
@@ -163,7 +164,8 @@ describe("a trend's ranges", () => {
       { period: "last_month" },
       { today: "2025-03-10", weekStarts: "monday" },
     );
-    expect(trendRanges({ grain: "month" }, leap).comparison).toEqual({
+    const month = { grain: "month", grain_switch: false };
+    expect(trendRanges(month, leap).comparison).toEqual({
       start: "2024-02-01",
       end: "2024-02-29",
     });
@@ -322,6 +324,38 @@ describe("a reader's step", () => {
     expect(trendSteps(inputs, page(search))).toEqual(steps);
   });
 
+  it.each([
+    // Three points or more: the author's step.
+    [{ grain: "month" }, { period: "last_quarter" }, "month"],
+    [{ grain: "week" }, MONTH, "week"],
+    // Fewer: the finest step the trend offers.
+    [{ grain: "month" }, MONTH, "day"],
+    [{ grain: "month" }, { period: "last_7_days" }, "day"],
+    [{ grain: "week" }, { period: "last_7_days" }, "day"],
+    [{ grain: "month", finest_grain: "week" }, MONTH, "week"],
+    // No step gives three, or no other step is offered.
+    [{ grain: "month" }, { period: "yesterday" }, "month"],
+    [{ grain: "month", finest_grain: "month" }, MONTH, "month"],
+    [{ grain: "month", grain_switch: false }, MONTH, "month"],
+    [{ grain: "month", draw: "own_chart" }, MONTH, "month"],
+    // A window holds the points its author chose.
+    [{ grain: "month", window: 2 }, { period: "last_7_days" }, "month"],
+  ] as const)("opens %j under %j by %s", (inputs, search, step) => {
+    expect(trendRanges(inputs, page(search)).grain).toBe(step);
+  });
+
+  it("compares as the page does where it opens on a finer step", () => {
+    const applied = page({ period: "last_7_days" });
+    const month = { grain: "month" };
+    expect(trendRanges(month, applied)).toEqual({
+      grain: "day",
+      range: applied.range,
+      comparison: applied.comparison,
+    });
+    // The author's step can still be chosen.
+    expect(at("month", month, { period: "last_7_days" }).grain).toBe("month");
+  });
+
   it("offers the first and last step of a year that starts in its first days", () => {
     const year = pageFilters(
       SHELL,
@@ -380,9 +414,10 @@ describe("a reader's step", () => {
   );
 
   it("compares a month trend with a year earlier at every step", () => {
-    expect(at("day", { grain: "month" }, MONTH).comparison).toEqual({
-      start: "2025-11-06",
-      end: "2025-12-05",
+    const quarter = { period: "last_quarter" };
+    expect(at("day", { grain: "month" }, quarter).comparison).toEqual({
+      start: "2025-07-01",
+      end: "2025-09-30",
     });
     expect(trendComparisonName("day", "prior_period", "month")).toBe(
       "Last year",
