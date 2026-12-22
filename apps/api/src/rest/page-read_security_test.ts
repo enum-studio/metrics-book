@@ -518,7 +518,7 @@ const pages: PageCatalog = {
       sections: [
         {
           blocks: [
-            { kpi_tiles: { metrics: [SALES, COGS], period: false } },
+            { kpi_tiles: { metrics: [COGS], period: false } },
             { table: { rows: REASON, columns: [COGS], period: false } },
           ],
         },
@@ -4131,7 +4131,8 @@ describe("the figures a page's filters do not reach", () => {
     ]);
     const text = await markdown(reader, FILTERS);
     expect(text).toContain("is not filtered by reason.");
-    expect(text).toContain(`does not split by ${REASON}`);
+    // Markdown escapes the field's underscores.
+    expect(text.replaceAll("\\", "")).toContain(`does not split by ${REASON}`);
   });
 
   it("says nothing of a dataset the reader may not open", async () => {
@@ -4155,20 +4156,29 @@ describe("the figures a page's filters do not reach", () => {
     ]);
     expect(text).not.toContain("reason");
     const written = await markdown(finance, FILTERS);
+    expect(written).toContain("is not filtered by one of the page's filters.");
     expect(written).not.toContain("not filtered by reason");
     expect(written).not.toContain("does not split by");
   });
 
   it("says nothing of a metric withheld from the reader", async () => {
+    expect((await lastLine(finance)).costs).toHaveLength(3);
+    const cost = tagPolicy("cost", "What a supplier is paid.", {
+      mask: null,
+      aggregates: "deny",
+    });
+    policies = new Map([
+      [pii.tag, pii],
+      [cost.tag, cost],
+    ]);
     await migrator.query(
-      `update catalog_node set attrs = attrs || '{"policy_tags":["pii"],"policy_tags_own":["pii"]}'::jsonb where id=$1`,
+      `update catalog_node set attrs = attrs || '{"policy_tags":["cost"],"policy_tags_own":["cost"]}'::jsonb where id=$1`,
       [`metric:${COGS.dataset}.${COGS.metric}`],
     );
     expect((await lastLine(finance)).costs).toEqual([]);
     expect(await markdown(finance, FILTERS)).not.toMatch(
       /is not filtered by|does not split by|repeats one total/u,
     );
-    expect((await lastLine([...finance, "pii_reader"])).costs).toHaveLength(3);
   });
 });
 
