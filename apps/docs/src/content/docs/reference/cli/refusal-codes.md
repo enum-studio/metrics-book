@@ -288,6 +288,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.value_names_tagged` | current |
 | `policy_tags.entity_key_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
+| `policy_tags.value_tones_tagged` | current |
 | `metric_values.rows_unknown_model` | current |
 | `metric_values.rows_no_key` | current |
 | `metric_values.rows_repeat` | current |
@@ -1080,6 +1081,11 @@ written. The suggestion is to remove them.
 order lists values a policy tag masks, and it reaches every reader of a page
 as written. The suggestion is to remove it: the values then sort on their own.
 
+`policy_tags.value_tones_tagged`: field
+`semantic/metric_values.yml:value_tones.<dimension>`, value the dimension. The
+tones list values a policy tag masks, and they are sent with the page as written.
+The suggestion is to remove them.
+
 `policy_tags.upstream_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
 value the upstream column. A tag on a model column is on every column it passes
 through unchanged or renamed too, so an upstream preview never shows what the
@@ -1496,6 +1502,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-14: `pages.table_dataset` no longer refuses metric columns of several
   datasets. It refuses a metric whose dataset does not hold the table's rows or
   a filter the page shows, and names the missing field.
+- 2026-12-22: `policy_tags.value_tones_tagged` added. `mb check` refuses
+  `value_tones` in `semantic/metric_values.yml` over a dimension carrying a
+  policy tag, since the tones are sent with the page unmasked.
 - 2026-12-14: `policy_tags.value_order_tagged` added. `mb check` refuses a
   `value_order` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the order is sent with the page unmasked.

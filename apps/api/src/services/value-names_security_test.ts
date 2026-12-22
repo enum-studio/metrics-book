@@ -35,14 +35,20 @@ it("keeps the names when row rules may hide one of the values", () => {
   ).toHaveProperty(["products.category", "names"], names);
 });
 
-it("sends a field's order only where its names would be sent", () => {
+it("sends a field's order and tones only where its names would be sent", () => {
   const order = ["tv", "gift_card"];
+  const tones = { tv: "bad" as const };
   const ordered = {
     value_names: [
-      { field: "products.category", datasets: ["sales", "returns"], order },
+      {
+        field: "products.category",
+        datasets: ["sales", "returns"],
+        order,
+        tones,
+      },
     ],
   };
-  const sent = { "products.category": { order } };
+  const sent = { "products.category": { order, tones } };
   expect(readableValueNames(ordered, rules(), new Set(["sales"]))).toEqual(
     sent,
   );

@@ -13,7 +13,7 @@ from metrics_book.dev.brand_image import STAGE, stage_brand
 from metrics_book.dev.images import build_images
 from metrics_book.dev.workspace import locate
 from metrics_book.output import codes
-from metrics_book.palettes import GRADIENT_ROLES, ROLES
+from metrics_book.palettes import GRADIENT_ROLES, ROLES, TONE_ROLES
 from metrics_book.palettes.render import stylesheet
 from metrics_book.palettes.resolve import (
     CORE,
@@ -213,8 +213,8 @@ DARK_LOGO = clean_svg(
 
 def rule(selector: str, colours: Mapping[str, str], indent: str = "") -> list[str]:
     """One rule as palette.css writes it, made here, not by the renderer: the
-    roles, then the gradient's two ends, which the app draws too."""
-    roles = (*ROLES, *GRADIENT_ROLES)
+    roles, then the gradient's two ends, which the app draws too, and the tones."""
+    roles = (*ROLES, *GRADIENT_ROLES, *TONE_ROLES)
     lines = [f"{indent}  --mb-{role}: {colours[role]};" for role in roles]
     return [f"{indent}{selector} {{", *lines, f"{indent}}}"]
 

@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { appPlugin } from "./calls";
 import { mountReport } from "./host";
 
-it("gives a data app the name every page shows for a stored value", async () => {
+it("gives a data app the name, the order and the tone pages show for a stored value", async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
@@ -15,6 +15,11 @@ it("gives a data app the name every page shows for a stored value", async () => 
         mb.valueName("cus_a1b2", "orders.customer_id"),
         mb.valueName(12, "orders.items"),
         typeof mb.action,
+        mb.valueOrder("products.category"),
+        mb.valueOrder("orders.customer_id"),
+        mb.valueTone("gift_card", "products.category"),
+        mb.valueTone("running_shoes", "products.category") ?? "none",
+        mb.valueTone("toString", "products.category") ?? "none",
       ]);</script></body></html>`,
       {},
       "light",
@@ -30,6 +35,8 @@ it("gives a data app the name every page shows for a stored value", async () => 
       {
         "products.category": {
           names: { gift_card: "Gifts & Cards </script>" },
+          order: ["gift_card", "</script>"],
+          tones: { gift_card: "watch" },
         },
       },
     );
@@ -41,6 +48,11 @@ it("gives a data app the name every page shows for a stored value", async () => 
         "cus_a1b2",
         12,
         "function",
+        ["gift_card", "</script>"],
+        [],
+        "watch",
+        "none",
+        "none",
       ]);
     } finally {
       mount.unmount();

@@ -136,9 +136,10 @@ def test_bad_values_entries_warn_without_losing_metrics(
     [
         ("datasets: {sales: {periods: [7d, 28d]}}", ["7d", "28d"], "7d"),
         ("defaults: {periods: [12m]}", ["12m"], "12m"),
-        # The pages' own key: the sync has no use for it and must not warn.
+        # The pages' own keys: the sync has no use for them and must not warn.
         (
-            "{defaults: {periods: [12m]}, value_order: {orders.channel: [web]}}",
+            "{defaults: {periods: [12m]}, value_order: {orders.channel: [web]}, "
+            "value_tones: {orders.channel: {web: fine}}}",
             ["12m"],
             "12m",
         ),

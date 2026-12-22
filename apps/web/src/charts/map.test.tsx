@@ -7,6 +7,7 @@ import type { GeoOption } from "./geo";
 import MapChart, { basemapColours, mapOption, NO_LAYOUT } from "./map";
 import {
   categoryColours,
+  categoryNames,
   clusterPoints,
   fitBounds,
   HEAT,
@@ -59,6 +60,7 @@ const theme = vi.hoisted(
         "chart-text": "text-role",
       },
       categorical: ["cat-1", "cat-2"],
+      tones: { bad: "tone-bad", watch: "tone-watch", fine: "tone-fine" },
       echarts: {},
     }) as unknown as ChartTheme,
 );
@@ -380,11 +382,52 @@ describe("the map's option", () => {
       ["Flagship", ["cat-2"]],
       ["Outlet", ["previous-role"]],
     ]);
+  });
+
+  it("takes a category's place and colour from the project's order, and a state's colour from its tone", () => {
+    const points = ["Ending", "Ended", "New", "Active"].map((name, index) =>
+      point(String(index), 10, 50, 1, name),
+    );
+    const values = {
+      order: ["Active", "Ending", "Ended"],
+      tones: { Ending: "watch", Ended: "bad" },
+    } as const;
+    const ordered = { order: [...values.order] };
+    const names = categoryNames(points, ordered);
+    expect(names).toEqual(["Active", "Ending", "Ended", "New"]);
+    // By its place in the order, though others may be missing.
+    expect([...categoryColours(["Ending"], theme, ordered)]).toEqual([
+      ["Ending", "cat-2"],
+    ]);
+    // The tone wins the colour; the order keeps the place.
+    expect([
+      ...categoryColours(names, theme, { ...ordered, tones: values.tones }),
+    ]).toEqual([
+      ["Active", "cat-1"],
+      ["Ending", "tone-watch"],
+      ["Ended", "tone-bad"],
+      ["New", "previous-role"],
+    ]);
+    const option = mapOption(
+      {
+        ...base,
+        colour: "category",
+        categories: names,
+        values: { ...ordered, tones: values.tones },
+        points,
+      },
+      theme,
+      RAMP,
+      NO_LAYOUT,
+    );
     expect(
-      [...categoryColours(["x"], ["c1"], "o")].map(
-        ([name, colour]) => `${name}:${colour}`,
-      ),
-    ).toEqual(["x:c1"]);
+      series(option).map((each) => [each.name, each.data[0]?.itemStyle.color]),
+    ).toEqual([
+      ["Active", "cat-1"],
+      ["Ending", "tone-watch"],
+      ["Ended", "tone-bad"],
+      ["New", "previous-role"],
+    ]);
   });
 
   it("keeps a category's colour in a half that lacks the categories before it", () => {

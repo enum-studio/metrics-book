@@ -280,6 +280,11 @@ const inputs = z
         }),
       )
       .optional(),
+    /**
+     * What a table's links said its rows are, where one was left out for this
+     * reader (`keepLinks`). No page file writes it.
+     */
+    keyed: z.enum(["rows", "model"]).optional(),
     /** The dimensions a table's buttons split it by; its own rows are the first. */
     splits: z
       .array(
@@ -864,13 +869,14 @@ export const catalogArea = z.object({
   metrics: z.array(metric).optional(),
   reading_minutes: readingMinutes.optional(),
 });
-/** A dimension whose values metric_values.yml names or orders, or a text primary key, with the datasets that hold it. */
+/** A dimension whose values metric_values.yml names, orders or gives a tone, or a text primary key, with the datasets that hold it. */
 const namedField = z.strictObject({
   field: name,
   datasets: z.array(name),
   key: z.literal(true).optional(),
   names: z.record(z.string(), z.string()).optional(),
   order: z.array(z.string()).optional(),
+  tones: z.record(z.string(), z.enum(["bad", "watch", "fine"])).optional(),
   descriptions: z.record(z.string(), z.string()).optional(),
 });
 const catalog = z
