@@ -634,11 +634,14 @@ it("leaves out a tile that cannot apply to the entity and names it under the til
         name,
       ).toBe(said);
     });
-    const labels = [...document.querySelectorAll("[data-kpi-label]")].map(
-      (label) => label.textContent,
+    const tilesDrawn = [...document.querySelectorAll("[data-kpi-tile]")].map(
+      (tile) => tile.querySelector("[data-kpi-label]")?.textContent,
     );
-    expect(labels, name).toEqual(
-      said === undefined ? ["Net sales", "Orders"] : ["Net sales"],
+    // A withheld number keeps its tile, which does not say which it is.
+    expect(tilesDrawn, name).toEqual(
+      said !== undefined
+        ? ["Net sales"]
+        : ["Net sales", name === "a withheld number" ? undefined : "Orders"],
     );
     // The row is laid out by the tiles it draws.
     expect(
@@ -646,7 +649,7 @@ it("leaves out a tile that cannot apply to the entity and names it under the til
         .querySelector("[data-metric-count]")
         ?.getAttribute("data-metric-count"),
       name,
-    ).toBe(String(labels.length));
+    ).toBe(String(tilesDrawn.length));
     close();
   }
 });
