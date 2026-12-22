@@ -337,6 +337,7 @@ labels.misplaced
 labels.undeclared
 labels.unknown
 labels.unknown_resource
+lake.catalog_missing
 lake.location_refused
 lake.option_refused
 lake.setting_out_of_range
