@@ -16,6 +16,7 @@ import { pageQuery, shellQuery, type Page, type Shell } from "../data";
 import { pageFilters } from "../filters";
 import { breakdownRead } from "./breakdown/data";
 import { tileQuery, trendQuery } from "./data";
+import { metricRefs } from "./types";
 import "../../styles.css";
 import { STANDARD_LAYOUT } from "../test-layouts";
 
@@ -153,8 +154,11 @@ function seed(client: QueryClient) {
     [TILES[2], "Return rate", "0.0%", 0.001],
     [TILES[3], "Stock risk", STATUS, 1],
     [TILES[4], "Late orders", PART_STATUS, 1],
-  ] as const)
-    client.setQueryData(tileQuery(metric, FILTERS, null, true).queryKey, {
+  ] as const) {
+    // A tile's number is read by its metric and link, whatever it unfolds into.
+    const [ref] = metricRefs([metric]);
+    if (ref === undefined) throw new Error("No metric");
+    client.setQueryData(tileQuery(ref, FILTERS, null, true).queryKey, {
       label,
       format,
       direction: "higher",
@@ -173,6 +177,7 @@ function seed(client: QueryClient) {
           : weeks("2026-06-08", scale * 0.94),
       data: { ...data, comparison: null, spark: null },
     } as never);
+  }
   client.setQueryData(
     breakdownRead(
       { metrics: [RETURNS], sparkline: true },
