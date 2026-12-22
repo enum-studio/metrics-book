@@ -19,8 +19,22 @@ before: it sorts, counts and totals its own rows, gets them in no set order, and
 `direction` and `adds_up` (true for a count or amount whose groups add up,
 false for a rate, share or average, so a script never guesses from a name).
 `mb.format(value, name)` writes a number in full and
-`mb.meaning(name)` gives a name's governed sentence; `mb blocks list --json`
-states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
+`mb.meaning(name)` gives a name's governed sentence. In every drawn block, whatever
+its kind, `await mb.metric(name)` answers what the semantic layer already says of a metric,
+in the words a table column reads (`name`, `short_name`, `text`, `format`, `unit`,
+`rollup`, `direction`, `adds_up`), for the metrics the block names: its own metrics in a
+tile, trend, pivot, map, notice, table, equation or metric card, and in a `custom` block
+the ones its `metrics: [sales.net_sales, ...]` list (at most 30). A block that names none
+is told of none, and `mb.metric` answers `undefined`. Each name must be a metric of a dataset the block lists in `datasets` (`mb check` refuses another). It asks for nothing: the page
+read described them, for the reader looking. Ask by `dataset.metric`, or by `metric` alone when
+only one of the block's metrics has that name; a name two datasets share is an error that
+says to use `dataset.metric`. A metric of the block that the reader
+may not see answers `undefined`, as does a name the block does not hold. `name`, `short_name` and `text` are text: write them with
+`textContent`. `await mb.change(name, value, base)` writes a change as the table does
+(`{change, text, arrow, tone, flat}`: a share of the comparison, points for a rate,
+`"better"`, `"worse"` or `"neither"` by the metric's direction). Never write a metric's
+format, unit or direction into a page or a script: name the metric. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series.
+`mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`

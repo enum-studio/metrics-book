@@ -23,6 +23,7 @@ import { brandQuery } from "../../../shell/brand";
 import { Loading, NothingDrawn } from "../../../shell/states";
 import { BlockFailure } from "../state";
 import {
+  usePageDrawnMetrics,
   usePageMetricDescriptors,
   usePageViewer,
   type PageViewer,
@@ -35,6 +36,8 @@ import { DownloadMenu } from "../download-menu";
 import { drawnCsv } from "./csv";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
+import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
+import { changeOf, figuresOfBlock, resolveMetricKey } from "./metric-figures";
 import {
   DrawingStream,
   type DrawnFigures,
@@ -194,8 +197,35 @@ export function CustomFrame({
         ]),
       ),
       meanings: figures?.meanings ?? {},
+      metrics: figures?.metrics ?? {},
     }),
     [figures, brand],
+  );
+  // A change is written here, from the metrics the page read described and
+  // the same calls as a table's, so the frame needs no request for it.
+  const changing = useMemo(
+    () =>
+      (
+        name: string,
+        value: unknown,
+        base: unknown,
+        as: "percent" | "number",
+      ) => {
+        const key = resolveMetricKey(Object.keys(figures?.metrics ?? {}), name);
+        const figure = key === undefined ? undefined : figures?.metrics?.[key];
+        return figure === undefined
+          ? undefined
+          : changeOf(figure, value, base, as, brand);
+      },
+    [figures, brand],
+  );
+  // The frame mounts once and keeps what it was given then, so it is given a
+  // function that reads the latest figures, never the first.
+  const changingNow = useRef(changing);
+  changingNow.current = changing;
+  const askChange = useCallback<typeof changing>(
+    (name, value, base, as) => changingNow.current(name, value, base, as),
+    [],
   );
   const update = useMemo(
     () => ({
@@ -306,6 +336,7 @@ export function CustomFrame({
               stream: line,
               listens: () => listened.current?.(true),
               figures: { ...now.figures, writer: formatterSource(brand) },
+              change: askChange,
             },
           ),
         ],
@@ -533,10 +564,17 @@ export default function CustomBlock(props: BlockProps) {
     block === "map" ||
     block === "pivot" ||
     block === "profit_and_loss";
+  // A drawing that is handed figures waits for who is looking: they are that
+  // reader's, and a frame that began before them would start again. One that
+  // names no metric is handed none and starts at once.
+  const kind = typeof block === "string" ? block : "custom";
+  const figured =
+    !alerts && !records && drawnRefsOf(kind, props.inputs).length > 0;
   const viewer = usePageViewer(
     alerts ||
       records ||
       metrics ||
+      figured ||
       declaredRecords.length > 0 ||
       (props.actions?.length ?? 0) > 0,
   );
@@ -544,6 +582,7 @@ export default function CustomBlock(props: BlockProps) {
   const hideMemberBlock = (alerts || records) && !signedIn;
   const unresolved = viewer === undefined || (metrics && viewer === null);
   const descriptors = usePageMetricDescriptors(viewer);
+  const drawn = usePageDrawnMetrics();
   // A built-in block drawn by a script reads its data from the page read as
   // the block itself would; a custom block reads its own datasets.
   const blockRead = useBlockRead();
@@ -560,6 +599,16 @@ export default function CustomBlock(props: BlockProps) {
       ? { ...query, enabled: false }
       : query,
   );
+  // What the semantic layer says of the metrics the block names, handed over
+  // with no line in the page file and no request: the page read described
+  // them for this reader. A block gets the metrics it names itself (a custom
+  // block in its `metrics`) and none that another block named. Kept as it is
+  // between renders, or the drawing would start again each time.
+  const { inputs } = props;
+  const figures = useMemo<DrawnFigures | undefined>(
+    () => (alerts || records ? undefined : figuresOfBlock(kind, inputs, drawn)),
+    [alerts, records, kind, inputs, drawn],
+  );
   if (hideMemberBlock) return <NothingDrawn />;
   if (unresolved) return <Loading what="the custom block" />;
   const script = scriptText(props.inputs);
@@ -575,6 +624,7 @@ export default function CustomBlock(props: BlockProps) {
       key={viewer ?? "shared"}
       {...props}
       script={script}
+      figures={figures}
       {...content.data}
       brand={brand}
       look={look}

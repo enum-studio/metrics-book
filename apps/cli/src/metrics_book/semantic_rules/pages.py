@@ -2649,6 +2649,67 @@ def check_pages(
                             codes.PAGES_UNKNOWN_PAGE,
                             "A custom block's links are entity pages of the project",
                         )
+                    # The metrics the script is told of, as dataset.metric: each
+                    # must be one the project has, in the dataset it names, and
+                    # a bare name must be held by one dataset alone.
+                    named_metrics = sorted(
+                        f"{dataset}.{metric}"
+                        for metric, datasets in metric_datasets.items()
+                        for dataset in datasets
+                    )
+                    listed_datasets = {str(each) for each in inputs["datasets"]}
+                    taken: dict[str, int] = {}
+                    for k, metric_name in enumerate(inputs.get("metrics", [])):
+                        held = metric_datasets.get(metric_name, set())
+                        if "." not in str(metric_name) and len(held) == 1:
+                            full = f"{next(iter(held))}.{metric_name}"
+                        elif metric_name in named_metrics:
+                            full = str(metric_name)
+                        else:
+                            refuse_at(
+                                document,
+                                (*where, "metrics", k),
+                                codes.PAGES_UNKNOWN_METRIC,
+                                metric_name,
+                                "A custom block's metrics are metrics of the project, "
+                                "written dataset.metric"
+                                if held == set() or "." in str(metric_name)
+                                else f"{metric_name} is in more than one dataset",
+                                (
+                                    get_close_matches(
+                                        str(metric_name), named_metrics, n=1, cutoff=0
+                                    )
+                                    or ["Name a metric of the project"]
+                                )[0],
+                            )
+                            continue
+                        dataset_of = full.split(".", 1)[0]
+                        # A reader who may not open a listed dataset is not shown
+                        # the block; a metric of a dataset it does not list would
+                        # be described to a reader who may not open that one.
+                        if dataset_of not in listed_datasets:
+                            refuse_at(
+                                document,
+                                (*where, "metrics", k),
+                                codes.PAGES_UNKNOWN_METRIC,
+                                metric_name,
+                                f"A custom block's metric is one of the datasets it "
+                                f"lists, and {dataset_of} is not listed",
+                                f"Add {dataset_of} to the block's datasets, or name "
+                                "a metric of a dataset it lists",
+                            )
+                        elif full in taken:
+                            refuse_at(
+                                document,
+                                (*where, "metrics", k),
+                                codes.PAGES_FIGURE_REPEATED,
+                                metric_name,
+                                f"{full} is already named at metrics[{taken[full]}]; "
+                                "a bare name and its dataset.metric are one metric",
+                                "Name each metric once",
+                            )
+                        else:
+                            taken[full] = k
                     for key, setting in inputs.get("settings", {}).items():
                         listed = isinstance(setting, list)
                         for k, value in enumerate(setting if listed else [setting]):
@@ -2688,7 +2749,8 @@ def check_pages(
                     "records": (entity_records, codes.PAGES_UNKNOWN_RECORD_TYPE),
                 }
                 for key, (choices, code) in references.items():
-                    if key not in inputs:
+                    # A custom block's `metrics` were checked above, with their dataset.
+                    if key not in inputs or (name == "custom" and key == "metrics"):
                         continue
                     raw = inputs[key]
                     values = raw if isinstance(raw, list) else [raw]

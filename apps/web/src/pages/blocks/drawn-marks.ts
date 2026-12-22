@@ -53,7 +53,7 @@ export const scriptWithheld = () =>
  * never renamed, removed or given another meaning, so a script written against
  * an older version keeps drawing (docs/specs/2026-12-20-drawn-blocks-keep-their-block.md).
  */
-export const DRAWING_CONTRACT = "1.2";
+export const DRAWING_CONTRACT = "1.3";
 
 /** The least and most height a drawing may fit itself to, in pixels. */
 export const FIT_LEAST = 160;
@@ -101,12 +101,46 @@ export type DrawnChoices = {
 export type DrawnFigures = {
   formats: Readonly<Record<string, string | null>>;
   meanings: Readonly<Record<string, { name: string; text: string }>>;
+  /** What each metric is, by `dataset.metric`, for `mb.metric` and `mb.change`. */
+  metrics?: Readonly<Record<string, MetricFigure>>;
+};
+
+/**
+ * What the semantic layer says of a metric, as a drawing reads it: its name in
+ * full and the short name where it has one (as a table column words it), its
+ * first sentence, its format, and what kind of number it is. `text` and the
+ * names are written with `textContent`: they are text, never markup.
+ */
+export type MetricFigure = {
+  name: string;
+  short_name: string | null;
+  dataset: string;
+  text: string;
+  format: string | null;
+  unit: string | null;
+  rollup: string | null;
+  direction: string | null;
+  adds_up: boolean;
+};
+
+/** A change as the table writes it, from `mb.change`. */
+export type MetricChange = {
+  /** A share of the comparison, a difference, or points of a rate. */
+  change: number;
+  /** Signed, as the table's tooltip writes it: "+20.0%", "-3.1 pp". */
+  text: string;
+  /** "↑", "↓", or "" where the change is flat. */
+  arrow: string;
+  tone: "better" | "worse" | "neither";
+  /** Rounds to zero at the shown precision. */
+  flat: boolean;
 };
 
 /** `DrawnFigures` as the frame reads it: each format parsed by the host. */
 export type FrameFigures = {
   formats: Readonly<Record<string, FormatSpec | null>>;
   meanings: DrawnFigures["meanings"];
+  metrics?: DrawnFigures["metrics"];
 };
 
 /** What a running drawing gets when its block has a new answer or choice. */

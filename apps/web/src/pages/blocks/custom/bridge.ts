@@ -20,7 +20,9 @@ import {
   type DrawingStream,
   type DrawnChoices,
   type FrameFigures,
+  type MetricChange,
 } from "../drawn-marks";
+import { resolveMetricSource } from "./metric-figures";
 
 export { pageOpener };
 export type { DrawnChoices, Offered } from "../drawn-marks";
@@ -43,13 +45,16 @@ export const runBlockAction = (
 
 /**
  * A block's inputs as its script reads them: without the script itself, and
- * with the catalog's pairs of settings as the map the page file holds.
+ * with the catalog's pairs of settings as the map the page file holds. The
+ * `metrics` it names are no input either: the script reads them with
+ * `mb.metric`, which tells it of none the reader may not see, so a list of
+ * names here would say what a withheld metric is called.
  */
 export function scriptInputs(inputs: BlockProps["inputs"]) {
   const { settings } = inputs;
   return Object.fromEntries(
     Object.entries(inputs)
-      .filter(([key]) => key !== "code")
+      .filter(([key]) => key !== "code" && key !== "metrics")
       .map(([key, value]): [string, unknown] =>
         key === "settings" && Array.isArray(settings)
           ? [
@@ -281,6 +286,17 @@ export function blockPlugin(
     pending?: boolean;
     /** What `mb.format` and `mb.meaning` read, and the source that writes a number by it. */
     figures?: FrameFigures & { writer: string };
+    /**
+     * Writes a change as the table does, for the metric a name means in this
+     * block: no request, only the shared rule. Throws for a bare name two
+     * datasets share. Absent, `mb.change` answers undefined.
+     */
+    change?: (
+      name: string,
+      value: unknown,
+      base: unknown,
+      as: "percent" | "number",
+    ) => MetricChange | undefined;
   } = {},
 ): Plugin {
   const { records = [], offered = [], csv } = reads;
@@ -293,6 +309,7 @@ export function blockPlugin(
     stream,
     pending = false,
     figures,
+    change,
   } = drawn;
   // A press that counts is the reader's latest, in this drawing.
   const drawing = {};
@@ -316,6 +333,7 @@ export function blockPlugin(
   const names = JSON.stringify({
     formats: figures?.formats ?? {},
     meanings: figures?.meanings ?? {},
+    metrics: figures?.metrics ?? {},
   }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
   return {
@@ -412,6 +430,30 @@ export function blockPlugin(
             const refused = choose(request.name, request.value);
             if (refused !== undefined) throw forbidden(refused);
             return true;
+          },
+        },
+        // A change written as the table writes it: read, not a choice, so no
+        // press is needed, and no request: the metric is one the page read
+        // already described.
+        change: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (!record(request) || typeof request.name !== "string")
+              throw forbidden("A change is asked for by a metric's name");
+            try {
+              return (
+                change?.(
+                  request.name,
+                  request.value,
+                  request.base,
+                  request.as === "number" ? "number" : "percent",
+                ) ?? null
+              );
+            } catch (failure) {
+              throw forbidden(
+                failure instanceof Error ? failure.message : "Not a metric",
+              );
+            }
           },
         },
         fit: {
@@ -527,10 +569,42 @@ export function blockPlugin(
       const data = ${settings};
       // Written in the frame, so hovering over marks costs no message to the host.
       const writer = ${figures?.writer ?? "(() => value => String(value))"};
-      let figures = ${names};
-      let writeNumber = writer(figures.formats);
+      // What the host gave, as the page read described it; an update from the
+      // host replaces it. No name is looked up: a metric not given is not
+      // there for this reader.
+      let given = ${names};
+      let figures;
+      let writeNumber;
+      const settleFigures = () => {
+        figures = { formats: given.formats, meanings: given.meanings, metrics: given.metrics };
+        writeNumber = writer(figures.formats);
+      };
+      settleFigures();
       const format = (value, name, short) => writeNumber(value, String(name), short === true || (short !== null && typeof short === "object" && short.short === true));
       const meaning = name => Object.hasOwn(figures.meanings, String(name)) ? { ...figures.meanings[String(name)] } : undefined;
+      // Which metric a name means is one rule, the host's own function.
+      const resolveMetricKey = ${resolveMetricSource()};
+      const keyOf = name => resolveMetricKey(Object.keys(figures.metrics), name);
+      // What a metric is: its name and short name, first sentence, format and
+      // kind of number, in the words a table column reads. A name that is not
+      // a metric of this block, or that this reader may not see, answers
+      // undefined; a bare name two datasets share is refused, asking for
+      // dataset.metric. All text: write it with textContent.
+      const metric = async name => {
+        const key = keyOf(name);
+        return key === undefined ? undefined : { ...figures.metrics[key] };
+      };
+      // A change as the table writes it: { change, text, arrow, tone, flat },
+      // a share of the comparison, or points for a rate (as: "number" gives
+      // the difference instead). tone is "better", "worse" or "neither" by the
+      // metric's direction; a change that rounds to zero is flat. Undefined
+      // when either number is missing or the comparison is zero.
+      const change = async (name, value, base, as) => {
+        const key = keyOf(name);
+        if (key === undefined) return undefined;
+        const found = await context.call("block.change", { name: key, value, base, as });
+        return found === null ? undefined : found;
+      };
       const block = { ...data, action, open };
       // A drawing that listens draws each later answer in place, in the same
       // document, so nothing reloads and the page does not move.
@@ -549,14 +623,14 @@ export function blockPlugin(
       context.on("data", update => {
         Object.assign(block, { data: update.data, chosen: update.chosen, choices: update.choices, pending: update.pending });
         if (update.figures !== undefined) {
-          figures = update.figures;
-          writeNumber = writer(figures.formats);
+          given = { metrics: {}, ...update.figures };
+          settleFigures();
         }
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
         for (const draw of [...listeners]) void run(draw);
       });
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, csv, choose, fit, onData, format, meaning, contract: data.contract });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, csv, choose, fit, onData, format, meaning, metric, change, contract: data.contract });
       context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;

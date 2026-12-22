@@ -24769,6 +24769,18 @@ export interface operations {
               };
               viewer: string;
             };
+            drawn_metrics?: {
+              items: {
+                [key: string]: {
+                  format: string | null;
+                  label: string | null;
+                  short_name?: string;
+                  tags: string[];
+                  text: string;
+                };
+              };
+              viewer: string;
+            };
             exports: ("present" | "markdown" | "pdf" | "pptx" | "png")[];
             family: {
               tabs: {

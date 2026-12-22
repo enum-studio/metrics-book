@@ -203,6 +203,24 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   shows "No value". `mb.meaning(name)` gives `{name, text}`, the governed name
   and first sentence the table shows on hover, or undefined for a name that has
   none or that the reader may not see.
+- `await mb.metric(name)` answers what the semantic layer already says of a metric,
+  for every drawn block, with no line in the page file and no request: `{name,
+  short_name, dataset, text, format, unit, rollup, direction, adds_up}`, in the words a
+  table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own
+  metrics; a `custom` block those its `metrics: [sales.net_sales, ...]` key lists (at most
+  30; `mb check` refuses a name the project does not have and gives the nearest), and a
+  block that names none is told of none. Ask as `sales.net_sales`, or
+  as `net_sales` when only one of the block's metrics has that name; a bare name two
+  datasets share is an error that says to use `dataset.metric`. A name that is not a
+  metric of the block, that is not a plain name, or that the reader may not see answers
+  `undefined`, never a reason. The formula, the owners and the policy tags are never
+  given, and a metric a policy tag withholds is not described. `name`, `short_name` and
+  `text` are text: write them with `textContent`. `mb.format(value, name)` and
+  `mb.meaning(name)` work for the same names, and `await mb.change(name, value, base)`
+  writes a change as the table does: `{change, text, arrow, tone, flat}`, a share of the
+  comparison (`as: "number"` gives the difference), points for a rate, and `tone` is
+  `better`, `worse` or `neither` from the metric's direction; colour a change with it,
+  never with a guess from the sign. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series. Each metric a `custom` block names must belong to a dataset it lists in `datasets`.
 - A number withheld from the reader is left out of `rows`, `columns` and
   `totals`, and named in `withheld` with its `heading`. Say so in the drawing
   rather than reading what is left as the whole.

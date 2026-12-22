@@ -7,7 +7,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
-from metrics_book.commands.blocks import DRAWING_CONTRACT
+from metrics_book.commands.blocks import DRAWING_CONTRACT, METRIC_FIGURES
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -87,9 +87,37 @@ def test_a_block_without_draw_lists_no_drawing() -> None:
     assert blocks()["pivot"]["drawing"] == {
         "contract": DRAWING_CONTRACT,
         "keeps_block": False,
+        "metric_figures": METRIC_FIGURES,
     }
 
 
 def test_the_contract_is_the_web_apps_version() -> None:
     source = (REPO / "apps/web/src/pages/blocks/drawn-marks.ts").read_text()
     assert re.search(rf'DRAWING_CONTRACT = "{re.escape(DRAWING_CONTRACT)}"', source)
+
+
+def test_every_drawing_is_promised_the_meaning_of_its_metrics() -> None:
+    """The fields stated are the ones the web app hands over, from its own types."""
+    every = blocks()
+    for name in ("table", "pivot", "kpi_tiles", "trend", "custom"):
+        assert "drawing" in every[name], name
+        assert every[name]["drawing"]["metric_figures"] == METRIC_FIGURES
+    # A custom block is told of the metrics it names and of no others: no
+    # promise that a dataset it lists is described whole.
+    assert "datasets" not in every["custom"]["drawing"]
+    for text in (json.dumps(every["custom"]["drawing"]), json.dumps(METRIC_FIGURES)):
+        assert "every metric of" not in text
+        assert "listed datasets" not in text
+    marks = web("apps/web/src/pages/blocks/drawn-marks.ts")
+    figure = between(marks, "export type MetricFigure = {\n", "\n};")
+    handed = set(re.findall(r"^  (\w+):", figure, re.M))
+    assert set(METRIC_FIGURES["fields"]) == handed
+    # Never the definition itself: neither the page read's answer nor the
+    # figure a drawing is built from carries these.
+    shapes = web("apps/api/src/services/catalog-shapes.ts")
+    told = between(shapes, "export const drawnMetric = z.object({", "\n});")
+    source = web("apps/web/src/pages/blocks/custom/metric-figures.ts")
+    built = between(source, "export function figuresOfDrawn(", "\n}\n")
+    for withheld in ("aql", "formula", "owner", "policy_tags"):
+        assert withheld not in told
+        assert withheld not in built
