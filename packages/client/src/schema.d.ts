@@ -29817,6 +29817,14 @@ export interface operations {
               dataset: string;
               metric: string;
             }[];
+            home_teams?: {
+              member: boolean;
+              metrics: {
+                dataset: string;
+                metric: string;
+              }[];
+              team: string;
+            }[];
             team_names?: {
               [key: string]: string;
             };

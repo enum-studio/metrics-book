@@ -1246,14 +1246,37 @@ export function createPageService({
             keyNumbers.length > 0 || leftOut === undefined
               ? described
               : await northStars(datasets);
+          // Each team's own key numbers, for the teams of the groups shown
+          // here: the reader can pick one of those, and its numbers then lead.
+          const shownTeams = new Set(
+            groups.flatMap((group) => group.teams ?? []),
+          );
+          const teamLists = (pages.shell.home?.teams ?? [])
+            .filter(({ team }) => shownTeams.has(team))
+            .map(({ team, metrics }) => ({
+              team,
+              metrics: metrics.filter((metric) => datasets.has(metric.dataset)),
+            }));
           const unseen =
-            (await leftOut?.(principal, leads, requestId)) ?? new Set<string>();
+            (await leftOut?.(
+              principal,
+              [...leads, ...teamLists.flatMap(({ metrics }) => metrics)],
+              requestId,
+            )) ?? new Set<string>();
           const seen = (metric: NumberRef) =>
             !unseen.has(`${metric.dataset}.${metric.metric}`);
           const home =
             keyNumbers.length === 0
               ? {}
               : { home: { metrics: described.filter(seen) } };
+          const homeTeams = teamLists
+            .map(({ team, metrics }) => ({
+              team,
+              metrics: metrics.filter(seen),
+              member:
+                principal.kind === "person" && principal.roles.includes(team),
+            }))
+            .filter(({ metrics }) => metrics.length > 0);
           const homeHidden =
             keyNumbers.length === 0 ? leads.filter((each) => !seen(each)) : [];
           return {
@@ -1271,6 +1294,7 @@ export function createPageService({
               ...(Object.keys(value_names).length > 0 && { value_names }),
               ...home,
               ...(homeHidden.length > 0 && { home_hidden: homeHidden }),
+              ...(homeTeams.length > 0 && { home_teams: homeTeams }),
               exports,
               csv,
               ui,

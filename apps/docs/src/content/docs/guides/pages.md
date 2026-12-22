@@ -394,7 +394,20 @@ home:
 
 A reader sees only the numbers their access lets them see: a metric whose value is hidden from them is left out, and the next one moves up, so no tile is empty. A person who has chosen key numbers of their own sees those instead, with "Hidden for you" on one whose value is hidden from them. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
 
-A team's own numbers lead its members' home instead. Where [the home of a team](#curate-a-teams-home) holds metrics, those are its members' key numbers, in the team's order, under a title that names the team, such as "Key numbers · Sales and marketing". Someone in two teams sees the team the Team switcher shows, or the first in `shell.yml` when none is picked. `home.metrics` is for everyone else: a reader in no team, a team whose home holds no metric the reader may see, and the demo's visitor.
+A team can lead with its own numbers. List them under `home.teams` in `shell.yml`, one entry per team, with the same rules as `home.metrics`: `dataset.metric` names in the order they show, at most 8. The team is a role named on `teams:` of a group.
+
+```yaml
+home:
+  metrics:
+    - ecommerce_sales.total_net_sales_excl_vat
+  teams:
+    - team: marketing
+      metrics:
+        - ecommerce_marketing.total_marketing_spend_excl_vat
+        - ecommerce_marketing.marketing_efficiency_ratio
+```
+
+A team's numbers lead the home of whoever picks the team in the Team switcher, under a title that names it, such as "Key numbers · Marketing". With no team picked, a person sees the numbers of their first team in `shell.yml`'s order, and never another team's: where that team has none, the project's lead. Switching team changes the numbers, the title and the team's pages on the home at once. Where an admin [curated the team's home](#curate-a-teams-home) with metrics, those lead instead, in the team's order. A person's own pins lead before both. `home.metrics` is for everyone else: a reader in no team, a team with no list, a team none of whose numbers the reader may see, and the demo's visitor. A reader gets a team's list only when they can see a group that names the team. `mb check` refuses a team no group names, with a close team name or how to declare it, and a team listed twice.
 
 ## Choose what the web app serves
 

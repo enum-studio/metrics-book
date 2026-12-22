@@ -139,7 +139,13 @@ def _source(template: Template) -> dict[str, Any] | None:
                 )
             if not project_path(template.root, SHELL).is_file():
                 raise TemplateError("The shell source must be a regular shell.yml file")
-            return load_shell(template.root)
+            source = load_shell(template.root)
+            if "teams" in (source.get("home") or {}):
+                # Teams are the project's roles: a template cannot name them.
+                raise TemplateError(
+                    "A template's shell.yml lists no home.teams; a project adds them"
+                )
+            return source
     return None
 
 
@@ -187,7 +193,12 @@ def _splice(text: str, template: Template, source: dict[str, Any]) -> str:
                 added = NESTED[section]
                 start = text.index(added)
                 if start == 0 or text[start - 1] == "\n":
-                    text = text[:start] + text[start + len(added) :]
+                    # Keys the project put beside it, such as home.teams, stay
+                    # under their parent key: then only the empty list goes.
+                    top, key = PATHS[section]
+                    alone = (parse_yaml(SHELL, text) or {}).get(top) == {key: []}
+                    keep = 0 if alone else added.index("\n") + 1
+                    text = text[: start + keep] + text[start + len(added) :]
             continue
         node = _node(yaml.compose(text), section)
         if node is None:

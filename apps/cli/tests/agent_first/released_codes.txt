@@ -698,6 +698,8 @@ shell.guide_unknown
 shell.home_metric_repeated
 shell.home_metric_unknown
 shell.home_metrics_too_many
+shell.home_team_repeated
+shell.home_team_unknown
 shell.link_kind_unknown
 shell.link_not_https
 shell.link_placeholder

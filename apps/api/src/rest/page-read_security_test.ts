@@ -4358,6 +4358,47 @@ describe("a metric no aggregate of may reach the reader", () => {
       expect((await listed.getShell(visitor)).home).toEqual({
         metrics: [GROSS, SALES],
       });
+      // A team's own list in shell.yml loses a withheld number the same way.
+      const teamed = createPageService({
+        pool,
+        pages: {
+          ...pages,
+          shell: {
+            ...pages.shell,
+            groups: pages.shell.groups.map((group, index) =>
+              index === 0 ? { ...group, teams: ["sales_team"] } : group,
+            ),
+            home: { teams: [{ team: "sales_team", metrics: [GROSS, SALES] }] },
+          },
+        },
+        authorizer,
+        catalog: fixture.datasets,
+        catalogService: fixture.catalog,
+        audit: fixture.audit,
+        hidden,
+      });
+      const teamList = async (principal: Principal) =>
+        (await teamed.getShell(principal, randomUUID(), { home: true }))
+          .home_teams;
+      const member = (roles: string[]): Principal => ({
+        kind: "person",
+        id: without.id,
+        roles,
+        attributes: {},
+        via: "browser",
+        client_id: null,
+      });
+      expect(await teamList(member(["viewer", "sales_team"]))).toEqual([
+        { team: "sales_team", metrics: [SALES], member: true },
+      ]);
+      expect(
+        await teamList(member(["viewer", "cost_reader", "sales_team"])),
+      ).toEqual([
+        { team: "sales_team", metrics: [GROSS, SALES], member: true },
+      ]);
+      expect(await teamList(visitor)).toEqual([
+        { team: "sales_team", metrics: [SALES], member: false },
+      ]);
 
       for (const { cookie, id, roles, state } of [
         { ...without, roles: ["viewer"], state: "hidden" },

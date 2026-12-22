@@ -56737,6 +56737,39 @@
                       },
                       "type": "array"
                     },
+                    "home_teams": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "member": {
+                            "type": "boolean"
+                          },
+                          "metrics": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dataset": {
+                                  "type": "string"
+                                },
+                                "metric": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["metric", "dataset"],
+                              "type": "object"
+                            },
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "team": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["team", "metrics", "member"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "team_names": {
                       "additionalProperties": {
                         "type": "string"

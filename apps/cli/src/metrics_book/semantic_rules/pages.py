@@ -2669,17 +2669,6 @@ def check_pages(
                 problem.suggestion,
             )
 
-        home_metrics = shell.value.get("home", {}).get("metrics", [])
-        if len(home_metrics) > HOME_METRICS:
-            refuse_at(
-                shell,
-                ("home", "metrics"),
-                codes.SHELL_HOME_METRICS_TOO_MANY,
-                len(home_metrics),
-                f"The home shows at most {HOME_METRICS} key numbers",
-                f"Keep the first {HOME_METRICS} and remove "
-                + ", ".join(home_metrics[HOME_METRICS:]),
-            )
         # The catalog lists no hidden metric, so the home names none.
         catalogued = {
             f"{block.name}.{field.name}"
@@ -2688,25 +2677,75 @@ def check_pages(
             for field in block.fields
             if field.kind == "metric" and not field.hidden
         }
-        for i, name in enumerate(home_metrics):
-            if name in home_metrics[:i]:
+
+        def key_numbers(where: tuple[str | int, ...], listed: list[Any]) -> None:
+            if len(listed) > HOME_METRICS:
                 refuse_at(
                     shell,
-                    ("home", "metrics", i),
-                    codes.SHELL_HOME_METRIC_REPEATED,
-                    name,
-                    "A key number shows once on the home",
-                    f"Remove the second {name}",
+                    where,
+                    codes.SHELL_HOME_METRICS_TOO_MANY,
+                    len(listed),
+                    f"The home shows at most {HOME_METRICS} key numbers",
+                    f"Keep the first {HOME_METRICS} and remove "
+                    + ", ".join(listed[HOME_METRICS:]),
                 )
-            else:
-                reference(
+            for i, name in enumerate(listed):
+                if name in listed[:i]:
+                    refuse_at(
+                        shell,
+                        (*where, i),
+                        codes.SHELL_HOME_METRIC_REPEATED,
+                        name,
+                        "A key number shows once on the home",
+                        f"Remove the second {name}",
+                    )
+                else:
+                    reference(
+                        shell,
+                        (*where, i),
+                        name,
+                        catalogued,
+                        codes.SHELL_HOME_METRIC_UNKNOWN,
+                        "A key number is a dataset.metric the catalog lists",
+                    )
+
+        shell_home = shell.value.get("home", {})
+        key_numbers(("home", "metrics"), shell_home.get("metrics", []))
+        # A team's own key numbers: a team is a role on teams: of a group.
+        declared = list(
+            dict.fromkeys(
+                team
+                for group in shell.value.get("groups", [])
+                for team in group.get("teams", [])
+            )
+        )
+        listed_teams: list[str] = []
+        for i, entry in enumerate(shell_home.get("teams", [])):
+            team = entry.get("team", "")
+            if team in listed_teams:
+                refuse_at(
                     shell,
-                    ("home", "metrics", i),
-                    name,
-                    catalogued,
-                    codes.SHELL_HOME_METRIC_UNKNOWN,
-                    "A key number is a dataset.metric the catalog lists",
+                    ("home", "teams", i, "team"),
+                    codes.SHELL_HOME_TEAM_REPEATED,
+                    team,
+                    "A team lists its key numbers once",
+                    f"Merge the two {team} entries into one",
                 )
+            elif team not in declared:
+                nearest = get_close_matches(team, declared, n=1)
+                refuse_at(
+                    shell,
+                    ("home", "teams", i, "team"),
+                    codes.SHELL_HOME_TEAM_UNKNOWN,
+                    team,
+                    "A team with its own key numbers is named on teams: of a "
+                    "group in shell.yml",
+                    f"Use {nearest[0]}"
+                    if nearest
+                    else f"Add teams: [{team}] to a group in shell.yml",
+                )
+            listed_teams.append(team)
+            key_numbers(("home", "teams", i, "metrics"), entry.get("metrics", []))
 
     facts: PlannerFacts | None = None
 

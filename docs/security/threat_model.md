@@ -682,7 +682,11 @@ file and grants no read or write operation.
   does, or one in a dataset they may not query. It audits the withheld ones as
   a page read does. When the project names no key numbers, the answer's
   `home_hidden` names the `tier:north_star` metrics a home must drop, each one
-  the reader's catalog tree already lists. `GET /api/v1/me/pins` marks such a
+  the reader's catalog tree already lists. A team's own list (`home.teams`)
+  comes as `home_teams` only for the teams of the groups the shell shows that
+  reader, after the same describe and withheld-number decisions; its `member`
+  is true only for a person who holds the team's role. Tests:
+  `pages_security_test.ts` and `page-read_security_test.ts`. `GET /api/v1/me/pins` marks such a
   pinned metric `hidden` by the same function (`services/hidden-numbers.ts`).
   Neither is the control on the value: a query of it is still decided and
   refused. Test: `page-read_security_test.ts`. Each home tile with a number makes
@@ -5128,7 +5132,8 @@ nothing until someone reads.
 - **Its audit rows are kept and counted apart.** Rule 5 keeps every warm
   read's rows in `audit_event`: about pages times shapes times one plus three
   per query each pass. For each shape add three for the rail and the home,
-  four per badge, and for each of at most 8 key numbers one plus three per
+  four per badge, and for each key number (at most 8 a list: the project's,
+  and each held team's curated list and its `shell.yml` list) one plus three per
   query, two queries each or at most 9 under row rules. A pass follows each
   publish, catalog sync and UTC day. A page read the engine failed (5xx) or
   that something else shed with a 429 is read again, at most 6 times per shape
@@ -5148,7 +5153,7 @@ nothing until someone reads.
   it read, under the 60 tokens a minute each principal has, which made a pass
   of 43 pages take 70 s on one shape even when every answer was kept. The
   query rate limit bounds a caller; the warm-up is the core's own, bounded by
-  pages, the badges `shell.yml` declares and 8 key numbers, times shapes (at
+  pages, the badges `shell.yml` declares and 8 key numbers a list, times shapes (at
   most 50) per pass, plus at most 500 repeated reads,
   each paid for twice by its own caller, so it takes no token, and the api's
   query limiter writes no `query_rate` row for it. Only that limiter turns the
