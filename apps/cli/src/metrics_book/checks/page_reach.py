@@ -8,7 +8,11 @@ both without an error, so no other check meets them.
 anfra is asked, never a second copy of its rule: a filter reaches a metric when
 the metric compiles to different SQL with `field == null` and `field != null`.
 The api's own rule (`filterReaches` in apps/api/src/services/query.ts) is proved
-against that same question, so what passes here is what the page does not mark.
+against that same question.
+
+Different SQL is not enough where two tables share only a calendar: the filter
+then picks days, and the figure is everyone's total on them. That is read from
+the SQL (`picked_days.py`) and refused as a filter that does not reach.
 
 A block that means it says so under `ignores`, by metric and by filter. The page
 marks the figure all the same: the reader still has to know.
@@ -19,7 +23,7 @@ import json
 import re
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from difflib import get_close_matches
@@ -36,6 +40,7 @@ from metrics_book.anfra_check.container import (
     serving,
     stop_on_sigterm,
 )
+from metrics_book.checks.picked_days import only_picks_days
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.output import codes
@@ -46,7 +51,7 @@ from metrics_book.project.metric_values import FILE as METRIC_VALUES_FILE
 from metrics_book.project.metric_values import metric_date, read_metric_values
 from metrics_book.project.pages import load_pages
 from metrics_book.semantic_roots import semantic_root_of
-from metrics_book.semantic_rules.aml import AmlReadError
+from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.terms import read_document
 
@@ -67,7 +72,7 @@ READING_BLOCKS = frozenset(
 # Compiles at once: each is one short process beside one server.
 COMPILES = 8
 
-Reach = Literal["reaches", "misses", "refused"]
+Reach = Literal["reaches", "misses", "days", "refused"]
 
 
 @dataclass(frozen=True)
@@ -223,8 +228,9 @@ def sql_of(answer: str) -> str:
     return re.sub(r"(?m)^\s*--.*$", "", str(sql))
 
 
-def ask(container: str, pair: Pair) -> Reach:
-    """anfra's own answer: a filter that reaches the metric changes its SQL."""
+def ask(container: str, pair: Pair, dates: Collection[str]) -> Reach:
+    """anfra's own answer: a filter that reaches the metric changes its SQL, and
+    not by picking days alone."""
     compiled = []
     for test in ("== null", "!= null"):
         answer = run_anfra(
@@ -243,12 +249,21 @@ def ask(container: str, pair: Pair) -> Reach:
                 f"anfra compile exited {answer.returncode}: {answer.stderr}"
             )
         compiled.append(sql_of(answer.stdout))
-    return "misses" if compiled[0] == compiled[1] else "reaches"
+    unset, given = compiled
+    if unset == given:
+        return "misses"
+    return "days" if only_picks_days(unset, given, pair.field, dates) else "reaches"
 
 
 def reaches(root: Path, pairs: Sequence[Pair]) -> dict[Pair, Reach]:
     if not pairs:
         return {}
+    dates = {
+        f"{field.model or field.owner}.{field.name}"
+        for block in read_repo(root)
+        for field in block.fields
+        if field.kind == "dimension" and field.type in ("date", "datetime")
+    }
     image = anfra_image(root)
     require_image(image)
     with tempfile.TemporaryDirectory(prefix="page-reach-") as folder:
@@ -258,7 +273,7 @@ def reaches(root: Path, pairs: Sequence[Pair]) -> dict[Pair, Reach]:
             serving(image, repo) as container,
             ThreadPoolExecutor(max_workers=COMPILES) as pool,
         ):
-            answers = pool.map(lambda pair: ask(container, pair), pairs)
+            answers = pool.map(lambda pair: ask(container, pair, dates), pairs)
             return dict(zip(pairs, answers, strict=True))
 
 
@@ -318,7 +333,7 @@ def check_root(root: Path) -> list[Problem]:
             # A drawn block's script decides what it asks of each metric it
             # lists; any other block sends the query that anfra refuses.
             if need.name in meant.get(pair.metric, []) and (
-                answer == "misses" or at[-1] == "custom"
+                answer != "refused" or at[-1] == "custom"
             ):
                 continue
             code, rule, suggestion = words_for(need, answer)
@@ -391,6 +406,12 @@ def words_for(need: Need, answer: Reach) -> tuple[str, str, str]:
                 if where == "custom"
                 else ""
             ),
+        )
+    if answer == "days":
+        rule = (
+            f"{need.name} ({pair.field}) reaches {pair.metric} only through the "
+            f"calendar: it picks the days on which {model} has a row, and the "
+            f"figure is the total of everything on those days"
         )
     return (
         code,
