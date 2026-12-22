@@ -714,7 +714,7 @@ it("hands a sort and a search over with everything the frame starts from unchang
 });
 
 it("shows a drawn table's Total row and sort control as the table's own", async () => {
-  await open("", { ...TABLE, ...DRAW });
+  await open("", { ...TABLE, ...DRAW, sortable: true });
   const total = document.querySelector("[data-block=table] table");
   expect(total?.getAttribute("aria-label")).toBe("Total");
   expect(rows()).toEqual([["Total", "2,130", "↓ 11.4%", "14.0%", "0.0 pp"]]);
@@ -870,7 +870,10 @@ it.each([
   async (search, count) => {
     await open(search, { ...TABLE, ...DRAW, totals: true });
     expect(surroundings().controls).toContain("Search rows");
-    expect(surroundings().text?.match(/\b\d+ rows?\b/u)?.[0]).toBe(count);
+    const said = [...document.querySelectorAll("[data-block=table] p")].map(
+      (each) => each.textContent,
+    );
+    expect(said.find((text) => /^\d+ rows?$/u.test(text))).toBe(count);
   },
 );
 
