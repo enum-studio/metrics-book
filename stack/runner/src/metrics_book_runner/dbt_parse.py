@@ -20,7 +20,9 @@ starts cold. A benchmark's runs neither keep nor use it.
 """
 
 import hashlib
+import hmac
 import os
+import secrets
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -31,6 +33,9 @@ from metrics_book_runner.identity import share_directory
 from metrics_book_runner.new_locks import check_build
 
 PARSE_FILE = "partial_parse.msgpack"
+# The secret values' digest is keyed per process, so a key never seen outside
+# this worker cannot be checked against a guess.
+_SECRETS_KEY = secrets.token_bytes(32)
 
 
 @dataclass(frozen=True)
@@ -52,16 +57,16 @@ def _key(context: JobContext) -> tuple[str, ...] | None:
         versions = (version("dbt-core"), version(f"dbt-{adapter}"))
     except PackageNotFoundError:
         return None
-    secrets = hashlib.sha256()
+    held = hmac.new(_SECRETS_KEY, digestmod=hashlib.sha256)
     for value in sorted(context.secret_values):
-        secrets.update(hashlib.sha256(value.encode()).digest())
+        held.update(hashlib.sha256(value.encode()).digest())
     return (
         context.git_sha,
         str(context.project.root.resolve()),
         check_build(),
         adapter,
         *versions,
-        secrets.hexdigest(),
+        held.hexdigest(),
     )
 
 
@@ -90,7 +95,11 @@ class KeptParse:
         not started, and says whether it did."""
         kept = self._kept
         key = _key(context)
-        if kept is None or key is None or kept.key != key:
+        if kept is None or key is None:
+            return False
+        if kept.key != key:
+            # Another commit, build or set of secrets: never used again.
+            self._kept = None
             return False
         try:
             target.mkdir(exist_ok=True)
