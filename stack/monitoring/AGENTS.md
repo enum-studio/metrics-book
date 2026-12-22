@@ -22,7 +22,8 @@ Python follows `docs/standards/python.md`. This is a sensitive surface.
   with Python isolated mode. Unknown observations never become healthy zeros.
 - Host scripts and units ship as examples. Phase 10 installs root-owned wheel
   copies and proves Linux collection. Host Docker group access is root authority.
-  Read only bounded image metadata and explicit label/start fields, never env.
+  Read only bounded image metadata, explicit label/start fields, stats, cgroup
+  `memory.events` and the sized file's header lines, never env.
 - Run the issue's named checks. Native failure and memory measurements are
   heavy, coordinated runs. Do not infer measured RAM from caps or wave 0 idle.
   Copy changes with `uv run python apps/cli/scripts/sync_assets.py`; verify
