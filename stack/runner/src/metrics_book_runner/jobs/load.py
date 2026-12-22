@@ -401,11 +401,12 @@ select latest.run_id::text, latest.complete, array(
       -- A records_refresh replaces whole record tables. Once its records step
       -- passed, the rows it left are as complete as the full load's, whatever
       -- its build did after. A step is recorded once its child ends, so a run
-      -- killed during the load has none, and counts as a load that stopped.
+      -- killed during the load has none, and counts as a load that stopped:
+      -- no step is null, never 'passed', and the row stays in.
       and not (r.job = 'records_refresh' and (
         select p.status from run_step p where p.run_id = r.id
           and p.kind = 'dlt_pipeline' and p.name = 'records'
-        order by p.id desc limit 1) = 'passed')
+        order by p.id desc limit 1) is not distinct from 'passed')
   )
 from latest
 """
