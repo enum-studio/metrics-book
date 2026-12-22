@@ -403,7 +403,7 @@ a line adding up the run: on stdout, or on stderr beside `--json`.
 - `sops` and `age` are installed, and the Codex CLI at the version the spec's
   Versions table pins (`npm install -g @openai/codex@0.160.0`): the tests of the
   agent settings run `codex execpolicy check` and fail on another version. anfra runs from its image
-  `ghcr.io/holistics/anfra:0.26.0@sha256:cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5`; nothing installs it locally.
+  `ghcr.io/holistics/anfra:0.28.0@sha256:88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160`; nothing installs it locally.
 - A dependency version must be at least a day old: pnpm's
   minimum-release-age policy refuses newer ones, and the same rule holds for
   Python packages.

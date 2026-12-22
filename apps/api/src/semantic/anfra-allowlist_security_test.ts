@@ -29,7 +29,7 @@ import { createLogger } from "../log.js";
 import type { Principal } from "../access/principal.js";
 import { parseQueryResult, parseShowResult } from "./parse.js";
 
-// Every operation of anfra 0.26.0's core API, and whether the api passes it.
+// Every operation of anfra 0.28.0's core API, and whether the api passes it.
 // An SDK bump that adds one fails to compile here until it is decided.
 const CORE_OPERATIONS = {
   "/core.cache.clean": false,

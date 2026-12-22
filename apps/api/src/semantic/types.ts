@@ -1,7 +1,7 @@
-// What anfra 0.26.0's core API answers, written from the answers the probe
+// What anfra 0.28.0's core API answers, written from the answers the probe
 // recorded (docs/decisions/anfra/answers/). Field names are anfra's own, on the
 // wire, so keep them as they are. A field marked "OpenAPI only" is in no
-// recorded answer: its only source is anfra's api/openapi.yaml at v0.26.0.
+// recorded answer: its only source is anfra's api/openapi.yaml at v0.28.0.
 // A field is optional where the OpenAPI says so, though every answer had it.
 //
 // anfra 0.23.0 added three fields the api leaves out on purpose, so the
@@ -14,6 +14,10 @@
 // anfra 0.26.0 makes `sql` optional for a host that strips it. anfra strips
 // nothing itself, so the parsers still require `sql`
 // (docs/decisions/anfra/upgrade_0_26.md).
+// anfra 0.28.0 turns each of status's sidecars into an object with its
+// `health`, and adds anfra-node's worker `pool`, which the parser drops. A
+// core.show answer may carry `digests` when asked for them; the api never asks
+// (docs/decisions/anfra/upgrade_0_28.md).
 
 /** A file that does not compile, from core.validate.broken.json. */
 export type CompileError = {
@@ -227,6 +231,7 @@ export type StatusResult = {
     url?: string;
     instance_id?: string;
     version?: string;
-    sidecars?: { node: string; "canal-query": string };
+    /** "ok", or why the sidecar does not answer (objects since 0.28.0). */
+    sidecars?: { node: { health: string }; "canal-query": { health: string } };
   };
 };
