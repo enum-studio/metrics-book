@@ -7,6 +7,16 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.35 (2026-12-23)
+
+Project format 4. To upgrade: `mb upgrade 0.5.35`.
+
+Search that finds a partner, a store or a client by name, red, amber and green marks on the values
+you name, and builds that stop when an image would hold files no commit has. The semantic engine
+moves to anfra 0.28.0.
+
 **To upgrade**
 
 1. Run `mb check` with this version before you deploy. It refuses two things it used to pass:
@@ -18,7 +28,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 2. A deploy that runs `mb build` in a folder with changes that are not committed now stops with
    `build.uncommitted_files`. Commit them first, or remove them. Files git ignores count when an image
    would hold them.
-3. Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
+3. Run `mb upgrade 0.5.35` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
 4. Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
 5. To go back, go back to the earlier core version whole, never the anfra image alone.
 6. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
@@ -88,6 +98,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A `link` on a table column, and a `filter` on one of a table's splits, no longer stop the api from starting. `mb check` allowed both, and the api refused the page: the column since 0.5.34, the split since 0.5.32.
 - `mb check` refuses a link on a table, a column or a map whose key carries a policy tag wherever the key is written, not only under `entity_keys` (`policy_tags.entity_key_tagged`). A key written without its model counts, and so does one that is worked out from a field with a tag. `value_order`, `value_names`, value descriptions, `narrow_by` and channel alerts read tags in the same way, so a dimension worked out from a field with a tag can be refused there too. A masked key opens no page from a table's row or a map's point, as from a column. A project that links by a tagged key uses a key without a tag, or removes the link.
 - The agent evals no longer run Python that an agent puts in a dbt macro while the grader compiles its project. The grader locked DuckDB for that step, and dbt ran the Python beside it, where it could read the grader's files. Only scores were at risk: the grader has no network and no key. A project's own dbt runs do not change.
+
+**Known limits**
+
+- anfra can run out of memory when a project publishes several times within an hour. It keeps a data file open for an hour after its last query, and each publish adds one. In one test run with a small model and steady readers, eight publishes 75 seconds apart, anfra was killed for memory at the third and the sixth, and 177 of 4,539 reads failed. A run on 0.26.0 was killed at the same two, so the upgrade neither causes nor cures this. Leave an hour between publishes where you can ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
+- `mb build` compares the files with the commit once, before the first image. Files ignored inside a git submodule are not compared.
+- A Page can say that a figure does not follow the period when the filter is on another table's own date. `mb check` does not refuse such a Page.
 
 ## 0.5.34 (2026-12-22)
 
