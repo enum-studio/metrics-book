@@ -524,7 +524,9 @@ largest pin that fits). A budget above the host less its reserve refuses with
 Beside the limits, compose gives serving the right of way:
 
 - **CPU weight.** api, Postgres, anfra and Cerbos have `cpu_shares: 2048`, jobs
-  256, so when cores are short a build gets an eighth of what serving gets.
+  256. Docker on cgroup v2 turns those into `cpu.weight` 174 and 35, so when
+  cores are short a build gets about a fifth of what serving gets, not an
+  eighth (measured in #530).
   Weights cost nothing when the cores are idle, which is why share mode can
   give jobs every core.
 - **Reserved memory.** api 256 MiB, Postgres 512 MiB and anfra 1 GiB carry a
@@ -604,8 +606,9 @@ runs out of memory saying so
 ([#528](https://github.com/enum-studio/metrics-book/issues/528)), drift between
 the host and the sizes in `mb sizing` and `mb verify`
 ([#529](https://github.com/enum-studio/metrics-book/issues/529)), and page
-latency measured under a build
-([#530](https://github.com/enum-studio/metrics-book/issues/530)).
+latency within 1.5 times idle under a build
+([#963](https://github.com/enum-studio/metrics-book/issues/963)), measured
+below.
 
 Test stacks size the same way: `stack/e2e` and `stack/dev/test-vm.sh` start
 stacks through `mb dev up`, so a proof on the test VM runs with half the VM as
@@ -621,6 +624,64 @@ when the platform sets container limits itself (Kubernetes requests and
 limits, Railway's plans), when a measurement shows builds and queries need a
 different split or reserve, or when anfra gains a memory or thread setting of
 its own, which should then be set from the same limit.
+
+### Page latency under a build
+
+Serving's CPU weight is meant to keep pages fast while a build runs. Measured
+on 22 Dec 2026 (#530), it does not keep them within the target of a p95 at most
+1.5 times the idle one, at either size.
+
+How it was measured: one stack at scale 1, on a 16-CPU, 64 GB test host with no
+swap, at main's `f6bcf9bb`.
+
+- **Pages:** the sample's home page (17 queries) and two report pages (14 and
+  8), warm, 4 reads in flight.
+- **Windows:** idle was 240 s. Under a build counted only the reads inside a
+  full chain.
+- **Export:** a CSV export of 50,000 rows of `ecommerce_inventory` at
+  `variant_days` grain, always in flight.
+- **Host load:** other containers kept it between 2 and 9, so the host was not
+  quiet.
+- **Runs:** one at each size.
+
+| size | window | reads | p50 | p95 | p99 | p95 against idle |
+|---|---|---|---|---|---|---|
+| 8 GiB host, pinned | idle | 1,484 | 573 ms | 1,211 ms | 1,467 ms | |
+| 8 GiB host, pinned | under a build, 817 s | 3,069 | 858 ms | 2,383 ms | 4,343 ms | 1.97 |
+| test host's own, 8 CPUs | idle | 3,809 | 243 ms | 396 ms | 477 ms | |
+| test host's own, 8 CPUs | under a build, 479 s | 3,265 | 480 ms | 1,386 ms | 2,143 ms | 3.50 |
+
+No read failed. The chain took longer under reads at both sizes: 817 s against
+607 s at the 8 GiB size, and 479 s against 385 s at the host's own.
+
+What the run found:
+
+- **Cores are not the main cause at the host's size.** The stack had 8 of 16
+  cores and still missed by more there. Postgres sat at its fixed 1 GiB at both
+  sizes while each export stored its rows in it (#527). The run did not
+  separate the export from the chain; #963 measures them apart.
+- **anfra ran out of memory once at the 8 GiB size** under the export, and
+  exports failed for the rest of the chain (#962).
+- **jobs reached its 2,560 MiB limit at the 8 GiB size** without being killed,
+  with a 703 MB DuckDB spill file. The dbt build took 213 s under reads, against
+  142 s without.
+
+Three values that do not follow the host were checked in the same runs, and
+stay as they are:
+
+- **dlt's normalize step keeps one worker** (`NORMALIZE__WORKERS`). The sample's
+  load took 153 to 171 s with 1 worker and 160 to 170 s with 4 at the 8 GiB
+  size. At the host's own size it took 130 to 173 s with 1 and 151 to 152 s
+  with 4. Neither size was 20% faster with 4. The load peaked at 825 MiB.
+  Revisit it when a project's load is longer than its build.
+- **`BUILD_DISK_FLOOR_BYTES` stays 2 GiB.** The largest burst a scale 1 chain
+  wrote on the build volume was 1.07 GB at the 8 GiB size, mostly the spill
+  file, and 395 MB at the host's own. The marts were about 500 MB. Revisit it
+  on a small VM disk or a real project's load.
+- **No `memswap_limit` yet.** No test host has swap, and every container's
+  `memory.swap.peak` was 0. On a host with swap a container could swap up to
+  its memory limit, because `memory.swap.max` equals `memory.max`; #963 sets
+  it.
 
 ### Serving grows with the host too
 

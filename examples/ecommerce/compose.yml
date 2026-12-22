@@ -528,7 +528,7 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
-    # Builds yield to serving: an eighth of its CPU weight, and the first
+    # Builds yield to serving: about a fifth of its CPU weight, and the first
     # container the kernel's OOM killer picks when the host runs out.
     cpu_shares: 256
     oom_score_adj: 500
