@@ -8,8 +8,8 @@ import pytest
 import yaml
 
 from metrics_book.output import codes
-from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project import ProjectError
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
 
@@ -90,7 +90,7 @@ def found(root: Path) -> list[str]:
 def refused(root: Path, entry: Any, opened: list[Any] | None = None) -> list[str]:
     write(root, entry, opened)
     codes_found = found(root)
-    with pytest.raises(RefusalError):
+    with pytest.raises(ProjectError):
         page_catalog_json(root)
     return codes_found
 

@@ -56,7 +56,7 @@ import { useBlockViews, usePicturedViews } from "../block-choices";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { Presenting, PreviewIdentity } from "../preview-context";
 import { usePdfLayout, usePrintMode } from "../print-mode";
-import { shellQuery } from "../data";
+import { ShellFiltersContext } from "./shell-filters";
 import { otherPageSearch } from "../../url-state";
 import { tileLinkSearch, type TileLink } from "./tile-link";
 import {
@@ -260,14 +260,9 @@ function useNumberLink(
   const pdf = usePdfLayout();
   const presenting = useContext(Presenting);
   const offered = link !== undefined && !file && !print && !pdf && !presenting;
-  const shell = useQuery({ ...shellQuery, enabled: offered }).data;
+  const shell = useContext(ShellFiltersContext);
   if (!offered || shell === undefined) return null;
-  const search = tileLinkSearch(
-    link,
-    shell.filters,
-    filters,
-    parameter?.value ?? null,
-  );
+  const search = tileLinkSearch(link, shell, filters, parameter?.value ?? null);
   return search === null ? null : { link, search };
 }
 
