@@ -134,6 +134,73 @@ def test_freshness_uses_the_served_build_and_its_last_verified_inputs(
         }
 
 
+def test_a_deploys_own_catalog_job_keeps_the_load_times(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deploy of a new commit runs catalog alone, before any chain at that
+    commit: what is served, and when it was loaded, did not change."""
+    connection = context.connection
+    model = "model.example.orders"
+
+    def nightly(day: int, rows: int) -> str:
+        run = start_run(
+            connection, job="chain", trigger="schedule", git_sha=context.git_sha
+        )
+        for name, kind, hour, detail in (
+            ("shop", "dlt_pipeline", 1, None),
+            ("shop.orders", "dlt_resource", 1, {"tables": {"orders": rows}}),
+            ("dbt build", "dbt_build", 3, None),
+            (model, "dbt_model", 3, None),
+            ("publish", "publish", 4, {"run_id": "", "marts": ["orders"]}),
+        ):
+            insert_step(
+                connection,
+                run_id=run,
+                name=name,
+                kind=kind,
+                started_at=datetime(2026, 12, day, hour, tzinfo=UTC),
+                wall_ms=1000,
+                status="passed",
+                detail={**detail, "run_id": run} if kind == "publish" else detail,
+            )
+        return run
+
+    nightly(11, 15)
+    # The source has read an unchanged copy since: every load passed with 0 rows.
+    nightly(21, 0)
+    served = nightly(22, 0)
+    graph = Graph(
+        [
+            Node("source:shop", "source", "source", "shop"),
+            Node("raw_table:raw_shop.orders", "raw_table", "raw", "orders"),
+            Node(
+                "dbt_model:orders",
+                "dbt_model",
+                "mart",
+                "orders",
+                attrs={"unique_id": model},
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        type(context.warehouse), "current_run", lambda warehouse: served
+    )
+    expected = {
+        "dbt_model:orders": {
+            "transformed_at": "2026-12-22T03:00:01Z",
+            "freshness_run_id": served,
+        },
+        "raw_table:raw_shop.orders": {
+            "ingested_at": "2026-12-11T01:00:01Z",
+            "freshness_run_id": served,
+        },
+    }
+    assert read_freshness(context, graph) == expected
+
+    monkeypatch.setattr(context, "git_sha", "f" * 40)
+    assert read_freshness(context, graph) == expected
+
+
 def test_a_model_a_partial_build_skipped_keeps_the_time_it_was_last_built(
     context: JobContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:

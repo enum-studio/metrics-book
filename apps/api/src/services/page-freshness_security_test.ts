@@ -23,6 +23,8 @@ const cerbos = createAuthorizer(cerbosUrl());
 const audit = createAuditLog(auditPool, api);
 const principals: string[] = [];
 let fixture: Fixture;
+/** The run publish() served last. */
+let served = "";
 
 beforeEach(async () => {
   fixture = await seedCatalog(migrator);
@@ -60,6 +62,7 @@ async function publish(loaded: string) {
     "insert into run_step (run_id, name, kind, started_at, wall_ms, status, detail) values ($1::uuid,'publish','publish','2096-01-01T00:00:00Z',1,'passed',jsonb_build_object('run_id',$1::uuid))",
     [run],
   );
+  served = run;
   const restricted = `raw_table:${fixture.prefix}.ledger`;
   await db.query(
     "insert into catalog_node (id,kind,layer,name,datasets,attrs) values ($1,'raw_table','raw','Finance ledger',array[$2::text],jsonb_build_object('freshness_run_id',$3::text,'ingested_at',$4::text))",
@@ -187,6 +190,96 @@ it(`marks an input behind after ${String(INPUT_BEHIND_HOURS)} hours without a lo
   expect(page.data_freshness?.inputs).toEqual([
     expect.objectContaining({ node_id: fixture.id.table, behind: true }),
   ]);
+});
+
+/** Another run is served, with no catalog job after it. */
+async function serveWithoutCatalog(
+  kind: "publish" | "rollback",
+  at: string,
+  target?: string,
+) {
+  const { rows } = await fixture.db.query<{ id: string }>(
+    "insert into run (job, trigger, git_sha, status) values ($2, 'manual', $1, 'passed') returning id",
+    [fixture.gitSha, kind === "publish" ? "records_refresh" : "rollback"],
+  );
+  const run = rows[0]?.id ?? "";
+  await fixture.db.query(
+    "insert into run_step (run_id, name, kind, started_at, wall_ms, status, detail) values ($1::uuid,$2,$2,$3,1,'passed',jsonb_build_object('run_id',$4::text))",
+    [run, kind, at, target ?? run],
+  );
+}
+
+it("keeps the warning while a newer publish has no catalog job yet", async () => {
+  await publish(hours(INPUT_BEHIND_HOURS + 1));
+  const { pageService, catalogService } = services();
+  const viewer = caller(["viewer"]);
+  const before = (await pageService.getPage(viewer, "fresh")).data_freshness;
+  expect(before?.inputs).toEqual([
+    expect.objectContaining({ node_id: fixture.id.table, behind: true }),
+  ]);
+
+  await serveWithoutCatalog("publish", "2096-01-02T00:00:00Z");
+
+  expect((await pageService.getPage(viewer, "fresh")).data_freshness).toEqual(
+    before,
+  );
+  const both = [fixture.id.netSales, fixture.id.margin].map(metricName);
+  expect(await catalogService.metricsBehind(viewer, both)).toEqual([
+    metricName(fixture.id.netSales),
+  ]);
+});
+
+it("warns with no load record, never with a newer build's dates, after a rollback", async () => {
+  const older = await fixture.db.query<{ id: string }>(
+    "insert into run (job, trigger, git_sha, status) values ('chain', 'manual', $1, 'passed') returning id",
+    [fixture.gitSha],
+  );
+  const earlier = older.rows[0]?.id ?? "";
+  await fixture.db.query(
+    "insert into run_step (run_id, name, kind, started_at, wall_ms, status, detail) values ($1::uuid,'publish','publish','2095-01-01T00:00:00Z',1,'passed',jsonb_build_object('run_id',$1::uuid))",
+    [earlier],
+  );
+  await publish(hours(1));
+  const { pageService } = services();
+  const viewer = caller(["viewer"]);
+
+  await serveWithoutCatalog("rollback", "2096-01-02T00:00:00Z", earlier);
+  const unknown = (await pageService.getPage(viewer, "fresh")).data_freshness;
+  expect(unknown).toMatchObject({ transformed_at: null, complete: false });
+  expect(unknown?.inputs).toEqual([
+    expect.objectContaining({
+      node_id: fixture.id.table,
+      loaded_at: null,
+      behind: true,
+    }),
+  ]);
+  expect(JSON.stringify(unknown)).not.toContain("ledger");
+
+  // Back on the run the catalog recorded, its dates count again.
+  await serveWithoutCatalog("rollback", "2096-01-03T00:00:00Z", served);
+  expect(
+    (await pageService.getPage(viewer, "fresh")).data_freshness?.inputs,
+  ).toEqual([
+    expect.objectContaining({ node_id: fixture.id.table, behind: false }),
+  ]);
+});
+
+it("warns when the catalog recorded no load date at all", async () => {
+  await publish(hours(1));
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs - 'freshness_run_id' - 'ingested_at' - 'transformed_at'",
+  );
+  const { pageService } = services();
+  const viewer = caller(["viewer"]);
+  const page = await pageService.getPage(viewer, "fresh");
+  expect(page.data_freshness?.inputs).toEqual([
+    expect.objectContaining({
+      node_id: fixture.id.table,
+      loaded_at: null,
+      behind: true,
+    }),
+  ]);
+  expect(JSON.stringify(page.data_freshness)).not.toContain("ledger");
 });
 
 it("names an owned metric behind for the home only when an input it reads is, and never one the viewer may not see", async () => {
