@@ -401,7 +401,7 @@ def write_restore_identity(root: Path) -> Path:
 
 
 def write_sizing(executor: Executor, root: Path) -> Path:
-    """Sizes jobs and anfra from the Docker host into SIZING_ENV_FILE.
+    """Sizes the stack from the Docker host into SIZING_ENV_FILE.
 
     The host is docker info's: Docker Desktop's VM on a Mac, the machine itself
     on Linux. The budget is half of it, so a laptop keeps the rest, and other
@@ -415,7 +415,14 @@ def write_sizing(executor: Executor, root: Path) -> Path:
     try:
         host = sizing.docker_host(lambda argv: executor.capture(argv, root))
         settings = sizing.read_settings((root / DEVELOPER_KEYS_FILE,), os.environ)
-        text = sizing.size(host, settings, deployment="dev").env_file()
+        warehouse, source = sizing.project_warehouse(root)
+        text = sizing.size(
+            host,
+            settings,
+            deployment="dev",
+            warehouse=warehouse,
+            warehouse_source=source,
+        ).env_file()
     except sizing.SizingError as error:
         raise DevError(
             f"{error} (rule: {error.rule})",

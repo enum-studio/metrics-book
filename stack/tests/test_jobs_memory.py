@@ -27,6 +27,7 @@ from testkit.compose_memory import (
     JOBS_CPUS,
     JOBS_MEMORY,
     POSTGRES_CPUS,
+    POSTGRES_MEMORY,
     memory_mib,
 )
 
@@ -43,7 +44,29 @@ SIZED = {
     "MB_HOST_ANFRA_PROCESSES": "3",
     "MB_HOST_POSTGRES_CPUS": "2",
     "MB_HOST_CERBOS_CPUS": "2",
+    "MB_HOST_POSTGRES_MEMORY": "4096m",
+    "MB_HOST_POSTGRES_SHM_SIZE": "1024m",
+    "MB_HOST_POSTGRES_SHARED_BUFFERS": "1024MB",
+    "MB_HOST_POSTGRES_EFFECTIVE_CACHE_SIZE": "3072MB",
+    "MB_HOST_POSTGRES_MAINTENANCE_WORK_MEM": "256MB",
+    "MB_HOST_POSTGRES_WORK_MEM": "113MB",
 }
+POSTGRES_SIZED = (
+    "shared_buffers=1024MB",
+    "effective_cache_size=3072MB",
+    "maintenance_work_mem=256MB",
+    "work_mem=113MB",
+)
+POSTGRES_DEFAULTS = (
+    "shared_buffers=128MB",
+    "effective_cache_size=4GB",
+    "maintenance_work_mem=64MB",
+    "work_mem=4MB",
+)
+
+
+def services_of(path: Path) -> dict:
+    return yaml.safe_load(path.read_text())["services"]
 
 
 def limits(services: dict, name: str) -> tuple[int, float]:
@@ -98,8 +121,18 @@ def test_sizing_sets_only_the_requested_container_limits(
     serve_init = services["serve_init"]["environment"]
     assert serve_init["ANFRA_PROCESSES"] == str(processes)
     assert memory_mib(serve_init["ANFRA_MEMORY"]) * 2**20 == anfra[0]
-    assert limits(services, "postgres")[1] == (2.0 if sized else 1.0)
+    assert limits(services, "postgres") == (
+        (4096 if sized else 1024) * 2**20,
+        (2.0 if sized else 1.0),
+    )
     assert limits(services, "cerbos")[1] == (2.0 if sized else 0.5)
+    # Postgres's memory settings and /dev/shm follow its sized limit; unsized,
+    # each is Postgres's own default and /dev/shm Docker's old 256 MiB.
+    postgres = services["postgres"]
+    assert set(POSTGRES_SIZED if sized else POSTGRES_DEFAULTS) <= set(
+        postgres["command"]
+    )
+    assert int(postgres["shm_size"]) == (1024 if sized else 256) * 2**20
     # Weights, reservations and every other setting are fixed.
     for name in ("jobs", "anfra", "api", "postgres", "cerbos"):
         for found in (services, baseline):
@@ -108,6 +141,8 @@ def test_sizing_sets_only_the_requested_container_limits(
     services["api"]["environment"]["ANFRA_PROCESSES"] = "1"
     services["anfra"]["deploy"]["replicas"] = 1
     services["anfra"]["labels"]["io.metricsbook.processes"] = "1"
+    for key in ("command", "shm_size"):
+        services["postgres"][key] = baseline["postgres"][key]
     for name in ("ANFRA_MEMORY", "ANFRA_PROCESSES"):
         serve_init[name] = baseline["serve_init"]["environment"][name]
     assert services == baseline
@@ -179,6 +214,10 @@ def test_every_shipped_compose_file_sizes_the_same_services() -> None:
         ), path
         for name, cpus in (("postgres", POSTGRES_CPUS), ("cerbos", CERBOS_CPUS)):
             assert services[name]["deploy"]["resources"]["limits"]["cpus"] == cpus
+        postgres = services["postgres"]
+        assert postgres["deploy"]["resources"]["limits"]["memory"] == POSTGRES_MEMORY
+        assert postgres["shm_size"] == "${MB_HOST_POSTGRES_SHM_SIZE:-256m}", path
+        assert postgres["command"] == services_of(COMPOSE_FILE)["postgres"]["command"]
         jobs = services["jobs"]["deploy"]["resources"]["limits"]
         anfra = services["anfra"]["deploy"]["resources"]["limits"]
         assert (jobs["memory"], jobs["cpus"]) == (JOBS_MEMORY, JOBS_CPUS), path

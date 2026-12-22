@@ -5473,7 +5473,7 @@ mb sizing apply --to acme.sizing.env --env-file acme.env --dry-run --json
 
 **Refusal codes**
 
-`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `project.unusable`, `usage`.
 
 ### `mb sizing set`
 
@@ -5502,7 +5502,7 @@ mb sizing set MB_STACK_MEMORY 50% --env-file acme.env --dry-run --json
 
 **Refusal codes**
 
-`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `project.unusable`, `usage`.
 
 ### `mb sizing show`
 
@@ -5530,7 +5530,7 @@ mb sizing show --env-file acme.env --project-name acme --json
 
 **Refusal codes**
 
-`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `project.unusable`, `usage`.
 
 ### `mb sizing unset`
 
@@ -5559,7 +5559,7 @@ mb sizing unset MB_JOBS_MEMORY --env-file acme.env --dry-run --json
 
 **Refusal codes**
 
-`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `project.unusable`, `usage`.
 
 ## skills
 
