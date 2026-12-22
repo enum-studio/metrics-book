@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startTestVite } from "../test-vite-server";
+import { sampleLook } from "./test-palettes";
 
 // A table heading that says what its name means: the words are one control
 // (a press opens the card with the way to the metric's page), the arrow and the
@@ -11,7 +12,7 @@ import { startTestVite } from "../test-vite-server";
 // finger. With MB_SHOTS_DIR set, each width is shot.
 const path = "/heading-test";
 const SHOTS = process.env["MB_SHOTS_DIR"];
-const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
+const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}
 <body style="--mb-accent: rgb(0, 90, 200)"><main style="padding:16px"></main><script type="module">
   import "/src/styles.css";
   import { createElement as h, useState } from "react";
