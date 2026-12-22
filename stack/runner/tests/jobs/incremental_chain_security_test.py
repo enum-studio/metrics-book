@@ -34,6 +34,7 @@ from testkit.cache import CHECKOUT
 from testkit.cerbos import Cerbos
 from testkit.postgres import Database, container_name, docker, start_database
 
+from metrics_book.output import codes
 from metrics_book.project import Project, load_project
 from metrics_book.semantic_source import prepare_serving_source
 from metrics_book_runner import disk_floor
@@ -504,10 +505,12 @@ def test_people_read_both_stores_after_a_load_into_a_lake_that_is_there(
         runs.chain(step)
         runs.check(step, clean_build(shop.lines.values()))
         with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+            # Stopped by the floor, not failed for some other reason.
             assert connection.execute(
-                "select status from run_step where name = %s order by started_at",
+                "select status, detail->>'error' from run_step where name = %s "
+                "order by started_at",
                 (raw_lake.STEP,),
-            ).fetchall() == [("passed",), ("failed",)], step
+            ).fetchall() == [("passed", None), ("failed", codes.BUILD_DISK_FLOOR)], step
         assert len(list(warehouse.raw_lake.folder.glob("data-*"))) == 1, step
         assert not (warehouse.raw_lake.folder / raw_lake_step.NEW_CATALOG).exists()
 
