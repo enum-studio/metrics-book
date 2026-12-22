@@ -310,11 +310,15 @@ function ExplainedBox({
   host: Element;
 }) {
   const card = state === "kept";
-  /** When the card opened: a click on its link just after is the press that opened it. */
-  const opened = useRef(0);
+  /**
+   * When the card opened: a click on its link just after is the press that
+   * opened it. Until it is set the link is held, so a click that lands before
+   * the commit is kept is held too.
+   */
+  const opened = useRef(Number.POSITIVE_INFINITY);
   // The focus goes in once the card is in the top layer (useTopLayer shows it
   // in a layout effect, before this one).
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!card) return;
     opened.current = performance.now();
     panel.current?.focus({ preventScroll: true });
@@ -343,9 +347,12 @@ function ExplainedBox({
       // click goes to the link.
       // A second click of a double click, or a script that put the card under a
       // press, is no choice of the link: it waits as long as a dialog's Confirm
-      // does. Before the link's own handler hears it.
+      // does. Before the link's own handler hears it. Only a pointer's click
+      // is held: Enter on the link is a click with no detail, and a key is
+      // never held (Enter on the name, Tab, Enter opens the link at once).
       onClickCapture={(event) => {
         if (
+          event.detail > 0 &&
           event.target instanceof Element &&
           event.target.closest("a") !== null &&
           performance.now() - opened.current < LINK_READY_MS
