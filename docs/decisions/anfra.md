@@ -180,6 +180,16 @@ On 15 December 2026 the pin moved to 0.26.0. Its `go.mod` still names
 `golang.org/x/net` v0.59.0, and anfra-canal is unchanged at v1.2.0, so the
 findings and the rule above stand (holistics/anfra#209).
 
+On 22 December 2026 the pin moved to 0.28.0. trivy 0.76.1 on 22 December found
+the same fixable HIGH Go findings on 0.26.0 and 0.28.0: 8 in
+`/usr/local/bin/anfra` (`golang.org/x/net` v0.59.0 and Go 1.27.3's standard
+library) and 7 in anfra-canal, now v1.3.0 (`golang.org/x/net` v0.60.0,
+`klauspost/compress` v1.18.7 and Go 1.26.10's standard library). The Go
+standard library findings came into trivy's database after the 0.26.0 scan, and
+are fixed in Go 1.26.12 and 1.27.5. The upstream image's Debian base had 9 fixable HIGH findings on 0.26.0
+and has none on 0.28.0. The rule above stands, and it now also waits for a
+build on Go 1.26.12 or 1.27.5 or later.
+
 ## Serve the sidecars from the image
 
 Compose project images extract the pinned anfra sidecars at build time from an

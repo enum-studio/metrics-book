@@ -1,8 +1,7 @@
 # Upgrade anfra and its SDK to 0.28.0
 
-The image and the SDK move from 0.26.0 to 0.28.0, in the first core release
-after 0.5.31. Martin asked
-for it on 22 December 2026, the day 0.28.0 came out. It skips 0.27.0, so this
+The image and the SDK move from 0.26.0 to 0.28.0, in core 0.5.33. Martin
+asked for it on 22 December 2026, the day 0.28.0 came out. It skips 0.27.0, so this
 record covers both releases. Each has one breaking change:
 
 | Release | Breaking change | What the core does |
@@ -10,7 +9,10 @@ record covers both releases. Each has one breaking change:
 | 0.27.0 | A Data App may use only the datasets its definition lists in `<meta name="anfra-datasets">` | Nothing is refused: the api never names a Data App to anfra. The sample reports now list theirs |
 | 0.28.0 | `core.status` answers each sidecar as an object with its `health`, and anfra-node's pool under `sidecars.node.pool` | The api's parser read strings, so every readiness probe and ops health check would have failed. It reads the objects now |
 
-RESULTS_SUMMARY
+No number moves. All 354 template metric and golden answers are the same on
+both pins, byte for byte. Every one of the 11,411 warning decisions agrees
+with 0.28.0's compile. Both warehouses' e2e chains pass. A project runs
+`mb upgrade` and changes nothing else.
 
 This record stops being right when the core names a Data App to anfra
 (`call_origin`), when it sets `ANFRA_NODE_ENV_ANFRA_WORKERS`, or when a pin
@@ -126,10 +128,15 @@ measured first against today's replicas.
   `anfra_upgrade_grouped_duckdb`'s grouped answers on 0.28.0 equal the pinned
   digest, and the pinned answers file did not change.
 - **Queries in UTC.** anfra still runs queries in UTC; 0.28.0's time zone fix
-  is for Data Apps on Windows. DAYS_RESULT
+  is for Data Apps on Windows. The e2e chains answer by day and by month
+  through 0.28.0 on DuckDB (`main_duckdb`) and on Postgres (`sample_postgres`),
+  and `anfra_upgrade_duckdb` compares every date answer of the template.
 - **Hourly update check.** Unchanged: `ANFRA_NO_UPDATE_NOTIFIER=1`.
 - **`unique()` paths.** The rule `semantic.unique_source_other_fact` and its
-  text hold: PREDICTIONS_RESULT (holistics/anfra#210 is still open).
+  text hold: `test_unique_source_against_anfra.py` and
+  `test_unique_source_shapes_against_anfra.py`, which check the rule's
+  predictions against the pinned image, pass (holistics/anfra#210 is still
+  open).
 - **Pre-aggregates.** 0.28.0 still routes no query to a `PreAggregate`
   (holistics/anfra#185 is open), so the standards still add no aggregate mart.
 - **Pull and publish of part of a repo** (0.27.0) is for anfra's cloud, which
@@ -156,6 +163,36 @@ an unknown dataset's error now names the `<meta>` list.
 ([anfra.md](../anfra.md#the-pin-waits-on-an-upstream-golangorgxnet-fix-9-december-2026)).
 anfra-canal is a new build, v1.3.0, of the same module.
 
+trivy 0.76.1 on 22 December, on the upstream images and the sidecars they
+unpack, finds 0.28.0 no worse than 0.26.0 anywhere:
+
+| Part | 0.26.0 | 0.28.0 |
+| --- | --- | --- |
+| Debian base | 9 fixable HIGH | none |
+| `/usr/local/bin/anfra` | 8 fixable HIGH | the same 8 |
+| anfra-canal | 7 fixable HIGH | the same 7 |
+
+Besides `golang.org/x/net` and `klauspost/compress`, both binaries carry Go
+standard library advisories that came into trivy's database after 0.26.0 was
+scanned, fixed in Go 1.26.12 and 1.27.5.
+
 ## Checks
 
-CHECKS_TABLE
+Run on 22 December 2026 on the Linux test hosts, shared with other runs (load
+4 to 19 on 12 and 16 cores). Durations are not measurements.
+
+| Check | Result | Duration |
+| --- | --- | --- |
+| API and web `tsc` against SDK 0.28.0 | passed | under a minute each |
+| `MB_PROBE_NO_MEASUREMENTS=1 uv run python stack/probe/run_probe.py` | 19 of 19 observations. Only sample numbers, process names, timings and the new status shape change | minutes |
+| `MB_RECORD_ANFRA=1` cassette re-record (metric values, template semantics, anfra check) | 32 passed. Answers differ in row order, times, the data app warning and one compile the template gained on main | minutes |
+| `MB_RECORD_WARNING_DECISIONS=1` warning sweep | 11,411 candidates, every static decision agreed with 0.28.0's compile | 456 s |
+| e2e `anfra_upgrade_duckdb`, full mode: 0.26.0 against 0.28.0 | 2 passed; 354 answers identical | 921 s |
+| e2e `anfra_upgrade_grouped_duckdb` | 2 passed; equal to the pinned digest | 731 s |
+| e2e `main_duckdb` | 34 passed | 1,153 s |
+| e2e `sample_postgres` | 35 passed | 25 min |
+| API: 71 files named by the change (allowlist, parser, engine, engine errors, masked plans, row plans, masking, run-compiled, compiled SQL store, query and page security tests) | 70 files, 2,709 tests passed. `connection-recovery.test.ts` timed out in its setup at load 19, and passed 6 of 6 alone at load 6 | 806 s |
+| Web: report host security, reports, preview parameters | 42 passed | 458 s |
+| CLI and stack: anfra check, semantic rules against anfra, metric values, template semantics, image pins, compose, eval image, anfra serving and render, served tables, report previews, render child, policy | 1,357 passed. Two timed out at load 12 on 12 cores, `render_child_security_test.py[lifecycle]` (a Chromium render) and `anfra_serving_security_test.py[volume]` (a `docker exec` during the build). Both passed alone at load 6, with the rest of their files: 36 passed | 2,647 s |
+| `pnpm install --frozen-lockfile` with `trustPolicy: no-downgrade`, and the dependency policy tests | passed | minutes |
+| trivy 0.76.1 on the 0.26.0 and 0.28.0 images and their unpacked sidecars | 0.28.0 no worse anywhere; its Debian base is clean (see Image scan) | minutes |
