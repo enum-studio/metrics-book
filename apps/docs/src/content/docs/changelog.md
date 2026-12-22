@@ -31,6 +31,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- `mb check` and `mb brand check` warn with `palette.sidebar.rail` when a palette's light mode has a dark `sidebar` and `components.rail.style` is not `dark`. A mark on the sidebar that the palette does not name was then dark on dark.
 - A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.
@@ -50,6 +51,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- A key number on the home whose metric has no values says "No values available yet". It stayed blank.
+- A Page whose every input is kept from the reader keeps its freshness mark, which says that a live input is not shown. The mark was missing.
+- Dark mode: "Hide breakdowns" is written in the text colour and shows hover and press, and the phone's Settings page picker has the page's colour on a Page without an inset.
 - One chart that crashes no longer replaces the whole Page with an error. Its block says "Not available right now" with a Try again button, and the other blocks, the filters and the tabs stay. Another filter value draws it again too. If the chart's code did not load, as in a tab left open over an upgrade, the button reloads the Page. An export of such a Page fails at once with `preview_script_failed` instead of leaving the chart out.
 - A `custom` block no longer carries the mark for a hidden metric its script only lists, such as the last day with data. The drawing's own figures follow the filter, so the mark warned of nothing. A hidden metric in any other block is still marked, and `mb check` still asks for `ignores`.
 - A wide pivot no longer makes the whole page scroll sideways. A pivot or statement that writes its numbers short keeps each full number as a hidden text for a screen reader, and those of the columns out of sight lay outside the card's own scroll box.
