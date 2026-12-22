@@ -26,6 +26,8 @@ from difflib import get_close_matches
 from pathlib import Path
 from typing import Any, Literal
 
+import yaml
+
 from metrics_book.anfra_check.check import anfra_image, stage
 from metrics_book.anfra_check.container import (
     AnfraCheckError,
@@ -202,6 +204,17 @@ def needs_of(catalog: Mapping[str, Any], values: dict[str, Any]) -> list[Need]:
     return list(dict.fromkeys(found))
 
 
+def sql_of(answer: str) -> str:
+    """The SQL alone of what `anfra query compile` prints. The rest repeats the
+    question and says when it was asked, so it differs each time."""
+    try:
+        sql = yaml.safe_load(answer)["sql"]
+    except (yaml.YAMLError, TypeError, KeyError) as error:
+        raise AnfraCheckError(f"anfra compile printed no sql: {answer}") from error
+    # A comment may repeat the question too.
+    return re.sub(r"(?m)^\s*--.*$", "", str(sql))
+
+
 def ask(container: str, pair: Pair) -> Reach:
     """anfra's own answer: a filter that reaches the metric changes its SQL."""
     compiled = []
@@ -221,8 +234,7 @@ def ask(container: str, pair: Pair) -> Reach:
             raise AnfraCheckError(
                 f"anfra compile exited {answer.returncode}: {answer.stderr}"
             )
-        # A comment may repeat the question, which is no part of the answer.
-        compiled.append(re.sub(r"(?m)^\s*--.*$", "", answer.stdout))
+        compiled.append(sql_of(answer.stdout))
     return "misses" if compiled[0] == compiled[1] else "reaches"
 
 

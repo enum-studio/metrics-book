@@ -208,17 +208,17 @@ def test_ignores_never_reaches_the_served_page(project: Path) -> None:
 
 def test_every_split_of_a_table_is_asked(project: Path) -> None:
     split = {
+        "columns": [ORDERS],
         "rows": [
             {"dimension": MARKET, "button": "Market"},
-            {"dimension": "partners.tier", "button": "Tier"},
-        ]
+            {"dimension": "orders.market_id", "button": "Market id"},
+        ],
     }
     write(project, table(**split), filters=())
     needs = needs_of(json.loads(page_catalog_json(project)), {})
     assert {(need.pair.metric, need.name) for need in needs} == {
-        (metric, field)
-        for metric in (ORDERS, PARTNERS)
-        for field in (MARKET, "partners.tier")
+        (ORDERS, MARKET),
+        (ORDERS, "orders.market_id"),
     }
 
 
