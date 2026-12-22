@@ -11,7 +11,7 @@ import { record } from "../records/fixtures";
 import { customDataQuery } from "./data";
 import { datasetQuery, type Dataset } from "../../../catalog/dataset/queries";
 import { annotationsQuery, noticeQuery, tileQuery, trendQuery } from "../data";
-import { trendNotesQuery } from "../trend";
+import { trendData, trendNotesQuery } from "../trend";
 import { mapQuery } from "../map/data";
 
 const tree: Tree = {
@@ -62,6 +62,13 @@ function clientWithCatalog() {
   client.setQueryData(metricQuery("shop", "sales").queryKey, metric);
   return client;
 }
+
+/** What a script is told of a day trend that compares nothing. */
+const drawnOver = {
+  grain: "day",
+  range: props.filters.range,
+  comparison: null,
+};
 
 it("does not share nested metric results across viewer changes", async () => {
   const client = clientWithCatalog();
@@ -167,7 +174,7 @@ it("does not share nested metric results across viewer changes", async () => {
           viewer,
         ),
       ),
-    ).toEqual({ datasets: {}, data: [trend(value)] });
+    ).toEqual({ datasets: {}, data: [{ ...trend(value), ...drawnOver }] });
   }
   client.clear();
 });
@@ -225,7 +232,7 @@ it("does not reuse an annotation cache when drawing the public trend", async () 
     expect(await client.query(customDataQuery(chart, preview, viewer))).toEqual(
       {
         datasets: {},
-        data: [{ ...trend, annotations: signedInNotes }],
+        data: [{ ...trend, ...drawnOver, annotations: signedInNotes }],
       },
     );
   }
@@ -239,7 +246,7 @@ it("does not reuse an annotation cache when drawing the public trend", async () 
     await client.query(customDataQuery(chart, undefined, "anonymous")),
   ).toEqual({
     datasets: {},
-    data: [trend],
+    data: [{ ...trend, ...drawnOver }],
   });
   expect(client.getQueryState(meQuery.queryKey)).toBeUndefined();
   expect(
@@ -249,6 +256,60 @@ it("does not reuse an annotation cache when drawing the public trend", async () 
   ).toBeUndefined();
   client.clear();
 });
+
+// The page compares with the prior period, and a trend by month with a year
+// earlier: a script that names its comparison from the page's filters is wrong.
+it.each([
+  ["month", "prior_period", "Last year", "2025-11-01"],
+  ["month", "prior_year", "Last year", "2025-11-01"],
+  ["day", "prior_period", "Previous period", "2026-10-01"],
+  ["day", "prior_year", "Last year", "2025-11-01"],
+] as const)(
+  "tells a drawing what a %s trend compares with while the page compares %s",
+  async (grain, compare, name, start) => {
+    const client = clientWithCatalog();
+    const ref = { dataset: "shop", metric: "sales" };
+    const chart = {
+      ...props,
+      filters: pageFilters(
+        [
+          { name: "period", kind: "period", default: "month_to_date" },
+          { name: "compare", kind: "compare", default: "prior_period" },
+        ],
+        { period: "month_to_date", compare },
+        { today: "2026-11-25", weekStarts: "monday" },
+      ),
+      inputs: { block: "trend", metrics: [ref], grain, annotations: false },
+    };
+    const ranges = trendRanges(chart.inputs, chart.filters);
+    client.setQueryData(
+      trendData(ref, chart, ranges, { viewer: "anonymous" }).queryKey,
+      {
+        label: "Sales",
+        format: null,
+        direction: null,
+        current: [{ date: "2026-11-01", value: 42 }],
+        previous: [{ date: start, value: 40 }],
+        data: {
+          current: { points: [], columns: [], rows: [] },
+          previous: null,
+        },
+      },
+    );
+    const answer = await client.query(
+      customDataQuery(chart, undefined, "anonymous"),
+    );
+    expect(answer.data).toEqual([
+      expect.objectContaining({
+        grain,
+        range: ranges.range,
+        comparison: { ...ranges.comparison, name },
+      }),
+    ]);
+    expect(ranges.comparison?.start).toBe(start);
+    client.clear();
+  },
+);
 
 it.each(["areas", "metrics", "naming", "glossary", "metric_list", "prose"])(
   "shares the catalog reader for %s without issuing a replacement query",

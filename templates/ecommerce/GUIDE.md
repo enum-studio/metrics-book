@@ -419,8 +419,9 @@ the pivot block. The profit and overview pages draw the walk between sales
 figures with `net_sales_walk`, and four pages draw plan against actual with
 `bullet`. The inventory page draws the stock value at each month's end with
 `step_chart`: stock is a level that holds, and the built-in trend draws a slope
-between months. The data of all three stays in the built-in trend and the
-scripts run in the report frame.
+between months. The data stays in the built-in blocks, the walk's in `kpi_tiles`
+so its totals are the ones the tiles show, and the scripts run in the report
+frame.
 Orders have fulfillment segments, search, CSV,
 row actions and notes with history. Products have an entity page and notes.
 The order page includes a printable statement. Period and comparison filters

@@ -56,7 +56,7 @@ export const scriptWithheld = () =>
  * never renamed, removed or given another meaning, so a script written against
  * an older version keeps drawing (docs/specs/2026-12-20-drawn-blocks-keep-their-block.md).
  */
-export const DRAWING_CONTRACT = "1.5";
+export const DRAWING_CONTRACT = "1.6";
 
 /** The least and most height a drawing may fit itself to, in pixels. */
 export const FIT_LEAST = 160;

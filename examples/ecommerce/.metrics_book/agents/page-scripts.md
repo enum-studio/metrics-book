@@ -71,6 +71,10 @@ In a `custom` block, and in a drawn pivot with several metrics,
 headings, up to a million cells and 50 million characters. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow, and not who wrote it.
+Its `comparison` says what the trend compared with, `start`, `end` and `name`,
+or null. Name the comparison from it, not from `filters.compare`: a trend by
+month compares with a year earlier whatever the page compares. To draw the
+period's totals, draw `kpi_tiles`: their `value` and `comparison` follow the page.
 A record from `mb.records` or `mb.recordList` names its writer in `author_name`,
 which is null where there is no name to give and is never an address; draw it
 with `textContent`.
