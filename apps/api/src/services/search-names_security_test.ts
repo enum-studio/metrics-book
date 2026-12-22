@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { alertFixture } from "../../test/alerts-fixture.js";
@@ -28,6 +28,13 @@ import { createQueryResultStore } from "./query-results-store.js";
 import { createQueryService } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import type { RowRule } from "./row-scope.js";
+import {
+  type AnswerWarmUp,
+  createAnswerWarmUp,
+  observing,
+} from "./answer-warm-up.js";
+import { queryAnswerCache } from "./query-answers.js";
+import { createLogger } from "../log.js";
 import { createSearchService } from "./search.js";
 import { DEFAULT_UI } from "./ui.js";
 
@@ -90,7 +97,9 @@ function application(
     limit: 1000,
     windowSeconds: 86400,
   });
-  const queries = createQueryService({
+  // As the api runs it: the warm-up learns from every read.
+  const queryAnswers = queryAnswerCache();
+  const asked = createQueryService({
     ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
@@ -104,7 +113,19 @@ function application(
     limiter,
     publicBaseUrl: new URL(BASE),
     maskingKey: maskingKey("0f".repeat(32)),
+    queryAnswers,
   });
+  const warm: AnswerWarmUp = createAnswerWarmUp({
+    pool,
+    pageRead: { start: () => Promise.reject(new Error("no pages")) },
+    queries: asked,
+    queryAnswers,
+    pagePaths: [],
+    readerShapes: () => Promise.resolve([]),
+    logger: createLogger("error"),
+    pauseMs: 0,
+  });
+  const queries = observing(asked, () => warm);
   const service = createSearchService({
     pool,
     authorizer,
@@ -122,6 +143,7 @@ function application(
   });
   return {
     queries,
+    warm,
     runs: () => runs,
     find: (principal: Principal, query: string) =>
       service.search(principal, { query, kinds: ["entity"] }),
@@ -222,7 +244,7 @@ async function tag(field: string, mask: string) {
         applies_when: "",
         examples: [],
         mask,
-        aggregates: "allow",
+        aggregates: mask === "deny" ? "deny" : "allowed",
       }),
     ],
   );
@@ -341,7 +363,7 @@ it("answers a name a row rule hides as one nobody has, by its name or its key", 
 });
 
 it.each([
-  ["name", "product_title", "redact"],
+  ["name", "product_title", "constant"],
   ["name", "product_title", "deny"],
   ["key", "product", "sha256"],
 ])(
@@ -367,21 +389,63 @@ it.each([
   },
 );
 
+it("stores no list, neither a long one it searched nor when the warm-up reads again", async () => {
+  const orders = "fct_orders_base__orders";
+  const { find, queries, warm } = application([
+    product({
+      path: "orders/[order]",
+      parameter: "order",
+      dimension: `${orders}.order_id`,
+      entity_label: {
+        dimension: `${orders}.order_id`,
+        dataset: SALES,
+        datasets: [SALES],
+      },
+    }),
+  ]);
+  const reader = caller(["viewer"]);
+  const input = {
+    dataset: SALES,
+    aql: `explore { dimensions { id: ${orders}.order_id } }`,
+    limit: 10_000,
+  };
+  const all = await queries.queryDataset(reader, input);
+  const id = all.result.records[0]?.[0];
+  if (typeof id !== "string") throw new Error("The sample data has no order");
+  // Longer than the longest answer handed over without storing it.
+  expect(all.total_rows).toBeGreaterThan(1000);
+  const typing = caller(["viewer"]);
+  for (const letters of [id.slice(0, 1), id.slice(0, 2), id])
+    expect((await find(typing, letters)).anchors.length).toBeGreaterThan(0);
+  // What it reads again is what was asked twice, and a search is not.
+  expect(await warm.pass()).toMatchObject({ repeats: 0 });
+  const { rows } = await migrator.query(
+    "select id from query_result where principal_id = $1 or principal_id like 'answer_warm_up_%'",
+    [typing.id],
+  );
+  expect(rows).toEqual([]);
+});
+
 it("refuses the search where a list's own audit row cannot be written", async () => {
-  // The search's row still can: only the list's is lost.
+  // The search's own row still can: `find` writes that through the fixture's
+  // log. A read's rows go alone or together, so both ways fail.
+  const lost = vi.fn(() =>
+    Promise.reject(new AuditUnavailable({ cause: new Error("down") })),
+  );
   const { find } = application([product()], () => [], {
     ...fixture.audit,
-    record: () =>
-      Promise.reject(new AuditUnavailable({ cause: new Error("down") })),
+    record: lost,
+    recordAll: lost,
   });
   await expect(find(caller(["viewer"]), mine.name)).rejects.toMatchObject({
     status: 503,
   });
+  expect(lost).toHaveBeenCalled();
 });
 
 it("searches every list for a visitor of a public demo, one after the other", async () => {
   const city = "dim_orders_base__shipping_cities.shipping_city";
-  const { find } = application([
+  const { find, runs } = application([
     product(),
     product({
       path: "cities/[city]",
@@ -404,7 +468,5 @@ it("searches every list for a visitor of a public demo, one after the other", as
       limits.close();
     });
   expect(found.unsearched).toBeUndefined();
-  expect(new Set(ids(found).map((id) => id.split("/")[0]))).toEqual(
-    new Set(["entity:products", "entity:cities"]),
-  );
+  expect(runs()).toBe(2);
 });

@@ -76,6 +76,7 @@ import {
   QueryEvidenceUnavailable,
 } from "./query-evidence.js";
 import {
+  countedPage,
   stageInlinePage,
   resultCursor,
   type QueryResultStore,
@@ -528,9 +529,11 @@ export interface QueryService {
       /**
        * Which of the answer's rows to keep, asked once its header is decided:
        * the rows are the reader's own, after the row rules and the masks, and
-       * the others are never paged or stored. `decided` is what the reader's
+       * the others are never paged or stored. The caller takes the ones it
+       * keeps as they pass: they are counted for the audit, and the answer
+       * itself holds no row and is not stored. `decided` is what the reader's
        * masking came to, null in a catalog without tags. From the search by
-       * name only (search-names.ts).
+       * name only (search-names.ts), through queryPageDataset.
        */
       keepRows?: (
         fields: readonly string[],
@@ -3722,7 +3725,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Who may take an answer without a stored result is the
               // caller's to decide (page-read, the services that read their
               // answer once); a page export's answers are always stored.
-              if (
+              if (keepRows !== undefined) staged = countedPage();
+              else if (
                 inline &&
                 !sort &&
                 !prepareAnswer &&
@@ -4433,7 +4437,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               flightLead?.end({ kept: answerKept });
               deadline.throwIfAborted();
               const stored =
-                // Whoever keeps some rows reads them once, cut short or not.
+                // Rows the caller took are never stored, cut short or not.
                 staged && (!streamed.has_more || keepRows !== undefined)
                   ? staged.take()
                   : await (

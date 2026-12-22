@@ -29,8 +29,6 @@ import { ServiceError } from "./service-error.js";
 export const NAMES_MAX = 10_000;
 /** At most this many kinds of entity are searched, the first in the menu. */
 export const LISTS_MAX = 10;
-/** The largest answer the query service hands over without storing it. */
-const KEPT_ROWS = 1000;
 
 /** How well a name answers the text, best first. */
 const TIERS = ["exact", "starts", "word", "words", "inside"] as const;
@@ -172,13 +170,12 @@ export function createNameSearch(
     const service = queries();
     const found = new Map<string, Found>();
     // Written as the rows arrive, and read once they are all in.
-    const seen = { rows: 0, kept: 0, tagged: false };
+    const seen = { rows: 0, tagged: false };
     const input = {
       dataset,
       // The switcher's own query of the entities.
       aql: entitiesAql(entity.dimension, label),
       limit: NAMES_MAX,
-      page_size: KEPT_ROWS,
       input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
     };
     const options = {
@@ -212,15 +209,13 @@ export function createNameSearch(
           const held = found.get(key);
           if (at < 0 || (held !== undefined && held.tier <= at)) return false;
           found.set(key, { key, name: shown, tier: at });
-          // The matches are the answer's rows, as far as it goes unstored.
-          seen.kept += 1;
-          return seen.kept <= KEPT_ROWS;
+          return true;
         };
       },
     };
-    await (service.queryPageDataset === undefined
-      ? service.queryDataset(principal, input, options)
-      : service.queryPageDataset(principal, input, options));
+    if (service.queryPageDataset === undefined)
+      throw new Error("A search by name needs a read that stores no answer");
+    await service.queryPageDataset(principal, input, options);
     if (seen.tagged) return [];
     return seen.rows >= NAMES_MAX ? undefined : [...found.values()];
   }
