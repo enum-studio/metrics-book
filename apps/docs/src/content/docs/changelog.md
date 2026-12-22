@@ -120,6 +120,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- A guide page whose `bridge` or `drivers` block shows a metric with a short name gets its
+  picture again. The picture was refused as reading an undeclared dataset, because it did not
+  expect the short name in the answer.
 - An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.
 - An export waits for a drawing whose code is still loading. A page with little else on it could fail with `preview_block_not_drawn`.
 

@@ -1018,6 +1018,8 @@ EXPLAIN_KEYS = frozenset(
         "dataset",
         "metric",
         "label",
+        # The name a metric shows in a few words, beside its label.
+        "short_name",
         "period",
         "truncated",
         "lines",
