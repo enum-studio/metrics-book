@@ -79,6 +79,9 @@ def compile_lock(root: Path, *, dry_run: bool) -> CompileResult:
                 platform,
                 "--only-binary",
                 ":all:",
+                # Stated, so UV_PRERELEASE in someone's environment changes nothing.
+                "--prerelease",
+                "if-necessary-or-explicit",
                 "--index-url",
                 "https://pypi.org/simple",
                 "--constraint",

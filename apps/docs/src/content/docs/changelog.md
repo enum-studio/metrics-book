@@ -9,7 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
-- `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version, and it still never picks a pre-release a requirement does not name ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
+- `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
 
 **Fixed**

@@ -35,7 +35,9 @@ The settings:
 - `pnpm-workspace.yaml` sets `minimumReleaseAge: 0`. pnpm 11 waits a day by
   default, on `pnpm install --frozen-lockfile` too, so the setting must stay.
 - The root `pyproject.toml` sets no `exclude-newer`, so `uv.lock` records no
-  age span, and `mb python-packages-lock` passes no `--exclude-newer` either.
+  age span, and `mb python-packages-lock` passes no `--exclude-newer` either. It
+  passes `--prerelease if-necessary-or-explicit`, uv's default, so
+  `UV_PRERELEASE=allow` in an environment lets no pre-release into a lock.
 - A stable release is one without a pre-release part (`2.0.0-beta.2` for npm;
   `2.0b1`, `2.0rc1`, `2.0.dev1` and their other spellings for Python). Every
   direct npm pin is an exact `x.y.z` or a `workspace:` package. uv takes a

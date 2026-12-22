@@ -221,6 +221,8 @@ def test_compiler_reports_core_conflicts(tmp_path: Path, requirement: str) -> No
     assert "--constraint" in refusal["suggestion"]
     argv = shlex.split(refusal["suggestion"])
     assert "--exclude-newer" not in argv
+    # The flag wins over UV_PRERELEASE=allow in the environment.
+    assert argv[argv.index("--prerelease") + 1] == "if-necessary-or-explicit"
     assert lock.read_text() == "# reviewed lock\n"
 
 
