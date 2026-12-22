@@ -42,6 +42,16 @@ class Page:
     subpages: tuple[str, ...] = ()
 
 
+def reserved_path(path: str) -> bool:
+    """The paths the app answers itself (apps/api/src/services/book.ts): the
+    Metrics Book, its areas, Guides and the core's help guides."""
+    return (
+        path in ("book", "help", "guides")
+        or path.startswith("help/")
+        or re.fullmatch(r"book/areas/[a-z][a-z0-9_]*", path) is not None
+    )
+
+
 def entity_parameter(path: str) -> str | None:
     match = re.fullmatch(r"\[([^\[\]]+)\]", Path(path).name)
     return match[1] if match else None

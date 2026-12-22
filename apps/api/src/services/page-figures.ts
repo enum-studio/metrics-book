@@ -169,6 +169,64 @@ async function ruledMetrics(
   );
 }
 
+/** The page a tile's number opens, as mb build wrote it. */
+const linkOf = (entry: unknown): string | undefined => {
+  if (typeof entry !== "object" || entry === null || !("link" in entry))
+    return undefined;
+  const { link } = entry;
+  return typeof link === "object" &&
+    link !== null &&
+    "page" in link &&
+    typeof link.page === "string"
+    ? link.page
+    : undefined;
+};
+
+/**
+ * The pages with no tile link to a page this reader may not open: its address,
+ * title and filters are the page's, so they are left out with it. One decision
+ * covers every linked page; without `mayOpen` no tile links any.
+ */
+async function openableLinks(
+  pages: readonly Sections[],
+  mayOpen?: (paths: readonly string[]) => Promise<ReadonlySet<string>>,
+): Promise<readonly Sections[]> {
+  const linked = new Set(
+    pages.flatMap((sections) =>
+      sections.flatMap(({ blocks }) =>
+        blocks.flatMap(({ kpi_tiles: tiles }) =>
+          (tiles?.metrics ?? []).flatMap((entry) => linkOf(entry) ?? []),
+        ),
+      ),
+    ),
+  );
+  if (linked.size === 0) return pages;
+  const open = mayOpen === undefined ? new Set() : await mayOpen([...linked]);
+  if ([...linked].every((path) => open.has(path))) return pages;
+  return pages.map((sections) =>
+    sections.map((section) => ({
+      ...section,
+      blocks: section.blocks.map((block) => {
+        const tiles = block.kpi_tiles;
+        if (tiles?.metrics === undefined) return block;
+        return {
+          ...block,
+          kpi_tiles: {
+            ...tiles,
+            metrics: tiles.metrics.map((entry) => {
+              const page = linkOf(entry);
+              if (page === undefined || open.has(page)) return entry;
+              const kept = { ...entry };
+              delete kept.link;
+              return kept;
+            }),
+          },
+        };
+      }),
+    })),
+  );
+}
+
 /**
  * Each page's sections without the limited figures this reader may not have:
  * one whose field they see masked, and one over a dataset a row rule protects.
@@ -188,6 +246,8 @@ export async function readableFigures(
     catalog: DatasetCatalog;
     /** The service's kept tag catalog; absent, each read reads its own. */
     placements?: ReturnType<typeof createPlacementReader>;
+    /** The pages of these the reader may open; absent, no tile links any. */
+    mayOpen?: (paths: readonly string[]) => Promise<ReadonlySet<string>>;
   },
   principal: Principal,
   pages: readonly Sections[],
@@ -204,6 +264,7 @@ export async function readableFigures(
     }));
   },
 ): Promise<{ pages: readonly Sections[]; masking?: MaskingAudit }> {
+  pages = await openableLinks(pages, deps.mayOpen);
   const figures = pages.flatMap((sections) =>
     sections.flatMap(({ blocks }) =>
       blocks.flatMap((block) =>

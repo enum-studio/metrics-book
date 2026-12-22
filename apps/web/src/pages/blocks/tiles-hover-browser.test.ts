@@ -35,6 +35,9 @@ afterAll(async () => {
   await vite?.close();
 });
 
+// A tile's small line; the link's chevron is an svg too, hidden when wide.
+const SPARK = "svg:not(.kpi-opens-mark)";
+
 it.each([1280, 375])(
   "keeps the chart in place in a window %i px wide while the tiles show the week pointed at",
   async (width) => {
@@ -44,7 +47,7 @@ it.each([1280, 375])(
     });
     await page.goto(`${vite.origin}${path}`);
     const tiles = page.locator("[data-kpi-tile]");
-    await tiles.locator("svg").nth(3).waitFor();
+    await tiles.locator(SPARK).nth(3).waitFor();
     const chart = page.locator("[data-block=trend] [data-line-chart]");
     await chart.locator("svg").waitFor();
     const layout = async () => ({
@@ -78,6 +81,74 @@ it.each([1280, 375])(
       .poll(() => page.locator("[data-kpi-tile][data-at]").count())
       .toBe(0);
     expect(await layout()).toEqual(rest);
+  },
+  30_000,
+);
+
+it.each([1280, 375])(
+  "opens a page from a tile's number and keeps the tile's size in a window %i px wide",
+  async (width) => {
+    if (!browser || !vite) throw new Error("No browser");
+    const page = await browser.newPage({ viewport: { width, height: 2000 } });
+    await page.goto(`${vite.origin}${path}`);
+    const tiles = page.locator("[data-kpi-tile]");
+    await tiles.locator(SPARK).nth(3).waitFor();
+    // The number's link says where it goes and still reads the number out.
+    const number = tiles
+      .nth(1)
+      .getByRole("link", { name: /^Open Orders list: Orders .*3,135/u });
+    expect(await number.getAttribute("href")).toBe(
+      "/pages/sales/orders?period=month_to_date&compare=prior_period",
+    );
+    const name = tiles.nth(1).locator("[data-kpi-link]");
+    expect(await name.getAttribute("href")).toBe(
+      "/catalog/metrics/shop/orders",
+    );
+    // The first tile is one link to its definition: both are laid out alike.
+    const [plain, linked] = await tiles.evaluateAll((all) =>
+      all.slice(0, 2).map((tile) => {
+        const top = tile.getBoundingClientRect().top;
+        const value = tile.querySelector("[data-kpi-value]");
+        return {
+          height: tile.getBoundingClientRect().height,
+          value: (value?.getBoundingClientRect().top ?? 0) - top,
+        };
+      }),
+    );
+    expect(linked).toEqual(plain);
+    // A narrow window, as a phone, has the mark; a wide one says it on hover.
+    expect(await tiles.locator(".kpi-opens-mark:visible").count()).toBe(
+      width < 640 ? 1 : 0,
+    );
+    const look = (tile: number) =>
+      tiles.nth(tile).evaluate((all) => {
+        const value = all.querySelector("[data-kpi-value]");
+        const hint = all.querySelector<HTMLElement>("[data-kpi-hint]");
+        return {
+          line: value && getComputedStyle(value).textDecorationLine,
+          says: hint?.checkVisibility() === true ? hint.innerText : "",
+        };
+      });
+    const quiet = { line: "none", says: "" };
+    expect(await look(1)).toEqual(quiet);
+    await tiles.nth(1).locator("[data-kpi-value]").hover();
+    expect(await look(1)).toEqual({
+      line: "underline",
+      says: "Open Orders list",
+    });
+    // The change keeps its own sentence, and a tile without a link its look.
+    await tiles.nth(1).locator("[data-kpi-change]").hover();
+    expect((await look(1)).says).toMatch(/^Up 171 on 2,964/u);
+    await tiles.nth(0).locator("[data-kpi-value]").hover();
+    expect(await look(0)).toEqual(quiet);
+    await page.mouse.move(1, 1);
+    await name.focus();
+    await page.keyboard.press("Tab");
+    const focused = await look(1);
+    expect(focused.line).toBe("underline");
+    expect(focused.says).toMatch(/^Open Orders list\s+Up 171/u);
+    // A finger has room on the number.
+    expect((await number.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   },
   30_000,
 );
