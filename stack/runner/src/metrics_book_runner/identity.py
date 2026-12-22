@@ -171,14 +171,17 @@ STEP_OOM_SCORE_ADJ = 1000
 def step_command(argv: Sequence[str]) -> list[str]:
     """argv, started by a shell that raises its own oom_score_adj and then
     execs it, so the step keeps the process id, the identity and the
-    descendants argv alone would have. Where /proc cannot be written the step
-    starts as before."""
+    descendants argv alone would have, and the environment it was given: the
+    shell's own PWD is removed. Where /proc cannot be written the step starts
+    as before."""
     if platform.system() != "Linux":
         return list(argv)
     return [
         "/bin/sh",
         "-c",
-        f'echo {STEP_OOM_SCORE_ADJ} 2>/dev/null >/proc/self/oom_score_adj; exec "$@"',
+        f"echo {STEP_OOM_SCORE_ADJ} 2>/dev/null >/proc/self/oom_score_adj; "
+        # The shell exports PWD; a step's environment is an allowlist.
+        'unset PWD; exec "$@"',
         "sh",
         *argv,
     ]
