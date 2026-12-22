@@ -23,7 +23,7 @@ A filter's list can hold only the values that fit your other filters: it then sa
 
 A filter you set carries over to the next page that has the same filter, in this browser.
 
-> **"No data for these filters"** means nothing matches. Try other values, or clear the filters.
+> **"No data for these filters"** means nothing matches. Try other values, or clear the filters. **"Nothing in this period"** means there is nothing on these dates, so try another period. **"Not available right now"** means the numbers could not be read.
 
 ## Keep a view you come back to
 

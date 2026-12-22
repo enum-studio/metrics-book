@@ -18,23 +18,31 @@ function show(element: ReactElement) {
   return document.body.querySelector("[data-empty-state]");
 }
 
-it("says what to change, not the title again, while the page is filtered", () => {
+it("offers to clear the filters while the page is filtered", () => {
   const empty = show(
     <ClearFilters.Provider value={() => undefined}>
-      <BlockEmpty filtered>No rows in this period.</BlockEmpty>
+      <BlockEmpty filtered>No completed days in this period.</BlockEmpty>
     </ClearFilters.Provider>,
   );
-  expect(empty?.textContent).toContain("No data for these filters");
-  expect(empty?.textContent).toContain(
-    "Try other filter values, or clear the filters.",
+  expect(empty?.querySelector("p")?.textContent).toBe(
+    "No data for these filters",
   );
-  expect(empty?.textContent).not.toContain("No rows in this period.");
   expect(empty?.querySelector("button")?.textContent).toBe("Clear filters");
 });
 
-it("gives the block's own reason when no filter is set", () => {
-  const empty = show(<BlockEmpty filtered>No rows in this period.</BlockEmpty>);
-  expect(empty?.textContent).toContain("Nothing to show");
-  expect(empty?.textContent).toContain("No rows in this period.");
-  expect(empty?.querySelector("button")).toBeNull();
+it.each([
+  ["Nothing in this period", <BlockEmpty key="dated" filtered />],
+  // The page's period leaves it alone, so the line does not blame the period.
+  ["Nothing to show", <BlockEmpty key="undated" filtered dated={false} />],
+  [
+    "No completed days in this period.",
+    <BlockEmpty key="own" filtered>
+      No completed days in this period.
+    </BlockEmpty>,
+  ],
+])("says one true line and draws no box: %s", (line, element) => {
+  const empty = show(element);
+  expect(empty?.textContent).toBe(line);
+  expect(empty?.querySelector("button, h2")).toBeNull();
+  expect(empty?.className).not.toMatch(/border|py-10/u);
 });

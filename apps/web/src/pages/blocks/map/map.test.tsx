@@ -337,7 +337,7 @@ it("says so when no point has a place in the period", async () => {
       "number_of_store_visits:current": answer([], { missing: 1 }),
     }),
   );
-  expect(document.body.textContent).toContain("No points in this period.");
+  expect(document.body.textContent).toContain("Nothing in this period");
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
     "1 point has no usable latitude or longitude and is not on the map.",
   );
