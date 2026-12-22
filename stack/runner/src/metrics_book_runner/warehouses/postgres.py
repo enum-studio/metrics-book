@@ -182,22 +182,7 @@ EXPLAIN_TIMEOUT_MS = 120_000
 # container was killed at scale 1. With 1 MiB statements, 4 at once, it peaks
 # at 261 to 268 MiB (docs/decisions/runner.md, "The postgres server's memory").
 INSERT_STATEMENT_BYTES = 2**20
-# The load jobs follow the server's memory: each costs it about 64 MiB, and
-# together they take at most its shared_buffers, which mb sizing makes a
-# quarter of its limit. 4 at the 1 GiB floor or unsized, at most dlt's 20.
-LOAD_JOB_SERVER_BYTES = 64 * 2**20
 LOAD_JOBS = 4
-LOAD_JOBS_MAX = 20
-
-
-def load_jobs(shared_buffers_bytes: int) -> int:
-    """The INSERT statements a load sends at once to a server with these
-    shared_buffers."""
-    return max(
-        LOAD_JOBS, min(LOAD_JOBS_MAX, shared_buffers_bytes // LOAD_JOB_SERVER_BYTES)
-    )
-
-
 RELATIONS = """
     select c.relname
     from pg_class as c
@@ -323,11 +308,6 @@ class PostgresWarehouse(PruningWarehouse):
         from metrics_book.dlt_json import dlt
 
         url, _ = self._owner()
-        with psycopg.connect(url, connect_timeout=10) as connection:
-            row = connection.execute(
-                "select pg_size_bytes(current_setting('shared_buffers'))"
-            ).fetchone()
-        jobs = load_jobs(int(row[0]) if row else 0)
         return dlt.destinations.postgres(
             credentials=resolved_credentials(
                 f"{url}?options={quote(diagnostics.connection_options())}&connect_timeout=30"
@@ -336,7 +316,7 @@ class PostgresWarehouse(PruningWarehouse):
             ),
             # dlt sends statements of up to half of max_query_length.
             max_query_length=2 * INSERT_STATEMENT_BYTES,
-            max_parallel_load_jobs=jobs,
+            max_parallel_load_jobs=LOAD_JOBS,
         )
 
     def read_model_previews(

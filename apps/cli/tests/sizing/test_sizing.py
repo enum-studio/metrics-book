@@ -599,21 +599,42 @@ def test_a_postgres_pin_wins_and_must_fit_the_budget() -> None:
         size(host, {"MB_POSTGRES_MEMORY": "512m"})
 
 
+@pytest.mark.parametrize("warehouse", [None, "postgres"])
 @pytest.mark.parametrize(
-    ("memory", "cpus", "expected"),
+    "pin", ["MB_JOBS_MEMORY", "MB_ANFRA_MEMORY", "MB_API_MEMORY", "MB_POSTGRES_MEMORY"]
+)
+def test_the_largest_pin_a_refusal_suggests_fits_the_budget(
+    pin: str, warehouse: str | None
+) -> None:
+    host = Host(64 * GIB, 16, "t")
+    with pytest.raises(sizing.SizingError) as refused:
+        size(host, {pin: "200g"}, warehouse=warehouse)
+    name, value = refused.value.suggestion.split("=")
+    sized = size(host, {name: value}, warehouse=warehouse)
+    limits = [
+        int(service["memory_mib"].value)
+        for service in sized.services.values()
+        if "memory_mib" in service
+    ]
+    assert sum(limits) + sized.fixed_mib <= int(sized.budget_memory.value)
+
+
+@pytest.mark.parametrize(
+    ("memory", "expected"),
     [
-        # The 1 GiB floor on one core.
-        (1024, 1, ("256m", "256MB", "768MB", "64MB", "29MB")),
-        # 4 GiB on two cores: work_mem is 3,072 MiB shared by 25 and 2.
-        (4096, 2, ("1024m", "1024MB", "3072MB", "256MB", "113MB")),
-        # Large: maintenance_work_mem and work_mem stop at 2 GiB.
-        (573000, 4, ("143250m", "143250MB", "429750MB", "2048MB", "2048MB")),
+        # The 1 GiB floor: work_mem stays at Postgres's own 4 MB.
+        (1024, ("256m", "256MB", "768MB", "64MB", "4MB")),
+        # 19,698 MiB, a 32 GiB host's postgres warehouse: 14,774 MiB over
+        # 300 connections' worth, 2 workers and 2 is 12 MB.
+        (19698, ("4924m", "4924MB", "14773MB", "1231MB", "12MB")),
+        # Large: maintenance_work_mem stops at 2 GiB.
+        (573000, ("143250m", "143250MB", "429750MB", "2048MB", "358MB")),
     ],
 )
 def test_postgres_settings_follow_its_limit(
-    memory: int, cpus: float, expected: tuple[str, ...]
+    memory: int, expected: tuple[str, ...]
 ) -> None:
-    found = sizing.postgres_settings(memory, cpus)
+    found = sizing.postgres_settings(memory)
     shm, shared, cache, maintenance, work = expected
     assert f"{int(found['shm_size_mib'].value)}m" == shm
     assert f"{int(found['shared_buffers_mib'].value)}MB" == shared

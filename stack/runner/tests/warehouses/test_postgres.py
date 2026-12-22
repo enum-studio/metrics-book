@@ -25,11 +25,7 @@ from metrics_book import dbt_profile
 from metrics_book.project import WarehouseConfig
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.warehouses import WarehouseError, load_warehouse
-from metrics_book_runner.warehouses.postgres import (
-    PostgresWarehouse,
-    load_jobs,
-    run_schema,
-)
+from metrics_book_runner.warehouses.postgres import PostgresWarehouse, run_schema
 
 
 def new_run(warehouse: PostgresWarehouse, net_sales: int) -> str:
@@ -305,29 +301,13 @@ def test_a_load_sends_the_server_at_most_4_mib_of_insert_statements_at_once(
     postgres_warehouse: PostgresWarehouse,
 ) -> None:
     # The server holds about 50 times a statement's size while it parses it
-    # (docs/decisions/runner.md, "The postgres server's memory"). The test
-    # server keeps Postgres's default shared_buffers, as an unsized stack does.
+    # (docs/decisions/runner.md, "The postgres server's memory").
     capabilities = postgres_warehouse.dlt_destination().capabilities()
     # dlt sends a file as statements of up to half of max_query_length.
     statement = capabilities.max_query_length // 2
     # Unset, dlt runs as many jobs at once as it has load workers.
     jobs = capabilities.max_parallel_load_jobs or LoaderConfiguration.workers
     assert statement * jobs <= 4 * 2**20, f"{statement} bytes, {jobs} at once"
-
-
-@pytest.mark.parametrize(
-    ("shared_buffers_mib", "jobs"),
-    # Unsized and at the 1 GiB floor, 4; a quarter of a 4 GiB Postgres, 16; at
-    # most dlt's 20 load workers.
-    [(128, 4), (256, 4), (1024, 16), (4924, 20)],
-)
-def test_the_load_jobs_follow_the_servers_shared_buffers(
-    shared_buffers_mib: int, jobs: int
-) -> None:
-    assert load_jobs(shared_buffers_mib * 2**20) == jobs
-    # About 64 MiB a job: together they stay within shared_buffers, or the
-    # 4 measured at the 1 GiB floor.
-    assert jobs * 64 <= max(shared_buffers_mib, 256)
 
 
 def test_the_sample_loads_the_types_and_rows_dlts_defaults_load(

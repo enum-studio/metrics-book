@@ -12,6 +12,7 @@ class WarehouseTraits:
     gateway: bool = False
     sync_reader_role: bool = False
     railway_target: bool = False
+    builds_in_stack_postgres: bool = False
     fixed_environment_names: tuple[str, ...] = ()
     dbt_secret_names: tuple[str, ...] = ()
 
@@ -24,6 +25,7 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
         "gateway",
         "sync_reader_role",
         "railway_target",
+        "builds_in_stack_postgres",
         "fixed_environment_names",
         "dbt_secret_names",
     }
@@ -32,7 +34,12 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
     for warehouse, entry in traits.items():
         if not isinstance(entry, dict) or set(entry) != keys:
             raise ProjectError(f"{name}: {warehouse}: expected exactly {sorted(keys)}")
-        flags = ("gateway", "sync_reader_role", "railway_target")
+        flags = (
+            "gateway",
+            "sync_reader_role",
+            "railway_target",
+            "builds_in_stack_postgres",
+        )
         for flag in flags:
             if not isinstance(entry[flag], bool):
                 raise ProjectError(f"{name}: {warehouse}.{flag}: expected a bool")
@@ -50,6 +57,7 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
                 gateway=entry["gateway"],
                 sync_reader_role=entry["sync_reader_role"],
                 railway_target=entry["railway_target"],
+                builds_in_stack_postgres=entry["builds_in_stack_postgres"],
                 fixed_environment_names=tuple(entry["fixed_environment_names"]),
                 dbt_secret_names=tuple(entry["dbt_secret_names"]),
             )
@@ -71,3 +79,9 @@ def warehouse_has_sync_reader_role(warehouse_type: str) -> bool:
 def warehouse_railway_target(warehouse_type: str) -> bool:
     """Whether the Railway build target can deploy this warehouse."""
     return warehouse_traits().get(warehouse_type, WarehouseTraits()).railway_target
+
+
+def warehouse_builds_in_stack_postgres(warehouse_type: str) -> bool:
+    """Whether builds and queries run in the stack's own Postgres."""
+    traits = warehouse_traits().get(warehouse_type, WarehouseTraits())
+    return traits.builds_in_stack_postgres

@@ -416,8 +416,9 @@ def set_(
     MB_JOBS_MEMORY, MB_JOBS_CPUS, MB_ANFRA_MEMORY and MB_ANFRA_CPUS pin a
     service limit. The command sizes
     the host before saving the setting and refuses values outside the budget.
-    The diff shows only sizing settings. Run mb sizing apply to generate the
-    sized file.
+    The diff shows only sizing settings. Run mb sizing apply before you
+    recreate the sized services: compose reads a pin at once, but Postgres's
+    settings follow it only through the sized file.
 
     Example: mb sizing set MB_STACK_MEMORY 50% --env-file acme.env --dry-run --json
     Example: mb sizing set MB_JOBS_MEMORY 24g --env-file acme.env --json

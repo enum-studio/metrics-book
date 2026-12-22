@@ -67,6 +67,7 @@ from metrics_book.dbt_profile import (
     HEADROOM_RULE,
     MIN_DUCKDB_HEADROOM_BYTES,
 )
+from metrics_book.project.warehouse_traits import warehouse_builds_in_stack_postgres
 
 MIB = 2**20
 # The smallest supported host is an 8 GiB VM; its kernel reports a little less.
@@ -145,20 +146,25 @@ API_QUERY_SLOTS_PER_LANE = 2
 SERVING_SHARE = 4
 POSTGRES_MAX_CPUS = 4
 CERBOS_MAX_CPUS = 2
-# Postgres's memory. On a postgres warehouse every build and query runs there:
-# anfra and jobs each take an eighth of what the api and pins leave, Postgres
-# the rest. On any other warehouse it holds the app's state, the audit and the
-# rate limits: a sixteenth of the budget, from its old 1 GiB limit to 16 GiB.
-POSTGRES_WAREHOUSE = "postgres"
+# Postgres's memory. On a warehouse whose builds run in the stack's Postgres
+# (the builds_in_stack_postgres trait) anfra and jobs each take an eighth of
+# what the api and pins leave, Postgres the rest. On any other warehouse it
+# holds the app's state, the audit and the rate limits: a sixteenth of the
+# budget, from its old 1 GiB limit to 16 GiB, within what the other services'
+# floors leave.
 POSTGRES_BUILD_SHARE = 8
 POSTGRES_MEMORY_SHARE = 16
 POSTGRES_MEMORY_MAX_MIB = 16 * 1024
-# Postgres's settings from its limit, after pgtune's data warehouse profile
-# (github.com/le0pard/pgtune). Its connections stay at Postgres's default 100,
-# which holds the api's pools (at most 72) beside jobs and anfra; work_mem is
-# shared by a quarter of them and one parallel worker per core. Each setting
-# falls back in compose to Postgres's own default, so an unsized stack keeps it.
+# Postgres's settings from its limit. Its connections stay at Postgres's
+# default 100, which holds the api's pools (at most 72) beside jobs and anfra.
+# work_mem is pgtune's data warehouse rule (github.com/le0pard/pgtune): what
+# shared_buffers leaves, over three per connection, over the 2 parallel workers
+# per gather, halved, so every connection's sorts and hashes fit at once. Each
+# setting falls back in compose to Postgres's own default, so an unsized stack
+# keeps it.
 POSTGRES_MAX_CONNECTIONS = 100
+POSTGRES_WORK_MEM_PER_CONNECTION = 3
+POSTGRES_WORKERS_PER_GATHER = 2
 POSTGRES_SHARED_BUFFERS_SHARE = 4
 POSTGRES_MAINTENANCE_SHARE = 16
 POSTGRES_MAINTENANCE_MIB = (64, 2048)
@@ -320,6 +326,9 @@ class Value:
         }
 
 
+NO_PROJECT = "no stack.yml found from here; sized for a warehouse that builds elsewhere"
+
+
 @dataclass(frozen=True)
 class Sizing:
     host: Host
@@ -334,7 +343,7 @@ class Sizing:
     cpu_mode_source: str
     services: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
     warehouse: str | None = None
-    warehouse_source: str = "no project found"
+    warehouse_source: str = NO_PROJECT
 
     def variables(self) -> dict[str, str]:
         """The sized values, by the names compose reads them under. anfra's
@@ -528,14 +537,13 @@ def anfra_processes(memory_mib: float, cpus: float) -> int:
     )
 
 
-def postgres_settings(memory_mib: int, cpus: float) -> dict[str, Value]:
-    """Postgres's memory settings for a limit of memory_mib and these cores,
-    after pgtune's data warehouse profile, in whole MiB."""
+def postgres_settings(memory_mib: int) -> dict[str, Value]:
+    """Postgres's memory settings for a limit of memory_mib, in whole MiB."""
     lowest, highest = POSTGRES_MAINTENANCE_MIB
     work_lowest, work_highest = POSTGRES_WORK_MEM_MIB
     shared = memory_mib // POSTGRES_SHARED_BUFFERS_SHARE
-    sharers = POSTGRES_MAX_CONNECTIONS // 4 + math.ceil(cpus)
-    work_mem = (memory_mib - shared) // sharers
+    sharers = POSTGRES_MAX_CONNECTIONS * POSTGRES_WORK_MEM_PER_CONNECTION
+    work_mem = (memory_mib - shared) // sharers // POSTGRES_WORKERS_PER_GATHER // 2
     return {
         "shared_buffers_mib": Value(
             shared,
@@ -564,9 +572,11 @@ def postgres_settings(memory_mib: int, cpus: float) -> dict[str, Value]:
         "work_mem_mib": Value(
             min(work_highest, max(work_lowest, work_mem)),
             DEFAULT,
-            "what shared_buffers leaves of Postgres's memory, shared by a quarter "
-            f"of its {POSTGRES_MAX_CONNECTIONS} connections and a parallel worker "
-            f"per core, from {work_lowest} to {work_highest} MiB",
+            "what shared_buffers leaves of Postgres's memory, over "
+            f"{POSTGRES_WORK_MEM_PER_CONNECTION} for each of its "
+            f"{POSTGRES_MAX_CONNECTIONS} connections, over "
+            f"{POSTGRES_WORKERS_PER_GATHER} parallel workers, halved, from "
+            f"{work_lowest} to {work_highest} MiB",
             work_lowest,
             work_highest,
             None,
@@ -581,9 +591,6 @@ def postgres_settings(memory_mib: int, cpus: float) -> dict[str, Value]:
             None,
         ),
     }
-
-
-NO_PROJECT = "no stack.yml found from here; sized for a warehouse other than postgres"
 
 
 def project_warehouse(start: Path | None = None) -> tuple[str | None, str]:
@@ -870,7 +877,7 @@ def size(
     neighbours: Iterable[Neighbour] = (),
     fixed_mib: int | None = None,
     warehouse: str | None = None,
-    warehouse_source: str = "no project found",
+    warehouse_source: str = NO_PROJECT,
 ) -> Sizing:
     """The budget and every sized limit for this host, these settings and the
     project's warehouse.
@@ -985,7 +992,9 @@ def size(
                     suggestion=f"{service.pin_memory}={most}m",
                 )
     free = pool - pinned_total
-    on_postgres = warehouse == POSTGRES_WAREHOUSE
+    on_postgres = warehouse is not None and warehouse_builds_in_stack_postgres(
+        warehouse
+    )
     # The first unpinned service of these takes what the others leave.
     rest = next(
         (
@@ -999,13 +1008,18 @@ def size(
     )
     shares: dict[str, tuple[int, str]] = {}
     if POSTGRES in unpinned and POSTGRES is not rest:
+        # The pin checks count Postgres at its floor: its sixteenth never takes
+        # the other unpinned services' floors, so a pin that passed still fits.
+        floors = sum(s.floor_memory_mib for s in unpinned if s is not POSTGRES)
         shares[POSTGRES.name] = (
             min(
                 POSTGRES_MEMORY_MAX_MIB,
                 int(budget_memory.value) // POSTGRES_MEMORY_SHARE,
+                free - floors,
             ),
             f"a sixteenth of the budget, at most {POSTGRES_MEMORY_MAX_MIB} MiB, "
-            "on a warehouse other than postgres",
+            "within what the other services' floors leave, on a warehouse whose "
+            "builds run elsewhere",
         )
     for service in (ANFRA, JOBS):
         if service not in unpinned or service is rest:
@@ -1014,7 +1028,7 @@ def size(
             shares[service.name] = (
                 free // POSTGRES_BUILD_SHARE,
                 "an eighth of what the fixed services and the api leave of the "
-                "budget: on a postgres warehouse the build runs in Postgres",
+                "budget: the build runs in the stack's Postgres",
             )
         else:
             # A pinned Postgres is out of free already.
@@ -1035,8 +1049,8 @@ def size(
         shares[rest.name] = (
             free - taken,
             (
-                "the rest of the budget: on a postgres warehouse every build "
-                "and query runs in Postgres"
+                "the rest of the budget: every build and query runs in the "
+                "stack's Postgres"
                 if rest is POSTGRES and on_postgres
                 else "what the fixed services, the api, the pins and the other "
                 "sized services leave of the budget"
@@ -1165,9 +1179,7 @@ def size(
             ANFRA.pin_cpus,
         ),
     }
-    postgres_values = postgres_settings(
-        int(memory[POSTGRES.name].value), cpus[POSTGRES.name].value
-    )
+    postgres_values = postgres_settings(int(memory[POSTGRES.name].value))
     slots = api_query_slots(int(memory[API.name].value), processes)
     query_slots = Value(
         slots,
