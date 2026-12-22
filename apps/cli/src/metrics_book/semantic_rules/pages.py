@@ -67,12 +67,15 @@ from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
+    PAGE_PREFIX,
     Problem,
     hint_links,
     markdown_safety_sentences,
     markdown_tokens,
     metric_links,
     metric_short_name,
+    page_link_spelling,
+    page_links,
 )
 from metrics_book.semantic_rules.table_breakdowns import FAN_OUT, TableBreakdowns
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
@@ -470,11 +473,10 @@ def check_pages(
         text: str,
         noun: str,
         links: set[str],
+        prefixes: tuple[str, ...] = ("/catalog/terms/",),
     ) -> None:
         """A page's Markdown: safe to draw, and every link names something."""
-        for sentence in markdown_safety_sentences(
-            text, relative_prefixes=("/catalog/terms/",)
-        ):
+        for sentence in markdown_safety_sentences(text, relative_prefixes=prefixes):
             refuse_at(
                 document,
                 where,
@@ -504,6 +506,30 @@ def check_pages(
                         "semantic_document",
                         "Links must name a term in the project",
                     )
+
+    def check_page_links(
+        document: Document, where: tuple[str | int, ...], text: str
+    ) -> None:
+        """Every page a text links is one of the project that opens without a key."""
+        if spelling := page_link_spelling(text):
+            refuse_at(
+                document,
+                where,
+                codes.PAGES_LINK_SPELLING,
+                text,
+                "A text links a page in one spelling",
+                spelling,
+            )
+            return
+        for link in sorted(set(page_links(text))):
+            reference(
+                document,
+                where,
+                link,
+                [name for name in pages if page_parameter(name, pages) is None],
+                codes.PAGES_UNKNOWN_PAGE,
+                "A text links a page of the project that opens without a key",
+            )
 
     def check_hint(document: Document, where: tuple[str | int, ...], hint: str) -> None:
         check_markdown(document, where, hint, "A hint", hint_links(hint))
@@ -3242,8 +3268,14 @@ def check_pages(
                 if name == "prose":
                     text = inputs["text"]
                     check_markdown(
-                        document, (*where, "text"), text, "Prose", metric_links(text)
+                        document,
+                        (*where, "text"),
+                        text,
+                        "Prose",
+                        metric_links(text),
+                        ("/catalog/terms/", PAGE_PREFIX),
                     )
+                    check_page_links(document, (*where, "text"), text)
                     if guides_only:
                         refuse_prose(document, i, section, where)
                 if "hint" in inputs:

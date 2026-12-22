@@ -2256,7 +2256,7 @@
           },
           {
             "prose": {
-              "text": "Words of the project.",
+              "text": "Words of the project, with [a page](/pages/every_key/figures).",
               "width": "half",
               "exports": [
                 "present"

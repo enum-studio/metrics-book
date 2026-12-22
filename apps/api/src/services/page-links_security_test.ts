@@ -75,6 +75,7 @@ function service(blocks: object[]) {
         page("overview", { sections: [{ blocks }] }),
         page(OPEN, entity),
         page("closed/list", { audience }),
+        page("open/list"),
         page(CLOSED, {
           ...entity,
           audience,
@@ -180,6 +181,19 @@ const KINDS: [string, object, object][] = [
     "all of a script's pages",
     { custom: { ...custom, link: OPEN, links: [CLOSED] } },
     { custom: { ...custom, link: OPEN } },
+  ],
+  [
+    "a text, whose words stay",
+    {
+      prose: {
+        text: "- [What is\n  closed?](/pages/closed/list)\n- [Which stores?](/pages/open/list)",
+      },
+    },
+    {
+      prose: {
+        text: "- What is\n  closed?\n- [Which stores?](/pages/open/list)",
+      },
+    },
   ],
   [
     "a sub page whose parent is closed",

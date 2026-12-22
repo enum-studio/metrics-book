@@ -598,6 +598,31 @@ def metric_link_spelling(text: str) -> str | None:
     return None
 
 
+PAGE_PREFIX = "/pages/"
+PAGE_LINK = re.compile(r"(?<!!)\[[^\[\]]*\]\(/pages/([^()\s]+)\)")
+
+
+def page_links(text: str) -> list[str]:
+    """The page path of every link to `/pages/<path>` that Markdown reads."""
+    return [
+        href.removeprefix(PAGE_PREFIX)
+        for token in markdown_tokens(text)
+        if token.type == "link_open"
+        and (href := str(token.attrGet("href") or "")).startswith(PAGE_PREFIX)
+    ]
+
+
+def page_link_spelling(text: str) -> str | None:
+    """The api takes a link to a page the reader may not open out of the text by
+    this one spelling (page-figures.ts), so no other may pass."""
+    if sorted(page_links(text)) != sorted(PAGE_LINK.findall(text)):
+        return (
+            "Write a link to a page literally as [words](/pages/<path>): no title, "
+            "no reference, no bracket in the words, and not in code"
+        )
+    return None
+
+
 def metric_links(text: str) -> set[str]:
     if metric_link_spelling(text):
         return set()

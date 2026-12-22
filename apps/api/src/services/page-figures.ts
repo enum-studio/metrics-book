@@ -192,9 +192,13 @@ function keepLink<T>(entry: T, keep: (page: string) => boolean): T {
   return kept;
 }
 
+/** A text's link to a page, in the one spelling `mb check` lets through. */
+const TEXT_LINK = /\[([^[\]]*)\]\(\/pages\/([^()\s]+)\)/gu;
+
 /**
  * A block's inputs with only the links `keep` takes: a tile's, a table's own
- * and those of its splits and columns, a map's and the ones a script may open.
+ * and those of its splits and columns, a map's, the ones a script may open and
+ * those in a text, whose words stay.
  * What is asked about and what is left out is this one walk, so no kind of link
  * is in one and not in the other.
  */
@@ -213,6 +217,11 @@ function keepLinks(inputs: Inputs, keep: (page: string) => boolean): Inputs {
     kept.splits = kept.splits.map((entry) => keepLink(entry, keep));
   if (Array.isArray(kept.columns))
     kept.columns = kept.columns.map((entry) => keepLink(entry, keep));
+  if (typeof kept.text === "string")
+    kept.text = kept.text.replace(
+      TEXT_LINK,
+      (link, words: string, page: string) => (keep(page) ? link : words),
+    );
   return kept;
 }
 

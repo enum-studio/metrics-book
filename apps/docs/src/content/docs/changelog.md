@@ -20,6 +20,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A palette can give the sidebar its own colours in each mode, under `sidebar`. A dark sidebar was drawn in dark mode's colours in light mode too, so a change to dark mode's cards also changed light mode. With its own colours neither mode borrows from the other. They may name the current item's ground and text (`selected`, `selected-ink`), and the sign-in page's brand panel follows a dark sidebar. A palette without `sidebar` looks as before.
 - `components.charts.tooltip: dark` draws a chart's tooltip dark in both modes. `inverse` turns it light in dark mode.
+- A guide's text can link to a page: `[Which products sell?](/pages/products/overview)`. `mb check` refuses a path that is not a page of the project and suggests the nearest one. A reader who may not open the page reads the words without the link.
 
 **Changed**
 
