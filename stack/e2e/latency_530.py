@@ -468,16 +468,19 @@ def sizing_record() -> dict[str, Any]:
 
 
 def wait_first_chain(stack: E2eStack, result: dict[str, Any]) -> None:
+    """make_project empties the schedules, so mb dev up asks for no chain:
+    the first one is asked for here, as the e2e groups do."""
     stack.settled()
-    rows = stack.sql(
-        "jobs_rw",
-        "metrics_book",
-        "select id, status, error, extract(epoch from finished_at - started_at) "
-        "as seconds from run where job = 'chain' order by started_at",
-    )
-    result["first_chain"] = rows
-    say("first_chain", rows=rows)
-    if not rows or rows[-1]["status"] != "passed":
+    job = stack.run_job("chain")
+    result["first_chain"] = {
+        "run_id": job.id,
+        "status": job.status,
+        "error": job.error,
+        "seconds": round(job.wall_seconds, 1),
+        "steps": steps(stack, job.id),
+    }
+    say("first_chain", **result["first_chain"])
+    if job.status != "passed":
         raise SystemExit("the first chain did not pass")
     ok = stack.wait_for_row(
         "select 1 from catalog_sync where status = 'passed'", seconds=900
