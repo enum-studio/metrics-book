@@ -117,7 +117,7 @@ it.each([1280, 375])(
     );
     expect(linked).toEqual(plain);
     // A narrow window, as a phone, has the mark; a wide one says it on hover.
-    expect(await tiles.locator(".kpi-opens-mark:visible").count()).toBe(
+    expect(await tiles.nth(1).locator(".kpi-opens-mark:visible").count()).toBe(
       width < 640 ? 1 : 0,
     );
     const look = (tile: number) =>
@@ -149,6 +149,41 @@ it.each([1280, 375])(
     expect(focused.says).toMatch(/^Open Orders list\s+Up 171/u);
     // A finger has room on the number.
     expect((await number.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  },
+  30_000,
+);
+
+it.each([1280, 375])(
+  "opens a page from the number of a tile that shows its parts in a window %i px wide",
+  async (width) => {
+    if (!browser || !vite) throw new Error("No browser");
+    const page = await browser.newPage({ viewport: { width, height: 2000 } });
+    await page.goto(`${vite.origin}${path}`);
+    const tiles = page.locator("[data-kpi-tile]");
+    await tiles.locator(SPARK).nth(3).waitFor();
+    const tile = tiles.nth(2);
+    const parts = tile.locator(".kpi-parts li");
+    const number = tile.getByRole("link", { name: /^Open Returns list: /u });
+    const folded = await number.getAttribute("href");
+    expect(await parts.first().isVisible()).toBe(false);
+
+    await page.locator("[data-breakdown-toggle]").click();
+    await parts.first().waitFor();
+    expect(await parts.count()).toBe(2);
+    // The parts add no other group to the number, so it opens the same page.
+    expect(await number.getAttribute("href")).toBe(folded);
+    // Nor does the box that names the page stand over them.
+    await tile.locator("[data-kpi-value]").hover();
+    const hint = await tile.locator("[data-kpi-hint]").boundingBox();
+    const first = await parts.first().boundingBox();
+    if (hint === null || first === null) throw new Error("Not drawn");
+    expect(hint.y + hint.height).toBeLessThanOrEqual(first.y);
+
+    // A press on a part goes nowhere; one on the number leaves the page.
+    await parts.first().click();
+    expect(await tiles.count()).toBe(5);
+    await tile.locator("[data-kpi-value]").click();
+    await expect.poll(() => tiles.count()).toBe(0);
   },
   30_000,
 );

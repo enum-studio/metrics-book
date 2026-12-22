@@ -116,7 +116,7 @@ const SIDE_COLUMN =
 const sideWidth = (collapsed: boolean) =>
   collapsed ? "w-13" : "w-(--nav-width)";
 const PHONE_BAR =
-  "look-rail sticky top-(--viewing-bar) z-20 flex h-(--top-bar) items-center gap-1.5 border-b border-border bg-page px-2 pt-[var(--safe-top)] lg:hidden";
+  "look-rail sticky top-(--viewing-bar) z-20 flex h-(--top-bar) items-center gap-1.5 border-b border-border bg-surface px-2 pt-[var(--safe-top)] lg:hidden";
 
 const sideListeners = new Set<() => void>();
 function subscribeSide(listener: () => void) {

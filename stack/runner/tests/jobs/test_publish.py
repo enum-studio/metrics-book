@@ -678,3 +678,25 @@ def test_a_publish_that_failed_part_way_through_its_switch_keeps_its_intent(
         publish.run(context)
     assert served_run(runs.warehouse) == previous
     assert pending_intents(database) == [context.run_id]
+
+
+def test_a_lock_lost_while_clearing_the_intent_keeps_it_and_the_first_error(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch, database: "Database"
+) -> None:
+    """LockLost is a BaseException. It must not replace the error that failed
+    the publish, and a run without its locks may not clear an intent."""
+    previous = build_and_publish(runs)
+    context = runs.start("chain")
+    transform.run(context)
+    failure = copy_refusal("export_disk_full", "copy_bytes", 1)
+
+    def fail(self: Warehouse, *positional: object, **named: object) -> None:
+        context.connection.execute("select pg_advisory_unlock_all()")
+        raise failure
+
+    monkeypatch.setattr(type(context.warehouse), "publish", fail)
+    with pytest.raises(WarehouseError) as caught:
+        publish.run(context)
+    assert caught.value is failure
+    assert served_run(runs.warehouse) == previous
+    assert pending_intents(database) == [context.run_id]

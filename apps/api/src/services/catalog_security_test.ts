@@ -2043,8 +2043,22 @@ it("traces current serving refresh to older raw inputs and hides restricted bran
     (await catalog.getMetric(admin, { name: fixture.ask.netSales }))
       .data_freshness,
   ).toEqual(visible);
+  // The catalog recorded no date for the run now served, so none is told: the
+  // input the viewer may see is listed without one, and the hidden one never.
   await publish(await insertRun(), "rollback", "2096-01-02T00:00:00Z");
-  expect((await model()).root?.data_freshness).toBeUndefined();
+  const unrecorded = (await model()).root?.data_freshness;
+  expect(unrecorded).toEqual({
+    transformed_at: null,
+    inputs: [
+      {
+        node_id: id.table,
+        label: "orders",
+        loaded_at: null,
+        source_updated_at: null,
+      },
+    ],
+    complete: false,
+  });
 });
 
 describe("the visibility predicate", () => {

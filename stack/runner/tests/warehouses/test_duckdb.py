@@ -32,7 +32,12 @@ from warehouses_support import (
 from metrics_book import dbt_profile
 from metrics_book.project import WarehouseConfig
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.warehouses import WarehouseError, ddl, load_warehouse
+from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
+    WarehouseError,
+    ddl,
+    load_warehouse,
+)
 from metrics_book_runner.warehouses import duckdb as duckdb_module
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -742,6 +747,22 @@ def test_uncertain_manifest_reports_served(
     with pytest.raises(WarehouseError, match="publish_outcome_unknown:") as caught:
         warehouse.publish(A, export_models=(), manifest=PUBLISH_MANIFEST)
     assert not str(caught.value).startswith("publish_served:")
+
+
+def test_an_unknown_switch_outcome_keeps_its_class_when_its_text_is_rebuilt(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_duckdb_run(duckdb_warehouse, A, net_sales=1)
+
+    def fail(self: DuckdbWarehouse, *positional: object, **named: object) -> None:
+        raise SwitchOutcomeUnknownError(
+            "switch_failed", field="marts.uri", suggestion="Check the marts disk."
+        )
+
+    monkeypatch.setattr(DuckdbWarehouse, "_switch", fail)
+    with pytest.raises(SwitchOutcomeUnknownError) as caught:
+        duckdb_warehouse.publish(A, export_models=(), manifest=PUBLISH_MANIFEST)
+    assert str(caught.value) == "switch_failed: marts.uri; Check the marts disk."
 
 
 @pytest.mark.parametrize("unsafe", [False, True])

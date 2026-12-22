@@ -373,7 +373,7 @@
                   "link": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "The page the tile's number opens, with the same group as the number: its where values, the page's filters and period. The page lists a filter on each where field, and the period for a dated metric. The metric's name still opens its definition. Not on a tile that unfolds by a breakdown, nor with draw.",
+                    "description": "The page the tile's number opens, with the same group as the number: its where values, the page's filters and period. The page lists a filter on each where field, and the period for a dated metric. The metric's name still opens its definition. A tile that unfolds by a breakdown keeps the link, and its parts open nothing. Not with draw.",
                     "examples": ["retention/at-risk"]
                   },
                   "label": {

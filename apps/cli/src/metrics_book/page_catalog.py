@@ -542,7 +542,6 @@ def page_catalog_json(project_root: Path) -> str:
                         is not None,
                         every_date=inputs.get("period") is False,
                         entity_field=entity,
-                        unfolded="breakdown" in entry,
                         drawn="draw" in inputs,
                     )
                     if isinstance(found, list):

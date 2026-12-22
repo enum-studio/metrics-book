@@ -531,7 +531,6 @@ and add a line under Changes. Do not delete the row.
 | `pages.link_parameter` | current |
 | `pages.link_self` | current |
 | `pages.link_draw` | current |
-| `pages.link_breakdown` | current |
 | `pages.link_period_differs` | current |
 | `pages.link_period_missing` | current |
 | `pages.link_filter_missing` | current |
@@ -1251,12 +1250,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   the block says it is meant to, and is refused where the name does reach the
   metric or the block does not have it.
 - 2026-12-22: `pages.link_self`, `pages.link_draw`, `pages.link_breakdown`,
+- 2026-12-22: `pages.link_self`, `pages.link_draw`,
   `pages.link_period_missing`, `pages.link_period_differs`,
   `pages.link_filter_missing`,
   `pages.link_field_repeated`, `pages.link_needed_one` and
   `pages.link_needed_open` added for a tile's `link`, the page its number opens
   with the same group as the number. `mb check` refuses a link to the tile's own
-  page, one beside `draw` or on a tile that unfolds by a breakdown, and a page
+  page, one beside `draw`, and a page
   that lists no period for a dated metric. Tiles with `period: false` count
   every date, so the page must have a block with `period: false` too. The page
   must list one filter on each `where` field, and on an entity page's parameter, never two on one field; a
