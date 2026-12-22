@@ -271,8 +271,17 @@ export function tableInView(
   queryable: ReadonlySet<string>,
 ): Block | undefined {
   const { table } = block;
-  if (table === undefined || table.code !== undefined) return block;
+  if (table === undefined) return block;
   const open = (name: string) => datasets.has(name) && queryable.has(name);
+  if (table.code !== undefined) {
+    // A script's table is never cut, but the metrics it lists for their words
+    // are still told only where this reader may open their dataset.
+    const named = Array.isArray(table.metrics) ? table.metrics : [];
+    const heard = named.filter(({ dataset }) => open(dataset));
+    return heard.length === named.length
+      ? block
+      : { ...block, table: { ...table, metrics: heard } };
+  }
   const splits = tableSplitsOf(table);
   const offered = splits.filter((split) => {
     const dataset = tableDataset(withTableSplit(table, split.rows));
@@ -1694,20 +1703,22 @@ function readableOrders(
 }
 
 /**
- * The declared set bounds both browser query admission and preview downloads.
- * A hint's links read no data, and `visibleHint` decides them on their own.
- */
-/**
  * Whether `key` of this object is a drawn table's listed `metrics`: figures it
  * names for their words alone, which the table does not read. They are no read
- * of their dataset, for an export's scope or a preview's access.
+ * of their dataset, for an export's scope or a preview's access. A drawn pivot's
+ * `metrics` are real reads: its `columns` is a string, a table's a list.
  */
 export const isListedForWords = (value: object, key: string): boolean =>
   key === "metrics" &&
-  "rows" in value &&
   "draw" in value &&
-  typeof value.draw === "string";
+  typeof value.draw === "string" &&
+  "columns" in value &&
+  Array.isArray(value.columns);
 
+/**
+ * The declared set bounds both browser query admission and preview downloads.
+ * A hint's links read no data, and `visibleHint` decides them on their own.
+ */
 export function pageDatasets(value: unknown): string[] {
   if (Array.isArray(value))
     return [...new Set(value.flatMap(pageDatasets))].sort();

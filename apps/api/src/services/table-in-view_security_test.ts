@@ -143,6 +143,30 @@ describe("a table over a dataset its reader may not read", () => {
     expect(seen(only, ["sales"])?.columns).toEqual(drawn.columns);
   });
 
+  it("tells a script's drawing the same, in the shape the catalog gives it (draw and code)", () => {
+    const scripted: Table = {
+      rows: country.rows,
+      dataset: "sales",
+      draw: "comparison",
+      code: { text: "draw()", sha256: "a".repeat(64) },
+      columns: [{ dimension: "orders.country" }],
+      metrics: [
+        { metric: "net_sales", dataset: "sales" },
+        { metric: "margin", dataset: "finance" },
+      ],
+    };
+    const closed = seen(scripted, ["sales"]);
+    expect(closed?.metrics).toEqual([
+      { metric: "net_sales", dataset: "sales" },
+    ]);
+    for (const name of ["finance", "margin"])
+      expect(JSON.stringify(closed)).not.toContain(name);
+    expect(
+      seen(scripted, ["sales", "finance"], ["sales"])?.metrics,
+    ).toHaveLength(1);
+    expect(seen(scripted, ["sales", "finance"])).toEqual(scripted);
+  });
+
   it("is whole for a reader of both", () => {
     expect(seen(table, ["sales", "finance"])).toEqual({
       ...table,

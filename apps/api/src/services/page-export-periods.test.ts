@@ -171,6 +171,33 @@ it("does not unpin a dataset that a drawn table only lists a metric of, for its 
   expect(pins.map(({ dataset }) => dataset)).toEqual(["finance"]);
 });
 
+it("still pins the datasets a drawn pivot reads: its metrics are real reads", async () => {
+  const pins = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "orders.date" } }),
+      getDataset: () => Promise.reject(new Error("read by the table's own")),
+    },
+    [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "orders.id",
+              columns: "orders.shop",
+              draw: "ranked_bars",
+              metrics: [{ dataset: "finance", metric: "cost" }],
+            },
+          },
+        ],
+      },
+    ],
+    ranges,
+    [],
+  );
+  expect(pins.map(({ dataset }) => dataset)).toEqual(["finance"]);
+});
+
 it.each(["truncated", "conflicting"])(
   "refuses %s custom date metadata",
   async (kind) => {
