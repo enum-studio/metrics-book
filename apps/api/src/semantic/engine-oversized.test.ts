@@ -343,9 +343,10 @@ test("the compose health check passes for a minute while anfra is busy with legi
       seconds: number;
       said: string;
     }[] = [];
-    // Five checks, 15 seconds apart: longer than the four that stop anfra.
-    for (let round = 0; round < 5; round += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 15_000));
+    // Twelve checks a minute, 5 seconds apart as compose runs them: three
+    // times the four failures in a row that stop anfra.
+    for (let round = 0; round < 12; round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
       const one = run();
       // What a failed check saw, so a red says whether anfra was slow or its
       // worker was gone.
@@ -366,7 +367,7 @@ test("the compose health check passes for a minute while anfra is busy with legi
     expect(
       checks.map((one) => one.status),
       JSON.stringify(checks.filter((one) => one.said !== "")),
-    ).toEqual([0, 0, 0, 0, 0]);
+    ).toEqual(Array.from({ length: 12 }, () => 0));
     // compose gives a check ten seconds.
     for (const one of checks) expect(one.seconds).toBeLessThan(10);
     // The container kept clear of its limit, so a loaded host does not tip
@@ -388,3 +389,115 @@ test("the compose health check passes for a minute while anfra is busy with legi
     }
   }
 }, 240_000);
+
+/** Where anfra's port is published now: a restart may publish it anew. */
+function publishedOrigin(container: string, last: URL): URL {
+  const published = docker("port", container, "7878/tcp").split("\n")[0];
+  return /^[\d.]+:\d+$/u.test(published ?? "")
+    ? new URL(`http://${String(published)}`)
+    : last;
+}
+
+/** Whether anfra compiles and answers a query it has not answered before. */
+async function compilesAgain(origin: URL, round: number): Promise<boolean> {
+  try {
+    const response = await fetch(new URL("/api/core.query", origin), {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "text/plain" },
+      body: JSON.stringify({
+        dataset: "ecommerce_sales",
+        lang: "aql",
+        input: { weekStartDay: "monday" },
+        query: `explore { measures { number_of_orders } } // ${String(round)}`,
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    await response.arrayBuffer();
+    return response.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+// On 22 December 2026 (#962) a large export killed a sidecar under constant
+// traffic, and each time exports failed for 65 to 86 seconds before anfra
+// answered again. Both sidecars are covered: canal-query runs every query and
+// anfra-node compiles every new one.
+for (const sidecar of ["anfra-canal", "anfra-node"]) {
+  test(`anfra compiles again within a minute after ${sidecar} dies under traffic`, async () => {
+    const own = await startAnfraFixture("engine", undefined, false, {
+      restartLikeCompose: true,
+    });
+    const stop = new AbortController();
+    try {
+      // Docker's own health check passes first, which arms its stop.
+      const healthy = Date.now() + 90_000;
+      while (
+        !docker(
+          "ps",
+          "--filter",
+          `id=${own.container}`,
+          "--format",
+          "{{.Status}}",
+        ).includes("(healthy)")
+      ) {
+        expect(Date.now(), "anfra never became healthy").toBeLessThan(healthy);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      // Eight callers that never pause, as the export loop of #962 did: four
+      // asking for 5 MB answers, four for one number, through the kill and
+      // the restart, at whichever port anfra has.
+      let origin = own.url;
+      const received = { answers: 0, bytes: 0 };
+      const load = [wideQuery(250), "explore { measures { number_of_orders } }"]
+        .flatMap((aql) => Array.from({ length: 4 }, () => aql))
+        .map(async (aql) => {
+          while (!stop.signal.aborted) {
+            const before = received.answers;
+            await drain(origin, aql, stop.signal, received);
+            if (received.answers === before)
+              await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        });
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      expect(received.answers).toBeGreaterThan(0);
+      // The kernel's out-of-memory killer takes the sidecar, as in #962.
+      docker(
+        "exec",
+        own.container,
+        "sh",
+        "-c",
+        `for p in /proc/[0-9]*; do case "$(tr "\\0" " " < $p/cmdline)" in *sidecars/${sidecar}*) kill -9 \${p#/proc/};; esac; done`,
+      );
+      const killed = performance.now();
+      expect(await compilesAgain(origin, 0)).toBe(false);
+      let seconds = Number.POSITIVE_INFINITY;
+      for (let round = 1; performance.now() - killed < 120_000; round += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        origin = publishedOrigin(own.container, origin);
+        if (await compilesAgain(origin, round)) {
+          seconds = (performance.now() - killed) / 1000;
+          break;
+        }
+      }
+      console.info(
+        `${sidecar} killed under traffic: anfra compiled again after ${seconds.toFixed(1)} s`,
+      );
+      expect(seconds).toBeLessThan(60);
+      // Docker started the same container again; nothing else did.
+      expect(
+        docker(
+          "inspect",
+          "--format",
+          "{{.RestartCount}}",
+          own.container,
+        ).trim(),
+      ).toBe("1");
+      stop.abort();
+      await Promise.all(load);
+    } finally {
+      stop.abort();
+      own.close();
+    }
+  }, 300_000);
+}
