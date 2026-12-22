@@ -241,8 +241,9 @@ def _sidebar_rules(palette: Palette) -> list[str]:
     """The sidebar's own colours, none when the palette sets none. In light mode they
     hold on the sidebar and the phone's top bar, which is drawn as part of it; in dark
     mode on the sidebar alone, and the bar takes the page's roles. A dark rail carries
-    `.dark` itself, so `.dark .navigation-sidebar`, with the class above it, is dark
-    mode's only."""
+    `.dark` itself in light mode, and the phone's menu opens inside such a bar, so dark
+    mode is named by the root's class. The sidebar's page is its own surface: its
+    tooltips write in it."""
     lines: list[str] = []
 
     def rule(selector: str, values: dict[str, str]) -> None:
@@ -252,7 +253,8 @@ def _sidebar_rules(palette: Palette) -> list[str]:
 
     def own(mode: str) -> dict[str, str]:
         found = sidebar(palette[mode])
-        values = {role: found[role] for role in SIDEBAR_ROLES}
+        values = {"page": found["surface"]}
+        values |= {role: found[role] for role in SIDEBAR_ROLES}
         # `initial` leaves a property unset, so the current item falls back to the
         # look's nav_item, whatever the other mode sets.
         for role in SELECTED_ROLES:
@@ -268,9 +270,9 @@ def _sidebar_rules(palette: Palette) -> list[str]:
         rule(".look-rail", own("light"))
     if "dark" in palette:
         if "light" in palette:
-            bar = {role: palette["dark"][role] for role in SIDEBAR_ROLES}
-            rule(".dark .look-rail", bar)
-            rule(".dark .navigation-sidebar", own("dark"))
+            bar = {r: palette["dark"][r] for r in ("page", *SIDEBAR_ROLES)}
+            rule(":root.dark .look-rail", bar)
+            rule(":root.dark .navigation-sidebar", own("dark"))
         else:
             rule(".navigation-sidebar", own("dark"))
         if night := panel(palette):

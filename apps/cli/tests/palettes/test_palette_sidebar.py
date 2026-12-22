@@ -100,16 +100,33 @@ def test_dark_mode_draws_its_own_sidebar_and_gives_the_phone_bar_back(
     palette = resolve("acme", written(tmp_path, NIGHT, SLATE))
     css = stylesheet(palette)
     # The bar takes dark mode's own roles, after light's and before the sidebar's.
-    assert rule(css, ".dark .look-rail")["surface"] == palette["dark"]["surface"]
-    served = rule(css, ".dark .navigation-sidebar")
+    assert rule(css, ":root.dark .look-rail")["surface"] == palette["dark"]["surface"]
+    served = rule(css, ":root.dark .navigation-sidebar")
     assert served["surface"] == "#13232a"
     assert served["sidebar-selected"] == "#253a43"
     assert served["sidebar-selected-icon"] == "var(--mb-accent)"
     # Light names no ground for its current item, so the look's nav_item draws it.
     assert rule(css, ".look-rail")["sidebar-selected"] == "initial"
-    order = [".look-rail {", ".dark .look-rail {", ".dark .navigation-sidebar {"]
+    order = [
+        ".look-rail {",
+        ":root.dark .look-rail {",
+        ":root.dark .navigation-sidebar {",
+    ]
     places = [css.index(f"\n{selector}") for selector in order]
     assert places == sorted(places)
+
+
+def test_dark_modes_sidebar_never_reaches_a_dark_rail_in_light_mode(
+    tmp_path: Path,
+) -> None:
+    """The phone's menu opens inside the top bar, and a dark rail's bar carries `.dark`
+    in light mode too: only the root's class says the mode is dark."""
+    css = stylesheet(resolve("acme", written(tmp_path, NIGHT, SLATE)))
+    selectors = re.findall(r"^(.*(?:look-rail|navigation-sidebar)) \{$", css, re.M)
+    assert selectors[0] == ".look-rail"
+    assert all(each.startswith(":root.dark ") for each in selectors[1:])
+    # The sidebar's tooltips write in its page: its own ground, not dark mode's page.
+    assert rule(css, ".look-rail")["page"] == NIGHT["surface"]
 
 
 def test_a_light_sidebar_leaves_the_dark_sign_in_panel_alone(tmp_path: Path) -> None:
