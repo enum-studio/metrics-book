@@ -1277,6 +1277,8 @@ it("keeps a collapsed table behind View table on screen and in full in print", a
   const toggle = button("View table");
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(toggle.className).toContain("print:hidden");
+  // Named by the block's heading, beginning with the words it shows.
+  expect(toggle.getAttribute("aria-label")).toMatch(/^View table: ./u);
   const panel = document.getElementById(
     toggle.getAttribute("aria-controls") ?? "",
   );

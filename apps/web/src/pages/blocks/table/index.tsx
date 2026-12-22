@@ -2481,6 +2481,9 @@ function SplitTable({
                 className="mb-button print:hidden"
                 aria-expanded={viewing}
                 aria-controls={panel}
+                // Named by the block's own heading, which starts with the words
+                // the button shows.
+                aria-label={`${viewing ? "Hide" : "View"} table: ${frame.title}`}
                 onClick={() => {
                   setViewing(!viewing);
                 }}
