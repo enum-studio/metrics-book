@@ -736,6 +736,10 @@ def load_in_child(
     records_input: Path | None = None,
     record_types: Collection[str] = (),
 ) -> None:
+    # A records load names the types it loads; one that names none would load
+    # an empty source, so it is refused before anything starts.
+    if records_input is not None and not record_types:
+        raise ValueError("records child: name each type to load with --records-type")
     settings = (
         PipelineSettings()
         if records_input is not None
