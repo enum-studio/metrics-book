@@ -349,6 +349,12 @@ The worker inserts the request with `jobs_rw`, which may only read
 `version`; the trigger owns every other column. The api inserts nothing new and
 gets no grant.
 
+Backups leave `record_publish_change`'s rows out, and a restore skips them in an
+older archive. App backups leave the marts out too, so restored counts would
+say that a warehouse from another time serves a save. Empty, the next save of a
+type starts its count again, and the next chain serves every save from before
+the restore. The saves themselves are in `record_version`, which is backed up.
+
 We chose this over letting anfra read the app database live, which would give
 it a Postgres login and functions, and over writing rows into the served
 generation from the jobs lane, which would serve marts no build made and skip
