@@ -9,6 +9,13 @@ packages:
   - packages/kit
   - packages/tokens
 
+# The release-age rule (docs/decisions/dependencies.md) holds a package back for
+# a day. anfra's SDK 0.28.0 came out on 22 December 2026 at 09:48 UTC with the
+# server the core pins; this exact version is let in early
+# (docs/decisions/anfra/upgrade_0_28.md). The line goes once it is a day old.
+minimumReleaseAgeExclude:
+  - "@holistics/anfra-sdk@0.28.0"
+
 allowBuilds:
   esbuild: true
   # Its postinstall would write a hook into the shared .git/hooks; lefthook is installed on purpose with `pnpm exec lefthook install`.
