@@ -13,6 +13,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - `mb check` refuses a Page that shows a number its own filters do not narrow. A metric that a dimension filter of the Page, an entity Page's parameter or the rows of a table, pivot or map do not reach showed the total of everything, and nothing said so. The refusal names the Page, the block, the metric and the filter (`pages.filter_unreached`, `pages.rows_unreached`). Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole.
 - A Page marks a figure that a filter, the entity, the period or its own rows do not reach. A small mark beside it gives the reason on hover, focus or tap, print and the exports write it under the block, and `get_page` says it too. `POST /api/v1/pages/{path}/read` names these figures in `unapplied` on its last line.
 
+**Changed**
+
+- A page's sub pages in the sidebar start folded under it. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it.
+
 **Fixed**
 
 - The bars of a `bridge` share one scale on a wide window. A row with a longer amount drew a shorter bar.
@@ -57,12 +61,6 @@ freshness warning that stays until new rows arrive, and dbt runs that start fast
 - With `components.page.inset: none`, Goals, the guides, the catalog and every other screen sit on the page colour, as dashboards and the home already did. In dark they no longer run together with the side navigation ([#984](https://github.com/enum-studio/metrics-book/pull/984)).
 - Switching team in the sidebar opens that team's pages. The page you are reading stays open when it belongs to the team, is for every team or is a Metrics Book page. Otherwise the team's home opens, or its first page when it has no home. All teams keeps the open page, and Back returns to the page before ([#969](https://github.com/enum-studio/metrics-book/pull/969)).
 - `mb agents eval --agent claude` runs Claude Opus 5.6 through Claude Code 2.1.354, the first release with that default. It ran Claude Opus 5.5 through 2.1.312, so earlier pass rates and costs are of the other model. The model needs 30-day data retention: a key under zero data retention gets a 400 error, unless Anthropic has cleared its organization or its workspace keeps data for 30 days ([#998](https://github.com/enum-studio/metrics-book/pull/998)).
-- A table heads a dimension column with the dimension's `label:` from the semantic model, not the field's name in words ("Heard from", not "Market name"), on screen, in an export and in `get_page`. A column's own `label:` on the page still comes first, and a dimension with no label keeps the name in words. The CSV keeps names.
-- dbt starts from the last build's parse. The worker keeps what the last passed build's dbt parsed and gives it to the next run of the same commit, so a run's dbt calls parse only what changed. On the example project such a parse took 5.9 s, not 16.5 s. The first run of a new commit, and of a new worker, parses the whole project, as before.
-- The phone's top bar has the side navigation's colour, `surface`, and no longer the page's. Beside a light rail it goes from `page` to `surface`; with a dark rail it matches the menu it opens.
-- With `components.page.inset: none`, Goals, the guides, the catalog and every other screen sit on the page colour, as dashboards and the home already did. In dark they no longer run together with the side navigation.
-- Switching team in the sidebar opens that team's pages. The page you are reading stays open when it belongs to the team, is for every team or is a Metrics Book page. Otherwise the team's home opens, or its first page when it has no home. All teams keeps the open page, and Back returns to the page before.
-- A page's sub pages in the sidebar start folded under it. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it.
 
 **Fixed**
 
