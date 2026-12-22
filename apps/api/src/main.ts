@@ -153,6 +153,7 @@ import { createRecordStore } from "./services/record-store.js";
 import { createActionService } from "./services/actions.js";
 import { createRecordService } from "./services/records.js";
 import { createReportService } from "./services/reports.js";
+import { openPages } from "./services/visibility.js";
 import {
   createReportPreviews,
   pagePreviewSource,
@@ -436,6 +437,7 @@ function catalogServices(base: typeof services) {
     projectRoot: config.projectRoot,
     ui,
     actions: { declared: pages.actions, db: base.pool },
+    openPages: openPages(base.authorizer, pages),
   });
   const modelTests = createModelTestsService({
     ...base,

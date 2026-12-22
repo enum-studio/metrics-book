@@ -94,8 +94,15 @@ export function placedPoints(
   const placed = [fields.latitude, fields.longitude, fields.value];
   const masked =
     answer.masked_fields?.some(({ field }) => placed.includes(field)) === true;
+  const placedRows = mapPoints(fields, {
+    fields: answer.result.fields,
+    records: rows,
+  });
   return {
-    ...mapPoints(fields, { fields: answer.result.fields, records: rows }),
+    ...placedRows,
+    ...(answer.masked_fields?.some(({ field }) => field === fields.key) && {
+      points: placedRows.points.map((point) => ({ ...point, keyMasked: true })),
+    }),
     masked,
   };
 }

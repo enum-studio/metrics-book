@@ -433,6 +433,8 @@ def plan(
         shared,
         environment,
     )
+    # Before the build: a model's SQL can write files in this folder.
+    KEPT_PARSE.keep(context, run_dir / "target")
     before = start
     if refused := everything_changed(
         context, start, answered, run_dir, nothing="Nothing was built."
@@ -687,7 +689,6 @@ def run(context: JobContext) -> None:
             carried_from=carried_from,
             baseline=describe if known else None,
         )
-        KEPT_PARSE.keep(context, run_dir / "target")
 
 
 @contextmanager

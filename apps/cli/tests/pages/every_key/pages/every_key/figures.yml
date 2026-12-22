@@ -1,0 +1,126 @@
+page: Every key of the blocks that show figures
+filters:
+  - period
+  - compare
+  - { name: channel, needed: one }
+  - delivery
+sections:
+  - title: Tiles and trends
+    blocks:
+      - kpi_tiles:
+          hint: The hint of the tiles.
+          title: Sales
+          width: full
+          breakdown: channel
+          query_together: true
+          sparkline: true
+          exports: [present]
+          metrics:
+            - number_of_orders
+            - metric: late_delivery_rate
+              label: Late from the web
+              where: { channel: [Direct, Email] }
+              breakdown: none
+              link: every_key/tables
+            - metric: average_order_value_excl_vat
+              breakdown: country
+      - kpi_tiles:
+          draw: every_key
+          period: false
+          metrics: [latest_number_of_units_on_hand]
+          ignores: { latest_number_of_units_on_hand: [channel, delivery] }
+      - trend:
+          hint: The hint of a trend.
+          width: half
+          grain: month
+          grain_switch: true
+          window: 12
+          compare: true
+          annotations: true
+          exports: [present]
+          metrics:
+            - number_of_orders
+            - metric: total_net_sales_excl_vat
+              label: Danish sales
+              where: { country: DK }
+      - trend:
+          draw: every_key
+          metrics: [latest_number_of_units_on_hand]
+          ignores: { latest_number_of_units_on_hand: [channel, delivery] }
+  - title: From one figure to another
+    blocks:
+      - waterfall:
+          hint: The hint of a waterfall.
+          width: full
+          start: opening_number_of_units_on_hand
+          count: latest_number_of_units_on_hand
+          label: Units on hand
+          ignores:
+            opening_number_of_units_on_hand: [channel, delivery]
+            latest_number_of_units_on_hand: [channel, delivery]
+            number_of_units_received: [channel, delivery]
+          rest: Other
+          scale: zero
+          empty_start: zero
+          compare: true
+          completed_days: true
+          exports: [present]
+          steps:
+            - number_of_units_received
+            - metric: number_of_orders
+              where: { country: DK }
+              label: Danish orders
+              sign: -1
+              better: down
+            - label: Two together
+              sum:
+                - number_of_orders
+                - metric: number_of_orders
+                  where: { country: DK }
+      - profit_and_loss:
+          hint: The hint of a statement.
+          width: full
+          grain: month
+          compare: true
+          amounts: short
+          expanded: true
+          exports: [present]
+          lines:
+            - label: Sales
+              lines:
+                - metric: total_gross_sales_excl_vat
+                  label: Before discounts
+                  base: true
+                - metric: total_discounts_excl_vat
+                  sign: -1
+                  lines:
+                    - total_markdowns_excl_vat
+                    - metric: total_promotional_discounts_excl_vat
+                      label: Promotions
+                      sign: 1
+            - metric: total_refunds_excl_vat
+              sign: -1
+            - metric: total_net_sales_excl_vat
+              total: true
+      - profit_and_loss:
+          lines:
+            - label: Discounts
+              lines:
+                - label: By kind
+                  lines:
+                    - metric: total_markdowns_excl_vat
+                      base: true
+                    - total_promotional_discounts_excl_vat
+                    - metric: total_discounts_excl_vat
+                      total: true
+            - label: Sales
+              lines:
+                - total_net_sales_before_refunds_excl_vat
+                - metric: total_refunds_excl_vat
+                  sign: -1
+                - metric: total_net_sales_excl_vat
+                  total: true
+      - profit_and_loss:
+          draw: every_key
+          lines: [total_marketing_spend_excl_vat]
+          ignores: { total_marketing_spend_excl_vat: [delivery] }

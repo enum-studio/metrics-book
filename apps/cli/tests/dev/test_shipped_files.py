@@ -7,7 +7,6 @@ import subprocess
 from collections.abc import Callable
 from fnmatch import fnmatchcase
 from pathlib import Path
-from posixpath import normpath
 
 import pytest
 import testkit
@@ -22,13 +21,14 @@ from metrics_book.definition_digest import (
     definition_excluded,
     definition_files,
 )
+from metrics_book.dev.build_inputs import (
+    BuildContext,
+    context_rules,
+    glob_regex,
+    ignore_lines,
+)
 from metrics_book.init.agent_configs import UV_VERSION
 from metrics_book.templates.generated import GENERATED
-
-GO_SPACE = (
-    " \t\n\v\f\r\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004"
-    "\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
-)
 
 
 @pytest.mark.parametrize(
@@ -476,58 +476,6 @@ def test_what_changes_with_each_commit_comes_after_every_cached_step(
         assert not re.search(r"^(COPY|RUN|ADD) ", project[found.start() :], re.M)
 
 
-def glob_regex(pattern: str) -> re.Pattern[str]:
-    """A .dockerignore pattern as Docker reads it: ** crosses folders, * does not."""
-    if pattern.endswith("**") and not re.search(r"[*?[\\]", pattern[:-2]):
-        return re.compile(re.escape(pattern[:-2]) + r"[\s\S]*")
-    if pattern.startswith("**") and not re.search(r"[*?[\\]", pattern[2:]):
-        suffix = pattern[2:]
-        regex = r"[\s\S]*" + re.escape(suffix)
-        if suffix.startswith("/"):
-            regex += "|" + re.escape(suffix[1:])
-        return re.compile(regex)
-    regex = ""
-    position = 0
-    while position < len(pattern):
-        if pattern.startswith("**/", position):
-            regex += "(?:.*/)?"
-            position += 3
-        elif pattern.startswith("**", position):
-            regex += ".*"
-            position += 2
-        elif pattern[position] == "*":
-            regex += "[^/]*"
-            position += 1
-        elif pattern[position] == "?":
-            regex += "[^/]"
-            position += 1
-        elif pattern[position] == "[":
-            end = pattern.index("]", position)
-            regex += pattern[position : end + 1]
-            position = end + 1
-        else:
-            regex += re.escape(pattern[position])
-            position += 1
-    return re.compile(regex)
-
-
-def ignore_lines(text: str) -> list[str]:
-    return [line.removesuffix("\r") for line in text.split("\n")]
-
-
-def context_rules(dockerignore: list[str]) -> list[tuple[bool, str]]:
-    rules = []
-    for index, raw_line in enumerate(dockerignore):
-        line = raw_line.removeprefix("\ufeff") if index == 0 else raw_line
-        if line.startswith("#"):
-            continue
-        line = line.strip(GO_SPACE)
-        if line:
-            pattern = normpath(line.removeprefix("!").strip(GO_SPACE)).strip("/")
-            rules.append((line.startswith("!"), pattern))
-    return rules
-
-
 def in_context(dockerignore: list[str], path: str) -> bool:
     """Whether a file reaches the build.
 
@@ -545,25 +493,8 @@ def in_context(dockerignore: list[str], path: str) -> bool:
 
 
 def in_context_walker(dockerignore: list[str], path: str) -> bool:
-    """Carry MatchesUsingParentResults state, conservatively visiting every child."""
-    rules = context_rules(dockerignore)
-    parent = [False] * len(rules)
-    parts = path.split("/")
-    for count in range(1, len(parts) + 1):
-        candidate = "/".join(parts[:count])
-        excluded = False
-        current = [False] * len(rules)
-        for index, (negated, pattern) in enumerate(rules):
-            match = parent[index]
-            if not match:
-                if negated != excluded:
-                    continue
-                match = bool(glob_regex(pattern).fullmatch(candidate))
-            current[index] = match
-            if match:
-                excluded = not negated
-        parent = current
-    return not excluded
+    """The reading mb build uses, which carries Docker's state from folder to file."""
+    return BuildContext(dockerignore).holds(path)
 
 
 ContextMatcher = Callable[[list[str], str], bool]
