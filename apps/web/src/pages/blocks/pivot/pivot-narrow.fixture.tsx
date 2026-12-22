@@ -42,7 +42,7 @@ const pivot = {
   columns: "dim_dates.month_name",
   heat: true,
 };
-const grid = (
+const grid = (short?: (value: number) => string) => (
   <PivotGrid
     pivot={pivot}
     metric="net_sales"
@@ -50,6 +50,7 @@ const grid = (
     partial={false}
     truncated={false}
     totals={totals}
+    short={short}
     format={(value) =>
       pivotText(value, null, { locale: "en", currency: "EUR" })
     }
@@ -61,10 +62,11 @@ if (root === null) throw new Error("No root");
 createRoot(root).render(
   <main style={{ padding: 16 }}>
     <div data-frame="narrow" style={{ maxWidth: 343 }}>
-      {grid}
+      {grid()}
     </div>
     <div data-frame="wide" style={{ maxWidth: 1000, marginTop: 32 }}>
-      {grid}
+      {/* Short numbers, each with its full one as a hidden text. */}
+      {grid((value) => `${String(Math.round(value / 1000))}K`)}
     </div>
   </main>,
 );
