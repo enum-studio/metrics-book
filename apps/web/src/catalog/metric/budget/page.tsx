@@ -1,4 +1,8 @@
-import { isPartial as hasGaps, wholeThrough } from "../../data-freshness";
+import {
+  dataThrough,
+  isPartial as hasGaps,
+  liveThrough,
+} from "../../data-freshness";
 import {
   differenceRoundsToZero,
   formatDifference,
@@ -20,6 +24,7 @@ import { Select } from "../../../shell/page";
 import { brandQuery } from "../../../shell/brand";
 import { Hint } from "../../../shell/hint";
 import { ErrorState, Loading } from "../../../shell/states";
+import { calendarDate } from "../../../shell/dates";
 import { pointsText, sentence } from "../../../shell/text";
 import { MetricFailure } from "../../values/page";
 import { MetricHeader } from "../header";
@@ -336,6 +341,26 @@ export function BudgetView({
       plan: hasPlan,
     }),
     enabled: date !== null,
+  });
+  const live = liveThrough(metric.data_freshness);
+  const isLoadedShort = (period: Period) =>
+    live !== undefined && (live === null || live <= period.to);
+  // The reads above end with the last period shown, so whether the metric went
+  // on after it is a read of its own, made only when that load is in doubt.
+  const lastShown = periods.at(-1);
+  const after = useQuery({
+    ...actualsQuery({
+      ...request,
+      year: byDay && month < 12 ? year : year + 1,
+      grain: "month",
+      member: null,
+      plan: false,
+    }),
+    enabled:
+      date !== null &&
+      lastShown !== undefined &&
+      lastShown.to < now.toISOString().slice(0, 10) &&
+      isLoadedShort(lastShown),
   });
   // Ahead of time a period has no values of its own, so one that is still open
   // offers those the metric has had since the start of last year.
@@ -734,21 +759,29 @@ export function BudgetView({
   const notYet: Cell = { kind: "text", text: "Not yet", tone: "muted" };
   const loaded =
     metric.data_freshness && !hasGaps(metric.data_freshness)
-      ? wholeThrough(metric.data_freshness, latestActual)
+      ? dataThrough(metric.data_freshness)?.slice(0, 10)
       : undefined;
   // A day without rows is one without sales only once the load is well past it.
   const isFuture = (period: Period) =>
     period.from > latestActual &&
     (loaded === undefined || daysFrom(period.to, loaded) <= SOURCE_LAG);
   /**
-   * The load stopped inside a period that is over, so its actual is a part.
-   * The date is the oldest input's: later rows show that the metric went on.
+   * A live load stopped before the end of a period that is over, so its actual
+   * may be a part. Rows after the period show that the metric went on, and the
+   * old load is a table that seldom changes.
    */
   const isCut = (period: Period) =>
-    loaded !== undefined &&
-    period.from >= latestActual &&
-    loaded <= period.to &&
-    period.to < today;
+    period.to < today &&
+    isLoadedShort(period) &&
+    latestActual <= period.to &&
+    ![...(after.data?.total.keys() ?? [])].some((from) => from > period.to);
+  const cut: Cell = {
+    kind: "text",
+    text: live
+      ? `Through ${calendarDate(live).replace(` ${String(year)}`, "")}`
+      : "Load time unknown",
+    tone: "muted",
+  };
   // Ahead of time there is nothing to compare with, so the targets stand alone.
   const begun = periods.some(
     (period) => period.from <= today || grid.data?.total.has(period.from),
@@ -762,7 +795,7 @@ export function BudgetView({
     target: string | null,
     period: Period,
   ): Cell => {
-    if (target !== null && actual !== undefined && isCut(period)) return notYet;
+    if (target !== null && actual !== undefined && isCut(period)) return cut;
     const entry = variance(actual ?? null, target);
     if (entry === null)
       return isFuture(period) ? notYet : { kind: "text", text: "" };

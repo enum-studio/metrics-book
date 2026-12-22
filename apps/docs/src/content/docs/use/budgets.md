@@ -18,6 +18,8 @@ A metric that takes a target has a Targets tab on its page. Its target owners an
 
 Each period shows the Target, the Actual so far and the Variance between them. "Not yet" marks a period that has not started. A year or month that is all ahead shows the targets alone.
 
+A period that is over has a Variance only when its data is all in. "Through 28 Dec" in its place means a source stopped loading on that day, so the Actual may be a part. It goes away when the source has loaded past the period, or when the metric has numbers from after it. "Load time unknown" means a source has no load on record. A source that is a frozen copy never holds a Variance back.
+
 ## Set a campaign by day
 
 Choose Day and the month. If the month has one target, "Set Jun 2027 by day" shares it over the days. Change the campaign's days, or fill a run of days with one value. The sum shows beside the target it replaces.
