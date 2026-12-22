@@ -9,7 +9,8 @@ shared laptop and are indicative, not a VM verdict.
 This record is the case that led there. The spec changes four things below,
 and where they differ the spec wins:
 - Only marts move. Raw, staging and intermediate stay in `build.duckdb`, and
-  dlt does not change (D1).
+  dlt does not change (D1). Since 18 December 2026 a pipeline can opt in to a
+  second lake for its raw tables (`docs/specs/2026-12-18-raw-lake.md`).
 - The catalog is a DuckDB file at `LAKE_URI` on the build volume, not
   Postgres, so the stack gains no database, role or secret (D2).
 - Every build starts from the served generation's copy of the catalog, so a

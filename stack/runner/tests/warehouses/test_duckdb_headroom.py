@@ -110,7 +110,7 @@ def test_the_load_step_is_told_what_extract_and_normalize_held(
     )
     before = peak_memory_bytes()
 
-    steps = run_steps(pipeline, warehouse, probe(), "jsonl")  # type: ignore[arg-type]
+    steps = run_steps(pipeline, warehouse.dlt_destination, probe(), "jsonl")
 
     steps.loaded.raise_on_failed_jobs()
     assert steps.normalized is not None
@@ -170,7 +170,7 @@ def test_a_large_first_input_on_a_fresh_state_fits_without_a_setting(
         dataset_name="raw_first",
     )
     try:
-        steps = run_steps(pipeline, warehouse, first(), "jsonl")  # type: ignore[arg-type]
+        steps = run_steps(pipeline, warehouse.dlt_destination, first(), "jsonl")
         steps.loaded.raise_on_failed_jobs()
     finally:
         HELD_BY_THE_SOURCE.clear()

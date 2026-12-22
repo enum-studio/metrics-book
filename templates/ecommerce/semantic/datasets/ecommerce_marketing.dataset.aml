@@ -71,6 +71,7 @@ Dataset ecommerce_marketing {
       - VAT excluded.
 
       **Why it matters:** Marketing spend is deducted from contribution before marketing to reach expected contribution profit.
+      **Short name:** Marketing spend
       **Also called:** ad spend, marketing costs
       **Not the same as:** [[plan_total_marketing_spend_excl_vat]] is the budget, while this is recorded spend.
       **Caveats:** More spend needs to be judged against the sales and contribution it brings.
@@ -112,6 +113,7 @@ Dataset ecommerce_marketing {
       - Order rows repeat spend.
 
       **Why it matters:** The whole-shop view checks platform claims against the sales available to fund marketing.
+      **Short name:** All sales per euro
       **Also called:** MER, blended ROAS
       **Not the same as:** [[return_on_ad_spend]] uses paid campaign sales and spend, while this includes all sales and marketing.
       **Caveats:** It includes sales from repeat customers and unpaid channels, so it does not establish which ads caused sales.
@@ -152,6 +154,7 @@ Dataset ecommerce_marketing {
       - Order rows repeat spend.
 
       **Why it matters:** It separates first-order sales from the repeat sales that can support the blended marketing return.
+      **Short name:** New customer sales per euro
       **Also called:** aMER, new customer MER
       **Not the same as:** [[marketing_efficiency_ratio]] includes repeat-order sales, while this uses identified customers' first orders.
       **Caveats:** A change in customer identification can change first-order sales without changing total shop sales.
@@ -195,6 +198,7 @@ Dataset ecommerce_marketing {
 
       **Why it matters:** It connects marketing spend to the number of identified customers won.
       **Not for:** Attributing acquisitions to a campaign. It combines all marketing spend with identified first orders, whether marketing brought those customers or not.
+      **Short name:** Cost per new customer
       **Also called:** CAC, nCAC, cost per acquisition, cost per new customer
       **Not the same as:** [[average_cost_per_click_excl_vat]] prices a click, while this prices an identified new customer.
       **Caveats:** All marketing spend counts, including spend serving repeat buyers; this is not an attributed campaign acquisition cost.
@@ -238,6 +242,7 @@ Dataset ecommerce_marketing {
       - Split only by first-order month; other fields repeat totals.
 
       **Why it matters:** It tests whether finished cohorts' first-year gross profit covers their acquisition-month spend.
+      **Short name:** Lifetime value to cost
       **Also called:** LTV to CAC, LTV:CAC, CLV to CAC
       **Not the same as:** [[acquisition_cost_payback_period_in_months]] measures time to recover spend, while this measures a first-year multiple.
       **Caveats:** A daily acquisition cost and a different cohort's value do not describe this ratio. Gross profit leaves out marketing, shipping and order costs.
@@ -283,6 +288,7 @@ Dataset ecommerce_marketing {
       - Other fields repeat totals.
 
       **Why it matters:** Long payback ties up cash and limits how quickly acquisition can grow.
+      **Short name:** Payback in months
       **Also called:** CAC payback, payback period, months to recover CAC
       **Not the same as:** [[customer_acquisition_cost_excl_vat]] measures euros per new buyer, while this measures months to recover that cost.
       **Caveats:** Cohorts without payback are excluded, so a shorter result can hide cohorts that have not recovered their spend.
@@ -447,6 +453,7 @@ Dataset ecommerce_marketing {
       - Email, affiliate, cancelled and test orders left out.
 
       **Why it matters:** It exposes how far platform purchase counts differ from tracked campaign orders.
+      **Short name:** Platform over-claim
       **Also called:** over-attribution, platform claim ratio, attribution inflation
       **Not the same as:** [[platform_return_on_ad_spend]] compares claimed revenue with spend, while this compares claimed purchases with tracked orders.
       **Caveats:** A higher result can reflect fewer tracked orders rather than more platform claims.
@@ -484,6 +491,7 @@ Dataset ecommerce_marketing {
       - Spend excludes VAT.
 
       **Why it matters:** It separates the cost of attracting a click from the value earned after that click.
+      **Short name:** Cost per click
       **Also called:** CPC, cost per click
       **Not the same as:** [[cost_per_thousand_impressions_excl_vat]] prices ad views, while this prices clicks.
       **Caveats:** Cheaper clicks do not establish that campaigns bring more purchases or contribution.
@@ -555,6 +563,7 @@ Dataset ecommerce_marketing {
       - Spend excludes VAT.
 
       **Why it matters:** Higher auction costs can erode campaign returns even when customer response stays steady.
+      **Short name:** Cost per thousand ad views
       **Also called:** CPM, cost per mille
       **Not the same as:** [[average_cost_per_click_excl_vat]] includes click response in its denominator, while this uses impressions.
       **Caveats:** A cheaper thousand impressions can still produce fewer clicks or purchases.
@@ -597,6 +606,7 @@ Dataset ecommerce_marketing {
       - Budget records may split by channel. Totals and budgets split at another level appear in the null member, labelled No budget at this level.
 
       **Why it matters:** It supplies the spending baseline used to judge the selected period's budget variance.
+      **Short name:** Planned marketing spend
       **Also called:** marketing budget, spend plan, ad budget
       **Not the same as:** [[total_marketing_spend_excl_vat]] is actual spend, while this is the phased budget.
       **Caveats:** Daily shares spread the period budget evenly; a partial month is not a campaign spending schedule. The page channel filter is on fct_orders_base__orders.channel, so it does not cut this plan; read the plan by dim_ecommerce_high_level__channels.channel instead.
@@ -639,6 +649,7 @@ Dataset ecommerce_marketing {
       - Other-table fields repeat plan and give wrong rates.
 
       **Why it matters:** Spend outside plan needs a decision about funding and expected sales, not just an explanation of volume.
+      **Short name:** Spend against plan
       **Also called:** marketing spend plan variance
       **Not the same as:** [[plan_total_marketing_spend_excl_vat]] is an amount, while this is the relative gap between actual and plan.
       **Caveats:** A positive variance means overspend, not a better marketing result. Days without a plan distort the comparison.

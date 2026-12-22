@@ -60,6 +60,7 @@ Dataset ecommerce_profit {
       - VAT excluded.
 
       **Why it matters:** Goods cost is the largest direct deduction from sales and a key source of margin pressure.
+      **Short name:** Cost of goods sold
       **Also called:** COGS, cost of sales, product cost
       **Not the same as:** [[total_order_costs_excl_vat]] covers shipping, packaging and payment fees, while this covers goods.
       **Caveats:** Variants never counted have no cost and add nothing, so goods cost reads low and profit high. Unsent units and units returned by customers carry no goods cost.
@@ -96,6 +97,7 @@ Dataset ecommerce_profit {
       - Shipping and VAT excluded.
 
       **Why it matters:** It keeps the Profit dataset's gross profit and gross margin on the same sales base.
+      **Short name:** Net sales on order lines
       **Decisions:** Finance compares it to [[total_cost_of_goods_sold_excl_vat]] before adjusting prices or inventory costs.
       **When it moves:** Finance checks product category, sales channel and refunds first.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
@@ -133,6 +135,7 @@ Dataset ecommerce_profit {
       - Shipping and VAT excluded.
 
       **Why it matters:** Gross profit tests the product economics before delivery, service and acquisition costs.
+      **Short name:** Gross profit
       **Also called:** CM1, contribution margin 1, product margin
       **Not the same as:** [[total_expected_contribution_before_marketing_excl_vat]] adds shipping revenue, then takes off order costs, return costs and expected return losses.
       **Caveats:** Missing costs overstate it. Return reason, status and resolution rows repeat the total for the other selected dimensions, so do not add those rows.
@@ -209,6 +212,7 @@ Dataset ecommerce_profit {
       - Product rows repeat each order's whole shipping revenue under every product, so rows exceed the total.
 
       **Why it matters:** Shipping fees contribute toward delivery costs after shipping refunds have been paid back.
+      **Short name:** Shipping revenue
       **Also called:** shipping income, delivery fees collected
       **Not the same as:** [[total_order_costs_excl_vat]] includes shipping, packaging and payment costs, while this is shipping income from customers.
       **Caveats:** Shipping refunds are taken off. Product rows repeat each order's whole shipping revenue under every product, so rows exceed the total.
@@ -250,6 +254,7 @@ Dataset ecommerce_profit {
       - Product rows repeat each order's whole costs under every product, so rows exceed the total.
 
       **Why it matters:** Delivery and payment costs can consume otherwise healthy product margins.
+      **Short name:** Order costs
       **Also called:** fulfilment costs, cost to serve
       **Not the same as:** [[total_cost_of_goods_sold_excl_vat]] covers goods and [[total_return_costs_excl_vat]] covers returns, while this covers shipping out, packaging and payment fees.
       **Caveats:** Orders without parcels have only payment fees. Product rows repeat each order's whole costs under every product, so rows exceed the total.
@@ -366,6 +371,7 @@ Dataset ecommerce_profit {
       - Product rows repeat return costs under every product of the order, so rows exceed the total.
 
       **Why it matters:** Return handling and labels are avoidable costs beyond the refund itself.
+      **Short name:** Return costs
       **Also called:** returns handling cost, reverse logistics cost
       **Not the same as:** [[total_refunds_excl_vat]] is money paid back to customers, while this is the cost of handling the return.
       **Caveats:** Values end 14 days before the loaded data end, and past months grow as returns arrive. Rejected returns add their recorded costs. Product rows repeat return costs under every product of the order, so rows exceed the total.
@@ -442,6 +448,7 @@ Dataset ecommerce_profit {
       - Gift cards, cancelled and test orders, shipping and VAT excluded.
 
       **Why it matters:** This is the forecast loss deducted in the contribution ladder after allowing for goods coming back onto the shelf.
+      **Short name:** Expected return losses
       **Also called:** expected return margin loss, returns provision on margin
       **Not the same as:** [[total_expected_returns_excl_vat]] is the sales expected back before goods cost is recovered, while this is only the profit lost.
       **Caveats:** Closed windows give 0. Missing costs or rates leave open-window losses blank and out of the sum.
@@ -486,6 +493,7 @@ Dataset ecommerce_profit {
       - Product rows repeat costs and exceed totals.
 
       **Why it matters:** This is the contribution available to fund acquisition before marketing spend is deducted.
+      **Short name:** Contribution pre-marketing
       **Also called:** contribution before marketing, CM2, contribution margin 2
       **Not the same as:** [[total_gross_profit_excl_vat]] takes off goods cost only, while [[total_expected_contribution_profit_excl_vat]] also takes off marketing.
       **Caveats:** Open returns move recent months and missing costs raise profit. Order-cost and return field rows repeat the total, so do not add them, and filters on those fields do not allocate contribution.
@@ -531,6 +539,7 @@ Dataset ecommerce_profit {
 
       **Why it matters:** Contribution determines whether trading funds the remaining business costs rather than consuming cash.
       **Not for:** Reporting net profit after overheads or ranking product profitability. Rent and salaries are excluded, and product rows repeat costs that have not been allocated.
+      **Short name:** Contribution profit
       **Also called:** contribution profit, contribution margin 3, CM3, profit after marketing
       **Not the same as:** [[total_expected_contribution_before_marketing_excl_vat]] leaves marketing out.
       **Caveats:** Open returns move recent months. VAT, rent and salaries are excluded. Read it by date alone: other rows take all marketing spend and product rows repeat order costs.
@@ -574,6 +583,7 @@ Dataset ecommerce_profit {
       - Channel or product rows take all marketing spend; product rows also repeat order costs and exceed totals.
 
       **Why it matters:** A comparable margin guards against growing sales at worsening economics.
+      **Short name:** Contribution margin
       **Also called:** contribution margin, contribution margin percentage, CM3%
       **Not the same as:** [[gross_margin_rate]] takes off goods cost only.
       **Caveats:** Open returns move recent months. Read it by date alone: sales channel or product rows take all marketing spend, and product rows repeat order costs.
@@ -615,6 +625,7 @@ Dataset ecommerce_profit {
       - Channel or product rows take all marketing spend; product rows also repeat order costs and exceed totals.
 
       **Why it matters:** Contribution per order tests whether additional order volume is financially worthwhile.
+      **Short name:** Contribution per order
       **Also called:** contribution profit per order, CM3 per order, profit per order
       **Not the same as:** [[average_order_value_excl_vat]] is what customers spend per order, while this is what each order leaves.
       **Caveats:** All period marketing spend is spread over the orders that went ahead. Read it by date alone.
@@ -659,6 +670,7 @@ Dataset ecommerce_profit {
       - Use Dates only; channel or product rows take all spend.
 
       **Why it matters:** First-order economics show how dependent acquisition is on uncertain future repeat purchases.
+      **Short name:** First-order contribution
       **Also called:** first order profit, first order contribution, day-one profit, new customer first order profit
       **Not the same as:** [[total_expected_contribution_profit_excl_vat]] covers all orders, while this covers first orders only.
       **Caveats:** Only identified buyers count, and open returns are estimates. All marketing spend is charged to first orders. Read it by date alone.
@@ -704,6 +716,7 @@ Dataset ecommerce_profit {
       - All marketing spend is charged to them.
 
       **Why it matters:** Immediate acquisition coverage helps decide how much future retention must justify today's spending.
+      **Short name:** First order vs cost to win
       **Also called:** first order payback ratio, first order CM2 to CAC, first order contribution to CAC
       **Not the same as:** [[customer_lifetime_value_to_acquisition_cost_ratio]] looks at a year of gross profit, while this looks at the first order only.
       **Caveats:** Only identified buyers count. No spend gives a blank, and all marketing spend is charged to first orders.
@@ -742,6 +755,7 @@ Dataset ecommerce_profit {
       - Shipping and VAT excluded from both sides.
 
       **Why it matters:** It tells you whether to trust every profit and margin number: where costs are missing, profit looks better than it is.
+      **Short name:** Sales with cost recorded
       **Also called:** cost coverage, cost data coverage
       **Not the same as:** [[gross_margin_rate]] is profit over sales, while this is the share of sales whose goods cost is known.
       **Caveats:** Below 100%, margins can be overstated. The missing share of sales is not the size of the overstatement.
@@ -783,6 +797,7 @@ Dataset ecommerce_profit {
       - Fields of other tables repeat the whole plan.
 
       **Why it matters:** It is the contribution profit target for the period, so actual profit can be judged against it.
+      **Short name:** Planned contribution
       **Also called:** profit plan, profit budget
       **Not the same as:** [[total_expected_contribution_profit_excl_vat]] is what was earned, while this is what the budget planned.
       **Caveats:** The monthly target is spread evenly over the days, so it misses seasons and weekdays. Days with no plan are blank, and fields of other tables repeat the whole plan.
@@ -828,6 +843,7 @@ Dataset ecommerce_profit {
       - Positive means ahead of plan, even when the plan is a loss.
 
       **Why it matters:** A contribution gap prioritizes corrective action even when revenue meets plan.
+      **Short name:** Contribution vs plan
       **Also called:** contribution profit plan variance
       **Not the same as:** [[plan_total_expected_contribution_profit_excl_vat]] is the target itself, while this is the gap as a share of its size.
       **Caveats:** A positive value means ahead of plan, even when the plan is a loss. Days before the plan starts read high. Channel and product rows repeat the whole plan rather than allocating it.

@@ -50,6 +50,7 @@ Dataset ecommerce_returns {
       - Exchanges count as returns.
 
       **Why it matters:** Accepted returns identify product or service problems that undermine completed sales.
+      **Short name:** Return rate
       **Also called:** return rate, item return rate, unit return rate
       **Not the same as:** [[return_rate_value]] counts money paid back, while this counts items, and exchanges count here. [[expected_return_rate_value]] is a forecast.
       **Caveats:** Values end 14 days before the loaded data end. Recent orders read low during their 60-day return windows. Pending and rejected returns are left out.
@@ -95,6 +96,7 @@ Dataset ecommerce_returns {
       - Gift cards, cancelled and test orders, shipping and VAT excluded.
 
       **Why it matters:** The value rate weights expensive returns that an item count can understate.
+      **Short name:** Return rate by value
       **Also called:** value return rate, returned sales share
       **Not the same as:** [[total_refunds_excl_vat]] counts refunds of any reason in euros, while this counts only return refunds, as a share of sales.
       **Caveats:** Exchanges and credit pay 0. Recent orders read low during their 60-day return windows, and values end 14 days before the loaded data end.
@@ -138,6 +140,7 @@ Dataset ecommerce_returns {
       - Other reasons read 0%.
 
       **Why it matters:** Fit-related returns point to sizing, product information or assortment changes.
+      **Short name:** Size return rate
       **Also called:** size return rate, fit return rate, wrong size rate
       **Not the same as:** [[return_rate_items]] counts every reason, while this counts only size too small or too large.
       **Caveats:** Other reasons read 0%. Recent orders read low during their 60-day return windows.
@@ -298,6 +301,7 @@ Dataset ecommerce_returns {
       - A few slow refunds have little effect on a median.
 
       **Why it matters:** Refund delays leave customers without their money and can increase repeat service contacts.
+      **Short name:** Days to refund
       **Also called:** time to refund, refund time, refund lead time
       **Not the same as:** [[median_time_to_ship_in_hours]] measures how fast orders leave the warehouse, while this measures refunds.
       **Caveats:** Unpaid returns, exchanges and store credit are left out. A few slow refunds have little effect on a median. Recent orders read low while slower refunds are still pending.

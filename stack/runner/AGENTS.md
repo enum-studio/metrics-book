@@ -114,6 +114,12 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   file written by dbt, and the build has no per-run marts folder or carry-over.
   `LAKE_URI`, `LAKE_CATALOG_MAX_BYTES`, `BUILD_DISK_FLOOR_BYTES` and
   `DUCKDB_HEADROOM_BYTES` are operator settings.
+- **A pipeline with `store: lake` loads into the raw lake**
+  (`warehouses/raw_lake*.py`, `docs/specs/2026-12-18-raw-lake.md`), a second
+  DuckLake beside the build file that no build restores or publishes. The load
+  child, the weekly `lake_raw_copy`, the settle step before each load and build
+  (`raw_lake_settle`) and prune write it; dbt and readers attach it read only as
+  `raw_lake`. No uid 1001 process opens its catalog with DuckDB.
 - Pushing to `VICTORIAMETRICS_URL` and reporting to `GATUS_URL` happen
   only when each is set.
 - Child processes take an argv list, never a shell. Start them with
@@ -138,8 +144,10 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   as lane recovery. Trusted in-process project jobs still hold worker authority.
 - Prune has warehouse-owner DROP power. Only reviewed warehouse_drops.yml
   entries permit a drop, with quoted RESTRICT statements and one transaction
-  per entry. Run history, tags and dlt metadata never authorize another schema.
-  Report a warehouse commit with uncertain app evidence honestly.
+  per entry. In the raw lake a whole schema goes with CASCADE, and only when
+  nothing but dlt's own tables is in it: a view or a macro holds the entry.
+  Run history, tags and dlt metadata never authorize another schema. Report a
+  warehouse commit with uncertain app evidence honestly.
 - Ops results are one bounded redacted ops/result step. Plans are sensitive;
   generic work reports hold no SQL. Bench uses sample only, one isolated role,
   scale at most 10, 900 seconds and no paid embeddings.

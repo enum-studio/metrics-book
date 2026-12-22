@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import croniter
+import yaml
 
 from metrics_book.checks.changes import unborn
 from metrics_book.checks.files import project_root
@@ -40,7 +41,12 @@ from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.inputs import PAGE_DIRECTORIES
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
 from metrics_book.project.pipelines import FILE as PIPELINE_FILE
-from metrics_book.project.pipelines import PipelineSettingsError, package_settings
+from metrics_book.project.pipelines import (
+    LAKE_STORE,
+    RAW_LAKE_DATABASE,
+    PipelineSettingsError,
+    package_settings,
+)
 from metrics_book.project.schedules import maintenance_refusal
 from metrics_book.project.source_docs import FILE as SOURCE_DOC_FILE
 from metrics_book.project.source_docs import (
@@ -147,6 +153,77 @@ def pipeline_settings_findings(home: Path) -> list[dict[str, object]]:
             }
         ]
     return []
+
+
+def raw_lake_findings(home: Path, warehouse: str) -> list[dict[str, object]]:
+    """A pipeline that loads into the raw lake, against the warehouse that holds
+    it and the dbt sources that read it."""
+    try:
+        settings_of = package_settings(home)
+    except ProjectError:
+        return []  # pipeline_settings_findings reports it, once.
+    in_lake = {
+        f"raw_{name}": name
+        for name, settings in settings_of.items()
+        if settings.store == LAKE_STORE
+    }
+    findings: list[dict[str, object]] = []
+    if warehouse != "duckdb":
+        for name in in_lake.values():
+            file = f"pipelines/{name}/{PIPELINE_FILE}"
+            rule = "Only the duckdb warehouse keeps raw tables in a lake"
+            findings.append(
+                {
+                    "file": str(home / file),
+                    "line": 0,
+                    "what": rule,
+                    "code": codes.PIPELINES_SETTINGS_INVALID,
+                    "field": f"{file}:store",
+                    "value": LAKE_STORE,
+                    "rule": rule,
+                    "suggestion": f"Remove store from {file}.",
+                }
+            )
+        return findings
+    models = home / "transform" / "models"
+    for path in sorted([*models.rglob("*.yml"), *models.rglob("*.yaml")]):
+        relative = path.relative_to(home).as_posix()
+        try:
+            # As dbt reads it, merge keys included. dbt reports what it cannot.
+            document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (yaml.YAMLError, OSError, UnicodeError, RecursionError):
+            continue
+        sources = document.get("sources") if isinstance(document, dict) else None
+        for source in sources if isinstance(sources, list) else ():
+            if not isinstance(source, dict):
+                continue
+            schema = str(source.get("schema", source.get("name")))
+            database = source.get("database")
+            # DuckDB reads a database's name in any case.
+            names_lake = str(database).casefold() == RAW_LAKE_DATABASE.casefold()
+            if (schema in in_lake) == (database is not None and names_lake):
+                continue
+            rule = (
+                f"{schema} is loaded into the raw lake, so its source names the lake"
+                if schema in in_lake
+                else f"{schema} is not loaded into the raw lake"
+            )
+            findings.append(
+                {
+                    "file": str(path),
+                    "line": 0,
+                    "what": f"source {source.get('name')}: {rule}",
+                    "code": codes.PIPELINES_SOURCE_DATABASE,
+                    "field": f"{relative}:sources.{source.get('name')}.database",
+                    "value": database,
+                    "rule": rule,
+                    "suggestion": f"Add `database: {RAW_LAKE_DATABASE}` to the source."
+                    if schema in in_lake
+                    else "Remove database from the source, or set `store: lake` in "
+                    "the pipeline's pipeline.yml.",
+                }
+            )
+    return findings
 
 
 def source_doc_findings(home: Path) -> list[dict[str, object]]:
@@ -309,7 +386,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             project = load_project(home)
             load_drops(home, check_live=True)
-            for record_finding in record_publish_findings(home):
+            for record_finding in [
+                *raw_lake_findings(home, project.stack.warehouse.type),
+                *record_publish_findings(home),
+            ]:
                 failed = True
                 print(json.dumps(record_finding))
             if (home / "jobs/restore_test.py").exists():

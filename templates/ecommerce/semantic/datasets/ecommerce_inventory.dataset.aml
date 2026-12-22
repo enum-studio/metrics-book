@@ -52,6 +52,7 @@ Dataset ecommerce_inventory {
       - VAT excluded.
 
       **Why it matters:** Stock ties up working capital that cannot be used for replenishment or marketing.
+      **Short name:** Stock value
       **Also called:** stock value, inventory value, closing stock value
       **Not the same as:** [[latest_total_dead_stock_value_at_cost_excl_vat]] includes only products without recent sales or receipts, while this includes all stock.
       **Caveats:** It values stock at cost, not selling price. A carried-forward count can differ from physical stock today.
@@ -90,6 +91,7 @@ Dataset ecommerce_inventory {
       - Latest stock count carried forward, with a pair's first count used before it exists.
 
       **Why it matters:** Closing units put stock cover and replenishment decisions in physical quantities.
+      **Short name:** Units in stock
       **Also called:** units on hand, stock on hand, closing stock
       **Not the same as:** [[opening_number_of_units_on_hand]] takes the first selected day, while this takes the last.
       **Caveats:** A stock count is carried forward between counts; this is not a running balance rebuilt from every movement.
@@ -322,6 +324,7 @@ Dataset ecommerce_inventory {
       - The pace uses units sold in the last 28 days divided by 4.
 
       **Why it matters:** It connects closing stock to recent demand so replenishment can be reviewed before stock runs out.
+      **Short name:** Weeks of stock cover
       **Also called:** weeks of cover, weeks of supply, stock cover
       **Not the same as:** [[inventory_turnover_ratio]] compares period goods cost with average stock value, while this estimates weeks at a recent unit pace.
       **Caveats:** The last 28 days are an assumption about future pace, not a demand forecast. No recent sales gives a blank value.
@@ -359,6 +362,7 @@ Dataset ecommerce_inventory {
       - VAT excluded.
 
       **Why it matters:** It isolates money tied up in products that have neither sold nor received stock in 91 days.
+      **Short name:** Dead stock value
       **Also called:** dead stock value, dead inventory value
       **Not the same as:** [[latest_share_of_variants_out_of_stock]] describes missing stock, while this describes stock still present but unmoving.
       **Caveats:** Dead stock is judged across a product's variants and warehouses; one inactive SKU does not make its whole product dead.
@@ -397,6 +401,7 @@ Dataset ecommerce_inventory {
       - Never-counted stock is not out of stock.
 
       **Why it matters:** Missing variants can prevent a purchase even when total stock value looks healthy.
+      **Short name:** Variants out of stock
       **Also called:** out of stock rate, stockout rate, OOS rate
       **Not the same as:** [[number_of_variant_days_out_of_stock]] measures missing availability across the whole period, while this takes its last day.
       **Caveats:** This counts variant-warehouse pairs, not unique variants or a share of customer demand. Uncounted stock is not classified as missing.
@@ -433,6 +438,7 @@ Dataset ecommerce_inventory {
       - Never-counted stock is not out of stock.
 
       **Why it matters:** A closing snapshot misses repeated shortages; duration helps prioritize replenishment fixes.
+      **Short name:** Days out of stock
       **Also called:** out of stock days, stockout days
       **Not the same as:** [[latest_share_of_variants_out_of_stock]] is a closing share, while this adds each missing variant-warehouse day.
       **Caveats:** A long period or a larger range naturally adds more opportunities for stockout days; compare like selections.
@@ -473,6 +479,7 @@ Dataset ecommerce_inventory {
       - Shipping and VAT excluded.
 
       **Why it matters:** It puts a sales estimate beside stockout duration to help prioritise missing stock with recorded demand.
+      **Short name:** Estimated lost sales
       **Also called:** lost sales, lost revenue from stockouts, out of stock cost
       **Not the same as:** [[total_net_sales_excl_vat]] is recorded sales after refunds, while this estimates sales that could not happen.
       **Caveats:** Zero can mean no usable in-stock sales history. Demand is held at the stockout's start and does not track later promotions.

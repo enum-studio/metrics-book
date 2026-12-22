@@ -142,12 +142,50 @@ On Linux, full runs and Docker proofs can run inside the test image,
 (`stack/dev/README.md`). A tool the tests need goes in `stack/dev/setup.sh`,
 not on the host by hand.
 
-Test budget: a branch tests only what it changes, a few minutes. Name the
-test files your change touches. A pull request gets one server run
-(`test-vm.sh proof`, stopped after 10 minutes; `--minutes N` sets up to 60),
-and merging `main` is no reason for another unless it conflicted in your own
-code. Never run `mb check` on a server. A release gets targeted server runs,
-not the full suite (Through Git, rule 6).
+Test budget: a branch tests only what it changes, a few minutes. Commit, then
+run `stack/dev/test-vm.sh plan` from your checkout. It reads git, runs nothing,
+and lists the test files for the diff: the tests you changed, the tests that
+import each changed module or file, and the tests that name a changed script.
+It also names the areas the diff changes by the release's own rule
+(`areas_of_paths` in `apps/cli/scripts/release.py`); the security tests of those
+areas belong in the run. Those of `apps/cli` take hours, so there the plan
+narrows to test folders only where its own tests show who reads a file: a file
+in `apps/cli/tests/<folder>` touches that folder, a module in
+`apps/cli/src/metrics_book/<package>` that an `apps/cli` test imports the
+folders named after its package or itself (`checks/lint.py` touches
+`apps/cli/tests/checks`), and a script in `apps/cli/scripts` the folders of the
+tests that name it. Every security test that imports or names your change comes
+too. Anything else plans all of them: a file no `apps/cli` test reaches, a
+module none imports or whose package and name no test folder carries
+(`commands/query.py`), data the app reads, a package's `__init__.py`, a module
+25 test files import, a helper directly in `apps/cli/tests`. It says how many it leaves to the release;
+`--areas apps/cli` runs all. The release adds
+`stack/e2e` and `stack/tests` for a change in an app or the stack; the plan
+names them as an option, with 60 minutes, for a change that reaches that far. A
+file the rule cannot place makes it every area, except `stack/dev/test-vm.sh`,
+which is an area of its own here (no security test exercises it). A changed file
+under "no test found", a deleted file nothing imports and uncommitted changes
+are each said in the plan: they need a decision from you, not a wider run. The
+Python tests of `apps/site` read the built site, so a proof refuses them and the
+plan points to `mb check`'s `site_pages`. Paste the proof command it prints.
+
+A pull request gets one server run, `test-vm.sh proof --tests SHA --areas A
+FILE...`, stopped after 10 minutes (`--minutes N` sets up to 60); merging `main`
+is no reason for another unless it conflicted in your own code. It refuses, before
+running anything, a file that is not a tracked test file, an area it does not know
+and a run with nothing in it. It runs the files first and stops there when one
+fails, then runs the security tests of the areas. Each suite root gets its own
+call, because `stack/e2e` and `stack/tests` cannot share a pytest call. The log
+names every test, and a call quiet for 3 minutes says so with its last line. A
+skipped test fails the proof and is listed.
+`proof SHA -- CMD` still works: name the test files in the command, as a folder or
+a script hides what runs. The run's `receipt:` line says the files named and the
+minutes used against the limit. A branch proof is not the full
+security floor: only the release runs every required file, and
+`release.py security-runs` decides which ran. Never run `mb check` on a server,
+never start a second copy of a proof that is queued or running, and never set 60
+minutes by habit. A release gets targeted server runs, not the full suite
+(Through Git, rule 6).
 
 Tests run against real Postgres, never a mock. A skipped test is a failed
 test. Nothing is done before its area's check passes.

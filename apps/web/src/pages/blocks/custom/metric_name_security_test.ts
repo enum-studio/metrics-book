@@ -15,6 +15,11 @@ const NAMES = `
 `;
 const SCRIPTS: Record<string, string> = {
   names: NAMES,
+  // Two names of one metric, far apart: a card at one swapped for the other's.
+  swap: NAMES.replace(
+    '<span id="b">Nothing</span>',
+    '<span id="b" style="margin-left:240px">Sales again</span>',
+  ).replace('"ops.nothing"', '"net_sales"'),
   // The same name made three times: one set of listeners, one press, one card.
   twice: NAMES.replace(
     "const made =",
@@ -455,15 +460,49 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     expect(new URL(early.page.url()).pathname).toBe("/pages/sales/overview");
     await early.page.waitForTimeout(500);
     await early.page.evaluate(() => {
-      document
-        .querySelector(".hint-panel a")
-        ?.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, cancelable: true }),
-        );
+      document.querySelector(".hint-panel a")?.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          detail: 1,
+        }),
+      );
     });
     await expect
       .poll(() => new URL(early.page.url()).pathname)
       .toBe("/catalog/metrics/sales/net_sales");
+
+    // A card swapped for another while it stays open is held as a new one:
+    // the second press of a double click on its link is no choice of the link.
+    const swap = await open({ script: "swap" });
+    await swap.name.click();
+    await swap.page.waitForSelector('[data-explained="kept"] a');
+    await swap.page.waitForTimeout(600);
+    const leftBefore = await card(swap.page).evaluate(
+      (el) => el.getBoundingClientRect().left,
+    );
+    await swap.inner.locator("#b").click();
+    const swapped = await swap.page.evaluate(async (before) => {
+      const panel = () => document.querySelector<HTMLElement>(".hint-panel");
+      for (let tick = 0; tick < 20; tick++) {
+        if (
+          Math.abs((panel()?.getBoundingClientRect().left ?? before) - before) >
+          20
+        )
+          break;
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        detail: 2,
+      });
+      document.querySelector(".hint-panel a")?.dispatchEvent(click);
+      return click.defaultPrevented;
+    }, leftBefore);
+    expect(swapped).toBe(true);
+    await swap.page.waitForTimeout(300);
+    expect(new URL(swap.page.url()).pathname).toBe("/pages/sales/overview");
 
     // The keyboard is never held: Enter on the name, Tab, Enter at once opens
     // the link (Enter on a link is a click with no count).

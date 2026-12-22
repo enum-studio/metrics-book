@@ -26,7 +26,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -50,6 +50,7 @@ from metrics_book.dbt_profile import (
 )
 from metrics_book.output.codes import (
     EXPORT_UNSEALED_GENERATION,
+    PIPELINES_STORE_MOVED,
     PROJECT_UNUSABLE,
     ROLLBACK_BEFORE_UPGRADE,
     SERVING_MANIFEST_UNSUPPORTED,
@@ -57,6 +58,7 @@ from metrics_book.output.codes import (
 )
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import WarehouseConfig
+from metrics_book.project.warehouse_drops import DropEntry
 from metrics_book_runner import identity
 from metrics_book_runner.artifacts import (
     MAX_BYTES,
@@ -82,6 +84,7 @@ from metrics_book_runner.warehouses import (
     ChildEnvironment,
     OrphanAnswer,
     PrunedGenerations,
+    PrunePlan,
     QueryPlan,
     ServingRefusalError,
     ServingRetirementError,
@@ -103,6 +106,7 @@ from metrics_book_runner.warehouses import (
     native,
     publish_contract,
     publish_copy,
+    raw_lake,
     refuse_unknown_settings,
     refuse_unless_run_id,
     refuse_unsafe_serving_directory,
@@ -840,9 +844,17 @@ def child_environment(kind: str, declared: set[str]) -> ChildEnvironment:
             for name in declared
             if name.startswith("DESTINATION__DUCKDB__CREDENTIALS__")
         }
-        # The load's DuckDB takes the build's budget (resolved_credentials).
+        # The load's DuckDB takes the build's budget (resolved_credentials), and
+        # opens the raw lake with the image's pinned extension.
         return ChildEnvironment(
-            inherited=frozenset({"MARTS_URI", DUCKDB_HEADROOM_SETTING, *credentials})
+            inherited=frozenset(
+                {
+                    "MARTS_URI",
+                    DUCKDB_HEADROOM_SETTING,
+                    lake.EXTENSION_DIRECTORY,
+                    *credentials,
+                }
+            )
         )
     return ChildEnvironment()
 
@@ -1046,6 +1058,7 @@ class DuckdbWarehouse(PruningWarehouse):
         self.export_max_bytes = export_max_bytes
         self.anfra_config = (anfra_config or marts.parent / "anfra_config").resolve()
         self.lake = lake.lake_settings(build_path, lake_folder)
+        self.raw_lake = raw_lake.raw_lake(build_path)
 
     def native_configuration(self) -> list[str]:
         return [
@@ -1053,6 +1066,9 @@ class DuckdbWarehouse(PruningWarehouse):
             str(self.marts),
             str(self.anfra_config),
             str(diagnostics.TIMEOUT_MS),
+            # The child gets no environment of the worker's, and it needs the
+            # pinned extension to read the raw lake.
+            os.environ.get(lake.EXTENSION_DIRECTORY, ""),
         ]
 
     def source_tables(self, packages: list[str]) -> object:
@@ -1190,8 +1206,17 @@ class DuckdbWarehouse(PruningWarehouse):
         try:
             with duckdb.connect(config=config) as connection:
                 ddl.attach_read_only(connection, source, database)
-                ddl.allow_only_directory(connection, self.marts.resolve())
+                # A staging view reads its source, so it needs the raw lake too.
+                folders = () if relation.mart else self._attach_raw_lake(connection)
+                ddl.allow_only_directory(connection, self.marts.resolve(), *folders)
                 with diagnostics.cancellation(connection, timeout_ms=timeout_ms):
+                    if (
+                        relation.raw
+                        and folders
+                        and self._in_raw_lake(connection, relation.schema)
+                    ):
+                        database = raw_lake.ALIAS
+                        name = Identifier(database, relation.schema, relation.alias)
                     if relation.raw:
                         physical = connection.execute(
                             "select exists(select 1 from duckdb_tables() "
@@ -1212,6 +1237,33 @@ class DuckdbWarehouse(PruningWarehouse):
         except (duckdb.Error, WarehouseError):
             # The diagnostics or binding message can contain a source value.
             return None
+
+    def _attach_raw_lake(
+        self, connection: duckdb.DuckDBPyConnection
+    ) -> tuple[Path, ...]:
+        """Attaches the raw lake read only where a load has made one, and gives
+        the folder a reader may then open beside the marts."""
+        if not self.raw_lake.exists():
+            return ()
+        refuse_unless_plain_files(self.raw_lake.folder)
+        self.raw_lake.attach_read_only(connection)
+        return (self.raw_lake.folder.resolve(),)
+
+    def _in_raw_lake(self, connection: duckdb.DuckDBPyConnection, schema: str) -> bool:
+        """Whether a load into the lake completed for the schema: a first load
+        that failed may leave it there while the package loads into the file."""
+        if connection.execute(
+            "select exists(select 1 from duckdb_tables() where database_name = ? "
+            "and schema_name = ? and table_name = '_dlt_loads')",
+            [raw_lake.ALIAS, schema],
+        ).fetchone() != (True,):
+            return False
+        loads = Identifier(raw_lake.ALIAS, ddl.identifier(schema), "_dlt_loads")
+        return connection.execute(
+            SQL("select exists(select 1 from {} where status = 0)")
+            .format(loads)
+            .as_string()
+        ).fetchone() == (True,)
 
     def orphaned_keys(
         self, record_table: str, model: str, column: str, limit: int
@@ -1274,6 +1326,41 @@ class DuckdbWarehouse(PruningWarehouse):
             max_parallel_load_jobs=1,
         )
 
+    def refuse_unsafe_raw_lake(self) -> None:
+        raw_lake.refuse_shared_place(self.raw_lake, self.lake.folder)
+        if os.path.lexists(self.raw_lake.folder):
+            refuse_planted_in(self.raw_lake.folder)
+        self.raw_lake.refuse_lost_catalog()
+
+    def dlt_lake_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
+        self.refuse_unsafe_raw_lake()
+        return raw_lake.destination(
+            self.raw_lake,
+            threads=self.threads,
+            memory_limit=duckdb_memory_limit(CGROUP_ROOT, held_bytes),
+        )
+
+    def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
+        self._refuse_unsafe_build_paths()
+        if not in_lake:
+            found = schema in self.raw_lake.loaded_schemas()
+        elif self.build_path.exists():
+            with duckdb.connect(str(self.build_path), read_only=True) as connection:
+                found = schema in raw_lake.loaded_schemas(connection)
+        else:
+            found = False
+        if found:
+            raise WarehouseRefusal(
+                PIPELINES_STORE_MOVED,
+                field="store",
+                value="lake" if in_lake else "build",
+                rule=f"{schema} is already loaded in the other store, and a raw "
+                "schema lives in one place.",
+                suggestion="Put store back as it was. To move the data, give the "
+                "pipeline a new name, load it there, point dbt's source at the new "
+                "schema, then drop the old one through warehouse_drops.yml.",
+            )
+
     def dlt_read_destination(self) -> "Destination[Any, Any] | None":
         # Opening a file that is not there would make it, and read-only refuses
         # a write; no file means nothing has been loaded.
@@ -1295,10 +1382,36 @@ class DuckdbWarehouse(PruningWarehouse):
             credentials=resolved_credentials(str(self.build_path), read_only=True)
         )
 
+    def _source_tables(self, packages: list[str]) -> list[object]:
+        """Each package's tables from the store that holds them."""
+        from metrics_book.dlt_json import dlt
+        from metrics_book_runner.catalog.sources import destination_tables
+
+        self._refuse_unsafe_build_paths()
+        schemas = self.raw_lake.loaded_schemas()
+        in_lake = [name for name in packages if f"raw_{name}" in schemas]
+        in_build = [name for name in packages if name not in in_lake]
+        found = dict(
+            zip(
+                in_build,
+                destination_tables(self._dlt_read_destination(), in_build),
+                strict=True,
+            )
+        )
+        if in_lake:
+            with self.raw_lake.connect() as connection:
+                reader = dlt.destinations.duckdb(credentials=connection)
+                found |= zip(in_lake, destination_tables(reader, in_lake), strict=True)
+        return [found[name] for name in packages]
+
     def refuse_unsafe_build_file(self) -> None:
         # Native readers run as the step identity with a process deadline. Load and
         # dbt children still have no deadline, so reject blocking names before launch.
         self._refuse_unsafe_build_paths()
+        try:
+            self.raw_lake.refuse_lost_catalog()
+        except OSError as error:
+            raise build_file_unsafe(self.raw_lake.folder) from error
         spill = Path(f"{self.build_path}.tmp")
         if os.path.lexists(spill):
             try:
@@ -1311,6 +1424,13 @@ class DuckdbWarehouse(PruningWarehouse):
             path = Path(f"{self.build_path}{suffix}")
             if os.path.lexists(path) and not stat.S_ISREG(path.lstat().st_mode):
                 raise build_file_unsafe(path)
+        try:
+            in_use = self.raw_lake.exists()
+        except OSError as error:
+            raise build_file_unsafe(self.raw_lake.folder) from error
+        # A project without a raw lake may keep what it likes in such a folder.
+        if in_use:
+            refuse_planted_in(self.raw_lake.folder)
 
     @contextmanager
     def prune_session(self, *, write: bool) -> Iterator[Any]:
@@ -1353,6 +1473,49 @@ class DuckdbWarehouse(PruningWarehouse):
         if row is None or len(row) != 1 or type(row[0]) is not bool:
             raise native.malformed(row)
         return row[0]
+
+    def make_prune_plan(
+        self,
+        connection: Any,
+        entry: DropEntry,
+        current: Mapping[str, object],
+        active_pipelines: frozenset[str],
+    ) -> PrunePlan:
+        plan = super().make_prune_plan(connection, entry, current, active_pipelines)
+        if not self.raw_lake.exists():
+            return plan
+        if isinstance(connection, RemoteConnection):
+            # The prune session holds the one native child there may be.
+            return self._plan_raw_lake_drops(plan, connection.session)
+        with native.session(self.native_configuration()) as child:
+            return self._plan_raw_lake_drops(plan, child)
+
+    def _plan_raw_lake_drops(
+        self, plan: PrunePlan, child: native.NativeSession
+    ) -> PrunePlan:
+        """The plan with the entry's schemas that are in the raw lake. Not being in
+        the build file would otherwise read as dropped already."""
+        entry = plan.entry
+        held = frozenset(native.strings(child.call("raw_lake_schemas")))
+        named = {*entry.schemas, *(schema for schema, _ in entry.relations)}
+        exclusions = set(plan.exclusions)
+        for schema in sorted(named & held):
+            if schema not in entry.schemas:
+                # dlt's stored schema would go on naming the table.
+                exclusions.add(("prune_raw_lake", schema))
+                continue
+            unlisted = native.strings(child.call("raw_lake_unlisted", schema))
+            exclusions |= {
+                ("prune_unlisted_object", f"{schema}.{table}") for table in unlisted
+            }
+        dropped = tuple(
+            raw_lake.drop_statement(schema) for schema in sorted(named & held)
+        )
+        return replace(
+            plan,
+            statements=() if exclusions else (*plan.statements, *dropped),
+            exclusions=tuple(sorted(exclusions)),
+        )
 
     def prune_catalog(
         self, connection: Any, *, resolve_dependencies: bool = True
@@ -1417,6 +1580,10 @@ class DuckdbWarehouse(PruningWarehouse):
                 }
                 for source in statement.expression.find_all(exp.Table):
                     if id(source) in cte_references:
+                        continue
+                    if source.catalog.casefold() == raw_lake.ALIAS:
+                        # Not a name of the build file. make_prune_plan holds a
+                        # raw lake schema that any view's text names.
                         continue
                     if isinstance(source.this, exp.Func):
                         if isinstance(
@@ -1492,7 +1659,10 @@ class DuckdbWarehouse(PruningWarehouse):
             "extensions": ["ducklake"],
             # Only models in a marts folder reach the lake, through the project's
             # generate_database_name; the runner owns the rest of the options.
-            "attach": [self._lake_attachment(self.lake)],
+            "attach": [
+                self._lake_attachment(self.lake),
+                *([self.raw_lake.attachment()] if self.raw_lake.exists() else []),
+            ],
         }
 
     def _lake_attachment(self, settings: lake.LakeSettings) -> dict[str, object]:
@@ -1504,13 +1674,18 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def dbt_catalog_target(self, scratch: Path) -> dict[str, object]:
         target = self.dbt_target()
+        attached = target["attach"]
+        assert isinstance(attached, list)
         # A fresh stack has no lake until its first build makes one, and DuckLake
         # makes no folder. With nothing served there is no lake to read, so the
         # compile attaches an empty one in its own scratch folder. With a served
         # generation a missing lake stays an error: the next build restores it.
         if self._current() == UNPUBLISHED and not os.path.lexists(self.lake.catalog):
             empty = lake.LakeSettings(scratch, self.lake.catalog_max_bytes)
-            target["attach"] = [self._lake_attachment(empty)]
+            attached[0] = self._lake_attachment(empty)
+        if not self.raw_lake.exists():
+            # docs generate reads the database of every source, loaded or not.
+            attached.append(self.raw_lake.attachment(scratch))
         return target
 
     def dbt_environment(self, run_id: str) -> dict[str, str]:
@@ -1744,10 +1919,57 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def clear_stale_build(self) -> None:
         serve_tables.clear_leftovers(self.lake.folder)
+        self._settle_raw_lake()
+
+    def _settle_raw_lake(self) -> None:
+        """Gives back the room of a copy that was stopped and of the lake before the
+        last one. It runs before any check of the floor, or a full disk would refuse
+        the very steps that empty it. What fails here is only said: the step that
+        needs the lake or the room refuses by itself."""
+        try:
+            if not self.raw_lake.has_leftovers():
+                return
+            with native.session(
+                self.native_configuration(), timeout=PRUNE_TIMEOUT_SECONDS
+            ) as child:
+                child.call("raw_lake_settle")
+        except (
+            WarehouseError,
+            native.WarehouseRefusalError,
+            duckdb.Error,
+            OSError,
+        ) as error:
+            logging.getLogger(__name__).warning(
+                "raw_lake_leftovers_kept: what a stopped load or copy left is still in "
+                "the raw lake's folder (%s %s)",
+                type(error).__name__,
+                refusal_code(error),
+            )
+
+    def _build_bytes(self) -> int:
+        """The most a build may add to the raw lake's disk: every table once more,
+        beside the one it replaces. Before the first build nothing says how much that
+        is, and what it is made from stands in for it."""
+        if not self.lake.catalog.exists():
+            return lake_size(self.raw_lake.folder, set())
+        total = size(self.build_path) if self.build_path.exists() else 0
+        # An operator may give the marts' lake a disk of its own.
+        if self.lake.folder.stat().st_dev == self.raw_lake.folder.stat().st_dev:
+            total += lake_size(self.lake.folder, set())
+        return total
 
     def prepare_lake(self, context: "JobContext") -> None:
         # The step's floor watch can stop it before its first line.
         self.clear_stale_build()
+        copied = raw_lake.copy_weekly(
+            self.raw_lake,
+            context,
+            threads=self.threads,
+            memory_limit=str(self.dbt_memory_limit()),
+            build_bytes=self._build_bytes() if self.raw_lake.exists() else 0,
+        )
+        if not copied:
+            self._settle_raw_lake()
         self._lake_step("prepare", context)
 
     def maintain_lake(self, context: "JobContext") -> None:
@@ -3358,6 +3580,10 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def prune_drop(self, connection: Any, statement: str) -> None:
         try:
+            if statement.startswith(raw_lake.DROP):
+                # Another database file, so it is no part of the transaction.
+                connection.session.call("raw_lake_drop", statement)
+                return
             super().prune_drop(connection, statement)
         except (duckdb.DependencyException, duckdb.CatalogException) as error:
             raise WarehouseError("prune_apply_dependency") from error
@@ -3436,9 +3662,12 @@ class DuckdbWarehouse(PruningWarehouse):
                 }
             ) as connection:
                 ddl.attach_read_only(connection, self.build_path, "build")
+                folders = self._attach_raw_lake(connection)
+                # A view may call a project's macro in either database.
                 if connection.execute(
                     "select count(*) from duckdb_functions()"
-                    " where database_name = 'build' and not internal"
+                    " where database_name in ('build', ?) and not internal",
+                    [raw_lake.ALIAS],
                 ).fetchall()[0][0]:
                     raise WarehouseError("diagnostics_sql")
                 connection.execute("use build")
@@ -3446,7 +3675,7 @@ class DuckdbWarehouse(PruningWarehouse):
                 connection.execute(
                     "set disabled_optimizers = 'compressed_materialization'"
                 )
-                ddl.allow_only_directory(connection, self.marts.resolve())
+                ddl.allow_only_directory(connection, self.marts.resolve(), *folders)
                 with diagnostics.cancellation(connection):
                     plan = connection.sql(query).explain(type="standard")
         except (duckdb.ParserException, duckdb.NotImplementedException):
@@ -3457,15 +3686,21 @@ class DuckdbWarehouse(PruningWarehouse):
 
     @contextmanager
     def benchmark_environment(self, run_id: str) -> Iterator[Mapping[str, str]]:
-        # The lake step makes the benchmark's lake closed to the worker, so the
-        # step identity removes it.
+        # The lake steps make the benchmark's lake and raw lake closed to the
+        # worker, so the step identity removes them.
         with diagnostics.benchmark_directories(
-            run_id, self.type, self.threads, step_folders=(BENCHMARK_LAKE,)
+            run_id,
+            self.type,
+            self.threads,
+            step_folders=(BENCHMARK_LAKE, f"build/{raw_lake.FOLDER}"),
         ) as overrides:
             yield overrides
 
     def benchmark_size_bytes(self) -> int:
-        return size(self.build_path) + lake_size(self.lake.folder, set())
+        return size(self.build_path) + sum(
+            lake_size(folder, set())
+            for folder in (self.lake.folder, self.raw_lake.folder)
+        )
 
     def storage(self) -> StorageReport:
         parts: list[StoragePart] = []
@@ -3475,6 +3710,11 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         # A hardlinked file is one inode in several generations: it counts once.
         counted: set[tuple[int, int]] = set()
+        if self.raw_lake.exists():
+            folder = self.raw_lake.folder
+            parts.append(
+                StoragePart("raw_lake", str(folder), lake_size(folder, counted))
+            )
         if self.lake.folder.is_dir() and not self.lake.folder.is_symlink():
             parts.append(
                 StoragePart(
@@ -3665,9 +3905,38 @@ def invalid_saved_marts(run: str) -> WarehouseError:
 
 def build_file_unsafe(path: Path) -> WarehouseError:
     return WarehouseError(
-        f"build_file_unsafe: {path} is not what DuckDB leaves there; a step planted "
-        "it, so treat it as an incident and remove it"
+        f"build_file_unsafe: {str(path)!r} is not what DuckDB leaves there; a step "
+        "planted it, so treat it as an incident and remove it"
     )
+
+
+def refusal_code(error: BaseException) -> str:
+    """The code a refusal starts with, and nothing else of it: the rest may quote a
+    name a step chose."""
+    text = str(error)
+    if isinstance(error, native.WarehouseRefusalError):
+        try:
+            text = str(json.loads(text).get("code", ""))
+        except (ValueError, AttributeError):
+            return ""
+    code = text.split(":", 1)[0]
+    return code if re.fullmatch(r"[a-z][a-z0-9_.]{0,63}", code) else ""
+
+
+def refuse_planted_in(folder: Path) -> None:
+    """Refuses anything in the raw lake's folder but folders and regular files. It
+    names that one path, for what is beside it is data no other place holds."""
+    try:
+        planted = first_not_plain(folder)
+    except OSError as error:
+        raise build_file_unsafe(Path(error.filename or folder)) from error
+    if planted is not None:
+        raise WarehouseError(
+            # Quoted: a step chose the name, and it may hold a newline or a command.
+            f"build_file_unsafe: {str(planted)!r} is not what a load leaves there; "
+            "a step planted it, so treat it as an incident and remove that path alone: "
+            f"the rest of {folder} is loaded data (docs/operations/serving-state.md)"
+        )
 
 
 def unsafe_serving_file(path: Path) -> WarehouseError:
@@ -3713,22 +3982,31 @@ def refuse_unless_plain_files(top: Path) -> None:
     that deadline on a known plant. A step can swap a name after the check;
     docs/security/threat_model.md (B5) states the remaining availability limit.
     """
+    try:
+        plain = first_not_plain(top) is None
+    except OSError as error:
+        raise WarehouseError(f"{top.name} could not be read") from error
+    if not plain:
+        raise WarehouseError(f"{top.name} holds something other than regular files")
+
+
+def first_not_plain(top: Path) -> Path | None:
+    """The first path that is neither a folder nor a regular file: top itself, or one
+    under it."""
 
     def unlistable(error: OSError) -> None:
         # os.walk skips a folder it cannot list unless told otherwise, and a step can
         # make one that DuckDB can still pass through to a FIFO or a link inside.
         raise error
 
-    try:
-        plain = stat.S_ISDIR(top.lstat().st_mode) and all(
-            stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)
-            for root, folders, files in os.walk(top, onerror=unlistable)
-            for info in (os.lstat(Path(root) / name) for name in (*folders, *files))
-        )
-    except OSError as error:
-        raise WarehouseError(f"{top.name} could not be read") from error
-    if not plain:
-        raise WarehouseError(f"{top.name} holds something other than regular files")
+    if not stat.S_ISDIR(top.lstat().st_mode):
+        return top
+    for root, folders, files in os.walk(top, onerror=unlistable):
+        for name in (*folders, *files):
+            mode = os.lstat(Path(root) / name).st_mode
+            if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                return Path(root) / name
+    return None
 
 
 def read_marts(manifest_path: Path) -> dict[str, list[tuple[str, str]]]:

@@ -28,26 +28,26 @@ sections:
             - markdown_rate
             - share_of_orders_with_discount_code
           grain: month
-  - title: Products ranked by net sales
+  - title: Pricing and returns
+    hint: Switch between products and categories. A deep markdown with a low return rate is a price worth keeping; a deep markdown with a high one is a range worth reviewing.
     blocks:
       - table:
-          rows: dim_products_base__products.product
+          rows:
+            - dimension: dim_products_base__products.product
+              button: Product
+              label: dim_products_base__products.product_title
+              link: products/[product]
+            - dimension: dim_products_base__products.product_category
+              button: Category
           columns:
-            - dimension: product_title
-            - dimension: product_category
             - metric: total_net_sales_excl_vat
               bar: true
-            - metric: share_of_total_net_sales_excl_vat
-            - metric: average_markdown_depth
+            - share_of_total_net_sales_excl_vat
+            - average_markdown_depth
+            - return_rate_items
+            - return_rate_value
+            - size_return_rate_items
+          sort: total_net_sales_excl_vat
+          direction: desc
           search: true
           page_size: 10
-          link: products/[product]
-  - title: Returns by product category
-    blocks:
-      - table:
-          rows: dim_products_base__products.product_category
-          columns:
-            - metric: return_rate_items
-              bar: true
-            - metric: return_rate_value
-            - metric: size_return_rate_items

@@ -899,9 +899,10 @@ try {
                 coalesce(run.finished_at,clock_timestamp())-run.started_at)*1000)::bigint,0)
                 as duration_ms,
             coalesce((select name from run_step where run_id=run.id and status='failed'
-                order by id desc limit 1),'') as failed_step,
+                and name<>'lake_raw_copy' order by id desc limit 1),'') as failed_step,
             coalesce((select detail->>'code' from run_step where run_id=run.id
-                and status='failed' order by id desc limit 1),'') as failed_code
+                and status='failed' and name<>'lake_raw_copy'
+                order by id desc limit 1),'') as failed_code
             from job_request request left join run on run.id=request.run_id
             where request.id=$1::uuid`,
         values: [process.argv[2]],

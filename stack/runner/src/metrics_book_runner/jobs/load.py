@@ -46,6 +46,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import load_project
 from metrics_book.project.pipelines import (
+    LAKE_STORE,
     PSEUDONYMIZE_KEY,
     PipelineSettings,
     load_pipeline_settings,
@@ -87,7 +88,7 @@ from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
 from metrics_book_runner.pipeline_values import apply as apply_plain_values
 from metrics_book_runner.refusals import StepRefusal, refusal_in
-from metrics_book_runner.warehouses import Warehouse, load_warehouse
+from metrics_book_runner.warehouses import load_warehouse
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
@@ -171,6 +172,8 @@ def run(context: JobContext) -> None:
         settings = {
             package: load_pipeline_settings(root, package) for package in packages
         }
+        if any(setting.store == LAKE_STORE for setting in settings.values()):
+            context.warehouse.refuse_unsafe_raw_lake()
         definitions = published_types(root)
         if definitions:
             packages.append("records")
@@ -671,9 +674,14 @@ def load_in_child(
         )
     maps = apply_column_maps(data, settings, key)
     warehouse = load_warehouse(load_project(project_root).stack.warehouse)
+    in_lake = settings.store == LAKE_STORE
+    warehouse.refuse_moved_raw(f"raw_{package}", in_lake=in_lake)
+    destination = (
+        warehouse.dlt_lake_destination if in_lake else warehouse.dlt_destination
+    )
     pipeline = dlt.pipeline(
         pipeline_name=package,
-        destination=warehouse.dlt_destination(),
+        destination=destination(),
         dataset_name=f"raw_{package}",
     )
     # A run-level format overrides the record resource's preferred writer in
@@ -683,7 +691,7 @@ def load_in_child(
         warehouse.dlt_loader_file_format if records_input is None else None
     )
     apply_plain_values(data, loader_file_format)
-    steps = run_steps(pipeline, warehouse, data, loader_file_format)
+    steps = run_steps(pipeline, destination, data, loader_file_format)
     steps.loaded.raise_on_failed_jobs()
     reports = [
         replace(report, before_load=maps[report.name].counts.as_detail())
@@ -743,7 +751,7 @@ class RunSteps:
 
 def run_steps(
     pipeline: dlt.Pipeline,
-    warehouse: Warehouse,
+    destination: Callable[[int], Any],
     data: DltSource,
     loader_file_format: Any,
 ) -> RunSteps:
@@ -757,7 +765,7 @@ def run_steps(
         pipeline.sync_destination()
     extracted = pipeline.extract(data, loader_file_format=loader_file_format)
     normalized = pipeline.normalize()
-    loaded = pipeline.load(warehouse.dlt_destination(peak_memory_bytes()))
+    loaded = pipeline.load(destination(peak_memory_bytes()))
     return RunSteps(started, extracted, normalized, loaded)
 
 

@@ -23,7 +23,7 @@ import re
 import subprocess
 import sys
 import tarfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from datetime import date as calendar_date
 from pathlib import Path
@@ -428,7 +428,7 @@ def changed_areas(root: Path, version: str, run: Runner) -> set[str] | None:
     named = "|".join(map(re.escape, (version, previous.removeprefix("v"))))
     bumped = re.compile(rf"(?<![\d.])(?:{named})(?![\d.])")
     span = f"{previous}..HEAD"
-    areas: set[str] = set()
+    counted: list[str] = []
     names = run(["git", "diff", "--name-only", "--no-renames", span], root)
     for path in names.splitlines():
         if (
@@ -444,14 +444,36 @@ def changed_areas(root: Path, version: str, run: Runner) -> set[str] | None:
             ]
             if lines and all(bumped.search(line) for line in lines):
                 continue
+        counted.append(path)
+    return areas_of_paths(counted)
+
+
+def areas_of_paths(
+    paths: Iterable[str], *, whole_stack: bool = True
+) -> set[str] | None:
+    """The areas these changed files need security runs of; None is every area.
+    The release adds the whole stack's areas; a branch plan may leave them out."""
+    areas: set[str] = set()
+    for path in paths:
         found = area_of(path)
         if found is None:
             return None
         areas |= found
     stack = ("apps/api", "apps/web", "apps/cli")
-    if any(area in stack or area.startswith("stack/") for area in areas):
+    if whole_stack and any(
+        area in stack or area.startswith("stack/") for area in areas
+    ):
         areas |= WHOLE_STACK
     return areas
+
+
+def security_files_of(files: Iterable[str], areas: set[str] | None) -> set[str]:
+    """The security test files an area set needs; every file when areas is None."""
+    return {
+        path
+        for path in files
+        if areas is None or "/".join(path.split("/")[:2]) in areas
+    }
 
 
 class Outcomes:
@@ -525,11 +547,7 @@ def security_runs(
     listed = run(["git", "ls-files", *SECURITY_PATHSPECS], root).splitlines()
     files = sorted(listed)
     areas = changed_areas(root, version, run)
-    required = {
-        path
-        for path in files
-        if areas is None or "/".join(path.split("/")[:2]) in areas
-    } | {ALWAYS_RUN}
+    required = security_files_of(files, areas) | {ALWAYS_RUN}
     outcomes = Outcomes(files)
     ignored: list[dict[str, str]] = []
     for folder in results:
