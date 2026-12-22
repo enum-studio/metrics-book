@@ -464,7 +464,7 @@ replaces its table, so it always counts). A load of 0 rows, a chain with
 `skip_load`, a rebuild and a deploy all keep it, so data from a source that
 reads an unchanged copy each night goes behind after 36 hours. Nothing records
 yet that a source confirmed it had no new rows; that would need a mark of its
-own, since a pass with 0 rows does not say why. The catalog job takes the dates
+own, since a pass with 0 rows does not say why (#985). The catalog job takes the dates
 of the served run whichever commit built it, because a deploy runs that job
 alone before any chain at its commit.
 
@@ -474,7 +474,8 @@ behind it (a chain between the two, one whose catalog job failed, a
 too old. After a rollback to a run older than the recorded one, or when the
 catalog recorded none, each input is listed with a null `loaded_at`, and a page
 counts it as behind. Until 0.5.32 all of these answered no `data_freshness`, so
-a page of old data drew no warning at all.
+a page of old data drew no warning at all. A catalog job that cannot read the
+dates says so in its log (`mbr: catalog.freshness_unread`).
 
 Search holds and embeds the description,
 including Definition and When to use, so "Also called Revenue" remains
