@@ -2,7 +2,7 @@ import { SectionOnly } from "../shell/ui";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { noEntity } from "@metrics-book/charts/page-queries";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import { ErrorState, Loading, RefusalState } from "../shell/states";
 import { useRecordVisit } from "../home/record-visit";
@@ -22,7 +22,7 @@ import { AddBlock } from "../space/add-block";
 import { useSectionOn } from "../shell/ui";
 import { useViewing } from "../shell/viewing";
 import { pagesSearch } from "../url-state";
-import { isGuidePage, pageQuery, shellQuery } from "./data";
+import { isGuidePage, pageQuery, shellQuery, type Shell } from "./data";
 import { entityHead } from "./entity";
 import { ChooseEntity, EntitySwitcher } from "./entity-picker";
 import { ShellFiltersContext } from "./blocks/shell-filters";
@@ -73,6 +73,20 @@ import { useLayoutWidth } from "./layout/width";
 import { QuestionsPart } from "./layout/questions-part";
 
 const route = getRouteApi("/shell/wide/pages/$");
+
+/**
+ * The first page under an address that is a folder of pages and no page, in
+ * the sidebar's order: /pages/partners opens partners/overview. The shell
+ * lists only the pages this reader may open.
+ */
+function firstUnder(path: string, shell: Shell | undefined) {
+  const folder = `${path.replace(/\/+$/u, "")}/`;
+  return shell?.groups
+    .flatMap(({ pages }) => pages)
+    .flatMap((page) => [page, ...page.subpages])
+    .find((page) => page.path.startsWith(folder) && !page.path.includes("["))
+    ?.path;
+}
 
 /**
  * One page: its title, filters and each section in
@@ -259,7 +273,13 @@ export default function PageScreen() {
   useEffect(() => endLastView, []);
   if (error instanceof ApiError && error.status === 403)
     return <RefusalState error={error} />;
-  if (error instanceof ApiError && error.status === 404)
+  if (error instanceof ApiError && error.status === 404) {
+    if (shell.isPending) return <Loading what="the page" />;
+    const first = firstUnder(path, shell.data);
+    if (first !== undefined)
+      return (
+        <Navigate to="/pages/$" params={{ _splat: first }} search replace />
+      );
     return (
       <>
         <h1 className="page-title">Page not found</h1>
@@ -273,6 +293,7 @@ export default function PageScreen() {
         </SectionOnly>
       </>
     );
+  }
   if (error !== null) return <ErrorState error={error} />;
   if (
     page.data === undefined ||

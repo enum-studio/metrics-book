@@ -19,8 +19,9 @@ import { Select } from "../shell/page";
 import { usePhone } from "../shell/phone";
 import { readable } from "../shell/text";
 import type { RowsAnswer, RowsFilter, RowsTarget } from "./open";
-import { linkedPage } from "../pages/entity";
-import { useNameOf, type NameOf } from "../pages/value-names";
+import { linkedPage, useEntityName } from "../pages/entity";
+import { useOpenPage } from "../pages/use-filters";
+import { useNameOf, useValueNames, type NameOf } from "../pages/value-names";
 import { otherPageSearch } from "../url-state";
 
 const PAGE = 100;
@@ -69,7 +70,22 @@ const nextDay = (day: string) =>
     .toISOString()
     .slice(0, 10);
 
-function filterText(filter: RowsFilter, nameOf: NameOf): string {
+/** The entity an open page is for, in words: what it is, and its name. */
+type OfPage = { field: string; key: string; text: string };
+
+function filterText(
+  filter: RowsFilter,
+  nameOf: NameOf,
+  entity: OfPage | undefined,
+): string {
+  // The page holds every number to its entity by key, which nobody reads.
+  if (
+    filter.field === entity?.field &&
+    filter.operator === "is" &&
+    filter.values.length === 1 &&
+    filter.values[0] === entity.key
+  )
+    return entity.text;
   const field = readable(filter.field.split(".").at(-1) ?? filter.field);
   switch (filter.operator) {
     case "is_null":
@@ -458,6 +474,16 @@ export default function RowsPanel({
 }) {
   const [part, setPart] = useState<string>();
   const nameOf = useNameOf();
+  const parameter = useOpenPage()?.parameter ?? null;
+  const entityName = useEntityName(parameter, useValueNames());
+  const entity =
+    parameter === null || entityName === undefined
+      ? undefined
+      : {
+          field: parameter.dimension,
+          key: parameter.value,
+          text: `${readable(parameter.name)}: ${entityName}`,
+        };
   const brand = useQuery(brandQuery);
   const answer = useQuery({
     queryKey: ["rows", target, part],
@@ -491,7 +517,7 @@ export default function RowsPanel({
             end: nextDay(target.range.end),
           }),
         ]),
-    ...target.filters.map((filter) => filterText(filter, nameOf)),
+    ...target.filters.map((filter) => filterText(filter, nameOf, entity)),
     ...(data?.held_to == null
       ? []
       : [`On ${calendarDate(data.held_to.value)}`]),

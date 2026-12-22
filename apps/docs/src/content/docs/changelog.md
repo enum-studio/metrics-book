@@ -31,6 +31,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- The rows behind a number on an entity page name the entity, such as Customer: Nordlys. They gave its key.
+- An address that is a folder of pages and no page, such as `/pages/products`, opens the first page in it that the reader may open. It said Page not found.
 - A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.

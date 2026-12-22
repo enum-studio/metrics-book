@@ -41,6 +41,14 @@ function pagePath(pathname: string): string {
   }
 }
 
+/** The page the reader is at, as this tab has read it; undefined on a screen that is no page. */
+export function useOpenPage(): Page | undefined {
+  const path = useLocation({
+    select: (location) => pagePath(location.pathname),
+  });
+  return useQuery({ ...pageQuery(path), enabled: false }).data;
+}
+
 /**
  * The filter bar's values for the address the reader is at, once the shell and
  * the brand have arrived. A filter the open page's own list leaves out is not
@@ -53,10 +61,7 @@ export function usePageFilters(
 ): PageFilters | undefined {
   const shell = useQuery(shellQuery);
   const brand = useQuery(brandQuery);
-  const path = useLocation({
-    select: (location) => pagePath(location.pathname),
-  });
-  const page = useQuery({ ...pageQuery(path), enabled: false });
+  const page = useOpenPage();
   const search = useLocation({ select: (location) => location.search });
   return useMemo(() => {
     if (shell.data === undefined || brand.data === undefined) return undefined;
@@ -68,17 +73,10 @@ export function usePageFilters(
       {
         today: new Date().toISOString().slice(0, 10),
         weekStarts,
-        shown: shownOverride ?? page.data?.filters,
+        shown: shownOverride ?? page?.filters,
       },
     );
-  }, [
-    shell.data,
-    brand.data,
-    search,
-    applied,
-    page.data?.filters,
-    shownOverride,
-  ]);
+  }, [shell.data, brand.data, search, applied, page?.filters, shownOverride]);
 }
 
 /** Clears the open page's filters, or undefined where nothing may be cleared. */
