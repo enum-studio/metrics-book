@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- Each team can have its own key numbers in `shell.yml`, beside the project's: `home: {teams: [{team: partnerships, metrics: [...]}]}`, as `dataset.metric` names in the order they show, at most 8. They lead the home of whoever picks the team in the sidebar, or with no team picked, of its members, under a heading that names the team, and the home changes the moment the team is switched. A person's own pins lead before them, and a team home an admin curated with metrics leads before them too; `home.metrics` stays for the teams with no list and for All teams. A reader sees only the numbers they may see, and only for teams whose group they see. `mb check` refuses a team no group's `teams:` names (`shell.home_team_unknown`, with the nearest team), a team listed twice (`shell.home_team_repeated`), and an unknown or repeated metric or more than 8 at the team's path, as for `home.metrics`. The api's `/api/v1/shell` gives the lists as `home_teams`, each with `member`. An existing project needs no change.
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

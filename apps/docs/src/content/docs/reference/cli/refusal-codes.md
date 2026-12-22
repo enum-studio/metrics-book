@@ -701,6 +701,8 @@ and add a line under Changes. Do not delete the row.
 | `shell.home_metric_repeated` | current |
 | `shell.home_metric_unknown` | current |
 | `shell.home_metrics_too_many` | current |
+| `shell.home_team_repeated` | current |
+| `shell.home_team_unknown` | current |
 | `shell.link_kind_unknown` | current |
 | `shell.link_not_https` | current |
 | `shell.link_placeholder` | current |

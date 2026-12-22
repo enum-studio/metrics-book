@@ -426,6 +426,40 @@ it("lists only the key numbers whose dataset the reader may describe, the demo's
   expect(JSON.stringify(visitor)).not.toContain('"dataset":"margins"');
 });
 
+it("lists a team's own key numbers only for a team of a group the reader sees, and only numbers they may see", async () => {
+  const built = build([]);
+  const keyed: PageCatalog = {
+    ...catalog,
+    shell: {
+      ...catalog.shell,
+      home: {
+        teams: [
+          { team: "finance_viewer", metrics: [metric, hiddenMetric] },
+          { team: "other_lens", metrics: [metric] },
+        ],
+      },
+    },
+  };
+  const app = application(built.auth, real, keyed);
+  const teamNumbers = async (roles: string[]) => {
+    const shell = await body(
+      await get(app, "/shell", await signIn(built, roles)),
+    );
+    expect(shell).not.toHaveProperty("home");
+    return shell.home_teams;
+  };
+  // The Finance group, the one naming these teams, is hidden from a viewer.
+  expect(await teamNumbers(["viewer"])).toBeUndefined();
+  // finance_viewer alone may not describe orders: other_lens is left empty.
+  expect(await teamNumbers(["finance_viewer"])).toEqual([
+    { team: "finance_viewer", metrics: [hiddenMetric], member: true },
+  ]);
+  expect(await teamNumbers(["admin"])).toEqual([
+    { team: "finance_viewer", metrics: [metric, hiddenMetric], member: false },
+    { team: "other_lens", metrics: [metric], member: false },
+  ]);
+});
+
 it("answers a hidden page, exact or by value, exactly like a missing one", async () => {
   const built = build([]);
   const app = application(built.auth);

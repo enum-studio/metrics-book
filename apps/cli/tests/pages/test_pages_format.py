@@ -1563,6 +1563,48 @@ def test_home_metrics_reach_the_page_catalog_and_a_bad_one_refuses_the_build(
     assert [r.code for r in refused.value.refusals] == ["shell.home_metric_repeated"]
 
 
+def test_a_teams_key_numbers_reach_the_page_catalog_and_name_a_declared_team(
+    page_project: Path,
+) -> None:
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    shell["groups"][0]["teams"] = ["sales", "finance"]
+    shell["home"] = {
+        "teams": [{"team": "finance", "metrics": ["sales.number_of_partners"]}]
+    }
+    path.write_text(yaml.safe_dump(shell))
+    assert json.loads(page_catalog_json(page_project))["shell"]["home"] == {
+        "teams": [
+            {
+                "team": "finance",
+                "metrics": [{"metric": "number_of_partners", "dataset": "sales"}],
+            }
+        ]
+    }
+
+    shell["home"]["teams"] += [
+        {"team": "financ", "metrics": ["sales.number_of_partners"]},
+        {"team": "finance", "metrics": ["sales.number_of_partner"]},
+    ]
+    path.write_text(yaml.safe_dump(shell))
+    found = {
+        p.field: (p.code, p.suggestion)
+        for p in findings(page_project)
+        if p.code.startswith("shell.home")
+    }
+    assert found == {
+        "home.teams.1.team": ("shell.home_team_unknown", "Use finance"),
+        "home.teams.2.team": (
+            "shell.home_team_repeated",
+            "Merge the two finance entries into one",
+        ),
+        "home.teams.2.metrics.0": (
+            "shell.home_metric_unknown",
+            "sales.number_of_partners",
+        ),
+    }
+
+
 def test_a_tile_heading_is_a_few_words(page_project: Path) -> None:
     # A heading reads on one line; what the tiles mean goes in hint.
     def tiles(title: str) -> list[dict[str, object]]:

@@ -9,7 +9,13 @@ const visible = [
   metric("number_of_orders"),
 ];
 const named = (name: string) => ({ dataset: "sales", metric: name });
-const shell = { home: { metrics: [named("number_of_orders")] } };
+const shell = {
+  home: { metrics: [named("number_of_orders")] },
+  home_teams: [
+    { team: "marketing", metrics: [named("net_sales")], member: false },
+    { team: "sales", metrics: [named("gross_profit")], member: false },
+  ],
+};
 
 const team = (role: string, ...names: string[]): TeamHome => ({
   role,
@@ -23,7 +29,7 @@ const team = (role: string, ...names: string[]): TeamHome => ({
 
 const lead = (sections: readonly TeamHome[], selected: string) => {
   const { leads, team } = standardLead(visible, shell, sections, selected);
-  return [team?.role, ...leads.map(({ name }) => name)];
+  return [team, ...leads.map(({ name }) => name)];
 };
 
 it("leads with the picked team's numbers, else its first team's", () => {
@@ -47,4 +53,52 @@ it("never leads with a team the project no longer declares, picked or first", ()
   ];
   expect(lead(sections, "")).toEqual(["finance", "gross_profit"]);
   expect(lead(sections, "gone")).toEqual([undefined, "number_of_orders"]);
+});
+
+it("leads with the team's list in shell.yml where nobody curated its home", () => {
+  expect(lead([], "marketing")).toEqual(["marketing", "net_sales"]);
+  expect(lead([team("marketing")], "marketing")).toEqual([
+    "marketing",
+    "net_sales",
+  ]);
+  expect(lead([], "finance")).toEqual([undefined, "number_of_orders"]);
+  expect(lead([], "")).toEqual([undefined, "number_of_orders"]);
+});
+
+it("leads with the list of the person's first team when none is picked", () => {
+  const theirs = {
+    ...shell,
+    home_teams: shell.home_teams.map((each) => ({
+      ...each,
+      member: each.team === "sales",
+    })),
+  };
+  const { leads, team: whose } = standardLead(visible, theirs, [], "");
+  expect([whose, ...leads.map(({ name }) => name)]).toEqual([
+    "sales",
+    "gross_profit",
+  ]);
+});
+
+it("leads with a curated team home before the team's list in shell.yml", () => {
+  const sections = [team("marketing", "gross_profit")];
+  expect(lead(sections, "marketing")).toEqual(["marketing", "gross_profit"]);
+});
+
+it("leads with the project's where none of the team's listed numbers is visible", () => {
+  const { leads, team: whose } = standardLead(
+    visible,
+    {
+      ...shell,
+      home_teams: [
+        { team: "marketing", metrics: [named("gone")], member: true },
+      ],
+    },
+    [],
+    "marketing",
+  );
+  expect([whose, ...leads.map(({ name }) => name)]).toEqual([
+    undefined,
+    "number_of_orders",
+  ]);
 });
