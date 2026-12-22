@@ -746,16 +746,20 @@ function MetricTile({
 }) {
   const shown = metric?.short_name ?? label;
   const figure = useFigure(target, value);
-  // The number takes the button's place once it is read. Whoever pressed it
-  // with the keyboard then stands on the tile, not at the top of the page.
+  // The button leaves once its number is read or refused. Whoever pressed it
+  // then stands on the tile, not at the top of the page, which stays where it
+  // was scrolled to.
   const tile = useRef<HTMLDivElement>(null);
   const pressedIn = useRef<Element | null>(null);
   const read = figure.answer !== undefined;
+  const asking = figure.failure?.asking;
   useEffect(() => {
-    if (read && document.activeElement === document.body)
-      pressedIn.current?.querySelector("a")?.focus();
-    if (read) pressedIn.current = null;
-  }, [read]);
+    const item = pressedIn.current;
+    if (item === null) return;
+    if (document.activeElement === document.body)
+      item.querySelector("a")?.focus({ preventScroll: true });
+    if (read || asking === false) pressedIn.current = null;
+  }, [read, asking]);
   const card = `${CARD} flex-col items-start gap-1 py-3.5 ${menu ? "pr-11" : ""}`;
   const title = metric?.short_name === undefined ? undefined : label;
   // A button cannot sit inside a link, so here the name is the link and covers

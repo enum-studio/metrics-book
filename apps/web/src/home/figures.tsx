@@ -9,7 +9,7 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { changeArrow } from "../charts/change";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ApiError } from "../api/client";
 import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
 import {
@@ -112,13 +112,19 @@ export function useFigure(target: string, place: number | null) {
     ...TILE_CACHE,
     enabled: place !== null && view !== undefined,
   });
-  // The first of the two reads that failed with nothing to show. A read asked
-  // for again is pending, and still failed until it has an answer.
-  const failed = [metric, values].find(
-    (read) =>
-      read.data === undefined &&
-      (read.isError || (read.isFetching && read.errorUpdateCount > 0)),
-  );
+  // The first of the two reads that failed with nothing to show. It stays
+  // failed while it is read again, also when that waits for a connection. A
+  // disabled read still carries an error another page left in the cache.
+  const failed =
+    place === null
+      ? undefined
+      : [metric, values].find(
+          (read) => read.data === undefined && read.errorUpdateCount > 0,
+        );
+  // A read asked for again forgets its error, so the tile keeps the last one.
+  const [last, setLast] = useState<Error | null>(null);
+  if (failed !== undefined && failed.error !== null && failed.error !== last)
+    setLast(failed.error);
   return {
     answer: values.data,
     // The catalog's format, as the values page formats its headline.
@@ -127,8 +133,8 @@ export function useFigure(target: string, place: number | null) {
       failed === undefined
         ? null
         : {
-            error: failed.error,
-            asking: failed.isFetching,
+            error: failed.error ?? last,
+            asking: failed.fetchStatus !== "idle",
             again: () => void failed.refetch(),
           },
   };
@@ -136,12 +142,16 @@ export function useFigure(target: string, place: number | null) {
 
 type Figure = ReturnType<typeof useFigure>;
 
-/** A refusal answers the same the next time; anything else may not. */
+/**
+ * A refusal answers the same the next time; anything else may not. A query the
+ * data source failed is a 400 that passes once its table is back.
+ */
 const mayPass = (error: unknown) =>
   !(error instanceof ApiError) ||
   error.status === 0 ||
   error.status === 429 ||
-  error.status >= 500;
+  error.status >= 500 ||
+  error.kind === "engine_query_failed";
 
 /**
  * What a tile says in place of a number it could not read: that, the api's own
@@ -166,12 +176,14 @@ export function FailedFigure({
       data-home-value="failed"
     >
       <span>This number could not be read.</span>
-      {error instanceof ApiError && (
-        <span className="line-clamp-3 text-ink-muted" title={error.message}>
-          {error.message}
+      {error !== null && (
+        <span className="text-ink-muted">
+          {error instanceof ApiError
+            ? error.message
+            : "The answer was not one this page can read."}
         </span>
       )}
-      {(asking || mayPass(error)) && (
+      {mayPass(error) && (
         <button
           type="button"
           className={`link relative z-1 ${TAP}`}
