@@ -985,6 +985,21 @@ it("opens the list on a narrow block at its search, and raises it for whoever go
   }
 });
 
+it("moves a phone's types into its risen list, so the map keeps its room", async () => {
+  await show();
+  const types = () =>
+    [...document.querySelectorAll(".city-chips")].map((each) =>
+      each.closest(".city-head") === null ? "map" : "list",
+    );
+  expect(types()).toEqual(["map"]);
+  await press("Show the list");
+  expect(types()).toEqual(["list"]);
+  // Only what floats over the map counts as covering it.
+  expect(document.querySelector(".city-head [data-choices]")).toBeNull();
+  await press("Hide the list");
+  expect(types()).toEqual(["map"]);
+});
+
 it("keeps the keyboard at the picker when it closes a point", async () => {
   await show();
   await press(cards()[0] ?? "");

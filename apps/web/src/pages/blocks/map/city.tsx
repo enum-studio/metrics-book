@@ -477,6 +477,40 @@ export function City({
       chip
     />
   );
+  // The types, over the map; on a phone with its list risen, at the head of
+  // the list, so the map keeps the room between its choices and the list.
+  const typeChips = (over: boolean) => (
+    <div
+      className="city-chips"
+      role="group"
+      aria-label="Type"
+      data-choices={over ? "" : undefined}
+    >
+      {kinds.map((name) => {
+        const on = only.includes(name);
+        return (
+          <button
+            key={name}
+            type="button"
+            className="city-chip"
+            aria-pressed={on}
+            onClick={() => {
+              setOnly(
+                on ? only.filter((each) => each !== name) : [...only, name],
+              );
+            }}
+          >
+            <span className="city-chip-icon" ref={tint(categories.get(name))}>
+              <CategoryIcon category={name} size={15} />
+            </span>
+            {shownCategory(name, points)}
+            {on && <X size={14} aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+  const listsTypes = sheet && stand !== "peek" && kinds.length > 1;
   // Paper shows no button or select, so a print says the same in plain text.
   const bar = still ? (
     <div className="city-bar">
@@ -558,35 +592,7 @@ export function City({
       )}
       {/* The heat's switch comes before the types, so a narrow bar shows it. */}
       {heatSwitch}
-      {kinds.length > 1 && (
-        <div className="city-chips" role="group" aria-label="Type" data-choices>
-          {kinds.map((name) => {
-            const on = only.includes(name);
-            return (
-              <button
-                key={name}
-                type="button"
-                className="city-chip"
-                aria-pressed={on}
-                onClick={() => {
-                  setOnly(
-                    on ? only.filter((each) => each !== name) : [...only, name],
-                  );
-                }}
-              >
-                <span
-                  className="city-chip-icon"
-                  ref={tint(categories.get(name))}
-                >
-                  <CategoryIcon category={name} size={15} />
-                </span>
-                {shownCategory(name, points)}
-                {on && <X size={14} aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {kinds.length > 1 && !listsTypes && typeChips(true)}
     </div>
   );
   const count =
@@ -781,6 +787,7 @@ export function City({
                   </button>
                 )}
               </label>
+              {listsTypes && typeChips(false)}
               <div className="city-sort">
                 <MetricSelect
                   label="Sort by"

@@ -527,6 +527,11 @@
   padding: var(--space-3) var(--space-4) var(--space-1);
   background: var(--mb-surface);
 }
+/* A risen list on a phone holds the types, so the map keeps its room. */
+.city-head .city-chips {
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+}
 /* The sliders can be taller than the sheet, so they scroll with the list. */
 .city-head[data-filtering] {
   position: static;
