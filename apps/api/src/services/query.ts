@@ -8,6 +8,7 @@ import {
   type QueryMasking,
   recheckStoredMasking,
   createPlacementReader,
+  dimensionTags,
   placementCacheCatalogs,
   readTagDecisions,
   requestMasking,
@@ -20,6 +21,8 @@ import {
   type MetricReading,
   withheldMetric,
 } from "./query-masking.js";
+import { hiddenFields } from "./page-figures.js";
+import { readSnapshot } from "./read-snapshot.js";
 import {
   publishedRowPolicies,
   resolvedRowRules,
@@ -387,15 +390,18 @@ export interface QueryService {
    * Which of these fields, `model.field`, do not reach which of these metrics:
    * what `filter_not_applied` says of a query (`filterReaches`), for a page's
    * figures, whose own queries put a metric under `where` and cannot be
-   * checked. A pair it cannot decide is left out. It reads definitions alone:
-   * the caller has already decided what the reader may see.
+   * checked. A pair it cannot decide is left out. `named` is false for a field
+   * this reader sees masked, and for every field when that cannot be decided:
+   * the caller then says that something is missed and not what. The caller has
+   * already decided which metrics the reader may see.
    */
   fieldsMissed?(
+    principal: Principal,
     dataset: string,
     metrics: readonly string[],
     fields: readonly string[],
     signal: AbortSignal,
-  ): Promise<{ metric: string; field: string }[]>;
+  ): Promise<{ metric: string; field: string; named: boolean }[]>;
   /**
    * Whether this reader may see a dataset metric's own value, decided as a
    * query of the metric is, without running one (`metricReading`). The caller
@@ -2751,7 +2757,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
       definitionsSeen += 1;
       definitionSql.clear();
     },
-    async fieldsMissed(dataset, metrics, fields, signal) {
+    async fieldsMissed(principal, dataset, metrics, fields, signal) {
       if (metrics.length === 0 || fields.length === 0) return [];
       const relationships = datasetRelationships(dataset);
       const [{ definition }] = await Promise.all([
@@ -2765,7 +2771,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         });
         return [];
       }
-      return metrics.flatMap((metric) =>
+      const missed = metrics.flatMap((metric) =>
         fields
           .filter(
             (field) =>
@@ -2780,6 +2786,25 @@ export function createQueryService(deps: QueryDeps): QueryService {
           )
           .map((field) => ({ metric, field })),
       );
+      if (missed.length === 0) return [];
+      const asked = [...new Set(missed.map(({ field }) => field))];
+      const hidden = await (async () => {
+        const kept = await placements("", await readRunsInForce(pool));
+        const tags = await readSnapshot(pool, (db) =>
+          dimensionTags(db, asked, kept),
+        );
+        return (await hiddenFields(authorizer, principal, asked, tags)).hidden;
+      })().catch((error: unknown) => {
+        logger.warn("Could not check which fields a page may name", {
+          dataset,
+          error: error instanceof Error ? error.name : typeof error,
+        });
+        return new Set(asked);
+      });
+      return missed.map((each) => ({
+        ...each,
+        named: !hidden.has(each.field),
+      }));
     },
     metricWithholding(principal) {
       const tags = readTagDecisions(authorizer, principal, tagPolicies);

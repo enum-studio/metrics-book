@@ -89,6 +89,8 @@ class Need:
     kind: Literal["filter", "rows", "period"]
     # What `ignores` calls it: the filter's name, the entity's or the field.
     name: str
+    # The sub page that lists the filter, where the header is its parent's.
+    tab: str | None = None
 
 
 def metric_refs(value: object) -> Iterator[tuple[str, str]]:
@@ -178,15 +180,20 @@ def needs_of(catalog: Mapping[str, Any], values: dict[str, Any]) -> list[Need]:
                 if kind in READING_BLOCKS:
                     read.append((("sections", i, "blocks", j, kind), kind, inputs))
         for at, kind, inputs in read:
+            # A sub page shows its parent's header, under its own filters: the
+            # parent's file is the one to change.
+            parent = page["parent"] if kind == "header" else None
+            owner, tab = (parent, page["path"]) if parent else (page["path"], None)
             for (dataset, metric), split in block_needs(kind, inputs, values):
                 if split is None:
                     found += [
                         Need(
-                            page["path"],
+                            owner,
                             at,
                             Pair(dataset, metric, field),
                             "filter",
                             name,
+                            tab,
                         )
                         for name, field in scope
                     ]
@@ -194,14 +201,18 @@ def needs_of(catalog: Mapping[str, Any], values: dict[str, Any]) -> list[Need]:
                 by, field = split
                 found.append(
                     Need(
-                        page["path"],
+                        owner,
                         at,
                         Pair(dataset, metric, field),
                         "period" if by == "period" else "rows",
                         "period" if by == "period" else field,
                     )
                 )
-    return list(dict.fromkeys(found))
+    # What the parent misses itself is said once, not again for each sub page.
+    once: dict[Need, Need] = {}
+    for need in sorted(found, key=lambda need: need.tab is not None):
+        once.setdefault(replace(need, tab=None), need)
+    return list(once.values())
 
 
 def sql_of(answer: str) -> str:
@@ -358,11 +369,16 @@ def words_for(need: Need, answer: Reach) -> tuple[str, str, str]:
         move = f"Move {pair.metric} to a block of its own"
     else:
         code = codes.PAGES_FILTER_UNREACHED
+        page = f"The sub page {need.tab}" if need.tab else "The page"
         rule = (
-            f"The page is filtered by {need.name} ({pair.field}), which does not "
+            f"{page} is filtered by {need.name} ({pair.field}), which does not "
             f"reach {pair.metric}, so it shows the total of everything"
         )
-        move = f"Move it to a page without {need.name}"
+        move = (
+            f"Remove {need.name} from the sub page"
+            if need.tab
+            else f"Move it to a page without {need.name}"
+        )
     if answer == "refused":
         rule = f"anfra refuses {pair.metric} by {need.name} ({pair.field})"
         return (

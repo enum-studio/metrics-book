@@ -28,7 +28,9 @@ const lookups = (more: Partial<UnappliedLookups> = {}): UnappliedLookups => ({
     Promise.resolve(
       metrics
         .filter((metric) => metric === partners.metric)
-        .flatMap((metric) => fields.map((field) => ({ metric, field }))),
+        .flatMap((metric) =>
+          fields.map((field) => ({ metric, field, named: true })),
+        ),
     ),
   ...more,
 });
@@ -145,6 +147,30 @@ describe("unappliedFigures", () => {
       }),
     );
     expect(asked).toEqual([orders.metric, orders.metric]);
+  });
+
+  it("says once that something is missed where the reader sees its fields masked", async () => {
+    const found = await unappliedFigures(
+      page([{ table: { rows: MARKET, columns: [partners], period: false } }], {
+        filters: [MARKET, "stores.store"].map((field) => ({
+          field,
+          operator: "is" as const,
+          values: ["DK"],
+        })),
+      }),
+      lookups({
+        missed: (_dataset, metrics, fields) =>
+          Promise.resolve(
+            metrics.flatMap((metric) =>
+              fields.map((field) => ({ metric, field, named: false })),
+            ),
+          ),
+      }),
+    );
+    expect(found).toEqual([
+      { block: "0.0", ...partners, kind: "filter" },
+      { block: "0.0", ...partners, kind: "rows" },
+    ]);
   });
 
   it("asks nothing where nothing narrows the page, and reads only the blocks asked for", async () => {

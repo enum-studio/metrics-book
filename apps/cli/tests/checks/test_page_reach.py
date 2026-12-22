@@ -201,6 +201,41 @@ def test_a_page_without_the_filter_asks_nothing(
     assert answered(project, monkeypatch, MISSED) == []
 
 
+def test_a_sub_pages_filter_is_refused_at_its_parents_header(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tab = "[market]/usage"
+
+    def pages(header: dict[str, Any], own: tuple[str, ...] = ()) -> None:
+        write(
+            project,
+            name="[market]",
+            filters=own,
+            subpages=["usage"],
+            header={"dataset": "sales", **header},
+        )
+        write(project, name=tab, filters=("area",))
+
+    (project / "pages/[market]").mkdir()
+    fact = {"facts": [{"metric": PARTNERS, "label": "Partners"}]}
+    refused = ("pages.filter_unreached", "header", PARTNERS)
+    # Both pages are read for the entity, and the parent alone answers for it.
+    pages(fact)
+    assert answered(project, monkeypatch, MISSED) == [refused, refused]
+    problems = check_root(project / "semantic")
+    assert {p.path.stem for p in problems} == {"[market]"}
+    assert [f"sub page {tab} is filtered by area" in p.rule for p in problems] == [
+        False,
+        True,
+    ]
+    # The parent's header is where it is said to be meant.
+    pages({**fact, "ignores": {PARTNERS: ["market", "area"]}})
+    assert answered(project, monkeypatch, MISSED) == []
+    # A filter both pages list is refused once.
+    pages(fact, ("area",))
+    assert answered(project, monkeypatch, MISSED) == [refused, refused]
+
+
 def test_ignores_never_reaches_the_served_page(project: Path) -> None:
     write(project, tiles(ignores={PARTNERS: ["area"]}))
     assert "ignores" not in page_catalog_json(project)

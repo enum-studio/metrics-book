@@ -7,6 +7,7 @@ import { treeQuery, type Tree } from "../api/catalog";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "./data";
 import { presentQuery } from "./present";
+import { reachLine, reachReasons } from "./reach";
 import { close, openAt, PAGE } from "./test-open";
 
 const served = vi.hoisted(() => ({
@@ -924,4 +925,21 @@ it("draws a map's first metric from the read, and reads a second picked metric o
     "aql",
     expect.stringContaining("orders: orders"),
   );
+});
+
+it("says that a figure misses something, and not what, where the reader sees the field masked", () => {
+  const figure = { block: "0.0", dataset: "sales", metric: "orders" };
+  const filter = { ...figure, kind: "filter" } as const;
+  const rows = { ...figure, kind: "rows" } as const;
+  expect(reachReasons([filter, rows])).toEqual([
+    "Not filtered by one of the page's filters.",
+    "The same total in every row.",
+  ]);
+  expect(reachLine("Orders", [filter, rows])).toBe(
+    "Orders is not filtered by one of the page's filters. Orders shows the same total in every row.",
+  );
+  // Beside one with a name.
+  expect(
+    reachReasons([{ ...filter, field: "a.market", filter: "market" }, filter]),
+  ).toEqual(["Not filtered by Market.", "Not filtered by another filter."]);
 });

@@ -96,11 +96,12 @@ export type Unapplied = {
   block: string;
   dataset: string;
   metric: string;
-  field: string;
+  /** Absent, with `filter`, where this reader sees the field masked. */
+  field?: string;
 } & (
   | {
       kind: "filter";
-      /** The filter's or the parameter's name. */ filter: string;
+      /** The filter's or the parameter's name. */ filter?: string;
     }
   | { kind: "period" }
   | { kind: "rows" }
@@ -324,14 +325,24 @@ function unappliedOf(value: unknown): readonly Unapplied[] {
     if (
       typeof block !== "string" ||
       typeof dataset !== "string" ||
-      typeof metric !== "string" ||
-      typeof field !== "string"
+      typeof metric !== "string"
     )
       return [];
-    const figure = { block, dataset, metric, field };
+    const figure = {
+      block,
+      dataset,
+      metric,
+      ...(typeof field === "string" && { field }),
+    };
     if (kind === "period" || kind === "rows") return [{ ...figure, kind }];
-    return kind === "filter" && typeof filter === "string" && filter !== ""
-      ? [{ ...figure, kind, filter }]
+    return kind === "filter"
+      ? [
+          {
+            ...figure,
+            kind,
+            ...(typeof filter === "string" && filter !== "" && { filter }),
+          },
+        ]
       : [];
   });
 }

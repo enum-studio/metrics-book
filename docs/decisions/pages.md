@@ -1532,6 +1532,13 @@ with `filterReaches` over definitions it already holds, and sends it on its last
 line (`unapplied`), so it holds up no figure. It cannot use its queries' own
 warnings: a page's scalars put each metric under `where`, which those leave
 unchecked. A check that fails or passes two seconds leaves the figures unmarked.
+It names a metric only to a reader who may see its figure. A field they see
+masked, and the filter on it, stay unnamed: the mark then says that one of the
+page's filters is not applied.
+
+A sub page shows its parent's header under its own filters, so the header can
+miss a filter that only the sub page lists. `mb check` refuses that at the
+parent's header, which is also where `ignores` says it is meant to.
 
 Stops being right when anfra answers which filters a metric ignores itself: both
 then read that answer.

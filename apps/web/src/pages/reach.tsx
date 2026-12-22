@@ -28,49 +28,66 @@ const either = (names: readonly string[]) =>
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} or ${names.at(-1) ?? ""}`;
 
-/** What one metric's entries say, in the words of the page's filters. */
+/**
+ * What one metric's entries say, in the words of the page's filters. A filter
+ * or a field this reader sees masked has no name here.
+ */
 function wordsOf(entries: readonly Unapplied[]) {
   const once = (names: string[]) => [...new Set(names)];
-  return {
-    filters: once(
-      entries.flatMap((entry) =>
-        entry.kind === "filter" ? [sentence(entry.filter)] : [],
-      ),
+  const named = once(
+    entries.flatMap((entry) =>
+      entry.kind === "filter" && entry.filter !== undefined
+        ? [sentence(entry.filter)]
+        : [],
     ),
+  );
+  const unnamed = entries.some(
+    (entry) => entry.kind === "filter" && entry.filter === undefined,
+  );
+  return {
+    filters: [
+      ...named,
+      ...(unnamed
+        ? [named.length > 0 ? "another filter" : "one of the page's filters"]
+        : []),
+    ],
     period: entries.some(({ kind }) => kind === "period"),
+    repeats: entries.some(({ kind }) => kind === "rows"),
     rows: once(
       entries.flatMap(({ kind, field }) =>
-        kind === "rows" ? [sentence(field.split(".").at(-1) ?? field)] : [],
+        kind === "rows" && field !== undefined
+          ? [sentence(field.split(".").at(-1) ?? field)]
+          : [],
       ),
     ),
   };
 }
 
+/** What follows "the same total in every row". */
+const unsplit = (rows: readonly string[]) =>
+  rows.length > 0 ? `: it does not split by ${either(rows)}.` : ".";
+
 /** The reasons beside a figure, one sentence each. */
 export function reachReasons(entries: readonly Unapplied[]): string[] {
-  const { filters, period, rows } = wordsOf(entries);
+  const { filters, period, repeats, rows } = wordsOf(entries);
   return [
     ...filters.map((name) => `Not filtered by ${name}.`),
     ...(period ? ["Not limited to the period."] : []),
-    ...(rows.length > 0
-      ? [`The same total in every row: it does not split by ${either(rows)}.`]
-      : []),
+    ...(repeats ? [`The same total in every row${unsplit(rows)}`] : []),
   ];
 }
 
 /** The same with the metric's name, on one line. */
 export function reachLine(name: string, entries: readonly Unapplied[]) {
-  const { filters, period, rows } = wordsOf(entries);
+  const { filters, period, repeats, rows } = wordsOf(entries);
   const not = [
     ...(filters.length > 0 ? [`not filtered by ${either(filters)}`] : []),
     ...(period ? ["not limited to the period"] : []),
   ].join(" and ");
   return [
     ...(not === "" ? [] : [`${name} is ${not}.`]),
-    ...(rows.length > 0
-      ? [
-          `${name} shows the same total in every row: it does not split by ${either(rows)}.`,
-        ]
+    ...(repeats
+      ? [`${name} shows the same total in every row${unsplit(rows)}`]
       : []),
   ].join(" ");
 }

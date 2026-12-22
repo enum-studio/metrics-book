@@ -20,7 +20,8 @@ export const unappliedFigure = z.object({
   block: z.string(),
   dataset: z.string(),
   metric: z.string(),
-  field: z.string(),
+  /** Absent for a reader who sees the field masked, with `filter`. */
+  field: z.string().optional(),
   kind: z.enum(["filter", "period", "rows"]),
   /** The filter's name or the entity's parameter; absent for `rows`. */
   filter: z.string().optional(),
@@ -58,12 +59,12 @@ export type UnappliedLookups = {
   date(ref: Ref): Promise<string | null>;
   /** The refusal of a metric whose figure this reader is not shown, or null. */
   withheld?: ((ref: Ref) => Promise<unknown>) | undefined;
-  /** Which fields do not reach which metrics (`QueryService.fieldsMissed`). */
+  /** Which fields do not reach which metrics, and which of them this reader may be told by name (`QueryService.fieldsMissed`). */
   missed(
     dataset: string,
     metrics: readonly string[],
     fields: readonly string[],
-  ): Promise<readonly { metric: string; field: string }[]>;
+  ): Promise<readonly { metric: string; field: string; named: boolean }[]>;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -127,7 +128,8 @@ function splitOf(kind: string, inputs: Inputs): Split {
 /**
  * The page's figures that a filter, the entity, the period or their own rows
  * do not reach, for this reader. A metric they may not see, or whose figure is
- * withheld from them, is never named.
+ * withheld from them, is never named. A field they see masked is not named
+ * either: the figure is still said to miss something.
  */
 export async function unappliedFigures(
   page: NarrowedPage,
@@ -181,7 +183,7 @@ export async function unappliedFigures(
       ),
     ),
   ].filter(({ block }) => only === undefined || only.has(block));
-  const wanted: UnappliedFigure[] = [];
+  const wanted: (UnappliedFigure & { field: string })[] = [];
   for (const { block, kind, inputs } of blocks) {
     const split = splitOf(kind, inputs);
     const refs = new Map(
@@ -208,19 +210,28 @@ export async function unappliedFigures(
           wanted.push({ ...figure, field, kind: "rows" });
     }
   }
-  const missed = new Set<string>();
+  const missed = new Map<string, boolean>();
   await Promise.all(
     [...new Set(wanted.map(({ dataset }) => dataset))].map(async (dataset) => {
       const own = wanted.filter((each) => each.dataset === dataset);
-      for (const { metric, field } of await lookups.missed(
+      for (const { metric, field, named } of await lookups.missed(
         dataset,
         [...new Set(own.map(({ metric }) => metric))],
         [...new Set(own.map(({ field }) => field))],
       ))
-        missed.add(JSON.stringify([dataset, metric, field]));
+        missed.set(JSON.stringify([dataset, metric, field]), named);
     }),
   );
-  return wanted.filter(({ dataset, metric, field }) =>
-    missed.has(JSON.stringify([dataset, metric, field])),
-  );
+  const found = wanted.flatMap((figure): UnappliedFigure[] => {
+    const { dataset, metric, field, ...rest } = figure;
+    const named = missed.get(JSON.stringify([dataset, metric, field]));
+    if (named === undefined) return [];
+    if (named) return [figure];
+    const { block, kind } = rest;
+    return [{ block, dataset, metric, kind }];
+  });
+  // Two fields left unnamed say the same.
+  return [
+    ...new Map(found.map((each) => [JSON.stringify(each), each])).values(),
+  ];
 }

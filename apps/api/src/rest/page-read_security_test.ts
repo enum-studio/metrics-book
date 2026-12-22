@@ -20,6 +20,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import {
   fixtureSemanticDigest,
@@ -78,6 +79,7 @@ import {
   PREFETCH_HEADER,
   prefetching,
 } from "../services/page-prefetch.js";
+import { createPageMarkdown } from "../services/page-markdown.js";
 import { createPageService } from "../services/pages.js";
 import { createSaved } from "../services/saved.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
@@ -138,6 +140,8 @@ const GROSS = {
   metric: "total_gross_sales_excl_vat",
 };
 const METRIC = `metric:${SALES.dataset}.${SALES.metric}`;
+// A filter on it reaches no metric but those that count returns.
+const REASON = "fct_orders_base__returns.return_reason";
 const COUNTRY_FIELD = "fct_orders_base__orders.shipping_country_code";
 const page = (
   path: string,
@@ -386,6 +390,7 @@ const pages: PageCatalog = {
       { name: "period", kind: "period", default: "last_30_days" },
       { name: "compare", kind: "compare", default: "prior_year" },
       { name: "country", kind: "dimension", dimension: COUNTRY_FIELD },
+      { name: "reason", kind: "dimension", dimension: REASON },
     ],
     exports: [],
     csv: false,
@@ -503,6 +508,21 @@ const pages: PageCatalog = {
       ...BY_MARKET,
       parent: MARKET,
       tab: "Gross",
+    },
+    // Costs, which only finance may read, follow neither the reason filter nor
+    // the reason rows.
+    {
+      ...page("sales/unfollowed", "everyone", []),
+      filters: ["reason"],
+      exports: ["markdown"],
+      sections: [
+        {
+          blocks: [
+            { kpi_tiles: { metrics: [SALES, COGS], period: false } },
+            { table: { rows: REASON, columns: [COGS], period: false } },
+          ],
+        },
+      ],
     },
     // Five tile blocks: the first screen's four merge into one query and the
     // fifth runs on its own after them.
@@ -4015,6 +4035,116 @@ describe("a pivot's parts", () => {
           });
       }
     });
+  });
+});
+
+describe("the figures a page's filters do not reach", () => {
+  const PATH = "sales/unfollowed";
+  const COLUMN = `dbt_column:${REASON}`;
+  const FILTERS = { reason: ["size_too_small"] };
+  const pii = tagPolicy("pii", "Identifies a single person.", {
+    mask: "sha256",
+    aggregates: "count_only",
+  });
+  const finance = ["viewer", "finance_viewer"];
+
+  beforeEach(async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'return_reason', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_profit']),
+              ($2, 'dimension', 'semantic', $3, '{}'::jsonb, array['ecommerce_profit'])`,
+      [COLUMN, `dimension:${REASON}`, REASON],
+    );
+  });
+  afterEach(async () => {
+    await migrator.query("delete from catalog_node where id=any($1::text[])", [
+      [COLUMN, `dimension:${REASON}`],
+    ]);
+    await migrator.query(
+      "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id=$1",
+      [`metric:${COGS.dataset}.${COGS.metric}`],
+    );
+  });
+
+  /** What the page read's last line says of costs, and all of that line. */
+  async function lastLine(roles: string[]) {
+    const { lines } = await readLines(person(roles), PATH, randomUUID(), [], {
+      filters: FILTERS,
+    });
+    const last = lines.at(-1);
+    if (last === undefined || !("done" in last))
+      throw new Error("No done line");
+    return {
+      costs: (last.unapplied ?? []).filter(
+        ({ dataset }) => dataset === COGS.dataset,
+      ),
+      text: JSON.stringify(last.unapplied ?? []),
+    };
+  }
+  /** The page as get_page and the Markdown export write it. */
+  async function markdown(roles: string[], filters: typeof FILTERS) {
+    const { pageService, queries } = services();
+    const reader = person(roles);
+    return createPageMarkdown({
+      ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
+      queries,
+      catalog: fixture.catalog,
+      records: { listByKeys: () => Promise.reject(new Error("unused")) },
+      alerts: { evaluate: () => Promise.reject(new Error("unused")) },
+      now: () => NOW,
+    })(reader, await pageService.getPage(reader, PATH, randomUUID()), filters);
+  }
+
+  it("names the metric and the field to a reader who may see both", async () => {
+    const reader = [...finance, "pii_reader"];
+    const missed = { ...COGS, field: REASON };
+    expect((await lastLine(reader)).costs).toEqual([
+      { block: "0.0", ...missed, kind: "filter", filter: "reason" },
+      { block: "0.1", ...missed, kind: "filter", filter: "reason" },
+      { block: "0.1", ...missed, kind: "rows" },
+    ]);
+    const text = await markdown(reader, FILTERS);
+    expect(text).toContain("is not filtered by reason.");
+    expect(text).toContain(`does not split by ${REASON}`);
+  });
+
+  it("says nothing of a dataset the reader may not open", async () => {
+    for (const roles of [["viewer"], ["viewer", "pii_reader"]]) {
+      const { costs, text } = await lastLine(roles);
+      expect(costs).toEqual([]);
+      expect(text).not.toContain(COGS.metric);
+      expect(text).not.toContain(COGS.dataset);
+      const written = await markdown(roles, FILTERS);
+      expect(written).not.toContain(COGS.metric);
+      expect(written).not.toContain("does not split by");
+    }
+  });
+
+  it("says that a filter is missed, and not which, to a reader who sees its field masked", async () => {
+    const { costs, text } = await lastLine(finance);
+    expect(costs).toEqual([
+      { block: "0.0", ...COGS, kind: "filter" },
+      { block: "0.1", ...COGS, kind: "filter" },
+      { block: "0.1", ...COGS, kind: "rows" },
+    ]);
+    expect(text).not.toContain("reason");
+    const written = await markdown(finance, FILTERS);
+    expect(written).not.toContain("not filtered by reason");
+    expect(written).not.toContain("does not split by");
+  });
+
+  it("says nothing of a metric withheld from the reader", async () => {
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["pii"],"policy_tags_own":["pii"]}'::jsonb where id=$1`,
+      [`metric:${COGS.dataset}.${COGS.metric}`],
+    );
+    expect((await lastLine(finance)).costs).toEqual([]);
+    expect(await markdown(finance, FILTERS)).not.toMatch(
+      /is not filtered by|does not split by|repeats one total/u,
+    );
+    expect((await lastLine([...finance, "pii_reader"])).costs).toHaveLength(3);
   });
 });
 

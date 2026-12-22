@@ -215,13 +215,16 @@ it("reads what the figures do not follow from the done line, without an entry it
   };
   const done = (unapplied?: unknown) =>
     parseLine(JSON.stringify({ done: true, queries: 1, unapplied }));
+  // A reader who sees the fields masked is told no field and no filter.
+  const masked = { block: "1.0", dataset: "sales", metric: "partners" };
   expect(
     done([
       { ...figure, kind: "filter", filter: "market" },
       { ...figure, kind: "period", filter: "period" },
       { ...figure, kind: "rows" },
-      // No filter named, a kind this page does not know, no metric, no entry.
-      { ...figure, kind: "filter" },
+      { ...masked, kind: "filter" },
+      { ...masked, kind: "rows" },
+      // A kind this page does not know, no metric, no entry.
       { ...figure, kind: "currency" },
       { ...figure, kind: "rows", metric: 1 },
       "market",
@@ -233,6 +236,8 @@ it("reads what the figures do not follow from the done line, without an entry it
       { ...figure, kind: "filter", filter: "market" },
       { ...figure, kind: "period" },
       { ...figure, kind: "rows" },
+      { ...masked, kind: "filter" },
+      { ...masked, kind: "rows" },
     ],
   });
   // An older api sends none, and a list in another shape is none.

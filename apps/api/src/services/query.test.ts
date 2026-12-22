@@ -1479,6 +1479,7 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
     for (const dataset of new Set(scopes.map(([name]) => name))) {
       const own = scopes.filter(([name]) => name === dataset);
       const missed = await queries.fieldsMissed?.(
+        person(["admin"]),
         dataset,
         [...new Set(own.map(([, metric]) => metric))],
         [...new Set(own.map(([, , field]) => field))],

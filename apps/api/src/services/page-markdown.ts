@@ -493,6 +493,7 @@ type Deps = {
     | "readQueryPage"
     | "weekStarts"
     | "fieldsMissed"
+    | "metricWithholding"
   >;
   catalog: Pick<
     CatalogService,
@@ -3205,13 +3206,15 @@ export function createPageMarkdown(deps: Deps) {
     /**
      * What the screen marks beside a figure, in words: by block, one sentence
      * for each filter, period or row field that does not reach a metric. A
-     * check that fails or is slow says nothing, as on the screen.
+     * check that fails or is slow says nothing, as on the screen. A withheld
+     * metric's refusal is audited by its own query.
      */
     async function unappliedNotes() {
       const { fieldsMissed } = deps.queries;
       const notes = new Map<string, string[]>();
       if (fieldsMissed === undefined) return notes;
       const signal = AbortSignal.timeout(UNAPPLIED_WAIT_MS);
+      const withholding = deps.queries.metricWithholding?.(principal);
       const missed = await unappliedFigures(
         {
           sections: page.sections,
@@ -3222,8 +3225,10 @@ export function createPageMarkdown(deps: Deps) {
         },
         {
           date: async (ref) => (await metric(ref)).values?.date ?? null,
+          withheld: async (ref) =>
+            withholding?.withheld(ref.dataset, ref.metric),
           missed: (dataset, metrics, fields) =>
-            fieldsMissed(dataset, metrics, fields, signal),
+            fieldsMissed(principal, dataset, metrics, fields, signal),
         },
       ).catch(() => []);
       for (const { block, kind, field, filter, ...ref } of missed) {
@@ -3231,10 +3236,12 @@ export function createPageMarkdown(deps: Deps) {
         const name = cell(detail.label ?? detail.name);
         const said =
           kind === "rows"
-            ? `${name} does not split by ${cell(field)}: every row repeats one total.`
+            ? field === undefined
+              ? `${name} repeats one total in every row.`
+              : `${name} does not split by ${cell(field)}: every row repeats one total.`
             : kind === "period"
               ? `${name} is not limited to the period.`
-              : `${name} is not filtered by ${cell(filter ?? field)}.`;
+              : `${name} is not filtered by ${filter === undefined ? "one of the page's filters" : cell(filter)}.`;
         notes.set(block, [...(notes.get(block) ?? []), said]);
       }
       return notes;

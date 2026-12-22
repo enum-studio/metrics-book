@@ -189,8 +189,14 @@ describe("figuresOnly", () => {
 
 describe("unapplied", () => {
   const missing = {
-    fieldsMissed: (_dataset: string, metrics: readonly string[]) =>
-      Promise.resolve(metrics.map((metric) => ({ metric, field: MARKET }))),
+    fieldsMissed: (
+      _reader: unknown,
+      _dataset: string,
+      metrics: readonly string[],
+    ) =>
+      Promise.resolve(
+        metrics.map((metric) => ({ metric, field: MARKET, named: true })),
+      ),
   };
 
   it("ends the read with the figures a filter misses", async () => {

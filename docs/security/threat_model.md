@@ -741,7 +741,12 @@ file and grants no read or write operation.
   reach (`unapplied`), each by block, dataset, metric and field. It reads the
   metric definitions the api holds and no data. A metric the catalog refuses
   this reader, or whose figure is withheld from them, is neither asked about nor
-  named. Markdown says the same under each block. Test: `page-unapplied.test.ts`.
+  named. A field the reader sees masked is not named, nor is the filter on it:
+  the figure is then only said to miss a filter or to repeat one total. When the
+  tags cannot be decided no field is named. The mark, `get_page`, Markdown and
+  the notes in a PDF, a picture and a PowerPoint all say this one answer. Test:
+  `page-read_security_test.ts` (a restricted dataset, a masked field, a withheld
+  metric).
 - `GET /api/v1/metrics/{name}/values`, including CSV, SVG and PNG, checks
   its own API-resource token, API key or browser session before validation.
   An MCP-audience token gets 401; a removed person's session gets 403.

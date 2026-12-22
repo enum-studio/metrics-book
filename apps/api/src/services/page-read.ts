@@ -515,7 +515,7 @@ export function createPageRead(deps: Deps) {
         {
           ...lookups,
           missed: (dataset, metrics, fields) =>
-            fieldsMissed(dataset, metrics, fields, signal),
+            fieldsMissed(principal, dataset, metrics, fields, signal),
         },
         input.blocks === undefined ? undefined : new Set(input.blocks),
       );
