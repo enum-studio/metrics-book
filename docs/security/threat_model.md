@@ -11258,7 +11258,13 @@ in this model continue to apply.
   and its audit row names both people and the impersonation. A page's export,
   its stored preview and the report that a page read ahead was opened stay
   refused: an export mints a download that could outlive the view, and the
-  report counts the read as the viewed person's own use. New operations stay
+  report counts the read as the viewed person's own use. The preview stays
+  refused with a trailing slash or an escaped letter: Hono decodes the path
+  for the guard and its router alike. The guard admits any other GET under
+  `/api/v1/pages/`, so `http/public-paths_security_test.ts` pins the GET
+  routes there to the definition and the preview. A page's alerts block shows
+  the project's alert values during a view, each decided as the person
+  viewed. New operations stay
   closed. Audit records fixed operation names,
   never a bearer download path. Result pages and CSV use the browser cookie;
   impersonation creates no bearer download link. Session and OAuth credential

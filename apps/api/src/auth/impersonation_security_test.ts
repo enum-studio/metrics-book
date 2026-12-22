@@ -901,6 +901,9 @@ it.each(["return", "expiry"])(
     const closed = [
       [`${page}/export`, "POST", { format: "present" }],
       [`${page}/preview`, "GET", undefined],
+      // The router's trailing slash and an escaped letter both reach it.
+      [`${page}/preview/`, "GET", undefined],
+      [`${page}/previe%77`, "GET", undefined],
       [`${page}/opened`, "POST", { prefetch: randomUUID() }],
       [page, "POST", {}],
       [`${page}/read`, "PUT", {}],
@@ -927,6 +930,8 @@ it.each(["return", "expiry"])(
       { resource_id: "POST /api/v1/pages", decision: "allow" },
       { resource_id: "GET /api/v1/goals", decision: "allow" },
       { resource_id: "POST /api/v1/pages", decision: "deny" },
+      { resource_id: "GET /api/v1/pages", decision: "deny" },
+      { resource_id: "GET /api/v1/pages", decision: "deny" },
       { resource_id: "GET /api/v1/pages", decision: "deny" },
       { resource_id: "POST /api/v1/pages", decision: "deny" },
       { resource_id: "POST /api/v1/pages", decision: "deny" },

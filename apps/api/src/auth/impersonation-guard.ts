@@ -77,8 +77,12 @@ function readOperation(method: string, path: string, ui: Ui) {
       // answered in this request: no link to them outlives it.
       "/api/v1/goals",
     ].includes(path) ||
-    // A page's definition. The stored preview shares its path and stays closed.
-    (/^\/api\/v1\/pages\/.+$/.test(path) && !path.endsWith("/preview")) ||
+    // A page's definition. The stored preview shares its path and stays
+    // closed, trailing slashes included. Hono decodes the path for this guard
+    // and its router alike, so an escaped "preview" is caught here too. No
+    // other GET route may join it under /api/v1/pages/ unreviewed: the route
+    // table test in http/public-paths_security_test.ts lists them.
+    (/^\/api\/v1\/pages\/.+$/.test(path) && !/\/preview\/*$/.test(path)) ||
     isMapTileRequest(method, path) ||
     /^\/api\/v1\/(?:metrics\/[^/]+(?:\/values)?|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|catalog\/models\/[^/]+\/pages|curation\/teams\/[^/]+|reports\/.+\.html(?:\/(?:definition|preview))?|query-results\/[^/]+)$/.test(
       path,
