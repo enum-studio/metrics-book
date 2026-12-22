@@ -41,6 +41,14 @@ export function loading<T extends Input>(inputs: readonly T[]): readonly T[] {
 export const FROZEN_NOTE =
   "A frozen input is a copy that brings no new rows, so its age is not counted.";
 
+/** Why a freshness answer is not the whole of what the numbers read. */
+export const partNote = (freshness: {
+  live_input_withheld?: true | undefined;
+}) =>
+  freshness.live_input_withheld
+    ? "A live input is not shown, so how recent its data is cannot be told here."
+    : "Freshness could be traced for only part of the upstream data.";
+
 /** True when every input is frozen and its load is on record. */
 export function allFrozen(inputs: readonly Input[]): boolean {
   return (
@@ -323,9 +331,7 @@ export function FreshnessPill({
           <p className="pop-note">Some inputs have no load record.</p>
         )}
         {!freshness.complete && (
-          <p className="pop-note">
-            Freshness could be traced for only part of the upstream data.
-          </p>
+          <p className="pop-note">{partNote(freshness)}</p>
         )}
         {freshness.transformed_at !== null && (
           <p className="pop-note">

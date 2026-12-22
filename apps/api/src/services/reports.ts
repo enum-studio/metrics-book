@@ -121,6 +121,11 @@ export type ReportDeps = {
     declared: readonly CatalogAction[];
     db: Pick<Pool, "query">;
   };
+  /** Which of these pages the reader may open; without it a report links none. */
+  openPages?: (
+    principal: Principal,
+    paths: readonly string[],
+  ) => Promise<ReadonlySet<string>>;
 };
 
 export function createReportService({
@@ -132,6 +137,7 @@ export function createReportService({
   projectRoot,
   ui,
   actions: project,
+  openPages,
 }: ReportDeps) {
   const apps = join(realpathSync(projectRoot), "semantic/apps");
   // Only snapshot paths enter this map. A request never constructs a filename.
@@ -230,18 +236,22 @@ export function createReportService({
 
   /**
    * What the report's script may do through its host: what git declares, less
-   * the actions this reader may not run. An anonymous visitor gets no action
+   * the actions this reader may not run and the pages they may not open. An anonymous visitor gets no action
    * and no records: nothing they click can save.
    */
   async function hostCalls(principal: Principal, report: Report) {
     const { actions, records, link, links } = report;
     const signedIn = principal.kind !== "anonymous";
+    const linked = [...(link === undefined ? [] : [link]), ...(links ?? [])];
+    const open =
+      linked.length === 0 ? undefined : await openPages?.(principal, linked);
+    const others = links?.filter((page) => open?.has(page)) ?? [];
     return {
       ...(actions !== undefined &&
         signedIn && { actions: await offered(principal, actions) }),
       ...(records !== undefined && signedIn && { records: [...records] }),
-      ...(link !== undefined && { link }),
-      ...(links !== undefined && { links: [...links] }),
+      ...(link !== undefined && open?.has(link) && { link }),
+      ...(others.length > 0 && { links: others }),
     };
   }
 

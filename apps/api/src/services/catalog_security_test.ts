@@ -1983,7 +1983,7 @@ it("traces current serving refresh to older raw inputs and hides restricted bran
   const restricted = await catalog.getMetric(viewer, {
     name: fixture.ask.netSales,
   });
-  const visible = {
+  const untold = {
     transformed_at: rebuilt,
     inputs: [
       {
@@ -1995,7 +1995,11 @@ it("traces current serving refresh to older raw inputs and hides restricted bran
     ],
     complete: false,
   };
+  // One yes, for a live input the viewer may not see: no name and no date.
+  const visible = { ...untold, live_input_withheld: true };
   expect(restricted.data_freshness).toEqual(visible);
+  for (const hidden of [restrictedTable, "Restricted orders", secret])
+    expect(JSON.stringify(restricted)).not.toContain(hidden);
   expect(
     (await catalog.getDataset(viewer, { name: sales })).data_freshness,
   ).toEqual(visible);
@@ -2007,6 +2011,46 @@ it("traces current serving refresh to older raw inputs and hides restricted bran
       expanded: true,
     });
   expect((await model()).root?.data_freshness).toEqual(visible);
+  // A frozen input brings nothing new, so leaving it out is not worth a word.
+  const freeze = (frozen: boolean) =>
+    db.query(
+      "update catalog_node set attrs=attrs || jsonb_build_object('frozen',$2::boolean) where id=$1",
+      [restrictedTable, frozen],
+    );
+  await freeze(true);
+  expect((await model()).root?.data_freshness).toEqual(untold);
+  await freeze(false);
+  // A model that reads only seeds has no parent and no mark: nothing is unknown.
+  const seeded = `dbt_model:${fixture.prefix}_seeded`;
+  await db.query(
+    "insert into catalog_node (id,kind,layer,name,datasets,attrs) values ($1,'dbt_model','staging','seeded',array[$2::text],'{}')",
+    [seeded, sales],
+  );
+  await db.query(
+    "insert into catalog_edge (child_id,parent_id,level,edge_type) values ($1,$2,'table','depends_on')",
+    [id.martSales, seeded],
+  );
+  expect(
+    (await catalog.getMetric(admin, { name: fixture.ask.netSales }))
+      .data_freshness,
+  ).toEqual(all.data_freshness);
+  // With its whole branch hidden the answer still says a live input is missing.
+  const hide = (hidden: boolean) =>
+    db.query(
+      "update catalog_node set attrs=attrs || jsonb_build_object('hidden',$2::boolean) where id=$1",
+      [id.martSales, hidden],
+    );
+  await hide(true);
+  expect(
+    (await catalog.getMetric(viewer, { name: fixture.ask.netSales }))
+      .data_freshness,
+  ).toEqual({
+    transformed_at: null,
+    inputs: [],
+    complete: false,
+    live_input_withheld: true,
+  });
+  await hide(false);
   await db.query(
     `update catalog_node set attrs=attrs || '{"freshness_inputs_incomplete":true}'::jsonb where id=$1`,
     [id.stg],
@@ -2058,6 +2102,7 @@ it("traces current serving refresh to older raw inputs and hides restricted bran
       },
     ],
     complete: false,
+    live_input_withheld: true,
   });
 });
 

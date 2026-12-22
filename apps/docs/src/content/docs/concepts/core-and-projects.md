@@ -27,7 +27,7 @@ mb init <name>
 
 `mb init` creates a repository with the project layout, a `stack.yml`, a generated `compose.yml`, an `AGENTS.md` for your agent, and a `.metrics_book/` folder the CLI manages. Then `mb templates install ecommerce` starts you from the e-commerce template.
 
-`stack.yml` pins the core version, for example `core: 0.1.0`. `mb build` builds the project's images with your files, tagged with your commit. Before images are published, use `--core /absolute/path/to/metrics-book` to build from a core checkout. Uncommitted files enter that build too.
+`stack.yml` pins the core version, for example `core: 0.1.0`. `mb build` builds the project's images with your files, tagged with your commit. Before images are published, use `--core /absolute/path/to/metrics-book` to build from a core checkout. Commit first: `mb build` refuses a project file that would go into an image and is not as the commit has it. `mb dev up` runs your files as they are, for trying a change locally.
 
 Set `source_repository: owner/repository` in `stack.yml` to let signed-in readers
 open a project-owned dbt model's source on GitHub. The link uses the deployed

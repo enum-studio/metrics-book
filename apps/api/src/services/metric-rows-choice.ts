@@ -1,8 +1,8 @@
 import type { Authorizer } from "../access/authorize.js";
-import { type PageCatalog, pageResourcesOf } from "../access/page-catalog.js";
+import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { DatasetCatalog } from "./query.js";
-import { authorizeEach } from "./visibility.js";
+import { openPages } from "./visibility.js";
 
 /**
  * What a project says of the columns of a list of rows
@@ -65,7 +65,6 @@ export function createRowsChoice({
       return another === undefined ? first : undefined;
     };
   };
-  const resourcesOf = pageResourcesOf(catalog);
   return {
     columns: (model, metric) =>
       own.get(metric)?.get(model) ?? chosen.get(model),
@@ -78,18 +77,6 @@ export function createRowsChoice({
         ),
       ),
     ],
-    async open(principal, paths) {
-      const asked = catalog.pages.filter(({ path }) => paths.includes(path));
-      if (asked.length === 0) return new Set();
-      const allowed = await authorizeEach(
-        authorizer,
-        principal,
-        "view",
-        asked.map(resourcesOf),
-      );
-      return new Set(
-        asked.filter((_, index) => allowed[index]).map(({ path }) => path),
-      );
-    },
+    open: openPages(authorizer, catalog),
   };
 }

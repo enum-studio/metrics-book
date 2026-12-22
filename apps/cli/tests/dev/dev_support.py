@@ -55,6 +55,7 @@ class FakeExecutor:
         self.default_commit = COMMIT
         # The ids the build's commit names with Answers-question trailers.
         self.answered_questions: list[str] = []
+        self.changed_files: list[str] = []
         self.image_ids: dict[str, str] = {}
         self.log = "api: listening\n"
         self.run_refusal: str | None = None
@@ -106,6 +107,9 @@ class FakeExecutor:
             return self.commit_by_directory.get(cwd, self.default_commit) + "\n"
         if argv[:2] == ["git", "rev-list"]:
             return self.commit_by_directory.get(cwd, self.default_commit) + "\n"
+        if argv[:2] == ["git", "--literal-pathspecs"]:
+            # What git lists as changed against the build's commit.
+            return "\0".join(self.changed_files) if "diff" in argv else ""
         if argv[:2] == ["git", "log"]:
             return "".join(f"{each}\n" for each in self.answered_questions)
         if argv[:3] == ["docker", "container", "ls"]:

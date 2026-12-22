@@ -1,0 +1,106 @@
+page: Every key of the blocks that explain
+kind: dashboard
+filters: [period, compare, channel]
+sections:
+  - title: What the metrics mean
+    blocks:
+      - notice:
+          metric: number_of_orders
+          text: A sentence beside {value}.
+          width: half
+          exports: [present]
+      - notice:
+          metric: latest_number_of_units_on_hand
+          text: A sentence beside {value}.
+          draw: every_key
+          ignores: { latest_number_of_units_on_hand: [channel] }
+      - alerts:
+          rules: [net_sales_down]
+          width: half
+          exports: [present]
+      - alerts:
+          rules: [net_sales_down]
+          draw: every_key
+      - records:
+          type: metric_follow_up
+          history: true
+          width: half
+          exports: [present]
+      - records:
+          type: metric_follow_up
+          history: true
+          draw: every_key
+      - prose:
+          text: Words of the project.
+          width: half
+          exports: [present]
+      - prose:
+          text: Words of the project.
+          draw: every_key
+      - equation:
+          metric: total_net_sales_excl_vat
+          width: half
+          exports: [present]
+      - equation:
+          metric: total_net_sales_excl_vat
+          draw: every_key
+      - bridge:
+          metric: total_net_sales_excl_vat
+          width: half
+          exports: [present]
+      - bridge:
+          metric: total_net_sales_excl_vat
+          draw: every_key
+      - drivers:
+          metric: total_net_sales_before_refunds_excl_vat
+          width: half
+          exports: [present]
+      - drivers:
+          metric: total_net_sales_before_refunds_excl_vat
+          draw: every_key
+      - areas:
+          areas: [sales]
+          width: half
+          exports: [present]
+      - areas:
+          areas: [sales]
+          draw: every_key
+      - metrics:
+          area: sales
+          show: 3
+          width: half
+          exports: [present]
+      - metrics:
+          area: sales
+          show: 3
+          draw: every_key
+      - metric_card:
+          metric: number_of_orders
+          moves_with: 2
+          width: half
+          exports: [present]
+      - metric_card:
+          metric: number_of_orders
+          moves_with: 2
+          draw: every_key
+      - naming:
+          width: half
+          exports: [present]
+      - naming:
+          draw: every_key
+      - glossary:
+          group: sales
+          width: half
+          exports: [present]
+      - glossary:
+          group: sales
+          draw: every_key
+      - metric_list:
+          search: true
+          show: 10
+          width: half
+          exports: [present]
+      - metric_list:
+          search: true
+          show: 10
+          draw: every_key

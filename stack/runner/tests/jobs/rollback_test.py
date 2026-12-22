@@ -21,7 +21,7 @@ from metrics_book_runner import records
 from metrics_book_runner.artifacts import read_run_manifest
 from metrics_book_runner.cli import take_and_run
 from metrics_book_runner.context import JobContext, LockLost
-from metrics_book_runner.jobs import rollback
+from metrics_book_runner.jobs import load, records_refresh, rollback
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.warehouses import (
     SwitchOutcomeUnknownError,
@@ -430,6 +430,69 @@ def test_double_lost_record_confirms_once(runs: Runs, database: Database) -> Non
     assert_changed(attempt(runs, c), b)
     assert runs.warehouse.current_run() == b
     assert served_net_sales(runs.warehouse) == [Decimal(1)] * 2
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("left", ["switch_and_intent", "switch", "intent"])
+def test_a_saved_target_never_publishes_over_an_unrecorded_rollback(
+    runs: Runs, database: Database, monkeypatch: pytest.MonkeyPatch, left: str
+) -> None:
+    """The switch landed and its record was lost, so the last record still names
+    the publish the person rolled back. Either trace is enough to refuse: the
+    warehouse serves another run than the record names, or an intent is later
+    than the record while the warehouse still serves that run."""
+    _, b, c = three_runs(runs)
+    assert runs.warehouse.current_run() == c
+    # The run is stopped where it would start to load, and says how far it got.
+    monkeypatch.setattr(records_refresh, "record_type", lambda *_: "budget")
+    monkeypatch.setattr(load, "refuse_unless_complete", lambda *_, **__: None)
+
+    def reached(*_: object) -> None:
+        raise AssertionError("the refresh began to load")
+
+    monkeypatch.setattr(load, "load_records", reached)
+
+    def refresh() -> None:
+        assert take_build_lock(runs.connection, 0)
+        context = runs.start(records_refresh.JOB)
+        try:
+            records_refresh.run(context)
+        finally:
+            records.finish_run(runs.connection, context.run_id, "failed", "stopped")
+
+    with pytest.raises(AssertionError, match="began to load"):
+        refresh()
+    with psycopg.connect(database.url("migrator"), autocommit=True) as admin:
+        if left == "intent":
+            admin.execute(
+                "insert into publish_intent (run_id, requested_at) values (%s, %s)",
+                (b, datetime.now(UTC)),
+            )
+        else:
+            admin.execute(
+                "create function refuse_rollback_record() returns trigger "
+                "language plpgsql as $$ begin if new.kind='rollback' then "
+                "raise exception 'synthetic lost record'; end if; return new; end $$"
+            )
+            admin.execute(
+                "create trigger refuse_rollback_record before insert on run_step "
+                "for each row execute function refuse_rollback_record()"
+            )
+            try:
+                lost = attempt(runs, c)
+            finally:
+                admin.execute("drop trigger refuse_rollback_record on run_step")
+                admin.execute("drop function refuse_rollback_record()")
+            uncertain = f"RollbackError: {records.ROLLBACK_SWITCH_UNCERTAIN}"
+            assert lost[0] == uncertain, lost
+        if left == "switch":
+            admin.execute("delete from publish_intent")
+    served = c if left == "intent" else b
+    assert runs.warehouse.current_run() == served
+    with pytest.raises(ValueError, match="the next chain serves the save"):
+        refresh()
+    assert runs.warehouse.current_run() == served
 
 
 @pytest.mark.usefixtures("rollback_runs")

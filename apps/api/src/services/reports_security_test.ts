@@ -36,7 +36,7 @@ import {
 import { deadlinedPool } from "./deadlined-pool.js";
 import { createQueryService, ServiceError } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
-import { createReportService } from "./reports.js";
+import { createReportService, type ReportDeps } from "./reports.js";
 import { DEFAULT_UI, type Ui } from "./ui.js";
 
 let fixture: Awaited<ReturnType<typeof warmAnfraFixture>>;
@@ -342,9 +342,34 @@ function declaring(actions: CatalogAction[], records: string[]) {
       authorizer,
       audit,
       projectRoot: root,
+      openPages: (_principal: Principal, paths: readonly string[]) =>
+        Promise.resolve(new Set(paths)),
     },
   };
 }
+
+it("links a report only to the pages its reader may open", async () => {
+  const { deps, path, declarations } = declaring([], []);
+  const linksOf = async (openPages?: ReportDeps["openPages"]) => {
+    const asked: ReportDeps = { ...deps };
+    if (openPages) asked.openPages = openPages;
+    else delete asked.openPages;
+    const { link, links } = await createReportService(asked).getDefinition(
+      person(["viewer"]),
+      path,
+    );
+    return { link, links };
+  };
+  const only = (page: string) => () => Promise.resolve(new Set([page]));
+  expect(await linksOf(only(declarations.link))).toEqual({
+    link: declarations.link,
+  });
+  expect(await linksOf(only("stores/[store]"))).toEqual({
+    links: ["stores/[store]"],
+  });
+  // Asked of nobody, no page is named.
+  expect(await linksOf()).toEqual({});
+});
 
 it("hands a report's declared actions to a signed-in reader alone", async () => {
   const declared = declaring(
