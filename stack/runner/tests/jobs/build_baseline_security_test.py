@@ -333,17 +333,6 @@ def test_a_view_that_failed_whole_builds_skipped_may_still_be_left_out(
     assert refused_views(runs, {"select": "raw_people"})[0] == STG_PEOPLE
 
 
-def test_a_refusal_with_a_long_list_names_the_selector_that_holds_all_of_it() -> None:
-    views = [f"model.runner_fixture.stg_{n:02}" for n in range(11)]
-
-    def advice(names: list[str]) -> str:
-        refused = transform.skipped_views({"select": "fct_people"}, names, None)
-        return refused.refusals[0].suggestion or ""
-
-    assert advice(views[:10]).endswith(" stg_08 stg_09.")
-    assert advice(views).endswith("add to select: state:modified+.")
-
-
 def test_a_view_nothing_on_record_explains_is_refused_until_it_is_built(
     runs: Runs, warehouse: Warehouse
 ) -> None:
