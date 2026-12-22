@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { guideFigureReads } from "./page-export-figures.js";
 import { pageExportPeriods, sparkPeriods } from "./page-export-periods.js";
 import { withHeaderMetrics } from "./page-metric-names.js";
 import { refuseLongAddress } from "./page-export-address.js";
@@ -203,7 +204,7 @@ const pictured = (
     ),
   );
 
-/** Whether a PNG may draw this block: it is no guide block, its exports allow it and the reader may query what it reads. */
+/** Whether a PNG may draw this block: it is no guide's words or list, its exports allow it and the reader may query what it reads. */
 const blockPictured = (
   block: Sections[number]["blocks"][number],
   exports: readonly string[],
@@ -221,7 +222,7 @@ const placesSuggestion = (places: readonly string[]) =>
     ? `Use one of ${places.join(", ")}.`
     : "No block of this page can be downloaded as a picture; export the page as a PDF.";
 
-/** A block the picture may not draw: a guide's, one whose exports leave png out, or one that reads data the reader may not query. */
+/** A block the picture may not draw: a guide's words or list, one whose exports leave png out, or one that reads data the reader may not query. */
 const leftOut = (place: string, suggestion: string) =>
   new ServiceError(
     403,
@@ -288,7 +289,7 @@ export function createPageExports(deps: {
   gitSha: string;
   metricCatalog?: Pick<
     CatalogService,
-    "getMetric" | "getDataset" | "catalogTree"
+    "getMetric" | "getDataset" | "catalogTree" | "metricEdges"
   >;
   weekStarts?: string;
   now?: () => Date;
@@ -845,12 +846,23 @@ export function createPageExports(deps: {
             operator: "is",
             values: [input.parameter ?? answer.parameter.value],
           });
+        const figures = await guideFigureReads(
+          principal,
+          deps.metricCatalog,
+          answer.sections,
+          {
+            filtered: answer.filters.length > 0,
+            today: referenceDate,
+            allowed,
+          },
+        );
         const datasets = [
           ...new Set([
             ...pageDatasets(answer.header),
             ...answer.sections.flatMap((section) =>
               section.blocks.flatMap(readDatasets),
             ),
+            ...figures.terms.map(({ dataset }) => dataset),
           ]),
         ];
         const queryDatasets = datasets.filter((dataset) =>
@@ -984,12 +996,19 @@ export function createPageExports(deps: {
           ...(await pageExportPeriods(
             principal,
             deps.metricCatalog,
-            withHeaderMetrics(answer.sections, answer.header),
+            [
+              ...withHeaderMetrics(answer.sections, answer.header),
+              { blocks: [{ kpi_tiles: { metrics: figures.terms } }] },
+            ],
             [
               applied.range,
               ...(applied.comparison ? [applied.comparison] : []),
             ],
-            [...trendReads, ...sparkPeriods(answer.sections, applied)],
+            [
+              ...trendReads,
+              ...sparkPeriods(answer.sections, applied),
+              ...figures.periods,
+            ],
             {
               range: applied.range,
               comparison: applied.comparison,
@@ -1025,6 +1044,7 @@ export function createPageExports(deps: {
               ),
             ),
           ],
+          explained_metrics: figures.explained,
           alert_sources: Object.fromEntries(alertSources),
           alert_receipts: Object.fromEntries(alertReceipts),
           record_sources: Object.fromEntries(recordSources),

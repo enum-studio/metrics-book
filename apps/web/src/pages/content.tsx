@@ -1,5 +1,10 @@
 import { valueName } from "@metrics-book/charts";
-import { GUIDE_FIGURES, GUIDE_WORDS } from "@metrics-book/charts/block-view";
+import {
+  GUIDE_FIGURES,
+  GUIDE_WORDS,
+  onlyExplained,
+  onlyGuidePeriod,
+} from "@metrics-book/charts/block-view";
 import { useQuery } from "@tanstack/react-query";
 import {
   Fragment,
@@ -46,6 +51,7 @@ import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
+import { guidePeriodWords } from "./blocks/guide/value";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
@@ -761,10 +767,15 @@ function PageBody({
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
-  const dates = pageDates(
-    sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
-    waiting || guide || !parameter ? undefined : page,
+  const shownBlocks = sections.flatMap(({ blocks }) =>
+    blocks.map(({ block }) => block),
   );
+  const dates =
+    pageDates(shownBlocks, waiting || guide || !parameter ? undefined : page) ??
+    // A guide's figures read their own period, as the caption under each says.
+    (onlyGuidePeriod(shownBlocks, page.filters.length > 0)
+      ? [guidePeriodWords(page.reference_date)]
+      : undefined);
   // The page's period and comparison, then its dimension filters and currency,
   // in the words of its filter chips. A block's picture says them above it.
   // Dates as the filter bar writes them: "1 Jan – 20 Dec 2026".
@@ -775,6 +786,17 @@ function PageBody({
   });
   const dateWords = (start: string, end: string) =>
     periodText(start, end, brand?.locale ?? "en-GB", "short");
+  const narrowed = [
+    ...Object.entries(filters.dimensions)
+      .filter(([, values]) => values.length > 0)
+      .map(
+        ([name, values]) =>
+          `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
+      ),
+  ];
+  // A bridge and drivers read the whole metric, so a file of them alone names
+  // no market or partner its numbers do not keep to.
+  const whole = onlyExplained(shownBlocks);
   const filterWords = [
     ...(dates ?? [
       `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
@@ -782,12 +804,11 @@ function PageBody({
         ? "No comparison"
         : `${sentence(filters.compare)}: ${dateWords(filters.comparison.start, filters.comparison.end)}`,
     ]),
-    ...Object.entries(filters.dimensions)
-      .filter(([, values]) => values.length > 0)
-      .map(
-        ([name, values]) =>
-          `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
-      ),
+    ...(whole
+      ? narrowed.length > 0 || parameter !== null
+        ? ["Page filters not applied"]
+        : []
+      : narrowed),
     ...(filters.currency === null ? [] : [`Currency: ${filters.currency}`]),
   ];
   const picture =
@@ -798,7 +819,7 @@ function PageBody({
           width: pictureWidth,
           // An entity page's picture says which entity, as its title does.
           entity:
-            parameter === null ? undefined : (
+            parameter === null || whole ? undefined : (
               <PictureEntity page={page} filters={filters} />
             ),
         };

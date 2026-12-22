@@ -56,6 +56,31 @@ it("narrows the preview read allowlist to its page and declared datasets", () =>
   expect(allowed("GET", "/page-preview/assets/../secret.js")).toBe(false);
 });
 
+it("admits the bridge and drivers of exactly the metrics the export's blocks explain", () => {
+  const read = (method: string, path: string, explained: string[]) =>
+    exportReadPath(method, path, "guides/how", ["sales"], [], explained);
+  const own = ["sales.revenue/bridge", "sales.orders/drivers"];
+  expect(read("GET", "/api/v1/metrics/sales/revenue/bridge", own)).toBe(true);
+  expect(read("GET", "/api/v1/metrics/sales/orders/drivers", own)).toBe(true);
+  for (const path of [
+    // The other route of the same metric, and another metric of the dataset.
+    "/api/v1/metrics/sales/revenue/drivers",
+    "/api/v1/metrics/sales/margin/bridge",
+    "/api/v1/metrics/sales/revenue/bridge/",
+    "/api/v1/metrics/sales/revenue/rows",
+    "/api/v1/metrics/sales/../finance/revenue/bridge",
+  ])
+    expect(read("GET", path, own)).toBe(false);
+  expect(read("POST", "/api/v1/metrics/sales/revenue/bridge", own)).toBe(false);
+  expect(read("GET", "/api/v1/metrics/sales/revenue/bridge", [])).toBe(false);
+  // A metric the scope names in a dataset the export does not hold stays shut.
+  expect(
+    read("GET", "/api/v1/metrics/finance/profit/bridge", [
+      "finance.profit/bridge",
+    ]),
+  ).toBe(false);
+});
+
 it("admits the metric: id spelling of a metric read for in-scope datasets only", () => {
   const read = (method: string, path: string) =>
     exportReadPath(method, path, "guides/how", ["sales"], ["sales.revenue"]);
