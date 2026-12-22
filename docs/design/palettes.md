@@ -239,6 +239,9 @@ dark:
   sidebar's `surface`, `accent-ink` on `accent`, `badge-ink` on `badge`, `ink` on
   `nav-highlight` and `selected-ink` on `selected` to 4.5:1, and `input` on
   `surface` and `accent` on `selected` to 3:1.
+- A dark `sidebar` in light mode goes with `components.rail.style: dark`. The
+  other roles on the sidebar follow the rail, so under a light one they are dark
+  on dark. `mb check` and `mb brand check` warn with `palette.sidebar.rail`.
 - Only the app draws it: a report's palette block leaves it out, and `mb brand
   theme` keeps it when it writes the file again.
 

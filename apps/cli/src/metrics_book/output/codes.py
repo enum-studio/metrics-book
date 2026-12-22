@@ -117,6 +117,7 @@ PALETTE_CONTRAST_MARK: Final = "palette.contrast.mark"
 # The design kit's palette rules (Compatibility): input and grounds refuse, ink warns.
 PALETTE_CONTRAST_INPUT: Final = "palette.contrast.input"
 PALETTE_CONTRAST_INK: Final = "palette.contrast.ink"
+PALETTE_SIDEBAR_RAIL: Final = "palette.sidebar.rail"
 PALETTE_GROUNDS_ORDER: Final = "palette.grounds.order"
 PALETTE_LIGHTNESS: Final = "palette.categorical.lightness"
 PALETTE_CHROMA: Final = "palette.categorical.chroma"
