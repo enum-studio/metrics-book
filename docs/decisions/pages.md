@@ -1174,11 +1174,11 @@ table on one row. The first number of one product stood 557 px down the page at
   not hold. The query states neither a period nor the page's filters: an order's
   status is true on a day nothing was sold. A metric is read for the page's period
   and filters, as its tile is.
-- **An export keeps its own bounds, also for the header.** Each of its queries carries
-  the export's filters, and its periods on every dataset the page reads a metric of
-  (`docs/security/threat_model.md`, page exports). For an entity with no row
-  inside them a file leaves the facts out, and never writes "None". The file is
-  titled with the key when none of its own datasets hold the name.
+- **A file says of the entity what the screen says.** Its page read answers the name,
+  the status and the facts by the entity's key alone, as the export recorded that
+  query (`docs/security/threat_model.md`, page exports), so an entity with no row in
+  the period keeps them. Every other query carries the export's filters and periods.
+  The file is titled with the key when none of its own datasets hold the name.
 - **Access is the block's.** A reader who may not query the header's dataset gets
   no header, a metric of another dataset is left out alone, a metric withheld
   from them says so in its place, and a masked field shows masked. Markdown,
