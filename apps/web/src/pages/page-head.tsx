@@ -18,6 +18,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode } from "react";
 import { api, read } from "../api/client";
 import { brandQuery } from "../shell/brand";
+import { dateWords } from "../shell/dates";
 import { MASKED_VALUE, maskedValueTitle } from "../shell/policy-tags";
 import { readable, sentence } from "../shell/text";
 import { PageTitle } from "./about";
@@ -35,6 +36,7 @@ import {
   useBlockRead,
   type PartSource,
 } from "./page-read";
+import { PagePicture } from "./page-picture";
 import { ReachMark, ReachNote, useReach } from "./reach";
 import { usePageMetricRead, usePageViewer } from "./viewer";
 import "./page-head.css";
@@ -168,7 +170,10 @@ const written = ({ value, type, several }: Cell): string => {
     value,
     type === null ? undefined : { semantic_type: type },
   );
-  return typeof shown === "string" ? shown : JSON.stringify(shown);
+  if (typeof shown !== "string") return JSON.stringify(shown);
+  // A date reads as in the page's tables. A mask can leave a part of one.
+  const words = type === "date" ? dateWords([shown], { groups: false }) : null;
+  return words?.(shown) ?? shown;
 };
 
 function Masked({ cell, children }: { cell: Cell; children: ReactNode }) {
@@ -278,8 +283,8 @@ type HeadProps = {
 
 /**
  * The top of an entity page: what page this is, small, with the way back to
- * the list; the entity's own name as the title; and the facts its `header`
- * names on one line.
+ * the list; the entity's own name as the title; the facts its `header` names
+ * on one line; and its picture beside them, where the header names one.
  */
 export function EntityHead(props: HeadProps) {
   const header = headerOf(props.page);
@@ -376,6 +381,18 @@ function HeadWithFacts({
   const facts = header.facts.filter(
     (fact) => "metric" in fact || data?.found !== false,
   );
+  const picture =
+    (image: string, parameter: NonNullable<Page["parameter"]>) =>
+    (name: string | undefined) => (
+      <PagePicture
+        header={header}
+        image={image}
+        parameter={parameter}
+        filters={filters}
+        exported={exported}
+        name={name}
+      />
+    );
   const shown = (fact: Extract<HeaderFact, { dimension: string }>) => {
     if (data === null || error !== null)
       return <Unread hidden={data === null} />;
@@ -394,6 +411,11 @@ function HeadWithFacts({
     <Head
       {...props}
       name={factsName(data)}
+      picture={
+        header.image === undefined || page.parameter === null
+          ? undefined
+          : picture(header.image, page.parameter)
+      }
       status={
         status !== undefined && (written(status) !== "" || status.masked[0]) ? (
           <span
@@ -450,7 +472,14 @@ function Head({
   name,
   status,
   facts,
-}: HeadProps & { name?: string; status?: ReactNode; facts: ReactNode }) {
+  picture,
+}: HeadProps & {
+  name?: string;
+  status?: ReactNode;
+  facts: ReactNode;
+  /** Draws the entity's picture beside its name. */
+  picture?: (name: string | undefined) => ReactNode;
+}) {
   const known = useEntityName(page.parameter, page.value_names ?? {});
   const key = page.parameter?.value ?? "";
   const title = name ?? known;
@@ -475,6 +504,7 @@ function Head({
     );
   return (
     <>
+      {picture?.(title)}
       <p className="page-crumb">
         {live && page.list !== undefined ? (
           <Link

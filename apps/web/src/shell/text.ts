@@ -21,6 +21,15 @@ export const readable = (name: string): string => {
   return [sentence(first), ...rest.map(spelled)].join(": ");
 };
 
+/** The first letters of a name's first two words: "Polo & Riding Club" is "PR". */
+export const initials = (name: string): string =>
+  name
+    .split(/\s+/u)
+    .flatMap((word) => /[\p{L}\p{N}]/u.exec(word)?.[0] ?? [])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
 /** What a reader chose on a block, as its name follows "by": a step (week), or a split's field (orders.sales_channel is "sales channel"). */
 export const choiceWords = (choice: string): string =>
   spelled(choice.split(".").at(-1) ?? choice);

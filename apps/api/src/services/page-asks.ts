@@ -265,8 +265,8 @@ export function listedFigures(
 }
 
 /**
- * What an entity page says of its entity, as whole queries: the name, status
- * and facts at its top, and what its printed statement writes. They hold no
+ * What an entity page says of its entity, as whole queries: the name, status,
+ * facts and picture at its top, and what its printed statement writes. They hold no
  * measure and no date, and each carries the entity's filter, so a file says
  * them of an entity with no row in the page's period, as the screen does. The
  * header ignores the page's other filters and a statement keeps them, each as
@@ -292,6 +292,15 @@ export function entityReads(
             ).aql,
             filters: [entity],
           },
+          ...(header.image === undefined
+            ? []
+            : [
+                {
+                  dataset: header.dataset,
+                  aql: headerQuery(entity.field, null, [header.image]).aql,
+                  filters: [entity],
+                },
+              ]),
         ]),
     ...page.sections.flatMap(({ blocks }) =>
       blocks.flatMap(({ statement }) => {
@@ -440,6 +449,7 @@ export async function pageAsks(
   ]
     .map((block, priority) => ({ ...block, priority }))
     .filter(({ block }) => only === undefined || only.has(block));
+  const last = (blocks.at(-1)?.priority ?? 0) + 1;
   const result = {
     asks: [] as PageAsk[],
     refused: [] as RefusedPart[],
@@ -816,26 +826,40 @@ export async function pageAsks(
     } else if (at.block === HEADER_BLOCK) {
       if (header === undefined || context.parameter === null) return;
       const { parameter } = context;
-      asks.push(
-        // The entity's own facts: the page's filters do not narrow them.
-        {
-          ...own(partNames.entity, {
+      // The entity's own facts: the page's filters do not narrow them.
+      const ofEntity = {
+        entityRead: true as const,
+        ...(context.exported !== true && {
+          input: scopedInput(
+            { ...context.filters.input, filters: [] },
+            parameter,
+          ),
+        }),
+      };
+      asks.push({
+        ...own(partNames.entity, {
+          dataset: header.dataset,
+          ...headerQuery(
+            parameter.dimension,
+            headerLabel(header, parameter),
+            headerDimensions(header),
+          ),
+        }),
+        ...ofEntity,
+      });
+      if (header.image !== undefined)
+        asks.push({
+          ...own(partNames.entityImage, {
             dataset: header.dataset,
-            ...headerQuery(
-              parameter.dimension,
-              headerLabel(header, parameter),
-              headerDimensions(header),
-            ),
+            ...headerQuery(parameter.dimension, null, [header.image]),
+            // A second row says there is no one picture.
+            limit: 2,
+            page_size: 2,
           }),
-          entityRead: true,
-          ...(context.exported !== true && {
-            input: scopedInput(
-              { ...context.filters.input, filters: [] },
-              parameter,
-            ),
-          }),
-        },
-      );
+          ...ofEntity,
+          // The page's last read: no number waits for a picture.
+          priority: last,
+        });
       const measured = header.facts.flatMap((fact) => refOf(fact) ?? []);
       await lookAhead(measured);
       for (const ref of measured) {

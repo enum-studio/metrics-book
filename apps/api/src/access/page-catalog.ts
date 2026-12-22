@@ -555,6 +555,7 @@ const page = z
       .strictObject({
         dataset: name,
         status: fieldName.optional(),
+        image: fieldName.optional(),
         facts: z
           .array(
             z.union([
