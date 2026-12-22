@@ -1082,8 +1082,9 @@ def check_pages(
     ) -> None:
         """The metrics a drawn table lists besides its columns: the figures its
         rows are, such as a row for each metric of a comparison. Each is a
-        metric of the dataset the table names, so a reader who may read the
-        table may be told of it, and no other."""
+        metric of any dataset, told of by its name and meaning only: the
+        table's rows are never joined to it, and a reader who may not open
+        its dataset is not told of it (the api leaves it out)."""
         listed = inputs.get("metrics")
         if not isinstance(listed, list):
             return
@@ -1105,23 +1106,23 @@ def check_pages(
                 (*where, "metrics"),
                 codes.PAGES_TABLE_METRICS_NEED_DATASET,
                 "metrics",
-                "A listed metric is one of the table's own dataset, which the "
-                "page file must say: a table without it takes the dataset of "
-                "its columns",
+                "A table that lists metrics names the dataset of its rows, which "
+                "the page file must say: a table without it takes the dataset "
+                "of its columns",
                 "Add dataset: <the dataset of the rows> to the table",
             )
             return
         for k, entry in enumerate(listed):
             name = str(entry)
             of, _, metric_name = name.partition(".")
-            if of != dataset or dataset not in metric_datasets.get(metric_name, set()):
+            if of not in metric_datasets.get(metric_name, set()):
                 refuse_at(
                     document,
                     (*where, "metrics", k),
                     codes.PAGES_UNKNOWN_METRIC,
                     name,
-                    f"A table's listed metrics are metrics of its dataset, "
-                    f"written {dataset}.<metric>",
+                    "A table's listed metrics are written <dataset>.<metric>, "
+                    "a metric the dataset has",
                     (
                         get_close_matches(
                             name,
@@ -1129,12 +1130,11 @@ def check_pages(
                                 f"{each}.{metric}"
                                 for metric, datasets in metric_datasets.items()
                                 for each in datasets
-                                if each == dataset
                             ),
                             n=1,
                             cutoff=0,
                         )
-                        or [f"Name a metric of {dataset}"]
+                        or ["Name a metric of a dataset"]
                     )[0],
                 )
 
@@ -1596,6 +1596,19 @@ def check_pages(
         """A table of one dimension; `at` is where the page writes it."""
         rows = inputs["rows"]
         dimension(document, at["rows"], rows)
+        # A page reads the catalog's shown dimensions, and it shows no hidden one.
+        named = [f for f in dimensions if rows in (f.name, f"{f.owner}.{f.name}")]
+        if named and all(f.hidden for f in named):
+            field = f"{named[0].owner}.{named[0].name}"
+            refuse_at(
+                document,
+                at["rows"],
+                codes.PAGES_HIDDEN_DIMENSION,
+                rows,
+                "A table's rows name a dimension a page can read, and a page "
+                "reads no dimension marked hidden: true",
+                f"Remove hidden: true from {field}, or name another dimension in rows",
+            )
         owners = {
             f.owner for f in dimensions if rows in (f.name, f"{f.owner}.{f.name}")
         }

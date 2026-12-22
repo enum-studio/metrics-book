@@ -6085,6 +6085,35 @@ It projects only the project's declared fields into typed columns and
 replaces each type's `raw_records` table. A type with no records gets an
 empty table. No published type means no read and no load step.
 
+A save of a published type queues a `records_refresh` run. The trigger
+`record_publish_change_note` on `record_version` runs, security invoker, in
+the writer's transaction. Every record write is a security-definer function of
+the migrator, so it runs as the migrator, and a role that cannot write a
+version cannot fire it. It upserts one row per type into
+`record_publish_change`: type, version and change time, no record content,
+and sends a notify on the `record_publish_change` channel with no payload.
+`jobs_rw` may select that table and update only `requested_version` and
+`served_version`, never past `version`; `api_rw` and `public` get nothing. Any
+role that can `listen` sees only that a save committed, and a role that sends
+a notify on the channel only wakes the idle worker for one more idle pass: the
+ask still needs a raised version. The idle worker, as
+`jobs_rw`, inserts `job_request('records_refresh', {"type": <type>},
+'schedule')`. The job refuses a type the project does not publish. It reads
+`record_published` like the chain's load, only for that type, and changes no
+grant, Cerbos decision or serving boundary. Its publish runs policy tag lineage
+and the shared switch, so masking follows its generation as any publish's; it
+switches on the generation's views and writes the tables after, as a large
+run's publish always could. A writer saving in a loop gets at most one run
+every five seconds, each a build of only what reads the type, and a type whose
+run failed gets no new one until the next save. The worker asks for none on a
+warehouse that would build the whole project, so a save cannot spend billable
+builds outside the chain's daily limits. Nor does a save publish over a
+rollback a person chose, or over a generation another version of the code
+built: the worker checks that when it asks, and the run again when it starts. A
+refresh counts as a complete load for a later `skip_load` only once its
+`records` step passed; one killed during its load has no such step and counts
+as a load that stopped.
+
 After publish, `Warehouse.orphaned_keys` anti-joins each published type's keys
 against its declared stable key dimension in that run's mart generation,
 never its entity display name. The

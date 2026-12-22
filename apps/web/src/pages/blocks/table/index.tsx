@@ -1108,7 +1108,10 @@ function SplitTable({
         ? ""
         : changed(column, totals[column.name]);
     const value = column.kind === "metric" ? totals?.[column.name] : null;
-    if (!numeric(value)) return "";
+    // A drawing's Total row says a metric has no total with a dash, as its
+    // rows do: an empty cell under a drawn heading reads as a fault.
+    if (!numeric(value))
+      return drawing !== null && column.kind === "metric" ? "–" : "";
     const format = answer.data.formats[column.name] ?? null;
     const narrow = readBy?.narrow;
     const formatted = (
@@ -1551,24 +1554,27 @@ function SplitTable({
             };
             chosen.segment = segment;
           }
-          offered.sort = {
-            options: declared.flatMap((column, index) =>
-              withheld(column) !== undefined
-                ? []
-                : [
-                    {
-                      value: sortName(column, index),
-                      label: heading(column, index),
-                    },
-                  ],
-            ),
-          };
-          offered.direction = {
-            options: [
-              { value: "asc", label: "Ascending" },
-              { value: "desc", label: "Descending" },
-            ],
-          };
+          // `sortable: false` leaves the sorting to the script's own order.
+          if (inputs.sortable !== false) {
+            offered.sort = {
+              options: declared.flatMap((column, index) =>
+                withheld(column) !== undefined
+                  ? []
+                  : [
+                      {
+                        value: sortName(column, index),
+                        label: heading(column, index),
+                      },
+                    ],
+              ),
+            };
+            offered.direction = {
+              options: [
+                { value: "asc", label: "Ascending" },
+                { value: "desc", label: "Descending" },
+              ],
+            };
+          }
           if (breakdown !== undefined) {
             offered.open = { by: breakdown.by };
             offered.openAll = {
@@ -2098,6 +2104,17 @@ function SplitTable({
     }),
     ...(actions.length ? ["Actions"] : []),
   ];
+  // A drawing's Total row names its columns and sorts nothing: the table
+  // sorts in the one Sort by control, or not at all (`sortable: false`).
+  const totalHead = head.map((column): Column =>
+    typeof column === "string" || drawing === null
+      ? column
+      : {
+          ...column,
+          heading: column.card ?? column.label,
+          sort: undefined,
+        },
+  );
   // A drawing has no headings to sort by, so its table sorts here at any width.
   const sortBy = (
     <label
@@ -2207,7 +2224,10 @@ function SplitTable({
                   {allOpen ? "Close all" : "Open all"}
                 </button>
               )}
-              {drawing !== null && !staticGrouped && sortBy}
+              {drawing !== null &&
+                !staticGrouped &&
+                inputs.sortable !== false &&
+                sortBy}
               {inputs.search === true && (
                 <input
                   className="field min-w-0"
@@ -2291,7 +2311,7 @@ function SplitTable({
                   matrix
                   give={whole ? undefined : give}
                   keep={!large.offered}
-                  head={head}
+                  head={totalHead}
                 >
                   {totalRow}
                 </DataTable>,

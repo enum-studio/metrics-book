@@ -288,7 +288,8 @@ STATE_BASELINE = (
     # left none: any chain or transform it stopped in since voids the baseline,
     # unless it recorded what it was about to build.
     "and not exists (select 1 from run d where d.trigger <> 'bench' "
-    "and d.job in ('chain', 'transform') and d.error = %(stopped)s "
+    "and d.job in ('chain', 'transform', 'records_refresh') "
+    "and d.error = %(stopped)s "
     "and d.started_at >= b.started_at and not exists (select 1 from run_step k "
     "where k.run_id = d.id and k.kind = 'dbt_build' and k.name = 'dbt select'))"
 )

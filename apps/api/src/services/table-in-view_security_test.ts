@@ -112,6 +112,61 @@ describe("a table over a dataset its reader may not read", () => {
     expect(visible?.splits).toEqual([country, supplier]);
   });
 
+  it("tells a drawing the metrics it lists only where the reader may open their dataset", () => {
+    const drawn: Table = {
+      rows: country.rows,
+      dataset: "sales",
+      draw: "comparison",
+      columns: [{ dimension: "orders.country" }],
+      metrics: [
+        { metric: "net_sales", dataset: "sales" },
+        { metric: "margin", dataset: "finance" },
+      ],
+    };
+    // Closed: the finance metric is not in the answer, nor is its dataset.
+    const closed = seen(drawn, ["sales"]);
+    expect(closed?.metrics).toEqual([
+      { metric: "net_sales", dataset: "sales" },
+    ]);
+    for (const name of ["finance", "margin"])
+      expect(JSON.stringify(closed)).not.toContain(name);
+    // Described but not queryable counts as closed, as a column does.
+    expect(seen(drawn, ["sales", "finance"], ["sales"])?.metrics).toHaveLength(
+      1,
+    );
+    // Open: both, and the table is not asked to read finance.
+    expect(seen(drawn, ["sales", "finance"])).toEqual(drawn);
+    // Nothing left to tell is no reason to drop the table.
+    const [, finance] = drawn.metrics ?? [];
+    const only: Table = { ...drawn, metrics: finance ? [finance] : [] };
+    expect(seen(only, ["sales"])?.metrics).toEqual([]);
+    expect(seen(only, ["sales"])?.columns).toEqual(drawn.columns);
+  });
+
+  it("tells a script's drawing the same, in the shape the catalog gives it (draw and code)", () => {
+    const scripted: Table = {
+      rows: country.rows,
+      dataset: "sales",
+      draw: "comparison",
+      code: { text: "draw()", sha256: "a".repeat(64) },
+      columns: [{ dimension: "orders.country" }],
+      metrics: [
+        { metric: "net_sales", dataset: "sales" },
+        { metric: "margin", dataset: "finance" },
+      ],
+    };
+    const closed = seen(scripted, ["sales"]);
+    expect(closed?.metrics).toEqual([
+      { metric: "net_sales", dataset: "sales" },
+    ]);
+    for (const name of ["finance", "margin"])
+      expect(JSON.stringify(closed)).not.toContain(name);
+    expect(
+      seen(scripted, ["sales", "finance"], ["sales"])?.metrics,
+    ).toHaveLength(1);
+    expect(seen(scripted, ["sales", "finance"])).toEqual(scripted);
+  });
+
   it("is whole for a reader of both", () => {
     expect(seen(table, ["sales", "finance"])).toEqual({
       ...table,

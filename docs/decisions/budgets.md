@@ -290,6 +290,74 @@ Stops being right when a target may be shown to people who may not see the
 value, such as a public goal on a private number. That is then a setting of the
 record type.
 
+## A saved target is served in minutes
+
+**A save of a `publish: true` record starts one small run, `records_refresh`,
+that serves that type.** Anyone who sets a target expects to see it in the plan
+right away, and a chain run can be a day away. Martin first set the bound at
+under a minute, then asked for a few seconds. Measured on the example on a
+shared test server, it takes about two minutes, nearly all of it dbt: 27 s to
+select the models, 57 s to build them, 32 s for policy tag lineage, of which
+28 s is `dbt docs generate`. Reusing the served lineage and dbt's partial parse
+are the next steps.
+
+A trigger on `record_version`, in the writer's transaction, raises the type's
+version in `record_publish_change` and sends a notify. A batch of 400 targets
+is one transaction, so the worker sees it only once it commits, as one change,
+and Postgres sends the notify once. The idle worker listens: it wakes at the
+commit, waits one second for more writes, and asks for a run of the type that
+waited longest. The worker takes that request before any other but a rollback.
+
+It asks only when the type has a version no publish served yet, and only while
+no other `records_refresh` and no chain waits or works, at most once every five
+seconds. It asks nothing unless the served generation is a publish by the
+worker's own code: not before the first publish, not over a rollback a person
+chose, and not between a deploy and the chain that builds the new code, which
+would mix two versions of the models in one generation.
+
+Every records load, a chain's or a refresh's, keeps the versions it read before
+the rows, and once its publish passes they are served. So a save the chain
+served asks for no run, a save during a run asks for exactly one after it, and
+a save whose run failed before its publish is asked for again. A refresh that
+was skipped or stopped is asked for again too. One that failed is not, until
+the next save, so a build that cannot pass does not run every five seconds.
+
+The run loads only that type's `raw_records` table, builds what reads it
+(`source:records.<type>+`, which takes in every synced mart too) without loading
+a pipeline, and publishes switch first: the new generation is served at once
+from views over its sealed Parquet, the right numbers, and its tables follow
+while the save is already served (`serve_storage.md`). It asks, as a chain's
+`skip_load` does, that the last load ended; a refresh whose records load passed
+counts as one that ended, whatever its build did after. It is not a `chain`:
+`manual_runs_per_day` does not count it, and it checks no alert rule; the next
+chain does. A sync follows its publish as it follows any, within the sync's own
+minimum interval: a sync may send only the newest publish, so holding syncs
+back would hold back the chain's own. It reports to monitoring like any job,
+without a heartbeat, since nothing schedules it.
+
+After a save, the Targets tab asks the api's cache version every second for up
+to a minute, so it shows the new plan once the publish lands, not at its next
+minute's check.
+
+Only a warehouse that keeps the marts a build skips (`duckdb`) builds part of a
+project. On the others (`postgres`, BigQuery, Snowflake) each save would be a
+whole build outside the chain's daily limits, so the worker asks for none there
+and the next chain serves the save, as before.
+
+The worker inserts the request with `jobs_rw`, which may only read
+`record_publish_change` and set `requested_version` and `served_version` up to
+`version`; the trigger owns every other column. The api inserts nothing new and
+gets no grant.
+
+We chose this over letting anfra read the app database live, which would give
+it a Postgres login and functions, and over writing rows into the served
+generation from the jobs lane, which would serve marts no build made and skip
+their dbt tests and policy tag lineage.
+
+Stops being right when saving must show in the plan in under a second, when a
+project on another warehouse needs targets before its next chain, or when
+saves come so often that the five-second gap keeps the lane building all day.
+
 ## The template budgets five metrics
 
 **`records/budget.yml` lists the five metrics that have `plan_<metric>`:

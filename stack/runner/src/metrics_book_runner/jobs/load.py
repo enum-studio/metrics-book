@@ -27,7 +27,14 @@ import stat
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -87,6 +94,7 @@ from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
 from metrics_book_runner.pipeline_values import apply as apply_plain_values
+from metrics_book_runner.records import Connection
 from metrics_book_runner.refusals import StepRefusal, refusal_in
 from metrics_book_runner.warehouses import load_warehouse
 
@@ -152,6 +160,21 @@ class ResourceReport:
 
 
 def run(context: JobContext) -> None:
+    load_packages(context)
+
+
+def load_records(context: JobContext, types: Collection[str]) -> None:
+    """Loads only these published record types, each into its own table of
+    raw_records, as the chain's load would; the other types' tables and every
+    pipeline's are left as the last load left them. A records_refresh run does
+    this, so its start step has a name of its own: the chain's skip_load reads
+    the last full load by LOAD_STARTED (refuse_unless_complete)."""
+    load_packages(context, records_only=frozenset(types))
+
+
+def load_packages(
+    context: JobContext, *, records_only: frozenset[str] | None = None
+) -> None:
     root = context.project.root
     scratch = scratch_root()
     floor = byte_setting(BUILD_DISK_FLOOR, DEFAULT_BUILD_DISK_FLOOR_BYTES)
@@ -163,7 +186,9 @@ def run(context: JobContext) -> None:
         remove_stale_scratch(scratch)
     context.warehouse.clear_stale_build()
     with load_folder(scratch) as (work, work_fd):
-        packages = find_packages(root / PIPELINES_FOLDER)
+        packages = (
+            [] if records_only is not None else find_packages(root / PIPELINES_FOLDER)
+        )
         validate_pipeline_packages(packages)
         if "records" in packages:
             raise PipelineError("pipelines.reserved_name: rename pipelines/records")
@@ -175,6 +200,12 @@ def run(context: JobContext) -> None:
         if any(setting.store == LAKE_STORE for setting in settings.values()):
             context.warehouse.refuse_unsafe_raw_lake()
         definitions = published_types(root)
+        if records_only is not None:
+            definitions = {
+                name: fields
+                for name, fields in definitions.items()
+                if name in records_only
+            }
         if definitions:
             packages.append("records")
         for package in packages:
@@ -195,7 +226,7 @@ def run(context: JobContext) -> None:
                     # Every refusal that leaves the warehouse as it was is
                     # behind it; nothing is loaded if this cannot be recorded.
                     context.record_step(
-                        LOAD_STARTED,
+                        LOAD_STARTED if records_only is None else RECORDS_LOAD_STARTED,
                         "ops",
                         started_at=datetime.now(UTC),
                         wall_ms=0,
@@ -207,12 +238,18 @@ def run(context: JobContext) -> None:
                     inputs = package_work / "records"
                     started, tick = datetime.now(UTC), time.monotonic()
                     status, rows = "failed", None
+                    # Read before the rows, so a save after this read asks
+                    # for a records_refresh (records_refresh.py). The step
+                    # keeps them for publish to mark served.
+                    record_versions = read_record_versions(
+                        context.connection, definitions
+                    )
                     try:
                         rows = write_record_inputs(inputs, definitions)
                         status = "passed"
                     finally:
                         context.record_step(
-                            "records_read",
+                            RECORDS_READ_STEP,
                             "dlt_pipeline",
                             started_at=started,
                             wall_ms=round((time.monotonic() - tick) * 1000),
@@ -221,9 +258,12 @@ def run(context: JobContext) -> None:
                             detail={
                                 "original_file_path": "records",
                                 "phase": "extract",
+                                VERSIONS_DETAIL: record_versions,
                             },
                         )
                     record_arguments = ["--records-input", str(inputs)]
+                    for name in definitions:
+                        record_arguments += ["--records-type", name]
                 context.run_watched_step(
                     package,
                     "dlt_pipeline",
@@ -294,9 +334,44 @@ def run(context: JobContext) -> None:
                 )
 
 
+def read_record_versions(
+    connection: Connection, names: Collection[str]
+) -> dict[str, int]:
+    """Each type's saved-records version (record_publish_change) as of now."""
+    return dict(
+        connection.execute(
+            "select type, version from record_publish_change where type = any(%s)",
+            (list(names),),
+        ).fetchall()
+    )
+
+
+VERSIONS_DETAIL = "record_versions"
+RECORDS_READ_STEP = "records_read"
+# The versions this run's records load read, now served: no records_refresh is
+# asked for them. A run whose publish failed marks nothing, so its saves are
+# asked for again.
+MARK_SERVED = """
+update record_publish_change change set
+  served_version = greatest(change.served_version, loaded.version::bigint),
+  requested_version = greatest(change.requested_version, loaded.version::bigint)
+from run_step s, jsonb_each_text(s.detail->'record_versions') as loaded(type, version)
+where s.run_id = %s and s.kind = 'dlt_pipeline' and s.name = 'records_read'
+  and s.status = 'passed' and change.type = loaded.type
+"""
+
+
+def mark_records_served(context: JobContext) -> None:
+    """Called once the run's publish passed."""
+    context.connection.execute(MARK_SERVED, (context.run_id,))
+
+
 # Recorded before a load's first source starts, so a load that failed, was
 # killed or could not record a step is still known to have begun.
 LOAD_STARTED = "load_started"
+# A records_refresh run's load of some record types. It is no full load, so the
+# chain's skip_load never builds from it alone.
+RECORDS_LOAD_STARTED = "records_load_started"
 # The latest load: whether its run passed or went on to build, where a run that
 # stopped once dbt had said what it would build counts too, and the sources
 # whose last step in it passed. A run that did neither was stopped by something,
@@ -323,12 +398,30 @@ select latest.run_id::text, latest.complete, array(
     select 1 from run_step s join run r on r.id = s.run_id
     where s.kind = 'dlt_pipeline' and s.id > latest.id
       and s.run_id <> latest.run_id and r.trigger <> 'bench'
+      -- A records_refresh replaces whole record tables. Once its records step
+      -- passed, the rows it left are as complete as the full load's, whatever
+      -- its build did after. A step is recorded once its child ends, so a run
+      -- killed during the load has none, and counts as a load that stopped:
+      -- no step is null, never 'passed', and the row stays in.
+      and not (r.job = 'records_refresh' and (
+        select p.status from run_step p where p.run_id = r.id
+          and p.kind = 'dlt_pipeline' and p.name = 'records'
+        order by p.id desc limit 1) is not distinct from 'passed')
   )
 from latest
 """
 
 
-def refuse_unless_complete(context: JobContext) -> None:
+SKIP_LOAD_FIELD = "args.skip_load"
+SKIP_LOAD_SUGGESTION = "Run the chain without skip_load, so it loads the sources first."
+
+
+def refuse_unless_complete(
+    context: JobContext,
+    *,
+    field: str = SKIP_LOAD_FIELD,
+    suggestion: str = SKIP_LOAD_SUGGESTION,
+) -> None:
     """Refuses to build from the rows already loaded unless the last load got
     to its end and loaded every source the project has now. A load that failed
     or was killed may have replaced one table and emptied the next."""
@@ -355,11 +448,11 @@ def refuse_unless_complete(context: JobContext) -> None:
         [
             Refusal(
                 codes.CHAIN_LOAD_INCOMPLETE,
-                "args.skip_load",
+                field,
                 found[:256],
                 "The last load must have loaded every source of the project, "
                 "and its run must have passed or gone on to build.",
-                "Run the chain without skip_load, so it loads the sources first.",
+                suggestion,
             )
         ],
         f"{codes.CHAIN_LOAD_INCOMPLETE}: {found}",
@@ -637,8 +730,16 @@ def configure_dlt(settings: PipelineSettings) -> None:
 
 
 def load_in_child(
-    package: str, project_root: Path, result: Path, records_input: Path | None = None
+    package: str,
+    project_root: Path,
+    result: Path,
+    records_input: Path | None = None,
+    record_types: Collection[str] = (),
 ) -> None:
+    # A records load names the types it loads; one that names none would load
+    # an empty source, so it is refused before anything starts.
+    if records_input is not None and not record_types:
+        raise ValueError("records child: name each type to load with --records-type")
     settings = (
         PipelineSettings()
         if records_input is not None
@@ -651,9 +752,14 @@ def load_in_child(
     key = settings_key(settings, os.environ.get("PIPELINES_PSEUDONYMIZE_KEY"))
     os.environ.pop(PSEUDONYMIZE_KEY, None)
     if records_input is not None:
+        # The parent names the types it read; a records_refresh run names one.
         data = record_source(
             records_input,
-            published_types(project_root),
+            {
+                name: fields
+                for name, fields in published_types(project_root).items()
+                if name in record_types
+            },
             period_types=published_period_types(project_root),
         )
     else:
@@ -859,6 +965,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--project-root", required=True, type=Path)
     parser.add_argument("--result", required=True, type=Path)
     parser.add_argument("--records-input", type=Path)
+    parser.add_argument("--records-type", action="append", default=[])
     arguments = parser.parse_args(argv)
     try:
         load_in_child(
@@ -866,6 +973,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             arguments.project_root,
             arguments.result,
             arguments.records_input,
+            arguments.records_type,
         )
     except Exception as error:
         refusal = refusal_in(error)

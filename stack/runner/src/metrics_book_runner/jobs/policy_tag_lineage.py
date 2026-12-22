@@ -642,7 +642,8 @@ with model as (
       on b.run_id = r.id and b.kind = 'dbt_build' and b.name = 'dbt build'
    where r.trigger <> 'bench' and r.id <> %(run)s
      and (b.id is not null
-          or (r.job in ('chain', 'transform') and r.status = 'failed'
+          or (r.job in ('chain', 'transform', 'records_refresh')
+              and r.status = 'failed'
               and (r.error = %(stopped)s
                    -- dbt ran, and its step could not be saved. A raw lake's copy
                    -- that failed stopped nothing, so it says nothing here.

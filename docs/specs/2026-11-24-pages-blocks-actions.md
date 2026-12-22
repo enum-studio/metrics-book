@@ -249,7 +249,8 @@ confirm: false
   versioned and never overwritten: every edit is a new version, a delete
   hides, and history keeps all versions.
 - With `publish: true`, each chain run loads records into the warehouse, so
-  dbt and anfra can join them. Records never become definitions.
+  dbt and anfra can join them. On `duckdb` a save also serves its type seconds
+  after it (`docs/decisions/budgets.md`, A saved target is served in minutes). Records never become definitions.
 - Records live in Metrics Book's own Postgres, the app database that holds
   access, curation and audit, and are backed up with it. The project brings
   no database for them.

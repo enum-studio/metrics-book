@@ -149,6 +149,11 @@ def load_records(context: JobContext) -> None:
             str(result),
             "--records-input",
             str(inputs),
+            *(
+                argument
+                for name in definitions
+                for argument in ("--records-type", name)
+            ),
         ],
         env={
             "DLT_DATA_DIR": str(local_file_uri("MARTS_URI") / ".dlt"),

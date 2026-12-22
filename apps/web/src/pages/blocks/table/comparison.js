@@ -18,7 +18,7 @@ style.textContent = `
   .row { display: grid; grid-template-columns: minmax(7rem, 12rem) minmax(8rem, 1fr) minmax(9rem, 13rem); gap: var(--mb-space-5); align-items: start; padding-block: var(--mb-space-2); }
   .name { overflow-wrap: break-word; font-weight: 600; line-height: var(--mb-space-6); }
   .track { position: relative; height: var(--mb-space-6); }
-  .track::before { content: ""; position: absolute; left: 0; right: 0; top: calc(var(--mb-space-6) / 2); border-top: 1px solid var(--mb-border); }
+  .row:not(.few-row) .track::before { content: ""; position: absolute; left: 0; right: 0; top: calc(var(--mb-space-6) / 2); border-top: 1px solid var(--mb-border); }
   .band { position: absolute; top: calc(var(--mb-space-6) / 2 - var(--mb-space-2)); height: var(--mb-space-4); border-radius: var(--mb-radius-chip); background: color-mix(in srgb, var(--mb-ink-secondary) 24%, var(--mb-page)); }
   .end { position: absolute; top: calc(var(--mb-space-6) / 2 + var(--mb-space-3)); transform: translateX(-50%); color: var(--mb-ink-muted); font-size: var(--mb-type-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mark { position: absolute; top: calc(var(--mb-space-6) / 2); width: var(--mb-space-4); height: var(--mb-space-4); margin: calc(var(--mb-space-4) / -2) 0 0 calc(var(--mb-space-4) / -2); box-sizing: border-box; border: 2px solid var(--mb-page); border-radius: 50%; background: var(--mb-ink); }

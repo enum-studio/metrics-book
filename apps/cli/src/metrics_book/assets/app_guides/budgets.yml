@@ -43,4 +43,4 @@ sections:
   blocks:
   - prose:
       text: |
-        Where the metric has a plan, the target is in [Goals](/pages/help/goals), in data apps and for your agent after the next run.
+        Where the metric has a plan, the target is in [Goals](/pages/help/goals), in data apps and for your agent about two minutes after saving. If a run is going when you save, the target follows when that run ends. A stack on a warehouse other than DuckDB shows it after the next run.

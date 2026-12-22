@@ -75,6 +75,9 @@ external-endpoints:
   - name: records_orphans
     group: jobs
     token: ${GATUS_TOKEN}
+  - name: records_refresh
+    group: jobs
+    token: ${GATUS_TOKEN}
   - name: report_previews
     group: jobs
     token: ${GATUS_TOKEN}

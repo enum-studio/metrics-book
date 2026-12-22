@@ -2722,9 +2722,12 @@ class DuckdbWarehouse(PruningWarehouse):
         names: tuple[str, ...],
         exports: tuple[str, ...],
         manifest: Mapping[str, object] | None,
+        tables_later: bool = False,
     ) -> Iterator[Built]:
         """The generation publish installs: an earlier attempt's, checked again, or a
-        new one built in private staging from the lake's latest snapshot."""
+        new one built in private staging from the lake's latest snapshot. With
+        tables_later, or for a large run, it switches on views and the tables
+        follow (serve_storage.md)."""
         if os.path.lexists(run_directory / lake_generation.RECORD_FILE):
             # What the caller raises inside its with passes through as the
             # caller raised it, never as the generation folder's error.
@@ -2835,7 +2838,11 @@ class DuckdbWarehouse(PruningWarehouse):
                         serve_tables.empty_parquet(),
                         lake_generation.FILE_MODE,
                     )
-                    if manifest is not None and not serve_tables.later(marts):
+                    if (
+                        manifest is not None
+                        and not tables_later
+                        and not serve_tables.later(marts)
+                    ):
                         # Without a manifest there is no record to hold a digest.
                         served_tables, tables_state = self._place_tables(
                             staged, staging_name, folders, marts
@@ -2931,6 +2938,7 @@ class DuckdbWarehouse(PruningWarehouse):
         empty: bool = False,
         manifest: Mapping[str, object] | None = None,
         export_models: Collection[str],
+        tables_later: bool = False,
     ) -> None:
         require_export_models(export_models)
         refuse_unless_run_id(run_id)
@@ -2968,7 +2976,9 @@ class DuckdbWarehouse(PruningWarehouse):
             if manifest is not None and state is None:
                 write_attempt(attempt, ATTEMPT_COPYING)
         with (
-            self._generation(run_directory, run_id, names, exports, manifest) as built,
+            self._generation(
+                run_directory, run_id, names, exports, manifest, tables_later
+            ) as built,
             self.serving_lock(),
         ):
             retired = self._retired()

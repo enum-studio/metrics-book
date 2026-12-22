@@ -271,6 +271,7 @@ class Warehouse(Protocol):
         empty: bool = False,
         manifest: Mapping[str, object] | None = None,
         export_models: Collection[str],
+        tables_later: bool = False,
     ) -> None: ...
     def read_published(
         self,

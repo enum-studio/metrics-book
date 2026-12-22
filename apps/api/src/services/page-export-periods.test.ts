@@ -140,6 +140,93 @@ it("pins no dates for the datasets of a table with period: false, and still pins
   expect(await scope({ period: false })).toEqual(["shops", "stock"]);
 });
 
+it("does not unpin a dataset that a drawn table only lists a metric of, for its words", async () => {
+  const pins = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "orders.date" } }),
+      getDataset: () => Promise.reject(new Error("read by the table's own")),
+    },
+    [
+      {
+        blocks: [
+          {
+            table: {
+              rows: "orders.id",
+              dataset: "sales",
+              period: false,
+              draw: "ranked_bars",
+              metrics: [{ dataset: "finance", metric: "cost" }],
+              columns: [{ metric: "net_sales", dataset: "sales" }],
+            },
+          },
+          { kpi_tiles: { metrics: [{ dataset: "finance", metric: "cost" }] } },
+        ],
+      },
+    ],
+    ranges,
+    [],
+  );
+  // The table reads sales of every date; finance, which a tile reads, stays in the period.
+  expect(pins.map(({ dataset }) => dataset)).toEqual(["finance"]);
+});
+
+it("does not unpin a dataset that a drawn table with no columns only lists a metric of", async () => {
+  const pins = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "orders.date" } }),
+      getDataset: () => Promise.reject(new Error("read by the table's own")),
+    },
+    [
+      {
+        blocks: [
+          {
+            table: {
+              rows: "orders.id",
+              dataset: "sales",
+              period: false,
+              draw: "ranked_bars",
+              metrics: [{ dataset: "finance", metric: "cost" }],
+            },
+          },
+          { kpi_tiles: { metrics: [{ dataset: "finance", metric: "cost" }] } },
+        ],
+      },
+    ],
+    ranges,
+    [],
+  );
+  expect(pins.map(({ dataset }) => dataset)).toEqual(["finance"]);
+});
+
+it("still pins the datasets a drawn pivot reads: its metrics are real reads", async () => {
+  const pins = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "orders.date" } }),
+      getDataset: () => Promise.reject(new Error("read by the table's own")),
+    },
+    [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "orders.id",
+              columns: "orders.shop",
+              draw: "ranked_bars",
+              metrics: [{ dataset: "finance", metric: "cost" }],
+            },
+          },
+        ],
+      },
+    ],
+    ranges,
+    [],
+  );
+  expect(pins.map(({ dataset }) => dataset)).toEqual(["finance"]);
+});
+
 it.each(["truncated", "conflicting"])(
   "refuses %s custom date metadata",
   async (kind) => {

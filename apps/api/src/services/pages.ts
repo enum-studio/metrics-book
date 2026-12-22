@@ -42,6 +42,7 @@ import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { HiddenNumbers, NumberRef } from "./hidden-numbers.js";
+import { isListedForWords } from "./listed-for-words.js";
 import { served } from "./ui.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
@@ -271,8 +272,17 @@ export function tableInView(
   queryable: ReadonlySet<string>,
 ): Block | undefined {
   const { table } = block;
-  if (table === undefined || table.code !== undefined) return block;
+  if (table === undefined) return block;
   const open = (name: string) => datasets.has(name) && queryable.has(name);
+  if (table.code !== undefined) {
+    // A script's table is never cut, but the metrics it lists for their words
+    // are still told only where this reader may open their dataset.
+    const named = Array.isArray(table.metrics) ? table.metrics : [];
+    const heard = named.filter(({ dataset }) => open(dataset));
+    return heard.length === named.length
+      ? block
+      : { ...block, table: { ...table, metrics: heard } };
+  }
   const splits = tableSplitsOf(table);
   const offered = splits.filter((split) => {
     const dataset = tableDataset(withTableSplit(table, split.rows));
@@ -288,7 +298,17 @@ export function tableInView(
   const closed = (column: (typeof columns)[number]) =>
     typeof column !== "string" && "metric" in column && !open(column.dataset);
   const gone = columns.filter(closed);
-  if (gone.length === 0 && offered.length === splits.length) return block;
+  // The metrics a drawn table lists are told of by name only, never read, so
+  // one of a dataset this reader may not open is left out: the drawing keeps
+  // its plain text and learns neither the name nor the definition.
+  const listed = Array.isArray(opened.metrics) ? opened.metrics : [];
+  const told = listed.filter(({ dataset }) => open(dataset));
+  if (
+    gone.length === 0 &&
+    told.length === listed.length &&
+    offered.length === splits.length
+  )
+    return block;
   const kept = columns.filter((column) => !closed(column));
   if (
     gone.length > 0 &&
@@ -306,6 +326,7 @@ export function tableInView(
       ...(sorts && sort !== undefined && { sort }),
       ...(sorts && direction !== undefined && { direction }),
       ...(Array.isArray(opened.columns) && { columns: kept }),
+      ...(listed.length > 0 && { metrics: told }),
       // With one split left there is nothing to choose, and its rows are its own.
       ...(splits.length > 0 && { splits: [...offered] }),
     }),
@@ -1700,7 +1721,12 @@ export function pageDatasets(value: unknown): string[] {
           )
         : []),
       ...Object.entries(value)
-        .filter(([key]) => key !== "code" && key !== "hint_metrics")
+        .filter(
+          ([key]) =>
+            key !== "code" &&
+            key !== "hint_metrics" &&
+            !isListedForWords(value, key),
+        )
         .flatMap(([, entry]) => pageDatasets(entry)),
     ]),
   ].sort();

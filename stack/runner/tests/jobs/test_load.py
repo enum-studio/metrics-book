@@ -18,7 +18,7 @@ from testkit.postgres import PASSWORDS, Database
 from metrics_book.project import load_project
 from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.jobs import find_job
-from metrics_book_runner.jobs.load import span_ms
+from metrics_book_runner.jobs.load import load_in_child, span_ms
 
 SAMPLE_ECOMMERCE = REPOSITORY / "templates/ecommerce/sample_data/sample_ecommerce"
 RAW_SCHEMA = "raw_sample_ecommerce"
@@ -573,3 +573,10 @@ def test_a_refused_login_leaves_no_password_in_the_record(
     assert 'database "no_such_db" does not exist' in failed["log_tail"]
     assert PASSWORDS["warehouse"] not in str(refused.value)
     assert PASSWORDS["warehouse"] not in failed["log_tail"]
+
+
+def test_a_records_load_that_names_no_type_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="--records-type"):
+        load_in_child(
+            "records", tmp_path, tmp_path / "records.json", tmp_path / "inputs"
+        )

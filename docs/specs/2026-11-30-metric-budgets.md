@@ -163,9 +163,10 @@ so. `plan_<metric>` for a closed month is such a number.
   grain and a year to see a grid of periods with budget, actual and variance.
   Edit a cell, or paste a row from a spreadsheet. The trend chart draws the plan
   as a dotted line with the variance in its tooltip.
-- Entries show at once in the grid, read live from the records endpoint, marked
-  "In the plan after the next run". The chart's plan line comes from anfra, so it
-  is one chain run behind, as published records are today.
+- Entries show at once in the grid, read live from the records endpoint. The
+  chart's plan line comes from anfra, which has it about two minutes after the save
+  on `duckdb` and after the next chain elsewhere (`docs/decisions/budgets.md`,
+  A saved target is served in minutes).
 - **`mb budgets`**:
   - `set <metric> --grain month --from 2027-01 --values 120000,118000,...` and
     `set --file budget.csv` write through the existing action route.
