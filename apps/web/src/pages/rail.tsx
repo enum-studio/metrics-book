@@ -43,7 +43,9 @@ import {
   pageAddress,
   SubPages,
   subPageOpen,
+  SubPagesToggle,
   useOpenAddress,
+  useSubPageFolds,
 } from "../shell/sub-pages";
 import { NAV_HEADING, NAV_ROW } from "../shell/tree";
 import {
@@ -202,6 +204,7 @@ function PageGroup({
   const path = useOpenAddress();
   const open = useOpenPage();
   const lists = useId();
+  const folds = useSubPageFolds();
   const [collapsed, setCollapsed] = useRailPreference(
     `group:${viewer}:${group.name}`,
   );
@@ -240,7 +243,7 @@ function PageGroup({
         className={expanded ? "flex flex-col" : undefined}
       >
         {expanded &&
-          group.pages.map((page) => {
+          group.pages.map((page, index) => {
             if (page.app === "goals")
               return (
                 <li key="app:goals" className="flex items-center">
@@ -279,21 +282,23 @@ function PageGroup({
                     path: withEntity(tab.path, key.name, key.value),
                   }))
                 : [];
+            const here =
+              path === pageAddress(page.path) || open?.path === page.path;
+            const current = here || subPageOpen(tabs, path);
+            const subpages = `${lists}-${String(index)}`;
+            const unfolded = folds.isOpen(page.path, current);
             const link = (count: ReactNode) => (
               <Link
                 to="/pages/$"
                 params={{ _splat: page.path }}
                 title={compact ? page.title : undefined}
                 className={`${NAV_ROW} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : "nav-item"}`}
-                aria-current={
-                  path === pageAddress(page.path) || open?.path === page.path
-                    ? "page"
-                    : subPageOpen(tabs, path)
-                      ? "true"
-                      : undefined
-                }
+                aria-current={here ? "page" : current ? "true" : undefined}
                 activeOptions={{ exact: true }}
                 activeProps={{}}
+                onClick={() => {
+                  if (tabs.length > 0) folds.show(page.path);
+                }}
               >
                 <Icon
                   size={16}
@@ -318,7 +323,22 @@ function PageGroup({
                 ) : (
                   link(null)
                 )}
-                <SubPages subpages={tabs} compact={compact} />
+                {!compact && tabs.length > 0 && (
+                  <SubPagesToggle
+                    title={page.title}
+                    controls={subpages}
+                    open={unfolded}
+                    onToggle={() => {
+                      folds.toggle(page.path, current);
+                    }}
+                  />
+                )}
+                <SubPages
+                  subpages={tabs}
+                  compact={compact}
+                  id={subpages}
+                  open={unfolded}
+                />
               </li>
             );
           })}

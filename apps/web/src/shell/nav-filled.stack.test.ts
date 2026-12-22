@@ -277,8 +277,15 @@ it.each([false, true])(
     // Open, the menu holds a small "Team" above the team's name.
     if (collapsed) expect(closed.row).toBe(item.row);
     else expect(closed.row).toBeGreaterThan(item.row);
-    // A sub page is one pixel smaller. The collapsed rail leaves it out.
+    // A sub page is one pixel smaller, once its page's fold is open. The
+    // collapsed rail leaves it and the fold out.
+    const fold = rail.getByRole("button", {
+      name: "Show pages of Sales overview",
+    });
+    expect(await fold.count()).toBe(collapsed ? 0 : 1);
     const mix = rail.getByRole("link", { name: "Mix" });
+    expect(await mix.count()).toBe(0);
+    if (!collapsed) await fold.click();
     expect(await mix.count()).toBe(collapsed ? 0 : 1);
     if (!collapsed)
       expect(await mix.evaluate((row) => getComputedStyle(row).fontSize)).toBe(
