@@ -517,10 +517,24 @@ FOLDERS = {
     "apps/cli/src/metrics_book/commands/lonely.py": "D = 1\n",
     "apps/cli/src/metrics_book/shared.py": "E = 1\n",
     "apps/cli/pyproject.toml": "[project]\n",
+    "apps/cli/src/metrics_book/assets/checks/domain.yaml": "x: 1\n",
+    "apps/cli/tests/cli_support.py": "x = 1\n",
+    "apps/cli/tests/slow/fixtures/case.yaml": "x: 1\n",
+    "templates/checks/policy.yaml": "x: 1\n",
+    # Each of these files is named by a test, so it is reached: what decides
+    # its plan is where it sits, never a folder name that only looks alike.
+    "apps/cli/scripts/lonely.py": "x = 1\n",
+    "apps/cli/scripts/named.py": "x = 1\n",
+    "apps/cli/tests/slow/test_script.py": 'SCRIPT = "apps/cli/scripts/named.py"\n',
+    "apps/cli/tests/dev/test_named.py": (
+        'NAMED = ["apps/cli/src/metrics_book/assets/checks/domain.yaml",'
+        ' "apps/cli/tests/cli_support.py", "apps/cli/tests/slow/fixtures/case.yaml",'
+        ' "templates/checks/policy.yaml"]\n'
+    ),
     "apps/cli/tests/root_security_test.py": "x = 1\n",
     "apps/cli/tests/checks/a_security_test.py": "x = 1\n",
     "apps/cli/tests/dev/b_security_test.py": "x = 1\n",
-    "apps/cli/tests/dev/test_plain.py": "x = 1\n",
+    "apps/cli/tests/dev/test_plain.py": "from metrics_book.commands.dev import C\n",
     "apps/cli/tests/slow/c_security_test.py": "x = 1\n",
     "apps/cli/tests/slow/d_security_test.py": (
         "from metrics_book.shared import E\nfrom metrics_book.checks.lint import A\n"
@@ -544,12 +558,18 @@ def planned_security(result: dict[str, object]) -> set[str]:
             {"checks/a", "slow/d", "root"},
             2,
         ),
-        # No test names it, but its folder has one.
+        # No test reaches it: a folder of the same name proves nothing.
         (
             "apps/cli/src/metrics_book/checks/lonely.py",
-            ["apps/cli/tests/checks"],
-            {"checks/a", "root"},
-            3,
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        (
+            "secrets/checks.yml",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
         ),
         # A command touches the test folder of its own name.
         (
@@ -564,8 +584,54 @@ def planned_security(result: dict[str, object]) -> set[str]:
             {"dev/b", "root"},
             3,
         ),
-        # No folder of its own: the test beside it, and the tests that import it.
-        ("apps/cli/src/metrics_book/shared.py", [], {"slow/d", "root"}, 3),
+        # A module directly in src/metrics_book has no folder of its own.
+        (
+            "apps/cli/src/metrics_book/shared.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # Outside apps/cli, though the release counts it as apps/cli.
+        (
+            "templates/checks/policy.yaml",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # Data the app reads at run time, in a folder that looks like a test's.
+        (
+            "apps/cli/src/metrics_book/assets/checks/domain.yaml",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # A helper beside every test folder.
+        (
+            "apps/cli/tests/cli_support.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # A script touches the folders of the tests that name it.
+        (
+            "apps/cli/scripts/named.py",
+            ["apps/cli/tests/slow"],
+            {"slow/c", "slow/d", "root"},
+            2,
+        ),
+        (
+            "apps/cli/scripts/lonely.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # A fixture deep in a test folder touches that folder.
+        (
+            "apps/cli/tests/slow/fixtures/case.yaml",
+            ["apps/cli/tests/slow"],
+            {"slow/c", "slow/d", "root"},
+            2,
+        ),
         # Neither a folder nor a test: every security test, never fewer.
         (
             "apps/cli/src/metrics_book/commands/lonely.py",
@@ -597,6 +663,30 @@ def test_a_cli_change_plans_the_security_tests_of_the_folders_it_touches(
     # The proof adds exactly the files the plan counts.
     extra = proof_plan.load("proof_tests").floor_files(tmp_path, ",".join(areas))
     assert set(extra) | planned_security(result) == planned_security(result)
+
+
+@pytest.mark.parametrize(
+    ("importers", "areas"),
+    [
+        (proof_plan.SHARED_MODULE - 1, ["apps/cli/tests/checks"]),
+        (proof_plan.SHARED_MODULE, ["apps/cli"]),
+    ],
+)
+def test_a_module_many_tests_import_plans_every_cli_folder(
+    tmp_path: Path, importers: int, areas: list[str]
+) -> None:
+    wide = "from metrics_book.checks.wide import W\n"
+    base = {
+        **FOLDERS,
+        "apps/cli/src/metrics_book/checks/wide.py": "W = 1\n",
+        **{f"apps/cli/tests/dev/test_wide_{n}.py": wide for n in range(importers)},
+    }
+
+    result = make(
+        tmp_path, base, {"apps/cli/src/metrics_book/checks/wide.py": "W = 2\n"}
+    )
+
+    assert result["areas"] == areas
 
 
 def test_a_cli_change_beside_an_unplaced_file_still_plans_every_area(

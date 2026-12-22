@@ -148,11 +148,16 @@ and lists the test files for the diff: the tests you changed, the tests that
 import each changed module or file, and the tests that name a changed script.
 It also names the areas the diff changes by the release's own rule
 (`areas_of_paths` in `apps/cli/scripts/release.py`); the security tests of those
-areas belong in the run. Those of `apps/cli` take hours, so there the plan names
-the test folders with the name of a folder or file you changed
-(`apps/cli/tests/checks`), plus every security test that imports or names your
-change. It says how many it leaves to the release; `--areas apps/cli` runs all.
-A file with neither a test folder nor a test plans all of them. The release adds
+areas belong in the run. Those of `apps/cli` take hours, so there the plan
+narrows to test folders only where it can tell who reads a file: a file in
+`apps/cli/tests/<folder>` touches that folder, a module in
+`apps/cli/src/metrics_book/<package>` the folders named after its package or
+itself (`checks/lint.py` touches `apps/cli/tests/checks`), and a script in
+`apps/cli/scripts` the folders of the tests that name it. Every security test
+that imports or names your change comes too. Anything else plans all of them: a
+file no test reaches, data the app reads, a module 25 test files import, a
+helper directly in `apps/cli/tests`. It says how many it leaves to the release;
+`--areas apps/cli` runs all. The release adds
 `stack/e2e` and `stack/tests` for a change in an app or the stack; the plan
 names them as an option, with 60 minutes, for a change that reaches that far. A
 file the rule cannot place makes it every area, except `stack/dev/test-vm.sh`,

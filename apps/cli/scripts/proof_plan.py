@@ -253,41 +253,80 @@ def security_files(tree: Tree, release: Any) -> list[str]:
     )
 
 
+CLI_SOURCE = "apps/cli/src/metrics_book/"
+CLI_SCRIPTS = "apps/cli/scripts/"
+CLI_TESTS = "apps/cli/tests/"
+# Source folders of data that code reads at run time, not by import.
+CLI_DATA = ("assets", "schemas")
+# A module this many test files import is read all over the app.
+SHARED_MODULE = 25
+
+
 def cli_folders(
-    tree: Tree, release: Any, changed: list[str], unplaced: set[str]
+    tree: Tree, release: Any, changed: list[str], reached: dict[str, dict[str, str]]
 ) -> set[str] | None:
     """The test folders of apps/cli that the diff touches; None is all of them.
 
-    A changed test touches its own folder. Any other file touches the test folders
-    that carry the name of one of its folders or its own name: checks/lint.py
-    touches tests/checks, commands/init.py touches tests/init. A security test in
-    another folder that imports or names a changed file is planned by that rule.
-    A file with neither a folder nor a test, and a file that sets up the whole app
-    (its pyproject.toml, tests/conftest.py), touches all of them."""
-    tests = "apps/cli/tests/"
+    Only three kinds of file narrow the plan. A file under tests/<folder>/
+    touches that folder. A Python module under src/metrics_book/<package>/
+    touches the test folders named after its package or its own name:
+    checks/lint.py touches tests/checks, commands/init.py touches tests/init. A
+    script under scripts/ runs by its path, so it touches the folders of the
+    tests that name it. A security test in another folder that imports or names
+    a changed file is planned by that rule.
+
+    Anything else plans all of them, because nothing shows who reads it: a file
+    no test reaches, a file outside apps/cli that the release counts as apps/cli
+    (templates/, examples/, secrets/), a data file of the source, a module
+    directly in src/metrics_book, a module SHARED_MODULE test files import, a
+    helper directly in tests/ and a file that sets up the whole app (its
+    pyproject.toml)."""
     known = {
         path.split("/")[3]
         for path in tree.files
-        if path.startswith(tests) and path.count("/") > 3
+        if path.startswith(CLI_TESTS) and path.count("/") > 3
     }
     touched: set[str] = set()
     for path in changed:
         if release.area_of(path) != {"apps/cli"}:
             continue
-        parts = path.split("/")
-        if path.startswith("apps/cli/"):
-            parts = parts[2:]
-            if len(parts) == 1 and not is_markdown(path):
+        if path.count("/") == 2 and is_markdown(path):
+            continue
+        found = reached.get(path, {})
+        if not found:
+            return None
+        if path.startswith(CLI_TESTS):
+            parts = path.removeprefix(CLI_TESTS).split("/")
+            if len(parts) == 1:
+                if not is_test(path):
+                    return None
+                continue
+            touched.add(parts[0])
+            continue
+        if path.startswith(CLI_SCRIPTS) and path.count("/") == 3:
+            folders = {
+                test.removeprefix(CLI_TESTS).split("/")[0]
+                for test in found
+                if test.startswith(CLI_TESTS) and test.count("/") > 3
+            }
+            if not folders:
                 return None
-        if path == f"{tests}conftest.py":
+            touched |= folders
+            continue
+        parts = path.removeprefix(CLI_SOURCE).split("/")
+        if (
+            not path.startswith(CLI_SOURCE)
+            or len(parts) == 1
+            or parts[0] in CLI_DATA
+            or not path.endswith(".py")
+        ):
             return None
-        if path.startswith(tests):
-            parts = parts[1:2] if len(parts) > 2 else []
-        names = known & {*parts, parts[-1].partition(".")[0] if parts else ""}
-        if not names and path in unplaced:
+        importers = [why for why in found.values() if why.startswith("imports")]
+        if len(importers) >= SHARED_MODULE:
             return None
-        touched |= names
-    return {f"{tests}{name}" for name in touched}
+        stem = parts[-1].removesuffix(".py")
+        touched |= known & {parts[0], stem}
+    return {f"{CLI_TESTS}{name}" for name in touched}
 
 
 def plan(root: Path, base: str, sha: str) -> dict[str, object]:
@@ -298,12 +337,13 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
     tree = Tree(root, sha)
     chosen: dict[str, str] = {}
     unmapped: list[str] = []
-    unplaced: set[str] = set()
+    reached: dict[str, dict[str, str]] = {}
     skipped: list[str] = []
     deleted_tests: list[str] = []
     for path in changed:
         exists = path in tree.files
         if is_test(path):
+            reached[path] = {path: "changed"}
             if exists:
                 chosen[path] = "changed"
             else:
@@ -323,8 +363,8 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
                 or typescript_tests(tree, path)
                 or mentioning_tests(tree, path)
             )
+        reached[path] = found
         if not found:
-            unplaced.add(path)
             unmapped.append(path if exists else f"{path} (deleted or renamed away)")
         for candidate, why in found.items():
             chosen.setdefault(candidate, why)
@@ -343,7 +383,7 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
     security = security_files(tree, release)
     whole = set(proof_tests.security_files_in(release, security, areas))
     if areas is not None and "apps/cli" in areas:
-        folders = cli_folders(tree, release, others, unplaced)
+        folders = cli_folders(tree, release, others, reached)
         if folders is not None:
             areas = areas - {"apps/cli"} | folders
     floor = proof_tests.security_files_in(release, security, areas)
