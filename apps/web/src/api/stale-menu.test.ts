@@ -6,6 +6,9 @@ import { EARLY_READS_KEY } from "../pages/early-read";
 import { shellQueryKey } from "../pages/shell-key";
 import {
   cacheQuery,
+  EXPECT_EVERY_MS,
+  EXPECT_FOR_MS,
+  expectPublish,
   VERSION_EVERY_MS,
   VERSION_RETRY_MS,
   watchVersion,
@@ -229,6 +232,34 @@ it("asks for the version sooner after it could not be read, as in a deploy", () 
   expect(asked("success")).toBe(VERSION_EVERY_MS);
   expect(asked("error")).toBe(VERSION_RETRY_MS);
   expect(VERSION_RETRY_MS).toBeLessThan(VERSION_EVERY_MS);
+});
+
+it("asks every second after a saved target, until the version changes or a minute passes", async () => {
+  const interval = cacheQuery.refetchInterval;
+  if (typeof interval !== "function") throw new Error("a function");
+  const asked = () => interval({ state: { status: "success" } } as never);
+  const client = new QueryClient();
+  // A minute after the save, the tab is back to its minute's check.
+  await expectPublish(client, Date.now() - EXPECT_FOR_MS - 1);
+  expect(asked()).toBe(VERSION_EVERY_MS);
+  const stop = watchVersion(client);
+  try {
+    await vi.waitFor(() => {
+      expect(client.getQueryData(cacheQuery.queryKey)).toBeDefined();
+    });
+    const before = answers.versions;
+    const expecting = expectPublish(client);
+    expect(asked()).toBe(EXPECT_EVERY_MS);
+    await expecting;
+    // Every read here is a new version: the first one ends the watch.
+    await vi.waitFor(() => {
+      expect(answers.versions).toBeGreaterThan(before);
+      expect(asked()).toBe(VERSION_EVERY_MS);
+    });
+  } finally {
+    stop();
+    client.clear();
+  }
 });
 
 it("through the app's own client: opening a removed page reads the menu again", async () => {
