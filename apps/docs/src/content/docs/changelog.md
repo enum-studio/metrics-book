@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- `screen: collapsed` on a table keeps it behind a View table button on screen, closed until pressed. Print, the PDF, PowerPoint, Present and the PNG show it in full, and `get_page` and Markdown list it in full. The default is `screen: open`.
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

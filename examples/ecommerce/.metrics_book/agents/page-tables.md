@@ -117,6 +117,13 @@ control away, for a table whose rows are few or in one meaningful order: they
 come in the order of `sort` and `direction`. A metric with no total reads `–` in
 that row.
 
+`screen: collapsed` keeps a table out of the way on screen: it sits behind a
+View table button, closed until pressed, for numbers a reader may want to check
+but a page does not need to show. Print, the PDF, PowerPoint, Present and the
+PNG show the table in full, and `get_page` and Markdown list it in full as
+before. The table's large view is always open. A table that is not collapsed
+(`screen: open`, the default) shows as it always did.
+
 Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
 a dimension name or `{dimension: orders.country, button: Country, label:
 orders.country_name, link: "countries/[country]"}`. The table opens on the first

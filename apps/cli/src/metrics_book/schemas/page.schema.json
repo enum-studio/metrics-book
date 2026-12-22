@@ -866,6 +866,11 @@
           "const": false,
           "description": "For a drawn table (draw): offer no Sort by control, and no sort on the Total row's headings. The rows come in the order of sort and direction, and the script may order them itself. A table without draw keeps its headings' sort."
         },
+        "screen": {
+          "enum": ["open", "collapsed"],
+          "default": "open",
+          "description": "collapsed: on screen the table sits behind a View table button and starts closed, for numbers a reader may want but a page does not need to show. Printing, the PDF, PowerPoint and Present, and the PNG show it in full, and get_page and Markdown list it in full, as before. The large view of the table is always open."
+        },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,

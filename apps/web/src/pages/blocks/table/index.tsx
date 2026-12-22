@@ -243,6 +243,9 @@ function SplitTable({
   // A page drawn as a printed document: the table prints as a table, whole and in order.
   const print = usePrintMode();
   const preview = useContext(PreviewIdentity);
+  // `screen: collapsed` keeps the table behind a button on screen only.
+  const [viewing, setViewing] = useState(false);
+  const panel = useId();
   const staticGrouped = preview !== undefined && splits.length > 0;
   const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
@@ -2464,11 +2467,36 @@ function SplitTable({
       )}
     </div>
   );
+  // A page drawn as a printed document returned above, so this is the screen;
+  // a picture of the page (`preview`) shows the table whole.
+  const collapsed = inputs.screen === "collapsed" && preview === undefined;
   return (
     <LargeBlock {...frame}>
       {(whole) => (
         <>
-          {view(whole)}
+          {collapsed && !whole ? (
+            <div className="space-y-3">
+              <button
+                type="button"
+                className="mb-button print:hidden"
+                aria-expanded={viewing}
+                aria-controls={panel}
+                onClick={() => {
+                  setViewing(!viewing);
+                }}
+              >
+                {viewing ? "Hide table" : "View table"}
+              </button>
+              <div
+                id={panel}
+                className={viewing ? undefined : "hidden print:block"}
+              >
+                {view(whole)}
+              </div>
+            </div>
+          ) : (
+            view(whole)
+          )}
           {!whole && action !== null && action.viewer === privateViewer && (
             <ActionDrawer
               viewer={action.viewer}
