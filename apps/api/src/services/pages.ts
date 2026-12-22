@@ -288,7 +288,17 @@ export function tableInView(
   const closed = (column: (typeof columns)[number]) =>
     typeof column !== "string" && "metric" in column && !open(column.dataset);
   const gone = columns.filter(closed);
-  if (gone.length === 0 && offered.length === splits.length) return block;
+  // The metrics a drawn table lists are told of by name only, never read, so
+  // one of a dataset this reader may not open is left out: the drawing keeps
+  // its plain text and learns neither the name nor the definition.
+  const listed = Array.isArray(opened.metrics) ? opened.metrics : [];
+  const told = listed.filter(({ dataset }) => open(dataset));
+  if (
+    gone.length === 0 &&
+    told.length === listed.length &&
+    offered.length === splits.length
+  )
+    return block;
   const kept = columns.filter((column) => !closed(column));
   if (
     gone.length > 0 &&
@@ -306,6 +316,7 @@ export function tableInView(
       ...(sorts && sort !== undefined && { sort }),
       ...(sorts && direction !== undefined && { direction }),
       ...(Array.isArray(opened.columns) && { columns: kept }),
+      ...(listed.length > 0 && { metrics: told }),
       // With one split left there is nothing to choose, and its rows are its own.
       ...(splits.length > 0 && { splits: [...offered] }),
     }),

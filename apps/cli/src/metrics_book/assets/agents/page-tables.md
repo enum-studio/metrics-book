@@ -105,9 +105,11 @@ One column per role, ends in pairs, and only on a drawn table
 name it guesses.
 
 A drawn table (with `draw` and `dataset`) may list `metrics: [dataset.metric]`,
-at most 30 of its own dataset, for rows that are figures: its script is told of
-them as a `custom` block is (`pages.table_metrics_need_draw`,
-`pages.table_metrics_need_dataset`).
+at most 30, of any dataset, for rows that are figures: its script is told of
+them as a `custom` block is, by name and meaning only, so no join is made
+(`pages.table_metrics_need_draw`, `pages.table_metrics_need_dataset`). A reader
+who may not open a listed metric's dataset is not told of it: the drawing shows
+the plain text.
 
 Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
 a dimension name or `{dimension: orders.country, button: Country, label:

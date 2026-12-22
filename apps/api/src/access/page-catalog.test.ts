@@ -945,7 +945,7 @@ it.each([
     name: "another dataset",
     dataset: "shop",
     of: ["shop", "ops"],
-    valid: false,
+    valid: true,
   },
   { name: "no dataset named", dataset: undefined, of: ["shop"], valid: false },
   {
@@ -955,7 +955,7 @@ it.each([
     valid: false,
   },
 ])(
-  "holds the metrics a drawn table lists to its own dataset and at most 30: $name",
+  "holds the metrics a drawn table lists to at most 30, of any dataset, and its own dataset named: $name",
   ({ dataset, of, valid }) => {
     const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
     try {
