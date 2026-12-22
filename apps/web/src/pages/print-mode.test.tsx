@@ -302,7 +302,7 @@ it.each<[string, Readonly<Record<string, unknown>>, { search?: FilterSearch }]>(
         options,
       );
       expect(section.hasAttribute("hidden")).toBe(true);
-      expect(text()).not.toMatch(/No rows|No data|Nothing to show/u);
+      expect(text()).not.toMatch(/No data|Nothing (?:in|to)/u);
       close();
     }
   },
@@ -321,7 +321,7 @@ it("prints a table with a withheld column and no rows, with its message under th
     ],
   });
   expect(section.hasAttribute("hidden")).toBe(false);
-  expect(section.textContent).toContain("No rows in this period.");
+  expect(section.textContent).toContain("Nothing in this period");
 });
 
 it("prints ordinary PDFs without controls, keeping the table's order, page size and links", async () => {

@@ -146,6 +146,16 @@ def secrets_arguments(project: Project) -> dict[str, str]:
     return {"SECRETS_PROVIDER": provider, **settings}
 
 
+# On every image mb build and mb dev up make: its own repository name. An image built
+# on top of one inherits the label with the wrong name, so mb dev clean leaves it.
+BUILT_IMAGE = "org.metrics-book.built-image"
+
+
+def _tagged(tag: str) -> list[str]:
+    repository = tag.rpartition(":")[0]
+    return ["--label", f"{BUILT_IMAGE}={repository}", "--tag", tag]
+
+
 def image_tag(name: str, service: str, commit: str) -> str:
     return f"{name}-{service}:{commit}"
 
@@ -255,8 +265,7 @@ def core_build_commands(
                 if dockerfile == "stack/runner/Dockerfile" and images.jobs_extra
                 else []
             ),
-            "--tag",
-            tag,
+            *_tagged(tag),
             str(core_root),
         ]
         for dockerfile, tag in (
@@ -494,8 +503,7 @@ def _project_layer_commands(
                 for name, path in contexts.get(service, {}).items()
                 for option in ("--build-context", f"{name}={path}")
             ),
-            "--tag",
-            tags[service],
+            *_tagged(tags[service]),
             str(project.root),
         ]
         for service, build_arguments in arguments.items()

@@ -354,7 +354,7 @@ A section stays, with its message, when:
 - a block in it failed to load, or holds something the reader may not see
 - a filter other than the dates is set, since the section may have something without it. A filter the Page needs does not count
 - it has no title, since the line could not name it
-- its table says "All dates" or "Rows from all dates", since the line says "in this period"
+- its table says "All dates" or "Rows from all dates", or it holds figures without a date, since the line says "in this period"
 - it holds a block that is never empty, such as `kpi_tiles` or `prose`, or one drawn by a script that does not listen with `mb.onData`. A table counts as empty when it has no rows, or no value beside its row names; a real zero is a value. A `trend`, `pivot`, `map` or `profit_and_loss` counts as empty when it has no data, and a block with metric or split buttons only when no other choice could hold something. A `map` with a `heat` layer also needs that layer to have no places and no note, and a street map (`places`) never counts as empty
 
 Nothing the reader has seen moves while the Page loads. Sections appear from the top, each once those above it have answered. After a change of dates the Page keeps its sections until all have answered, then changes once. Another split or an unfolded tile leaves the closing line as it is.

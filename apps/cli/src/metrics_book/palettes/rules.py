@@ -11,7 +11,7 @@ from itertools import pairwise
 
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
-from metrics_book.palettes import Finding, Palette
+from metrics_book.palettes import SIDEBAR, Finding, Palette, sidebar
 from metrics_book.palettes.colour import contrast, oklch, over, separation
 from metrics_book.palettes.status import STATUSES, trio
 from metrics_book.palettes.suggest import nearest, nearest_passing
@@ -122,6 +122,48 @@ def _mode_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
     yield from _sequential(mode, colours)
     yield from _on_surface(mode, colours, "input", INPUT_CONTRAST)
     yield from _dark_grounds(mode, colours)
+    yield from _sidebar(mode, colours)
+
+
+# The sidebar's pairs, as (colour, ground, minimum): its three inks and its accent
+# are text on its ground, and the current item's icon is drawn in the accent.
+SIDEBAR_PAIRS = (
+    *((ink, "surface", TEXT_CONTRAST) for ink in TEXT_ON_PAGE),
+    ("accent", "surface", TEXT_CONTRAST),
+    ("accent-ink", "accent", TEXT_CONTRAST),
+    ("badge-ink", "badge", TEXT_CONTRAST),
+    ("ink", "nav-highlight", TEXT_CONTRAST),
+    ("input", "surface", INPUT_CONTRAST),
+    ("selected-ink", "selected", TEXT_CONTRAST),
+    ("accent", "selected", MARK_CONTRAST),
+)
+
+
+def _sidebar(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
+    """The sidebar's own colours, held to the pairs it draws. Nothing when the
+    palette sets none: the sidebar then draws in roles measured above."""
+    own = sidebar(colours)
+    if not own:
+        return
+    for role, ground, minimum in SIDEBAR_PAIRS:
+        if ground not in own:
+            continue
+        under = over(own[ground], own["surface"])
+        colour = over(own[role], under)
+        ratio = contrast(colour, under)
+        if ratio < minimum:
+            shown = math.floor(ratio * 100) / 100
+            yield Finding(
+                f"{mode}: {SIDEBAR}.{role} is {shown:.2f}:1 on {SIDEBAR}.{ground}, "
+                f"below {minimum:g}:1",
+                Refusal(
+                    CONTRAST_CODES["mark" if minimum == MARK_CONTRAST else "text"],
+                    f"{mode}.{SIDEBAR}.{role}",
+                    shown,
+                    f">= {minimum:g}:1 on {SIDEBAR}.{ground}",
+                    nearest_passing(colour, minimum, under),
+                ),
+            )
 
 
 def warnings(palette: Palette) -> list[Finding]:

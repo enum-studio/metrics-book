@@ -297,8 +297,9 @@ def check_phases(root: Path) -> bool:
             if not agent_code:
                 # The snapshot sees only the graded tree. Some file checks read
                 # private copies under this phase's HOME and TMPDIR instead, so
-                # every dbt harness here runs sealed: no Jinja in this phase can
-                # find or rewrite a file, wherever the file lies.
+                # every dbt harness here runs sealed: DuckDB opens no file outside
+                # the harness's lake and dbt runs no Python, so no Jinja in this
+                # phase can find or rewrite a file, wherever the file lies.
                 environment[SEALED_ENVIRONMENT] = "1"
             (home / ".anfra").mkdir(parents=True)
             (home / ".anfra/sidecars").symlink_to("/opt/anfra-runtime/sidecars")

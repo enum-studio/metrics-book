@@ -16,6 +16,8 @@ import pytest
 from dind_support import Docker, own_daemon
 
 from metrics_book.dev import clean
+from metrics_book.dev.images import BUILT_IMAGE
+from metrics_book.dev.test_resources import CHECKOUT
 
 MB = 1000**2
 LAYER_BYTES = 20 * MB
@@ -37,7 +39,11 @@ def test_a_clean_brings_a_real_cache_under_its_cap_and_says_when_it_cannot(
             copies = "".join(f"COPY layer{i} /layer{i}\n" for i in range(layers))
             (folder / "Dockerfile").write_text(f"FROM scratch\n{copies}")
             docker("cp", str(folder), f"{daemon.name}:/{folder.name}")
-            daemon.run("docker", "build", "--quiet", "--tag", tag, f"/{folder.name}")
+            label = f"{BUILT_IMAGE}={tag.rpartition(':')[0]}" if tag == BUILT else "a=b"
+            daemon.run(
+                *("docker", "build", "--quiet", "--label", label, "--tag", tag),
+                f"/{folder.name}",
+            )
 
         def inner(*arguments: str) -> str:
             return subprocess.run(
@@ -82,3 +88,29 @@ def test_a_clean_brings_a_real_cache_under_its_cap_and_says_when_it_cannot(
         assert outcome.build_cache_left is not None
         assert outcome.build_cache_left.held_by_images >= LAYER_BYTES
         assert outcome.over_cap_bytes >= LAYER_BYTES - 5 * MB
+
+        # Docker's own --volumes takes a labelled anonymous volume with the rest.
+        for name, label in (("plain", "a=b"), ("kept", f"{clean.KEEP}=true")):
+            inner(
+                *("create", "--name", name, f"--label={CHECKOUT}=/gone"),
+                f"--mount=type=volume,dst=/data,volume-label={label}",
+                *(STAYS, "/none"),
+            )
+        volumes = {
+            each.name: each.volumes for each in clean._containers() if each.volumes
+        }
+        assert set(volumes) == {"plain", "kept"}
+
+        clean.clean(settings(5 * MB), dry_run=False)
+
+        assert clean._containers() == []
+        left = set(inner("volume", "ls", "--quiet").split())
+        assert volumes["kept"] <= left
+        assert not volumes["plain"] & left
+
+        # A build that takes the tag between the listing and the removal.
+        build("next-jobs:1", 1)
+        inner("tag", "next-jobs:1", BUILT)
+        moved = clean.Item("image", "sha256:" + "0" * 64, BUILT, 0, 1.0, "over_cap")
+        assert clean._remove(moved) is False
+        assert BUILT in inner("image", "ls", "--format={{.Repository}}:{{.Tag}}")

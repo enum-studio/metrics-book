@@ -79,15 +79,26 @@ export function readChartTheme(
   };
   // The brand's charts.tooltip turns a chart's tooltip around whatever the look's
   // tooltip.style is: the palette's ink on its surface, a pair it holds to 4.5:1.
-  const chartInverse = root.getAttribute("data-chart-tooltip") === "inverse";
+  // Its `dark` is a dark tooltip in both modes: inverse in light, raised in dark.
+  const asked = root.getAttribute("data-chart-tooltip");
+  const dark = root.classList.contains("dark");
+  const chartInverse = asked === "inverse" || (asked === "dark" && !dark);
+  const chartRaised = asked === "dark" && dark;
   const inverse =
-    chartInverse || root.getAttribute("data-tooltip") === "inverse";
+    chartInverse ||
+    (!chartRaised && root.getAttribute("data-tooltip") === "inverse");
   const ground = chartInverse
     ? roles.ink
-    : optional("mb-tooltip-ground", roles["surface-raised"]);
+    : chartRaised
+      ? roles["surface-raised"]
+      : optional("mb-tooltip-ground", roles["surface-raised"]);
   const tooltip: TooltipLook = {
     ground,
-    ink: chartInverse ? roles.surface : optional("mb-tooltip-ink", roles.ink),
+    ink: chartInverse
+      ? roles.surface
+      : chartRaised
+        ? roles.ink
+        : optional("mb-tooltip-ink", roles.ink),
     // An inverse tooltip is its own edge; a raised one has the hairline.
     border: inverse ? ground : roles.border,
   };
@@ -112,8 +123,8 @@ export function readChartTheme(
       tooltip: {
         renderMode: "richText",
         ...tooltipColours(tooltip),
-        // charts.tooltip's inverse tooltip has the control's round corners.
-        ...(chartInverse
+        // charts.tooltip's own tooltips have the control's round corners.
+        ...(chartInverse || chartRaised
           ? { borderRadius: radius("--radius-control"), padding: [8, 12] }
           : {}),
       },
