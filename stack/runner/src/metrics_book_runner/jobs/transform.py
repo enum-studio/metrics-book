@@ -428,14 +428,15 @@ def plan(
     queries = {"asked": asked, "building": final}
     if start is not None:
         queries["changed"] = [*excluded, *state, "--select", "state:modified+"]
-        if chosen:
-            folder = run_dir / "state"
-            if start.views:
-                folder /= dbt_select.VIEWS_FOLDER
-            queries["changed_sql"] = [
-                *excluded,
-                *("--state", str(folder), "--select", "state:modified"),
-            ]
+        folder = run_dir / "state"
+        if start.views:
+            folder /= dbt_select.VIEWS_FOLDER
+        # A whole build asks too. One that fails skips views, and its bundle says
+        # which of them still have the SQL they had (baseline.after_build).
+        queries["changed_sql"] = [
+            *excluded,
+            *("--state", str(folder), "--select", "state:modified"),
+        ]
     answered = ask_dbt(
         context,
         SELECT_STEP,
@@ -809,10 +810,9 @@ def skipped_views(
     """The refusal of a selection that leaves out a view whose SQL changed, or, with
     the command that builds everything, one where nothing shows whether it did."""
     names = [unique_id.split(".", 2)[2] for unique_id in views]
-    # Every view, where a list of them is too long to copy.
-    adding = (
-        " ".join(names) if len(names) <= NAMED_VIEWS else "config.materialized:view"
-    )
+    # A list too long to copy gets the selector that holds all of them: a model that
+    # was a view and is a table now is not under config.materialized:view.
+    adding = " ".join(names) if len(names) <= NAMED_VIEWS else "state:modified+"
     ways = [f"add to select: {adding}"] if "select" in chosen else []
     if "exclude" in chosen:
         ways.append("leave them out of exclude")
