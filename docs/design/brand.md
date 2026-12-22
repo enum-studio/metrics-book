@@ -55,7 +55,7 @@ mode so `ink-muted` keeps 4.5:1 over every large area of one colour behind it:
 thin strokes the blur averages away. A palette that needs it solid warns
 `brand.material.opaque` with the nearest `ink-muted` that passes (`kit.md`).
 A visible change for every project: under `solid`, or with `material` unset,
-the phone top bar is now solid `page`, where it was translucent with a blur.
+the phone top bar is solid `surface`, the colour of the rail and of the menu it opens.
 Only `glass` frosts it.
 
 Two things are left out on purpose:

@@ -265,19 +265,26 @@ it("frosts only the phone bar at phone width, as the filter bar scrolls under it
   await page.context().close();
 });
 
-it("keeps the dark rail's phone bar solid under glass", async () => {
-  const page = await openWith(PAGE, {
-    material: "glass",
-    width: 375,
-    components: { rail: { style: "dark" } },
-  });
-  await page.waitForSelector(":root[data-rail='dark'] header.look-rail.dark");
-  const bar = await ground(page, "header.look-rail");
-  expect(bar.blur).toBe("none");
-  expect(bar.translucent).toBe(false);
-  expect(await frosted(page)).toEqual([]);
-  await page.context().close();
-});
+it.each(["glass", "solid"] as const)(
+  "draws the dark rail's phone bar solid, in the side navigation's colour, under %s",
+  async (material) => {
+    const page = await openWith(PAGE, {
+      material,
+      width: 375,
+      components: { rail: { style: "dark" } },
+    });
+    await page.waitForSelector(":root[data-rail='dark'] header.look-rail.dark");
+    const bar = await ground(page, "header.look-rail");
+    expect(bar.blur).toBe("none");
+    expect(bar.translucent).toBe(false);
+    expect(await frosted(page)).toEqual([]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForSelector("aside.look-rail");
+    const rail = await ground(page, "aside.look-rail");
+    expect(bar.background).toBe(rail.background);
+    await page.context().close();
+  },
+);
 
 /**
  * The spread of grey along a one-pixel row of the viewport, from 0 to 255, as the
