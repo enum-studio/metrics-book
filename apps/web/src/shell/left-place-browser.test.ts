@@ -97,11 +97,20 @@ it("opens a screen where the reader left it on Back, and at the top on a new vis
     // The reader moves on before the blocks are in: nothing pulls them back.
     await page.goBack();
     await settled(1450, 0);
+    // The browser itself keeps the text in view as blocks arrive above it,
+    // which would move the screen here too.
+    await page.evaluate(() => {
+      document.body.style.overflowAnchor = "none";
+    });
     await page.goBack();
     await page.mouse.move(500, 300);
     await page.mouse.wheel(0, -50);
     await page.waitForTimeout(1_200);
-    expect((await place())[0]).toBeLessThan(1400);
+    // Both blocks are in, so the place could be reached, and is not taken.
+    expect(
+      await page.evaluate(() => document.body.scrollHeight),
+    ).toBeGreaterThan(2_700);
+    expect((await place())[0]).toBeLessThan(300);
   } finally {
     await browser?.close();
     await vite.close();
