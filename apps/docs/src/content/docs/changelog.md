@@ -11,6 +11,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A list can open an entity page when its key column has another name. Declare it in `semantic/metric_values.yml`, as `entity_keys: {fct_late_orders.customer_id: customer}`, and a table with those rows, or a map with those points, takes `link: customers/[customer]`. `mb check` asks for proof that it is the same key: the dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`). The page decides who may open it, as before.
 
+**Changed**
+
+- A drawn table (`draw`) shows no Sort by control and no row count around its drawing, which shows its own rows. `sortable: true` brings the control back for a script that listens with `mb.onData`, and a search still says how many rows match. A project that relied on the control adds `sortable: true` to that table.
+- `mb.fit()` fits a drawing down to 24 pixels, not 160, so a single bar leaves no empty space below it.
+
 ## 0.5.32 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.32`.

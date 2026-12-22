@@ -848,16 +848,29 @@ it.each([false, true])(
 );
 
 it.each([
-  [undefined, true],
+  [undefined, false],
   [false, false],
+  [true, true],
 ])(
-  "gives a drawn table one Sort by, and none with sortable: %s",
+  "gives a drawn table a Sort by only when the page asks (sortable: %s)",
   async (sortable, offered) => {
     await open("", { ...TABLE, ...DRAW, totals: true, sortable });
     const { controls } = surroundings();
     expect(controls.includes("Sort rows")).toBe(offered);
     // The Total row's headings name the columns and sort nothing.
     expect(controls.filter((name) => name.startsWith("Sort by "))).toEqual([]);
+  },
+);
+
+it.each([
+  ["", undefined],
+  ["?table.0.0.search=malta", "1 row"],
+])(
+  "counts the rows beside a drawing only for a search (%s)",
+  async (search, count) => {
+    await open(search, { ...TABLE, ...DRAW, totals: true });
+    expect(surroundings().controls).toContain("Search rows");
+    expect(surroundings().text?.match(/\b\d+ rows?\b/u)?.[0]).toBe(count);
   },
 );
 
@@ -888,7 +901,7 @@ it("reads its script's text for a guess alone: the controls wait for the frame, 
     onListening(false);
   });
   expect(unseen()).toBeNull();
-  expect(surroundings().controls).toContain("Sort rows");
+  expect(surroundings().controls).toContain("Search rows");
   expect(surroundings().tables).toBe(1);
   expect(document.querySelector("[data-drawn]")).toBe(frame);
 });
@@ -904,7 +917,7 @@ it("gives a script that turns out to listen the table's rows and choices in plac
   });
   expect(countries()).toEqual(["Norway", "Malta", "Sweden", "Denmark"]);
   expect(lastDrawn().chosen).toMatchObject({ sort: "net_sales" });
-  expect(surroundings().controls).toContain("Sort rows");
+  expect(surroundings().controls).toContain("Search rows");
   expect(document.querySelector("[data-drawn]")).toBe(frame);
 });
 
