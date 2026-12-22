@@ -102,6 +102,14 @@ def asked(connection: Connection) -> list[tuple[object, str, str]]:
 
 
 def due(connection: Connection) -> bool:
+    """The idle worker's ask. Each request commits in its own transaction on a
+    stack, so it is later than the ones before it; in this test's one
+    transaction now() is the same for all, so the earlier ones move back."""
+    connection.execute("set local role migrator")
+    connection.execute(
+        "update job_request set requested_at = requested_at - interval '1 second'"
+    )
+    connection.execute("set local role jobs_rw")
     return records_refresh.request_due(connection, GIT_SHA)
 
 
@@ -157,9 +165,11 @@ def test_a_batch_asks_for_one_run_of_its_type_and_one_more_after_it(
         assert not due(connection)
         published(connection, request.run_id)
         records.finish_run(connection, request.run_id, "passed", None)
+        connection.execute("set local role migrator")
         connection.execute(
             "delete from job_request where job = 'transform' and completed_at is null"
         )
+        connection.execute("set local role jobs_rw")
         # Those two get one run after it, once the gap since its start is over,
         # and nothing after that.
         assert not due(connection)
