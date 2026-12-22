@@ -578,7 +578,7 @@ it("says under a block which figures its filters and rows miss", async () => {
             { kpi_tiles: { metrics: [ref] } },
             { prose: { text: "Nothing to say here." } },
             {
-              table: { rows: "orders.channel", columns: [ref], period: false },
+              table: { rows: "orders.date", columns: [ref], period: false },
             },
           ],
         },
@@ -591,7 +591,7 @@ it("says under a block which figures its filters and rows miss", async () => {
   expect(tiles).not.toContain("does not split by");
   expect(rest).toContain("is not filtered by country.");
   expect(rest).toContain(
-    "does not split by orders.channel: every row repeats one total.",
+    "does not split by orders.date: every row repeats one total.",
   );
   expect(text).not.toContain("filtered by partner.");
 });
