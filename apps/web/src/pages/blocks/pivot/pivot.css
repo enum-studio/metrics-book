@@ -30,7 +30,7 @@
 }
 .dark .mb-pivot {
   --mb-pivot-low: var(--mb-surface);
-  --mb-pivot-high: color-mix(in oklab, var(--mb-seq-3) 85%, var(--mb-surface));
+  --mb-pivot-high: color-mix(in oklab, var(--mb-seq-3) 94%, var(--mb-surface));
 }
 /* A fade at the right edge while more grid lies that way, as the phone's
    strips do (.edge-strip). It follows the scroll, so a grid that fits, or a

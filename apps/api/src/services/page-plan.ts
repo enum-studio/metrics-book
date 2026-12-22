@@ -60,6 +60,8 @@ export type OwnAsk = AskOrigin & {
   onKpiInspection?: boolean;
   /** A drawing script receives the stored result's CSV URL in Anfra.block.data. */
   requiresStoredResult?: true;
+  /** What the page says of its entity: an export has a grant for it (`entityReads`). */
+  entityRead?: true;
   tableLayout?: TableLayout;
   dataset: string;
   aql: string;
@@ -86,6 +88,8 @@ export type PlannedPart = AskOrigin & {
 export type PlannedQuery = {
   /** The export scope grants this waterfall query its own period. */
   exportWaterfall?: string[];
+  /** What the page says of its entity; an export's own grant sets its filters. */
+  entityRead?: true;
   requiresStoredResult?: true;
   dataset: string;
   aql: string;
@@ -194,6 +198,7 @@ function mergedQueries(
         ...(ask.limit !== undefined && { limit: ask.limit }),
         ...(ask.page_size !== undefined && { page_size: ask.page_size }),
         ...(ask.requiresStoredResult && { requiresStoredResult: true }),
+        ...(ask.entityRead && { entityRead: true }),
         priority: ask.priority,
         parts: [
           {

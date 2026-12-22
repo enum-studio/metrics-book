@@ -66,7 +66,9 @@ import {
   tableBreakdown,
   tableBreakdownQueries,
 } from "@metrics-book/charts/table-breakdown";
+import type { EntityRead } from "./page-export-conditions.js";
 import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
+import type { PageAnswer } from "./pages.js";
 import { priorityGate } from "./priority-gate.js";
 import { ServiceError } from "./service-error.js";
 
@@ -260,6 +262,52 @@ export function listedFigures(
         tag(metric, "importance") === "critical",
     ),
   );
+}
+
+/**
+ * What an entity page says of its entity, as whole queries: the name, status
+ * and facts at its top, and what its printed statement writes. They hold no
+ * measure and no date, and each carries the entity's filter, so a file says
+ * them of an entity with no row in the page's period, as the screen does. The
+ * header ignores the page's other filters and a statement keeps them, each as
+ * on screen.
+ */
+export function entityReads(
+  page: Parameters<typeof headerOf>[0] & Pick<PageAnswer, "sections">,
+  entity: EntityRead["filters"][number] | null,
+  filters: EntityRead["filters"],
+): EntityRead[] {
+  if (entity === null || page.parameter == null) return [];
+  const header = headerOf(page);
+  return [
+    ...(header === undefined
+      ? []
+      : [
+          {
+            dataset: header.dataset,
+            aql: headerQuery(
+              entity.field,
+              headerLabel(header, page.parameter),
+              headerDimensions(header),
+            ).aql,
+            filters: [entity],
+          },
+        ]),
+    ...page.sections.flatMap(({ blocks }) =>
+      blocks.flatMap(({ statement }) => {
+        if (statement === undefined) return [];
+        const { label, dataset, facts } = statement as Record<string, unknown>;
+        if (!statementLabel(label) || typeof dataset !== "string") return [];
+        return [
+          {
+            dataset,
+            aql: statementQuery(label, facts).aql,
+            filters: [...filters, entity],
+          },
+        ];
+      }),
+    ),
+  ];
 }
 
 /**
@@ -779,6 +827,7 @@ export async function pageAsks(
               headerDimensions(header),
             ),
           }),
+          entityRead: true,
           ...(context.exported !== true && {
             input: scopedInput(
               { ...context.filters.input, filters: [] },
@@ -817,6 +866,7 @@ export async function pageAsks(
         own(partNames.statement, {
           dataset,
           ...statementQuery(label, inputs.facts),
+          entityRead: true,
         }),
       );
     } else if (

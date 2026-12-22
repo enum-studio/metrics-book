@@ -66,6 +66,19 @@ export type Principal = {
       }[];
     }[];
     /**
+     * The queries of the entity's own name, status and facts, whole: only the
+     * page planner may run one without the export's pinned periods.
+     */
+    entity_reads?: {
+      dataset: string;
+      aql: string;
+      filters: {
+        field: string;
+        operator: string;
+        values: (string | boolean)[];
+      }[];
+    }[];
+    /**
      * The dimension and entity filters each query of the export's page read
      * must carry; the renderer's credential always sets them.
      */
