@@ -188,15 +188,22 @@ const KINDS: [string, object, object][] = [
   ],
 ];
 
+/** What was read, without the name the api gives a table with splits. */
+const unnamed = (read: unknown) =>
+  JSON.parse(JSON.stringify(read), (key, value: unknown) =>
+    key === "split_key" ? undefined : value,
+  ) as unknown;
+
 it.each(KINDS)(
   "leaves out the link of %s to a page the reader may not open, and keeps the block",
   async (_kind, linked, plain) => {
     const pages = service([linked]);
-    const read = async (who: Principal) => [
-      (await pages.getPage(who, "overview")).sections,
-      (await pages.linkPages(who)).find(({ path }) => path === "overview")
-        ?.sections,
-    ];
+    const read = async (who: Principal) =>
+      unnamed([
+        (await pages.getPage(who, "overview")).sections,
+        (await pages.linkPages(who)).find(({ path }) => path === "overview")
+          ?.sections,
+      ]);
     const without = [{ blocks: [plain] }];
     expect(await read(reader("viewer"))).toEqual([without, without]);
     const whole = [{ blocks: [linked] }];
@@ -211,7 +218,7 @@ it("names no linked page at all when what the reader may have cannot be decided"
   ]);
   const links = await pages.linkPages(reader("viewer"));
   const shown = links.find(({ path }) => path === "overview")?.sections;
-  expect(shown).toEqual([
+  expect(unnamed(shown)).toEqual([
     {
       blocks: KINDS.map(
         ([, , plain]): unknown =>
