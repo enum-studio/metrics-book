@@ -4041,6 +4041,15 @@ describe("a pivot's parts", () => {
 describe("the figures a page's filters do not reach", () => {
   const PATH = "sales/unfollowed";
   const COLUMN = `dbt_column:${REASON}`;
+  const DATASET = `dataset:${COGS.dataset}`;
+  const JOIN = {
+    from: { model: "fct_orders_base__returns", field: "order_id" },
+    to: { model: "fct_orders_base__orders", field: "order_id" },
+    cardinality: "many_to_one",
+    active: true,
+    direction: "one_way",
+  };
+  const RELATIONSHIP = `relationship:${COGS.dataset}/${JOIN.from.model}.order_id>${JOIN.to.model}.order_id`;
   const FILTERS = { reason: ["size_too_small"] };
   const pii = tagPolicy("pii", "Identifies a single person.", {
     mask: "sha256",
@@ -4056,11 +4065,26 @@ describe("the figures a page's filters do not reach", () => {
               ($2, 'dimension', 'semantic', $3, '{}'::jsonb, array['ecommerce_profit'])`,
       [COLUMN, `dimension:${REASON}`, REASON],
     );
+    // What a sync writes of the dataset's joins: without it nothing is known
+    // to be missed, and every test below would pass on an empty answer.
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs)
+       values ($1, 'relationship', 'semantic', $1, $2, array[$2::text], $3)`,
+      [RELATIONSHIP, COGS.dataset, JSON.stringify(JOIN)],
+    );
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"uncatalogued_joins":[]}'::jsonb where id=$1`,
+      [DATASET],
+    );
   });
   afterEach(async () => {
     await migrator.query("delete from catalog_node where id=any($1::text[])", [
-      [COLUMN, `dimension:${REASON}`],
+      [COLUMN, `dimension:${REASON}`, RELATIONSHIP],
     ]);
+    await migrator.query(
+      "update catalog_node set attrs = attrs - 'uncatalogued_joins' where id=$1",
+      [DATASET],
+    );
     await migrator.query(
       "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id=$1",
       [`metric:${COGS.dataset}.${COGS.metric}`],
