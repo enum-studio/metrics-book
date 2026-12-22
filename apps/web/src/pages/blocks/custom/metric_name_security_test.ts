@@ -184,6 +184,9 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
       page.on("console", (message) => {
         said.push(message.text());
       });
+      page.on("pageerror", (error) => {
+        said.push(`pageerror: ${error.message}`);
+      });
       await page.goto(`${vite.origin}/pages/sales/overview`);
       const inner = page.frameLocator("iframe").frameLocator("iframe");
       await expect
@@ -411,6 +414,22 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     // drawn inside it, where it can be pressed.
     const large = await open({ script: "names", dialog: true });
     await large.name.click();
+    await large.page.waitForTimeout(1000);
+    console.log(
+      "DEBUG large",
+      JSON.stringify(
+        await large.page.evaluate(() => ({
+          dialogs: [...document.querySelectorAll("dialog")].map((d) => ({
+            open: d.open,
+            frames: d.querySelectorAll("iframe").length,
+            panels: d.querySelectorAll(".hint-panel").length,
+          })),
+          panels: document.querySelectorAll(".hint-panel").length,
+          all: document.querySelectorAll("[data-explained]").length,
+        })),
+      ),
+      large.said,
+    );
     await expect
       .poll(() => card(large.page).getAttribute("data-explained"))
       .toBe("kept");
