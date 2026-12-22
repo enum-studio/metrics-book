@@ -20,6 +20,10 @@ import {
   mapMetricPlanned,
   mapQuery,
   mapHeatOf,
+  MAP_MIX_ROWS,
+  mapCountOf,
+  mapMixOf,
+  mapMixQuery,
   mapViews,
   orderTableRows,
   partNames,
@@ -917,6 +921,39 @@ describe("map queries", () => {
     });
     // One row past the cap tells a cut map from one that fits.
     expect(built?.limit).toBe(MAP_POINTS + 1);
+  });
+
+  it("splits the points once more by what they are made of", () => {
+    const mix = { by: "products.category", label: "Buys more of" };
+    const inputs = { ...STORES, category: "stores.store_type", mix };
+    expect(mapMixOf(inputs)).toEqual({ ...mix, atLeast: 0.03 });
+    expect(mapMixOf({ mix: { ...mix, at_least: 5 } })?.atLeast).toBe(0.05);
+    expect(mapMixOf({ mix: { by: mix.by } })?.label).toBe("Stands out for");
+    const built = mapMixQuery(inputs, "net_sales", {
+      date: DATE,
+      range: RANGE,
+    });
+    expect(built?.aql).toBe(
+      `explore { dimensions { location_id: stores.location_id, latitude: stores.latitude, longitude: stores.longitude, category: products.category } measures { net_sales: net_sales } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31, stores.latitude is not null, stores.longitude is not null } sorts { net_sales desc nulls last, location_id asc } }`,
+    );
+    expect(built?.by).toBe("category");
+    expect(built?.limit).toBe(MAP_MIX_ROWS + 1);
+    const without = { date: null, range: RANGE };
+    expect(mapMixQuery(STORES, "net_sales", without)).toBeNull();
+    // It reaches AQL, so anything but model.field is no mix.
+    expect(
+      mapMixQuery({ ...STORES, mix: { by: "a.b } }" } }, "net_sales", without),
+    ).toBeNull();
+  });
+
+  it("names what each point rests on", () => {
+    const count = {
+      metric: { dataset: "sales", metric: "number_of_orders" },
+      label: "orders",
+    };
+    expect(mapCountOf({ count })).toEqual({ ...count, atLeast: 30 });
+    expect(mapCountOf({ count: { ...count, at_least: 5 } })?.atLeast).toBe(5);
+    expect(mapCountOf(STORES)).toBeNull();
   });
 
   it("reads without a period filter when the metric has no values date", () => {

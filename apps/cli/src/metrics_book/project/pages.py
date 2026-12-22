@@ -138,8 +138,8 @@ def _blocks(pages: Iterable[Page], name: str) -> Iterable[dict[str, Any]]:
 def entity_label(page: Page, pages: Collection[Page]) -> dict[str, Any] | None:
     """The display label of an entity page's entities, read where a block already
     names them, never stated a second time: the statement of the page or one of
-    its tabs, else a table of those entities there, else the table that links to
-    the page. `dataset` is the one that block names, or None."""
+    its tabs, else a table of those entities there, else the table or map that links
+    to the page. `dataset` is the one that block names, or None."""
     if page.parameter is None:
         return None
     head = page.parent or page.path
@@ -159,6 +159,7 @@ def entity_label(page: Page, pages: Collection[Page]) -> dict[str, Any] | None:
             for table in split_tables(block)
             if table.get("link") in paths
         ),
+        *(chart for chart in _blocks(pages, "map") if chart.get("link") in paths),
     ]
     for inputs in named:
         if "label" in inputs:

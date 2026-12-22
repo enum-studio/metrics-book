@@ -415,9 +415,11 @@ pages.header
 pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
+pages.map_count
 pages.map_dataset
 pages.map_heat_dataset
 pages.map_heat_views
+pages.map_mix
 pages.map_places
 pages.notice_value
 pages.pivot_dataset

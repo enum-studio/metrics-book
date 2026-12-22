@@ -26,6 +26,23 @@ Every signed-in reader can read the bounds and district names of all listed plac
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 
+A map with `places` can show what each point is made of. `mix: {by: products.category, label: Buys more of}`
+adds a choice beside the metrics: the first metric split by that dimension of the map's dataset. Each point takes
+the colour and icon of the value whose share there is furthest above its share of all points together, and an open
+point shows every value's difference in points, so a small city and a large one compare alike. A shop sees which
+city buys more shoes than the others, whatever its size. The first metric adds up (`rollup:sum`), or `mb check`
+refuses with `pages.map_mix`. A point where no value stands `at_least: 5` points above (3 by default) reads Close
+to average. It is one more query, read after the map has opened, up to 10,000 rows, 2,000 in the public demo. The
+map without stored streets leaves it out, and so do the page's PDF, PowerPoint, Markdown and `get_page`; a block's
+own Download image and CSV show it as the reader has it. Without a `category`, two to four choices are buttons on
+the map, a menu on a phone, and a larger amount has a larger dot.
+
+Add `count: {metric: number_of_orders, label: orders, at_least: 30}` beside a mix, a rate or an average on a map with
+`places`, so a point with few orders does not look like a finding. The metric is one of the map's own
+(`pages.map_count`). Its count shows beside every point, so it is a
+filter and no choice, unless it is the first metric; one below `at_least` is grey, last in the list and reads
+Too few to compare. Amounts always show.
+
 A `map` may lay a heat of other places under its points: customers as heat and
 stores as points, say. `heat:` names its own `points`, `latitude`, `longitude`,
 an optional `label` and one `metric`, all from one dataset, which may differ from

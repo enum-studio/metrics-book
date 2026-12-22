@@ -1,0 +1,40 @@
+# template: ecommerce@1
+page: City sales
+about:
+  - question: How much does this city buy, and what?
+    decision: What to promote here, and whether it is worth more spend.
+    action: Marketing plans the city's next campaign around its best sellers.
+filters:
+  - period
+  - compare
+  - channel
+sections:
+  - blocks:
+      - kpi_tiles:
+          metrics:
+            - total_net_sales_excl_vat
+            - number_of_orders
+            - average_order_value_excl_vat
+            - average_number_of_items_per_order
+      - trend:
+          metrics:
+            - total_net_sales_excl_vat
+          grain: month
+  - title: What it buys
+    blocks:
+      - table:
+          rows:
+            - dimension: dim_products_base__products.product_category
+              button: Category
+            - dimension: dim_products_base__products.product
+              button: Product
+              label: dim_products_base__products.product_title
+              link: products/[product]
+          dataset: ecommerce_sales
+          columns:
+            - metric: total_net_sales_excl_vat
+              change: percent
+            - share_of_total_net_sales_excl_vat
+          sort: total_net_sales_excl_vat
+          direction: desc
+          csv: true

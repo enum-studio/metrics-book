@@ -9,6 +9,8 @@ import {
   HEAT,
   heatCells,
   heatWeight,
+  aspectAt,
+  EVEN_RADIUS,
   numeric,
   radiusOf,
   rampStep,
@@ -18,6 +20,7 @@ import {
   type Cluster,
   type HeatCell,
   shownCategory,
+  topPoints,
   type MapPoint,
   valueRange,
 } from "./map-layout";
@@ -33,6 +36,8 @@ export type MapChartProps = {
   view: MapChartView;
   /** Colour each point by the metric on the sequential ramp, or by its category. */
   colour: "value" | "category";
+  /** The metric is an amount, so a point's area follows it; a rate's points are all one size. */
+  sized: boolean;
   /** The values the size and colour scale over, shared by a split map's two halves. */
   scale: { min: number; max: number } | null;
   /** Where the map opens: around its points. */
@@ -183,19 +188,23 @@ export type MapPlace = {
 
 /**
  * The basemap's water, land and borders, from the palette's chart roles. The
- * map area is the surface; land takes the axis line's tone and borders the
- * chart text. In the five core palettes land is at least 1.3:1 from the water
- * and borders 3:1 on land, in both themes; a test holds them to it. A
- * project's own palette is not checked for this.
+ * map area is the surface; land takes the axis line's tone, and a border is a
+ * hairline of the water's, so the countries part without a line that competes
+ * with the points. In the five core palettes land is at least 1.3:1 from the
+ * water in both themes; a test holds them to it. A project's own palette is
+ * not checked for this.
  */
 export function basemapColours(theme: ChartTheme) {
   const { roles } = theme;
   return {
     water: roles.surface,
     land: roles["chart-axis"],
-    border: roles["chart-text"],
+    border: roles.surface,
   };
 }
+
+/** How many points carry their name on the map. */
+const NAMED = 10;
 
 /** The option for one view of the points, on the basemap fitted to `fit`. */
 export function mapOption(
@@ -204,6 +213,7 @@ export function mapOption(
     | "points"
     | "view"
     | "colour"
+    | "sized"
     | "scale"
     | "fit"
     | "categories"
@@ -268,17 +278,20 @@ function viewOption(
   layout: ScreenLayout,
   place: MapPlace,
 ): GeoOption {
-  const { points, view, colour, scale, fit, categories, metric, format } =
-    props;
+  const { points, view, colour, sized, scale, fit, categories } = props;
+  const { metric, format } = props;
   const { roles } = theme;
   const largest = scale?.max ?? 0;
   const rampColour = (value: MapPoint["value"]) => {
-    const step = scale === null ? null : rampStep(value, scale, ramp.length);
-    return step === null ? roles.current : (ramp[step] ?? roles.current);
+    // The faintest steps are the land's own colour, so no point takes them.
+    const shades = ramp.length > 5 ? ramp.slice(2) : ramp;
+    const step = scale === null ? null : rampStep(value, scale, shades.length);
+    return step === null ? roles.current : (shades[step] ?? roles.current);
   };
   const basemap = basemapColours(theme);
   const geo: GeoOption["geo"] = {
     map: BASEMAP,
+    aspectScale: aspectAt(fit),
     roam: true,
     // The whole map area zooms and pans, not only the box around the points.
     roamTrigger: "global",
@@ -306,12 +319,25 @@ function viewOption(
     tooltip: { show: false },
   };
   const tipped = { tooltip: { show: true } };
+  // The highest points carry their name, as far as the names have room.
+  const named = new Set(topPoints(points, NAMED));
+  const spaced = { labelLayout: { hideOverlap: true } };
   const pointData = (list: readonly MapPoint[]) =>
     list.map((point) => ({
       name: point.label,
       value: [point.longitude, point.latitude],
       point,
-      symbolSize: 2 * radiusOf(point.value, largest),
+      symbolSize: 2 * (sized ? radiusOf(point.value, largest) : EVEN_RADIUS),
+      label: {
+        show: named.has(point),
+        formatter: "{b}",
+        position: "right" as const,
+        distance: 4,
+        color: roles.ink,
+        fontSize: 12,
+        textBorderColor: roles.surface,
+        textBorderWidth: 3,
+      },
       itemStyle: {
         color: rampColour(point.value),
         borderColor: roles.surface,
@@ -435,6 +461,7 @@ function viewOption(
           type: "scatter" as const,
           coordinateSystem: "geo" as const,
           ...tipped,
+          ...spaced,
           name: name === "" ? "No category" : name,
           itemStyle: { color: fill },
           data: pointData(
@@ -454,6 +481,7 @@ function viewOption(
         type: "scatter",
         coordinateSystem: "geo",
         ...tipped,
+        ...spaced,
         data: pointData(points),
       },
     ],
@@ -516,7 +544,7 @@ function Legend({
 export default function MapChart(props: MapChartProps) {
   const target = useRef<HTMLDivElement>(null);
   const theme = useChartTheme();
-  const { points, view, colour, scale, fit, categories } = props;
+  const { points, view, colour, sized: amount, scale, fit, categories } = props;
   const { label, metric, format } = props;
   const { onBounds, onSelect, onRoam, roam = null, heat } = props;
   const dark = useShownTheme() === "dark";
@@ -564,7 +592,17 @@ export default function MapChart(props: MapChartProps) {
     };
     const option = (layout: ScreenLayout, place?: MapPlace) =>
       mapOption(
-        { points, view, colour, scale, fit, categories, metric, format },
+        {
+          points,
+          view,
+          colour,
+          sized: amount,
+          scale,
+          fit,
+          categories,
+          metric,
+          format,
+        },
         theme,
         ramp,
         layout,
@@ -755,6 +793,7 @@ export default function MapChart(props: MapChartProps) {
     points,
     view,
     colour,
+    amount,
     scale,
     fit,
     categories,

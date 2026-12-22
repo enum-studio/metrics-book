@@ -666,6 +666,55 @@ def check_pages(
                 "Set dataset to " + " or ".join(sorted(holders)),
             )
 
+    def check_map_mix(
+        document: Document,
+        where: tuple[str | int, ...],
+        inputs: dict[str, object],
+        mix: dict[str, object],
+        names: list[str],
+    ) -> None:
+        """A map's mix splits its first metric by a dimension of the map's
+        dataset, and sets each point's parts against all points', so the metric
+        adds up (pages.map_mix)."""
+        by = str(mix.get("by", ""))
+        first = names[0].rpartition(".")[2] if names else ""
+        model = str(inputs["points"]).split(".")[0]
+        holders = map_datasets(model, [first] if first in metrics else [], blocks)
+        if "dataset" in inputs:
+            holders &= {str(inputs["dataset"])}
+        held = {
+            each
+            for b in blocks
+            if b.kind == "dataset" and b.name in holders
+            for each in (b.name, *b.models)
+        }
+        reference(
+            document,
+            (*where, "mix", "by"),
+            by,
+            {f"{f.owner}.{f.name}" for f in dimensions if f.owner in held} or qualified,
+            codes.PAGES_UNKNOWN_DIMENSION,
+            "A map's mix is split by a dimension of the map's dataset",
+        )
+        tags = {
+            tag
+            for b in blocks
+            if b.kind == "dataset" and b.name in holders
+            for f in b.fields
+            if f.kind == "metric" and f.name == first
+            for tag in f.tags
+        }
+        if first in metrics and holders and "rollup:sum" not in tags:
+            refuse_at(
+                document,
+                (*where, "metrics", 0),
+                codes.PAGES_MAP_MIX,
+                names[0],
+                "A map's mix compares shares of its first metric, so that metric "
+                "adds up: it carries rollup:sum",
+                "List a metric tagged rollup:sum first, or remove mix",
+            )
+
     def check_map(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, object]
     ) -> None:
@@ -759,6 +808,20 @@ def check_pages(
                     "names its dataset",
                     "Set dataset to " + ", ".join(sorted(holders)),
                 )
+        mix = inputs.get("mix")
+        if isinstance(mix, dict):
+            check_map_mix(document, where, inputs, mix, names)
+        count = inputs.get("count")
+        if isinstance(count, dict) and count.get("metric") not in names:
+            # The count is read, refused and masked as a metric of the map.
+            refuse_at(
+                document,
+                (*where, "count", "metric"),
+                codes.PAGES_MAP_COUNT,
+                str(count.get("metric", "")),
+                "A map's count is one of its own metrics",
+                f"Add {count.get('metric', '')} to the map's metrics",
+            )
         heat = inputs.get("heat")
         if isinstance(heat, dict):
             check_map_heat(document, where, inputs, heat)

@@ -40,6 +40,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - `mb.csv(rows)` gives a drawn block that icon where the host holds no rows of its
   own: an array of rows, the first the headings, up to a million cells and 50
   million characters.
+- A `map` with `places` can show what each point is made of: `mix: {by: products.category, label: Buys more of}`
+  colours each city by the category it buys more of than the others, and an open city shows every
+  category's difference. `mb check` refuses a first metric that does not add up with `pages.map_mix`.
+- A `map` with `places` can say how much each point rests on: `count: {metric: number_of_orders, label: orders, at_least: 30}`
+  shows the count beside every point, and a point with fewer reads "Too few to compare" instead of a rate,
+  an average or a mix. The metric is one of the map's own, or `mb check` refuses with `pages.map_count`.
+- The sample shop has a page `Where we sell`: a street map of its cities by net sales and average
+  order value, with what each city buys more of and its number of orders.
 
 **What changes without a choice**
 
@@ -72,6 +80,24 @@ Each release gets an entry here, newest first, with what it adds, what it change
   Amounts, rates, balances and rows with no count still say "No value". The CSV, Markdown and
   `get_page` keep what the query returned. A script that does not listen gets its rows and
   totals unchanged, and now always gets the metrics' tags in `data.tags`.
+- A street map without a `category` shades its points by the metric, darker for more, and draws a larger
+  dot for a larger amount. Two to four choices of metric stand as buttons on the map, or as a menu where
+  the buttons would be cut. A click on the choice that is on opens what it means. A point that is a whole city opens as far out as a
+  city reads, and no point opens closer than the streets the map holds.
+- The plain map, drawn without stored streets, has smaller points with the highest named, hairline
+  borders and land in its right proportions. A rate's points are all one size, coloured by the rate.
+- The sample shop's cities differ: each has a category it buys more of and a basket size of its own, so
+  splits by city move. The city is drawn last, so every other column of every sample table is unchanged.
+- A point without a value on a street map is grey, where it was the accent colour.
+- A street map writes amounts of 10,000 and up short on the map, such as €731.3K, and whole in the list.
+- On a phone, a street map keeps the land in view smaller as its list rises, so the list holds every place the map showed, not only those above the list. The types stand at the head of the risen list, so the map keeps the room between its choices and the list. An opened place stands clear of the choices over the map.
+- Back from an opened point, a street map returns to where it stood, so the list shows every place it did
+  before. A map the reader moved in between stays.
+- An entity page that only a `map` links to takes its name from the map's `label`, where it showed the key.
+- The list beside a street map leaves out the empty picture of a place with neither a photo nor a type.
+- The sample shop's `Delivery map` page is now `Deliveries`, a table of cities, worst first.
+
+- Every drawn block, whatever its kind, can read what the semantic layer already says of the metrics it uses, with no new line in the page file and no request: `await mb.metric(name)` answers the governed name, short name, first sentence, format, unit, rollup, direction and whether groups add up, in the words a table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics, and a `custom` block names its own in a new `metrics: [sales.net_sales, ...]` key (at most 30, each once and each from a dataset the block lists, checked by `mb check` with the nearest name); a block that names none is told of none. They come with the page's own read, for the screen, a PDF, a PowerPoint and a stored preview alike, and a metric the reader may not see, or that a policy tag withholds, is not described: a name for it answers `undefined` (a block that lists a dataset the reader may not open is not shown to them, as before). `mb.change` is one message per call, for a handful of figures. A bare name two datasets share is an error asking for `dataset.metric`. `mb.format` and `mb.meaning` then work in every drawn block, and the new `await mb.change(name, value, base)` writes a change as the table does (a share of the comparison, points for a rate) and says better, worse or neither from the metric's direction. The drawing contract is 1.3, additive: a script that ignores it draws as before.
 
 - Every drawn block, whatever its kind, can read what the semantic layer already says of the metrics it uses, with no new line in the page file and no request: `await mb.metric(name)` answers the governed name, short name, first sentence, format, unit, rollup, direction and whether groups add up, in the words a table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics, and a `custom` block names its own in a new `metrics: [sales.net_sales, ...]` key (at most 30, each once and each from a dataset the block lists, checked by `mb check` with the nearest name); a block that names none is told of none. They come with the page's own read, for the screen, a PDF, a PowerPoint and a stored preview alike, and a metric the reader may not see, or that a policy tag withholds, is not described: a name for it answers `undefined` (a block that lists a dataset the reader may not open is not shown to them, as before). `mb.change` is one message per call, for a handful of figures. A bare name two datasets share is an error asking for `dataset.metric`. `mb.format` and `mb.meaning` then work in every drawn block, and the new `await mb.change(name, value, base)` writes a change as the table does (a share of the comparison, points for a rate) and says better, worse or neither from the metric's direction. The drawing contract is 1.3, additive: a script that ignores it draws as before.
 
