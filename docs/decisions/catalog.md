@@ -6,24 +6,24 @@ being right. Settled 2026-10-27; Martin may overrule any of them.
 
 ## Settled questions
 
-| Question | Decision |
-|---|---|
-| Q1: semantic input | Read AML with the shared Python reader; pin anfra 0.13.3's known lineage omissions in the parity test. |
-| Q2: dbt artifacts | Run `dbt docs generate` against served marts through `Warehouse.dbt_catalog_environment()`. |
-| Q3: shared-node visibility | Intersect downstream `datasets` with allowed datasets; an unused node stays hidden. |
-| Q4: uninstalled templates | Index the bundled library separately with `template:<template>@<version>/` ids. |
-| Q5: catalog audit | Write one row per catalog request; queries retain their decision and result rows. |
-| Q6: rate limits | Search shares the query limit; detail reads and lineage use the deadlined pool. |
-| Q7: Gemini accounting | Estimate tokens from prefixed characters / 4, rounded up; date prices and record prefixes below. |
-| Q8: provider fixtures | Use marked synthetic documented answers; Martin confirms real answers before release. |
-| Q9: repeated totals | Flag the result with `repeated_total`; defer static refusal. |
-| Q10: UI URLs | Return report definitions as JSON, retain `.html` paths, cap query links at 2048 characters. |
-| Q11: image contents | Ship read-only `semantic/` and `terms/` in jobs and therefore serve_init. |
-| Q12: validation | Use pinned `zod@4.6.7` for REST, OpenAPI and MCP input schemas. |
-| Q13: search settings | Bake `MB_SEARCH_PROVIDER` and `MB_SEARCH_MODEL` from validated `stack.yml` at build. |
-| Q14: metric owner | Return `owner: null`; a new AML field needs a project-format decision. |
-| Q15: code layout | Keep `jobs/catalog.py` thin over `metrics_book_runner/catalog/`. |
-| Q16: pgvector setup | Recreate pre-extension dev/test volumes; require a superuser upgrade step once production exists. |
+| Question                   | Decision                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Q1: semantic input         | Read AML with the shared Python reader; pin anfra 0.13.3's known lineage omissions in the parity test. |
+| Q2: dbt artifacts          | Run `dbt docs generate` against served marts through `Warehouse.dbt_catalog_environment()`.            |
+| Q3: shared-node visibility | Intersect downstream `datasets` with allowed datasets; an unused node stays hidden.                    |
+| Q4: uninstalled templates  | Index the bundled library separately with `template:<template>@<version>/` ids.                        |
+| Q5: catalog audit          | Write one row per catalog request; queries retain their decision and result rows.                      |
+| Q6: rate limits            | Search shares the query limit; detail reads and lineage use the deadlined pool.                        |
+| Q7: Gemini accounting      | Estimate tokens from prefixed characters / 4, rounded up; date prices and record prefixes below.       |
+| Q8: provider fixtures      | Use marked synthetic documented answers; Martin confirms real answers before release.                  |
+| Q9: repeated totals        | Flag the result with `repeated_total`; defer static refusal.                                           |
+| Q10: UI URLs               | Return report definitions as JSON, retain `.html` paths, cap query links at 2048 characters.           |
+| Q11: image contents        | Ship read-only `semantic/` and `terms/` in jobs and therefore serve_init.                              |
+| Q12: validation            | Use pinned `zod@4.6.7` for REST, OpenAPI and MCP input schemas.                                        |
+| Q13: search settings       | Bake `MB_SEARCH_PROVIDER` and `MB_SEARCH_MODEL` from validated `stack.yml` at build.                   |
+| Q14: metric owner          | Return `owner: null`; a new AML field needs a project-format decision.                                 |
+| Q15: code layout           | Keep `jobs/catalog.py` thin over `metrics_book_runner/catalog/`.                                       |
+| Q16: pgvector setup        | Recreate pre-extension dev/test volumes; require a superuser upgrade step once production exists.      |
 
 ## The catalog job reads the AML itself, not anfra
 
@@ -50,6 +50,7 @@ lineage behavior. Report queries are already checked against anfra by
 `anfra_validate` in `mb check`.
 
 The other two ways were worse:
+
 - the api writes a snapshot at start, which ties a job run to an api start
   and needs a second report and term reader in TypeScript;
 - `mb build` runs anfra and bakes the answer into the jobs image, which needs
@@ -304,25 +305,25 @@ stores them. Containment follows the same stored order; it is not a data
 dependency. Column transformations compose as `transformation` stronger than
 `rename`, stronger than `pass_through`.
 
-| Child kind | Parent kind | Level | Edge type |
-|---|---|---|---|
-| `resource` | `source` | table | `contains` |
-| `raw_table` | `resource` | table | `loads` |
-| `raw_table` | `raw_table` | table | `child_table` |
-| `raw_column` | `raw_table` | column | `contains` |
-| `dbt_model` | `dbt_model`, `raw_table` | table | `depends_on` |
-| `dbt_column` | `dbt_model` | column | `contains` |
-| `dbt_column` | `dbt_column`, `raw_column` | column | `pass_through`, `rename`, `transformation` |
-| `model` | `dbt_model` in layer `mart` | table | `reads` |
-| `dataset` | `model` | table | `contains` |
-| `dimension` | `model` | column | `contains` |
-| `dimension` | `dbt_column` | column | `reads` |
-| `metric` | `dimension`, `metric` | column | `uses` |
-| `metric` | `model` | table | `uses` |
-| `relationship` | `dimension` (exactly two) | column | `joins` |
-| `report` | `metric`, `dimension` | column | `uses` |
-| `report` | `dataset` | table | `uses` |
-| `term` | `metric`, `dimension` | column | `related` |
+| Child kind     | Parent kind                 | Level  | Edge type                                  |
+| -------------- | --------------------------- | ------ | ------------------------------------------ |
+| `resource`     | `source`                    | table  | `contains`                                 |
+| `raw_table`    | `resource`                  | table  | `loads`                                    |
+| `raw_table`    | `raw_table`                 | table  | `child_table`                              |
+| `raw_column`   | `raw_table`                 | column | `contains`                                 |
+| `dbt_model`    | `dbt_model`, `raw_table`    | table  | `depends_on`                               |
+| `dbt_column`   | `dbt_model`                 | column | `contains`                                 |
+| `dbt_column`   | `dbt_column`, `raw_column`  | column | `pass_through`, `rename`, `transformation` |
+| `model`        | `dbt_model` in layer `mart` | table  | `reads`                                    |
+| `dataset`      | `model`                     | table  | `contains`                                 |
+| `dimension`    | `model`                     | column | `contains`                                 |
+| `dimension`    | `dbt_column`                | column | `reads`                                    |
+| `metric`       | `dimension`, `metric`       | column | `uses`                                     |
+| `metric`       | `model`                     | table  | `uses`                                     |
+| `relationship` | `dimension` (exactly two)   | column | `joins`                                    |
+| `report`       | `metric`, `dimension`       | column | `uses`                                     |
+| `report`       | `dataset`                   | table  | `uses`                                     |
+| `term`         | `metric`, `dimension`       | column | `related`                                  |
 
 Metric-to-metric `built_from` and `mentions` edges point from a metric to
 its bare AQL dependencies and its documentation links respectively. Migration
@@ -347,11 +348,50 @@ spec's "reuse before building" for a metric nobody has installed yet.
 
 Search, the `get_*` tools and lineage never reach anfra, so they write one
 audit row per request (the decision and the row count), not the two that
-bracket an anfra call. `query` still writes two.
+bracket an anfra call. `query` still writes two. A search by name is the
+exception (below): each list of names it reads is a query, with a query's rows.
 
 Stops being right: if search-as-you-type ever makes the audit table grow
 faster than its retention can handle; then sample, and say so in the threat
 model.
+
+## Search by name
+
+Search finds the entities of a project's entity pages, such as a partner, a
+store or a client, by the name the page's own switcher shows
+(`apps/api/src/services/search-names.ts`). Decided 22 December 2026.
+
+- **No copy of the names.** Each search lists them with the switcher's query,
+  through the query service as the reader. So Cerbos, the row rules, the masks
+  and the audit are those of a query, and a name is as fresh as a page. The rows
+  come from the kept answers: a letter asks anfra nothing unless the list has
+  left memory. An index in Postgres would be a second place that has to know who
+  may see which row.
+- **No list is stored.** `keepRows` hands the reader's own rows, after the row
+  rules and the masks, to the search as they pass. They are counted for the
+  audit, and the answer holds none. An answer over 1,000 rows is stored in
+  Postgres, so without it a list of 1,001 names would be written on every
+  letter. The answer warm-up does not learn these reads either: it would repeat
+  them without `keepRows`.
+- **A policy tag keeps a list out**, on the key, the name or anything the query
+  reads, and for the readers who see it in the clear too. A tag marks what points
+  to a person, and finding people by name is not a side effect of having a page.
+  `search: false` keeps any other page out.
+- **Hidden is missing.** A page the reader may not open, a dataset they may not
+  query, a row a rule hides and a tagged list answer as a name nobody has.
+  `unsearched` names only lists the reader may read: one over 10,000 names, one
+  that failed just now, and those past the first ten.
+- **One page per kind of entity:** the first in the menu of those the reader may
+  open.
+- **Two tokens.** The names cost one beside the search's own. A visitor of a
+  public demo pays one per list, on the demo's own lanes.
+- **At most 200 characters.** The text is matched with every name of every list
+  on the event loop, so a longer one, which is nobody's name, is not matched.
+- **A lost audit row refuses the search,** as it refuses a page read.
+
+Stops being right: if projects need names among more than 10,000, or the audit
+rows of typing outgrow their retention. Then keep the names in Postgres, with
+the row rules' columns beside them, under a security review.
 
 ## Search shares the query limit
 
@@ -546,7 +586,7 @@ those fields and keep the same API meaning.
   sees, with `type` and `label` null when AML gives none. `primary_key` is
   AML's explicit flag, false when unspecified. A relationship is
   `{from: {model, field}, to: {model, field}, cardinality: "many_to_one" |
-  "one_to_one", active: boolean, direction: "two_way" | "one_way"}`. `from`
+"one_to_one", active: boolean, direction: "two_way" | "one_way"}`. `from`
   and `to` keep the order AML writes. The zod shapes are `modelAnswer` and
   `relationshipAnswer` in `catalog-shapes.ts`.
 - A relationship that names a model or field the caller cannot see is left
@@ -688,6 +728,7 @@ The sources and transform layers are read by `catalog/sources.py` and
 
 `Warehouse.dlt_read_destination()` is the destination `read_sources` asks dlt
 for the stored schema of each package. It is read-only on both warehouses:
+
 - duckdb opens `build.duckdb` with dlt's `read_only` credential, and returns
   `None` when the file is not there, because opening a missing file would make
   it. No file means nothing has loaded, so each package has its source node
@@ -837,7 +878,6 @@ config:
 The warehouse returns indices for approved labels and counts for unnamed
 groups. The API checks today's label approval when serving historical profiles.
 Counts that could reveal a small group follow the profile's disclosure rules.
-
 
 ### Typed column profiles
 

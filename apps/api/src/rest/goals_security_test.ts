@@ -2274,6 +2274,8 @@ it("limits prepaid receipts to the services that share a read and their wiring",
     "src/services/metric-rows.ts",
     "src/services/page-read.ts",
     "src/services/query.ts",
+    // The lists of names a search reads, as the reader (createNameSearch).
+    "src/services/search-names.ts",
   ]);
 });
 

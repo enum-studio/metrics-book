@@ -103,7 +103,9 @@ Say who or what an entity page shows in `header:`, not in a table with one row:
 label: Net sales}]}`. The entity's name is the title; the status is a chip and the
 facts, at most six, stand on one line under it. Write it on the page, not on its
 tabs, which show it too. A dimension must be one the dataset can answer for that
-entity (`pages.header`).
+entity (`pages.header`). `image: stores.photo` in it puts a small picture beside the
+name: a dimension of the same dataset that holds one as `data:image/webp;base64,...`,
+from a model with one row per entity. Without one the name's initials stand there.
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `mb.open(key)` opens the page for the key at its own
 address with the page's filters. The block names only the key. To open

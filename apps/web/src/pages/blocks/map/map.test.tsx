@@ -330,14 +330,20 @@ it("shows a text metric's values as text without sizing its points", async () =>
   expect(document.querySelector('[aria-label="Show"]')).toBeNull();
 });
 
-it("says so when no point has a place in the period", async () => {
+it("says so when no point has a place", async () => {
   await show(
     INPUTS,
     seed(INPUTS, {
-      "number_of_store_visits:current": answer([], { missing: 1 }),
+      "number_of_store_visits:current": answer([], {
+        missing: 1,
+        data: { columns: [], rows: [[1, null, null]] },
+      }),
     }),
   );
-  expect(document.body.textContent).toContain("Nothing in this period");
+  // It has a row, so the period is not why nothing is drawn.
+  expect(document.querySelector("[data-empty-state]")?.textContent).toBe(
+    "No points to show",
+  );
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
     "1 point has no usable latitude or longitude and is not on the map.",
   );

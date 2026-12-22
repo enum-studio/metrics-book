@@ -438,6 +438,7 @@ pages.link_parameter
 pages.link_period_differs
 pages.link_period_missing
 pages.link_self
+pages.link_spelling
 pages.map_count
 pages.map_dataset
 pages.map_heat_dataset
@@ -507,6 +508,7 @@ palette.report.missing
 palette.report.stale
 palette.role.missing
 palette.sequential.order
+palette.sidebar.rail
 palette.unknown
 partial_build_mart_unserved
 partial_build_synced_mart_skipped
@@ -556,6 +558,7 @@ policy_tags.upstream_untagged
 policy_tags.value_descriptions_tagged
 policy_tags.value_names_tagged
 policy_tags.value_order_tagged
+policy_tags.value_tones_tagged
 project.assignments_retired
 project.definition_file
 project.input_type

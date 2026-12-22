@@ -578,7 +578,7 @@ function Row({
                 {change > 0 ? "↑ " : change < 0 ? "↓ " : ""}
               </span>
               {ratio
-                ? `${formatValue(Math.abs(change) * 100, "0.0", brand)} pt`
+                ? `${formatValue(Math.abs(change) * 100, "0.0", brand)} pp`
                 : percent(Math.abs(change), brand)}
               <span className="mb-pl-sr">
                 {change > 0 ? " up" : change < 0 ? " down" : ""}

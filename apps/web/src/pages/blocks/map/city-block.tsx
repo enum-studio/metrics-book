@@ -46,7 +46,7 @@ import {
 } from "../../viewer";
 import { DownloadCsv } from "../download-csv";
 import { usePageDefinition } from "../records/data";
-import { BlockEmpty, BlockFailure } from "../state";
+import { BlockEmpty, BlockFailure, NO_PLACES } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import { City, type CityProps, type PointChange } from "./city";
 import { mapPhotos, mapQuery, type MapAnswer } from "./data";
@@ -520,13 +520,15 @@ export default function CityBlock({
         error !== null && data === undefined && refused[at] !== true,
     );
     if (unread !== undefined) return <BlockFailure error={unread.error} />;
-    return (
+    // One the reader may not have has no answer, and then not all read nothing.
+    return single.some(({ data }) => (data?.data.rows.length ?? 0) > 0) ? (
+      <BlockEmpty>{NO_PLACES}</BlockEmpty>
+    ) : (
       <BlockEmpty
         filtered
+        dated={held.now.dated}
         nothing={single.every(({ data }) => data?.data.rows.length === 0)}
-      >
-        No points in this period.
-      </BlockEmpty>
+      />
     );
   }
   const csv =

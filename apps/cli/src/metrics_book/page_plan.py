@@ -27,8 +27,9 @@ metric and three more for its totals. A dataset with row rules merges only withi
 period, so there every number, sparkline and trend reads its comparison in a query of
 its own. Guide figures are left out, a long monthly trend can share a part month with
 its comparison, a weekly trend over a period to date can share a week with the period
-before in its last days, and a year to date read in the last days of a year keeps its
-sparkline windows apart, so a page can need more queries than counted here. `mb
+before in its last days, as can a monthly one that a short period opens by week, and a
+year to date read in the last days of a year keeps its sparkline windows apart, so a
+page can need more queries than counted here. `mb
 check` therefore warns from `WARN_PAGE_QUERIES` up, and `mb pages plan` against a
 running stack gives the exact plan. `apps/api/src/services/page-plan-cases.json`
 holds the cases both sides must count alike."""
@@ -71,6 +72,7 @@ def plan_page(
     compare: str,
     entity: bool,
     header: Sequence[object] | None = None,
+    image: bool = False,
     ruled: Collection[str] = frozenset(),
     period: str = "month_to_date",
 ) -> list[PlannedQuery]:
@@ -81,8 +83,8 @@ def plan_page(
     read plans a table (a dataset holds its rows and no record key changes
     its query), `compare` the shell's default comparison, `entity` whether the
     page is for one entity, `header` the metrics its top shows, None when it
-    reads nothing there, `ruled` the datasets with row rules, and `period` the
-    shell's default period.
+    reads nothing there, `image` whether it shows a picture, `ruled` the
+    datasets with row rules, and `period` the shell's default period.
     """
     comparing = compare != "none"
     own: list[PlannedQuery] = []
@@ -108,6 +110,9 @@ def plan_page(
     if header is not None:
         priority = 1
         own.append(PlannedQuery(0, ("header",)))
+        if image:
+            blocks = sum(len(section.get("blocks", [])) for section in sections)
+            own.append(PlannedQuery(blocks + 1, ("header",)))
         for metric in refs(list(header)):
             field = date(metric)
             if field is not None:
@@ -377,9 +382,12 @@ def statement_refs(
 
 
 def blocks_to_move(planned: Sequence[PlannedQuery]) -> list[str]:
-    """The blocks whose queries fall past the bound, as the API names them."""
+    """The blocks whose queries fall past the bound, as the API names them. The
+    top's picture is read last and stands on every tab: it cannot move."""
+    movable = [
+        query for query in planned if query.priority == 0 or query.blocks != ("header",)
+    ]
+    bound = MAX_PAGE_QUERIES - (len(planned) - len(movable))
     return list(
-        dict.fromkeys(
-            block for query in planned[MAX_PAGE_QUERIES:] for block in query.blocks
-        )
+        dict.fromkeys(block for query in movable[bound:] for block in query.blocks)
     )

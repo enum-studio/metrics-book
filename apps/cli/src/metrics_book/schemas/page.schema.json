@@ -91,6 +91,12 @@
           "description": "A dimension drawn as a chip beside the name.",
           "examples": ["orders.status"]
         },
+        "image": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension that holds a small picture of the entity as text, such as data:image/webp;base64,..., at most 200,000 characters. It stands beside the name, and the name's initials where there is none. It is read last, on its own. A page that fills the window shows none.",
+          "examples": ["stores.photo"]
+        },
         "facts": {
           "type": "array",
           "minItems": 1,
@@ -202,6 +208,11 @@
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
       "examples": [["by-market", "margin-bridge"]]
+    },
+    "search": {
+      "description": "Keeps the page out of search with false. On an entity page its entities are not found by name either. Leave it out otherwise: a page whose key or name field carries a policy tag is never searched by name.",
+      "const": false,
+      "examples": [false]
     },
     "audience": {
       "description": "Who sees the page: the string everyone, or the role names that may.",

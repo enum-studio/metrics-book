@@ -1032,6 +1032,13 @@ or month, the steps an author opens a page on.
 - **A step is offered where it gives 3 to 120 points.** Fewer is no line, and
   more is a line nobody reads a point on. The author's own step always stays,
   so a chart never loses the picture it was made for.
+- **A chart never opens on one or two points if it can help it.** Seven days by
+  month is a single point on an empty chart. Where the page's period gives the
+  author's step fewer than three, the chart opens on the finest step it offers
+  that gives three or more, and compares as a chart of that step does. The
+  author's step stays in the menu. A `window`, `grain_switch: false` and a
+  `draw` script keep the author's step, since each was made for it, and so does
+  a period no step gives three points, such as yesterday.
 - **A chart with a `window` keeps its stretch of time.** Thirteen months by
   week is the same thirteen months, from the start of the week that holds the
   first day. Reading thirteen weeks instead would answer another question.
@@ -1180,6 +1187,12 @@ table on one row. The first number of one product stood 557 px down the page at
   not hold. The query states neither a period nor the page's filters: an order's
   status is true on a day nothing was sold. A metric is read for the page's period
   and filters, as its tile is.
+- **`image:` puts one small picture beside the name.** It is read on its own and last,
+  so it slows no number, and its place is held from the start, so no line moves. It
+  is drawn on a canvas: the app's rules still refuse a `data:` image. No picture,
+  a masked one and a failed read all show the name's initials, on screen and in a
+  file, and none of them is an error. On a phone it stands beside the page's name,
+  so the entity's own name keeps its whole line.
 - **A file says of the entity what the screen says.** Its page read answers the name,
   the status and the facts by the entity's key alone, as the export recorded that
   query (`docs/security/threat_model.md`, page exports), so an entity with no row in

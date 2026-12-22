@@ -240,8 +240,10 @@ describe("a page's blocks as asks", () => {
   it("asks a trend's ranges as their own series at its grain, a month trend against last year, without a comparison when told", async () => {
     const { asks } = await pageAsks(
       context([
-        { trend: { metrics: [SALES], grain: "month" } },
+        // One month by month opens by day, unless no other step is offered.
+        { trend: { metrics: [SALES], grain: "month", grain_switch: false } },
         { trend: { metrics: [ORDERS], compare: false } },
+        { trend: { metrics: [SALES], grain: "month", compare: false } },
       ]),
       lookups,
     );
@@ -260,6 +262,7 @@ describe("a page's blocks as asks", () => {
         ),
       ],
       ["0.1", "trend:0:current", seriesAql("orders", DATE, range, "day")],
+      ["0.2", "trend:0:current", seriesAql("net_sales", DATE, range, "day")],
     ]);
   });
 
@@ -949,6 +952,24 @@ describe("a page's blocks as asks", () => {
       metric: "net_sales",
       range,
       input: scoped,
+    });
+    // Its picture is the page's last read, by the entity alone.
+    const pictured = await pageAsks(
+      context(blocks, {
+        parameter,
+        header: { ...header, image: "photos.photo" },
+      }),
+      lookups,
+    );
+    expect(pictured.asks.filter(({ part }) => part !== "image")).toEqual(asks);
+    expect(pictured.asks.find(({ part }) => part === "image")).toMatchObject({
+      block: "header",
+      priority: 2,
+      dataset: "sales",
+      aql: "explore { dimensions { entity_key: orders.id, value_0: photos.photo } }",
+      limit: 2,
+      input: { ...scoped, filters: scoped.filters.slice(1) },
+      entityRead: true,
     });
     // An export's queries all carry its filters.
     const exported = await pageAsks(

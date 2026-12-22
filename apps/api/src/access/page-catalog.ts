@@ -555,6 +555,7 @@ const page = z
       .strictObject({
         dataset: name,
         status: fieldName.optional(),
+        image: fieldName.optional(),
         facts: z
           .array(
             z.union([
@@ -589,6 +590,8 @@ const page = z
     exports: exportsSchema,
     csv: z.boolean(),
     audience,
+    /** Keeps the page, and on an entity page its entities' names, out of search. */
+    search: z.literal(false).optional(),
     labels: labels.optional(),
     reading_minutes: readingMinutes.optional(),
     /**

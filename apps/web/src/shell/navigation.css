@@ -3,10 +3,11 @@
   background-color: var(--mb-surface);
 }
 
-/* In dark mode, on a page with no inset, the phone's top bar and the filters
-   belong to the page: on `surface` they would read as one more card, or as the
+/* In dark mode, on a page with no inset, the phone's top bar, its Settings
+   picker and the filters belong to the page: on `surface` they would read as one more card, or as the
    sidebar running on over the top. `:where` keeps the glass material's grounds. */
 .dark:where([data-page-inset="none"]) header.look-rail,
+.dark:where([data-page-inset="none"]) .phone-settings,
 .dark:where([data-page-inset="none"]) .filter-bar,
 .dark:where([data-page-inset="none"]) .filter-actions,
 .dark:where([data-page-inset="none"])

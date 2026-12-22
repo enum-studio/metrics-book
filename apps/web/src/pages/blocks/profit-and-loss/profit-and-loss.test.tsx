@@ -191,7 +191,7 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
       "32.5%",
       "32.0%",
       "",
-      expect.stringContaining("3.3 pt"),
+      expect.stringContaining("3.3 pp"),
     ],
   ]);
   const returns = [...document.querySelectorAll("tbody tr")][5];

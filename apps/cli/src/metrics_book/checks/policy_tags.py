@@ -494,20 +494,20 @@ def _entity_keys_tagged(
     """Refuses a link whose key carries a policy tag, whether metric_values.yml
     declares the key or it has the name of the page's parameter: its value goes
     into the address of the page it opens, and a masked one opens nothing."""
+    # A dimension written in a dataset goes by the model it names.
     dimensions = [
-        (f"{block.name}.{field.name}", field)
+        (f"{field.model or block.name}.{field.name}", field)
         for block in blocks
         for field in block.fields
-        if block.kind == "model" and field.kind == "dimension"
+        if field.kind == "dimension"
     ]
     declared = read_metric_values(root / "semantic").get(ENTITY_KEYS)
     declared = declared if isinstance(declared, dict) else {}
     path = root / "semantic" / METRIC_VALUES
     for key, parameter in sorted(declared.items()):
         # The key and the field the page itself is read by hold the same values.
-        for name in (
-            key,
-            *(name for name, field in dimensions if field.name == parameter),
+        for name in dict.fromkeys(
+            (key, *(name for name, field in dimensions if field.name == parameter))
         ):
             if tags := sorted(tags_of(name)):
                 file = path.relative_to(root).as_posix()
@@ -533,14 +533,16 @@ def _entity_keys_tagged(
             # A row can open its page by its model's own key in place of the
             # field the table is written with.
             # A bare name is that of any field so named.
-            for name in (
-                *([key] if model else ()),
-                *(
-                    name
-                    for name, field in dimensions
-                    if (field.primary_key and field.owner == model and name != key)
-                    or (not model and field.name == key)
-                ),
+            for name in dict.fromkeys(
+                (
+                    *([key] if model else ()),
+                    *(
+                        name
+                        for name, field in dimensions
+                        if (field.primary_key and field.owner == model)
+                        or (not model and field.name == key)
+                    ),
+                )
             ):
                 if key in declared or not (tags := sorted(tags_of(name))):
                     continue

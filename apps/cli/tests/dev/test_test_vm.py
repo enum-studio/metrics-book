@@ -999,6 +999,51 @@ class Runs:
             run.wait(timeout=20)
 
 
+@pytest.mark.parametrize("options", [(), ("--exclusive",)])
+def test_a_run_killed_by_its_name_leaves_no_slot_held(
+    repo_root: Path, tmp_path: Path, options: tuple[str, ...]
+) -> None:
+    """`pkill -f` meets the shell that waits for the limit too, as it has the
+    script's own command line. Its sleep lives on, and must hold nothing."""
+    limit = "sleep 1234"
+    vm = Runs(repo_root, tmp_path, "2", {"MB_TEST_LIMIT_SECONDS": limit.split()[1]})
+
+    def sleeps() -> dict[int, int]:
+        listed = subprocess.run(
+            ["ps", "-A", "-o", "pid=,ppid=,args="],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        rows = [line.split(None, 2) for line in listed.splitlines()]
+        return {int(pid): int(parent) for pid, parent, args in rows if args == limit}
+
+    before = sleeps()
+
+    def timer() -> dict[int, int]:
+        return {pid: at for pid, at in sleeps().items() if pid not in before}
+
+    try:
+        vm.proof("A", *options)
+        vm.until(vm.running("A"))
+        vm.until(lambda: len(timer()) == 1)
+        [(left, watchdog)] = timer().items()
+        assert not vm.slot_free(1)
+        os.kill(watchdog, signal.SIGTERM)
+        vm.runs["A"].terminate()
+        vm.runs["A"].wait(timeout=20)
+        assert left in timer()
+        assert vm.slot_free(1)
+        if options:
+            assert vm.slot_free(2)
+        with (vm.checkouts / f"{'a' * 40}.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        vm.stop()
+        for pid in timer():
+            os.kill(pid, signal.SIGTERM)
+
+
 def test_an_exclusive_run_waits_for_every_slot_and_runs_behind_it_wait_too(
     repo_root: Path, tmp_path: Path
 ) -> None:

@@ -284,16 +284,23 @@ it("shows scored links, six counted foldable groups and all results on request",
   await tick();
   expect(text()).toContain("Top result");
   expect(text()).not.toContain("0.50");
-  expect(text()).toContain("Search used words only.");
+  // How the search works is no reader's business.
+  expect(text()).not.toContain("Search used words only.");
   expect(text()).toContain("More results exist");
   expect(groups()).toEqual([
+    "Reports1",
     "Metrics6",
     "Terms2",
     "Datasets1",
     "Fields1",
     "Tables1",
-    "Reports1",
   ]);
+  const more = document.querySelector("main details");
+  expect(more?.hasAttribute("open")).toBe(false);
+  expect(more?.querySelector("summary")?.textContent).toBe("More 3");
+  expect(
+    [...(more?.querySelectorAll("h2") ?? [])].map((each) => each.textContent),
+  ).toEqual(["Datasets1", "Fields1", "Tables1"]);
   expect(
     document.querySelectorAll('main a[href="/catalog/metrics/shop/sales_1"]')
       .length,
@@ -317,6 +324,43 @@ it("shows scored links, six counted foldable groups and all results on request",
   ).not.toBeNull();
 });
 
+const partner = (key: string, name: string, summary = "Partner") => ({
+  kind: "entity" as const,
+  id: `entity:partners/${key}`,
+  name,
+  score: 2.9,
+  summary,
+  aliases: [],
+  from_template: false,
+});
+
+it("puts what carries the name first, linked to its page, and no other top result", async () => {
+  await open({
+    ...answer,
+    anchors: [
+      partner("AE:12", "Harbour Club", "Partner · AE:12"),
+      partner("QA:3", "Harbour Club", "Partner · QA:3"),
+      ...answer.anchors,
+    ],
+    unsearched: ["Order"],
+  });
+  await tick();
+  expect(groups()[0]).toBe("By name2");
+  expect(text()).not.toContain("Top result");
+  expect(text()).toContain("Partner · QA:3");
+  // It found names: what it could not look through is no news.
+  expect(text()).not.toContain("Not searched by name");
+  expect(
+    document.querySelector('main a[href="/pages/partners/AE%3A12"]'),
+  ).not.toBeNull();
+});
+
+it("says what it could not search by name when it found none", async () => {
+  await open({ ...answer, anchors: [], unsearched: ["Order"] });
+  await tick();
+  expect(text()).toContain("Not searched by name: Order.");
+});
+
 it("says there is no strong match below 0.5", async () => {
   await open({
     ...answer,
@@ -329,7 +373,7 @@ it("says there is no strong match below 0.5", async () => {
 
 it("invites an empty query and explains an empty result", async () => {
   const router = await open({ ...answer, anchors: [] }, "/search");
-  expect(text()).toContain("Search the catalog");
+  expect(text()).toContain("Find something by its name");
   await act(async () => {
     await router.navigate({ to: "/search", search: { q: "sales" } });
   });
@@ -377,7 +421,7 @@ it("opens an explicitly empty public search and fetches results after a query", 
   try {
     const router = await open(answer, "/search?q=");
     await tick();
-    expect(text()).toContain("Search the catalog");
+    expect(text()).toContain("Find something by its name");
     expect(requests).toEqual([]);
     await act(async () => {
       await router.navigate({ to: "/search", search: { q: "net sales" } });

@@ -197,6 +197,7 @@ it("reads what a page says of its entity without the page's period or filters, a
       header: {
         dataset: "sales",
         status: "stores.stage",
+        image: "stores.photo",
         facts: [
           { dimension: "stores.city", label: "City" },
           { metric: "revenue", dataset: "sales" },
@@ -225,6 +226,11 @@ it("reads what a page says of its entity without the page's period or filters, a
     {
       dataset: "sales",
       aql: "explore { dimensions { entity_key: orders.store, entity_name: stores.name, value_0: stores.stage, value_1: stores.city } }",
+      filters: [entity],
+    },
+    {
+      dataset: "sales",
+      aql: "explore { dimensions { entity_key: orders.store, value_0: stores.photo } }",
       filters: [entity],
     },
     {

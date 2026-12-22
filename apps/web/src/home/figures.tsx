@@ -129,6 +129,8 @@ export function useFigure(target: string, place: number | null) {
   const error = failed?.error ?? last;
   return {
     answer: values.data,
+    /** The metric has no values to read, so nothing is on its way. */
+    empty: metric.data !== undefined && block === undefined,
     // The catalog's format, as the values page formats its headline.
     format: metric.data?.format ?? values.data?.format ?? null,
     failure:
@@ -214,7 +216,7 @@ export function PinnedFigure({
   label: string;
 }) {
   const brand = useQuery(brandQuery);
-  const { answer, format } = figure;
+  const { answer, empty, format } = figure;
   const raw = answer?.headline.value ?? null;
   const full =
     raw === null || brand.data === undefined
@@ -230,8 +232,15 @@ export function PinnedFigure({
     <span className="mt-1 flex w-full min-w-0 flex-col gap-1">
       <span
         className="flex min-h-7 flex-wrap items-baseline gap-x-2"
-        data-home-value={answer === undefined ? "none" : "ready"}
+        data-home-value={
+          empty ? "empty" : answer === undefined ? "none" : "ready"
+        }
       >
+        {empty && (
+          <span className="text-meta leading-7 text-ink-secondary">
+            No values available yet
+          </span>
+        )}
         {answer !== undefined && brand.data !== undefined && (
           <>
             <span
