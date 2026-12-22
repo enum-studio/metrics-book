@@ -1,13 +1,17 @@
-import { drawnAlone } from "@metrics-book/charts/block-view";
+import {
+  drawnAlone,
+  PICTURE_MARGIN,
+  PICTURE_WIDTHS,
+  PICTURE_WINDOWS,
+} from "@metrics-book/charts/block-view";
 import { createContext, useContext, type ReactNode } from "react";
 import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
-import { PICTURE_WIDTHS } from "../../reports/preview-parameters";
 import type { Theme } from "../../shell/theme";
 import type { Page } from "../data";
 import { exportResult } from "../export-menu";
+import { inFormat } from "../export-formats";
 import type { FilterSearch } from "../filters";
-import { inputsOf } from "./types";
 
 /**
  * The page as its reader has it on screen, for a block's picture: its path,
@@ -30,7 +34,13 @@ export const PictureScope = createContext<PictureScope | undefined>(undefined);
  * of a block provides it.
  */
 export const PictureSheet = createContext<
-  { words: readonly string[]; width: number } | undefined
+  | {
+      words: readonly string[];
+      width: number;
+      /** An entity page's: which entity, ahead of the filters. */
+      entity?: ReactNode;
+    }
+  | undefined
 >(undefined);
 
 /** In a picture, what a control it leaves out had chosen, such as the metric shown, as plain text. */
@@ -46,11 +56,7 @@ export function PictureChoice({ children }: { children: ReactNode }) {
 /** The title of the section the block stands in, for a block without a title of its own. */
 export const PictureSection = createContext<string | undefined>(undefined);
 
-/** The windows a picture may be laid out for, as the api takes them. */
-const PICTURE_WINDOWS = { least: 320, most: 4000 };
-
-/** The margin round a block in its picture, as the renderer adds it (PICTURE_MARGIN in jobs/report_previews.py). */
-export const PICTURE_MARGIN = 24;
+export { PICTURE_MARGIN };
 
 /**
  * The element whose width is the block's on screen: the block's own wrapper,
@@ -81,8 +87,10 @@ export function pictureWidth(element: Element | null) {
   );
 }
 
-const within = (value: number, { least, most }: typeof PICTURE_WIDTHS) =>
-  Math.min(most, Math.max(least, Math.round(value)));
+const within = (
+  value: number,
+  { least, most }: { least: number; most: number },
+) => Math.min(most, Math.max(least, Math.round(value)));
 
 /** The block a picture shows, by its place on the page, and the name its file takes. */
 export type PicturedBlock = { place: string; name: string };
@@ -90,18 +98,18 @@ export const PicturedBlock = createContext<PicturedBlock | undefined>(
   undefined,
 );
 
-/** Whether a block of this kind can be a picture, and the page and the block both list png among their exports. */
+/** Whether a block of this kind can be a picture: the page lists png, as the api asks, and the block belongs in a png by the page's rule. */
 export function picturable(
   page: Page | undefined,
   kind: string,
   inputs: unknown,
 ) {
-  if (page === undefined || !page.exports.includes("png") || !drawnAlone(kind))
-    return false;
-  const own = inputsOf(inputs).exports;
-  return own === undefined
-    ? true
-    : Array.isArray(own) && own.some((format) => format === "png");
+  return (
+    page !== undefined &&
+    page.exports.includes("png") &&
+    drawnAlone(kind) &&
+    inFormat(page, { [kind]: inputs }, "png")
+  );
 }
 
 /** How long a picture is waited for, as the CLI waits for a page export. */
@@ -186,12 +194,14 @@ export async function blockPicture(
 }
 
 /** Saves a file under a name made safe for every system. */
+/** A file's name from a title, which may hold what no file name does. */
+export const fileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, " ");
+
 export function saveFile(file: Blob, name: string) {
   const url = URL.createObjectURL(file);
   const anchor = document.createElement("a");
   anchor.href = url;
-  // A title may hold what no file name does.
-  anchor.download = name.replace(/[\\/:*?"<>|]+/g, " ");
+  anchor.download = fileName(name);
   anchor.click();
   URL.revokeObjectURL(url);
 }

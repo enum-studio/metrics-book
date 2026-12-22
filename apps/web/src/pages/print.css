@@ -28,10 +28,10 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
 /*
  * A block's picture is its frame: the block at the width its reader has it,
  * with this margin on every side. The renderer counts the same margin
- * (PICTURE_MARGIN in jobs/report_previews.py, and in blocks/block-image.tsx).
+ * (PICTURE_MARGIN in packages/charts/src/block-view.ts).
  */
 [data-picture-frame] {
-  padding: 24px;
+  padding: var(--mb-space-6);
   background: var(--mb-surface);
 }
 /* A guide's one column is a reading measure, which a frame is wider than. */

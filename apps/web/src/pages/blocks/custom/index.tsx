@@ -30,6 +30,7 @@ import {
 import { scopedInput, type BlockProps } from "../types";
 import { BlockToolsHint } from "../../hint";
 import { DownloadText, useCsvOffered } from "../download-csv";
+import { fileName } from "../block-image";
 import { DownloadMenu } from "../download-menu";
 import { drawnCsv } from "./csv";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
@@ -412,7 +413,9 @@ export function CustomFrame({
                 csv={{
                   kind: "link",
                   href: file.href,
-                  name: file.href.startsWith("data:") ? `${name}.csv` : "",
+                  name: file.href.startsWith("data:")
+                    ? fileName(`${name}.csv`)
+                    : "",
                 }}
               />
             ) : (

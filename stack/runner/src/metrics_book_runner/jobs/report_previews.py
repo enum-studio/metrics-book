@@ -58,7 +58,8 @@ PPTX_MAX_BYTES = 50 * 1024 * 1024
 # 160 to 2,000 pixels as the api checks, laid out for the reader's window, with
 # a margin on every side (print.css, [data-picture-frame]), at twice that scale,
 # so it is at most 4,096 pixels wide; a long table may run tall, never past
-# Chromium's texture.
+# Chromium's texture. The bounds are set once in packages/charts/src/block-view.ts;
+# these are a second check of them, kept on purpose.
 BLOCK_WIDTHS = range(160, 2001)
 WINDOW_WIDTHS = range(320, 4001)
 PICTURE_MARGIN = 24

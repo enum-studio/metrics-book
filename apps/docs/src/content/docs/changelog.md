@@ -35,8 +35,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The Download icon is on every block: tiles, trends, waterfalls, statements, alerts,
   records and a guide's figures, as well as tables, pivots and maps. A drawn block
   (`draw:` or `custom`) gets it too, from the numbers the host already holds.
+  Present shows no icon on any block.
 - `mb.csv(rows)` gives a drawn block that icon where the host holds no rows of its
-  own: an array of rows, the first the headings.
+  own: an array of rows, the first the headings, up to a million cells and 50
+  million characters.
 
 **What changes without a choice**
 

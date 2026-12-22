@@ -6,11 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PageDefinition } from "../definition-context";
 import type { Page } from "../data";
 import { BlockCsv, CsvLines } from "./block-csv";
-import { PictureScope, picturable } from "./block-image";
+import { fileName, PictureScope, picturable } from "./block-image";
 import { BlockChoicesContext, useBlockView } from "../block-choices";
 import { BlockIdContext } from "../page-read";
 import { NothingDrawn } from "../../shell/states";
-import { PreviewIdentity } from "../preview-context";
+import { Presenting, PreviewIdentity } from "../preview-context";
 import { DownloadCsv } from "./download-csv";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -396,3 +396,34 @@ it.each(["service_account", "person"] as const)(
     expect(link?.hidden).toBe(true);
   },
 );
+
+it("draws no icon in Present, with a picture and a CSV to offer", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => {
+    root?.render(
+      <PageDefinition.Provider
+        value={{ csv: true, exports: ["png"] } as unknown as Page}
+      >
+        <PictureScope.Provider value={SCOPE}>
+          <Presenting.Provider value={true}>
+            <BlockCsv
+              name="Visits"
+              inputs={{}}
+              picture={{ place: "0.1", name: "Visits" }}
+            >
+              <CsvLines headings={["metric"]} lines={[["Visits"]]} />
+            </BlockCsv>
+            <QueryClientProvider client={new QueryClient()}>
+              <DownloadCsv csv="/api/v1/query-results/stored.csv" />
+            </QueryClientProvider>
+          </Presenting.Provider>
+        </PictureScope.Provider>
+      </PageDefinition.Provider>,
+    );
+  });
+  expect(document.querySelector("[data-download], a[download]")).toBeNull();
+});
+
+it("names a file without what a file name cannot hold, for a picture and a drawing's CSV alike", () => {
+  expect(fileName('Sales / UK: "best"?.csv')).toBe("Sales   UK   best .csv");
+});

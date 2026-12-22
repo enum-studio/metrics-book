@@ -175,6 +175,8 @@ async function draw(
   lines: string,
   /** What a query of a block's own is answered; without it, no block may ask one. */
   own?: (aql: string) => object,
+  /** What the page holds beyond its sections. */
+  more: Partial<Page> = {},
 ) {
   served.answer = async (request) => {
     const path = new URL(request.url).pathname;
@@ -198,6 +200,7 @@ async function draw(
   });
   client.setQueryData(pageQuery(PAGE.path, "renderer").queryKey, {
     ...PAGE,
+    ...more,
     exports: ["png"],
     reference_date: "2026-11-24",
     metric_descriptors: { viewer: "person:viewer", items },
@@ -288,6 +291,53 @@ it("draws a block's picture alone in its frame, with its title and the words of 
     expect(span.classList).toContain("whitespace-nowrap");
   // The sheet adds no margin: the frame's is the picture's (print.css).
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
+});
+
+it("names the entity of an entity page's picture as its title does, from the page's one read", async () => {
+  const named = {
+    ...answer(0),
+    columns: [
+      {
+        name: "entity_key",
+        adhoc: true,
+        fieldName: "entity_key",
+        isMeasure: false,
+        label: "Partner",
+      },
+      {
+        name: "entity_name",
+        adhoc: true,
+        fieldName: "entity_name",
+        isMeasure: false,
+        label: "Name",
+      },
+    ],
+    result: {
+      fields: ["entity_key", "entity_name"],
+      records: [["P-1", "Acme Ltd"]],
+    },
+  };
+  await draw(
+    [{ title: "Headline", blocks: [{ kpi_tiles: { metrics: [SALES] } }] }],
+    { block: "0.0", width: 343 },
+    line({ block: "header", part: "entity", answer: named }) +
+      line({ block: "0.0", part: "tile:0:current", answer: answer(1200) }) +
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }),
+    undefined,
+    {
+      parameter: {
+        name: "partner",
+        dimension: "shop.partner",
+        value: "P-1",
+        choices: { dataset: "shop", label: "shop.partner_name" },
+      },
+    },
+  );
+  await vi.waitFor(() => {
+    expect(document.querySelector("[data-picture-entity]")?.textContent).toBe(
+      "Partner: Acme Ltd",
+    );
+  });
 });
 
 it("draws a picture as wide as the columns a reader would scroll to", async () => {

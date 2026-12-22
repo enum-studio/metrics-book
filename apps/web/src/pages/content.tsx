@@ -49,6 +49,7 @@ import type { PageFilters } from "./filters";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
+import { PictureEntity } from "./page-head";
 import { placement } from "./layout/placement";
 import { useLayoutWidth } from "./layout/width";
 import { TitlePart } from "./layout/title-part";
@@ -207,9 +208,11 @@ const UNTITLED: Readonly<Record<string, string>> = {
 function PictureHeader({
   title,
   words,
+  entity,
 }: {
   title: string | undefined;
   words: readonly string[];
+  entity: ReactNode;
 }) {
   return (
     <header
@@ -219,8 +222,9 @@ function PictureHeader({
       {title !== undefined && title !== "" && (
         <p className="font-semibold text-ink">{title}</p>
       )}
-      {words.length > 0 && (
+      {(words.length > 0 || entity !== undefined) && (
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-secondary">
+          {entity !== undefined && <span data-picture-entity>{entity}</span>}
           {/* A short phrase, such as a period, stays whole on one line. The
               gap parts them: a sign between two could end a line alone. */}
           {words.map((word) => (
@@ -286,7 +290,11 @@ function PictureFrame({
       className="col-span-full"
       style={{ width: picture.width + hidden + 2 * PICTURE_MARGIN }}
     >
-      <PictureHeader title={title} words={picture.words} />
+      <PictureHeader
+        title={title}
+        words={picture.words}
+        entity={picture.entity}
+      />
       {children}
     </div>
   );
@@ -784,7 +792,15 @@ function PageBody({
   const picture =
     pictureWidth === undefined
       ? undefined
-      : { words: filterWords, width: pictureWidth };
+      : {
+          words: filterWords,
+          width: pictureWidth,
+          // An entity page's picture says which entity, as its title does.
+          entity:
+            parameter === null ? undefined : (
+              <PictureEntity page={page} filters={filters} />
+            ),
+        };
   // A page with sub pages: its tabs are part of the title's header where the
   // layout puts them there. An entity's header carries its facts on a line of
   // their own, so its tabs stand apart, unless the facts stand inline.

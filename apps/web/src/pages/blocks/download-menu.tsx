@@ -17,7 +17,7 @@ import {
 import { Refused } from "../../admin/ui";
 import { Popover } from "../../shell/popover";
 import { BlockChoicesContext } from "../block-choices";
-import { PreviewIdentity } from "../preview-context";
+import { Presenting, PreviewIdentity } from "../preview-context";
 import {
   blockPicture,
   PictureScope,
@@ -123,9 +123,12 @@ export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
     }
   };
   const previewed = useContext(PreviewIdentity) !== undefined;
+  // Present shows the page to a room, with nothing to press on a block.
+  const presenting = useContext(Presenting);
   // Nothing to offer: no picture here and no file.
   const offers =
     !previewed &&
+    !presenting &&
     (csv !== undefined || (scope !== undefined && pictured !== undefined));
   const drawn = useContext(MenuDrawn);
   useLayoutEffect(() => (offers ? drawn?.() : undefined), [offers, drawn]);

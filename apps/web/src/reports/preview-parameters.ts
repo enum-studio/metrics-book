@@ -1,5 +1,6 @@
-/** The widths a block's picture may be drawn at, as the api takes them: a phone's block to a wide screen's. */
-export const PICTURE_WIDTHS = { least: 160, most: 2000 };
+import { PICTURE_WIDTHS } from "@metrics-book/charts/block-view";
+
+export { PICTURE_WIDTHS };
 
 export function previewParameters(
   search: string,

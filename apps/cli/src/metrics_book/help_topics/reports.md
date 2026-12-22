@@ -91,7 +91,8 @@ Book's own. `Anfra` is the SDK's name; `mb` is ours.
 - `await mb.csv(rows)`, in a `custom` block or a drawn pivot with several
   metrics, gives the block a Download icon whose Download CSV holds the rows
   you hand over: an array of rows, the first the headings, each cell
-  text, a number, true, false or null. Nothing is saved until the reader presses it.
+  text, a number, true, false or null, up to a million cells and 50 million
+  characters. Nothing is saved until the reader presses it.
 - `mb.open(key)` opens the entity page declared in `link`, and
   `mb.open(key, "people/[member]")` one listed in `links`, from a click.
 

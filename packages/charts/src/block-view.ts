@@ -33,6 +33,17 @@ export const drawnAlone = (kind: string) =>
   !GUIDE_FIGURES.includes(kind) && !GUIDE_WORDS.includes(kind);
 
 /**
+ * A block's picture, as the web asks for it and the api takes it: drawn at the
+ * width of the block on its reader's screen, from a phone's block to a wide
+ * screen's, laid out for the reader's window, with a margin on every side
+ * (`--mb-space-6` in print.css). The runner and the database check the same
+ * bounds again (report_previews.py, `page_export_width`).
+ */
+export const PICTURE_WIDTHS = { least: 160, most: 2000 } as const;
+export const PICTURE_WINDOWS = { least: 320, most: 4000 } as const;
+export const PICTURE_MARGIN = 24;
+
+/**
  * What a reader may choose: one of the values the block's own definition
  * offers, several of them, or, where only the data knows them, any text of
  * this form.

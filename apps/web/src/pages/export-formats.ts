@@ -13,9 +13,9 @@ export const exportFormat = (value: unknown) =>
   FORMATS.find((format) => format === value);
 
 /** Whether a block belongs in this format of the page; every block does with no format. */
-function inFormat(
+export function inFormat(
   page: Page,
-  block: Page["sections"][number]["blocks"][number],
+  block: Readonly<Record<string, unknown>>,
   format?: ExportFormat,
 ) {
   if (format === undefined) return true;

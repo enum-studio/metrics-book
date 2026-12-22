@@ -31,14 +31,16 @@ records of a type on an entity that the block lists under `records:`, for up to
 key, pageSize, cursor})` lists a listed type's records by filter, a page at a
 time, most recently updated first; read on with `next_cursor` until it is null. `mb.valueName(value, "orders.channel")` gives
 the name pages show for a stored value; query and filter by the stored one. Every
-block with numbers or rows shows a Download icon, drawn or not, unless it or
-its page says `csv: false`. Its menu offers Download CSV, and Download image
-where `exports` holds `png`, and a page or project that sets `exports` itself
-lists `png` too. `csv: false`, or a block without numbers such as a drawing
-that never calls `mb.csv`, leaves the image alone in the menu. Text and a block
-that drew nothing have no icon. Tiles that
-several blocks share in one dashboard row have no picture. In a `custom` block, and in a drawn pivot with several metrics,
-`mb.csv(rows)` gives the block that icon: an array of rows, the first the headings. For a `trend`,
+block with numbers or rows shows a Download icon, drawn or not. Its menu
+offers Download CSV, and Download image where `exports` holds `png`, and a page
+or project that sets `exports` itself lists `png` too. `csv: false` on the block
+or its page takes out Download CSV alone, as does a block without numbers such
+as a drawing that never calls `mb.csv`: the icon goes only where there is no
+picture either. Text, a block that drew nothing and every block in Present have
+no icon. Tiles that several blocks share in one dashboard row have no picture.
+In a `custom` block, and in a drawn pivot with several metrics,
+`mb.csv(rows)` gives the block that icon: an array of rows, the first the
+headings, up to a million cells and 50 million characters. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow, and not who wrote it.
 A record from `mb.records` or `mb.recordList` names its writer in `author_name`,

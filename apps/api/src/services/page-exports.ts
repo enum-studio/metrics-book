@@ -18,7 +18,11 @@ import {
   withBlockChoices,
   type Range,
 } from "@metrics-book/charts/page-filters";
-import { drawnAlone } from "@metrics-book/charts/block-view";
+import {
+  drawnAlone,
+  PICTURE_WIDTHS as WIDTHS,
+  PICTURE_WINDOWS,
+} from "@metrics-book/charts/block-view";
 import { pageExport } from "../db/schema.js";
 import { randomUUID } from "node:crypto";
 import type { Authorizer } from "../access/authorize.js";
@@ -74,16 +78,19 @@ type Sections = PageAnswer["sections"];
 const PLACE_RULE =
   "A PNG draws one block, named by its place on the page as `<section>.<block>`, both counted from 0.";
 
-/** The widths a picture may be drawn at, in pixels: a phone's block to a wide screen's. */
-const WIDTHS = { least: 160, most: 2000 };
 const WIDTH_RULE = `A PNG is drawn at the width of its block on your screen: a whole number of pixels from ${String(WIDTHS.least)} to ${String(WIDTHS.most)}.`;
 
 /**
  * The reader's window, which decides whether a block is laid out for a phone
- * or a desktop; the block keeps its own width inside it. `margin` is the
- * picture's own on both sides (PICTURE_MARGIN in jobs/report_previews.py).
+ * or a desktop; the block keeps its own width inside it. A caller that names
+ * no window gets a phone's or a desktop's.
  */
-const WINDOWS = { least: 320, most: 4000, phone: 480, desktop: 1280 };
+const WINDOWS = {
+  least: PICTURE_WINDOWS.least,
+  most: PICTURE_WINDOWS.most,
+  phone: 480,
+  desktop: 1280,
+};
 const WINDOW_RULE = `A PNG is laid out for the window its reader has: a whole number of pixels from ${String(WINDOWS.least)} to ${String(WINDOWS.most)}.`;
 
 /** The window for a caller that names only the block's width: a phone's for a phone's block, else a desktop's. */

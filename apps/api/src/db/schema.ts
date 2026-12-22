@@ -3556,6 +3556,7 @@ export const pageExport = pgTable(
       "page_export_block",
       sql`(${table.format}='png') = (${table.block} is not null) and (${table.block} is null or ${table.block} ~ '^(0|[1-9][0-9]{0,3})[.](0|[1-9][0-9]{0,3})$')`,
     ),
+    // A second check of the bounds packages/charts/src/block-view.ts sets.
     check(
       "page_export_width",
       sql`(${table.format}='png') = (${table.width} is not null) and (${table.width} is null or ${table.width} between 160 and 2000)`,
