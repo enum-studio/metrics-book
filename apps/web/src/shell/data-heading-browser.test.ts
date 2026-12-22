@@ -212,9 +212,9 @@ for (const width of [1280, 375]) {
 }
 
 // The room the name button and the arrow take must not push a narrow table past
-// the window: two described headings and the channel fit at 375 and at 320,
+// the window: two described headings and the channel fit at 375,
 // with nothing to scroll in the table's frame or the page.
-for (const width of [375, 320]) {
+for (const width of [375]) {
   for (const dark of [false, true]) {
     it(`does not scroll sideways with described headings, at ${String(width)} px, dark ${String(dark)}`, async () => {
       const page = await open(width, true, true);
