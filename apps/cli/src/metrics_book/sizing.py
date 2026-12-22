@@ -1311,3 +1311,204 @@ def write_file(path: Path, text: str, *, mode: int = 0o644) -> None:
     except BaseException:
         Path(staged).unlink(missing_ok=True)
         raise
+
+
+# `mb sizing check` compares three things: what apply would write now, the
+# sized file, and the limits Docker holds for the stack's running containers.
+# Which MB_HOST_* name feeds which container limit is read from compose, so a
+# service sized later is compared without a change here.
+LIMIT_EXPRESSION = re.compile(r"\$\{(MB_\w+):-\$\{(MB_HOST_\w+):-([^}]+)\}\}")
+REPLICAS_EXPRESSION = re.compile(r"\$\{(MB_HOST_\w+):-(\d+)\}")
+NO_LIMIT = "none"
+
+
+@dataclass(frozen=True)
+class Limit:
+    """One compose limit a sized name feeds: a service's memory, CPUs or replicas.
+    Compose takes the pin first, then the sized value, then the floor."""
+
+    service: str
+    kind: str  # "memory", "cpus" or "replicas"
+    pin: str | None
+    floor: str
+
+
+@dataclass(frozen=True)
+class Running:
+    """One running container of the stack and the limits Docker holds for it."""
+
+    service: str
+    memory_bytes: int
+    nano_cpus: int
+
+
+@dataclass(frozen=True)
+class Compared:
+    """One sized name: what apply would write now, the sized file's value, what
+    compose gives the containers, and what each running container has."""
+
+    name: str
+    expected: str
+    sized: str | None
+    limits: tuple[Limit, ...] = ()
+    wanted: str | None = None
+    running: tuple[str, ...] = ()
+
+    @property
+    def services(self) -> tuple[str, ...]:
+        return tuple(sorted({limit.service for limit in self.limits}))
+
+    @property
+    def file_behind(self) -> bool:
+        return self.sized != self.expected
+
+    @property
+    def containers_behind(self) -> bool:
+        return self.wanted is not None and (
+            not self.running or any(value != self.wanted for value in self.running)
+        )
+
+    def document(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "services": list(self.services),
+            "expected": self.expected,
+            "sized_file": self.sized,
+            "wanted": self.wanted,
+            "running": list(self.running),
+            "file_behind": self.file_behind,
+            "containers_behind": self.containers_behind,
+        }
+
+
+def compose_limits(compose: Mapping[str, object]) -> dict[str, tuple[Limit, ...]]:
+    """Each MB_HOST_* name a service's memory, CPUs or replicas read in this
+    compose file, with the pin compose takes first and the floor it falls to."""
+    found: dict[str, list[Limit]] = {}
+    services = compose.get("services")
+    for service, spec in (services if isinstance(services, dict) else {}).items():
+        deploy = spec.get("deploy") if isinstance(spec, dict) else None
+        if not isinstance(deploy, dict):
+            continue
+        resources = deploy.get("resources")
+        limits = resources.get("limits") if isinstance(resources, dict) else None
+        for kind in ("memory", "cpus"):
+            value = limits.get(kind) if isinstance(limits, dict) else None
+            if match := LIMIT_EXPRESSION.fullmatch(str(value or "")):
+                found.setdefault(match[2], []).append(
+                    Limit(str(service), kind, match[1], match[3])
+                )
+        if match := REPLICAS_EXPRESSION.fullmatch(str(deploy.get("replicas") or "")):
+            found.setdefault(match[1], []).append(
+                Limit(str(service), "replicas", None, match[2])
+            )
+    return {name: tuple(limits) for name, limits in found.items()}
+
+
+def shipped_limits() -> dict[str, tuple[Limit, ...]]:
+    compose = yaml.safe_load((ASSETS / "compose.yml").read_text())
+    return compose_limits(compose if isinstance(compose, dict) else {})
+
+
+def running_limits(capture: Capture, project: str) -> tuple[Running, ...]:
+    """The memory and CPU limits of each running container of this compose
+    project. Only the service label and the two limits are read."""
+    ids = capture(
+        [
+            "docker",
+            "ps",
+            "-q",
+            "--no-trunc",
+            "--filter",
+            f"label=com.docker.compose.project={project}",
+        ]
+    ).split()
+    if not ids:
+        return ()
+    rows = capture(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            '{{index .Config.Labels "com.docker.compose.service"}}'
+            "|{{.HostConfig.Memory}}|{{.HostConfig.NanoCpus}}",
+            *ids,
+        ]
+    ).splitlines()
+    found: list[Running] = []
+    for row in rows:
+        match = re.fullmatch(
+            r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})\|(\d{1,20})\|(\d{1,20})", row
+        )
+        if match:
+            found.append(Running(match[1], int(match[2]), int(match[3])))
+    return tuple(sorted(found, key=lambda each: each.service))
+
+
+def limit_text(kind: str, value: str) -> str:
+    """A compose value in the form a running container's limit is shown in:
+    memory in whole MiB (2048m), CPUs as a number (1.5), replicas as a count."""
+    if kind == "memory":
+        return f"{memory_mib(value, field=kind)}m"
+    if kind == "cpus":
+        return cpus_text(cpus_number(value, field=kind))
+    return str(int(value))
+
+
+def running_text(kind: str, container: Running) -> str:
+    if kind == "memory":
+        memory = container.memory_bytes
+        if not memory:
+            return NO_LIMIT
+        return f"{memory // MIB}m" if memory % MIB == 0 else f"{memory}b"
+    return cpus_text(container.nano_cpus / 1e9) if container.nano_cpus else NO_LIMIT
+
+
+def sized_values(text: str | None) -> dict[str, str]:
+    """The MB_HOST_* values in a sized file's text read with read_sized_file."""
+    found: dict[str, str] = {}
+    for _, match in assignments(text or ""):
+        if match:
+            found[match[1]] = unquote(match[2])
+    return found
+
+
+def compare(
+    expected: Mapping[str, str],
+    sized_text: str | None,
+    settings: Mapping[str, str],
+    running: Iterable[Running],
+    limits: Mapping[str, tuple[Limit, ...]],
+) -> tuple[Compared, ...]:
+    """Every sized name, compared three ways. A container limit is what compose
+    gives it: an operator's pin first, then the sized file, then the floor."""
+    sized = sized_values(sized_text)
+    containers = tuple(running)
+    found: list[Compared] = []
+    for name, value in expected.items():
+        feeds = limits.get(name, ())
+        wanted: str | None = None
+        seen: list[str] = []
+        for limit in feeds:
+            source = settings.get(limit.pin, "") if limit.pin else ""
+            source = source or sized.get(name) or limit.floor
+            try:
+                wanted = limit_text(limit.kind, source)
+            except SizingError:
+                wanted = source
+            mine = [each for each in containers if each.service == limit.service]
+            if limit.kind == "replicas":
+                seen.extend([str(len(mine))] if mine else [])
+            else:
+                seen.extend(running_text(limit.kind, each) for each in mine)
+        found.append(
+            Compared(
+                name=name,
+                expected=value,
+                sized=sized.get(name),
+                limits=feeds,
+                wanted=wanted,
+                running=tuple(sorted(set(seen))),
+            )
+        )
+    return tuple(found)

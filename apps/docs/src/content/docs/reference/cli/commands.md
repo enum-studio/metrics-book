@@ -5475,6 +5475,35 @@ mb sizing apply --to acme.sizing.env --env-file acme.env --dry-run --json
 
 `sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `usage`.
 
+### `mb sizing check`
+
+Check that the sized file and the running containers match the host.
+
+**Usage**
+
+```text
+mb sizing check [OPTIONS]
+```
+
+**Options**
+
+- `--to VALUE`: The sized file, of its own, such as /etc/metrics-book/<project>.sizing.env. Compose reads it as the --env-file after the stack's. Required.
+- `--env-file VALUE`: The stack's env file, such as /etc/metrics-book/<project>.env; repeat it in the order compose reads them. Only the sizing's own settings are read from it.
+- `--project-name VALUE`: The stack's compose project. Its own containers are not counted as other containers on the host. Default: COMPOSE_PROJECT_NAME.
+- `--host-memory VALUE`: Size for this much memory, such as 32g, not docker info's.
+- `--host-cpus VALUE`: Size for this many CPUs, not docker info's.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb sizing check --to acme.sizing.env --project-name acme --json
+```
+
+**Refusal codes**
+
+`sizing.docker_unreachable`, `sizing.host_too_small`, `sizing.stack_budget_exceeds_host`, `sizing.budget_below_minimum`, `sizing.pins_exceed_budget`, `sizing.value_invalid`, `sizing.setting_unknown`, `sizing.env_file_foreign`, `sizing.drift`, `usage`.
+
 ### `mb sizing set`
 
 Set one sizing setting in the stack's env file.

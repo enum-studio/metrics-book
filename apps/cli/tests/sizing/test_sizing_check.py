@@ -1,0 +1,238 @@
+"""mb sizing check: what apply would write now, the sized file and the running
+containers' limits agree, or each value that differs is named with its fix."""
+
+import json
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from metrics_book import sizing
+from metrics_book.cli import app
+from metrics_book.commands import sizing as command
+from metrics_book.output import codes
+
+runner = CliRunner()
+HOST = ("--host-memory", "32g", "--host-cpus", "8")
+MIB = 2**20
+
+
+def containers(text: str, **changed: str) -> list[str]:
+    """inspect rows for a stack recreated from this sized file: one per
+    container, anfra once per process. `changed` overrides a sized value."""
+    values = {**sizing.sized_values(text), **changed}
+    limits = sizing.shipped_limits()
+    services: dict[str, dict[str, str]] = {}
+    replicas: dict[str, int] = {}
+    for name, feeds in limits.items():
+        for limit in feeds:
+            value = values.get(name, limit.floor)
+            if limit.kind == "replicas":
+                replicas[limit.service] = int(value)
+            else:
+                services.setdefault(limit.service, {})[limit.kind] = value
+    rows = []
+    for service, found in services.items():
+        memory = sizing.memory_mib(found.get("memory", "256m"), field="memory")
+        nano = int(float(found.get("cpus", "1")) * 1e9)
+        rows += [f"{service}|{memory * MIB}|{nano}"] * replicas.get(service, 1)
+    return [*rows, "serve_init|536870912|1000000000"]
+
+
+def fake_docker(rows: list[str], calls: list[list[str]]) -> sizing.Capture:
+    def capture(argv: list[str]) -> str:
+        calls.append(argv)
+        if argv[1] == "ps":
+            return "".join(f"{index:064x}\n" for index in range(len(rows)))
+        assert argv[1] == "inspect"
+        return "\n".join(rows) + "\n"
+
+    return capture
+
+
+def check(
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[str],
+    *arguments: str,
+    calls: list[list[str]] | None = None,
+) -> tuple[int, dict]:
+    monkeypatch.setattr(command, "capture", fake_docker(rows, [] if calls is None else calls))
+    result = runner.invoke(
+        app, ["sizing", "check", *arguments, "--project-name", "acme", "--json"]
+    )
+    return result.exit_code, json.loads(result.stdout)
+
+
+def apply(*arguments: str) -> None:
+    result = runner.invoke(app, ["sizing", "apply", *arguments, "--json"])
+    assert result.exit_code == 0, result.stdout
+
+
+def test_compose_names_every_sized_container_limit() -> None:
+    limits = sizing.shipped_limits()
+    kinds = {
+        (limit.service, limit.kind) for feeds in limits.values() for limit in feeds
+    }
+    assert {
+        ("jobs", "memory"),
+        ("jobs", "cpus"),
+        ("anfra", "memory"),
+        ("anfra", "replicas"),
+        ("api", "memory"),
+        ("postgres", "cpus"),
+        ("cerbos", "cpus"),
+    } <= kinds
+    assert limits["MB_HOST_JOBS_MEMORY"][0].pin == "MB_JOBS_MEMORY"
+    assert set(limits) <= set(sizing.SIZED_VARIABLES)
+
+
+def test_it_passes_after_an_apply_and_a_recreate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    apply("--to", str(sized), *HOST)
+    calls: list[list[str]] = []
+    code, document = check(
+        monkeypatch,
+        containers(sized.read_text()),
+        "--to",
+        str(sized),
+        *HOST,
+        calls=calls,
+    )
+    assert code == 0, document["refusals"]
+    assert document["refusals"] == []
+    assert {each["name"] for each in document["values"]} == set(
+        sizing.SIZED_VARIABLES
+    )
+    jobs = next(e for e in document["values"] if e["name"] == "MB_HOST_JOBS_MEMORY")
+    assert jobs["expected"] == jobs["sized_file"] == jobs["wanted"]
+    assert jobs["running"] == [jobs["wanted"]]
+    # Only the project's containers, and of each only its service and limits.
+    assert calls[0][-1] == "label=com.docker.compose.project=acme"
+    assert calls[1][2:3] == ["--format"]
+    assert ".Config.Env" not in calls[1][3] and "Mounts" not in calls[1][3]
+
+
+def test_a_setting_changed_without_apply_names_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    stack = tmp_path / "acme.env"
+    stack.write_text("POSTGRES_PASSWORD=hunter2\n")
+    apply("--to", str(sized), "--env-file", str(stack), *HOST)
+    rows = containers(sized.read_text())
+    stack.write_text("POSTGRES_PASSWORD=hunter2\nMB_STACK_MEMORY=24g\n")
+
+    code, document = check(
+        monkeypatch, rows, "--to", str(sized), "--env-file", str(stack), *HOST
+    )
+
+    assert code == 1
+    refusals = document["refusals"]
+    assert {each["code"] for each in refusals} == {codes.SIZING_DRIFT}
+    assert "MB_HOST_JOBS_MEMORY" in {each["field"] for each in refusals}
+    fix = refusals[0]["suggestion"]
+    assert fix.startswith(
+        f"mb sizing apply --to {sized} --env-file {stack} --project-name acme"
+    )
+    assert "--force-recreate" in fix and "jobs" in fix
+    assert "hunter2" not in json.dumps(document)
+
+
+def test_a_host_resized_since_apply_names_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    apply("--to", str(sized), *HOST)
+    code, document = check(
+        monkeypatch,
+        containers(sized.read_text()),
+        "--to",
+        str(sized),
+        "--host-memory",
+        "64g",
+        "--host-cpus",
+        "16",
+    )
+    assert code == 1
+    assert all(
+        each["suggestion"].startswith("mb sizing apply")
+        for each in document["refusals"]
+    )
+
+
+def test_an_apply_without_recreate_names_the_services_to_recreate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    apply("--to", str(sized), "--host-memory", "16g", "--host-cpus", "4")
+    before = containers(sized.read_text())
+    apply("--to", str(sized), *HOST)
+
+    code, document = check(monkeypatch, before, "--to", str(sized), *HOST)
+
+    assert code == 1
+    refusals = document["refusals"]
+    fields = {each["field"] for each in refusals}
+    assert {"MB_HOST_JOBS_MEMORY", "MB_HOST_ANFRA_PROCESSES"} <= fields
+    # The file is right; only the containers are behind, and only they are named.
+    assert "MB_HOST_API_QUERY_SLOTS" not in fields
+    fix = refusals[0]["suggestion"]
+    assert "up -d --force-recreate" in fix and "jobs" in fix and "anfra" in fix
+    assert "mb sizing apply" not in fix
+    jobs = next(e for e in document["values"] if e["name"] == "MB_HOST_JOBS_MEMORY")
+    assert jobs["containers_behind"] and not jobs["file_behind"]
+
+
+def test_a_pin_is_what_the_container_should_run_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    stack = tmp_path / "acme.env"
+    stack.write_text("MB_API_MEMORY=1g\n")
+    apply("--to", str(sized), "--env-file", str(stack), *HOST)
+    code, document = check(
+        monkeypatch,
+        containers(sized.read_text()),
+        "--to",
+        str(sized),
+        "--env-file",
+        str(stack),
+        *HOST,
+    )
+    assert code == 0, document["refusals"]
+    api = next(e for e in document["values"] if e["name"] == "MB_HOST_API_MEMORY")
+    assert api["wanted"] == "1024m" == api["running"][0]
+
+
+def test_a_stopped_service_and_a_missing_file_are_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    code, document = check(monkeypatch, [], "--to", str(sized), *HOST)
+    assert code == 1
+    assert all(e["file_behind"] for e in document["values"])
+    apply("--to", str(sized), *HOST)
+    rows = [row for row in containers(sized.read_text()) if not row.startswith("jobs")]
+    code, document = check(monkeypatch, rows, "--to", str(sized), *HOST)
+    assert code == 1
+    assert {each["field"] for each in document["refusals"]} == {
+        "MB_HOST_JOBS_MEMORY",
+        "MB_HOST_JOBS_CPUS",
+    }
+    assert "not running" in document["refusals"][0]["rule"]
+
+
+def test_it_refuses_a_foreign_file_and_needs_a_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stack = tmp_path / "acme.env"
+    stack.write_text("POSTGRES_PASSWORD=hunter2\n")
+    code, document = check(monkeypatch, [], "--to", str(stack), *HOST)
+    assert code == 1
+    assert document["refusals"][0]["code"] == codes.SIZING_ENV_FILE_FOREIGN
+    monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
+    result = runner.invoke(app, ["sizing", "check", "--to", str(stack), "--json"])
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["refusals"][0]["field"] == "--project-name"

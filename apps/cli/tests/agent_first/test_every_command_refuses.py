@@ -30,6 +30,12 @@ REFUSALS = [
         "sizing.host_too_small",
     ),
     (
+        "sizing check --to sized.env --project-name acme --host-memory 4g "
+        "--host-cpus 4",
+        1,
+        "sizing.host_too_small",
+    ),
+    (
         "sizing set POSTGRES_PASSWORD x --env-file stack.env",
         2,
         "sizing.setting_unknown",

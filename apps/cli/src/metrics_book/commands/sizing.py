@@ -11,13 +11,13 @@ from metrics_book import sizing
 from metrics_book.commands import DryRunOption, JsonOption
 from metrics_book.dbt_profile import DUCKDB_HEADROOM_SETTING, HEADROOM_RULE
 from metrics_book.output import codes
-from metrics_book.output.refusal import RefusalError, refuse
-from metrics_book.output.result import Result, emit, refusing
+from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.output.result import Check, Result, emit, refusing
 
 app = typer.Typer(
     help=(
-        "See and change how much of the host the stack uses: the budget, the "
-        "jobs and anfra split, and pins."
+        "See, check and change how much of the host the stack uses: the "
+        "budget, the jobs and anfra split, and pins."
     )
 )
 
@@ -31,6 +31,7 @@ REFUSALS = (
     codes.SIZING_SETTING_UNKNOWN,
     codes.SIZING_ENV_FILE_FOREIGN,
 )
+CHECK_REFUSALS = (*REFUSALS, codes.SIZING_DRIFT)
 KINDS = {
     "docker_unreachable": codes.SIZING_DOCKER_UNREACHABLE,
     "host_too_small": codes.SIZING_HOST_TOO_SMALL,
@@ -270,6 +271,183 @@ def apply(
         ),
         json_output=json_output,
         text=difference if dry_run else summary(result),
+    )
+
+
+ToOption = Annotated[
+    Path,
+    typer.Option(
+        "--to",
+        help=(
+            "The sized file, of its own, such as "
+            "/etc/metrics-book/<project>.sizing.env. Compose reads it as the "
+            "--env-file after the stack's."
+        ),
+    ),
+]
+
+
+def _flags(
+    to: Path,
+    env_files: list[Path] | None,
+    project: str,
+    host_memory: str | None,
+    host_cpus: int | None,
+) -> str:
+    flags = [f"--to {to}", *(f"--env-file {path}" for path in env_files or ())]
+    flags.append(f"--project-name {project}")
+    if host_memory is not None and host_cpus is not None:
+        flags.append(f"--host-memory {host_memory} --host-cpus {host_cpus}")
+    return " ".join(flags)
+
+
+def recreate(
+    to: Path, env_files: list[Path] | None, project: str, services: list[str]
+) -> str:
+    """The guides' compose command, with every -f the deployment uses, that
+    recreates the named services so they take the sized file's limits."""
+    files = " ".join(f"--env-file {path}" for path in [*(env_files or ()), to])
+    return (
+        f"docker compose --project-name {project} {files} -f compose.yml "
+        f"up -d --force-recreate {' '.join(services)} (with every -f file the "
+        "stack uses; the deploy guide's dc)"
+    )
+
+
+def drift_refusals(
+    compared: tuple[sizing.Compared, ...],
+    to: Path,
+    env_files: list[Path] | None,
+    project: str,
+    host_memory: str | None,
+    host_cpus: int | None,
+) -> list[Refusal]:
+    behind = [each for each in compared if each.file_behind]
+    stale = [
+        each for each in compared if not each.file_behind and each.containers_behind
+    ]
+    apply = f"mb sizing apply {_flags(to, env_files, project, host_memory, host_cpus)}"
+    changed = sorted({s for each in behind for s in each.services})
+    after_apply = (
+        f", then {recreate(to, env_files, project, changed)}" if changed else ""
+    )
+    fix_containers = recreate(
+        to, env_files, project, sorted({s for each in stale for s in each.services})
+    )
+    refusals = []
+    for each in behind:
+        running = ", ".join(each.running) or "not running"
+        refusals.append(
+            Refusal(
+                codes.SIZING_DRIFT,
+                each.name,
+                each.sized,
+                f"{each.name} is {each.expected} as mb sizing apply would write it "
+                f"now; the sized file has {each.sized or 'nothing'}"
+                + (
+                    f" and the running {'/'.join(each.services)} has {running}"
+                    if each.limits
+                    else ""
+                ),
+                f"{apply}{after_apply}",
+            )
+        )
+    for each in stale:
+        running = ", ".join(each.running) or "not running"
+        refusals.append(
+            Refusal(
+                codes.SIZING_DRIFT,
+                each.name,
+                running,
+                f"{each.name} is {each.sized} in the sized file, so compose gives "
+                f"{'/'.join(each.services)} {each.wanted}; the running container has "
+                f"{running}",
+                fix_containers,
+            )
+        )
+    return refusals
+
+
+def check_text(compared: tuple[sizing.Compared, ...]) -> str:
+    lines = ["name: apply now | sized file | running"]
+    for each in compared:
+        running = ", ".join(each.running) or ("not running" if each.limits else "-")
+        lines.append(
+            f"{each.name}: {each.expected} | {each.sized or 'missing'} | {running}"
+        )
+    lines.append("The sized file and the running containers match the host.")
+    return "\n".join(lines)
+
+
+@app.command()
+@refusing("sizing check", CHECK_REFUSALS)
+def check(
+    to: ToOption,
+    env_file: EnvFilesOption = None,
+    project_name: ProjectOption = None,
+    host_memory: HostMemoryOption = None,
+    host_cpus: HostCpusOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Check that the sized file and the running containers match the host.
+
+    Compares three things for every sized value: what mb sizing apply would
+    write now, with the same options, the sized file --to, and the limits Docker
+    holds for each running container of the compose project. Exits 0 when all
+    three agree. Exits 1 with sizing.drift for each value that differs and the
+    command that fixes it: mb sizing apply when the file is behind the host or
+    a setting, recreating the named services when their containers still run
+    with the file's old limits. Run it after every deploy and upgrade, and
+    after resizing the host. Changes nothing.
+
+    Example: mb sizing check --to acme.sizing.env --project-name acme --json
+    """
+    project = project_name or os.environ.get("COMPOSE_PROJECT_NAME") or None
+    if project is None:
+        raise refuse(
+            codes.SIZING_VALUE_INVALID,
+            "mb sizing check reads the running containers of one compose project",
+            field="--project-name",
+            suggestion="mb sizing check --to <sized file> --project-name <project>",
+            exit_code=2,
+        )
+    try:
+        settings = sizing.read_settings(env_file or (), os.environ)
+        result = measure(env_file, project, host_memory, host_cpus, settings=settings)
+        sized_text = sizing.read_sized_file(to)
+    except sizing.SizingError as error:
+        raise refusal(error) from None
+    compared = sizing.compare(
+        result.variables(),
+        sized_text,
+        settings,
+        sizing.running_limits(capture, project),
+        sizing.shipped_limits(),
+    )
+    refusals = drift_refusals(compared, to, env_file, project, host_memory, host_cpus)
+    emit(
+        "sizing check",
+        Result(
+            checks=tuple(
+                Check(
+                    codes.SIZING_DRIFT,
+                    each.name,
+                    each.sized,
+                    "apply now, the sized file and the running containers agree",
+                    not (each.file_behind or each.containers_behind),
+                )
+                for each in compared
+            ),
+            refusals=tuple(refusals),
+            details={
+                "to": str(to),
+                "project": project,
+                "host": result.document()["host"],
+                "values": [each.document() for each in compared],
+            },
+        ),
+        json_output=json_output,
+        text=check_text(compared),
     )
 
 

@@ -711,6 +711,7 @@ and add a line under Changes. Do not delete the row.
 | `sign_in_line_length` | current |
 | `sizing.budget_below_minimum` | current |
 | `sizing.docker_unreachable` | current |
+| `sizing.drift` | current |
 | `sizing.env_file_foreign` | current |
 | `sizing.host_too_small` | current |
 | `sizing.pins_exceed_budget` | current |
@@ -827,6 +828,7 @@ and add a line under Changes. Do not delete the row.
 | `verify.number_moved` | current |
 | `verify.pr_body_unreadable` | current |
 | `verify.sha_mismatch` | current |
+| `verify.sizing_drift` | current |
 | `warehouse.schedule_budget` | current |
 | `warehouse.schedule_invalid` | current |
 | `warehouse_drops.invalid` | current |

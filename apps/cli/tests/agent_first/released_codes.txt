@@ -703,6 +703,7 @@ sign_in_line_control_character
 sign_in_line_length
 sizing.budget_below_minimum
 sizing.docker_unreachable
+sizing.drift
 sizing.env_file_foreign
 sizing.host_too_small
 sizing.pins_exceed_budget
@@ -819,6 +820,7 @@ verify.not_first_deploy
 verify.number_moved
 verify.pr_body_unreadable
 verify.sha_mismatch
+verify.sizing_drift
 warehouse.schedule_budget
 warehouse.schedule_invalid
 warehouse_drops.invalid
