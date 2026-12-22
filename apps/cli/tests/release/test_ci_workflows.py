@@ -65,9 +65,12 @@ def test_the_light_gate_builds_the_page_preview_bundle():
     # No workflow ran the preview suite or any web test, so a page preview
     # bundle carrying the app shell merged red on the light gate.
     runs = [step.get("run", "") for step in CI["jobs"]["preview"]["steps"]]
+    # look_tokens and kit-specimen take seconds and sat red on main the same way.
     assert (
         "pnpm --dir apps/web exec vitest run --project unit"
         " src/pages/preview-bundle.test.ts"
+        " src/look_tokens.test.ts"
+        " src/pages/kit-specimen.test.tsx"
     ) in runs
 
 
@@ -111,7 +114,7 @@ def test_both_workflows_pin_every_action_and_drop_credentials():
 def test_the_release_checks_are_callable_and_manual_with_no_default_permission():
     assert set(CHECKS[ON]) == {"workflow_call", "workflow_dispatch"}
     assert CHECKS["permissions"] == {}
-    assert set(CHECKS["jobs"]) == {"python", "typescript"}
+    assert set(CHECKS["jobs"]) == {"python", "typescript", "web"}
     for job in CHECKS["jobs"].values():
         assert job["permissions"] == {"contents": "read"}
         assert 1 <= job["timeout-minutes"] <= 30
@@ -129,6 +132,12 @@ def test_the_release_checks_run_what_ci_used_to():
     for heavy in ("mypy", "pytest", "pnpm lint", "typecheck", "test:unit"):
         assert heavy in runs
     assert [r for step in steps(CHECKS) if "${{" in (r := step.get("run", ""))] == []
+
+
+def test_the_release_checks_run_the_web_unit_tests():
+    # They ran in no workflow, so three red files reached main unseen.
+    runs = [step.get("run", "") for step in CHECKS["jobs"]["web"]["steps"]]
+    assert "pnpm --dir apps/web test:unit" in runs
 
 
 def test_no_workflow_runs_on_a_self_hosted_runner():

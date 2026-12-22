@@ -203,7 +203,8 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    `release.py check-tag v<version>` and `release.py checks-run <version>`
    (the `release-checks` workflow, run by hand on that commit) pass, and where
    the targeted VM runs passed: the security tests of the areas the release changed, plus
-   `incremental_chain_security_test.py`. No full suite runs at a release;
+   `incremental_chain_security_test.py`, and the web's browser tests
+   (`pnpm --dir apps/web test:browser`). No full suite runs at a release;
    `release.py verify --heavy` runs one on request. A maintainer approves the
    `pypi` deployment or delegates it. No one moves or deletes a published
    tag; the release tags ruleset refuses both.

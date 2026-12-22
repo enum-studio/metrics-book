@@ -446,6 +446,8 @@ describe("a list whose rows open as a whole", () => {
             "tr.data-row:nth-of-type(2) td:nth-of-type(3)",
           );
           await tab.mouse.move(second.x, second.y);
+          // The browser may take more than a frame to see the pointer.
+          await tab.locator("tr.data-row:nth-of-type(2):hover").waitFor();
           await settled();
           const [still, hovered] = await ground();
           expect(still).toBe(resting);
@@ -468,6 +470,7 @@ describe("a list whose rows open as a whole", () => {
           }
           // Held down, not released, so the press follows no link.
           await tab.mouse.down();
+          await tab.locator("tr.data-row:nth-of-type(2):active").waitFor();
           await settled();
           const [, pressed] = await ground();
           expect(pressed).not.toBe(hovered);
