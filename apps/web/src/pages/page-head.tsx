@@ -35,6 +35,7 @@ import {
   useBlockRead,
   type PartSource,
 } from "./page-read";
+import { ReachMark, ReachNote, useReach } from "./reach";
 import { usePageMetricRead, usePageViewer } from "./viewer";
 import "./page-head.css";
 
@@ -209,6 +210,7 @@ function MetricFact({
       : query,
   );
   const label = fact.label ?? data?.label ?? sentence(fact.metric);
+  const reach = useReach();
   return (
     <Fact label={label}>
       {data === null || error !== null ? (
@@ -216,11 +218,18 @@ function MetricFact({
       ) : data === undefined || brand.data === undefined ? (
         <Waiting />
       ) : (
-        <span className="tabular-nums">
-          {data.value === null
-            ? "No value"
-            : formatValue(data.value, data.format, brand.data)}
-        </span>
+        <>
+          <span className="tabular-nums">
+            {data.value === null
+              ? "No value"
+              : formatValue(data.value, data.format, brand.data)}
+          </span>
+          <ReachMark
+            name={label}
+            entries={reach(fact.dataset, fact.metric)}
+            side="after"
+          />
+        </>
       )}
     </Fact>
   );
@@ -278,7 +287,10 @@ export function EntityHead(props: HeadProps) {
       {header === undefined || props.waiting ? (
         <Head {...props} facts={null} />
       ) : (
-        <HeadWithFacts {...props} header={header} />
+        <>
+          <HeadWithFacts {...props} header={header} />
+          <ReachNote inputs={header.facts} />
+        </>
       )}
     </BlockIdContext.Provider>
   );

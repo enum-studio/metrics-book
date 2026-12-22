@@ -30,6 +30,8 @@ type Placed = {
   /** The first figure to claim shows it; returns the release. */
   claim: (id: string) => () => void;
   first: string | undefined;
+  /** The block shows nothing: it waits, failed or has no figure. */
+  empty: boolean;
 };
 const Place = createContext<Placed | undefined>(undefined);
 
@@ -46,6 +48,9 @@ export function CsvInPlace() {
   if (placed?.first !== id) return null;
   return <DownloadText name={`${placed.name}.csv`} text={placed.text} />;
 }
+
+/** Whether the block around this shows no figure: it waits, failed or drew nothing. */
+export const useBlockEmpty = () => useContext(Place)?.empty === true;
 
 /** A page drawn inside a block, such as a place opened on a map, keeps its own downloads. */
 export function CsvScope({ children }: { children: ReactNode }) {
@@ -169,13 +174,13 @@ export function BlockCsv({
         : undefined,
     [offered, first, drawn],
   );
-  const placed = useMemo(
-    () => ({ name, text, claim, first: claims[0] }),
-    [name, text, claim, claims],
-  );
   const [menus, menuDrawn] = useHolds();
   const [vacancies, vacant] = useHolds();
   const empty = first === undefined && vacancies > 0;
+  const placed = useMemo(
+    () => ({ name, text, claim, first: claims[0], empty }),
+    [name, text, claim, claims, empty],
+  );
   const bare = claims.length === 0 && menus === 0 && !empty;
   // One pass later, since a figure that has just drawn may bring its own icon.
   const [above, setAbove] = useState(false);

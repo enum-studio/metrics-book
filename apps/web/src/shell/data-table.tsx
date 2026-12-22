@@ -26,6 +26,8 @@ export type Column =
        * from assistive technology: the column header already announces it.
        */
       card?: ReactNode;
+      /** What a mark in `heading` says, for a screen reader where cards hide the heading. */
+      said?: string;
       sort?: "ascending" | "descending";
     };
 const labelOf = (column: Column | undefined) =>
@@ -188,6 +190,11 @@ export function DataTable({
                             {!matrix && (
                               <span className="data-heading-text">
                                 {column.label}
+                                {column.said !== undefined && (
+                                  <span className="sr-only">
+                                    {`. ${column.said}`}
+                                  </span>
+                                )}
                               </span>
                             )}
                           </>

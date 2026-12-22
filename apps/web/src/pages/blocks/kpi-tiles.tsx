@@ -58,6 +58,7 @@ import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
 import { useBlockViews, usePicturedViews } from "../block-choices";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
+import { TileReach, useReach, useReachClaim } from "../reach";
 import { PreviewIdentity } from "../preview-context";
 import {
   usePageMetricDescriptors,
@@ -272,6 +273,7 @@ function TileView({
   unfold: Unfold;
 }) {
   const nameOf = usePageNameOf();
+  const reach = useReach();
   // The file keeps the stored value, as a table's does.
   useCsvLines(
     ["metric", "value", "comparison"],
@@ -539,6 +541,7 @@ function TileView({
           </span>
         )}
       </KindLink>
+      <TileReach name={label} entries={reach(metric.dataset, metric.metric)} />
       {lastPoint !== undefined && drawn && (
         // Its room is kept while no week is pointed at: a tile that grew
         // would push the chart that names the week from under the pointer.
@@ -819,6 +822,8 @@ function GroupedTiles({
 
 /** The metrics' values over the period, against the comparison, in the look's layout. */
 export default function KpiTiles(props: BlockProps) {
+  // Each tile has its own mark.
+  useReachClaim();
   const { data: brand, error: brandError } = useQuery(brandQuery);
   const previewIdentity = useContext(PreviewIdentity);
   const viewer = usePageViewer(true);

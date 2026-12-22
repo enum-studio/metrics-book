@@ -1,10 +1,19 @@
 import type { ValueNames } from "@metrics-book/charts";
+import { partNames } from "@metrics-book/charts/page-queries";
 import { notifyManager } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
-import { close, csvLink, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import {
+  close,
+  csvLink,
+  openAt,
+  PAGE,
+  seedRead,
+  SHELL,
+  TODAY,
+} from "../../test-open";
 import { tableQuery } from "./data";
 import { record } from "../records/fixtures";
 import { recordsQuery } from "../records/data";
@@ -1298,4 +1307,93 @@ it("shows a table without screen: collapsed as it always did", async () => {
       (each) => each.textContent === "View table",
     ),
   ).toBe(false);
+});
+
+/** A table of two metrics, of which visits do not follow the country filter. */
+const showUnfollowed = () => {
+  const inputs: Inputs = {
+    rows: "shop.name",
+    columns: [
+      { metric: "sales", dataset: "shop" },
+      { metric: "visits", dataset: "shop" },
+    ],
+  };
+  return openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [{ blocks: [{ table: inputs }] }],
+    });
+    const part = seedRead(client, {
+      unapplied: [
+        {
+          block: "0.0",
+          dataset: "shop",
+          metric: "visits",
+          field: "shop.country",
+          kind: "filter",
+          filter: "country",
+        },
+      ],
+    });
+    client.setQueryData(
+      tableQuery(
+        inputs,
+        FILTERS,
+        null,
+        undefined,
+        "person:viewer",
+        undefined,
+        part("0.0", partNames.table),
+      ).queryKey,
+      {
+        rows: ROWS.map((row) => ({ ...row, visits: 90 })),
+        key: "shop.id",
+        types: {},
+        data: { columns: [], rows: [] },
+        formats: {},
+        csv: null,
+        capped: false,
+      },
+    );
+  });
+};
+const UNFOLLOWED = "Visits is not filtered by Country.";
+
+it("marks the heading of the one column whose metric does not follow a filter", async () => {
+  await showUnfollowed();
+  const headings = [
+    ...document.querySelectorAll("[data-block=table] th[scope=col]"),
+  ];
+  expect(
+    headings.map((heading) =>
+      heading.querySelector("[data-reach] button")?.getAttribute("aria-label"),
+    ),
+  ).toEqual([undefined, undefined, UNFOLLOWED]);
+  // Its columns say it, so the block has no mark of its own.
+  expect(document.querySelectorAll("[data-reach]")).toHaveLength(1);
+});
+
+it("marks the same value on each card of a phone, and says it once to a screen reader", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(width < 640px)",
+  }));
+  await showUnfollowed();
+  const cards = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      ".data-card-label [data-reach] button",
+    ),
+  ];
+  expect(cards.map((mark) => mark.getAttribute("aria-label"))).toEqual(
+    ROWS.map(() => UNFOLLOWED),
+  );
+  // A card's labels repeat its headings, out of a screen reader's way.
+  for (const mark of cards) {
+    expect(mark.closest("[aria-hidden=true]")).not.toBeNull();
+    expect(mark.tabIndex).toBe(-1);
+  }
+  expect(
+    [...document.querySelectorAll("thead .data-heading-text .sr-only")].map(
+      (each) => each.textContent,
+    ),
+  ).toEqual([`. ${UNFOLLOWED}`]);
 });
