@@ -232,6 +232,25 @@ it.each([
   expect(dates?.startsWith("Last 90 days against last year")).toBe(own);
 });
 
+it.each([
+  ["", true],
+  ["?export=pdf", false],
+])("lists a guide's sections at %s only on screen", async (search, listed) => {
+  await openAt(`/pages/sales/overview${search}`, (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      kind: "guide",
+      exports: ["pdf"],
+      sections: [
+        { title: "One", blocks: [{ prose: { text: "First" } }] },
+        { title: "Two", blocks: [{ prose: { text: "Second" } }] },
+      ],
+    });
+  });
+  expect(document.body.textContent).toContain("Second");
+  expect(document.querySelector("[data-on-this-page]") !== null).toBe(listed);
+});
+
 it("reads a guide's 90 days up to the day its export was asked for", async () => {
   let queries: QueryClient | undefined;
   const metric = { dataset: "shop", metric: "sales" };

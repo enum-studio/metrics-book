@@ -49,6 +49,13 @@ HOST = "127.0.0.1:5000"
 GHCR = "ghcr.io/enum-studio"
 REGISTRY_NAME = "mb_p10_05_registry"
 BUILDER = "mb_p10_05_builder"
+# The builder's state volume outlives the run, and BuildKit's own limit is a
+# share of the disk: by 22 December 2026 it held 63 GB on one test server. With
+# this, BuildKit drops the longest unused cache when it starts and after a build.
+BUILDER_CONFIG = """[worker.oci]
+  gc = true
+  maxUsedSpace = "20GB"
+"""
 # The pins are in the spec's Versions table; the workflow installs the same cosign.
 REGISTRY_IMAGE = (
     "registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
@@ -243,10 +250,13 @@ def start_builder(work: Path, owned: dict[str, bool]) -> None:
         store,
         "Enable Docker's containerd image store to retain loaded attestations.",
     )
+    config = work / "buildkitd.toml"
+    config.write_text(BUILDER_CONFIG)
     run(
         [
             *("docker", "buildx", "create", "--name", BUILDER, "--bootstrap"),
             *("--driver", "docker-container", "--driver-opt", "network=host"),
+            *("--buildkitd-config", str(config)),
         ]
     )
     owned["builder"] = True
@@ -672,7 +682,8 @@ def cleanup(registry: bool, builder: bool, paths: list[Path]) -> list[dict[str, 
     """Remove only what this run made; return every removal that failed.
 
     The builder's state volume `buildx_buildkit_mb_p10_05_builder0_state` is kept
-    on purpose, because a script never removes a volume. The next run reuses it.
+    on purpose, because a script never removes a volume. The next run reuses it,
+    and BUILDER_CONFIG caps what it holds.
     """
     failed: list[dict[str, Any]] = []
     commands = [["docker", "rm", "-f", REGISTRY_NAME]] * registry + [

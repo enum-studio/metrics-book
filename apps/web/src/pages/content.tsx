@@ -744,18 +744,20 @@ function PageBody({
     period,
   ].filter((part) => part !== null && part !== undefined && part !== "");
   const anchors = sectionAnchors(sections);
-  const contents = guide
-    ? sections.flatMap(({ title: heading, index }) =>
-        heading
-          ? [
-              {
-                title: heading,
-                anchor: anchors.get(index) ?? sectionAnchor(heading),
-              },
-            ]
-          : [],
-      )
-    : [];
+  // A file has no window to scroll and cannot unfold a list.
+  const contents =
+    guide && exportFormat === undefined && print === null
+      ? sections.flatMap(({ title: heading, index }) =>
+          heading
+            ? [
+                {
+                  title: heading,
+                  anchor: anchors.get(index) ?? sectionAnchor(heading),
+                },
+              ]
+            : [],
+        )
+      : [];
   // Where the layout puts the parts, at the window's width. The block fills the
   // window on the live page alone: an export, Present and a preview have no
   // window to fill, draw it at its own height, and take the desktop's rows.

@@ -12,6 +12,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - `mb check` refuses a Page that shows a number its own filters do not narrow. A metric that a dimension filter of the Page, an entity Page's parameter or the rows of a table, pivot or map do not reach showed the total of everything, and nothing said so. The refusal names the Page, the block, the metric and the filter (`pages.filter_unreached`, `pages.rows_unreached`). Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole.
 - A Page marks a figure that a filter, the entity, the period or its own rows do not reach. A small mark beside it gives the reason on hover, focus or tap, print and the exports write it under the block, and `get_page` says it too. `POST /api/v1/pages/{path}/read` names these figures in `unapplied` on its last line.
 
+**Fixed**
+
+- The bars of a `bridge` share one scale on a wide window. A row with a longer amount drew a shorter bar.
+- A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file.
+
 ## 0.5.33 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.33`.
