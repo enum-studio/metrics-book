@@ -530,6 +530,10 @@ FOLDERS = {
     "apps/cli/src/metrics_book/checks/access.py": "G = 1\n",
     "stack/tests/test_names.py": 'NAMED = "app/checks/access.py"\n',
     "apps/cli/src/metrics_book/checks/guard.py": "H = 1\n",
+    "apps/cli/src/metrics_book/checks/multi.py": "M = 1\n",
+    "apps/cli/tests/dev/test_multi.py": (
+        "from metrics_book.checks import (\n    lint,\n    multi,\n)\n"
+    ),
     "apps/cli/src/metrics_book/checks/stack_only.py": "S = 1\n",
     "stack/tests/test_imports.py": "from metrics_book.checks.stack_only import S\n",
     "apps/cli/src/metrics_book/checks/rules.json": "{}\n",
@@ -630,6 +634,13 @@ def planned_security(result: dict[str, object]) -> set[str]:
             {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
             0,
         ),
+        # Imported in a parenthesised list over several lines.
+        (
+            "apps/cli/src/metrics_book/checks/multi.py",
+            ["apps/cli/tests/checks"],
+            {"checks/a", "root"},
+            3,
+        ),
         # Only a test outside apps/cli imports it.
         (
             "apps/cli/src/metrics_book/checks/stack_only.py",
@@ -708,6 +719,10 @@ def test_a_cli_change_plans_the_security_tests_of_the_folders_it_touches(
     assert result["left_to_release"] == left
     text = proof_plan.render(result)
     assert ("only the release runs them" in text) == bool(left)
+    # The plan lists each file it leaves to the release.
+    unplanned = result["left_to_release_files"]
+    assert isinstance(unplanned, list) and len(unplanned) == left
+    assert all(f"\n  {path}" in text for path in unplanned)
     # The proof adds exactly the files the plan counts.
     extra = proof_plan.load("proof_tests").floor_files(tmp_path, ",".join(areas))
     assert set(extra) | planned_security(result) == planned_security(result)
@@ -733,6 +748,41 @@ def test_a_module_many_tests_import_plans_every_cli_folder(
     result = make(
         tmp_path, base, {"apps/cli/src/metrics_book/checks/wide.py": "W = 2\n"}
     )
+
+    assert result["areas"] == areas
+
+
+@pytest.mark.parametrize(
+    ("direct", "inside", "areas"),
+    [
+        # FOLDERS already holds two tests that import a module of checks
+        # (slow/d_security_test.py, dev/test_multi.py): they run its
+        # __init__.py too, so they count.
+        (0, proof_plan.SHARED_MODULE - 3, ["apps/cli/tests/checks"]),
+        (1, proof_plan.SHARED_MODULE - 4, ["apps/cli/tests/checks"]),
+        (1, proof_plan.SHARED_MODULE - 3, ["apps/cli"]),
+    ],
+)
+def test_a_package_counts_every_test_that_imports_a_module_in_it(
+    tmp_path: Path, direct: int, inside: int, areas: list[str]
+) -> None:
+    package = "apps/cli/src/metrics_book/checks/__init__.py"
+    base = {
+        **FOLDERS,
+        package: '"""Checks."""\n',
+        **{
+            f"apps/cli/tests/dev/test_direct_{n}.py": "import metrics_book.checks\n"
+            for n in range(direct)
+        },
+        **{
+            f"apps/cli/tests/dev/test_inside_{n}.py": (
+                "from metrics_book.checks.lint import A\n"
+            )
+            for n in range(inside)
+        },
+    }
+
+    result = make(tmp_path, base, {package: '"""Checks, changed."""\n'})
 
     assert result["areas"] == areas
 

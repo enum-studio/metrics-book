@@ -160,8 +160,9 @@ def python_tests(tree: Tree, path: str) -> dict[str, str]:
         )
     else:
         direct = re.compile(rf"\b{re.escape(dotted)}(?![\w])")
+    # One line, or a parenthesised list over several: from pkg import (a, b).
     named = re.compile(
-        rf"from\s+{re.escape(package)}\s+import\s[^\n]*\b{re.escape(leaf)}\b"
+        rf"from\s+{re.escape(package)}\s+import\s*(?:\([^)]*|[^\n(]*)\b{re.escape(leaf)}\b"
     )
     for candidate in tree.tests:
         if not candidate.endswith(".py"):
@@ -258,10 +259,27 @@ CLI_SCRIPTS = "apps/cli/scripts/"
 CLI_TESTS = "apps/cli/tests/"
 # Source folders of data that code reads at run time, not by import.
 CLI_DATA = ("assets", "schemas")
-# A module this many apps/cli test files import directly is read all over the
-# app. Only direct importers count: a test that reaches it through another
-# module is not seen, which is one more reason the limit is low.
+# A module this many apps/cli test files import is read all over the app. A
+# package's __init__.py counts every test that imports the package or any module
+# in it. Only direct importers count otherwise: a test that reaches a module
+# through another module is not seen, which is one more reason the limit is low.
 SHARED_MODULE = 25
+
+
+def package_importers(tree: Tree, path: str) -> set[str]:
+    """The apps/cli tests that run a package's __init__.py: every import of the
+    package or of any module in it runs it first."""
+    location = python_location(path)
+    if location is None:
+        return set()
+    inside = re.compile(rf"\b{re.escape(location[1])}(?![\w])")
+    return {
+        test
+        for test in tree.tests
+        if test.startswith(CLI_TESTS)
+        and test.endswith(".py")
+        and inside.search(tree.read(test))
+    }
 
 
 def cli_folders(
@@ -335,7 +353,9 @@ def cli_folders(
             or not path.endswith(".py")
         ):
             return None
-        importers = [why for why in found.values() if why.startswith("imports")]
+        importers = {test for test, why in found.items() if why.startswith("imports")}
+        if path.endswith("/__init__.py"):
+            importers |= package_importers(tree, path)
         if not importers or len(importers) >= SHARED_MODULE:
             return None
         names = known & {parts[0], parts[-1].removesuffix(".py")}
@@ -403,7 +423,7 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         if folders is not None:
             areas = areas - {"apps/cli"} | folders
     floor = proof_tests.security_files_in(release, security, areas)
-    left = len(whole - set(floor) - set(chosen))
+    left = sorted(whole - set(floor) - set(chosen))
     floor = [path for path in floor if path not in chosen]
     docker = [
         path
@@ -427,7 +447,8 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         deleted_tests=deleted_tests,
         uncommitted=len(git(root, "status", "--porcelain").splitlines()),
         security_floor=floor,
-        left_to_release=left,
+        left_to_release=len(left),
+        left_to_release_files=left,
         unmapped=unmapped,
         site_tests=sorted(site),
         docs_only=len(skipped),
@@ -482,8 +503,11 @@ def render(result: dict[str, object]) -> str:
             f"{result['left_to_release']} security test files of apps/cli are in "
             "folders this diff does not touch, and neither import nor name what it "
             "changes: only the release runs them. Give --areas apps/cli to run them "
-            "all, which takes hours"
+            "all, which takes hours:"
         )
+        left = result["left_to_release_files"]
+        assert isinstance(left, list)
+        lines.extend(f"  {path}" for path in left)
     if unmapped:
         lines.append("no test found for these changed files; decide what proves them:")
         lines.extend(f"  {path}" for path in unmapped)
