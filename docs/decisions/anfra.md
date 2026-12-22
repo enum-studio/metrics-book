@@ -1577,7 +1577,7 @@ What the core does:
 
    A failed check counts by what `anfra status --json` says:
 
-   | `server.state` | What anfra 0.26.0 says it for | Counts | Checks until the stop |
+   | `server.state` | What anfra 0.28.0 says it for | Counts | Checks until the stop |
    | --- | --- | --- | --- |
    | `degraded` | the server answers and a sidecar does not, such as a killed one | 3 | 4, about 20 seconds |
    | anything else, such as `not_running` | the server missed the 500 ms its `/health` gets, or is gone | 1 | 12, about a minute |

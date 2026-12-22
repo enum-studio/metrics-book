@@ -1,6 +1,6 @@
 # Upgrade anfra and its SDK to 0.28.0
 
-The image and the SDK move from 0.26.0 to 0.28.0, in core 0.5.34. Martin
+The image and the SDK move from 0.26.0 to 0.28.0, in core 0.5.35. Martin
 asked for it on 22 December 2026, the day 0.28.0 came out. It skips 0.27.0, so this
 record covers both releases. Each has one breaking change:
 
@@ -14,9 +14,12 @@ both pins, byte for byte. Every one of the 11,411 warning decisions agrees
 with 0.28.0's compile. Both warehouses' e2e chains pass. A project runs
 `mb upgrade` and changes nothing else.
 
-The api and the image move together, both ways: an api of 0.5.33 or older
+The api and the image move together, both ways: an api of 0.5.34 or older
 reports 0.28.0 as down, and this api reports 0.26.0 as down. The way back is the
 whole core version, never the image alone. No stored data changes shape.
+`mb upgrade` writes the image into `compose.yml` with the core version, and
+`mb check` refuses a `compose.yml` whose anfra image is not its core's. A mix of
+running containers shows in `mb ops health`, which then names this cause.
 
 This record stops being right when the core names a Data App to anfra
 (`call_origin`), when it sets `ANFRA_NODE_ENV_ANFRA_WORKERS`, or when a pin
@@ -96,7 +99,7 @@ The readers of anfra's status, and what each needed:
 | Reader | Change |
 | --- | --- |
 | `parseStatusResult` (`apps/api/src/semantic/parse.ts`): the public readiness probe, each process's health, `mb ops health`, and the version the compiled SQL store stamps | Reads `{ health }` for each sidecar. 0.26.0's strings are refused, as the core pins 0.28.0 |
-| The compose health check | Unchanged: it reads `anfra status`'s exit code |
+| The compose health check | Unchanged: it reads `anfra status --json`'s exit code and the server's `state`, which 0.28.0 writes as before |
 | `mb check`'s anfra container (`anfra_check/container.py`) | Unchanged: it reads `server.url` only |
 | Monitoring and the jobs lane | Read no anfra status |
 
@@ -119,6 +122,26 @@ exercise.
 
 More workers are [their own change](../anfra.md#what-goes-when-the-worker-pool-ships),
 measured first against today's replicas.
+
+## Speed and memory
+
+Compared on 22 December 2026 on one shared Linux test host, old and new in turn,
+two rounds each. Each round compiled the template's 2,857 candidate queries one at
+a time, then 400 with eight at once, then read 48 answers of 21,000 rows with six
+at once. One anfra ran, with a limit of 2 GiB:
+
+| | 0.26.0, rounds 1 and 2 | 0.28.0, rounds 1 and 2 |
+| --- | --- | --- |
+| One compile, median | 32 and 29 ms | 30 and 31 ms |
+| One compile, 95th percentile | 71 and 67 ms | 81 and 74 ms |
+| Container's peak memory while compiling | 566 and 572 MiB | 620 and 638 MiB |
+| Container's peak memory while answering | 678 and 692 MiB | 729 and 741 MiB |
+
+- **The SQL is the same.** In round 1 both versions compiled 2,785 queries to
+  identical SQL and refused the same 72.
+- **Speed is the same** within the noise of a shared host.
+- **Memory is 49 to 66 MiB higher** in both rounds. The extra compiler process
+  is the likely cause, but this run did not measure the processes apart.
 
 ## Nothing else changes
 
@@ -148,8 +171,8 @@ measured first against today's replicas.
 
 ## The SDK
 
-`@holistics/anfra-sdk` 0.28.0 was published on 22 December at 09:48 UTC, and
-the core takes it the same day: the one-day release-age wait is gone
+`@holistics/anfra-sdk` 0.28.0 was published on 22 December at 09:48 UTC. The core
+takes a stable release the day it comes out
 ([dependencies.md](../dependencies.md)). We checked that npm's registry
 signatures and its provenance attestation verify, and that the attestation
 names anfra's release workflow at tag `v0.28.0`, commit `48041ac3`. It brings
@@ -198,5 +221,5 @@ Run on 22 December 2026 on the Linux test hosts, shared with other runs (load
 | API: 71 files named by the change (allowlist, parser, engine, engine errors, masked plans, row plans, masking, run-compiled, compiled SQL store, query and page security tests) | 70 files, 2,709 tests passed. `connection-recovery.test.ts` timed out in its setup at load 19, and passed 6 of 6 alone at load 6 | 806 s |
 | Web: report host security, reports, preview parameters | 42 passed | 458 s |
 | CLI and stack: anfra check, semantic rules against anfra, metric values, template semantics, image pins, compose, eval image, anfra serving and render, served tables, report previews, render child, policy | 1,357 passed. Two timed out at load 12 on 12 cores, `render_child_security_test.py[lifecycle]` (a Chromium render) and `anfra_serving_security_test.py[volume]` (a `docker exec` during the build). Both passed alone at load 6, with the rest of their files: 36 passed | 2,647 s |
-| `pnpm install --frozen-lockfile` with `trustPolicy: no-downgrade`, and the dependency policy tests | passed | minutes |
+| On main as of 22 December, whose code outside four test files is v0.5.34's: the anfra health check and kill recovery (`engine-oversized.test.ts`), compiled queries, page reads, page and query exports, masking, filter reach, row lists and `test_page_reach.py` | 14 API files and `test_page_reach.py` passed, 0 skipped | 575 s |
 | trivy 0.76.1 on the 0.26.0 and 0.28.0 images and their unpacked sidecars | 0.28.0 no worse anywhere; its Debian base is clean (see Image scan) | minutes |

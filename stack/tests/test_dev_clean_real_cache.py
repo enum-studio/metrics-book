@@ -58,16 +58,20 @@ def test_a_clean_brings_a_real_cache_under_its_cap_and_says_when_it_cannot(
 
         # What the clean used to do alone: the layers stay while the images do.
         inner("builder", "prune", "--force", "--filter=until=1m")
-        assert clean._usage()[3] >= 4 * LAYER_BYTES
+        before = clean._usage()[3]
+        assert before >= 4 * LAYER_BYTES
 
-        outcome = clean.clean(settings(30 * MB), dry_run=False)
+        # The image that stays holds a quarter of it. Docker counts a layer
+        # unpacked and packed, so the cap comes from what it measures.
+        cap = before // 2
+        outcome = clean.clean(settings(cap), dry_run=False)
 
         assert not outcome.kept
         assert [i.name for i in outcome.items if i.kind == "image"] == [BUILT]
         pruned = [i.bytes for i in outcome.items if i.kind == "build_cache"]
-        assert sum(pruned) >= 3 * LAYER_BYTES
+        assert sum(pruned) >= max(before - cap, 3 * LAYER_BYTES)
         assert outcome.over_cap_bytes == 0
-        assert clean._usage()[3] <= 30 * MB
+        assert clean._usage()[3] <= cap
         assert STAYS in inner("image", "ls", "--format={{.Repository}}:{{.Tag}}")
 
         # The other image holds its layer, so a lower cap is out of reach: the

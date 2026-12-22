@@ -7,25 +7,39 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**To upgrade**
+
+- Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
+- Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
+- To go back, go back to the earlier core version whole, never the anfra image alone.
+
+**Changed**
+
+- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
+- anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">` when anfra serves the report itself. Metrics Book serves reports through its api, so no report stops working. Add the line, naming the datasets the report queries, only if you also open it in anfra's own console.
+- `mb ops health` says when anfra may be down because its image is another core version's.
+- `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
+- In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
+
+**Fixed**
+
+- `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
 
 ## 0.5.34 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.34`.
 
 A table column that opens the page of what it names, a mark on every figure the page's filters do not
-reach, sub pages that start folded in the sidebar, guides that export with their lists, and
-anfra 0.28.0.
+reach, sub pages that start folded in the sidebar, and guides that export with their lists.
 
 **To upgrade**
 
-1. Run `mb upgrade 0.5.34` in the project. It rewrites `compose.yml`, for the new anfra image, and
-   the topic files on pages and page tables. There is no database migration.
+1. Run `mb upgrade 0.5.34` in the project. It rewrites the topic files on pages and page tables.
+   There is no database migration and `compose.yml` does not change.
 2. Its `mb check` can refuse a Page that passed before, with `pages.filter_unreached` or
    `pages.rows_unreached`: the Page shows a number its own filters do not narrow. Move the metric, add
    the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole.
-3. Commit the result and deploy the api and anfra together. An api of 0.5.33 or older reports anfra
-   0.28.0 as down, and this api reports anfra 0.26.0 as down. To go back, go back to 0.5.33 whole.
+3. Commit the result and deploy.
 4. An export of a guide is refused with `metric_values.not_offered` when its `areas` or `metrics` list
    holds metrics of one dataset with different dates. Give them one date in
    `semantic/metric_values.yml`.
@@ -38,10 +52,6 @@ anfra 0.28.0.
 
 **Changed**
 
-- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
-- anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">` when anfra serves the report itself. Metrics Book serves reports through its api, so no report stops working. Add the line, naming the datasets the report queries, only if you also open it in anfra's own console.
-- `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version, and it still never picks a pre-release a requirement does not name ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
-- In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
 - A page's sub pages in the sidebar start folded under it. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it ([#997](https://github.com/enum-studio/metrics-book/pull/997)).
 
 **Fixed**
