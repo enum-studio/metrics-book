@@ -839,6 +839,37 @@ it("a scheduled run stopped before publish says which column and the fix", async
     suggestion: message,
   });
 });
+it("a raw lake whose copy failed or is late says so, and no lake says nothing", async () => {
+  await greenDoctor();
+  const own = await person(["ops_reader"]);
+  const read = async () => field(await health().doctor(own), "raw_lake_copy");
+  const copied = async (status: string, days: number) => {
+    const id = await seed("transform", "passed", 0);
+    await migrator.query(
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status) values($1,'lake_raw_copy','dbt_build',now()-$2*interval '1 day',1,$3)",
+      [id, days, status],
+    );
+    return id;
+  };
+  expect(await read()).toBeUndefined();
+
+  const first = await copied("failed", 9.5);
+  expect(await read()).toMatchObject({
+    value: null,
+    passed: false,
+    evidence: "failed",
+  });
+  expect((await read())?.suggestion).toContain(`mb ops run ${first}`);
+  await copied("passed", 9);
+  expect(await read()).toMatchObject({ passed: false, evidence: "stale" });
+  expect((await read())?.rule).toContain("two weeks");
+  expect((await read())?.suggestion).toContain("mb ops refresh");
+  await copied("passed", 7);
+  expect(await read()).toMatchObject({ passed: true, evidence: "measured" });
+  const failed = await copied("failed", 0.1);
+  expect(await read()).toMatchObject({ passed: false, evidence: "failed" });
+  expect((await read())?.suggestion).toContain(`mb ops run ${failed}`);
+});
 it("stale inventory suppresses both slope and days until full", async () => {
   inventoryAge = 121;
   expect(filesystem(await health().disk(reader, requestId))).toMatchObject({
@@ -1136,6 +1167,13 @@ it("a version still being set up is named beside its failing checks, never inste
       "update run set status='failed',finished_at=now(),error='dbt_build_failed: PRIVATE value 42' where id=$1",
       [chain],
     );
+    // A raw lake's copy that failed did not stop the build, so it is not the
+    // step the run failed in, not even when no other step says it failed.
+    await migrator.query(
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status,log_tail) values($1,'lake_raw_copy','dbt_build',now(),1,'failed','PRIVATE')",
+      [chain],
+    );
+    expect(await read()).toMatchObject({ status: "failed", step: null });
     await migrator.query(
       "insert into run_step(run_id,name,kind,started_at,wall_ms,status,log_tail) values($1,'build','dbt_build',now(),1,'failed','PRIVATE'),($1,'model.shop.orders','dbt_model',now(),1,'failed','PRIVATE')",
       [chain],

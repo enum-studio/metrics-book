@@ -1,13 +1,22 @@
 // template: ecommerce@1
 /* global Anfra, document, Option, ResizeObserver */
-// Draw the trend the page supplies. The host still owns its reads and filters.
+// Draw the trend the page supplies as steps: each value holds level until the
+// next one. The host still owns its reads and filters.
 const { data: entries, filters, inputs } = Anfra.block;
 const grain = inputs.grain ?? "day";
 const svgNamespace = "http://www.w3.org/2000/svg";
-const comparisonLabel = "Comparison period";
-const accent = "var(--anfra-color-accent)";
-const muted = "var(--anfra-color-muted)";
-const border = "var(--anfra-color-border)";
+// The two lines' names, as the page's own trends name the earlier one.
+const currentLabel =
+  filters.period === "year_to_date" ? "This year" : "This period";
+const comparisonLabel =
+  grain === "month" || filters.compare === "prior_year"
+    ? "Last year"
+    : "Previous period";
+const accent = "var(--mb-current)";
+const muted = "var(--mb-previous)";
+// Barely there: the lines only carry the eye to the scale.
+const faint =
+  "color-mix(in oklab, var(--mb-chart-grid) 45%, var(--mb-surface))";
 const day = 86_400_000;
 const locale = new Intl.NumberFormat().resolvedOptions().locale;
 const shortDate = new Intl.DateTimeFormat(locale, {
@@ -30,15 +39,24 @@ function node(name, attributes = {}, text) {
   return element;
 }
 
-const figure = document.createElement("figure");
+const style = document.createElement("style");
+style.textContent = `
+  .steps { margin: 0; height: 100vh; box-sizing: border-box; padding: var(--mb-space-2); display: flex; flex-direction: column; font: 400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text); color: var(--mb-ink) }
+  .steps select { align-self: flex-start; max-width: 100%; min-height: 36px; margin-block-end: var(--mb-space-2); padding: 0 var(--mb-space-3); border: 1px solid var(--mb-input); border-radius: var(--mb-radius-control); background: var(--mb-surface); color: var(--mb-ink); font: inherit }
+  .steps > svg { display: block; flex: 1 1 0; min-height: 0 }
+  .key { display: flex; flex-wrap: wrap; gap: var(--mb-space-1) var(--mb-space-4); padding-inline-start: 56px; font-size: var(--mb-type-meta); line-height: var(--mb-leading-meta); color: var(--mb-chart-text) }
+  .key span { display: inline-flex; align-items: center; gap: var(--mb-space-2) }
+  .key i { width: 16px; border-top: 2px solid var(--mb-current) }
+  .key i[data-previous] { border-top: 2px dashed var(--mb-previous) }
+`;
+document.head.append(style);
+
 // The frame's height is the block's: the chart takes what the picker and
-// the caption leave.
-figure.style.cssText =
-  "margin:0;height:100vh;display:flex;flex-direction:column";
+// the key leave.
+const figure = document.createElement("figure");
+figure.className = "steps";
 const picker = document.createElement("select");
 picker.setAttribute("aria-label", "Metric");
-picker.style.cssText =
-  "margin:var(--mb-space-2) var(--mb-space-3) 0;max-width:calc(100% - 2 * var(--mb-space-3))";
 entries.forEach(({ label }, index) => picker.add(new Option(label, index)));
 if (entries.length > 1) figure.append(picker);
 const plot = node("svg", {
@@ -47,16 +65,22 @@ const plot = node("svg", {
   "aria-describedby": "trend-description",
   width: "100%",
 });
-plot.style.cssText = "display:block;flex:1 1 0;min-height:0";
-// The chart's summary in words, visible under it; the <desc> repeats it for
-// assistive technology.
-const caption = document.createElement("figcaption");
-caption.style.cssText =
-  "margin:0 var(--mb-space-3) var(--mb-space-2);" +
-  "font-size:var(--mb-type-meta);line-height:var(--mb-leading-meta);" +
-  "color:var(--mb-ink-secondary)";
-figure.append(plot, caption);
+const key = document.createElement("figcaption");
+key.className = "key";
+figure.append(plot, key);
 document.body.append(figure);
+
+function names(...lines) {
+  key.replaceChildren(
+    ...lines.map((name) => {
+      const item = document.createElement("span");
+      const swatch = document.createElement("i");
+      if (name === comparisonLabel) swatch.dataset.previous = "";
+      item.append(swatch, name);
+      return item;
+    }),
+  );
+}
 
 const monthOf = (date) => date.getUTCFullYear() * 12 + date.getUTCMonth();
 function offset(date, start) {
@@ -110,50 +134,57 @@ function axis(values) {
   );
 }
 
-function line(points, name, scales, numbers, dashed = false) {
-  const { x, y } = scales;
+function line(points, name, { x, y }, numbers, dashed = false) {
   const color = dashed ? muted : accent;
-  const group = node("g", { fill: color });
+  const group = node("g");
   const runs = [];
-  let previous;
+  let before;
   for (const point of points) {
     if (!measured(point)) {
-      previous = undefined;
+      before = undefined;
       continue;
     }
-    const cx = x(point.offset);
-    const cy = y(point.value);
-    runs.push(previous === point.offset - 1 ? `H${cx} V${cy}` : `M${cx} ${cy}`);
-    previous = point.offset;
-    const dot = node("circle", {
-      cx,
-      cy,
-      r: 3,
-      stroke: "var(--anfra-color-bg)",
+    const start = x(point.offset);
+    const end = x(point.offset + 1);
+    const level = y(point.value);
+    runs.push(
+      before === point.offset - 1
+        ? `V${level} H${end}`
+        : `M${start} ${level} H${end}`,
+    );
+    before = point.offset;
+    // Nothing is drawn on the steps themselves: each answers on hover.
+    const answer = node("rect", {
+      x: start,
+      y: level - 10,
+      width: Math.max(1, end - start),
+      height: 20,
+      fill: "transparent",
     });
-    dot.append(
+    answer.append(
       node(
         "title",
         {},
         `${name}, ${fullDate.format(point.date)}: ${numbers.format(point.value)}`,
       ),
     );
-    group.append(dot);
+    group.append(answer);
   }
   group.prepend(
     node("path", {
       d: runs.join(" "),
       fill: "none",
       stroke: color,
-      "stroke-width": 2,
+      "stroke-width": dashed ? 1.5 : 2,
+      "stroke-linejoin": "round",
       ...(dashed ? { "stroke-dasharray": "5 4" } : {}),
     }),
   );
   return group;
 }
 
-// The plot's size, read after the caption is set: the caption's lines take
-// their share of the frame first, so the drawing never scales to fit.
+// The plot's size, read after the key is set: the key's lines take their share
+// of the frame first, so the drawing never scales to fit.
 function measure() {
   const width = Math.max(240, plot.clientWidth);
   const height = Math.max(120, plot.clientHeight);
@@ -178,7 +209,7 @@ function draw() {
   if (observations.length === 0) {
     const empty = "No values in this period.";
     description.textContent = empty;
-    caption.textContent = empty;
+    names(currentLabel);
     const { width, height } = measure();
     plot.append(
       node(
@@ -198,11 +229,9 @@ function draw() {
   const numbers = formatter(entry?.format);
   const axisNumbers = formatter(entry?.format, true);
   const latest = current.findLast(measured);
-  // The caption is the one-line summary; the <desc> also says how it is drawn.
   const summary = latest
     ? `The latest value was ${numbers.format(latest.value)} ${grain === "month" ? "in" : "on"} ${fullDate.format(latest.date)}.`
     : "There is no value in the selected period.";
-  caption.textContent = summary;
   description.textContent = [
     "Step chart for the selected period.",
     comparison ? "A dashed line shows the comparison period." : "",
@@ -210,22 +239,21 @@ function draw() {
   ]
     .filter(Boolean)
     .join(" ");
+  names(currentLabel, ...(comparison ? [comparisonLabel] : []));
   const { width, height } = measure();
 
   const ticks = axis(observations.map(({ value }) => value));
-  const left = 62;
-  const right = width - 16;
-  const top = 24;
-  const stacked = comparison && width < 340;
-  const legendHeight = stacked ? 43 : 25;
-  const bottom = height - 39 - (comparison ? legendHeight : 0);
+  // Only the latest step carries its number, just after it.
+  const latestText = latest ? axisNumbers.format(latest.value) : "";
+  const left = 56;
+  const right = width - (latest ? latestText.length * 7.5 + 14 : 8);
+  const top = 12;
+  const bottom = height - 26;
   const offsets = [...current, ...previous].map((point) => point.offset);
   const first = Math.min(0, ...offsets);
-  const last = Math.max(first, ...offsets);
+  const last = Math.max(first, ...offsets) + 1;
   const x = (position) =>
-    last === first
-      ? (left + right) / 2
-      : left + ((position - first) / (last - first)) * (right - left);
+    left + ((position - first) / (last - first)) * (right - left);
   const floor = ticks[0];
   const ceiling = ticks.at(-1);
   const y = (value) =>
@@ -240,7 +268,7 @@ function draw() {
         x2: right,
         y1: level,
         y2: level,
-        stroke: border,
+        stroke: faint,
       }),
       node(
         "text",
@@ -254,19 +282,20 @@ function draw() {
   const timeline = current.length ? current : previous;
   const dates = timeline.map((point) => shortDate.format(point.date));
   const slot = Math.max(...dates.map((date) => date.length)) * 7.5 + 12;
-  const end = x(timeline.at(-1).offset);
+  const middle = (point) => x(point.offset + 0.5);
+  const end = middle(timeline.at(-1));
   let next = 0;
   timeline.forEach((point, index) => {
-    const position = x(point.offset);
+    const position = middle(point);
     const final = index === timeline.length - 1;
     if (!final && (position < next || end - position < slot * 1.5)) return;
-    const alignEnd = final && (index > 0 || position + slot / 2 > width);
+    const alignEnd = final && position + slot / 2 > width;
     labels.append(
       node(
         "text",
         {
           x: position,
-          y: bottom + 20,
+          y: bottom + 18,
           "text-anchor": alignEnd ? "end" : "middle",
         },
         dates[index],
@@ -277,37 +306,26 @@ function draw() {
   plot.append(labels);
   if (comparison)
     plot.append(line(previous, comparisonLabel, { x, y }, numbers, true));
-  plot.append(line(current, "Current period", { x, y }, numbers));
-  if (comparison) {
-    const legend = node("g", {
-      transform: `translate(${left} ${height - (stacked ? 33 : 15)})`,
-      class: "mb-chart-label",
-    });
-    [
-      { title: "Current period", x: 0, y: 0, color: accent },
-      {
-        title: comparisonLabel,
-        x: stacked ? 0 : 120,
-        y: stacked ? 18 : 0,
-        color: muted,
-        dash: "5 4",
-      },
-    ].forEach(({ title, x, y, color, dash }) => {
-      legend.append(
-        node("line", {
-          x1: x,
-          x2: x + 16,
-          y1: y,
-          y2: y,
-          stroke: color,
-          "stroke-width": 2,
-          ...(dash ? { "stroke-dasharray": dash } : {}),
-        }),
-        node("text", { x: x + 21, y, dy: ".35em" }, title),
-      );
-    });
-    plot.append(legend);
-  }
+  plot.append(line(current, currentLabel, { x, y }, numbers));
+  if (latest)
+    plot.append(
+      node("circle", {
+        cx: x(latest.offset + 1),
+        cy: y(latest.value),
+        r: 3.5,
+        fill: accent,
+      }),
+      node(
+        "text",
+        {
+          x: x(latest.offset + 1) + 9,
+          y: y(latest.value),
+          dy: ".35em",
+          class: "mb-chart-value",
+        },
+        latestText,
+      ),
+    );
 }
 
 picker.addEventListener("change", draw);

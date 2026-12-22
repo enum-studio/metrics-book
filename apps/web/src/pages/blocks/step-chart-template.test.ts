@@ -57,6 +57,8 @@ function draw(current: number, previous: number, keep?: number[]) {
         },
       ],
       filters: {
+        period: "year_to_date",
+        compare: "prior_year",
         range: { start: "2026-01-01" },
         comparison: { start: "2025-01-01" },
       },
@@ -67,7 +69,7 @@ function draw(current: number, previous: number, keep?: number[]) {
     configurable: true,
     get: () => width,
   });
-  // The plot takes what the caption leaves: 16 px less once it has a line.
+  // The plot takes what the key leaves: 16 px less once it names a line.
   Object.defineProperty(Element.prototype, "clientHeight", {
     configurable: true,
     get: () => (document.querySelector("figcaption")?.textContent ? 272 : 288),
@@ -110,31 +112,40 @@ it.each([
   },
 );
 
-it("sizes the drawing to the plot the caption leaves, so it never scales", () => {
+const lines = () =>
+  [...document.querySelectorAll("figcaption span")].map(
+    (each) => each.textContent,
+  );
+
+it("sizes the drawing to the plot the key leaves, so it never scales", () => {
   width = 375;
   draw(12, 12);
-  expect(document.querySelector("figcaption")?.textContent).toMatch(/latest/u);
   expect(document.querySelector("svg")?.getAttribute("viewBox")).toBe(
     "0 0 375 272",
   );
 });
 
+it("names its two lines and says nothing more around the drawing", () => {
+  width = 375;
+  draw(12, 12);
+  expect(lines()).toEqual(["This year", "Last year"]);
+  expect(document.querySelectorAll("p")).toHaveLength(0);
+});
+
+it("marks and labels the last step alone; the rest answer on hover", () => {
+  width = 768;
+  draw(12, 12);
+  expect(document.querySelectorAll("svg circle")).toHaveLength(1);
+  expect(document.querySelectorAll("svg .mb-chart-value")).toHaveLength(1);
+  expect(document.querySelectorAll("svg rect > title")).toHaveLength(24);
+});
+
 it("keeps the comparison visible when the selected period has no rows", () => {
   width = 375;
   expect(draw(0, 12).length).toBeGreaterThan(1);
-  expect(document.querySelector("figcaption")?.textContent).toMatch(
-    /no value/u,
-  );
-  expect(document.querySelectorAll("svg circle")).toHaveLength(12);
-});
-
-it("puts the legend on two lines in a narrow plot", () => {
-  width = 240;
-  draw(12, 12);
-  const items = [...document.querySelectorAll("g.mb-chart-label text")];
-  expect(items).toHaveLength(2);
-  expect(items[0]?.getAttribute("x")).toBe(items[1]?.getAttribute("x"));
-  expect(items[0]?.getAttribute("y")).not.toBe(items[1]?.getAttribute("y"));
+  expect(document.querySelector("svg desc")?.textContent).toMatch(/no value/u);
+  expect(document.querySelectorAll("svg rect > title")).toHaveLength(12);
+  expect(document.querySelectorAll("svg circle")).toHaveLength(0);
 });
 
 it("keeps sparse comparison dates apart and inside the plot", () => {

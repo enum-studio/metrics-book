@@ -400,6 +400,9 @@ pages.breakdown_not_offered
 pages.bridge_needs_sum
 pages.column_label_empty
 pages.column_label_long
+pages.column_role_needs_draw
+pages.column_role_pair
+pages.column_role_repeated
 pages.drivers_needs_product
 pages.entity_parameter
 pages.exists
@@ -496,6 +499,8 @@ pipelines.pseudonymize_value
 pipelines.reserved_name
 pipelines.resource_unknown
 pipelines.settings_invalid
+pipelines.source_database
+pipelines.store_moved
 png_invalid
 png_too_large
 png_too_small

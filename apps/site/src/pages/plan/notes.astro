@@ -63,7 +63,7 @@ fields:
 target: { records: metric_follow_up, explanation: <b>annotation</b> }
 roles: [admin, sales_viewer]`;
 
-const trend = `- title: Monthly net sales
+const trend = `- title: Sales and pricing
   blocks:
   - <b>trend</b>:
       metrics:
@@ -148,8 +148,8 @@ const faq = [
       Every trend of the metric marks the note at its week or month, with no setting, as soon as it is written. A note can cover one channel or one country, and a chart filtered to it marks it there.
       <Fragment slot="show">
         <div class="card file">
-          <p class="file-name">pages/management/overview.yml, shortened</p>
-          <pre tabindex="0" aria-label="pages/management/overview.yml, shortened" set:html={hangingLines(trend)} />
+          <p class="file-name">pages/products/merchandising.yml, shortened</p>
+          <pre tabindex="0" aria-label="pages/products/merchandising.yml, shortened" set:html={hangingLines(trend)} />
         </div>
         <div class="card file">
           <p class="file-name">records/annotation.yml, who may write a note and on what</p>

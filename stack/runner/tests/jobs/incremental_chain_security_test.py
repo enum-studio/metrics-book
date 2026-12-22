@@ -36,8 +36,11 @@ from testkit.postgres import Database, container_name, docker, start_database
 
 from metrics_book.project import Project, load_project
 from metrics_book.semantic_source import prepare_serving_source
+from metrics_book_runner import disk_floor
 from metrics_book_runner.cli import execute
 from metrics_book_runner.report import Outcome
+from metrics_book_runner.warehouses import load_warehouse, raw_lake, raw_lake_step
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 FIXTURE = Path(__file__).parent / "fixtures" / "incremental_chain"
 MART = "fct_customer_days"
@@ -76,6 +79,8 @@ class Line:
     cost: str
     loaded: str
     city: str = "Aarhus"
+    # Sold at the till, whose lines a pipeline of its own loads.
+    till: bool = False
 
     @property
     def email(self) -> str:
@@ -137,22 +142,56 @@ class Shop:
     def holds(self, *lines: Line) -> None:
         """The source now holds lines, each in place of an earlier one of its id."""
         self.lines |= {line.id: line for line in lines}
-        rows = [
-            {
-                "order_line_id": line.id,
-                "order_date": line.day,
-                "customer_id": line.customer,
-                "customer_email": line.email,
-                "city": line.city,
-                "net_sales_eur": line.net_sales,
-                "cost_eur": line.cost,
-                "loaded_timestamp": line.loaded,
-            }
-            for line in self.lines.values()
-        ]
-        (self.root / "pipelines/fixture_shop/rows.json").write_text(json.dumps(rows))
+        rows: dict[str, list[dict[str, str]]] = {"fixture_shop": []}
+        for line in self.lines.values():
+            package = "fixture_till" if line.till else "fixture_shop"
+            rows.setdefault(package, []).append(
+                {
+                    "order_line_id": line.id,
+                    "order_date": line.day,
+                    "customer_id": line.customer,
+                    "customer_email": line.email,
+                    "city": line.city,
+                    "net_sales_eur": line.net_sales,
+                    "cost_eur": line.cost,
+                    "loaded_timestamp": line.loaded,
+                }
+            )
+        for package, held in rows.items():
+            (self.root / "pipelines" / package / "rows.json").write_text(
+                json.dumps(held)
+            )
 
-    def corrected(self, id: str, loaded: str, **changes: str) -> Line:
+    def loads_two_stores(self) -> None:
+        """The shop's lines go to the raw lake, merged as a large table's are. A
+        till's go to the build file, and the staging model reads both."""
+        packages = self.root / "pipelines"
+        shutil.copytree(packages / "fixture_shop", packages / "fixture_till")
+        till = packages / "fixture_till/__init__.py"
+        till.write_text(till.read_text().replace("fixture_shop", "fixture_till"))
+        shop = packages / "fixture_shop/__init__.py"
+        text = shop.read_text()
+        replace_all = 'write_disposition="replace"'
+        assert replace_all in text
+        merge = 'write_disposition="merge", primary_key="order_line_id"'
+        shop.write_text(text.replace(replace_all, merge))
+        (packages / "fixture_shop/pipeline.yml").write_text("store: lake\n")
+
+        models = self.root / "transform/models/staging"
+        staging = yaml.safe_load((models / "staging.yml").read_text())
+        (source,) = staging["sources"]
+        staging["sources"] = [
+            {**source, "database": "raw_lake"},
+            {**source, "name": "fixture_till", "schema": "raw_fixture_till"},
+        ]
+        (models / "staging.yml").write_text(yaml.safe_dump(staging, sort_keys=False))
+        sql = (models / "stg_order_lines.sql").read_text().rstrip()
+        assert '"fixture_shop"' in sql
+        (models / "stg_order_lines.sql").write_text(
+            f"{sql}\nunion all\n{sql.replace('fixture_shop', 'fixture_till')}\n"
+        )
+
+    def corrected(self, id: str, loaded: str, **changes: Any) -> Line:
         return replace(self.lines[id], loaded=loaded, **changes)
 
     def edit(self, path: str, *changes: tuple[str, str]) -> None:
@@ -391,6 +430,114 @@ def test_people_read_the_same_after_a_later_run(
     )
     runs.chain(step)
     runs.check(step, clean_build(shop.lines.values()))
+
+
+def packages_loaded(warehouse: DuckdbWarehouse) -> tuple[list[str], list[str]]:
+    """The packages' schemas in the raw lake, and those in the build file."""
+    with duckdb.connect(str(warehouse.build_path), read_only=True) as connection:
+        in_build = raw_lake.loaded_schemas(connection)
+    return sorted(warehouse.raw_lake.loaded_schemas()), sorted(in_build)
+
+
+def test_people_read_both_stores_after_a_load_into_a_lake_that_is_there(
+    shop: Shop,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A pipeline with `store: lake` beside one that loads into the build file.
+    Each chain is the runner's own, so every child gets its real environment."""
+    runs = Runs(shop, request)
+    shop.loads_two_stores()
+    till = Line("t1", "2026-01-05", "ann", "3.00", "1.00", "2026-01-06 01:00:00")
+    step = "the load that makes the lake"
+    shop.holds(*FIRST_LINES, replace(till, till=True))
+    runs.chain(step)
+    runs.check(step, clean_build(shop.lines.values()))
+
+    warehouse = load_warehouse(shop.project().stack.warehouse)
+    assert isinstance(warehouse, DuckdbWarehouse)
+    stores = (["raw_fixture_shop"], ["raw_fixture_till"])
+    assert packages_loaded(warehouse) == stores
+
+    # Both sources have a new line, and one line in each store changed.
+    step = "a load into the lake that is there"
+    shop.holds(
+        NEW_DAY,
+        shop.corrected("b1", "2026-01-08 01:00:00", net_sales="-6.00"),
+        shop.corrected("t1", "2026-01-08 01:00:00", net_sales="4.50"),
+        replace(NEW_DAY, id="t2", customer="bo", till=True),
+    )
+    runs.chain(step)
+    runs.check(step, clean_build(shop.lines.values()))
+    assert packages_loaded(warehouse) == stores
+    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        copies = connection.execute(
+            "select status from run_step where name = %s", (raw_lake.STEP,)
+        ).fetchall()
+    # The first build copies a lake that was never copied. The next is a week on.
+    assert copies == [("passed",)]
+
+    # The mart alone: what it reads is loaded and not built, so it stays.
+    step = "the mart alone"
+    before = clean_build(shop.lines.values())
+    shop.holds(Line("c2", "2026-01-08", "cy", "5.00", "2.00", "2026-01-09 01:00:00"))
+    runs.chain(step, select="fct_customer_days")
+    runs.check(step, before)
+
+    step = "no load"
+    loaded = clean_build(shop.lines.values())
+    shop.holds(Line("c3", "2026-01-06", "cy", "6.00", "2.00", "2026-01-09 02:00:00"))
+    runs.chain(step, skip_load=True)
+    runs.check(step, loaded)
+
+    # A week on the disk is full: the copy is stopped once it has written, and every
+    # step after it, and the next chain's load, must find the room it had taken.
+    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        connection.execute(
+            "update run_step set started_at = started_at - interval '8 days' "
+            "where name = %s",
+            (raw_lake.STEP,),
+        )
+    fill_the_disk_with_a_copy(warehouse, monkeypatch, tmp_path)
+    for step in ("a copy the floor stops", "the chain after it"):
+        runs.chain(step)
+        runs.check(step, clean_build(shop.lines.values()))
+        with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+            assert connection.execute(
+                "select status from run_step where name = %s order by started_at",
+                (raw_lake.STEP,),
+            ).fetchall() == [("passed",), ("failed",)], step
+        assert len(list(warehouse.raw_lake.folder.glob("data-*"))) == 1, step
+
+
+def fill_the_disk_with_a_copy(
+    warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A disk with room for one raw lake, and a copy that takes its time once it has
+    written its own."""
+    script = tmp_path / "slow_copy.py"
+    script.write_text(
+        "import importlib.util as loader, sys, time\n"
+        f"spec = loader.spec_from_file_location('step', {raw_lake_step.__file__!r})\n"
+        "step = loader.module_from_spec(spec)\n"
+        "spec.loader.exec_module(step)\n"
+        "fill = step.fill\n"
+        "def slow(*given):\n    fill(*given)\n    time.sleep(120)\n"
+        "step.fill = slow\n"
+        "step.main(sys.argv[1:])\n"
+    )
+
+    def free(_: object) -> int:
+        lakes = {
+            path.relative_to(warehouse.raw_lake.folder).parts[0]
+            for path in warehouse.raw_lake.folder.glob("data-*/**/*.parquet")
+        }
+        return 0 if len(lakes) > 1 else 2**40
+
+    monkeypatch.setattr(raw_lake_step, "__file__", str(script))
+    monkeypatch.setattr(disk_floor, "free_bytes", free)
+    monkeypatch.setenv(disk_floor.BUILD_DISK_FLOOR, "1")
 
 
 def test_people_read_what_a_clean_build_gives_after_every_other_kind_of_run(

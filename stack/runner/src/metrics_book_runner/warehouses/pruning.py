@@ -18,7 +18,10 @@ import duckdb
 import psycopg
 from psycopg.sql import SQL, Identifier
 
-from metrics_book.output.codes import PARTIAL_BUILD_UNSUPPORTED
+from metrics_book.output.codes import (
+    PARTIAL_BUILD_UNSUPPORTED,
+    PIPELINES_SETTINGS_INVALID,
+)
 from metrics_book.project.warehouse_drops import DropEntry, validate_names
 from metrics_book_runner import records
 from metrics_book_runner.lock import holds_run_locks
@@ -212,6 +215,21 @@ class PruningWarehouse(ABC):
 
     def maintain_lake(self, context: "JobContext") -> None:
         """After the build: a warehouse that builds in a lake compacts it."""
+        return None
+
+    def dlt_lake_destination(self, held_bytes: int = 0) -> Any:
+        self.refuse_unsafe_raw_lake()
+
+    def refuse_unsafe_raw_lake(self) -> None:
+        raise WarehouseRefusal(
+            PIPELINES_SETTINGS_INVALID,
+            field="store",
+            value="lake",
+            rule="Only the duckdb warehouse keeps raw tables in a lake.",
+            suggestion="Remove store from the pipeline's pipeline.yml.",
+        )
+
+    def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
         return None
 
     def refuse_unreadable_served_generation(self) -> None:

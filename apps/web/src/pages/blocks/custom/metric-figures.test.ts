@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { acceptedDrawn } from "../../drawn-accept";
 import {
   changeOf,
+  describeChange,
   figuresOfBlock,
   figuresOfDrawn,
   resolveMetricKey,
@@ -302,5 +303,54 @@ describe("rowsScopeOf", () => {
         "sales.net_sales",
       ),
     ).toEqual({ period: false });
+  });
+});
+
+describe("describeChange", () => {
+  const brand = DEFAULT_NUMBER_BRAND;
+  it("writes a change already worked out as changeOf writes the same one", () => {
+    const figure = { format: "#,##0", direction: "higher_is_better" };
+    expect(
+      describeChange(
+        { format: figure.format, direction: "higher" },
+        0.2,
+        "percent",
+        brand,
+      ),
+    ).toEqual(changeOf(figure, 120, 100, "percent", brand));
+    expect(
+      describeChange(
+        { format: figure.format, direction: "lower" },
+        20,
+        "number",
+        brand,
+      ),
+    ).toEqual(
+      changeOf(
+        { ...figure, direction: "lower_is_better" },
+        120,
+        100,
+        "number",
+        brand,
+      ),
+    );
+  });
+  it("takes a rate in points, and a metric with no direction as neither", () => {
+    expect(
+      describeChange(
+        { format: "0.0%", direction: "lower" },
+        0.05,
+        "percent",
+        brand,
+      ),
+    ).toMatchObject({ text: "+5.0 pp", tone: "worse" });
+    expect(
+      describeChange(
+        { format: "0.0%", direction: null },
+        0.05,
+        "percent",
+        brand,
+      ),
+    ).toMatchObject({ tone: "neither" });
   });
 });

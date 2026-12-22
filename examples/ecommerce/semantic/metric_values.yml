@@ -22,6 +22,43 @@ rows:
     - fct_orders_base__orders.order_created_date
     - dim_orders_base__shipping_cities.shipping_city
     - fct_orders_base__orders.fulfillment_status
+# The name people read for a stored value, on every page. Filters, addresses and
+# CSV files keep the stored one.
+value_names:
+  dim_customers_base__customers.customer_country_code:
+    DK: Denmark
+    DE: Germany
+    SE: Sweden
+    NL: Netherlands
+  dim_ecommerce_high_level__countries.shipping_country_code:
+    DK: Denmark
+    DE: Germany
+    SE: Sweden
+    NL: Netherlands
+  dim_orders_base__shipping_cities.shipping_country_code:
+    DK: Denmark
+    DE: Germany
+    SE: Sweden
+    NL: Netherlands
+  fct_orders_base__order_lines.shipping_country_code:
+    DK: Denmark
+    DE: Germany
+    SE: Sweden
+    NL: Netherlands
+  fct_orders_base__orders.shipping_country_code:
+    DK: Denmark
+    DE: Germany
+    SE: Sweden
+    NL: Netherlands
+  fct_planning_base__daily_targets.shipping_country_code:
+    DK: Denmark
+    DE: Germany
+    SE: Sweden
+    NL: Netherlands
+  fct_marketing_base__ad_spend.platform:
+    google_ads: Google Ads
+    meta_ads: Meta Ads
+    tiktok_ads: TikTok Ads
 datasets:
   ecommerce_customers:
     date: dim_ecommerce_high_level__dates.calendar_date

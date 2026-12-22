@@ -4,10 +4,19 @@
 # and remove what the run left. stack/dev/README.md says how to set a VM up.
 #
 #   stack/dev/test-vm.sh install [--yes]      build the test image, start it
+#   stack/dev/test-vm.sh plan [--base REF]
+#                                             from the branch's diff: the test files
+#                                             to run and the proof command for them;
+#                                             reads git, runs nothing, needs uv
+#   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] --tests SHA [--areas A] FILE...
+#                                             run the named test files, and the security
+#                                             tests of the areas A, such as apps/api
+#                                             or apps/cli/tests/dev (plan prints both)
 #   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] SHA -- CMD...
 #                                             run CMD in a clone of SHA, stopped
 #                                             after N minutes (1 to 60, default 10)
-#                                             counted from when it gets its slot
+#                                             counted from when it gets its slot;
+#                                             name the test files in CMD
 #   stack/dev/test-vm.sh full [--exclusive] SHA
 #                                             mb check --all --e2e --json
 #   stack/dev/test-vm.sh release [--exclusive] SHA
@@ -71,6 +80,15 @@ free_percent=${MB_TEST_FREE_PERCENT:-20}
 # The checkout this script is in. The container runs mb dev clean from it, so
 # it lives under the checkouts folder, where the container sees it.
 tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# plan reads the diff of the checkout it is run in and needs no queue or Docker.
+if [ "${1:-}" = plan ]; then
+  shift
+  command -v uv > /dev/null || {
+    printf 'test-vm: plan needs uv, which the repository uses for every command\n' >&2
+    exit 1
+  }
+  exec uv run --frozen python "$tools/apps/cli/scripts/proof_plan.py" "$@"
+fi
 # The mirror commits are cloned from: the one this script's checkout was
 # cloned from (stack/dev/README.md), so a run on any VM needs no setting.
 # Root's git refuses the owner's checkout; the owner's run reads it again.
@@ -118,7 +136,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,24p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,33p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -866,12 +884,46 @@ json_string() {
   printf '"%s"' "$text"
 }
 
+# What the server can tell of a proof's command: run_command_kind is declared
+# for pytest or vitest, suite for a full or release run and opaque for any
+# script, which hides the tests it runs; run_test_files counts the test files
+# it names. An opaque proof gets a note: plan names the files.
+describe_command() {
+  run_test_files=0
+  case "$run_kind" in
+    proof) ;;
+    *)
+      run_command_kind=suite
+      return 0
+      ;;
+  esac
+  local word
+  for word in $run_command; do
+    [[ $word == */proof_tests.py ]] && continue
+    [[ ${word%%::*} =~ \.(py|tsx?)$ ]] && run_test_files=$((run_test_files + 1))
+  done
+  case "$run_command" in
+    "uv run "*pytest* | "uv run "*proof_tests.py* | "pnpm "*vitest* | "npx vitest"*)
+      run_command_kind=declared
+      ;;
+    *) run_command_kind=opaque ;;
+  esac
+  if [ "$run_command_kind" = opaque ]; then
+    say "this proof runs a script, so the host cannot see which tests it runs; test-vm.sh plan lists the files a diff needs"
+  fi
+  if [ "$run_command_kind" = declared ] && [ "$run_test_files" = 0 ]; then
+    say "this proof names no test file, so it runs a whole folder or suite; test-vm.sh plan lists the files a diff needs"
+  fi
+  return 0
+}
+
 # run KIND EXCLUSIVE SHA COMMAND...: the run's stdout goes to check.json for
 # a full or release run and to log.txt otherwise; its stderr goes to log.txt.
 run() {
   run_kind=$1 run_exclusive=$2 run_sha=$3 run_jobs_busy=false run_jobs_cpu='' run_jobs_cpus=null
   shift 3
   run_command="$*"
+  describe_command
   check_queue
   [[ $run_sha =~ ^[0-9a-f]{40}$ ]] || die "$run_sha is not a full 40-character commit"
   local clone=$checkouts/$run_sha
@@ -1047,6 +1099,7 @@ write_summary() {
   {
     printf '{\n'
     printf '  "sha": "%s",\n  "kind": "%s",\n  "command": %s,\n' "$run_sha" "$run_kind" "$(json_string "$run_command")"
+    printf '  "command_kind": "%s",\n  "test_files": %d,\n' "$run_command_kind" "$run_test_files"
     printf '  "exit_code": %d,\n  "started": "%s",\n  "finished": "%s",\n' \
       "$run_status" "$(utc "$run_started")" "$(utc "$run_finished")"
     printf '  "duration_seconds": %d,\n  "results": "%s",\n' "$seconds" "$results"
@@ -1066,6 +1119,8 @@ write_summary() {
       "$percent_before" "$percent_after" $((free_after / 1000000000)) $((total_after / 1000000000))
     [ "${timed_out:-0}" != 1 ] ||
       printf 'timed out: the proof ran past its limit of %s minutes (--minutes N sets another, 1 to 60)\n' "$run_limit_minutes"
+    printf 'receipt: %s command, %d test files named, %d.%d of %s minutes\n' \
+      "$run_command_kind" "$run_test_files" $((seconds / 60)) $((seconds % 60 * 10 / 60)) "${run_limit_minutes:-no}"
     printf 'results: %s\n' "$results"
   } > "$results/summary.txt"
 }
@@ -1129,6 +1184,7 @@ fi
 
 exclusive=0
 run_limit_minutes=''
+run_tests=0
 if [[ ${1:-} =~ ^(proof|full|release)$ ]]; then
   kind=$1
   shift
@@ -1144,6 +1200,11 @@ if [[ ${1:-} =~ ^(proof|full|release)$ ]]; then
           die "--minutes takes a whole number from 1 to 60, not ${2:-nothing}"
         run_limit_minutes=$2
         shift 2
+        ;;
+      --tests)
+        [ "$kind" = proof ] || die "--tests names the files of a proof; $kind runs have none"
+        run_tests=1
+        shift
         ;;
       *) break ;;
     esac
@@ -1175,10 +1236,16 @@ case "${1:-}" in
     migrate
     ;;
   proof)
-    [ $# -ge 4 ] && [ "$3" = -- ] || usage
-    sha=$2
-    shift 3
-    run proof "$exclusive" "$sha" "$@"
+    sha=${2:-}
+    if [ "$run_tests" = 1 ]; then
+      [ $# -ge 3 ] && [ "$3" != -- ] || usage
+      shift 2
+      run proof "$exclusive" "$sha" uv run --frozen python apps/cli/scripts/proof_tests.py "$@"
+    else
+      [ $# -ge 4 ] && [ "$3" = -- ] || usage
+      shift 3
+      run proof "$exclusive" "$sha" "$@"
+    fi
     ;;
   full)
     [ $# -eq 2 ] || usage

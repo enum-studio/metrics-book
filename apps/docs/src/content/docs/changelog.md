@@ -17,6 +17,8 @@ Large amounts in tables shown short, a picture or CSV of any block, drawings tha
 
 **Added**
 
+- A drawn table's columns can say what they are to the script with `role`: `metric` (the row's governed metric name), `own`, `low` and `high` (the range the row is compared with), `healthy_low` and `healthy_high` (limits the metric itself calls healthy), `group` and `count` (who it is compared with, and how many), and `small` (true where the row rests on too few data points to be compared: the data sets the limit, the script reads the flag and writes no limit of its own) and `small_reason` (why, in a few words, as the data words it). The script reads `data.roles[role]` instead of a column's name; `mb check` refuses a role on a table with no `draw`, one role on two columns and half a pair (`pages.column_role_needs_draw`, `pages.column_role_repeated`, `pages.column_role_pair`).
+- A drawn table gives each row's change ready, as `data.changes[row][metric column]` with the fields `mb.change` gives (`change`, `text`, `arrow`, `tone`, `flat`), so a drawing never judges a cell itself. It names the columns whose values came masked in `data.masked`, and a drawing's own query says `masked: true` on a column it got masked. The drawing contract is 1.5.
 - A drawing can make any metric's name open what it means, as every name in the app does: `mb.metricName(element, name)`. Pointing at the name, or the keyboard's focus, shows the governed name and first sentence under it, on a phone too. A press, a tap or Enter opens a card the page draws, outside any button the name sits in, with "Open the metric page" where the project serves the page or names a link for it, and the focus in it; Escape or a press outside closes it and gives the focus back. The card opens only on the reader's own press in that drawing and never over a dialog of the page's own. `await mb.rows(name, groups, days)` opens the rows behind a number on the reader's press, for a number the page can name exactly: the page's own period, or the `days` (`{from, to}`) the script gives; any other answers false. In a table's headings the name and the sort are two controls: a press on the words opens what they mean, a press on the arrow beside them sorts. The design kit is 0.8.0: it draws the name (`mb-metric-name`) so a drawing writes no style, and its budget is 14 KB minified. Run `mb fmt` to bring a report's kit block level.
 - Every drawn block, whatever its kind, can read what the semantic layer already says of the metrics it uses, with no new line in the page file and no request: `await mb.metric(name)` answers the governed name, short name, first sentence, format, unit, rollup, direction and whether groups add up, in the words a table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics, and a `custom` block names its own in a new `metrics: [sales.net_sales, ...]` key (at most 30, each once and each from a dataset the block lists, checked by `mb check` with the nearest name); a block that names none is told of none. They come with the page's own read, for the screen, a PDF, a PowerPoint and a stored preview alike, and a metric the reader may not see, or that a policy tag withholds, is not described: a name for it answers `undefined` (a block that lists a dataset the reader may not open is not shown to them, as before). `mb.change` is one message per call, for a handful of figures. A bare name two datasets share is an error asking for `dataset.metric`. `mb.format` and `mb.meaning` then work in every drawn block, and the new `await mb.change(name, value, base)` writes a change as the table does (a share of the comparison, points for a rate) and says better, worse or neither from the metric's direction.
 - The drawing contract is 1.4, as `mb blocks list --json` states, and it only grows: a script written for an earlier one draws as before.
@@ -58,6 +60,20 @@ Large amounts in tables shown short, a picture or CSV of any block, drawings tha
   an average or a mix. The metric is one of the map's own, or `mb check` refuses with `pages.map_count`.
 - The sample shop has a page `Where we sell`: a street map of its cities by net sales and average
   order value, with what each city buys more of and its number of orders.
+
+- On the `duckdb` warehouse a pipeline can keep its raw tables in a DuckLake of its own beside
+  the build file: `store: lake` in its `pipeline.yml`, and `database: raw_lake` in its dbt source.
+  Choose it for a source that lands whole documents as JSON, or for large tables that change a
+  little each load. The build file never gives back the room of replaced rows, and the lake does.
+  `lake_raw_copy` copies the lake into a new one once a week before that day's dbt build, so a
+  deleted row is off the disk after at most two weeks. The copy needs free disk of the lake's own
+  size, and leaves the build after it the room it may need. `mb ops doctor` fails `raw_lake_copy`
+  when the last copy failed or is over 8 days old. A project that does not opt in works as before.
+  An older core refuses `store`, so nothing loads after going back to one; the lake stays, and
+  loads go on from their place once you go forward again. New refusals: `pipelines.store_moved`,
+  for a package whose tables are already in the other store, `pipelines.source_database`, for a
+  source that names the wrong database, and `lake.catalog_missing`, for a lake whose catalog file
+  is gone: nothing is deleted and no source is read again.
 
 **What changes without a choice**
 

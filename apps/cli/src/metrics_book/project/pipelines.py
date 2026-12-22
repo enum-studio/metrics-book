@@ -49,6 +49,11 @@ LIMITS: Mapping[str, tuple[int, int]] = {
     "extract_workers": (1, 20),
 }
 COLUMN_LISTS = ("drop", "pseudonymize")
+# Where a package's raw tables live on the duckdb warehouse: the build file, or
+# a DuckLake beside it, which dbt reads as the database RAW_LAKE_DATABASE.
+BUILD_STORE = "build"
+LAKE_STORE = "lake"
+RAW_LAKE_DATABASE = "raw_lake"
 
 
 class PipelineSettingsError(ProjectError):
@@ -94,6 +99,7 @@ class PipelineSettings:
     buffer_max_items: int | None = None
     file_max_bytes: int | None = None
     extract_workers: int | None = None
+    store: str = BUILD_STORE
     resources: Mapping[str, ResourceColumns] = field(default_factory=dict)
 
     @property
@@ -134,7 +140,7 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
         raise PipelineSettingsError(
             relative, "file", document, "is a mapping of settings"
         )
-    known = {*LIMITS, "resources"}
+    known = {*LIMITS, "resources", "store"}
     for key in document:
         if key not in known:
             raise PipelineSettingsError(
@@ -159,12 +165,23 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
                 suggestion=f"Set {key} to a whole number from {low} to {high}.",
             )
         numbers[key] = value
+    store = document.get("store", BUILD_STORE)
+    if store not in (BUILD_STORE, LAKE_STORE):
+        raise PipelineSettingsError(
+            relative,
+            "store",
+            store,
+            f"is {BUILD_STORE} or {LAKE_STORE}",
+            suggestion=f"Set store to {LAKE_STORE}, or remove it to load into the "
+            "build file.",
+        )
     resources = parse_resources(relative, document.get("resources", {}))
     return PipelineSettings(
         timeout_minutes=numbers.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES),
         buffer_max_items=numbers.get("buffer_max_items"),
         file_max_bytes=numbers.get("file_max_bytes"),
         extract_workers=numbers.get("extract_workers"),
+        store=store,
         resources=resources,
     )
 

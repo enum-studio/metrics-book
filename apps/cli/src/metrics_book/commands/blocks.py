@@ -12,7 +12,7 @@ from metrics_book.project.pages import block_catalog
 # The version of what a drawing reads and may ask for. It only grows. The web
 # app's `DRAWING_CONTRACT` (blocks/drawn-marks.ts) is the same string, which a
 # test holds equal.
-DRAWING_CONTRACT = "1.4"
+DRAWING_CONTRACT = "1.5"
 
 # What every drawing, whatever its block, may read of the metrics it uses. It
 # is the semantic layer's own definition, in the words a table column reads,
@@ -87,6 +87,15 @@ TABLE_DRAWING = {
         "columns": "each column, in order; see column_fields",
         "totals": "the Total row, where the table has one",
         "withheld": "columns left out because the reader may not see them",
+        "masked": "columns whose values came masked (a hash, a rounded figure), "
+        "each with its name and heading: read them as masked, never as real",
+        "roles": "the column each role names in the page file, by role: metric, "
+        "own, low, high, healthy_low, healthy_high, group, count, small, "
+        "small_reason; read a row's cell by data.roles[role], not by the column's name",
+        "changes": "one entry for each row, in the rows' order: for each metric "
+        "column with a change, its change as mb.change gives it (change, text, "
+        "arrow, tone, flat), by the metric column's name. A table never calls "
+        "mb.change for each cell: it reads this",
         "csv": "a link to the rows' file",
         "formats": "each metric column's number format, by column name",
         "types": "each column's semantic type (text, number, date, datetime or "
@@ -118,6 +127,9 @@ TABLE_DRAWING = {
         "the whole; false for a rate, share, average or per-unit figure, "
         "which is compared across groups and never added",
         "field": "a dimension column's model.field",
+        "role": "what the page file says the column is to the drawing, when it "
+        "says: metric, own, low, high, healthy_low, healthy_high, group, count, "
+        "small or small_reason",
     },
     "choices": {
         "split": "the grouping of the rows, where the table has several",

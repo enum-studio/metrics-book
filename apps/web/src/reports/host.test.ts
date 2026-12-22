@@ -145,3 +145,29 @@ it("sends the SDK's timezone, week start and seeds to the api as they are", asyn
   ).body;
   expect(body.input).toMatchObject(options);
 });
+
+it("names a column whose values came masked and never says how", async () => {
+  vi.spyOn(api, "POST").mockResolvedValue({
+    data: {
+      ...emptyAnswer,
+      columns: ["email", "orders"].map((name) => ({
+        name,
+        arrow_type: "Utf8",
+        db_type: "VARCHAR",
+        semantic_type: "text",
+      })),
+      masked_fields: [{ field: "email", mask: "sha256" }],
+    },
+    error: undefined,
+    response: new Response("{}", { status: 200 }),
+  });
+  const answer = await createBackend().submitQuery(
+    pagedRequest({ page: 1, pageSize: 10 }),
+    new AbortController().signal,
+  );
+  expect(answer.columns.map((column) => "masked" in column)).toEqual([
+    true,
+    false,
+  ]);
+  expect(JSON.stringify(answer)).not.toContain("sha256");
+});

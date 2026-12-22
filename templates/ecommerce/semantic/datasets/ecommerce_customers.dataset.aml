@@ -88,6 +88,7 @@ Dataset ecommerce_customers {
       - Gift-card-only orders count.
 
       **Why it matters:** New buyers expand the identified customer base and form the cohorts used to judge acquisition value.
+      **Short name:** New customers
       **Also called:** first-time customers, acquired customers
       **Not the same as:** [[number_of_ordering_customers]] includes earlier buyers, while this counts first orders in the selected period.
       **Caveats:** A fall in identification can look like a fall in acquisition; read customer coverage beside the count.
@@ -166,6 +167,7 @@ Dataset ecommerce_customers {
       - Cancelled and test orders and unidentified buyers left out.
 
       **Why it matters:** Repeat buyers reduce dependence on continuously paying to acquire new customers.
+      **Short name:** Returning customers
       **Also called:** existing customers
       **Not the same as:** [[number_of_new_customers]] counts buyers first ordering within the period, even if they order again in it.
       **Caveats:** Changing the period changes which buyers count as returning; a monthly total is not the sum of daily returning counts.
@@ -244,6 +246,7 @@ Dataset ecommerce_customers {
       - Gift-card-only orders count.
 
       **Why it matters:** It separates buying frequency from growth in the number of buyers.
+      **Short name:** Orders per customer
       **Also called:** purchase frequency, order frequency
       **Not the same as:** [[average_order_value_excl_vat]] measures money per order, while this measures orders per identified buyer.
       **Caveats:** Compare equal-length periods; a longer selection gives customers more time to order again.
@@ -285,6 +288,7 @@ Dataset ecommerce_customers {
       - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
 
       **Why it matters:** An early repeat purchase is evidence that acquisition is creating an ongoing customer relationship.
+      **Short name:** 90-day repeat rate
       **Also called:** repeat rate, second purchase rate, repeat customer rate
       **Not the same as:** [[returning_customer_rate]] mixes customers of different ages, while this gives each included new buyer the same 90-day window.
       **Caveats:** Only customers whose window has ended count; a blank recent cohort is not a failed repeat purchase.
@@ -332,6 +336,7 @@ Dataset ecommerce_customers {
       - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
 
       **Why it matters:** The longer window distinguishes seasonal repeat demand from a one-off first purchase.
+      **Short name:** 1-year repeat rate
       **Also called:** annual repeat rate, one-year repeat rate
       **Not the same as:** [[repeat_purchase_rate_within_90_days]] uses a shorter window and can include newer customers.
       **Caveats:** The two window rates can describe different customers because their maturity cutoffs differ.
@@ -377,6 +382,7 @@ Dataset ecommerce_customers {
       - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
 
       **Why it matters:** The typical wait helps time retention campaigns before the next purchase is overdue.
+      **Short name:** Days to second order
       **Also called:** time to second order, days between first and second order
       **Not the same as:** [[repeat_purchase_rate_within_90_days]] includes eligible buyers who never returned, while this median excludes them.
       **Caveats:** A shorter median can reflect missing slow repeaters in recent cohorts; it does not establish stronger retention.
@@ -471,6 +477,7 @@ Dataset ecommerce_customers {
       - Other channels, campaigns and platforms repeat totals.
 
       **Why it matters:** Buyer retention alone can hide shrinking baskets; retained sales tests the value of the relationship.
+      **Short name:** Sales kept from cohort
       **Also called:** net revenue retention by cohort, cohort revenue retention
       **Not the same as:** [[cohort_retention_rate]] counts buyers, while this compares sales after refunds with month zero.
       **Caveats:** It can exceed 100% if a later month sells more than month zero. Open return windows can still change sales.
@@ -519,6 +526,7 @@ Dataset ecommerce_customers {
       - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
 
       **Why it matters:** Early customer value helps assess acquisition quality before a full year has elapsed.
+      **Short name:** 90-day sales per customer
       **Also called:** 90 day customer value, 90 day LTV, early customer value
       **Not the same as:** [[average_365_day_net_sales_per_new_customer_excl_vat]] gives buyers a full year, while this stops at day 90.
       **Caveats:** Finished observation windows can still contain orders with open return windows; this is sales, not contribution.
@@ -565,6 +573,7 @@ Dataset ecommerce_customers {
       - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
 
       **Why it matters:** A full-year view prevents short repeat cycles from being mistaken for durable customer value.
+      **Short name:** 1-year sales per customer
       **Also called:** 365 day customer value, 12 month revenue per customer, annual customer revenue
       **Not the same as:** [[average_365_day_gross_profit_per_new_customer_excl_vat]] subtracts goods cost, while this measures sales after refunds.
       **Caveats:** A higher sales value can come with lower margin; use gross profit when judging acquisition affordability.
@@ -615,6 +624,7 @@ Dataset ecommerce_customers {
       - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
 
       **Why it matters:** It gives the first-year gross profit available to help cover acquisition and other costs.
+      **Short name:** 1-year gross profit
       **Also called:** LTV, CLV, customer lifetime value, 365 day LTV
       **Not the same as:** [[customer_lifetime_value_to_acquisition_cost_ratio]] compares cohort profit with acquisition spend, while this is profit per finished-year buyer.
       **Caveats:** This is a fixed first-year window, not a forecast of all future profit. Missing unit costs overstate it.
@@ -658,6 +668,7 @@ Dataset ecommerce_customers {
       - Daily rows show their month's count, up to the last order day.
 
       **Why it matters:** The active base sets the scale of customers available for repeat sales.
+      **Short name:** Active customers
       **Also called:** customer base, active buyers
       **Not the same as:** [[number_of_ordering_customers]] counts buyers in the selected period, while this takes the final month's rolling 365-day count.
       **Caveats:** A partial month still selects that month's result. Daily rows repeat the monthly snapshot and stop at the last order day.
@@ -701,6 +712,7 @@ Dataset ecommerce_customers {
       - Unidentified and gift-card-only orders remain in the denominator.
 
       **Why it matters:** Poor identification makes retention conclusions unrepresentative of the whole shop.
+      **Short name:** Orders with a known customer
       **Also called:** identified order share, customer identification rate
       **Not the same as:** [[returning_customer_rate]] describes known buyers' mix, while this describes order identification coverage.
       **Caveats:** This is an order share, not a share of people; an identified buyer can place several orders.
@@ -742,6 +754,7 @@ Dataset ecommerce_customers {
       - Fields of other tables repeat the whole plan.
 
       **Why it matters:** It supplies the dated baseline for reviewing acquisition against the monthly budget.
+      **Short name:** Planned new customers
       **Also called:** new customer budget, new customer target
       **Not the same as:** [[number_of_new_customers]] counts actual identified new buyers, while this is the phased target.
       **Caveats:** Even daily shares do not describe weekday or seasonal acquisition patterns.
@@ -782,6 +795,7 @@ Dataset ecommerce_customers {
       - Other-table fields repeat plan and give wrong rates.
 
       **Why it matters:** A shortfall calls for acquisition review before it reduces the future repeat-customer base.
+      **Short name:** New customers vs plan
       **Also called:** new customers plan variance
       **Not the same as:** [[plan_number_of_new_customers]] is a count, while this is the relative gap from that count.
       **Caveats:** A change in identification coverage can move actual acquisition without changing the budget.

@@ -54,10 +54,12 @@ SCREENS = [
         phone_top="nav.tabs",
     ),
 ]
-# The Read page's step chart: Monthly net sales, last year against the prior
-# year, on a 430-pixel phone, where the plot is 364 pixels wide; cropped to
-# 4:3 from its top, which leaves the legend off.
-STEPCHART = "/pages/management/overview?period=last_year"
+# The Read page's step chart: the stock value at each month's end, last year
+# against the prior year. The picture on the page is from before the chart moved
+# there, so its alt text and caption (data-apps.astro) change with the next one.
+# On a 430-pixel phone, where the plot is 364 pixels wide; cropped to 4:3 from
+# its top, which leaves the legend off.
+STEPCHART = "/pages/products/inventory?period=last_year"
 STEPCHART_PAGE = {"width": 430, "height": 932}
 # The api's refusal and the SPA's notice when the demo's limits are reached.
 BUSY = """() => /demo_rate_limited|demo_busy|The public demo is busy/
@@ -108,12 +110,12 @@ def put_under_top_bar(page: Page, selector: str) -> None:
 
 
 def plot_clip(page: Page) -> dict[str, float]:
-    """The Monthly net sales plot, a chart block's iframe, cropped to 4:3 from
+    """The stock value plot, a chart block's iframe, cropped to 4:3 from
     its top, which leaves the legend off."""
     box = page.evaluate(
         """() => {
           const heading = [...document.querySelectorAll('h2')]
-            .find(each => each.textContent.trim() === 'Monthly net sales');
+            .find(each => each.textContent.trim() === 'Stock value at month end');
           const frame = heading.closest('section').querySelector('iframe');
           frame.scrollIntoView({ block: 'center', behavior: 'instant' });
           const { x, y, width } = frame.getBoundingClientRect();

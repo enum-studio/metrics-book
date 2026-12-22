@@ -14,6 +14,7 @@ from testkit.runner import PYTHON, Runner, runner
 from metrics_book.project import Project
 from metrics_book.secrets import load_manifest
 from metrics_book_runner.context import BASE_STEP_ENVIRONMENT, JobContext
+from metrics_book_runner.warehouses import raw_lake
 
 
 @pytest.mark.parametrize("invalid", ["shop__private", "SHOP", "shop_", "shop-name"])
@@ -300,7 +301,7 @@ def test_a_lake_step_gets_no_dbt_secret_and_no_credential(
             ).stdout
         )
     )
-    for step in ("lake_prepare", "lake_maintain"):
+    for step in ("lake_prepare", "lake_maintain", raw_lake.STEP):
         result = context.run_step(step, "dbt_build", [sys.executable, "-c", script])
         # An allowlist, not a list of names known to be secret: whatever the
         # dbt_build kind inherits later, a lake step gets only the base names.

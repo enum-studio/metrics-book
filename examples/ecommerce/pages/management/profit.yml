@@ -24,7 +24,7 @@ sections:
           lines:
             - section: Sales and goods
             - metric: total_net_sales_on_order_lines_excl_vat
-              label: Net sales on order lines
+              label: Net sales
               base: true
             - metric: total_cost_of_goods_sold_excl_vat
               label: Cost of goods sold
@@ -60,44 +60,41 @@ sections:
             - metric: expected_contribution_margin_rate
               label: Contribution margin
               ratio: true
-  - title: Contribution over time
+  - title: Contribution against plan
+    hint: A bar is one month and the line across it is the plan. A full bar reached its plan, a light one did not. Hover a bar for both numbers.
     blocks:
       - trend:
           grain: month
+          annotations: false
+          draw: bullet
           metrics:
             - total_expected_contribution_profit_excl_vat
             - plan_total_expected_contribution_profit_excl_vat
             - plan_variance_of_total_expected_contribution_profit_excl_vat
   - title: From gross sales to net sales
+    hint: List-price sales, less price cuts and refunds, down to what the shop kept. Hover a row for its change on the comparison period.
     blocks:
-      - table:
-          rows: fct_orders_base__orders.sales_channel
-          columns:
-            - metric: total_net_sales_excl_vat
-              bar: true
-            - total_gross_sales_excl_vat
-            - total_discounts_excl_vat
-            - total_net_sales_before_refunds_excl_vat
-            - total_refunds_excl_vat
       - trend:
           grain: month
           annotations: false
+          draw: net_sales_walk
           metrics:
+            - total_gross_sales_excl_vat
             - total_markdowns_excl_vat
             - total_promotional_discounts_excl_vat
-  - title: Marketing and cost coverage
+            - total_net_sales_before_refunds_excl_vat
+            - total_refunds_excl_vat
+            - total_net_sales_excl_vat
+  - title: Costs and earnings over time
+    hint: Cost coverage is the share of net sales whose cost of goods is recorded. Read profit lines with it in mind.
     blocks:
       - trend:
           grain: month
           annotations: false
           metrics:
             - total_marketing_spend_excl_vat
-            - share_of_net_sales_with_cost_recorded
-  - title: What first orders earn
-    blocks:
-      - trend:
-          grain: month
-          annotations: false
-          metrics:
+            - total_discounts_excl_vat
+            - total_markdowns_excl_vat
             - total_first_order_contribution_profit_excl_vat
             - first_order_contribution_to_acquisition_cost_ratio
+            - share_of_net_sales_with_cost_recorded

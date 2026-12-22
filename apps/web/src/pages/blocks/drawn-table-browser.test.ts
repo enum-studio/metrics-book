@@ -231,6 +231,42 @@ it("stands around a script that listens, with its Total and its count", async ()
   }
 }, 120_000);
 
+it("gives a drawing each column's role, each row's change ready and the columns that came masked", async () => {
+  const page = await open(1280, "#roles");
+  await expect.poll(() => noted(page, "rows"), { timeout: 90_000 }).toBe("6");
+  // The page file's roles, by role, and on the column that has one.
+  expect(JSON.parse((await noted(page, "roles")) ?? "null")).toEqual({
+    own: "sales",
+    count: "orders",
+    group: "shop.city",
+  });
+  expect(await noted(page, "columnroles")).toBe(
+    "sales:own,orders:count,shop.city:group",
+  );
+  // A change as mb.change writes it: sales up 10% is better; the return rate,
+  // a rate where lower is better, up by 5 points is worse.
+  const changes = JSON.parse((await noted(page, "changes")) ?? "[]") as Record<
+    string,
+    { tone: string; flat: boolean; text: string }
+  >[];
+  expect(changes).toHaveLength(6);
+  const [first, last] = [changes[0], changes[5]];
+  if (first === undefined || last === undefined) throw new Error("No rows");
+  expect(Object.keys(first).sort()).toEqual(["return_rate", "sales"]);
+  expect(first["sales"]).toMatchObject({ tone: "better", flat: false });
+  expect(first["return_rate"]).toMatchObject({ tone: "worse" });
+  expect(last["sales"]).toMatchObject({ tone: "worse" });
+  expect(first["sales"]?.text).toMatch(/^\+?10(\.0)?%$/);
+  // A column whose values came masked is named, with its heading, and no more.
+  const masked = JSON.parse((await noted(page, "masked")) ?? "[]") as {
+    name: string;
+    heading: string;
+  }[];
+  expect(masked.map(({ name }) => name)).toEqual(["shop.city"]);
+  expect(masked[0]?.heading).not.toBe("");
+  await page.close();
+}, 120_000);
+
 it("takes a script that listens late: its room is kept where its text says so, and its rows come in place", async () => {
   // On a phone the controls take lines of their own above the drawing.
   const page = await open(375, "#late");

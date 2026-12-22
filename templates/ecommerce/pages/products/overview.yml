@@ -8,6 +8,25 @@ filters:
   - period
   - compare
 sections:
+  - title: Sales by category and brand
+    hint: Switch between categories and brands. Compare the share of sales with the change on the comparison period.
+    blocks:
+      - table:
+          rows:
+            - dimension: dim_products_base__products.product_category
+              button: Category
+            - dimension: dim_products_base__products.brand
+              button: Brand
+          columns:
+            - metric: total_net_sales_excl_vat
+              bar: true
+              change: percent
+              change_min: 1000
+            - share_of_total_net_sales_excl_vat
+            - return_rate_items
+          sort: total_net_sales_excl_vat
+          direction: desc
+          totals: true
   - title: Products
     blocks:
       - table:

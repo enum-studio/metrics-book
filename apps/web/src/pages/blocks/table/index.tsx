@@ -110,6 +110,7 @@ import {
   columnsOf,
   partFilters,
   partsFailure,
+  maskedColumns,
   tableBreakdownQuery,
   tableCsv,
   tableQuery,
@@ -131,6 +132,7 @@ import {
   type Offered,
 } from "../drawn-marks";
 import { DrawnTable } from "./drawn";
+import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
@@ -1713,6 +1715,64 @@ function SplitTable({
               name: column.name,
               heading: heading(column, declared.indexOf(column)),
             })),
+            // Which column plays which part, by the page's roles, so a drawing
+            // reads the range, the group and the row's own value by role.
+            roles: Object.fromEntries(
+              declared.flatMap((column) =>
+                column.role === undefined || away.has(column.name)
+                  ? []
+                  : [[column.role, column.name]],
+              ),
+            ),
+            // Columns whose values came masked: named, never the mask.
+            // A masked label reaches the drawing as hashes, and so do masked
+            // fields of the open rows' parts: all are named.
+            masked: maskedColumns(
+              [
+                ...(answer.data.masked ?? []),
+                ...(parts === undefined || readParts === undefined
+                  ? []
+                  : readParts.masked),
+              ],
+              {
+                declared,
+                away,
+                label: shownLabel,
+                by: breakdown?.by,
+                headingOf: heading,
+                partWords,
+              },
+            ),
+            // Each row's change on the comparison, worked out as the change
+            // column shows it, so a drawing never judges a cell by itself.
+            changes: byRecord.map((row) =>
+              Object.fromEntries(
+                declared.flatMap((column) => {
+                  const value = row[column.name];
+                  if (
+                    column.change === undefined ||
+                    typeof value !== "number" ||
+                    away.has(column.change.of.name)
+                  )
+                    return [];
+                  const of = column.change.of.name;
+                  return [
+                    [
+                      of,
+                      describeChange(
+                        {
+                          format: answer.data.formats[of] ?? null,
+                          direction: directionOfTags(answer.data.tags?.[of]),
+                        },
+                        value,
+                        column.change.as,
+                        brand.data,
+                      ),
+                    ],
+                  ];
+                }),
+              ),
+            ),
             // A script reads a link: the stored result's, or else the rows
             // written out here, as for a joined table or one with a total.
             csv: drawnCsv,

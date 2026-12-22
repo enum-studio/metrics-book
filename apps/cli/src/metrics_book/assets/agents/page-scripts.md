@@ -33,7 +33,7 @@ may not see answers `undefined`, as does a name the block does not hold. `name`,
 `textContent`. `await mb.change(name, value, base)` writes a change as the table does
 (`{change, text, arrow, tone, flat}`: a share of the comparison, points for a rate,
 `"better"`, `"worse"` or `"neither"` by the metric's direction). Never write a metric's
-format, unit or direction into a page or a script: name the metric. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series.
+format, unit or direction into a page or a script: name the metric. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series: a drawn table gives each row's change ready, as `data.changes[row][metric column]` with the same fields, and `data.roles` names the column that plays each role (`own`, `low`, `high`, `healthy_low`, `healthy_high`, `group`, `count`, `small`, `small_reason`, `metric`), so a drawing reads a row by role and never judges a cell itself; `data.masked` names the columns whose values came masked, and a masked column of a query answer says `masked: true`.
 `mb.metricName(element, name)` makes an element the metric's name. Pointing at it, or the
 keyboard's focus, shows its governed name and first sentence, and nothing else. A press, a
 tap or Enter opens the page's card: the same words, "Open the metric page" where the project

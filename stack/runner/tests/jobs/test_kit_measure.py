@@ -573,11 +573,12 @@ def test_a_link_a_core_block_draws_is_the_cores_and_a_prose_link_the_projects(
     }
 
 
-def test_the_templates_step_chart_has_a_visible_one_line_summary(
+def test_the_templates_step_chart_names_its_lines_and_draws_no_sentence(
     browser: Browser,
 ) -> None:
-    """Every new ecommerce project draws this block: a summary only in its
-    <desc> would refuse kit.render.chart_label on the first preview."""
+    """Every new ecommerce project draws this block: with its key only inside
+    the drawing, the first preview would refuse kit.render.chart_label. The key
+    is the visible text; the sentence stays in the <desc>."""
     block = {
         "data": [
             {
@@ -596,6 +597,8 @@ def test_the_templates_step_chart_has_a_visible_one_line_summary(
         "filters": {
             "range": {"start": "2026-11-01"},
             "comparison": {"start": "2026-10-01"},
+            "period": "month_to_date",
+            "compare": "prior_period",
         },
         "inputs": {"grain": "day"},
     }
@@ -609,13 +612,12 @@ def test_the_templates_step_chart_has_a_visible_one_line_summary(
     try:
         drawn = context.new_page()
         drawn.set_content(STYLE + page)
-        caption = drawn.locator("figcaption").inner_text()
+        names = drawn.locator("figcaption span").all_inner_texts()
         description = drawn.locator("desc").text_content() or ""
     finally:
         context.close()
-    # One sentence, the latest value; the <desc> also says how it is drawn.
-    assert caption.startswith("The latest value was ")
-    assert description == (
+    assert names == ["This period", "Previous period"]
+    assert description.startswith(
         "Step chart for the selected period. "
-        f"A dashed line shows the comparison period. {caption}"
+        "A dashed line shows the comparison period. The latest value was "
     )

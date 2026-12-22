@@ -139,8 +139,8 @@ standards win. Skills are installed by `mb skills sync` at the SHAs in
 `uv sync` installs `mb` into the checkout's `.venv`: run it as `uv run mb <command>`.
 Run `mb check`, the light set, once on your branch. Never start a full run
 (`mb check --all`) on a branch: it runs once, alone, at the merge to `main`. A branch
-tests only what it changes, a few minutes, and gets one server run (`test-vm.sh proof`);
-never run `mb check` on a server. Tests run against real Postgres, never a mock. A skipped
+tests only what it changes, a few minutes: `stack/dev/test-vm.sh plan` lists the files, and
+`test-vm.sh proof --tests` gives it one server run; never run `mb check` on a server. Tests run against real Postgres, never a mock. A skipped
 test is a failed test. Nothing is done before its area's check passes. The whole
 text is in `docs/agents/checking.md`. The check cache lives outside the checkout:
 never edit it to get a pass.
