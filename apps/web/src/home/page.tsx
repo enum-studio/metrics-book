@@ -753,13 +753,16 @@ function MetricTile({
   const pressedIn = useRef<Element | null>(null);
   const read = figure.answer !== undefined;
   const asking = figure.failure?.asking;
+  // An answer that comes at once can go from one error to the next without the
+  // tile ever being drawn as asking.
+  const error = figure.failure?.error;
   useEffect(() => {
     const item = pressedIn.current;
     if (item === null) return;
     if (document.activeElement === document.body)
       item.querySelector("a")?.focus({ preventScroll: true });
     if (read || asking === false) pressedIn.current = null;
-  }, [read, asking]);
+  }, [read, asking, error]);
   const card = `${CARD} flex-col items-start gap-1 py-3.5 ${menu ? "pr-11" : ""}`;
   const title = metric?.short_name === undefined ? undefined : label;
   // A button cannot sit inside a link, so here the name is the link and covers

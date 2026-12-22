@@ -1928,6 +1928,7 @@ describe("Key numbers", () => {
       expect(calls).toBe(3);
       await advance(1_000);
       expect(calls).toBe(4);
+      await advance(50);
       expect(keyValues()).toEqual(["failed"]);
       await advance(60_000);
       expect(calls).toBe(4);
