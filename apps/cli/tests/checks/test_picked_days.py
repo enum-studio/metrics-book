@@ -71,7 +71,44 @@ def test_only_days_reach_the_rows(sql: str, days: bool) -> None:
     assert picked(sql) is days
 
 
+FOLLOWS = 'FROM marts.members "members" WHERE "members"."plan" {test}'
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        # A function the parser does not know adds up the filtered rows.
+        f'SELECT NEW_SUM("members"."n") AS "s" {FOLLOWS}',
+        f'SELECT COUNT("members"."id") AS "s" {FOLLOWS} UNION ALL SELECT 0 AS "s"',
+    ],
+)
+def test_an_unknown_shape_beside_the_days_is_no_refusal(part: str) -> None:
+    rate = f'"t3" AS ({COUNTED} {JOINED}) SELECT "t3"."n" / "t2"."s" AS "rate"'
+    assert not picked(f'{BY_DAY}, "t2" AS ({part}), {rate} FROM "t2" CROSS JOIN "t3"')
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        # The days as a subquery, not a CTE.
+        f"{COUNTED} FROM {LEADS} WHERE leads.day IN (SELECT members.day "
+        'FROM marts.members "members" WHERE "members"."plan" {test})',
+        # The days under a name that is no known date.
+        f"{BY_DAY} {COUNTED} {JOINED}".replace('"dates"."day" AS', '"day" AS'),
+        # Not one select.
+        f"{BY_DAY} {COUNTED} {JOINED} UNION ALL SELECT 0",
+    ],
+)
+def test_an_unknown_shape_of_the_days_is_no_refusal(shape: str) -> None:
+    assert not picked(shape)
+
+
 def test_a_filter_on_a_date_or_an_unreadable_query_is_left_alone() -> None:
     sql = f"{BY_DAY} {COUNTED} {JOINED}"
     assert not picked(sql, "members.day")
     assert not only_picks_days("SELECT (", "SELECT )", "members.plan", DATES)
+    # A filter that adds a CTE of its own changes more than its days.
+    unset, given = (sql.replace("{test}", f"{t} 'a'") for t in ("=", "<>"))
+    assert only_picks_days(unset, given, "members.plan", DATES)
+    more = given.replace('WITH "t1"', 'WITH "t0" AS (SELECT 1 AS "one"), "t1"')
+    assert not only_picks_days(unset, more, "members.plan", DATES)

@@ -9,7 +9,8 @@ changes, so the filter seems to reach the metric.
 anfra writes it as a CTE that hands on nothing but dates of a third table. Read
 here is each part of the SQL that adds up a table's rows, and how the filter
 gets to them. A part next to properly filtered ones is a share's total or a
-latest day, so one properly filtered part is enough.
+latest day, so one properly filtered part is enough. SQL of another shape is
+never called days: the check would refuse a figure that may be right.
 """
 
 from collections.abc import Collection, Iterator
@@ -101,10 +102,10 @@ def only_picks_days(unset: str, given: str, field: str, dates: Collection[str]) 
             how = "days" if all(map(picks, ups)) else "rows"
         if how is not None:
             filtered[name] = how
-        if (
-            how is not None
-            and stored
-            and any(each.find(exp.AggFunc) for each in selected)
-        ):
+        computed = any(not isinstance(each.unalias(), exp.Column) for each in selected)
+        added = stored and any(each.find(exp.AggFunc) for each in selected)
+        # One that follows the filter counts whatever it computes, in words the
+        # parser may not know, so an unknown shape never refuses a figure.
+        if (how == "rows" and (computed or not selected)) or (how == "days" and added):
             summed.append(how)
     return "days" in summed and "rows" not in summed

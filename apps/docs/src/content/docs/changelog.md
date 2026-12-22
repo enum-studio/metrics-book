@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Changed**
+
+- `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
 
 ## 0.5.34 (2026-12-22)
 
@@ -31,7 +33,7 @@ reach, sub pages that start folded in the sidebar, and guides that export with t
 **Added**
 
 - A table's column can open a page, for a row that names something it is not itself, such as a contract and its customer: `{dimension: dim_customers.customer_name, link: customers/[customer], key: dim_customers.customer}`. The column shows the name and opens the page by `key`. The key follows the rules of a row's `link`, `entity_keys` included, and the page decides who may open it. A masked or missing key opens nothing. The key is a column of the CSV, as a row's key is ([#992](https://github.com/enum-studio/metrics-book/pull/992)).
-- `mb check` refuses a Page that shows a number its own filters do not narrow. A metric that a dimension filter of the Page, an entity Page's parameter or the rows of a table, pivot or map do not reach showed the total of everything, and nothing said so. A filter that reaches a metric only by picking days, because the two tables share nothing but a calendar, counts as not reaching it. The refusal names the Page, the block, the metric and the filter (`pages.filter_unreached`, `pages.rows_unreached`). Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
+- `mb check` refuses a Page that shows a number its own filters do not narrow. A metric that a dimension filter of the Page, an entity Page's parameter or the rows of a table, pivot or map do not reach showed the total of everything, and nothing said so. The refusal names the Page, the block, the metric and the filter (`pages.filter_unreached`, `pages.rows_unreached`). Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
 - A Page marks a figure that a filter, the entity, the period or its own rows do not reach. A small mark beside it gives the reason on hover, focus or tap, print and the exports write it under the block, and `get_page` says it too. `POST /api/v1/pages/{path}/read` names these figures in `unapplied` on its last line ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
 
 **Changed**

@@ -172,32 +172,52 @@ def test_a_field_anfra_refuses_is_named_and_cannot_be_ignored(
 def test_a_filter_that_only_picks_days_does_not_reach(
     project: Path, docker_engine: None
 ) -> None:
-    """Partners have no market, and share a calendar with the orders that do."""
+    """Partners have no market, and share a calendar with the orders that do. A
+    balance on its last day and a plan have one, so they follow it."""
     semantic = project / "semantic"
     (semantic / "models/all.model.aml").write_text(
         model("orders", "orders_id", "market_id", "order_day")
         + model("markets", "markets_id", "market")
         + model("partners", "partners_id", "tier", "signed_day")
         + model("dates", "calendar_day", "weekday_name")
+        + model("stock", "stock_id", "market_id", "stock_day")
+        + model("plans", "plans_id", "market_id", "plan_day")
+    )
+    balance, last, plan = "latest_stock", "stock_on_the_calendars_last_day", "plan"
+    last_day = "count(stock.stock_id) | where({0} == max({0}))"
+    metrics = "".join(
+        f"  metric {name} {{ label: '{name}' type: 'number' "
+        f"definition: @aql {aql} ;; }}\n"
+        for name, aql in (
+            (balance, last_day.format("stock.stock_day")),
+            (last, last_day.format("dates.calendar_day")),
+            (plan, "count(plans.plans_id)"),
+        )
     )
     dataset = semantic / "datasets/sales.dataset.aml"
     text = dataset.read_text()
     joins = "relationship(orders.market_id > markets.markets_id, true)"
     assert joins in text
     dataset.write_text(
-        text.replace("models: [", "models: [dates, ").replace(
+        text.replace("models: [", "models: [dates, stock, plans, ")
+        .replace(
             joins,
             f"{joins},\n"
+            "    relationship(stock.market_id > markets.markets_id, true),\n"
+            "    relationship(plans.market_id > markets.markets_id, true),\n"
+            "    relationship(stock.stock_day > dates.calendar_day, true),\n"
+            "    relationship(plans.plan_day > dates.calendar_day, true),\n"
             "    relationship(orders.order_day > dates.calendar_day, true),\n"
             "    relationship(partners.signed_day > dates.calendar_day, true)",
         )
+        .replace("  metric ", f"{metrics}  metric ", 1)
     )
     weekday, day = "dates.weekday_name", "dates.calendar_day"
     pairs = [
         Pair("sales", metric, field)
         for metric in (PARTNERS, ORDERS)
         for field in (MARKET, weekday, day, "partners.tier")
-    ]
+    ] + [Pair("sales", metric, MARKET) for metric in (balance, last, plan)]
     answers = page_reach.reaches(semantic, pairs)
     assert {(p.metric, p.field): answers[p] for p in pairs} == {
         (PARTNERS, MARKET): "days",
@@ -209,6 +229,9 @@ def test_a_filter_that_only_picks_days_does_not_reach(
         (ORDERS, day): "reaches",
         (PARTNERS, "partners.tier"): "reaches",
         (ORDERS, "partners.tier"): "days",
+        (balance, MARKET): "reaches",
+        (last, MARKET): "reaches",
+        (plan, MARKET): "reaches",
     }
     write(project, tiles())
     [problem] = check_root(semantic)
