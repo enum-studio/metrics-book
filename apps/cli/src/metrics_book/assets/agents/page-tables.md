@@ -67,7 +67,17 @@ once open tabs were reloaded.
 A `table` reads its rows from one main dataset. Set `dataset: sales` when
 several datasets hold them. `label: orders.order_number` shows a display dimension
 of the rows' model in the first column while the stable key still links the
-row. `sort: net_sales` with `direction: asc` or `desc` sets the order the
+row. Rows link to an entity page when their dimension is named like its parameter.
+When the key has another name, declare it in `semantic/metric_values.yml`:
+`entity_keys: {fct_late_orders.customer_id: customer}` lets a table by
+`fct_late_orders.customer_id`, or a map with those points, take `link:
+customers/[customer]`. Never rename a column for a link, and never give two
+dimensions the parameter's name. The dimension shows its dbt column as it is
+stored (`entity_keys.worked_out`), the column has a dbt `relationships` test to
+the page's column with severity error and no `where`, `limit` or `error_if`
+(`entity_keys.untested`), and it carries no policy tag
+(`policy_tags.entity_key_tagged`). It gives nobody access: the page decides who
+may open it. `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
 dimension A to Z. A text or date metric, such as a status or latest order date,
 shows as text. A table or pivot column that reaches 10,000 shows its amounts

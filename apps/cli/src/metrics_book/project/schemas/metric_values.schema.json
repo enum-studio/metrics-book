@@ -55,6 +55,14 @@
         }
       }
     },
+    "entity_keys": {
+      "description": "Columns that hold an entity page's key under another name, as model.field: parameter. A table or map with such rows or points may link to that page, as a list of orders by customer_id to customers/[customer]. The dimension shows a dbt column as it is stored, a dbt relationships test on the column proves its values are the page's keys, and the column carries no policy tag. The page decides who may open it, as for any link.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": { "$ref": "#/$defs/name" }
+    },
     "rows": {
       "description": "The columns the list of rows behind a number shows, in order, by the model one row stands for, as model: [model.field, ...]. A column may come from another model that each row finds one of. What the row adds follows on its own, and the CSV holds the key, the ids and the other columns too. mb metric columns shows what a model can take. metrics.<metric>.rows chooses for one metric alone. Without a choice the list shows the key, the date, the value and the model's own columns.",
       "$ref": "#/$defs/rows"

@@ -260,6 +260,10 @@ domains.undeclared
 domains.unknown
 domains.unresolved_model
 domains.unresolved_relation
+entity_keys.unknown_field
+entity_keys.unknown_page
+entity_keys.untested
+entity_keys.worked_out
 export_unsealed_generation
 filesystem.error
 fmt.path_outside
@@ -519,6 +523,7 @@ policy_tags.declassify_not_inherited
 policy_tags.declassify_reason
 policy_tags.declassify_unchanged
 policy_tags.edit_refused
+policy_tags.entity_key_tagged
 policy_tags.field_invalid
 policy_tags.field_missing
 policy_tags.invalid
