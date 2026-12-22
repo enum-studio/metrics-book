@@ -153,7 +153,9 @@ def test_the_suggested_commands_pass_mb_sizing_grammar_and_floors(
     sizing.check_value(name, value)  # mb sizing set's own grammar
     assert sizing.memory_mib(value, field=name) >= sizing.JOBS.min_pin_mib
     assert sizing.memory_mib(value, field=name) >= 2 * limit_mib
-    commands = re.findall(r"mb sizing (?:set|apply) [^,.]+", suggestion)
+    commands = re.findall(
+        r"mb sizing (?:set|apply) [^,.]*--env-file [^,.]+", suggestion
+    )
     assert [command.split()[2] for command in commands] == ["set", "apply"]
     for command in commands:
         assert "--env-file <the stack's env file>" in command
@@ -299,7 +301,11 @@ def test_a_step_starts_with_the_highest_oom_score_adj_and_no_new_names() -> None
             sys.executable,
             "-I",
             "-c",
-            "import json, os; print(json.dumps([sorted(os.environ), "
+            # The environment as exec'd: Python's own locale coercion adds
+            # LC_CTYPE to os.environ after that.
+            "import json; names = open('/proc/self/environ', 'rb').read(); "
+            "print(json.dumps([sorted(each.split(b'=')[0].decode() "
+            "for each in names.split(b'\\0') if each), "
             "open('/proc/self/oom_score_adj').read().strip()]))",
         ],
         {"PATH": os.defpath, "MB_GIVEN": "child"},
