@@ -2536,10 +2536,7 @@ it.each([
       auth.anonymous = { version: 1, roles: ["viewer"] };
       auth.anonymousLimits = limits;
     }
-    // The MCP calls run on a counted pool too, so the page read is known to
-    // be past its first check before anything changes.
     const served = publishingReads();
-    app = appWith(audit, authorizer, undefined, served.pool);
     const session =
       outcome === "withdrawn"
         ? await auth.api.getSession({
@@ -2552,6 +2549,10 @@ it.each([
     if (killed) api.on("error", connectionLost);
     const downloads: Promise<Response>[] = [];
     try {
+      // The MCP calls run on a counted pool too, so the page read is known
+      // to be past its first check before anything changes. Set inside the
+      // try, so the finally always puts the shared app back.
+      app = appWith(audit, authorizer, undefined, served.pool);
       await gate.query("begin");
       await gate.query("lock table query_result_row in share mode");
       const response = await call(caller, "query", {
