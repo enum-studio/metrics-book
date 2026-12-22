@@ -43,6 +43,7 @@ and sort one way, and no empty rail for a figure a comparison does not rank.
 **Added**
 
 - `screen: collapsed` on a table keeps it behind a View table button on screen, closed until pressed. Print, the PDF, PowerPoint, Present and the PNG show it in full, and `get_page` and Markdown list it in full. The default is `screen: open`.
+- A drawn block opens a page with `mb.open` only on the reader's own press in that drawing, once they have arrived: a script that calls it as it loads no longer opens the next page with the click that brought the reader there, and one press opens one page, as a choice or a metric's card does ([#907](https://github.com/enum-studio/metrics-book/issues/907)).
 
 **Changed**
 
