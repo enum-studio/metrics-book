@@ -239,7 +239,8 @@ def load_packages(
                     started, tick = datetime.now(UTC), time.monotonic()
                     status, rows = "failed", None
                     # Read before the rows, so a save after this read asks
-                    # for a records_refresh (records_refresh.py).
+                    # for a records_refresh (records_refresh.py). The step
+                    # keeps them for publish to mark served.
                     record_versions = read_record_versions(
                         context.connection, definitions
                     )
@@ -248,7 +249,7 @@ def load_packages(
                         status = "passed"
                     finally:
                         context.record_step(
-                            "records_read",
+                            RECORDS_READ_STEP,
                             "dlt_pipeline",
                             started_at=started,
                             wall_ms=round((time.monotonic() - tick) * 1000),
@@ -257,6 +258,7 @@ def load_packages(
                             detail={
                                 "original_file_path": "records",
                                 "phase": "extract",
+                                VERSIONS_DETAIL: record_versions,
                             },
                         )
                     record_arguments = ["--records-input", str(inputs)]
@@ -330,8 +332,6 @@ def load_packages(
                     rows=report.rows,
                     detail=detail,
                 )
-            if package == "records":
-                mark_records_loaded(context.connection, record_versions)
 
 
 def read_record_versions(
@@ -346,16 +346,24 @@ def read_record_versions(
     )
 
 
-def mark_records_loaded(connection: Connection, versions: Mapping[str, int]) -> None:
-    """The records of these versions are in the warehouse: no records_refresh
-    is asked for them."""
-    connection.execute(
-        "update record_publish_change change set requested_version = "
-        "greatest(change.requested_version, loaded.version::bigint) "
-        "from jsonb_each_text(%s::jsonb) as loaded(type, version) "
-        "where change.type = loaded.type",
-        (json.dumps(versions),),
-    )
+VERSIONS_DETAIL = "record_versions"
+RECORDS_READ_STEP = "records_read"
+# The versions this run's records load read, now served: no records_refresh is
+# asked for them. A run whose publish failed marks nothing, so its saves are
+# asked for again.
+MARK_SERVED = """
+update record_publish_change change set
+  served_version = greatest(change.served_version, loaded.version::bigint),
+  requested_version = greatest(change.requested_version, loaded.version::bigint)
+from run_step s, jsonb_each_text(s.detail->'record_versions') as loaded(type, version)
+where s.run_id = %s and s.kind = 'dlt_pipeline' and s.name = 'records_read'
+  and s.status = 'passed' and change.type = loaded.type
+"""
+
+
+def mark_records_served(context: JobContext) -> None:
+    """Called once the run's publish passed."""
+    context.connection.execute(MARK_SERVED, (context.run_id,))
 
 
 # Recorded before a load's first source starts, so a load that failed, was
@@ -390,15 +398,28 @@ select latest.run_id::text, latest.complete, array(
     select 1 from run_step s join run r on r.id = s.run_id
     where s.kind = 'dlt_pipeline' and s.id > latest.id
       and s.run_id <> latest.run_id and r.trigger <> 'bench'
-      -- A records_refresh that passed replaced whole record tables and built
-      -- from them, so the rows it left are as complete as the full load's.
-      and not (r.job = 'records_refresh' and r.status = 'passed')
+      -- A records_refresh replaces whole record tables. Once its records step
+      -- passed, the rows it left are as complete as the full load's, whatever
+      -- its build did after.
+      and not (r.job = 'records_refresh' and not exists (
+        select 1 from run_step p where p.run_id = r.id
+          and p.kind = 'dlt_pipeline' and p.name = 'records'
+          and p.status <> 'passed'))
   )
 from latest
 """
 
 
-def refuse_unless_complete(context: JobContext) -> None:
+SKIP_LOAD_FIELD = "args.skip_load"
+SKIP_LOAD_SUGGESTION = "Run the chain without skip_load, so it loads the sources first."
+
+
+def refuse_unless_complete(
+    context: JobContext,
+    *,
+    field: str = SKIP_LOAD_FIELD,
+    suggestion: str = SKIP_LOAD_SUGGESTION,
+) -> None:
     """Refuses to build from the rows already loaded unless the last load got
     to its end and loaded every source the project has now. A load that failed
     or was killed may have replaced one table and emptied the next."""
@@ -425,11 +446,11 @@ def refuse_unless_complete(context: JobContext) -> None:
         [
             Refusal(
                 codes.CHAIN_LOAD_INCOMPLETE,
-                "args.skip_load",
+                field,
                 found[:256],
                 "The last load must have loaded every source of the project, "
                 "and its run must have passed or gone on to build.",
-                "Run the chain without skip_load, so it loads the sources first.",
+                suggestion,
             )
         ],
         f"{codes.CHAIN_LOAD_INCOMPLETE}: {found}",

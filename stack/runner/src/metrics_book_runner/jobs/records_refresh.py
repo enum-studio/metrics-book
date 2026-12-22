@@ -8,8 +8,9 @@ in `record_publish_change`, and the idle worker asks for this job once the type
 has been quiet for QUIET_SECONDS (request_due). One batch of 400 targets is one
 transaction and so one run; writes that land while a run works collapse into
 one more run after it (docs/decisions/budgets.md, "A saved target is served
-within a minute"). A chain's records load marks what it read as answered, so a
-save the chain served asks for no run after it.
+in seconds"). A run's records load keeps the versions it read, and once its
+publish passes they are served, a chain's too: a save the chain served asks
+for no run after it, and one whose run failed before publish is asked again.
 
 The job loads that type alone into `raw_records.<type>`, builds
 `source:records.<type>+` from it, checks the build's policy tag lineage and
@@ -23,6 +24,7 @@ chain, so the day's manual runs and the chain's schedule do not count it. A sync
 follows its publish as it follows any, within the sync's own minimum interval.
 """
 
+import time
 from collections.abc import Mapping
 
 from metrics_book.record_publish import published_types
@@ -41,31 +43,46 @@ JOB = "records_refresh"
 TYPE_ARGUMENT = "type"
 # How long a type's writes must have stopped before its run is asked for, so a
 # person setting targets one by one gets one run, not one per click.
-QUIET_SECONDS = 2
+QUIET_SECONDS = 1
+# The trigger's notify, at the writer's commit, wakes the idle worker.
+CHANNEL = "record_publish_change"
 # The least time between the starts of two runs. A save waits at most this and
-# a run, so it is served within a minute.
-GAP_SECONDS = 20
-# The oldest quiet change first, one request at a time. A type whose run is
-# waiting or working gets no second request: the change it misses raises its
-# version past requested_version, and the next idle pass asks again. The
-# version and the request are written together, so the run reads the records
-# after the change it answers committed. Nothing is asked for while a chain
-# waits or works, since it loads every published type, nor before the first
-# publish, since there is nothing served to refresh.
+# a run, so it is served in seconds.
+GAP_SECONDS = 5
+# The oldest quiet change that is not served yet, one request at a time. A type
+# whose run waits or works gets no second request: the change it misses raises
+# its version past requested_version, and the next idle pass asks again. A run
+# that was skipped or stopped is asked for again; one that failed is not, until
+# the next save, so a build that cannot pass does not run every GAP_SECONDS.
+# The version and the request are written together, so the run reads the
+# records after the change it answers committed. Nothing is asked for while a
+# chain waits or works, since it loads every published type; nor unless the
+# served generation is a publish by this code: not before the first publish,
+# not over a rollback a person chose, and not between a deploy and the chain
+# that builds the new code, which would mix two versions of the models.
 ASK = """
-with due as (
+with served as (
+  select s.kind, r.git_sha from run_step s join run r on r.id = s.run_id
+  where r.trigger <> 'bench' and s.status = 'passed'
+    and s.kind in ('publish', 'rollback')
+  order by s.started_at desc nulls last, s.id desc limit 1
+), due as (
   select change.type, change.version from record_publish_change change
-  where change.version > change.requested_version
+  where change.version > change.served_version
+    and (change.version > change.requested_version or (
+      select r.status from job_request q join run r on r.id = q.run_id
+      where q.job = %(job)s and q.args->>'type' = change.type
+      order by q.requested_at desc, q.id desc limit 1) = 'skipped')
     and change.changed_at <= clock_timestamp() - make_interval(secs => %(quiet)s)
     and not exists (select 1 from job_request q
       where q.job in (%(job)s, 'chain') and q.completed_at is null)
     and not exists (select 1 from run r where r.job = %(job)s
       and r.started_at > clock_timestamp() - make_interval(secs => %(gap)s))
-    and exists (select 1 from run_step s
-      where s.kind = 'publish' and s.status = 'passed')
+    and exists (select 1 from served
+      where served.kind = 'publish' and served.git_sha = %(git_sha)s)
   order by change.changed_at, change.type
   limit 1
-  for update skip locked
+  for update of change skip locked
 ), marked as (
   update record_publish_change change set requested_version = due.version
   from due where change.type = due.type
@@ -78,14 +95,30 @@ returning id
 """
 
 
-def request_due(connection: records.Connection) -> bool:
+def request_due(connection: records.Connection, git_sha: str) -> bool:
     """Asks for one run of the type whose saved records waited longest, once it
-    has been quiet, and says whether it did."""
+    has been quiet, and says whether it did. git_sha is the worker's code."""
     with connection.transaction():
         asked = connection.execute(
-            ASK, {"job": JOB, "quiet": QUIET_SECONDS, "gap": GAP_SECONDS}
+            ASK,
+            {
+                "job": JOB,
+                "quiet": QUIET_SECONDS,
+                "gap": GAP_SECONDS,
+                "git_sha": git_sha,
+            },
         ).fetchone()
     return asked is not None
+
+
+def listen(connection: records.Connection) -> None:
+    connection.execute(f"listen {CHANNEL}")
+
+
+def wait_for_save(connection: records.Connection, seconds: float) -> None:
+    """Sleeps up to seconds, or until a save commits and has been quiet."""
+    for _notification in connection.notifies(timeout=seconds, stop_after=1):
+        time.sleep(QUIET_SECONDS)
 
 
 def record_type(context: JobContext, arguments: Mapping[str, object]) -> str:
@@ -124,7 +157,11 @@ def run(context: JobContext) -> None:
     context.warehouse.refuse_unreadable_served_generation()
     # What reads the type may read other sources too, as the last load left
     # them, so that load must have ended, as for a chain's skip_load.
-    load.refuse_unless_complete(context)
+    load.refuse_unless_complete(
+        context,
+        field=f"records_refresh.{name}",
+        suggestion="Run the chain: it loads every source, and serves the save.",
+    )
     stage = "load"
     try:
         context.args = {}
@@ -135,7 +172,10 @@ def run(context: JobContext) -> None:
         stage = "publish"
         context.args = {}
         policy_tag_lineage.run(context)
-        publish.run(context, alerts=False)
+        # Switches on views over the sealed Parquet at once; the tables, which
+        # copy every mart, follow while the save is already served.
+        publish.run(context, alerts=False, tables_later=True)
+        load.mark_records_served(context)
         serving_tables.after_publish(context)
     except Exception:
         # As in a chain: a failed build's rows are judged, for a later run

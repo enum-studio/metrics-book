@@ -322,7 +322,9 @@ def take_request(
             " from job_request where taken_at is null and completed_at is null"
             " and ((job = 'restore_test') = %s)"
             " and ((job = 'sync') = %s)"
-            " order by (job = 'rollback') desc, requested_at, id"
+            # A saved target waits on its run, so it goes before older work.
+            " order by (job = 'rollback') desc, (job = 'records_refresh') desc,"
+            " requested_at, id"
             " limit 1 for update skip locked",
             (restore_only, sync_only),
         ).fetchone()

@@ -2262,11 +2262,14 @@ export const recordPublishChange = pgTable(
     requestedVersion: bigint("requested_version", { mode: "number" })
       .notNull()
       .default(0),
+    servedVersion: bigint("served_version", { mode: "number" })
+      .notNull()
+      .default(0),
   },
   (table) => [
     check(
       "record_publish_change_version_check",
-      sql`${table.version} >= 1 and ${table.requestedVersion} >= 0 and ${table.requestedVersion} <= ${table.version} and length(${table.type}) <= 256`,
+      sql`${table.version} >= 1 and ${table.requestedVersion} >= 0 and ${table.requestedVersion} <= ${table.version} and ${table.servedVersion} >= 0 and ${table.servedVersion} <= ${table.version} and length(${table.type}) <= 256`,
     ),
   ],
 );

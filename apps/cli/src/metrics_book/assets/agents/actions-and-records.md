@@ -149,10 +149,12 @@ policies lack the current `record_owners.yaml` or `record_type.yaml`
 diff.
 
 With `publish: true`, the chain loads records into `raw_records.<type>`. On a
-`duckdb` stack a save also starts a `records_refresh` run within seconds: it
-loads that type, builds the models that read it and serves them, so a saved
-target is in `plan_<metric>` within a minute. While a chain waits or works, the
-chain serves it. On another warehouse the next chain serves it.
+`duckdb` stack a save also starts a `records_refresh` run a second after it
+commits: it loads that type, builds the models that read it and serves them, so
+a saved target is in `plan_<metric>` seconds after the save. While a chain
+waits or works, the chain serves it. While a rollback is served, or after a
+deploy until its chain, the next chain serves it. On another warehouse the next
+chain serves it.
 `mb records orphans --json` lists the last passed chain's orphan counts and
 first 100 keys, and names unpublished types as not checked.
 

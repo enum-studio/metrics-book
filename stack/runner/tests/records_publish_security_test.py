@@ -245,9 +245,9 @@ def test_only_a_record_write_raises_a_version(testkit_postgres: Database) -> Non
         psycopg.connect(testkit_postgres.url("postgres")) as connection,
         connection.transaction(force_rollback=True),
     ):
-        connection.execute("insert into record_publish_change values('x',1,now(),0)")
+        connection.execute("insert into record_publish_change values('x',1,now(),0,0)")
         for role, statement in (
-            ("jobs_rw", "insert into record_publish_change values('y',1,now(),0)"),
+            ("jobs_rw", "insert into record_publish_change values('y',1,now(),0,0)"),
             ("jobs_rw", "update record_publish_change set version=version+1"),
             ("jobs_rw", "delete from record_publish_change"),
             ("api_rw", "select * from record_publish_change"),
@@ -262,10 +262,14 @@ def test_only_a_record_write_raises_a_version(testkit_postgres: Database) -> Non
             connection.execute("reset role")
         # jobs_rw may answer a version, never one that was not saved.
         connection.execute("set local role jobs_rw")
-        with pytest.raises(psycopg.errors.CheckViolation), connection.transaction():
+        for column in ("requested_version", "served_version"):
+            with (
+                pytest.raises(psycopg.errors.CheckViolation),
+                connection.transaction(),
+            ):
+                connection.execute(
+                    f"update record_publish_change set {column}=2 where type='x'"
+                )
             connection.execute(
-                "update record_publish_change set requested_version=2 where type='x'"
+                f"update record_publish_change set {column}=1 where type='x'"
             )
-        connection.execute(
-            "update record_publish_change set requested_version=1 where type='x'"
-        )

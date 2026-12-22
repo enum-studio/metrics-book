@@ -6090,18 +6090,24 @@ A save of a published type queues a `records_refresh` run. The trigger
 the writer's transaction. Every record write is a security-definer function of
 the migrator, so it runs as the migrator, and a role that cannot write a
 version cannot fire it. It upserts one row per type into
-`record_publish_change`: type, version and change time, no record content.
-`jobs_rw` may select that table and update only `requested_version`, never
-past `version`; `api_rw` and `public` get nothing. The idle worker, as
+`record_publish_change`: type, version and change time, no record content,
+and sends a notify on the `record_publish_change` channel with no payload.
+`jobs_rw` may select that table and update only `requested_version` and
+`served_version`, never past `version`; `api_rw` and `public` get nothing. Any
+role that can `listen` sees only that a save committed. The idle worker, as
 `jobs_rw`, inserts `job_request('records_refresh', {"type": <type>},
 'schedule')`. The job refuses a type the project does not publish. It reads
 `record_published` like the chain's load, only for that type, and changes no
 grant, Cerbos decision or serving boundary. Its publish runs policy tag lineage
-and the shared switch, so masking follows its generation as any publish's. A
-writer saving in a loop gets at most one run every 20 seconds, each a build of
-only what reads the type. The worker asks for none on a warehouse that would
-build the whole project, so a save cannot spend billable builds outside the
-chain's daily limits.
+and the shared switch, so masking follows its generation as any publish's; it
+switches on the generation's views and writes the tables after, as a large
+run's publish always could. A writer saving in a loop gets at most one run
+every five seconds, each a build of only what reads the type, and a type whose
+run failed gets no new one until the next save. The worker asks for none on a
+warehouse that would build the whole project, so a save cannot spend billable
+builds outside the chain's daily limits. Nor does a save publish over a
+rollback a person chose, or over a generation another version of the code
+built.
 
 After publish, `Warehouse.orphaned_keys` anti-joins each published type's keys
 against its declared stable key dimension in that run's mart generation,

@@ -1,6 +1,8 @@
 """A saved record of a published type asks for one records_refresh run of that
-type, once its writer commits and has been quiet, and never one per record."""
+type, once its writer commits and has been quiet, and never one per record. A
+save counts as answered once a publish served it, never before."""
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -27,7 +29,8 @@ def add_type(connection: Connection, name: str, *, published: bool) -> None:
 
 def save(connection: Connection, name: str, count: int) -> None:
     """count new records of the type in the caller's transaction, written as
-    record_apply writes them: as the owner of the tables."""
+    record_apply writes them: as the owner of the tables. Leaves jobs_rw on."""
+    connection.execute("set local role migrator")
     for _ in range(count):
         record_id = uuid4()
         connection.execute(
@@ -40,21 +43,45 @@ def save(connection: Connection, name: str, count: int) -> None:
             "values(%s,1,%s,'author')",
             (record_id, Jsonb({"text": "a target"})),
         )
+    connection.execute("set local role jobs_rw")
 
 
-def serve(connection: Connection) -> None:
-    """A chain that published, as a stack has after its first run."""
-    run = records.start_run(connection, job="chain", trigger="manual", git_sha=GIT_SHA)
+def step(connection: Connection, run: str, name: str, kind: str, **detail: Any) -> None:
     records.insert_step(
         connection,
         run_id=run,
-        name="publish",
-        kind="publish",
+        name=name,
+        kind=kind,
         started_at=datetime.now(UTC),
         wall_ms=0,
         status="passed",
+        detail=detail or None,
     )
+
+
+def loaded(connection: Connection, run: str, versions: Mapping[str, int]) -> None:
+    """The run's records load, which read these versions."""
+    step(
+        connection,
+        run,
+        load.RECORDS_READ_STEP,
+        "dlt_pipeline",
+        **{load.VERSIONS_DETAIL: dict(versions)},
+    )
+
+
+def published(connection: Connection, run: str) -> None:
+    """The run's publish passed, and what it loaded is served."""
+    step(connection, run, "publish", "publish")
+    connection.execute(load.MARK_SERVED, (run,))
+
+
+def serve(connection: Connection, *, git_sha: str = GIT_SHA) -> str:
+    """A chain that published, as a stack has after its first run."""
+    run = records.start_run(connection, job="chain", trigger="manual", git_sha=git_sha)
+    published(connection, run)
     records.finish_run(connection, run, "passed", None)
+    return run
 
 
 def fresh(connection: Connection) -> None:
@@ -63,7 +90,7 @@ def fresh(connection: Connection) -> None:
     connection.execute("set local role migrator")
     connection.execute("delete from job_request where completed_at is null")
     connection.execute("delete from record_publish_change")
-    connection.execute("delete from run_step where kind = 'publish'")
+    connection.execute("delete from run_step where kind in ('publish', 'rollback')")
 
 
 def asked(connection: Connection) -> list[tuple[object, str, str]]:
@@ -72,6 +99,16 @@ def asked(connection: Connection) -> list[tuple[object, str, str]]:
         "order by requested_at, id",
         (records_refresh.JOB,),
     ).fetchall()
+
+
+def due(connection: Connection) -> bool:
+    return records_refresh.request_due(connection, GIT_SHA)
+
+
+def take(connection: Connection) -> records.Request:
+    request = records.take_request(connection, GIT_SHA)
+    assert request is not None
+    return request
 
 
 def test_a_batch_asks_for_one_run_of_its_type_and_one_more_after_it(
@@ -89,40 +126,106 @@ def test_a_batch_asks_for_one_run_of_its_type_and_one_more_after_it(
         save(connection, budget, 400)
         save(connection, note, 3)
         assert connection.execute(
-            "select type, version, requested_version from record_publish_change"
-        ).fetchall() == [(budget, 400, 0)]
-        connection.execute("set local role jobs_rw")
+            "select type, version, requested_version, served_version "
+            "from record_publish_change"
+        ).fetchall() == [(budget, 400, 0, 0)]
         # Still being written: the worker waits for the type to go quiet.
-        assert not records_refresh.request_due(connection)
+        monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 60)
+        assert not due(connection)
         monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
         # Nothing is served yet, so there is nothing to refresh.
-        assert not records_refresh.request_due(connection)
+        assert not due(connection)
         serve(connection)
-        assert records_refresh.request_due(connection)
+        assert due(connection)
         assert asked(connection) == [({"type": budget}, "schedule", "records_refresh")]
         # The request waits: an idle worker asks for nothing more.
-        assert not records_refresh.request_due(connection)
-        # The worker takes it, and more targets are saved while it runs.
-        request = records.take_request(connection, GIT_SHA)
-        assert request is not None and request.args == {"type": budget}
+        assert not due(connection)
+        # The worker takes it before older work, and its load reads version
+        # 400. Two more targets are saved while it runs.
         connection.execute("set local role migrator")
-        save(connection, budget, 2)
+        connection.execute(
+            "update job_request set requested_at = requested_at + interval '1 hour' "
+            "where job = %s",
+            (records_refresh.JOB,),
+        )
         connection.execute("set local role jobs_rw")
-        assert not records_refresh.request_due(connection)
+        records.request_job(connection, "transform", {}, by="t", trigger="manual")
+        request = take(connection)
+        assert request.args == {"type": budget}
+        loaded(connection, request.run_id, {budget: 400})
+        save(connection, budget, 2)
+        assert not due(connection)
+        published(connection, request.run_id)
         records.finish_run(connection, request.run_id, "passed", None)
+        connection.execute(
+            "delete from job_request where job = 'transform' and completed_at is null"
+        )
         # Those two get one run after it, once the gap since its start is over,
         # and nothing after that.
-        assert not records_refresh.request_due(connection)
+        assert not due(connection)
         monkeypatch.setattr(records_refresh, "GAP_SECONDS", 0)
-        assert records_refresh.request_due(connection)
-        assert not records_refresh.request_due(connection)
+        assert due(connection)
+        assert not due(connection)
         assert [arguments for arguments, *_ in asked(connection)] == [
             {"type": budget},
             {"type": budget},
         ]
 
 
-def test_a_chain_serves_what_it_loaded_and_asks_for_what_came_after(
+def test_a_save_is_answered_once_it_is_served(
+    testkit_postgres: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
+    monkeypatch.setattr(records_refresh, "GAP_SECONDS", 0)
+    budget = "budget_" + uuid4().hex[:8]
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        fresh(connection)
+        add_type(connection, budget, published=True)
+        save(connection, budget, 3)
+        serve(connection)
+
+        # A chain waits: it loads every published type, so nothing is asked.
+        chain = records.request_job(connection, "chain", {}, by="t", trigger="manual")
+        assert not due(connection)
+        request = take(connection)
+        assert request.id == chain
+        # It read version 3, then failed before its publish: the save is asked
+        # for again.
+        loaded(connection, request.run_id, {budget: 3})
+        records.finish_run(connection, request.run_id, "failed", "dbt failed")
+        assert due(connection)
+
+        # A refresh that was skipped is asked for again; one that failed is
+        # not, until the next save.
+        request = take(connection)
+        records.finish_run(connection, request.run_id, "skipped", "lock held")
+        assert due(connection)
+        request = take(connection)
+        loaded(connection, request.run_id, {budget: 3})
+        records.finish_run(connection, request.run_id, "failed", "dbt failed")
+        assert not due(connection)
+        save(connection, budget, 1)
+        assert due(connection)
+
+        # A chain that read every save and published leaves nothing to ask.
+        request = take(connection)
+        records.finish_run(connection, request.run_id, "skipped", "lock held")
+        run = records.start_run(
+            connection, job="chain", trigger="manual", git_sha=GIT_SHA
+        )
+        loaded(connection, run, {budget: 4})
+        published(connection, run)
+        records.finish_run(connection, run, "passed", None)
+        assert connection.execute(
+            "select version, served_version from record_publish_change"
+        ).fetchall() == [(4, 4)]
+        assert not due(connection)
+
+
+def test_nothing_is_asked_over_a_rollback_or_other_code(
     testkit_postgres: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
@@ -133,31 +236,18 @@ def test_a_chain_serves_what_it_loaded_and_asks_for_what_came_after(
     ):
         fresh(connection)
         add_type(connection, budget, published=True)
-        save(connection, budget, 3)
-        connection.execute("set local role jobs_rw")
-        serve(connection)
-        # A chain waits: it loads every published type, so nothing is asked.
-        chain = records.request_job(connection, "chain", {}, by="e2e", trigger="manual")
-        assert not records_refresh.request_due(connection)
-        request = records.take_request(connection, GIT_SHA)
-        assert request is not None and request.id == chain
-        # Its load reads the versions, then the rows; one more save comes after.
-        versions = load.read_record_versions(connection, [budget])
-        connection.execute("set local role migrator")
+        # Served by code the worker does not run: a deploy waits for its chain.
+        serve(connection, git_sha="0" * 40)
         save(connection, budget, 1)
-        connection.execute("set local role jobs_rw")
-        load.mark_records_loaded(connection, versions)
-        assert not records_refresh.request_due(connection)
-        records.finish_run(connection, request.run_id, "passed", None)
-        # The save the chain did not read asks for one run.
-        assert records_refresh.request_due(connection)
-        assert [arguments for arguments, *_ in asked(connection)] == [{"type": budget}]
-        connection.execute(
-            "update job_request set completed_at = now() where job = %s",
-            (records_refresh.JOB,),
+        assert not due(connection)
+        # Served by this code, it is asked for.
+        serve(connection)
+        with connection.transaction(force_rollback=True):
+            assert due(connection)
+        # A person rolled back to an older run: a save does not publish over it.
+        rollback = records.start_run(
+            connection, job="rollback", trigger="manual", git_sha=GIT_SHA
         )
-        # Had the chain read every save, it would ask for none.
-        load.mark_records_loaded(
-            connection, load.read_record_versions(connection, [budget])
-        )
-        assert not records_refresh.request_due(connection)
+        step(connection, rollback, "rollback", "rollback")
+        records.finish_run(connection, rollback, "passed", None)
+        assert not due(connection)

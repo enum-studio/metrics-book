@@ -101,6 +101,7 @@ def run(context: JobContext) -> None:
             find_job(name, context.project.root)(context)
             catalog_ran = catalog_ran or name == "catalog"
             if name == "publish":
+                load.mark_records_served(context)
                 serving_tables.after_publish(context)
                 record_orphans(context)
     except Exception:
