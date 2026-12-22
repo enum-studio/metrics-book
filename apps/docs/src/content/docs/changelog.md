@@ -11,10 +11,18 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A build step the kernel kills for memory now fails with `step.out_of_memory` and says so: the memory limit jobs runs under, how much the step used, DuckDB's own limit, and the `mb sizing set MB_JOBS_MEMORY` value that would fit. Where that value is past the host's budget, it says to raise `MB_STACK_MEMORY` instead. The worker stays up and takes the next run, because a step now asks the kernel to take it first. A step the host's out-of-memory killer takes while jobs stays under its own limit fails with `step.host_out_of_memory` instead, which says the VM ran out of memory and suggests no larger `MB_JOBS_MEMORY`.
 
+**Fixed**
+
+- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.
 - A drawn table can list metrics of any dataset in `metrics:`, not only its own, so its script can show their governed name and open their definition. They are told of by name and meaning only: the table's rows are never joined to them. A reader who may not open a listed metric's dataset is not told of it, neither its name nor its definition, and the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and a table that lists metrics must name its own dataset.
+
+**Fixed**
+
+- The raw lake's load sets dlt's JSON library to simplejson before it imports dlt, as every other module of the core does. 0.5.31 imported dlt there first. The JSON guard was already loaded through another import, so dlt still used simplejson, but the security test that requires the order failed.
 
 ## 0.5.31 (2026-12-22)
 
