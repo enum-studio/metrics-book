@@ -10,6 +10,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Fixed**
 
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
+- A key number on the home whose read failed says that it could not be read and why, with a Try again button that reads only that number. It used to stay empty, so nobody could tell a failure from a number still on its way ([#1014](https://github.com/enum-studio/metrics-book/issues/1014)).
 
 ## 0.5.34 (2026-12-22)
 
