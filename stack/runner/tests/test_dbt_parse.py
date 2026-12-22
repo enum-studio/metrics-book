@@ -2,23 +2,29 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
+import pytest
+
+from metrics_book_runner import dbt_parse
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.dbt_parse import PARSE_FILE, KeptParse
 
 
-def run(root: Path, git_sha: str = "a" * 40, *, bench: bool = False) -> JobContext:
+def run(
+    root: Path, git_sha: str = "a" * 40, *, bench: bool = False, adapter: str = "duckdb"
+) -> JobContext:
     return cast(
         JobContext,
         SimpleNamespace(
             git_sha=git_sha,
             project=SimpleNamespace(root=root),
             benchmark_environment={} if bench else None,
+            warehouse=SimpleNamespace(dbt_target=lambda: {"type": adapter}),
         ),
     )
 
 
 def test_a_build_seeds_only_later_runs_of_its_commit_and_project(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, other = tmp_path / "project", tmp_path / "other"
     project.mkdir()
@@ -39,7 +45,21 @@ def test_a_build_seeds_only_later_runs_of_its_commit_and_project(
     assert not kept.seed(run(project, "b" * 40), tmp_path / "commit")
     assert not kept.seed(run(other), tmp_path / "folder")
     assert not kept.seed(run(project, bench=True), tmp_path / "bench")
+    assert not kept.seed(run(project, adapter="postgres"), tmp_path / "adapter")
     assert not (tmp_path / "commit").exists()
+    # Another build of the core, or another dbt, starts cold too.
+    build = dbt_parse.check_build()
+    monkeypatch.setattr(dbt_parse, "check_build", lambda: build + "-other")
+    assert not kept.seed(run(project), tmp_path / "core")
+    monkeypatch.setattr(dbt_parse, "check_build", lambda: build)
+    real = dbt_parse.version
+    monkeypatch.setattr(
+        dbt_parse,
+        "version",
+        lambda name: "0.0.0" if name == "dbt-core" else real(name),
+    )
+    assert not kept.seed(run(project), tmp_path / "dbt")
+    monkeypatch.setattr(dbt_parse, "version", real)
 
     # A benchmark's build keeps nothing; a link where the file was keeps nothing.
     (built / PARSE_FILE).write_bytes(b"bench")

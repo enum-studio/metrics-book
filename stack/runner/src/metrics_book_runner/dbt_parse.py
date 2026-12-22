@@ -13,33 +13,49 @@ the profile, the variables and the environment variables the project read, and
 parses again whatever changed. What it cannot check is that the file says what
 dbt wrote. The file comes from the step that built the same commit's project,
 so it holds no more than that project's code could put there, and it is kept
-only for that commit and that project folder. It lives in the memory of the
-worker process, so nothing else writes it between runs, and a new worker starts
-cold. A benchmark's runs neither keep nor use it.
+only for that commit and that project folder, and while the core, dbt, the
+adapter and their versions are the ones that wrote it. It lives in the memory of
+the worker process, so nothing else writes it between runs, and a new worker
+starts cold. A benchmark's runs neither keep nor use it.
 """
 
 import os
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from metrics_book_runner.artifacts import ArtifactError, read_file
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.identity import share_directory
+from metrics_book_runner.new_locks import check_build
 
 PARSE_FILE = "partial_parse.msgpack"
 
 
 @dataclass(frozen=True)
 class _Kept:
-    git_sha: str
-    project: str
+    key: tuple[str, ...]
     data: bytes
 
 
-def _key(context: JobContext) -> tuple[str, str] | None:
+def _key(context: JobContext) -> tuple[str, ...] | None:
+    """The commit, the project folder, the core's build, and dbt and the
+    adapter with their versions. None for a benchmark, or where a version is
+    unknown: such a run neither keeps nor uses a parse."""
     if context.benchmark_environment is not None:
         return None
-    return context.git_sha, str(context.project.root.resolve())
+    adapter = str(context.warehouse.dbt_target()["type"])
+    try:
+        versions = (version("dbt-core"), version(f"dbt-{adapter}"))
+    except PackageNotFoundError:
+        return None
+    return (
+        context.git_sha,
+        str(context.project.root.resolve()),
+        check_build(),
+        adapter,
+        *versions,
+    )
 
 
 class KeptParse:
@@ -60,14 +76,14 @@ class KeptParse:
         except ArtifactError:
             self._kept = None
             return
-        self._kept = _Kept(*key, data)
+        self._kept = _Kept(key, data)
 
     def seed(self, context: JobContext, target: Path) -> bool:
         """Writes the kept file into target, the target folder of a dbt that has
         not started, and says whether it did."""
         kept = self._kept
         key = _key(context)
-        if kept is None or key is None or (kept.git_sha, kept.project) != key:
+        if kept is None or key is None or kept.key != key:
             return False
         target.mkdir(exist_ok=True)
         share_directory(target)
