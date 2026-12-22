@@ -18,6 +18,22 @@ groups:
       - alert: metrics_book_host_core_handler_enabled
         expr: metrics_book_host_core_handler == 1
         for: 2m
+      # A serving container that stayed above 90% of its memory limit for ten
+      # minutes: a spike passes, a working set that grew to its limit does not,
+      # and the kernel kills at 100%. Jobs is left out: DuckDB fills its budget
+      # by design, and a load that outgrows it is killed and reported as such.
+      - alert: metrics_book_container_memory_near_limit
+        expr: min_over_time(metrics_book_container_memory_bytes{service=~"api|anfra|postgres|cerbos"}[10m]) / max_over_time(metrics_book_container_memory_limit_bytes{service=~"api|anfra|postgres|cerbos"}[10m]) > 0.9
+        for: 2m
+      # The kernel killed a process for memory in any stack container. The
+      # count only rises within a container; a recreated one starts again at 0.
+      - alert: metrics_book_container_oom_killed
+        expr: metrics_book_container_oom_kills > min_over_time(metrics_book_container_oom_kills[10m])
+      # The host's memory or CPUs moved since mb sizing apply sized the stack.
+      # A kernel update moves the memory by megabytes, a resize by a gigabyte.
+      - alert: metrics_book_host_sizing_drift
+        expr: (abs(metrics_book_host_memory_bytes - metrics_book_host_sized_from_memory_bytes) > 268435456) or (metrics_book_host_cpus != metrics_book_host_sized_from_cpus)
+        for: 2m
       - alert: metrics_book_job_exit_failed
         expr: (job_exit_code{job!="sync"} != 0) or ((job_exit_code{job="sync"} > 0) and on (job) (time() - metrics_book_sync_observed_timestamp_seconds{job="sync"} <= 120) and on (job) (metrics_book_sync_observer_failed{job="sync"} == 0))
         for: 2m

@@ -1059,6 +1059,19 @@ def test_every_static_alert_has_firing_and_quiet_series(
             "1,1,1",
             "0,0,0",
         ),
+        # Its limit is 1000 bytes below; jobs at 99% of its own stays quiet.
+        "container_memory_near_limit": (
+            'metrics_book_container_memory_bytes{service="anfra"}',
+            "950,950,950",
+            "100,100,100",
+        ),
+        "container_oom_killed": (
+            'metrics_book_container_oom_kills{service="jobs"}',
+            "0,1,1",
+            "2,2,2",
+        ),
+        # Sized from 8 CPUs, below.
+        "host_sizing_drift": ("metrics_book_host_cpus", "16,16,16", "8,8,8"),
         "job_exit_failed": ('job_exit_code{job="chain"}', "1,1,1", "0,0,0"),
         "serving_catalog_missing": (
             "metrics_book_serving_catalog_missing",
@@ -1151,6 +1164,12 @@ def test_every_static_alert_has_firing_and_quiet_series(
     else:
         series += (
             '\nmetrics_book_disk_free_ratio{instance="node",mountpoint="/data"} 0.5'
+            '\nmetrics_book_container_memory_limit_bytes{service="anfra"} 1000'
+            '\nmetrics_book_container_memory_bytes{service="jobs"} 990'
+            '\nmetrics_book_container_memory_limit_bytes{service="jobs"} 1000'
+            "\nmetrics_book_host_sized_from_cpus 8"
+            "\nmetrics_book_host_memory_bytes 34359738368"
+            "\nmetrics_book_host_sized_from_memory_bytes 34355544064"
         )
     series += (
         '\nprocess_start_time_seconds{job="node"} 1'
