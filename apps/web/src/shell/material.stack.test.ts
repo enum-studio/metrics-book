@@ -265,19 +265,26 @@ it("frosts only the phone bar at phone width, as the filter bar scrolls under it
   await page.context().close();
 });
 
-it("keeps the dark rail's phone bar solid under glass", async () => {
-  const page = await openWith(PAGE, {
-    material: "glass",
-    width: 375,
-    components: { rail: { style: "dark" } },
-  });
-  await page.waitForSelector(":root[data-rail='dark'] header.look-rail.dark");
-  const bar = await ground(page, "header.look-rail");
-  expect(bar.blur).toBe("none");
-  expect(bar.translucent).toBe(false);
-  expect(await frosted(page)).toEqual([]);
-  await page.context().close();
-});
+it.each(["glass", "solid"] as const)(
+  "draws the dark rail's phone bar solid, in the side navigation's colour, under %s",
+  async (material) => {
+    const page = await openWith(PAGE, {
+      material,
+      width: 375,
+      components: { rail: { style: "dark" } },
+    });
+    await page.waitForSelector(":root[data-rail='dark'] header.look-rail.dark");
+    const bar = await ground(page, "header.look-rail");
+    expect(bar.blur).toBe("none");
+    expect(bar.translucent).toBe(false);
+    expect(await frosted(page)).toEqual([]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForSelector("aside.look-rail");
+    const rail = await ground(page, "aside.look-rail");
+    expect(bar.background).toBe(rail.background);
+    await page.context().close();
+  },
+);
 
 /**
  * The spread of grey along a one-pixel row of the viewport, from 0 to 255, as the
@@ -468,3 +475,35 @@ it("keeps the glass under reduced motion", async () => {
   expect((await ground(page, "header.look-rail")).blur).toContain("blur(20px)");
   await page.context().close();
 });
+
+it("puts every screen on the page colour when the brand leaves out the inset", async () => {
+  const colours = async (path: string, inset: "normal" | "none") => {
+    const page = await openWith(path, {
+      material: "solid",
+      components: { page: { inset } },
+    });
+    await page.waitForSelector(`:root[data-page-inset="${inset}"] .page-sheet`);
+    const found = await page.evaluate(() => {
+      const probe = document.createElement("i");
+      document.body.append(probe);
+      const role = (name: string) => {
+        probe.style.color = `var(--mb-${name})`;
+        return getComputedStyle(probe).color;
+      };
+      const made = { page: role("page"), surface: role("surface") };
+      probe.remove();
+      const sheet = document.querySelector(".page-sheet");
+      if (sheet === null) throw new Error("No sheet");
+      return { ...made, sheet: getComputedStyle(sheet).backgroundColor };
+    });
+    await page.context().close();
+    expect(found.page).not.toBe(found.surface);
+    return found;
+  };
+  for (const path of ["/", "/goals", "/catalog"]) {
+    const none = await colours(path, "none");
+    expect(none.sheet, path).toBe(none.page);
+  }
+  const kept = await colours("/goals", "normal");
+  expect(kept.sheet).toBe(kept.surface);
+}, 90_000);
