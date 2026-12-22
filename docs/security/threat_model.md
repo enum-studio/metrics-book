@@ -11251,7 +11251,15 @@ in this model continue to apply.
   Cerbos plans every declared admin action without fixing a resource ID;
   conditional resource grants also exclude the target. An unavailable plan
   refuses the read. The operation allowlist permits query POST and named
-  data reads. New operations stay closed. Audit records fixed operation names,
+  data reads, among them a page's definition (`GET /api/v1/pages/{path}`), its
+  streamed read (`POST /api/v1/pages/{path}/read`) and the goals
+  (`GET /api/v1/goals`, JSON or CSV answered in the request). Each query a page
+  or goal read runs keeps its own Cerbos decision, made as the person viewed,
+  and its audit row names both people and the impersonation. A page's export,
+  its stored preview and the report that a page read ahead was opened stay
+  refused: an export mints a download that could outlive the view, and the
+  report counts the read as the viewed person's own use. New operations stay
+  closed. Audit records fixed operation names,
   never a bearer download path. Result pages and CSV use the browser cookie;
   impersonation creates no bearer download link. Session and OAuth credential
   resolution refuses impersonated sessions outside the checked browser context.

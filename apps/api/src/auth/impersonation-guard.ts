@@ -38,11 +38,19 @@ async function landed(response: Response, ui: Ui): Promise<Response> {
   );
 }
 
-// Query POST is a read. The rows behind a number stay closed: the record of an
-// impersonated read has no place for the metric's filters, so it could not say
-// whose rows were listed. New operations stay closed until reviewed here.
+// Query POST is a read, and so is a page's read: it plans and reads the page's
+// blocks, each query decided by Cerbos as the person viewed and audited with
+// both people, and writes only audit rows. The rows behind a number stay
+// closed: the record of an impersonated read has no place for the metric's
+// filters, so it could not say whose rows were listed. A page's export mints a
+// download that could outlive the view, and a page read ahead that is opened
+// counts as the person's own use, so both stay closed, as does the page's
+// stored preview. New operations stay closed until reviewed here.
 function readOperation(method: string, path: string, ui: Ui) {
-  if (method === "POST") return path === "/api/v1/query";
+  if (method === "POST")
+    return (
+      path === "/api/v1/query" || /^\/api\/v1\/pages\/.+\/read$/.test(path)
+    );
   if (method !== "GET" && method !== "HEAD") return false;
   return (
     (isScreenPath(path, ui) &&
@@ -65,7 +73,12 @@ function readOperation(method: string, path: string, ui: Ui) {
       "/api/v1/map-tiles",
       "/api/v1/search",
       "/api/v1/reports",
+      // The goal plan and its governed numbers, as JSON or as its CSV, both
+      // answered in this request: no link to them outlives it.
+      "/api/v1/goals",
     ].includes(path) ||
+    // A page's definition. The stored preview shares its path and stays closed.
+    (/^\/api\/v1\/pages\/.+$/.test(path) && !path.endsWith("/preview")) ||
     isMapTileRequest(method, path) ||
     /^\/api\/v1\/(?:metrics\/[^/]+(?:\/values)?|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|catalog\/models\/[^/]+\/pages|curation\/teams\/[^/]+|reports\/.+\.html(?:\/(?:definition|preview))?|query-results\/[^/]+)$/.test(
       path,
@@ -93,6 +106,8 @@ function operationName(method: string, path: string) {
   const area = [
     "query",
     "query-results",
+    "pages",
+    "goals",
     "catalog",
     "metrics",
     "datasets",

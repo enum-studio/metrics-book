@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Fixed**
+
+- An admin viewing as someone else can read that person's pages and goals. The view refused every page's data and the goals screen, so a page showed its frame and no blocks. A page's definition, its read and the goals now pass, each query still decided by Cerbos as the person viewed and audited with both people. A page's export, its stored preview and the count of a page read ahead stay refused, and none of them answers once the view ends ([#513](https://github.com/enum-studio/metrics-book/issues/513)).
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.
