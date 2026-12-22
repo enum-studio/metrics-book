@@ -12,11 +12,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 1. A deploy that runs `mb build` in a folder with changes that are not committed now stops with
    `build.uncommitted_files`. Commit them first, or remove them. Files git ignores count when an image
    would hold them.
+2. Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
+3. Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
+4. To go back, go back to the earlier core version whole, never the anfra image alone.
 
-**Changed**
-
-- `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
-- After the upgrade, a block with nothing to show is one quiet line in place of a large box. It reads "Nothing in this period", or "Nothing to show" where the block does not follow the period, such as a table with `period: false` or figures without a date. While a filter is set it still reads "No data for these filters" and offers to clear them. On a Page with a `statement`, a section that holds only a `map` or a `pivot` without dates now stays, since the closing line says "in this period". You change nothing.
 **Added**
 
 - A palette can give the sidebar its own colours in each mode, under `sidebar`. A dark sidebar was drawn in dark mode's colours in light mode too, so a change to dark mode's cards also changed light mode. With its own colours neither mode borrows from the other. They may name the current item's ground and text (`selected`, `selected-ink`), and the sign-in page's brand panel follows a dark sidebar. A palette without `sidebar` looks as before.
@@ -24,14 +23,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
+- After the upgrade, a block with nothing to show is one quiet line in place of a large box. It reads "Nothing in this period", or "Nothing to show" where the block does not follow the period, such as a table with `period: false` or figures without a date. While a filter is set it still reads "No data for these filters" and offers to clear them. On a Page with a `statement`, a section that holds only a `map` or a `pivot` without dates now stays, since the closing line says "in this period". You change nothing.
 - Dark mode, on pages without an inset: the phone's top bar and the filters have the page's colour instead of the cards'. A pivot's lowest value has the card's colour, so it no longer looks like a hole. An open "Hide breakdowns" is an outline instead of a filled button. Light mode is unchanged.
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
-- Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
-- Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
-- To go back, go back to the earlier core version whole, never the anfra image alone.
-
-**Changed**
-
 - The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
 - anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">` when anfra serves the report itself. Metrics Book serves reports through its api, so no report stops working. Add the line, naming the datasets the report queries, only if you also open it in anfra's own console.
 - `mb ops health` says when anfra may be down because its image is another core version's.
