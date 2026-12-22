@@ -177,6 +177,8 @@ async function draw(
   own?: (aql: string) => object,
   /** What the page holds beyond its sections. */
   more: Partial<Page> = {},
+  /** What the read's last line holds beyond its count. */
+  last: object = {},
 ) {
   served.answer = async (request) => {
     const path = new URL(request.url).pathname;
@@ -185,9 +187,10 @@ async function draw(
       return Response.json({ masked_fields: [], ...own(aql) });
     }
     if (path !== READ) throw new Error(`The preview asked for ${path}`);
-    return new Response(lines + line({ done: true, queries: 1, timings: [] }), {
-      headers: { "content-type": "application/x-ndjson" },
-    });
+    return new Response(
+      lines + line({ done: true, queries: 1, timings: [], ...last }),
+      { headers: { "content-type": "application/x-ndjson" } },
+    );
   };
   const items = {
     "shop.net_sales": { ...DESCRIBED, label: "Net sales" },
@@ -291,6 +294,39 @@ it("draws a block's picture alone in its frame, with its title and the words of 
     expect(span.classList).toContain("whitespace-nowrap");
   // The sheet adds no margin: the frame's is the picture's (print.css).
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
+});
+
+it("writes under a file's block what its figure does not follow, where nobody can open a mark", async () => {
+  await draw(
+    [{ blocks: [{ kpi_tiles: { metrics: [SALES] } }] }],
+    { block: "0.0" },
+    line({ block: "0.0", part: "tile:0:current", answer: answer(1200) }) +
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }),
+    undefined,
+    {},
+    {
+      unapplied: [
+        {
+          block: "0.0",
+          ...SALES,
+          field: "partners.country",
+          kind: "filter",
+          filter: "country",
+        },
+      ],
+    },
+  );
+  await vi.waitFor(() => {
+    expect(
+      document.querySelector('[data-block-id="0.0"] [data-reach-note]')
+        ?.textContent,
+    ).toBe("Net sales is not filtered by Country.");
+  });
+  // Read on the file itself, not only once it is printed.
+  expect(document.querySelector("[data-reach-note]")?.classList).not.toContain(
+    "print-only",
+  );
+  expect(document.querySelector("[data-reach]")).toBeNull();
 });
 
 it("names the entity of an entity page's picture as its title does, from the page's one read", async () => {

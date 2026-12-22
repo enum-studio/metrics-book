@@ -40,6 +40,7 @@ def test_deck_has_title_native_table_kpis_images_and_project_look() -> None:
                         (520, 0, 500, 250),
                         tiles=(Tile("Orders", "123", "↑ 12 better"),),
                         title="Scale",
+                        note="Orders is not filtered by Country.",
                     ),
                 ),
             ),
@@ -75,7 +76,7 @@ def test_deck_has_title_native_table_kpis_images_and_project_look() -> None:
     ]
     assert table.cell(1, 1).text_frame.paragraphs[0].font.name == "Acme Sans"
     words = {s.text for s in deck.slides[1].shapes if s.has_text_frame}
-    assert {"Scale", "All dates"} <= words
+    assert {"Scale", "All dates", "Orders is not filtered by Country."} <= words
     assert any(
         shape.text == "Orders\n123\n↑ 12 better"
         for shape in deck.slides[1].shapes

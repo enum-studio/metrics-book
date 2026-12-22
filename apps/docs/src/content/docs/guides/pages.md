@@ -279,6 +279,30 @@ A dimension filter can open on one value: `{name: country, dimension: customers.
 
 One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
+### Figures a filter does not reach
+
+A metric that counts a model with no join to a filter's model is not narrowed by that filter. Its figure is still the total of everything. In a table, a pivot or a map whose rows do not reach a metric, every row repeats that total.
+
+`mb check` refuses both. It asks anfra, for every metric of every block, whether each dimension filter the Page lists and an entity Page's parameter reach it (`pages.filter_unreached`), and whether the block's rows split it (`pages.rows_unreached`). The refusal names the Page, the block, the metric and the filter. Move the metric to a Page without the filter, or join the models in the dataset.
+
+When a figure is meant to stay whole, such as all partners beside the partners of one market, say so on that block:
+
+```yaml
+- kpi_tiles:
+    metrics: [number_of_orders, number_of_partners]
+    ignores:
+      number_of_partners: [market]
+```
+
+- `ignores` names a metric of the block and what it does not follow: a filter's name, the entity's parameter, or the field the rows are, as `model.field`. An entity Page's `header` takes it too.
+- It covers that block, that metric and that name alone. `mb check` refuses a name that does reach the metric (`pages.ignores_unused`), so it goes away when the join arrives.
+- A `custom` block lists the metrics its script may ask about, and the script chooses how. There `ignores` also covers a filter that anfra refuses for the metric. In any other block that figure cannot be drawn, so move it or add the join.
+- A sub page of an entity Page shows its parent's `header`. When only the sub page lists the filter, `mb check` still refuses the header, and `ignores` goes there.
+- The check does not see a filter that reaches a metric only through the calendar, such as a market that only picks the days it was active. Open such a Page with the filter on, and compare the figure with what you expect.
+- For the period, write `period: false` on a table, `kpi_tiles` or a `custom` block, as before.
+
+The Page still marks such a figure, meant or not: a small mark beside it gives the reason on hover, focus or tap, such as "Not filtered by Market." Print, the PDF and the PowerPoint write the reason under the block, and so do Markdown and `get_page`. A filter with no value marks nothing. The CSV holds the numbers alone. A figure the api cannot decide for itself, such as one defined with `keep_grains`, is not marked, and `mb check` still decides it.
+
 ### Filters narrow each other's lists
 
 Once a reader chooses a category, the subcategory filter lists that category's subcategories. A list is narrowed by the chosen filters whose fields describe the same rows: a field on its own model, or on a model reached by many-to-one joins. A choice never travels from the many side to the one side, and the period narrows nothing. It is worked out from the dataset's relationships, with nothing to set.

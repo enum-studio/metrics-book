@@ -31,6 +31,7 @@ import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
 import type { PageMetricDescriptors } from "../../data";
 import { BlockToolsHint } from "../../hint";
+import { BlockReach } from "../../reach";
 import { gridValue } from "../../../charts/compact-value";
 import { Figure } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
@@ -142,6 +143,7 @@ export default function PivotBlock(props: BlockProps) {
       <div data-tools className="flex flex-wrap items-center gap-3">
         {picker}
         <div className="ml-auto flex items-center gap-2 empty:hidden">
+          <BlockReach />
           {ready && cells.cells.length > 0 && (
             <DownloadCsv csv={csv ? cells.csv : undefined} />
           )}

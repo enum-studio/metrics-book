@@ -17,7 +17,12 @@ import { viewingQuery } from "../shell/viewing";
 import { treeQuery } from "../api/catalog";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
 import type { FilterSearch } from "./filters";
-import { pageReadQuery, startSnapshot, type PartSource } from "./page-read";
+import {
+  pageReadQuery,
+  startSnapshot,
+  type PartSource,
+  type Unapplied,
+} from "./page-read";
 import type { PageViewer } from "./viewer";
 import { STANDARD_LAYOUT } from "./test-layouts";
 
@@ -212,16 +217,24 @@ export function seedRead(
     parameter = null,
     path = PAGE.path,
     viewer = "person:viewer",
+    unapplied,
   }: {
     filters?: FilterSearch;
     parameter?: string | null;
     path?: string;
     /** Who reads: the account `openAt` signs in as, unless a test changes it. */
     viewer?: PageViewer | null;
+    /** What the page's figures do not follow, as the read's done line says it. */
+    unapplied?: readonly Unapplied[];
   } = {},
 ) {
   const key = pageReadQuery(path, filters, parameter, viewer).queryKey;
-  const snapshot = { ...startSnapshot(), phase: "done" as const, queries: 0 };
+  const snapshot = {
+    ...startSnapshot(),
+    phase: "done" as const,
+    queries: 0,
+    ...(unapplied && { unapplied }),
+  };
   client.setQueryData(key, snapshot);
   return (block: string, name: string): PartSource => ({
     read: { key, generation: snapshot.generation },

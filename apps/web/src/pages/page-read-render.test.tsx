@@ -1,11 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { freshWindow } from "../api/answer-cache";
+import { HEADER_BLOCK, partNames } from "@metrics-book/charts/page-queries";
 import { act } from "react";
 import { publishHover } from "../charts/hover-sync";
 import { treeQuery, type Tree } from "../api/catalog";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "./data";
 import { presentQuery } from "./present";
+import { reachLine, reachReasons } from "./reach";
 import { close, openAt, PAGE } from "./test-open";
 
 const served = vi.hoisted(() => ({
@@ -352,6 +354,172 @@ it("draws a block as soon as its parts land, while a block lower down still wait
       body: { inline_complete: true, defer_kpi_comparison_series: true },
     },
   ]);
+});
+
+/** The names of the marks of figures that do not follow the page, within one part of it. */
+const marks = (within: ParentNode | null | undefined = document) =>
+  [...(within?.querySelectorAll("[data-reach] button") ?? [])].map((button) =>
+    button.getAttribute("aria-label"),
+  );
+const ORDERS_EVERYWHERE = {
+  block: "0.0",
+  ...ORDERS,
+  field: "partners.country",
+  kind: "filter",
+  filter: "country",
+};
+const twoTilesAndNotice: Page["sections"][number]["blocks"] = [
+  { kpi_tiles: { metrics: [SALES, ORDERS] } },
+  { notice: { metric: ORDERS, text: "Orders so far: {value}." } },
+];
+const twoTilesAndNoticeLines = [
+  ...["tile:0:current", "tile:0:comparison"].map((part) =>
+    line({ block: "0.0", part, answer: answer(1200) }),
+  ),
+  ...["tile:1:current", "tile:1:comparison"].map((part) =>
+    line({ block: "0.0", part, answer: answer(42) }),
+  ),
+  line({ block: "0.1", part: "notice:current", answer: answer(42) }),
+].join("");
+
+it("marks the one tile and the block whose metric does not follow the page, once the read's last line says so", async () => {
+  const page = await openPage({ blocks: twoTilesAndNotice });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  await page.write(twoTilesAndNoticeLines);
+  await vi.waitFor(() => {
+    expect(notice()?.textContent).toBe("Orders so far: 42.");
+  });
+  expect(marks()).toEqual([]);
+  await page.write(
+    line({
+      done: true,
+      queries: 3,
+      unapplied: [
+        ORDERS_EVERYWHERE,
+        { ...ORDERS_EVERYWHERE, kind: "period", filter: "period" },
+        { ...ORDERS_EVERYWHERE, block: "0.1", kind: "rows" },
+      ],
+    }),
+  );
+  await vi.waitFor(() => {
+    expect(marks().length).toBeGreaterThan(0);
+  });
+  const said =
+    "Orders is not filtered by Country and not limited to the period.";
+  const [sales, orders] = document.querySelectorAll("[data-kpi-tile]");
+  expect(marks(sales)).toEqual([]);
+  expect(marks(orders)).toEqual([said]);
+  // No button stands in the tile's link.
+  expect(document.querySelector(".kpi-link [data-reach]")).toBeNull();
+  // The tiles say it themselves, so their block has no mark of its own.
+  expect(marks(document.querySelector("[data-block=kpi_tiles]"))).toEqual([
+    said,
+  ]);
+  expect(marks(notice())).toEqual([
+    "Orders shows the same total in every row: it does not split by Country.",
+  ]);
+  // A press opens the reasons, a line each.
+  act(() => {
+    orders?.querySelector<HTMLElement>("[data-reach] button")?.click();
+  });
+  expect(
+    [...(orders?.querySelectorAll("[data-hint-text] > span") ?? [])].map(
+      (each) => each.textContent,
+    ),
+  ).toEqual(["Not filtered by Country.", "Not limited to the period."]);
+  // Printed from the browser, the words stand under the block.
+  const note = notice()?.querySelector("[data-reach-note]");
+  expect(note?.classList).toContain("print-only");
+});
+
+it("draws no mark and no note when every figure follows the page", async () => {
+  const page = await openPage({ blocks: twoTilesAndNotice });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  await page.write(
+    twoTilesAndNoticeLines + line({ done: true, queries: 3, unapplied: [] }),
+  );
+  await vi.waitFor(() => {
+    expect(notice()?.textContent).toBe("Orders so far: 42.");
+  });
+  expect(document.querySelector("[data-reach], [data-reach-note]")).toBeNull();
+});
+
+it("marks a trend once, in its row of controls, with a line for each metric", async () => {
+  const page = await openPage({
+    blocks: [
+      {
+        trend: {
+          metrics: [{ ...SALES, label: "Shop sales" }, ORDERS],
+          compare: false,
+          annotations: false,
+        },
+      },
+    ],
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  await page.write(
+    line({
+      block: "0.0",
+      part: "trend:0:current",
+      answer: series([["2026-10-01", 1200]]),
+    }) +
+      line({
+        done: true,
+        queries: 1,
+        unapplied: [{ ...ORDERS_EVERYWHERE, ...SALES }, ORDERS_EVERYWHERE],
+      }),
+  );
+  await vi.waitFor(() => {
+    expect(marks()).toEqual([
+      "Shop sales is not filtered by Country. Orders is not filtered by Country.",
+    ]);
+  });
+  expect(
+    document.querySelector("[data-block=trend] [data-tools] [data-reach]"),
+  ).not.toBeNull();
+});
+
+it("marks an entity page's fact that does not follow a filter, and no other", async () => {
+  const fact = (metric: typeof SALES) =>
+    partNames.period(partNames.figure(metric), "current");
+  const page = await openPage({
+    blocks: [],
+    page: {
+      parameter: { name: "partner", dimension: "partners.id", value: "P-1" },
+      header: { dataset: "shop", facts: [SALES, ORDERS] },
+    },
+    seed: (client) => {
+      for (const name of ["header", "header-figure"])
+        client.setQueryDefaults(["pages", name], { enabled: true });
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  await page.write(
+    line({ block: HEADER_BLOCK, part: fact(SALES), answer: answer(1200) }) +
+      line({ block: HEADER_BLOCK, part: fact(ORDERS), answer: answer(42) }) +
+      line({
+        done: true,
+        queries: 2,
+        unapplied: [
+          { ...ORDERS_EVERYWHERE, block: HEADER_BLOCK, filter: "partner" },
+        ],
+      }),
+  );
+  await vi.waitFor(() => {
+    expect(
+      [...document.querySelectorAll("[data-page-facts] dd")].map((each) =>
+        marks(each),
+      ),
+    ).toEqual([[], ["Orders is not filtered by Partner."]]);
+  });
 });
 
 it("draws an alerts block from the read's alerts line, never asking on its own", async () => {
@@ -757,4 +925,21 @@ it("draws a map's first metric from the read, and reads a second picked metric o
     "aql",
     expect.stringContaining("orders: orders"),
   );
+});
+
+it("says that a figure misses something, and not what, where the reader sees the field masked", () => {
+  const figure = { block: "0.0", dataset: "sales", metric: "orders" };
+  const filter = { ...figure, kind: "filter" } as const;
+  const rows = { ...figure, kind: "rows" } as const;
+  expect(reachReasons([filter, rows])).toEqual([
+    "Not filtered by one of the page's filters.",
+    "The same total in every row.",
+  ]);
+  expect(reachLine("Orders", [filter, rows])).toBe(
+    "Orders is not filtered by one of the page's filters. Orders shows the same total in every row.",
+  );
+  // Beside one with a name.
+  expect(
+    reachReasons([{ ...filter, field: "a.market", filter: "market" }, filter]),
+  ).toEqual(["Not filtered by Market.", "Not filtered by another filter."]);
 });

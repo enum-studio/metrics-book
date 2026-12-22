@@ -46,6 +46,7 @@ import { Explained, type Meaning } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
 import { useBlockView } from "../../block-choices";
 import { Presenting } from "../../preview-context";
+import { BlockReach, useReachClaim } from "../../reach";
 import { MetricSelect } from "../metric-select";
 import { CategoryIcon, tint } from "./category";
 import { Photo, type Photos } from "./photo";
@@ -226,6 +227,8 @@ export function City({
   still,
   onUnable,
 }: CityProps) {
+  // Its mark stands in the panel, also while the panel shows one place.
+  useReachClaim();
   const root = useRef<HTMLDivElement>(null);
   const map = useRef<CityMapHandle>(null);
   const panel = useRef<HTMLElement>(null);
@@ -900,6 +903,7 @@ export function City({
                 {notes !== "" && !still && (
                   <Hint about="the points on the map">{notes}</Hint>
                 )}
+                <BlockReach side="after" />
               </p>
               {notes !== "" && still && <p className="city-note">{notes}</p>}
             </header>
