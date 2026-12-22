@@ -139,6 +139,12 @@ def test_a_tagged_key_is_refused(tmp_path: Path) -> None:
         "table: {rows: people.name, columns: [{dimension: people.person, "
         "link: 'people/[person]'}]}",
         "map: {points: people.person, link: 'people/[person]'}",
+        # A field without its model is one of the rows' model, or any so named.
+        "table: {rows: people.name, columns: [{dimension: name, "
+        "key: person, link: 'people/[person]'}]}",
+        "table: {rows: people.name, columns: [{dimension: person, "
+        "link: 'people/[person]'}]}",
+        "table: {rows: person, link: 'people/[person]', columns: [name]}",
         # The rows are one field and the page opens by the model's own key.
         "table: {rows: people.name, link: 'people/[name]', columns: [people.name]}",
     ],
@@ -187,5 +193,21 @@ def test_a_key_whose_page_is_read_by_a_tagged_field_is_refused(tmp_path: Path) -
         )
     )
     code = codes.POLICY_TAGS_ENTITY_KEY_TAGGED
+    (finding,) = [each for each in tag_findings(root) if each["code"] == code]
+    assert finding["value"] == "customers.customer"
+
+
+def test_a_key_made_of_a_tagged_field_is_refused(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    model = root / "semantic/shop.model.aml"
+    whole = "definition: @sql {{ #SOURCE.customer_id }} ;;\n  }\n"
+    email = f"  dimension email {{\n    label: 'Email' type: 'text' {whole}"
+    text = AML.replace(
+        whole, f"definition: @sql lower({{{{ email }}}}) ;;\n  }}\nTAG{email}", 1
+    )
+    code = codes.POLICY_TAGS_ENTITY_KEY_TAGGED
+    model.write_text(text.replace("TAG", ""))
+    assert [each for each in tag_findings(root) if each["code"] == code] == []
+    model.write_text(text.replace("TAG", "  @tag('policy:pii')\n"))
     (finding,) = [each for each in tag_findings(root) if each["code"] == code]
     assert finding["value"] == "customers.customer"

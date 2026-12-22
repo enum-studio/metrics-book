@@ -200,10 +200,9 @@ class TaggedFields:
 
     def dimension_tags(self, dimension: str) -> set[str]:
         """A dimension's policy tags: its own `policy:` tag, or one a column it
-        reads declares or inherits and does not declassify. A dimension no
-        #SOURCE reference ties to a column takes every tag of its mart, and one
-        a dataset writes in @aql also the tags of the fields it names, such as
-        its metrics."""
+        reads declares or inherits and does not declassify, itself or through
+        the fields it names. A dimension no #SOURCE reference ties to a column
+        takes every tag of its mart."""
         found: set[str] = set()
         for field, block in self.fields.get(dimension.lower(), ()):
             if field.kind != "dimension":
@@ -217,9 +216,8 @@ class TaggedFields:
                 self._every_column(model)
             ]:
                 found |= read.tags
-            if field.aql and block.kind == "dataset":
-                for read in self.reads(field, block):
-                    found |= read.tags
+            for read in self.reads(field, block):
+                found |= read.tags
         return found
 
     def reads(self, field: AmlField, block: AmlBlock) -> frozenset[Read]:
