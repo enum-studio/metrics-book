@@ -18,7 +18,7 @@ import {
   Table2,
   TriangleAlert,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Tree, treeQuery } from "../api/catalog";
 import { ownHomeQuery } from "../api/curation";
 import { followsQuery } from "../catalog/metric/ownership";
@@ -746,13 +746,23 @@ function MetricTile({
 }) {
   const shown = metric?.short_name ?? label;
   const figure = useFigure(target, value);
+  // The number takes the button's place once it is read. Whoever pressed it
+  // with the keyboard then stands on the tile, not at the top of the page.
+  const tile = useRef<HTMLDivElement>(null);
+  const pressedIn = useRef<Element | null>(null);
+  const read = figure.answer !== undefined;
+  useEffect(() => {
+    if (read && document.activeElement === document.body)
+      pressedIn.current?.querySelector("a")?.focus();
+    if (read) pressedIn.current = null;
+  }, [read]);
   const card = `${CARD} flex-col items-start gap-1 py-3.5 ${menu ? "pr-11" : ""}`;
   const title = metric?.short_name === undefined ? undefined : label;
   // A button cannot sit inside a link, so here the name is the link and covers
   // the tile, with the button above it.
   if (figure.failure !== null)
     return (
-      <div className={`${card} relative`}>
+      <div ref={tile} className={`${card} relative`}>
         <TileIcon />
         <span className="font-medium" title={title}>
           <HrefLink href={href} className="after:absolute after:inset-0">
@@ -762,7 +772,13 @@ function MetricTile({
         {metric !== undefined && (
           <span className="text-meta text-ink-muted">{metric.area}</span>
         )}
-        <FailedFigure failure={figure.failure} label={shown} />
+        <FailedFigure
+          failure={figure.failure}
+          label={shown}
+          onAgain={() => {
+            pressedIn.current = tile.current?.parentElement ?? null;
+          }}
+        />
       </div>
     );
   return (

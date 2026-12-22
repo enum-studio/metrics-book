@@ -152,11 +152,14 @@ const mayPass = (error: unknown) =>
 export function FailedFigure({
   failure,
   label,
+  onAgain,
 }: {
   failure: NonNullable<Figure["failure"]>;
   label: string;
+  onAgain: () => void;
 }) {
   const { error, asking, again } = failure;
+  const doing = asking ? "Trying again" : "Try again";
   return (
     <span
       className="mt-1 flex w-full min-w-0 flex-col items-start gap-1 text-meta text-ink-secondary"
@@ -172,13 +175,15 @@ export function FailedFigure({
         <button
           type="button"
           className={`link relative z-1 ${TAP}`}
-          aria-label={`Try to read ${label} again`}
+          aria-label={`${doing}: ${label}`}
           aria-disabled={asking}
           onClick={() => {
-            if (!asking) again();
+            if (asking) return;
+            onAgain();
+            again();
           }}
         >
-          {asking ? "Trying again" : "Try again"}
+          {doing}
         </button>
       )}
     </span>

@@ -29,6 +29,8 @@ Something you saved or pinned that you can no longer open is left out: it is not
 
 A pinned metric that you can still open, but whose number is hidden from your role, shows as "Hidden for you" instead of an empty tile. Press Remove to clear it, or leave it: the number comes back if your access does.
 
+A key number on your home that could not be read says so, with the reason. Press Try again to read just that one. A number your role may not read has no Try again, since a second try gets the same answer.
+
 ## Order, rename and remove
 
 Each section and each item has a menu: Move up, Move down, move to another section, Rename and Remove. Removing a section moves what it held up a level, and Undo brings it back. The menus work the same on a phone.
