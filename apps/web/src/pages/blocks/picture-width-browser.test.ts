@@ -161,3 +161,22 @@ it.each([
   },
   30_000,
 );
+
+it("scrolls a picture nearly as tall as the renderer's window wholly into it", async () => {
+  if (!browser || !vite) throw new Error("No browser");
+  const page = await browser.newPage({ viewport: { width: 391, height: 800 } });
+  await page.goto(`${vite.origin}${framePath}?kind=guide&width=343`);
+  const frame = page.locator("[data-picture-frame]");
+  await frame.waitFor();
+  await page.addStyleTag({
+    content:
+      "body { padding-block: 100px } [data-picture-frame] { height: 786px; overflow: hidden }",
+  });
+  // As a screenshot of the element scrolls to it.
+  await frame.scrollIntoViewIfNeeded();
+  const box = await frame.boundingBox();
+  if (!box) throw new Error("Not drawn");
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(800);
+  await page.close();
+}, 30_000);

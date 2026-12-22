@@ -7,19 +7,31 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Changed**
+
+- `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
+- `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
+- In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
+
 **Fixed**
 
+- A `custom` block no longer carries the mark for a hidden metric its script only lists, such as the last day with data. The drawing's own figures follow the filter, so the mark warned of nothing. A hidden metric in any other block is still marked, and `mb check` still asks for `ignores`.
 - A wide pivot no longer makes the whole page scroll sideways. A pivot or statement that writes its numbers short keeps each full number as a hidden text for a screen reader, and those of the columns out of sight lay outside the card's own scroll box.
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
+- A block's picture is no longer cut off at the bottom when it is nearly as tall as the renderer's window, about 730 to 800 px on a phone.
+- A list of metrics in a PDF, a PowerPoint or a picture says how much of it is shown, such as 3 of 13 metrics. It no longer draws a "Show all" button nobody can press.
 
 ## 0.5.34 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.34`.
 
-A table column that opens the page of what it names, a mark on every figure the page's filters do not
-reach, sub pages that start folded in the sidebar, and guides that export with their lists.
+A mark on every figure the page's filters do not reach, sub pages that start folded in the sidebar,
+and guides that export with their lists.
 
 **To upgrade**
+
+**Do not put `link` or `key` on a table column in 0.5.34.** `mb check` accepts them, but the api does
+not start with them. The fix is planned for 0.5.35. A project without them is not affected.
 
 1. Run `mb upgrade 0.5.34` in the project. It rewrites the topic files on pages and page tables.
    There is no database migration and `compose.yml` does not change.
@@ -33,7 +45,13 @@ reach, sub pages that start folded in the sidebar, and guides that export with t
 
 **Added**
 
-- A table's column can open a page, for a row that names something it is not itself, such as a contract and its customer: `{dimension: dim_customers.customer_name, link: customers/[customer], key: dim_customers.customer}`. The column shows the name and opens the page by `key`. The key follows the rules of a row's `link`, `entity_keys` included, and the page decides who may open it. A masked or missing key opens nothing. The key is a column of the CSV, as a row's key is ([#992](https://github.com/enum-studio/metrics-book/pull/992)).
+- **Do not use this one in 0.5.34: the api does not start with it. The fix is planned for 0.5.35.**
+  A table's column can open a page, for a row that names something it is not itself, such as a
+  contract and its customer: `{dimension: dim_customers.customer_name, link: customers/[customer],
+  key: dim_customers.customer}`. The column shows the name and opens the page by `key`. The key
+  follows the rules of a row's `link`, `entity_keys` included, and the page decides who may open it. A
+  masked or missing key opens nothing. The key is a column of the CSV, as a row's key is
+  ([#992](https://github.com/enum-studio/metrics-book/pull/992)).
 - `mb check` refuses a Page that shows a number its own filters do not narrow. A metric that a dimension filter of the Page, an entity Page's parameter or the rows of a table, pivot or map do not reach showed the total of everything, and nothing said so. The refusal names the Page, the block, the metric and the filter (`pages.filter_unreached`, `pages.rows_unreached`). Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
 - A Page marks a figure that a filter, the entity, the period or its own rows do not reach. A small mark beside it gives the reason on hover, focus or tap, print and the exports write it under the block, and `get_page` says it too. `POST /api/v1/pages/{path}/read` names these figures in `unapplied` on its last line ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
 
