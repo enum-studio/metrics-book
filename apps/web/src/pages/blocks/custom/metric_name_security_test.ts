@@ -441,9 +441,11 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     await early.name.click();
     await early.page.waitForSelector('[data-explained="kept"] a');
     const first = await early.page.evaluate(() => {
+      // A second press of a double click: a pointer's click has a count.
       const click = new MouseEvent("click", {
         bubbles: true,
         cancelable: true,
+        detail: 2,
       });
       document.querySelector(".hint-panel a")?.dispatchEvent(click);
       return click.defaultPrevented;
@@ -461,6 +463,25 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     });
     await expect
       .poll(() => new URL(early.page.url()).pathname)
+      .toBe("/catalog/metrics/sales/net_sales");
+
+    // The keyboard is never held: Enter on the name, Tab, Enter at once opens
+    // the link (Enter on a link is a click with no count).
+    const fast = await open({ script: "names" });
+    for (let tries = 0; tries < 6; tries++) {
+      await fast.page.keyboard.press("Tab");
+      if (
+        await fast.name.evaluate((el) => el.ownerDocument.activeElement === el)
+      )
+        break;
+    }
+    await fast.page.keyboard.press("Enter");
+    await fast.page.waitForSelector('[data-explained="kept"]');
+    await expect.poll(() => focused(fast.page)).toBe("kept");
+    await fast.page.keyboard.press("Tab");
+    await fast.page.keyboard.press("Enter");
+    await expect
+      .poll(() => new URL(fast.page.url()).pathname)
       .toBe("/catalog/metrics/sales/net_sales");
 
     // A dialog of the page's own (a save to confirm) closes a card that is

@@ -227,7 +227,7 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   the focus in it; Escape or a press outside closes it. The card opens only on the reader's
   own press in that drawing, and a script's own events open nothing. It is true for a metric
   of the block and false otherwise; call it once for every name a drawing shows, so the
-  reader can always say what each one is. The element must have no role of its own: name a `span` inside a `th`, `td` or `li`, not the cell itself. `await mb.rows(name, groups, days)` opens the rows
+  reader can always say what each one is. The element must have no role of its own: name a `span` inside a `th`, `td` or `li`, not the cell itself. On a `th`, `td` or any element with a role it throws a `TypeError`, so wrap a call you are unsure of in `try`/`catch` or the whole drawing stops; a name that is not clear answers false. `await mb.rows(name, groups, days)` opens the rows
   behind a number on the reader's press, as a table's number does: `groups` is up to three
   `{field, value}` for a number of one group, and `days` is `{from, to}` for a number that
   is not the page's period (one point of a series, a comparison, or a drawing with
