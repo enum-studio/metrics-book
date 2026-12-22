@@ -109,10 +109,13 @@ it("shows the trend large from the numbers already read, switches there, and clo
   const { client, router } = await show([{ trend: TREND }]);
   const asked: string[] = [];
   const stop = client.getQueryCache().subscribe((event) => {
-    // A new query, a new reader of one or a fetch would each ask the api.
+    // A new query, a new reader of one or a fetch would each ask the api. A
+    // reader with fetching off never does: the reach mark only looks at the
+    // page's read (useUnapplied).
     if (
       event.type === "added" ||
-      event.type === "observerAdded" ||
+      (event.type === "observerAdded" &&
+        event.observer.options.enabled !== false) ||
       (event.type === "updated" && event.action.type === "fetch")
     )
       asked.push(`${event.type} ${JSON.stringify(event.query.queryKey)}`);
