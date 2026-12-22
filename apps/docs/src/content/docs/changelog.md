@@ -9,6 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- A table whose rows open as a whole no longer scrolls 15 px sideways when it scrolls down. A matrix row's click area was sized to the frame including the room of its vertical scrollbar; it now spans only what the frame shows.
 - `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
 
 **Changed**
