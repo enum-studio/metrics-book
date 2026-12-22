@@ -18,6 +18,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 5. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
    `partial_build_view_skipped`. Add the views it names, or build everything once if it gives that
    command. Nightly runs of the whole project and `state:modified+` are not affected.
+6. Run `mb check` before you deploy. It refuses three things it let through:
+   - `pages.filter_unreached` and `pages.rows_unreached`: a filter that reaches a metric only by picking
+     days. Move the metric to another block, add the join, or write `ignores` on the block when picking
+     days is meant.
+   - `policy_tags.entity_key_tagged`: a link whose key carries a policy tag. Link by a key without a
+     tag, or remove the link.
 
 **Added**
 
@@ -35,6 +41,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
 - anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">` when anfra serves the report itself. Metrics Book serves reports through its api, so no report stops working. Add the line, naming the datasets the report queries, only if you also open it in anfra's own console.
 - `mb ops health` says when anfra may be down because its image is another core version's.
+- On Postgres, BigQuery and Snowflake each dbt call of a chain parses the whole project again, about 10 seconds on the sample shop. The worker kept dbt's parse from the build, and a model's SQL could have changed that file. It now keeps the parse of a step that runs no SQL, which only DuckDB has.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - When a live input of a metric is not shown to the reader, `data_freshness` says so with `live_input_withheld: true`, never which input or its date. The metric page, its dataset, lineage and the Page's freshness list say it in words. The Targets tab then compares a period that is over only once the metric has numbers from after it.
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
