@@ -1,7 +1,7 @@
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
-import { ClearFilters } from "../use-filters";
+import { ClearFilters, Narrowed } from "../use-filters";
 import { BlockEmpty } from "./state";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -28,6 +28,20 @@ it("offers to clear the filters while the page is filtered", () => {
     "No data for these filters",
   );
   expect(empty?.querySelector("button")?.textContent).toBe("Clear filters");
+});
+
+it("names the filters where they cannot be cleared, as in Present and a file", () => {
+  const line = (children?: string) =>
+    show(
+      <Narrowed.Provider value={true}>
+        <BlockEmpty filtered={children === undefined}>{children}</BlockEmpty>
+      </Narrowed.Provider>,
+    );
+  expect(line()?.textContent).toBe("No data for these filters");
+  expect(line()?.querySelector("button")).toBeNull();
+  document.body.replaceChildren();
+  // A line that the filters are not the reason for stays as it is.
+  expect(line("No points to show")?.textContent).toBe("No points to show");
 });
 
 it.each([

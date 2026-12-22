@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { HintsDrawn } from "../hint";
+import { PreviewIdentity } from "../preview-context";
 
 /**
  * The button that opens the rest of a list of metrics. A file or a picture has
@@ -18,7 +18,7 @@ export function ShowAll({
   onChange: (expanded: boolean) => void;
   className?: string;
 }) {
-  if (!useContext(HintsDrawn))
+  if (useContext(PreviewIdentity) !== undefined)
     return (
       <p className={`text-meta text-ink-muted ${className}`}>
         {show} of {total} metrics

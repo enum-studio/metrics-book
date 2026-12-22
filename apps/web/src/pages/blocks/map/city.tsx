@@ -48,6 +48,7 @@ import { useBlockView } from "../../block-choices";
 import { Presenting } from "../../preview-context";
 import { BlockReach, useReachClaim } from "../../reach";
 import { MetricSelect } from "../metric-select";
+import { NO_PLACES } from "../state";
 import { CategoryIcon, tint } from "./category";
 import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
@@ -997,7 +998,7 @@ export function City({
             {listed.length === 0 && (
               <p className="city-empty">
                 {points.length === 0
-                  ? "No points in this period."
+                  ? `${NO_PLACES}.`
                   : words === ""
                     ? "No points in view."
                     : "No match."}
