@@ -11,6 +11,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A list can open an entity page when its key column has another name. Declare it in `semantic/metric_values.yml`, as `entity_keys: {fct_late_orders.customer_id: customer}`, and a table with those rows, or a map with those points, takes `link: customers/[customer]`. `mb check` asks for proof that it is the same key: the dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`). The page decides who may open it, as before.
 
+**Changed**
+
+- The phone's top bar has the side navigation's colour, `surface`, and no longer the page's. Beside a light rail it goes from `page` to `surface`; with a dark rail it matches the menu it opens.
+- With `components.page.inset: none`, Goals, the guides, the catalog and every other screen sit on the page colour, as dashboards and the home already did. In dark they no longer run together with the side navigation.
+
 ## 0.5.32 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.32`.
