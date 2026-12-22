@@ -25,9 +25,9 @@ html:root[data-material="glass"] [data-material-layer="bar"] {
 }
 
 /* The dark rail's phone bar floats over light content, where its dark glass would
-   lose the legibility computed for dark mode; it stays solid. */
+   lose the legibility computed for dark mode; it stays solid, in the rail's colour. */
 html:root[data-material="glass"] .look-rail.dark[data-material-layer="bar"] {
-  background-color: var(--mb-page);
+  background-color: var(--mb-surface);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
