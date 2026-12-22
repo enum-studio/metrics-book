@@ -293,7 +293,7 @@ A statement lists extra facts about its entity with `facts: [partners.country, p
 
 A table column takes a printed heading with `label`, for example `{metric: number_of_orders, label: Orders}`. The label is 1 to 60 characters (`pages.column_label_empty`, `pages.column_label_long`) and changes only what the page shows. The governed name stays in the catalog and in the CSV.
 
-A column of a table with `draw` takes a `role` that tells the script what it is, so it reads the column by role and never by a name it guesses: `metric`, `own`, `low`, `high`, `healthy_low`, `healthy_high`, `group`, `count` or `small`. Each role is one column (`pages.column_role_repeated`), `low` comes with `high` and `healthy_low` with `healthy_high` (`pages.column_role_pair`), and a table that nothing draws takes none (`pages.column_role_needs_draw`).
+A column of a table with `draw` takes a `role` that tells the script what it is, so it reads the column by role and never by a name it guesses: `metric`, `own`, `low`, `high`, `healthy_low`, `healthy_high`, `group`, `count`, `small` or `small_reason`. Each role is one column (`pages.column_role_repeated`), `low` comes with `high` and `healthy_low` with `healthy_high` (`pages.column_role_pair`), and a table that nothing draws takes none (`pages.column_role_needs_draw`).
 
 A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays. The setting changes the PDF only.
 

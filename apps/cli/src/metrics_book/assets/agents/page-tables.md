@@ -97,7 +97,8 @@ A column of a table with `draw` may say what it is to the script with `role`:
 the row is compared with), `healthy_low` and `healthy_high` (limits its metric
 calls healthy), `group` and `count` (who it is compared with, and how many), and `small`
 (true where the row rests on too few data points to be compared: the data
-decides the limit, never the script).
+decides the limit, never the script), and `small_reason` (why, in a few words,
+as the data words it).
 One column per role, ends in pairs, and only on a drawn table
 (`pages.column_role_repeated`, `pages.column_role_pair`,
 `pages.column_role_needs_draw`). The script reads `data.roles[role]`, never a
