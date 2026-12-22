@@ -162,6 +162,12 @@ def run(context: JobContext) -> None:
                         # Transaction ids of this cluster mean nothing to the
                         # one a backup is restored into.
                         "--exclude-table-data=change_record",
+                        # Which saves the worker asked for and which the served
+                        # generation holds. App backups leave the marts out, so
+                        # restored counts would describe another warehouse; empty,
+                        # the next save starts them and the next chain serves
+                        # every save from before.
+                        "--exclude-table-data=record_publish_change",
                         "--snapshot=" + snapshot[0],
                     ],
                     [
