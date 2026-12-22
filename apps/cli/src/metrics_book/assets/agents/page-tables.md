@@ -102,7 +102,13 @@ stored (`entity_keys.worked_out`), the column has a dbt `relationships` test to
 the page's column with severity error and no `where`, `limit` or `error_if`
 (`entity_keys.untested`), and it carries no policy tag
 (`policy_tags.entity_key_tagged`). It gives nobody access: the page decides who
-may open it. `sort: net_sales` with `direction: asc` or `desc` sets the order the
+may open it. A row that names something it is not itself, such as a contract and its
+customer, opens that from a column: `{dimension: dim_customers.customer_name, link:
+customers/[customer], key: dim_customers.customer}`. The column shows the name and
+opens the page by `key`; leave `key` out when the column is the key. The key follows
+the same rules as a row's, a row's own `link` can stand beside it, a masked or
+missing key opens nothing, and a drawn table (`draw`) takes none
+(`pages.link_draw`). `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
 dimension A to Z. A text or date metric, such as a status or latest order date,
 shows as text. A table or pivot column that reaches 10,000 shows its amounts

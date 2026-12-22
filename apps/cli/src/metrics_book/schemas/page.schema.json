@@ -703,7 +703,7 @@
         "columns": {
           "type": "array",
           "items": {
-            "errorMessage": "a column is a name, or {metric}, {dimension} or {record, show}; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
+            "errorMessage": "a column is a name, or {metric}, {dimension} or {record, show}; a dimension takes link, and key only beside it; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -814,9 +814,22 @@
                       "small_reason"
                     ],
                     "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words), count (how many are in that group) and small (true where the row rests on too few data points to be compared: the data decides the limit, never the script) and small_reason (why, in a few words, as the data words it). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
+                  },
+                  "link": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The entity page this column's value opens, for a row that names something it is not itself, such as a contract's customer. Its key is this dimension, or the one in key, by the rules a table's own link has. Not in a drawn table (draw).",
+                    "examples": ["customers/[customer]"]
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The dimension that holds the linked page's key, when this column shows a name instead. It is read with the row, never shown, and is a column of the CSV.",
+                    "examples": ["dim_customers.customer"]
                   }
                 },
-                "required": ["dimension"]
+                "required": ["dimension"],
+                "dependentRequired": { "key": ["link"] }
               },
               {
                 "type": "object",

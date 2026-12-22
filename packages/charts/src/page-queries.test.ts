@@ -367,6 +367,35 @@ describe("table queries", () => {
     });
   });
 
+  it("reads the key a column opens its page by, once and after the shown columns", () => {
+    const table = (key?: string) =>
+      tableQuery(
+        {
+          rows: "contracts.number",
+          columns: [
+            {
+              dimension: "customers.name",
+              link: "customers/[customer]",
+              ...(key !== undefined && { key }),
+            },
+          ],
+        },
+        {
+          models: [],
+          dimensions: ["contracts.number", "customers.name"].map((name) => ({
+            name,
+          })),
+        },
+        { entity: false, anonymous: false, date: null, range: RANGE },
+      )?.aliases.map(({ name }) => name);
+    expect(table("customers.customer")).toEqual([
+      "contracts.number",
+      "customers.name",
+      "customers.customer",
+    ]);
+    expect(table()).toEqual(["contracts.number", "customers.name"]);
+  });
+
   it("builds an anonymous reader's cut table, sorted to keep the same rows, as the web did", () => {
     expect(
       tableQuery(inputs, schema, {

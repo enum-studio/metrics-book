@@ -814,6 +814,8 @@ export type TableColumn = {
   label?: string;
   /** What the column is to the script that draws the table, when the page says. */
   role?: ColumnRole;
+  /** The entity page a dimension column's value opens, and the field that holds that page's key. */
+  opens?: { link: string; key: string };
   /** What a metric column is limited by, when it is not the whole metric. */
   where?: FigureFilter[];
   /** A printed table leaves the column out when every row is zero (or has no value). */
@@ -907,6 +909,13 @@ const declaredColumns = (
           bar: false,
           ...headingOf(column.label),
           ...roleOf(column.role),
+          ...(typeof column.link === "string" && {
+            opens: {
+              link: column.link,
+              key:
+                typeof column.key === "string" ? column.key : column.dimension,
+            },
+          }),
         },
       ];
     if (typeof column.record === "string")
@@ -1159,6 +1168,7 @@ export function tableHolds(
     ...columns
       .filter((column) => column.kind === "dimension")
       .map((column) => qualify(column.name)),
+    ...columns.flatMap(({ opens }) => (opens ? [qualify(opens.key)] : [])),
     ...(label === undefined ? [] : [label]),
     ...segments.map(qualify),
     ...filterFields,
@@ -1339,6 +1349,7 @@ export function tableQuery(
         .map((column) => column.name),
       key,
       ...(label === undefined ? [] : [label]),
+      ...columns.flatMap(({ opens }) => (opens ? [opens.key] : [])),
       ...Object.keys(segments).filter((name) => name !== "mine"),
       ...(typeof mine === "string" ? [mine] : []),
     ]),

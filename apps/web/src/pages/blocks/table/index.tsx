@@ -1154,6 +1154,13 @@ function SplitTable({
     typeof inputs.link === "string"
       ? linkedPage(inputs.link, text(row[key]))
       : null;
+  /** The page a column's value opens in this row: none on paper, and none for a masked or missing key. */
+  const columnPage = (row: TableRow, { opens }: TableColumn) =>
+    opens === undefined ||
+    print !== null ||
+    answer.data.masked?.includes(opens.key) === true
+      ? null
+      : linkedPage(opens.link, text(row[opens.key]));
   /**
    * What a press on a row's name does where the table narrows the page by it.
    * A row that opens a page keeps its link, a drawing and a file offer no
@@ -1175,9 +1182,17 @@ function SplitTable({
       return undefined;
     return filterRow(rowFilterValue(row[rowsName]));
   };
+  /** A cell whose column opens a page is a link to it; one with no text would be a link nobody can see. */
+  const linkedCell = (row: TableRow, column: TableColumn, index: number) => {
+    const path = columnPage(row, column);
+    const shownCell = cell(row, column, index);
+    return path === null || text(row[column.name]) === ""
+      ? shownCell
+      : rowLink(path, shownCell);
+  };
   /** A row's cell, its name in the first column pressable where the table filters. */
   const rowCell = (row: TableRow, column: TableColumn, index: number) => {
-    const shownCell = cell(row, column, index);
+    const shownCell = linkedCell(row, column, index);
     const filtering = index === 0 ? pressing(row) : undefined;
     return filtering === undefined ? (
       shownCell
@@ -2420,7 +2435,7 @@ function SplitTable({
                     rowCell(row, column, index)
                   ) : (
                     <RowPage key={column.name} value={page}>
-                      {cell(row, column, index)}
+                      {linkedCell(row, column, index)}
                     </RowPage>
                   ),
                 )}

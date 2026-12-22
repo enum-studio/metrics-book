@@ -838,6 +838,81 @@ it("shows the declared label in the first column while the key links the row", a
   expect(document.querySelector("th button")?.textContent).toBe("Trading name");
 });
 
+const OPENS = {
+  dimension: "partners.trading_name",
+  link: "sales/[partner]",
+  key: "partners.partner",
+};
+const contracts = [
+  {
+    "shop.id": "c-1",
+    "partners.trading_name": "Zest Foods",
+    "partners.partner": "p-1",
+    sales: 5,
+  },
+  {
+    "shop.id": "c-2",
+    "partners.trading_name": "Nobody yet",
+    "partners.partner": null,
+    sales: 9,
+  },
+  {
+    "shop.id": "c-3",
+    "partners.trading_name": "",
+    "partners.partner": "p-3",
+    sales: 2,
+  },
+];
+const opened = () =>
+  [...document.querySelectorAll("[data-block=table] tbody a")].map((link) => [
+    link.textContent,
+    link.getAttribute("href"),
+  ]);
+
+it("opens the page of what a column names, by the key beside it", async () => {
+  await showTables(
+    [{ ...PLAIN, rows: "shop.id", columns: [OPENS, "sales"] }],
+    () => ({
+      ...answerOf(contracts),
+      key: "shop.id",
+    }),
+  );
+  // A row without a key, or without a name to press, opens nothing.
+  expect(opened()).toEqual([["Zest Foods", "/pages/sales/p-1"]]);
+  // The row itself opens nothing, so it is no card.
+  expect(document.querySelector("tr.link-card")).toBeNull();
+});
+
+it("keeps a row's own link beside a column's", async () => {
+  await showTables(
+    [
+      {
+        ...PLAIN,
+        rows: "shop.id",
+        link: "contracts/[id]",
+        columns: [OPENS, "sales"],
+      },
+    ],
+    () => ({ ...answerOf(contracts.slice(0, 1)), key: "shop.id" }),
+  );
+  expect(opened()).toEqual([
+    ["c-1", "/pages/contracts/c-1"],
+    ["Zest Foods", "/pages/sales/p-1"],
+  ]);
+});
+
+it("opens nothing from a column whose key came masked", async () => {
+  await showTables(
+    [{ ...PLAIN, rows: "shop.id", columns: [OPENS, "sales"] }],
+    () => {
+      const answer = answerOf(contracts);
+      return { ...answer, key: "shop.id", masked: ["partners.partner"] };
+    },
+  );
+  expect(document.body.textContent).toContain("Zest Foods");
+  expect(opened()).toEqual([]);
+});
+
 it("names stored values, and sorts, counts, links and searches by the stored ones too", async () => {
   await showTables(
     [
