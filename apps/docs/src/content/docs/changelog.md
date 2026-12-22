@@ -147,7 +147,8 @@ Large amounts in tables shown short, a picture or CSV of any block, drawings tha
 - A report that carries the design kit's block runs `mb fmt` to bring it level with kit 0.8.0.
 - A drawn table keeps what it had until its script calls `mb.onData(draw)`. To give it the
   table's switches, sort, search, Total row and row count, call it and draw from the rows it
-  hands over. A `custom` block that wants `mb.metric` lists its metrics under `metrics:`.
+  hands over. A `custom` block, or a drawn table, that wants `mb.metric` lists its metrics
+  under `metrics:`.
 - A pipeline that keeps its raw data in the lake (`store: lake`) cannot go back to an older core,
   which refuses `store`; the lake stays, and loads go on once the project is on 0.5.30 again.
 - If the project runs the sample, run `mb templates install ecommerce`. It updates the template
