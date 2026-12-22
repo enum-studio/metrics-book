@@ -279,6 +279,8 @@ export const dataFreshness = z.object({
     }),
   ),
   complete: z.boolean(),
+  /** At least one live input is left out of `inputs`, because the caller may not see it or the catalog hides it: never which, nor its date. */
+  live_input_withheld: z.literal(true).optional(),
 });
 export type DataFreshness = z.infer<typeof dataFreshness>;
 

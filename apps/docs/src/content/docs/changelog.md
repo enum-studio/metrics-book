@@ -7,7 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Changed**
+
+- When a live input of a metric is not shown to the reader, `data_freshness` says so with `live_input_withheld: true`, never which input or its date. The metric page, its dataset, lineage and the Page's freshness list say it in words. The Targets tab then compares a period that is over only once the metric has numbers from after it.
+
+**Fixed**
+
+- A metric that reads a dbt seed no longer says "Known data through" for that alone. A seed changes with a commit and is never behind, so it counts as a known input. The next catalog job after the upgrade corrects it.
 
 ## 0.5.34 (2026-12-22)
 

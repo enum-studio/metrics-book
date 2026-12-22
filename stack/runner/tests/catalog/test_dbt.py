@@ -444,6 +444,50 @@ def test_missing_manifest_input_marks_incomplete_freshness() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "upstream,incomplete",
+    [
+        (["seed.proj.countries"], False),
+        (["seed.proj.countries", "source.proj.shop.orders"], False),
+        (["seed.proj.countries", "snapshot.proj.orders_history"], True),
+        # It may still read a table by name, which dbt cannot tell.
+        ([], True),
+    ],
+)
+def test_a_seed_is_a_known_input_and_leaves_freshness_complete(
+    upstream: list[str], incomplete: bool
+) -> None:
+    reads = model(
+        "stg_mapped", "staging", "select 1 as a", {"a": "integer"}, upstream=upstream
+    )
+    seed = {
+        "unique_id": "seed.proj.countries",
+        "resource_type": "seed",
+        "package_name": PROJECT,
+        "name": "countries",
+    }
+
+    graph = read_dbt(
+        manifest_of(reads, seed),
+        catalog_of(stg_mapped={"a": "integer"}),
+        raw_graph(),
+        "duckdb",
+    ).graph
+
+    attrs = graph.nodes["dbt_model:stg_mapped"].attrs
+    assert ("freshness_inputs_incomplete" in attrs) is incomplete
+    parents = {
+        edge.parent_id
+        for edge in graph.edges
+        if edge.child_id == "dbt_model:stg_mapped"
+    }
+    assert parents == (
+        {"raw_table:raw_shop.orders"}
+        if "source.proj.shop.orders" in upstream
+        else set()
+    )
+
+
 def test_a_column_that_reads_a_table_the_catalog_lacks_has_no_edge_at_all() -> None:
     # One half of the union is a raw column, the other a seed, which is no
     # node: the raw column alone would pass for the whole of where it comes from.
