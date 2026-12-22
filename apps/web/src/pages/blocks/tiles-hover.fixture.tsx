@@ -56,9 +56,19 @@ const FILTERS = pageFilters(
   { today: TODAY, weekStarts: "monday" },
 );
 const SALES = { metric: "net_sales", dataset: "shop" };
+// Its number opens a page, beside a tile that is one link.
+const ORDERS = {
+  metric: "orders",
+  dataset: "shop",
+  link: {
+    page: "sales/orders",
+    title: "Orders list",
+    filters: { period: [], compare: [] },
+  },
+};
 const TILES = [
   SALES,
-  { metric: "orders", dataset: "shop" },
+  ORDERS,
   { metric: "return_rate", dataset: "shop" },
   { metric: "stock_risk", dataset: "shop" },
   { metric: "late_orders", dataset: "shop" },

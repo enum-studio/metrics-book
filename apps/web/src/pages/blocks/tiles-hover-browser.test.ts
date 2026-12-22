@@ -81,3 +81,40 @@ it.each([1280, 375])(
   },
   30_000,
 );
+
+it.each([1280, 375])(
+  "opens a page from a tile's number and keeps the tile's size in a window %i px wide",
+  async (width) => {
+    if (!browser || !vite) throw new Error("No browser");
+    const page = await browser.newPage({ viewport: { width, height: 2000 } });
+    await page.goto(`${vite.origin}${path}`);
+    const tiles = page.locator("[data-kpi-tile]");
+    await tiles.locator("svg").nth(3).waitFor();
+    // The number's link says where it goes and still reads the number out.
+    const number = tiles
+      .nth(1)
+      .getByRole("link", { name: /^Open Orders list: Orders .*3,135/u });
+    expect(await number.getAttribute("href")).toBe(
+      "/pages/sales/orders?period=month_to_date&compare=prior_period",
+    );
+    const name = tiles.nth(1).locator("[data-kpi-link]");
+    expect(await name.getAttribute("href")).toBe(
+      "/catalog/metrics/shop/orders",
+    );
+    // The first tile is one link to its definition: both are laid out alike.
+    const [plain, linked] = await tiles.evaluateAll((all) =>
+      all.slice(0, 2).map((tile) => {
+        const top = tile.getBoundingClientRect().top;
+        const value = tile.querySelector("[data-kpi-value]");
+        return {
+          height: tile.getBoundingClientRect().height,
+          value: (value?.getBoundingClientRect().top ?? 0) - top,
+        };
+      }),
+    );
+    expect(linked).toEqual(plain);
+    // A finger has room on the number.
+    expect((await number.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  },
+  30_000,
+);
