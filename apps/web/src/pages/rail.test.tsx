@@ -748,6 +748,20 @@ it("keeps a page for every team, a Metrics Book page and the team's own entity p
   ).toBeUndefined();
 });
 
+it("leaves an entity page that no group lists for the new team's default", () => {
+  // Opened by a click on a row: it belongs to no team's pages.
+  expect(
+    switchTo("marketing", "/pages/venues/v-1", { openPath: "venues/[venue]" }),
+  ).toEqual({
+    to: "/pages/$",
+    params: { _splat: "marketing/funnel" },
+    search: {},
+  });
+  expect(
+    switchTo("finance", "/pages/venues/v-1", { openPath: "venues/[venue]" }),
+  ).toEqual({ to: "/", search: { team: "finance" } });
+});
+
 it("keeps the open page under All teams, and opens a person's own space", () => {
   expect(switchTo("", "/pages/finance/overview")).toBeUndefined();
   expect(switchTo("", "/", { search: { team: "finance" } })).toEqual({
