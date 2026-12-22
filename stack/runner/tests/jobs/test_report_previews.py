@@ -1670,3 +1670,67 @@ def test_block_kinds_match_the_web_registry() -> None:
     kinds = set(re.findall(r"^\s+([a-z_]+)(?::|,)", body, re.MULTILINE))
     assert kinds
     assert kinds == BLOCK_KINDS
+
+
+def test_the_fonts_wait_settles_on_a_page_whose_policy_allows_no_script() -> None:
+    # A busy host still loads the sign-in page's fonts when the shooter starts
+    # waiting for them. A string predicate then polls through eval, which the
+    # page's policy refuses (#320); the wait must settle without it.
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from playwright.sync_api import sync_playwright
+
+    from metrics_book_runner.jobs.report_previews import wait_for_fonts
+
+    release = threading.Event()
+    page_html = (
+        b"<!doctype html><style>@font-face{font-family:Late;"
+        b"src:url(/late.woff2) format('woff2')}"
+        b"p{animation:late 0s .2s forwards}"
+        b"@keyframes late{to{font-family:Late,serif}}</style><p>Sign in</p>"
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            body = page_html
+            if self.path == "/late.woff2":
+                release.wait(30)
+                body = b"wOF2"
+            self.send_response(200)
+            self.send_header(
+                "content-security-policy",
+                "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'",
+            )
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                refused: list[str] = []
+                page.on("console", lambda m: refused.append(m.text))
+                page.goto(f"http://127.0.0.1:{server.server_port}/")
+                page.wait_for_load_state("load")
+                for _ in range(100):
+                    if page.evaluate("document.fonts.status") == "loading":
+                        break
+                    page.wait_for_timeout(50)
+                assert page.evaluate("document.fonts.status") == "loading"
+                threading.Timer(0.5, release.set).start()
+                wait_for_fonts(page, 10000)
+                assert page.evaluate("document.fonts.status") == "loaded"
+                assert not [line for line in refused if "script-src" in line]
+            finally:
+                browser.close()
+    finally:
+        release.set()
+        server.shutdown()
