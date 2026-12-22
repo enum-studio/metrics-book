@@ -7,10 +7,51 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.32 (2026-12-22)
+
+Project format 4. To upgrade: `mb upgrade 0.5.32`.
+
+A saved target served in about two minutes on DuckDB, drawn tables that name metrics of any dataset
+and sort one way, and no empty rail for a figure a comparison does not rank.
+
+**Added**
+
+- On a `duckdb` stack, saving a record with `publish: true`, such as a target or a budget, starts a
+  `records_refresh` run soon after the save, at most one every 20 seconds. It loads that record
+  type, builds the models that read it and serves them, so a saved target is in `plan_<metric>`
+  about two minutes later, not at the next chain. It is not a chain: it counts against no manual
+  limit and checks no alert, and syncs follow its publish like any other. While a chain waits or
+  works, the chain serves the save. On another warehouse the next chain serves it, as before ([#931](https://github.com/enum-studio/metrics-book/pull/931)).
+- A drawn table can list metrics of any dataset under `metrics:`, not only its own, so its script
+  can show their governed names and open their definitions. They are told by name and meaning only:
+  the table's rows never join them, and they count as no read of their dataset for an export's scope
+  or a preview's access. A reader who may not open a listed metric's dataset is not told of it, and
+  the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and
+  a table that lists metrics must name its own dataset ([#933](https://github.com/enum-studio/metrics-book/pull/933), [#934](https://github.com/enum-studio/metrics-book/pull/934)).
+- `sortable: false` on a drawn table takes away its Sort by control, for rows in one meaningful
+  order ([#933](https://github.com/enum-studio/metrics-book/pull/933)).
+
 **Changed**
 
-- A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.
-- A drawn table can list metrics of any dataset in `metrics:`, not only its own, so its script can show their governed name and open their definition. They are told of by name and meaning only: the table's rows are never joined to them. A reader who may not open a listed metric's dataset is not told of it, neither its name nor its definition, and the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and a table that lists metrics must name its own dataset.
+- A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a
+  metric with no total reads a dash there ([#933](https://github.com/enum-studio/metrics-book/pull/933)).
+- A row with too few data points for a comparison shows its name, its number, the ring and the
+  words Not compared, not an empty rail that read as a missing chart ([#926](https://github.com/enum-studio/metrics-book/pull/926)).
+
+**Fixed**
+
+- A benchmark's load names the record types it loads. It named none, loaded an empty source and
+  DuckDB refused it ([#935](https://github.com/enum-studio/metrics-book/pull/935)).
+
+**After you upgrade**
+
+- Run `mb upgrade 0.5.32` and commit the result. It rewrites the topic file
+  `.metrics_book/agents/actions-and-records.md` with when a saved record is served. The api
+  applies its migration when it starts.
+- A project that installed the sample shop gets the new wording of `records/budget.yml` and the
+  records source's description with `mb templates install ecommerce`. Nothing else is required.
 
 ## 0.5.31 (2026-12-22)
 
