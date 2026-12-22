@@ -35,6 +35,9 @@ afterAll(async () => {
   await vite?.close();
 });
 
+// A tile's small line; the link's chevron is an svg too, hidden when wide.
+const SPARK = "svg:not(.kpi-opens-mark)";
+
 it.each([1280, 375])(
   "keeps the chart in place in a window %i px wide while the tiles show the week pointed at",
   async (width) => {
@@ -44,7 +47,7 @@ it.each([1280, 375])(
     });
     await page.goto(`${vite.origin}${path}`);
     const tiles = page.locator("[data-kpi-tile]");
-    await tiles.locator("svg").nth(3).waitFor();
+    await tiles.locator(SPARK).nth(3).waitFor();
     const chart = page.locator("[data-block=trend] [data-line-chart]");
     await chart.locator("svg").waitFor();
     const layout = async () => ({
@@ -89,7 +92,7 @@ it.each([1280, 375])(
     const page = await browser.newPage({ viewport: { width, height: 2000 } });
     await page.goto(`${vite.origin}${path}`);
     const tiles = page.locator("[data-kpi-tile]");
-    await tiles.locator("svg").nth(3).waitFor();
+    await tiles.locator(SPARK).nth(3).waitFor();
     // The number's link says where it goes and still reads the number out.
     const number = tiles
       .nth(1)
