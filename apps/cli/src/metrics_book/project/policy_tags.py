@@ -230,6 +230,8 @@ class DbtColumn:
     data_type: str | None
     description: str | None
     meta: Mapping[str, Any] = field(default_factory=dict)
+    # Its data tests as written, one entry each.
+    tests: tuple[Any, ...] = ()
 
     @property
     def address(self) -> str:
@@ -314,6 +316,7 @@ def dbt_columns(root: Path) -> tuple[list[DbtColumn], list[DbtOwner]]:
                         data_type if isinstance(data_type, str) else None,
                         description if isinstance(description, str) else None,
                         column_meta(entry),
+                        tuple(entry.get("data_tests") or entry.get("tests") or ()),
                     )
                 )
     return columns, owners

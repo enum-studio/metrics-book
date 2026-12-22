@@ -10,6 +10,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Added**
 
 - A tile's number can open a page: `link: retention/at-risk` on a `kpi_tiles` metric entry. A press on the number opens that page with the same group as the number, its `where` values, the page's filters on the same fields, the period and the comparison, and every other filter on the opened page cleared. While a reader has set a filter the opened page does not have, the number is no link. The metric's name still opens its definition. Under the pointer and the keyboard the number turns into a link and says "Open" and the page's name; on a phone it wears a small chevron. `mb check` refuses a link that cannot keep to that group, with nine new codes from `pages.link_self` to `pages.link_needed_open`, and the api leaves the link out for a reader who may not open the page. No link in a file, a preview, print or Present.
+- A list can open an entity page when its key column has another name. Declare it in `semantic/metric_values.yml`, as `entity_keys: {fct_late_orders.customer_id: customer}`, and a table with those rows, or a map with those points, takes `link: customers/[customer]`. `mb check` asks for proof that it is the same key: the dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`). The page decides who may open it, as before.
 
 ## 0.5.32 (2026-12-22)
 

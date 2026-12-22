@@ -31,6 +31,7 @@ from metrics_book.page_plan import (
     plan_page,
 )
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
+from metrics_book.project.entity_keys import names_entity
 from metrics_book.project.inputs import definition_inputs, project_file_findings
 from metrics_book.project.map_places import (
     MAX_TILES,
@@ -856,13 +857,19 @@ def check_pages(
             link = inputs["link"]
             reference(document, (*where, "link"), link, pages, codes.PAGES_UNKNOWN_PAGE)
             parameter = entity_parameter(str(link))
-            if link in pages and parameter and points.split(".")[-1] != parameter:
+            if (
+                link in pages
+                and parameter
+                and not names_entity(points, parameter, planner_facts().values)
+            ):
                 refuse_at(
                     document,
                     (*where, "points"),
                     codes.PAGES_LINK_PARAMETER,
                     points,
-                    "A linked entity parameter must match the map's points",
+                    "A linked entity parameter must match the map's points, or "
+                    "points is declared its key under entity_keys in "
+                    "semantic/metric_values.yml",
                     f"{model}.{parameter}",
                 )
 
@@ -1812,7 +1819,11 @@ def check_pages(
                 codes.PAGES_UNKNOWN_PAGE,
             )
             linked = page_parameter(link, pages)
-            if link in pages and linked and rows.split(".")[-1] != linked:
+            if (
+                link in pages
+                and linked
+                and not names_entity(rows, linked, planner_facts().values)
+            ):
                 nearest = sorted(
                     f"{f.owner}.{f.name}" for f in dimensions if f.name == linked
                 )
@@ -1821,7 +1832,9 @@ def check_pages(
                     at["rows"],
                     codes.PAGES_LINK_PARAMETER,
                     rows,
-                    "A linked entity parameter must match table rows",
+                    "A linked entity parameter must match table rows, or rows is "
+                    "declared its key under entity_keys in "
+                    "semantic/metric_values.yml",
                     nearest[0] if nearest else "Choose a page with the rows parameter",
                 )
 

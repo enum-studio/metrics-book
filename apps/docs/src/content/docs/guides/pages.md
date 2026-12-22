@@ -380,6 +380,15 @@ header:
 
 An entity page opened for a key that no row has answers "Page not found", as a page that does not exist does. So do its tabs, `get_page` and `mb page export --parameter`. Metrics Book looks the key up as the reader, in a dataset that holds the entities, so a key the reader may not see, through a row rule, a policy tag or a dataset they may not query, answers the same. The period and the Page's filters play no part: an entity with nothing in the period still opens.
 
+A table or map links to an entity page through a dimension named like the page's parameter. A list whose key has another name, such as late orders by `customer_id`, can link to `customers/[customer]` once `semantic/metric_values.yml` declares it:
+
+```yaml
+entity_keys:
+  fct_late_orders.customer_id: customer
+```
+
+`mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`), because the key is written in the page's address.
+
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 
 ```yaml
