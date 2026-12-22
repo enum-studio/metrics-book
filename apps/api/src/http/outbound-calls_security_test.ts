@@ -154,6 +154,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "packages/charts/src/block-view.ts", "figureAql"],
     ["@metrics-book/charts/page-queries", "packages/charts/src/block-view.ts", "figureOf"],
     ["@metrics-book/charts/page-queries", "packages/charts/src/block-view.ts", "mapHeatOf"],
+    ["@metrics-book/charts/page-queries", "packages/charts/src/block-view.ts", "mapMixOf"],
     ["@metrics-book/charts/page-queries", "packages/charts/src/block-view.ts", "mapViews"],
     ["@metrics-book/charts/page-queries", "packages/charts/src/block-view.ts", "tableLabel"],
     ["@metrics-book/charts/page-queries", "packages/charts/src/block-view.ts", "tableSortName"],

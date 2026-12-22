@@ -10,6 +10,8 @@ import { fitBounds, type MapPoint } from "../../../charts/map-layout";
 import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { pageQuery, type Page } from "../../data";
+import { BlockChoicesContext } from "../../block-choices";
+import { BlockIdContext } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import { previewRoot } from "../../preview-root";
 import { pageFilters } from "../../filters";
@@ -856,6 +858,85 @@ it("uses the map's opening choice when a saved place belongs to another map", as
   expect(cards()).toHaveLength(3);
 });
 
+it("draws the mix in a block's picture when its reader had Buys more of on", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(streetsQuery.queryKey, STREETS);
+  const inputs = { ...INPUTS, mix: MIX, category: undefined, compare: false };
+  for (const [ref, period] of [
+    [VISITS, "current"],
+    [VISITS, "comparison"],
+    [RATING, "current"],
+    [RATING, "comparison"],
+  ] as const)
+    client.setQueryData(
+      mapQuery(ref, inputs, FILTERS, null, period).queryKey,
+      answer(VISITED),
+    );
+  client.setQueryData(
+    mixQuery(VISITS, inputs, FILTERS, null).queryKey,
+    mixed(),
+  );
+  const preview = previewRoot(
+    client,
+    () => (
+      <PreviewIdentity.Provider value="person">
+        <BlockChoicesContext.Provider
+          value={{ chosen: {}, pictured: { "map.0.0.metric": "mix" } }}
+        >
+          <BlockIdContext.Provider value="0.0">
+            <MapBlock
+              inputs={inputs}
+              filters={FILTERS}
+              parameter={null}
+              width="full"
+              theme="light"
+            />
+          </BlockIdContext.Provider>
+        </BlockChoicesContext.Provider>
+      </PreviewIdentity.Provider>
+    ),
+    "Everywhere",
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(preview.element);
+      await preview.router.load();
+    });
+    await vi.waitFor(
+      async () => {
+        await settle();
+        expect(
+          map.last?.points.map(({ key, category }) => [key, category]),
+        ).toEqual([
+          ["1", "shoes"],
+          ["2", "apparel"],
+          ["3", "apparel"],
+          ["4", "apparel"],
+        ]);
+      },
+      { timeout: 20_000 },
+    );
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    client.clear();
+  }
+});
+
 it("prints the saved place and its top points without controls on the plain map", async () => {
   map.able = false;
   const client = new QueryClient({
@@ -988,8 +1069,8 @@ it("opens the list on a narrow block at its search, and raises it for whoever go
 it("moves a phone's types into its risen list, so the map keeps its room", async () => {
   await show();
   const types = () =>
-    [...document.querySelectorAll(".city-chips")].map((each) =>
-      each.closest(".city-head") === null ? "map" : "list",
+    [...document.querySelectorAll(".city-chips:not([data-away])")].map(
+      (each) => (each.closest(".city-head") === null ? "map" : "list"),
     );
   expect(types()).toEqual(["map"]);
   await press("Show the list");

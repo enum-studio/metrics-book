@@ -140,10 +140,11 @@ export default function CityBlock({
     "tiles" | "views" | "onUnable" | "places" | "asked" | "onPlace"
   >) {
   const metrics = useMemo(() => metricRefs(inputs.metrics), [inputs.metrics]);
+  const mix = useMemo(() => mapMixOf(inputs), [inputs]);
   const [chosen, setChosen] = useBlockView("map", "metric");
   // "Buys more of" stands after the metrics, as the choice `mix`.
   const index =
-    chosen === "mix" && inputs.mix != null
+    chosen === "mix" && mix !== null
       ? metrics.length
       : Math.max(
           0,
@@ -213,7 +214,6 @@ export default function CityBlock({
         : at === index && compared);
     return on ? query : { ...query, enabled: false };
   };
-  const mix = useMemo(() => mapMixOf(inputs), [inputs]);
   // The mix is the last choice of the picker: the first metric's points,
   // coloured by what each has more of than all of them together.
   const mixAt = mix === null ? -1 : metrics.length;

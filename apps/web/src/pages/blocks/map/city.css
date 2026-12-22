@@ -528,6 +528,9 @@
   background: var(--mb-surface);
 }
 /* A risen list on a phone holds the types, so the map keeps its room. */
+.city-chips[data-away] {
+  visibility: hidden;
+}
 .city-head .city-chips {
   flex-wrap: wrap;
   margin-top: var(--space-3);

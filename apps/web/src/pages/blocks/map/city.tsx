@@ -235,7 +235,8 @@ export function City({
   const beside = wide ?? true;
   const [height, setHeight] = useState(0);
   // How far down the choices reach over the map: a narrow one has them on two lines.
-  const [covered, setCovered] = useState(0);
+  // With the types and without them, which leave the map for a risen list.
+  const [covered, setCovered] = useState({ all: 0, bare: 0 });
   const [folded, setFolded] = useState(false);
   // A phone's map opens with the list lowered to its search, the map in sight:
   // a drag, a tap on the grip or a point raises it.
@@ -265,16 +266,17 @@ export function City({
       setHeight(element.clientHeight);
       // Whatever floats over the top of the map: the metric's choice and the
       // types, which wrap to a second row on a phone.
-      const over = element.querySelectorAll<HTMLElement>("[data-choices]");
-      setCovered(
-        Math.max(
-          0,
-          ...[...over].map(
-            (each) =>
-              each.getBoundingClientRect().bottom -
-              element.getBoundingClientRect().top,
-          ),
-        ),
+      const over = [...element.querySelectorAll<HTMLElement>("[data-choices]")];
+      const reach = (each: HTMLElement) =>
+        each.getBoundingClientRect().bottom -
+        element.getBoundingClientRect().top;
+      const all = Math.max(0, ...over.map(reach));
+      const bare = Math.max(
+        0,
+        ...over.filter((each) => !each.matches(".city-chips")).map(reach),
+      );
+      setCovered((was) =>
+        was.all === all && was.bare === bare ? was : { all, bare },
       );
     };
     measure();
@@ -406,17 +408,19 @@ export function City({
     .map(({ name }) => `${name} did not load.`)
     .join(" ");
 
+  const listsTypes = sheet && stand !== "peek" && kinds.length > 1;
   const padding = useMemo<Padding>(
     () =>
       beside
         ? {
-            top: Math.max(68, covered + 14),
+            top: Math.max(68, covered.all + 14),
             right: 28,
             bottom: 36,
             left: folded ? 40 : 424,
           }
         : {
-            top: Math.max(60, covered + 14),
+            // A risen list holds the types, and the room comes with it.
+            top: Math.max(60, (listsTypes ? covered.bare : covered.all) + 14),
             // Clear of the view and zoom buttons.
             right: still ? 20 : 64,
             // A full sheet hides the map, so the map stays as it was.
@@ -425,7 +429,7 @@ export function City({
               : 40,
             left: 20,
           },
-    [beside, folded, sheet, stand, height, still, covered],
+    [beside, folded, sheet, stand, height, still, covered, listsTypes],
   );
   // Back from a point, the list stands where the reader left it.
   const left = useRef<{ top: number; id: string } | null>(null);
@@ -485,6 +489,9 @@ export function City({
       role="group"
       aria-label="Type"
       data-choices={over ? "" : undefined}
+      // Kept in its place, unseen, so the room it takes is known at once.
+      data-away={over && listsTypes ? "" : undefined}
+      inert={over && listsTypes}
     >
       {kinds.map((name) => {
         const on = only.includes(name);
@@ -510,7 +517,6 @@ export function City({
       })}
     </div>
   );
-  const listsTypes = sheet && stand !== "peek" && kinds.length > 1;
   // Paper shows no button or select, so a print says the same in plain text.
   const bar = still ? (
     <div className="city-bar">
@@ -592,7 +598,7 @@ export function City({
       )}
       {/* The heat's switch comes before the types, so a narrow bar shows it. */}
       {heatSwitch}
-      {kinds.length > 1 && !listsTypes && typeChips(true)}
+      {kinds.length > 1 && typeChips(true)}
     </div>
   );
   const count =

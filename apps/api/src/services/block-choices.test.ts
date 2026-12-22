@@ -252,6 +252,7 @@ const viewed: PageAnswer["sections"] = [
         },
       },
       { map: { metrics } },
+      { map: { metrics, mix: { by: "products.category; drop" } } },
     ],
   },
 ];
@@ -302,6 +303,8 @@ it.each<[string, string | string[]]>([
   ["kpi_tiles.0.2.unfolded", "1"],
   // A map that compares no parts has no mix to show.
   ["map.0.5.metric", "mix"],
+  // Nor one whose mix the map could not read.
+  ["map.0.6.metric", "mix"],
   ["constructor.0.0.name", "x"],
   ["trend.0.0.constructor", "x"],
 ])("refuses a picture %s as %j", (key, value) => {

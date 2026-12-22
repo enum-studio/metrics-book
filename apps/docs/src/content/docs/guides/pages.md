@@ -582,7 +582,7 @@ The average or the mix of a handful of orders looks like a finding and is mostly
 
 On a map without a `category`, two to four choices stand as buttons on the map, or as a menu on a phone; more of them, or a map with types, are chosen under Sort by.
 
-The mix is one query of its own, read after the map has opened and up to 10,000 rows (2,000 in the public demo), so it does not slow the page down. It has no comparison period. The map without stored streets, Markdown, `get_page` and the exports leave it out.
+The mix is one query of its own, read after the map has opened and up to 10,000 rows (2,000 in the public demo), so it does not slow the page down. It has no comparison period. The map without stored streets leaves it out, and so do the page's PDF, PowerPoint, Markdown and `get_page`. A block's own Download image and CSV show it as the reader has it.
 
 A map can show where one thing gathers and where another stands: where customers live as heat, and the stores as points on top. Add `heat:` with its own places and one metric:
 

@@ -1,6 +1,5 @@
 import {
   addProtocol,
-  LngLatBounds,
   Map as StreetMap,
   setWorkerUrl,
   type GeoJSONSource,
@@ -33,7 +32,6 @@ import {
   heatStrength,
   HOT_LAYER,
   imagesInUse,
-  keepsLand,
   MOST_PILLS,
   nameBox,
   PILL_LAYER,
@@ -66,12 +64,15 @@ addProtocol(
   loadTile((version) => extracts.get(version) ?? []),
 );
 
-export type Padding = {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-};
+import {
+  boxOf,
+  followRoom,
+  shownBounds,
+  type Padding,
+  type RoomState,
+} from "./room";
+
+export type { Padding } from "./room";
 
 export type CityMapHandle = {
   /** Moves to a box of land. */
@@ -114,17 +115,6 @@ export type CityMapProps = {
   /** This browser cannot draw the map. */
   onUnable: () => void;
 };
-
-const boxOf = ({ west, south, east, north }: Bounds) =>
-  new LngLatBounds([west, south], [east, north]);
-
-/** The land between the paddings, in degrees. */
-function shownBounds(map: StreetMap, padding: Padding): Bounds {
-  const { clientWidth: width, clientHeight: height } = map.getContainer();
-  const low = map.unproject([padding.left, height - padding.bottom]);
-  const high = map.unproject([width - padding.right, padding.top]);
-  return { west: low.lng, south: low.lat, east: high.lng, north: high.lat };
-}
 
 /** What numbers are chosen for: the view and as much again around it. */
 type Seen = { view: Bounds; zoom: number; width: number; height: number };
@@ -299,6 +289,7 @@ export default function CityMap({
   const before = useRef<{ center: [number, number]; zoom: number } | null>(
     null,
   );
+  const room = useRef<RoomState>({ now: padding, from: null, leaving: false });
   const openId = open === null ? null : pointId(open);
   const hotId = hot === null ? null : pointId(hot);
   const [seen, setSeen] = useState<Seen | null>(null);
@@ -440,7 +431,10 @@ export default function CityMap({
     made.on("moveend", tell);
     // A reader who moves the map themselves stays where they went.
     made.on("movestart", (event) => {
-      if (event.originalEvent !== undefined) before.current = null;
+      if (event.originalEvent !== undefined) {
+        before.current = null;
+        room.current.leaving = false;
+      }
     });
     // A number no longer shown gives its image back.
     made.on("idle", () => {
@@ -571,37 +565,9 @@ export default function CityMap({
   }, [map, label]);
   // A list that opens or folds covers or frees land; the streets stay put,
   // but under a list that rises on a phone the land in view does.
-  const room = useRef(padding);
   useEffect(() => {
     if (map === null) return;
-    const was = room.current;
-    room.current = padding;
-    // On the way back from a point, or to one, the map ends where it means to
-    // in the room that is left: moving it now would stop it half way.
-    if (map.isMoving()) {
-      const settle = () => {
-        map.jumpTo({ padding: room.current });
-      };
-      map.once("moveend", settle);
-      return () => {
-        map.off("moveend", settle);
-      };
-    }
-    const land =
-      was !== padding && keepsLand(was, padding)
-        ? boxOf(shownBounds(map, was))
-        : null;
-    const { clientWidth: width, clientHeight: height } = map.getContainer();
-    const { top, right, bottom, left } = padding;
-    map.jumpTo({
-      center: map.unproject([
-        (left + width - right) / 2,
-        (top + height - bottom) / 2,
-      ]),
-      padding,
-    });
-    // The map's own room counts in a fit, so the fit names no more.
-    if (land !== null) map.fitBounds(land, { duration: 0 });
+    return followRoom(map, room.current, padding);
   }, [map, padding]);
 
   useImperativeHandle(
@@ -609,6 +575,7 @@ export default function CityMap({
     () => ({
       show: (bounds) => {
         before.current = null;
+        room.current.leaving = false;
         // The block may have grown since the last frame.
         map?.resize();
         map?.fitBounds(boxOf(bounds), {
@@ -617,6 +584,7 @@ export default function CityMap({
       },
       reveal: (point) => {
         if (map === null) return;
+        room.current.leaving = false;
         const { lng, lat } = map.getCenter();
         before.current ??= { center: [lng, lat], zoom: map.getZoom() };
         map.easeTo({
@@ -627,6 +595,8 @@ export default function CityMap({
       },
       leave: () => {
         if (before.current === null) return;
+        // The way back keeps its end, whatever room the list leaves it.
+        room.current.leaving = true;
         map?.easeTo({ ...before.current, duration: 700 });
         before.current = null;
       },
@@ -649,6 +619,7 @@ export default function CityMap({
           title="Zoom in"
           onClick={() => {
             before.current = null;
+            room.current.leaving = false;
             map?.zoomIn();
           }}
         >
@@ -660,6 +631,7 @@ export default function CityMap({
           title="Zoom out"
           onClick={() => {
             before.current = null;
+            room.current.leaving = false;
             map?.zoomOut();
           }}
         >

@@ -33,8 +33,9 @@ point shows every value's difference in points, so a small city and a large one 
 city buys more shoes than the others, whatever its size. The first metric adds up (`rollup:sum`), or `mb check`
 refuses with `pages.map_mix`. A point where no value stands `at_least: 5` points above (3 by default) reads Close
 to average. It is one more query, read after the map has opened, up to 10,000 rows, 2,000 in the public demo. The
-map without stored streets, Markdown, `get_page` and exports leave it out. Without a `category`, two to four choices
-are buttons on the map, a menu on a phone, and a larger amount has a larger dot.
+map without stored streets leaves it out, and so do the page's PDF, PowerPoint, Markdown and `get_page`; a block's
+own Download image and CSV show it as the reader has it. Without a `category`, two to four choices are buttons on
+the map, a menu on a phone, and a larger amount has a larger dot.
 
 Add `count: {metric: number_of_orders, label: orders, at_least: 30}` beside a mix, a rate or an average on a map with
 `places`, so a point with few orders does not look like a finding. The metric is one of the map's own
