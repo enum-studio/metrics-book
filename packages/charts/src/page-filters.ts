@@ -345,7 +345,7 @@ export const TREND_GRAINS = [...GRAINS, "quarter", "year"] as const;
 export type TrendGrain = (typeof TREND_GRAINS)[number];
 
 /** The step the page's author draws a trend in: the page file's `grain`, or one that fits the period. */
-export function trendGrain(input: unknown, range: Range): TrendGrain {
+function authorGrain(input: unknown, range: Range): TrendGrain {
   const explicit = GRAINS.find((grain) => grain === input);
   const days =
     (Date.parse(range.end) - Date.parse(range.start)) / 86_400_000 + 1;
@@ -435,7 +435,7 @@ function windowSteps({ grain, window }: TrendInputs): number | null {
 function authorRange(inputs: TrendInputs, page: TrendPage): Range {
   const steps = windowSteps(inputs);
   if (steps === null) return page.range;
-  const grain = trendGrain(inputs.grain, page.range);
+  const grain = authorGrain(inputs.grain, page.range);
   const { end } = page.range;
   const last = stepStart(end, grain, page.weekStarts);
   const months = MONTHS[grain];
@@ -469,6 +469,40 @@ function rangeAt(
 const FEWEST_POINTS = 3;
 const MOST_POINTS = 120;
 
+/** The points a trend would have at one step. */
+const pointsAt = (inputs: TrendInputs, page: TrendPage, grain: TrendGrain) =>
+  stepsIn(rangeAt(inputs, page, grain), grain, page.weekStarts);
+
+/** Whether a trend can be drawn at another step than its author's. */
+const changesStep = (inputs: TrendInputs) =>
+  inputs.grain_switch !== false && inputs.draw === undefined;
+
+/** The steps other than the author's that a trend reads well at. */
+function readableSteps(inputs: TrendInputs, page: TrendPage): TrendGrain[] {
+  const finest = TREND_GRAINS.findIndex((each) => each === inputs.finest_grain);
+  return TREND_GRAINS.filter((grain, index) => {
+    const points = pointsAt(inputs, page, grain);
+    return index >= finest && points >= FEWEST_POINTS && points <= MOST_POINTS;
+  });
+}
+
+/**
+ * The step a trend opens on: its author's. Where the page's period gives that
+ * fewer than three points, such as seven days by month, it is the finest step
+ * the trend offers that gives three or more, and the author's where none does.
+ * A `window` holds the number of points its author chose, so it stays.
+ */
+export function trendGrain(inputs: TrendInputs, page: TrendPage): TrendGrain {
+  const own = authorGrain(inputs.grain, page.range);
+  if (
+    !changesStep(inputs) ||
+    windowSteps(inputs) !== null ||
+    pointsAt(inputs, page, own) >= FEWEST_POINTS
+  )
+    return own;
+  return readableSteps(inputs, page)[0] ?? own;
+}
+
 /**
  * The steps a reader may draw a trend in, finest first
  * (docs/decisions/pages.md, "A reader chooses a chart's step"). The author's
@@ -479,18 +513,12 @@ const MOST_POINTS = 120;
  * author's step alone.
  */
 export function trendSteps(inputs: TrendInputs, page: TrendPage): TrendGrain[] {
-  const own = trendGrain(inputs.grain, page.range);
-  if (inputs.grain_switch === false || inputs.draw !== undefined) return [own];
-  const finest = TREND_GRAINS.findIndex((each) => each === inputs.finest_grain);
-  return TREND_GRAINS.filter((grain, index) => {
-    if (grain === own) return true;
-    const points = stepsIn(
-      rangeAt(inputs, page, grain),
-      grain,
-      page.weekStarts,
-    );
-    return index >= finest && points >= FEWEST_POINTS && points <= MOST_POINTS;
-  });
+  const own = authorGrain(inputs.grain, page.range);
+  if (!changesStep(inputs)) return [own];
+  const readable = readableSteps(inputs, page);
+  return TREND_GRAINS.filter(
+    (grain) => grain === own || readable.includes(grain),
+  );
 }
 
 type TrendSections = readonly {
@@ -771,8 +799,8 @@ export const offeredBlockChoices = (
  * so the page read's planner, the Markdown export and the browser ask the
  * same queries.
  *
- * - Without `window`, a trend reads the page's period at its grain
- *   (`trendGrain`).
+ * - Without `window`, a trend reads the page's period at its grain, or at a
+ *   finer one where that gives fewer than three points (`trendGrain`).
  * - With `window` and `grain`, it reads that many steps of its grain. The
  *   last step holds the page period's last day; over a period that is over it
  *   is the last step that is whole (`wholeEnd`). A week starts on the brand's
@@ -780,8 +808,7 @@ export const offeredBlockChoices = (
  * - A step the reader chose (`withTrendGrain`) is taken where the trend offers
  *   it (`trendSteps`); it draws the same days.
  * - A month, quarter or year trend compares its own range a year earlier,
- *   whatever the page's comparison, and so does one whose author drew it by
- *   month. A windowed day or week trend compares the window a year earlier
+ *   whatever the page's comparison, and so does one that opens by month. A windowed day or week trend compares the window a year earlier
  *   under `prior_year`, or moved back by its own length under
  *   `prior_period`. A day or week trend without a window compares the page's
  *   comparison range, but whole weeks of a period that is over compare with as
@@ -792,7 +819,7 @@ export const offeredBlockChoices = (
  *   `compare: false` is its caller's to honour.
  */
 export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
-  const own = trendGrain(inputs.grain, page.range);
+  const own = trendGrain(inputs, page);
   const grain =
     (inputs.shown_grain === undefined
       ? undefined
@@ -1098,7 +1125,7 @@ export function sparkRanges(
 
 /**
  * The comparison line's name where a person reads it: "Last year" when the
- * trend compares a year earlier. `own` is its author's step (`trendGrain`).
+ * trend compares a year earlier. `own` is the step it opens on (`trendGrain`).
  */
 export const trendComparisonName = (
   grain: TrendGrain,

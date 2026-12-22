@@ -32,6 +32,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Changed**
 
 - Back opens a screen where the reader left it. A list's own scroll is put back too, so the row they opened is in view again. It opened at the top.
+- `mb check` and `mb brand check` warn with `palette.sidebar.rail` when a palette's light mode has a dark `sidebar` and `components.rail.style` is not `dark`. A mark on the sidebar that the palette does not name was then dark on dark.
+- A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
+- A metric that is a date, such as a latest order date, reads "1 Dec 2026" in a table, as a field that is a date does. It was the stored "2026-12-01", so one table could hold both. Sorting and the CSV keep the stored value.
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
@@ -50,6 +53,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- A key number on the home whose metric has no values says "No values available yet". It stayed blank.
+- A Page whose every input is kept from the reader keeps its freshness mark, which says that a live input is not shown. The mark was missing.
+- Dark mode: "Hide breakdowns" is written in the text colour and shows hover and press, and the phone's Settings page picker has the page's colour on a Page without an inset.
+- Present and an exported file say "No data for these filters" when a filter left a block empty. They blamed the period. A map whose rows have no usable latitude and longitude says "No points to show".
+- "Show all" is back on a list of metrics in Present.
+- After Try again on a block the keyboard stays at that block, and the notice above the Page names the button the block has.
 - One chart that crashes no longer replaces the whole Page with an error. Its block says "Not available right now" with a Try again button, and the other blocks, the filters and the tabs stay. Another filter value draws it again too. If the chart's code did not load, as in a tab left open over an upgrade, the button reloads the Page. An export of such a Page fails at once with `preview_script_failed` instead of leaving the chart out.
 - A `custom` block no longer carries the mark for a hidden metric its script only lists, such as the last day with data. The drawing's own figures follow the filter, so the mark warned of nothing. A hidden metric in any other block is still marked, and `mb check` still asks for `ignores`.
 - A wide pivot no longer makes the whole page scroll sideways. A pivot or statement that writes its numbers short keeps each full number as a hidden text for a screen reader, and those of the columns out of sight lay outside the card's own scroll box.
@@ -64,7 +73,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A drawing that asks for its height too late keeps standing. A tall one below the fold could be replaced by "Not available right now" as the reader scrolled to it.
 - A page no longer names another page to a reader who may not open it. A `link` on a table, its splits or a column, on a map, on a custom block or on an HTML app is left out for them, as a tile's already was. The block and its numbers stay, and a table has the same rows for everyone.
 - A `link` on a table column, and a `filter` on one of a table's splits, no longer stop the api from starting. `mb check` allowed both, and the api refused the page: the column since 0.5.34, the split since 0.5.32.
-- `mb check` refuses a link on a table, a column or a map whose key carries a policy tag wherever the key is written, not only under `entity_keys` (`policy_tags.entity_key_tagged`). A key written without its model counts, and so does one that is worked out from a field with a tag. A masked key opens no page from a table's row or a map's point, as from a column. A project that links by a tagged key uses a key without a tag, or removes the link.
+- `mb check` refuses a link on a table, a column or a map whose key carries a policy tag wherever the key is written, not only under `entity_keys` (`policy_tags.entity_key_tagged`). A key written without its model counts, and so does one that is worked out from a field with a tag. `value_order`, `value_names`, value descriptions, `narrow_by` and channel alerts read tags in the same way, so a dimension worked out from a field with a tag can be refused there too. A masked key opens no page from a table's row or a map's point, as from a column. A project that links by a tagged key uses a key without a tag, or removes the link.
 - The agent evals no longer run Python that an agent puts in a dbt macro while the grader compiles its project. The grader locked DuckDB for that step, and dbt ran the Python beside it, where it could read the grader's files. Only scores were at risk: the grader has no network and no key. A project's own dbt runs do not change.
 
 ## 0.5.34 (2026-12-22)

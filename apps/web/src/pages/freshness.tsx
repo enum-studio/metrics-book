@@ -117,6 +117,16 @@ export function freshnessSummary(freshness: DataFreshness, now = Date.now()) {
   return { behind, loaded, through, partial, unrecorded, text };
 }
 
+/**
+ * Whether there is anything to say of a page's inputs: one of them, or that a
+ * live one is kept from this reader.
+ */
+export const saysFreshness = (
+  freshness: Page["data_freshness"],
+): freshness is DataFreshness =>
+  freshness !== undefined &&
+  (freshness.inputs.length > 0 || freshness.live_input_withheld === true);
+
 /** The clock, read again each minute while the caller is mounted. */
 function useMinuteClock(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -186,7 +196,7 @@ export function FreshnessPill({
     if (!open && !hovered && document.activeElement !== anchor.current)
       setDismissed(false);
   }, [open, hovered]);
-  if (freshness === undefined || freshness.inputs.length === 0) return null;
+  if (!saysFreshness(freshness)) return null;
   const summary = freshnessSummary(freshness, now);
   const late = summary.behind.length > 0;
   const Icon = late ? TriangleAlert : Clock3;

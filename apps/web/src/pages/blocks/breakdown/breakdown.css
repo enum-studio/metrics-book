@@ -246,11 +246,13 @@
 }
 
 /* Open, the button is filled in light mode. On a dark page that fill outshines the
-   numbers it unfolds, so there it is an outline on the soft accent. */
+   numbers it unfolds, so there it is an outline on the soft accent, written in
+   ink: a palette may hold its accent below 4.5:1 on that ground. The kit's own
+   pair, so hover and press still show (kit.css, mb-button). */
 .dark [data-breakdown-toggle][data-shown] {
+  --_ink: var(--mb-ink);
+  --_ground: var(--mb-accent-soft);
   border-color: color-mix(in srgb, var(--mb-accent) 40%, transparent);
-  background: var(--mb-accent-soft);
-  color: var(--mb-accent);
 }
 
 @media print {
