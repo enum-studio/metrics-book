@@ -295,6 +295,7 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     await expect
       .poll(() => card(keys.page).getAttribute("data-explained"))
       .toBe("kept");
+    await expect.poll(() => focused(keys.page)).toBe("kept");
     // Shift+Tab from the card's link leaves it, back to the name.
     await keys.page.keyboard.press("Tab");
     await expect
@@ -314,6 +315,7 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     await expect
       .poll(() => card(keys.page).getAttribute("data-explained"))
       .toBe("kept");
+    await expect.poll(() => focused(keys.page)).toBe("kept");
     await keys.page.keyboard.press("Tab");
     await keys.page.keyboard.press("Tab");
     await expect
