@@ -6480,7 +6480,9 @@ DuckDB external access is not a sandbox against a malicious catalog.
   a step. Being readable, choom leaves a uid 1000 step inspectable by other
   uid 1000 processes from setpriv's exec until the step's own exec, which a
   dbt step's execute-only interpreter otherwise prevents; step peers can
-  already inspect each other.
+  already inspect each other. No peer is expected in that window: steps run
+  one at a time under the child lock, and the lane's descendants are killed
+  after each step.
   Workers, maintenance and sync processes keep the execute-only interpreter.
   Every Compose service sets both soft and hard RLIMIT_CORE to 1, including
   Postgres, the API, restore, the monitors and the warehouse gateway.
