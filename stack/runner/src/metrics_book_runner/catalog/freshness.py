@@ -11,9 +11,6 @@ from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.run_schemas import replay_publications
 
-# How many publications back a model skipped by partial builds is looked for;
-# past it the model shows no transform time rather than a guessed one.
-CARRIED_PUBLICATIONS = 100
 # The package load.py runs for the project's published record types; no
 # pipeline may take the name.
 RECORDS_PACKAGE = "records"
@@ -71,25 +68,12 @@ def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str
         return {}
     if not history or history[0].run_id != publication:
         return _unread("the warehouse serves a run the publish history does not end in")
-    publications = [run.run_id for run in history]
-    served_build = _build(context.connection, publication)
-    if served_build is None:
+    builds = _builds(context.connection, [run.run_id for run in history], graph)
+    if not builds:
         return _unread("the served run has no passed build on record")
-    builds, whole = _builds(context.connection, publications, graph)
     return {
-        **{
-            node_id: {
-                "transformed_at": _iso_time(built.at),
-                "freshness_run_id": publication,
-            }
-            for node_id, built in builds.items()
-        },
-        **_ingestions(
-            context.connection,
-            publication,
-            _read_by(graph, builds, whole, served_build[0]),
-            graph,
-        ),
+        **_transforms(publication, builds),
+        **_ingestions(context.connection, publication, _read_by(graph, builds), graph),
     }
 
 
@@ -100,98 +84,113 @@ def _unread(reason: str) -> dict[str, dict[str, str]]:
 
 
 @dataclass(frozen=True)
-class Built:
-    """A model's last build into what is served."""
+class Build:
+    """The dbt build of one publication."""
 
-    at: datetime
-    # When that dbt build began: it read what was loaded by then. None when
-    # the run has no such step on record.
-    began: datetime | None
-
-
-def _build(connection: Connection, publication: str) -> tuple[datetime, bool] | None:
-    """When the publication's dbt build began, and whether it built a part."""
-    row = connection.execute(
-        "select s.started_at, coalesce(s.detail ? 'selection', false) "
-        "from run_step s join run r on r.id=s.run_id "
-        "where s.run_id=%s and r.trigger<>'bench' "
-        "and s.kind='dbt_build' and s.name=%s and s.status='passed' "
-        "order by s.id desc limit 1",
-        (publication, BUILD_STEP),
-    ).fetchone()
-    return None if row is None else (row[0], row[1])
+    # It read what was loaded by then.
+    began: datetime
+    # No selection: it built every model of the project.
+    whole: bool
+    # When it finished each model it built, by graph node id.
+    models: dict[str, datetime]
 
 
-def _builds(
-    connection: Connection, publications: list[str], graph: Graph
-) -> tuple[dict[str, Built], bool]:
-    """When each model was last built into what is served: in the served
-    publication, or for a model a partial build skipped and carried, in the
-    latest earlier publication that built it. The walk ends at a build that
-    built the whole project, and says whether it got there: a model without a
-    build then was never built, such as one new in this commit."""
-    wanted = {
+def _models(graph: Graph) -> dict[str, str]:
+    """The node id of each model a build makes, by dbt's unique id."""
+    return {
         unique_id: node.id
         for node in graph.nodes.values()
         if node.kind == "dbt_model"
         and node.attrs.get("materialization") != "ephemeral"
         and isinstance(unique_id := node.attrs.get("unique_id"), str)
     }
-    builds: dict[str, Built] = {}
-    for publication in publications[:CARRIED_PUBLICATIONS]:
-        completed: dict[str, datetime] = dict(
-            connection.execute(
-                "select distinct on (name) name, "
-                "started_at + wall_ms * interval '1 millisecond' from run_step "
-                "where run_id=%s and kind='dbt_model' and status='passed' "
-                "order by name,id desc",
-                (publication,),
-            ).fetchall()
+
+
+def _builds(
+    connection: Connection, publications: list[str], graph: Graph
+) -> list[Build]:
+    """The builds that made what is served, newest first: the served one, and
+    behind partial ones each earlier one, up to the last that built the whole
+    project. They stop before a publication with no build on record, since what
+    it built is not known."""
+    recorded: dict[str, tuple[datetime, bool]] = {
+        run_id: (began, whole)
+        for run_id, began, whole in connection.execute(
+            "select distinct on (s.run_id) s.run_id::text, s.started_at, "
+            "not coalesce(s.detail ? 'selection', false) "
+            "from run_step s join run r on r.id=s.run_id "
+            "where s.run_id=any(%s::uuid[]) and r.trigger<>'bench' "
+            "and s.kind='dbt_build' and s.name=%s and s.status='passed' "
+            "order by s.run_id, s.id desc",
+            (publications, BUILD_STEP),
         )
-        build = _build(connection, publication)
-        for unique_id, at in completed.items():
-            if unique_id in wanted and wanted[unique_id] not in builds:
-                builds[wanted[unique_id]] = Built(at, build[0] if build else None)
-        if build is None or not build[1] or len(builds) == len(wanted):
-            return builds, True
-    return builds, False
+    }
+    made: dict[str, Build] = {}
+    for publication in publications:
+        if publication not in recorded:
+            break
+        began, whole = recorded[publication]
+        made[publication] = Build(began, whole, {})
+        if whole:
+            break
+    nodes = _models(graph)
+    for run_id, unique_id, at in connection.execute(
+        "select distinct on (run_id, name) run_id::text, name, "
+        "started_at + wall_ms * interval '1 millisecond' from run_step "
+        "where run_id=any(%s::uuid[]) and kind='dbt_model' and status='passed' "
+        "order by run_id, name, id desc",
+        (list(made),),
+    ):
+        if unique_id in nodes:
+            made[run_id].models[nodes[unique_id]] = at
+    return list(made.values())
 
 
-def _read_by(
-    graph: Graph, builds: dict[str, Built], whole: bool, served: datetime
-) -> dict[str, datetime]:
+def _transforms(publication: str, builds: list[Build]) -> dict[str, dict[str, str]]:
+    """When each model was last built into what is served. A model a partial
+    build skipped and carried was built by an earlier one, and is evidence for
+    what is served now."""
+    timestamps: dict[str, dict[str, str]] = {}
+    for build in builds:
+        for node_id, at in build.models.items():
+            timestamps.setdefault(
+                node_id,
+                {"transformed_at": _iso_time(at), "freshness_run_id": publication},
+            )
+    return timestamps
+
+
+def _read_by(graph: Graph, builds: list[Build]) -> dict[str, datetime]:
     """The time by which a raw table's rows had to be loaded to be in every
     served model that reads it, through any number of models: the start of the
-    oldest of their builds. A partial build that skipped one of them serves its
-    old rows, so a load since then is no news to its readers. A table with a
-    reader whose build is not known has no such time."""
-    readers: dict[str, list[str]] = {}
+    newest build that made all of them in one run. A build that skipped one
+    serves its old rows, or built another on them, so a load since is no news to
+    every reader. A table no known build made all the readers of has no time."""
+    children: dict[str, list[str]] = {}
     for edge in graph.edges:
         if edge.edge_type == "depends_on" and edge.level == "table":
-            readers.setdefault(edge.parent_id, []).append(edge.child_id)
+            children.setdefault(edge.parent_id, []).append(edge.child_id)
+    built = set(_models(graph).values())
+    if builds[-1].whole:
+        # The whole build made every model there was: one that no build made is
+        # new in this commit, and serves nothing yet.
+        built &= {node_id for build in builds for node_id in build.models}
     limits: dict[str, datetime] = {}
     for table in graph.nodes.values():
         if table.kind != "raw_table":
             continue
-        seen: set[str] = set()
-        pending = list(readers.get(table.id, ()))
-        limit: datetime | None = served
-        while pending and limit is not None:
-            reader = pending.pop()
-            if reader in seen:
-                continue
-            seen.add(reader)
-            pending += readers.get(reader, ())
-            node = graph.nodes.get(reader)
-            if node is None or node.kind != "dbt_model":
-                continue
-            built = builds.get(reader)
-            if built is not None:
-                limit = None if built.began is None else min(limit, built.began)
-            elif not whole and node.attrs.get("materialization") != "ephemeral":
-                limit = None
-        if limit is not None:
-            limits[table.id] = limit
+        readers: set[str] = set()
+        pending = [table.id]
+        while pending:
+            for child in children.get(pending.pop(), ()):
+                if child not in readers:
+                    readers.add(child)
+                    pending.append(child)
+        readers &= built
+        for build in builds:
+            if build.whole or readers <= build.models.keys():
+                limits[table.id] = build.began
+                break
     return limits
 
 

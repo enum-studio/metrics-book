@@ -468,18 +468,23 @@ own, since a pass with 0 rows does not say why (#985). The catalog job takes the
 of the served run whichever commit built it, because a deploy runs that job
 alone before any chain at its commit.
 
-A partial build serves the models it skipped with their old rows. So a raw
-table takes the last load before the oldest served build that reads it, through
-any number of models: a chain with a selection that loaded new rows clears no
-warning on what it did not build. That can date a table too old for the models
-it did build, until the next whole build, which every scheduled chain is.
+A partial build serves the models it skipped with their old rows, and may build
+others on them. So a raw table takes the last load before the newest build that
+made every model reading it, through any number of models, in one run: a chain
+with a selection that loaded new rows clears no warning on what it did not
+build. That can date a table too old for the models it did build, until the
+next whole build, which every scheduled chain is.
+
+A failed load of a source may have written some of its rows, so only its loads
+after the last failure count. A source that failed and has since passed with 0
+rows alone has no load date until it brings rows, and shows as "No load record".
 
 The dates carry the run they describe. While a newer publish has no catalog job
 behind it (a chain between the two, one whose catalog job failed, a
 `records_refresh`), the api keeps answering the dates it has: they can only be
-too old. After a rollback to a run older than the recorded one, also once a
-later publish is served and has no catalog job yet, or when the catalog
-recorded none, each input is listed with a null `loaded_at`, and a page
+too old. After a rollback to a run older than the recorded one, with any
+rollback between the recorded run's publish and the served one's, or when the
+catalog recorded none, each input is listed with a null `loaded_at`, and a page
 counts it as behind. Until 0.5.32 all of these answered no `data_freshness`, so
 a page of old data drew no warning at all. A catalog job that cannot read the
 dates says so in its log (`mbr: catalog.freshness_unread`).

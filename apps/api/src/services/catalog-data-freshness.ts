@@ -150,8 +150,9 @@ select exists (
  * served one was published after it. A chain between publish and catalog, a
  * records_refresh and a chain whose catalog job failed all leave such dates,
  * and they can only be too old. Null when no recorded date can be trusted: the
- * catalog holds none, or a rollback since it recorded them went to an older
- * run, whose rows a partial build after it may still serve.
+ * catalog holds none, a rollback serves an older run than it recorded, or any
+ * rollback lies between the two publishes, since a partial build after one may
+ * still serve an older run's rows.
  */
 export async function recordedRun(
   db: Queryable,

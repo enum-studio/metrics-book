@@ -147,13 +147,14 @@ def test_a_deploys_own_catalog_job_keeps_the_load_times(
         run = start_run(
             connection, job="chain", trigger="schedule", git_sha=context.git_sha
         )
-        for name, kind, hour, detail in (
+        steps: list[tuple[str, str, int, dict[str, object] | None]] = [
             ("shop", "dlt_pipeline", 1, None),
             ("shop.orders", "dlt_resource", 1, {"tables": {"orders": rows}}),
             ("dbt build", "dbt_build", 3, None),
             (model, "dbt_model", 3, None),
-            ("publish", "publish", 4, {"run_id": "", "marts": ["orders"]}),
-        ):
+            ("publish", "publish", 4, {"run_id": run, "marts": ["orders"]}),
+        ]
+        for name, kind, hour, detail in steps:
             insert_step(
                 connection,
                 run_id=run,
@@ -162,7 +163,7 @@ def test_a_deploys_own_catalog_job_keeps_the_load_times(
                 started_at=datetime(2026, 12, day, hour, tzinfo=UTC),
                 wall_ms=1000,
                 status="passed",
-                detail={**detail, "run_id": run} if kind == "publish" else detail,
+                detail=detail,
             )
         return run
 
@@ -225,42 +226,55 @@ def test_a_deploys_own_catalog_job_keeps_the_load_times(
     assert read_freshness(context, graph) == expected
 
 
-def test_a_load_is_no_news_to_a_model_the_build_skipped(
-    context: JobContext, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A chain with a selection loads every source and builds a part. What it
-    skipped is served with its old rows, so its inputs keep their old dates."""
+MODELS = ["stg_orders", "fct_orders", "fct_daily", "fct_refunds"]
+
+
+def _chain(
+    context: JobContext,
+    day: int,
+    skipped: tuple[str, ...] = (),
+    *,
+    recorded: bool = True,
+) -> str:
+    """A chain that loads new orders and refunds, builds and publishes."""
     connection = context.connection
-
-    def chain(day: int, models: list[str], selection: dict[str, str] | None) -> str:
-        run = start_run(
-            connection, job="chain", trigger="manual", git_sha=context.git_sha
+    run = start_run(connection, job="chain", trigger="manual", git_sha=context.git_sha)
+    selection: dict[str, object] | None = (
+        {"selection": {"exclude": " ".join(skipped)}} if skipped else None
+    )
+    steps: list[tuple[str, str, int, dict[str, object] | None]] = [
+        ("shop", "dlt_pipeline", 1, None),
+        ("shop.orders", "dlt_resource", 1, {"tables": {"orders": 9}}),
+        ("shop.refunds", "dlt_resource", 1, {"tables": {"refunds": 9}}),
+    ]
+    if recorded:
+        steps.append(("dbt build", "dbt_build", 3, selection))
+        steps += [
+            (f"model.example.{model}", "dbt_model", 3, None)
+            for model in MODELS
+            if model not in skipped
+        ]
+    steps.append(("publish", "publish", 4, {"run_id": run, "marts": MODELS}))
+    for name, kind, hour, detail in steps:
+        insert_step(
+            connection,
+            run_id=run,
+            name=name,
+            kind=kind,
+            started_at=datetime(2026, 12, day, hour, tzinfo=UTC),
+            wall_ms=1000,
+            status="passed",
+            detail=detail,
         )
-        for name, kind, hour, detail in [
-            ("shop", "dlt_pipeline", 1, None),
-            *(
-                (f"shop.{table}", "dlt_resource", 1, {"tables": {table: 9}})
-                for table in ("orders", "refunds")
-            ),
-            ("dbt build", "dbt_build", 3, {"selection": selection}),
-            *((f"model.example.{model}", "dbt_model", 3, None) for model in models),
-            ("publish", "publish", 4, {"run_id": run, "marts": models}),
-        ]:
-            insert_step(
-                connection,
-                run_id=run,
-                name=name,
-                kind=kind,
-                started_at=datetime(2026, 12, day, hour, tzinfo=UTC),
-                wall_ms=1000,
-                status="passed",
-                detail=None if detail == {"selection": None} else detail,
-            )
-        return run
+    return run
 
-    models = ["stg_orders", "fct_orders", "fct_refunds"]
-    chain(11, models, None)
-    served = chain(22, ["stg_orders", "fct_refunds"], {"exclude": "fct_orders"})
+
+def _loaded(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch, served: str
+) -> dict[str, str]:
+    """The load date of each raw table: orders is read by stg_orders, that by
+    fct_orders and that by fct_daily; refunds by fct_refunds, and by a model new
+    in this commit that nothing has built."""
     graph = Graph(
         [
             Node("source:shop", "source", "source", "shop"),
@@ -276,8 +290,7 @@ def test_a_load_is_no_news_to_a_model_the_build_skipped(
                     model,
                     attrs={"unique_id": f"model.example.{model}"},
                 )
-                # The last is new in this commit, so nothing built it yet.
-                for model in (*models, "fct_new")
+                for model in (*MODELS, "fct_new")
             ),
         ],
         [
@@ -285,6 +298,7 @@ def test_a_load_is_no_news_to_a_model_the_build_skipped(
             for child, parent in (
                 ("stg_orders", "raw_table:raw_shop.orders"),
                 ("fct_orders", "dbt_model:stg_orders"),
+                ("fct_daily", "dbt_model:fct_orders"),
                 ("fct_refunds", "raw_table:raw_shop.refunds"),
                 ("fct_new", "raw_table:raw_shop.refunds"),
             )
@@ -293,23 +307,45 @@ def test_a_load_is_no_news_to_a_model_the_build_skipped(
     monkeypatch.setattr(
         type(context.warehouse), "current_run", lambda warehouse: served
     )
-    found = read_freshness(context, graph)
-    assert {
-        id: each["ingested_at"] for id, each in found.items() if "ingested_at" in each
-    } == {
-        "raw_table:raw_shop.orders": "2026-12-11T01:00:01Z",
-        "raw_table:raw_shop.refunds": "2026-12-22T01:00:01Z",
+    return {
+        id.removeprefix("raw_table:raw_shop."): evidence["ingested_at"][:10]
+        for id, evidence in read_freshness(context, graph).items()
+        if "ingested_at" in evidence
     }
 
-    # Once a build takes it along, the load counts.
-    rebuilt = chain(23, models, None)
-    monkeypatch.setattr(
-        type(context.warehouse), "current_run", lambda warehouse: rebuilt
-    )
-    assert (
-        read_freshness(context, graph)["raw_table:raw_shop.orders"]["ingested_at"]
-        == "2026-12-23T01:00:01Z"
-    )
+
+def test_a_load_is_no_news_to_a_model_the_build_skipped(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chain with a selection loads every source and builds a part. What it
+    skipped is served with its old rows, so its inputs keep their old dates."""
+    _chain(context, 11)
+    served = _chain(context, 21, ("fct_orders",))
+    assert _loaded(context, monkeypatch, served) == {
+        "orders": "2026-12-11",
+        "refunds": "2026-12-21",
+    }
+    # fct_daily is built from the old fct_orders, and the next chain builds
+    # fct_orders without it: each is newer than day 11, the rows of one are not.
+    _chain(context, 22, ("stg_orders", "fct_orders"))
+    served = _chain(context, 23, ("fct_daily",))
+    assert _loaded(context, monkeypatch, served) == {
+        "orders": "2026-12-11",
+        "refunds": "2026-12-23",
+    }
+    # Once one build takes them all along, the load counts.
+    served = _chain(context, 24)
+    assert _loaded(context, monkeypatch, served)["orders"] == "2026-12-24"
+
+
+def test_a_publication_with_no_build_on_record_dates_nothing_behind_it(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _chain(context, 11)
+    # Published, but its build is not on record: what it built is not known.
+    _chain(context, 21, recorded=False)
+    served = _chain(context, 22, ("fct_orders", "fct_daily"))
+    assert "orders" not in _loaded(context, monkeypatch, served)
 
 
 def test_a_failed_freshness_read_says_so_in_the_log(
