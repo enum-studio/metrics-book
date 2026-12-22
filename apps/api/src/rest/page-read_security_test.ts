@@ -629,6 +629,34 @@ pages.pages.push({
     },
   ],
 });
+// The same tile, open to everyone, where the header reads a dataset only finance may.
+const APPLIES_CLOSED = "applies-closed/[market]";
+const CLOSED_FIELD = "fct_orders_base__orders.channel";
+pages.pages.push({
+  ...page(APPLIES_CLOSED, "everyone", []),
+  ...BY_MARKET,
+  header: { dataset: COGS.dataset, facts: [] },
+  sections: [
+    {
+      blocks: [
+        {
+          kpi_tiles: {
+            metrics: [
+              {
+                ...SALES,
+                applies_when: {
+                  field: CLOSED_FIELD,
+                  values: ["closed-value"],
+                  source: COGS.dataset,
+                },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ],
+});
 /** The tokens a principal has drawn from one rate bucket, in every window. */
 const inBucket = async (who: Principal, bucket: string) =>
   Number(
@@ -4544,6 +4572,37 @@ describe("a metric no aggregate of may reach the reader", () => {
           "0.1 tile:0:current": WITHHELD,
         });
       });
+    });
+  });
+
+  it("sends nothing of what a tile applies to where the reader may not query the dataset it is read from", async () => {
+    await withPlacedFields(async () => {
+      const { pageService } = services();
+      const read = (roles: string[]) =>
+        pageService.getPage(person(roles), "applies-closed/DK", randomUUID());
+      const closed = await read(["viewer"]);
+      expect(closed.header).toBeUndefined();
+      // The tile is on an open dataset, so it stays, with no word of a rule.
+      expect(closed.sections[0]?.blocks[0]?.kpi_tiles?.metrics).toEqual([
+        SALES,
+      ]);
+      const sent = JSON.stringify([closed.sections, closed.header ?? null]);
+      for (const word of [COGS.dataset, CLOSED_FIELD, "closed-value"])
+        expect(sent).not.toContain(word);
+      const { plan } = await readLines(person(["viewer"]), "applies-closed/DK");
+      expect(JSON.stringify(plan.queries)).not.toContain(CLOSED_FIELD);
+      const open = await read(["viewer", "finance_viewer"]);
+      expect(open.header?.applies).toEqual([CLOSED_FIELD]);
+      expect(open.sections[0]?.blocks[0]?.kpi_tiles?.metrics).toEqual([
+        {
+          ...SALES,
+          applies_when: {
+            field: CLOSED_FIELD,
+            values: ["closed-value"],
+            source: COGS.dataset,
+          },
+        },
+      ]);
     });
   });
 

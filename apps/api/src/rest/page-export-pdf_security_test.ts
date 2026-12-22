@@ -1032,11 +1032,18 @@ it("refuses a page block whose dataset the export did not pin, and never queries
 });
 
 it.each([
-  ["names an entity", undefined],
-  ["names and pictures an entity", "fct_orders_base__orders.sales_channel"],
-])(
+  ["names an entity", undefined, undefined],
+  [
+    "names and pictures an entity",
+    "fct_orders_base__orders.sales_channel",
+    undefined,
+  ],
+  // The file reads what its own tiles apply to, and no field of a tile it leaves out.
+  ["names an entity and what a kept tile applies to", undefined, "pdf"],
+  ["names an entity beside a left-out tile's rule", undefined, "png"],
+] as const)(
   "%s with no row in the period, by the export's own recorded queries alone",
-  async (_, image) => {
+  async (_, image, tileIn) => {
     const dataset = RULE.metric.dataset;
     const key = "fct_orders_base__orders.order";
     const label = "fct_orders_base__orders.order_number";
@@ -1058,6 +1065,36 @@ it.each([
         datasets: ["ecommerce_profit", dataset],
       },
       ...(image !== undefined && { header: { dataset, facts: [], image } }),
+      ...(tileIn !== undefined && {
+        header: { dataset, facts: [] },
+        sections: [
+          ...first.sections,
+          {
+            blocks: [
+              {
+                kpi_tiles: {
+                  metrics: [
+                    {
+                      ...(tileIn === "pdf"
+                        ? RULE.metric
+                        : {
+                            dataset: "ecommerce_profit",
+                            metric: "total_cost_of_goods_sold_excl_vat",
+                          }),
+                      applies_when: {
+                        field: "fct_orders_base__orders.sales_channel",
+                        values: ["none-such"],
+                        source: dataset,
+                      },
+                    },
+                  ],
+                  exports: [tileIn],
+                },
+              },
+            ],
+          },
+        ],
+      }),
     };
     pages.pages.push(page);
     onTestFinished(() => {
@@ -1127,7 +1164,11 @@ it.each([
     // The export's own dataset, this order and no other filter: one query for the
     // name, and one for the picture where the header names one.
     const entity = { field: key, operator: "is", values: [order] };
-    const named = `explore { dimensions { entity_key: ${key}, entity_name: ${label} } }`;
+    const applies =
+      tileIn === "pdf"
+        ? ", value_0: fct_orders_base__orders.sales_channel"
+        : "";
+    const named = `explore { dimensions { entity_key: ${key}, entity_name: ${label}${applies} } }`;
     const aqls = [
       named,
       ...(image === undefined
@@ -1165,7 +1206,13 @@ it.each([
           : [];
       });
     expect(Object.fromEntries(parts)).toEqual({
-      entity: [[order, number]],
+      entity: [
+        [
+          order,
+          number,
+          ...(tileIn === "pdf" ? [expect.anything() as unknown] : []),
+        ],
+      ],
       ...(image !== undefined && {
         image: [[order, picture]],
       }),

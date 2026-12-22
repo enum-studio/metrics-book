@@ -4774,8 +4774,11 @@ from runtime resolution to the merge.
 - **A page sends what a tile applies to only where the reader may have the
   field, 22 December 2026.**
   A tile on an entity page may carry `applies_when`: one field of the entity and
-  its values, written in git. `readableFigures` decides that field with the
-  `where` fields above and removes the rule, never the tile, where the field is
+  its values, written in git. The page's header reads the field, from a dataset
+  that may be another than the tile's. `visibleSections` removes the rule, never
+  the tile, for a reader who may not query that dataset, so no answer names the
+  dataset, the field or a value. `readableFigures` decides the field with the
+  `where` fields above and removes the rule where the field is
   masked, flagged by lineage or unplaceable. Over a header dataset a row rule
   protects it also removes a rule with text or numbers; true and false name no
   value. `visibleHeader` lists the fields of the rules that are left, so the

@@ -144,7 +144,7 @@ const appliesOf = (entry: unknown): Applies | undefined =>
  * The tiles without what they apply to where `kept` says no. The tile itself
  * stays, as one that could not be decided does.
  */
-const withoutApplies = (
+export const withoutApplies = (
   pages: readonly Sections[],
   kept: (rule: Applies) => boolean,
 ): readonly Sections[] =>
