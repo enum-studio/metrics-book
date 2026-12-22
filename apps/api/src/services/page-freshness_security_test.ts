@@ -328,6 +328,78 @@ it("warns when the catalog recorded no load date at all", async () => {
   expect(JSON.stringify(page.data_freshness)).not.toContain("ledger");
 });
 
+it("never counts a frozen input as behind, unless it has no load date", async () => {
+  await publish(hours(INPUT_BEHIND_HOURS * 10));
+  const { pageService, catalogService } = services();
+  const viewer = caller(["viewer"]);
+  const both = [fixture.id.netSales, fixture.id.margin].map(metricName);
+  const mark = (change: string) =>
+    fixture.db.query(
+      `update catalog_node set attrs = ${change} where id = $1`,
+      [fixture.id.table],
+    );
+  await mark(`attrs || '{"frozen": true}'::jsonb`);
+  expect(
+    (await pageService.getPage(viewer, "fresh")).data_freshness?.inputs,
+  ).toEqual([
+    expect.objectContaining({
+      node_id: fixture.id.table,
+      frozen: true,
+      behind: false,
+    }),
+  ]);
+  expect(await catalogService.metricsBehind(viewer, both)).toEqual([]);
+
+  await mark("attrs - 'ingested_at'");
+  expect(
+    (await pageService.getPage(viewer, "fresh")).data_freshness?.inputs,
+  ).toEqual([
+    expect.objectContaining({ frozen: true, loaded_at: null, behind: true }),
+  ]);
+});
+
+it("keeps late and undated inputs in a cut list, and puts dated frozen ones last", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const input = (node_id: string, loaded_at: string | null, frozen?: true) => ({
+    node_id,
+    label: node_id,
+    loaded_at,
+    source_updated_at: null,
+    ...(frozen && { frozen }),
+  });
+  const copies = Array.from({ length: 30 }, (_, index) =>
+    input(`raw:old_${String(index)}`, "2025-01-01T00:00:00Z", true),
+  );
+  const today = Array.from({ length: 30 }, (_, index) =>
+    input(`raw:new_${String(index)}`, "2026-11-30T06:00:00Z"),
+  );
+  const merged = mergePageFreshness(
+    ["metric:a.x"],
+    new Map([
+      [
+        "metric:a.x",
+        {
+          transformed_at: null,
+          inputs: [
+            ...copies,
+            ...today,
+            input("raw:late", "2026-11-20T00:00:00Z"),
+            input("raw:undated_copy", null, true),
+          ],
+          complete: true,
+        },
+      ],
+    ]),
+    now,
+  );
+  expect(
+    merged?.inputs.filter(({ behind }) => behind).map((each) => each.node_id),
+  ).toEqual(["raw:undated_copy", "raw:late"]);
+  expect(
+    merged?.inputs.some((each) => each.node_id.startsWith("raw:old")),
+  ).toBe(false);
+});
+
 it("names an owned metric behind for the home only when an input it reads is, and never one the viewer may not see", async () => {
   await publish(hours(INPUT_BEHIND_HOURS + 1));
   const { catalogService } = services();

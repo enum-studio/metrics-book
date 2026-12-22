@@ -8,11 +8,11 @@ import { shownName } from "../../../shell/text";
 import { bridgeQuery } from "../guide/queries";
 import {
   answerRanges,
-  currentGuideRanges,
   isHidden,
   NOT_VISIBLE,
   NotVisible,
   PeriodCaption,
+  useGuideRanges,
   useMetricFormat,
 } from "../guide/value";
 import { useCsvLines } from "../block-csv";
@@ -23,7 +23,7 @@ type Bridge = NonNullable<ReturnType<typeof useBridge>["data"]>;
 type Line = Extract<Bridge["lines"][number], { visible: true }>;
 
 function useBridge(ref: { dataset: string; metric: string }) {
-  return useQuery(bridgeQuery(ref, currentGuideRanges()));
+  return useQuery(bridgeQuery(ref, useGuideRanges()));
 }
 
 /** Where each bar sits on a 0 to 100 track: from the running total, or from zero for the start and a subtotal. */

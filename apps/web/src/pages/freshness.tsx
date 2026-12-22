@@ -11,7 +11,7 @@ import "./views.css";
 type DataFreshness = NonNullable<Page["data_freshness"]>;
 type Input = Pick<
   DataFreshness["inputs"][number],
-  "loaded_at" | "source_updated_at"
+  "loaded_at" | "source_updated_at" | "frozen"
 >;
 
 const HOUR = 3_600_000;
@@ -29,12 +29,32 @@ const shortTime = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-/** The earliest of one timestamp across the inputs that have it. */
+/**
+ * The inputs whose age says how fresh the numbers are: a frozen one brings no
+ * new rows, so it counts only where every input is frozen.
+ */
+export function loading<T extends Input>(inputs: readonly T[]): readonly T[] {
+  const live = inputs.filter((input) => input.frozen !== true);
+  return live.length > 0 ? live : inputs;
+}
+
+export const FROZEN_NOTE =
+  "A frozen input is a copy that brings no new rows, so its age is not counted.";
+
+/** True when every input is frozen and its load is on record. */
+export function allFrozen(inputs: readonly Input[]): boolean {
+  return (
+    inputs.length > 0 &&
+    inputs.every((input) => input.frozen === true && input.loaded_at !== null)
+  );
+}
+
+/** The earliest of one timestamp across the loading inputs that have it. */
 export function oldest(
   inputs: readonly Input[],
   key: "loaded_at" | "source_updated_at",
 ): string | null {
-  return inputs.reduce<string | null>((earliest, input) => {
+  return loading(inputs).reduce<string | null>((earliest, input) => {
     const value = input[key];
     if (value && (!earliest || Date.parse(value) < Date.parse(earliest)))
       return value;
@@ -47,7 +67,9 @@ export function oldest(
  * reports one, else the oldest load.
  */
 export function throughOf(inputs: readonly Input[]): string | null {
-  const updates = inputs.every((input) => input.source_updated_at !== null);
+  const updates = loading(inputs).every(
+    (input) => input.source_updated_at !== null,
+  );
   return (
     (updates ? oldest(inputs, "source_updated_at") : null) ??
     oldest(inputs, "loaded_at")
@@ -81,7 +103,9 @@ export function freshnessSummary(freshness: DataFreshness, now = Date.now()) {
         ? `${behind[0]?.label ?? "An input"} is behind`
         : behind.length > 1
           ? `${String(behind.length)} inputs are behind`
-          : `${partial ? "Known inputs updated" : "Updated"} ${ago(loaded, now)}`;
+          : allFrozen(inputs)
+            ? `Every ${partial ? "known " : ""}input is frozen`
+            : `${partial ? "Known inputs updated" : "Updated"} ${ago(loaded, now)}`;
   return { behind, loaded, through, partial, unrecorded, text };
 }
 
@@ -270,7 +294,11 @@ export function FreshnessPill({
                 "No load record"
               ) : (
                 <>
-                  {input.behind ? "Last loaded " : "Loaded "}
+                  {input.frozen === true
+                    ? "Frozen, through "
+                    : input.behind
+                      ? "Last loaded "
+                      : "Loaded "}
                   <time
                     dateTime={input.loaded_at}
                     title={utcDateTime(input.loaded_at)}
@@ -287,6 +315,9 @@ export function FreshnessPill({
             An input that is behind has not loaded on time, so the newest
             numbers that come from it may be missing.
           </p>
+        )}
+        {freshness.inputs.some((input) => input.frozen === true) && (
+          <p className="pop-note">{FROZEN_NOTE}</p>
         )}
         {summary.unrecorded && (
           <p className="pop-note">Some inputs have no load record.</p>

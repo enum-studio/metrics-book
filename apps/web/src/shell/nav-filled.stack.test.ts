@@ -341,8 +341,10 @@ it.each([200, 232, 480])(
     const column = page.locator("aside.navigation-sidebar");
     const logo = column.locator('img[alt="Acme Metrics"]');
     await expect
-      .poll(() =>
-        logo.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+      .poll(
+        () => logo.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+        // The logo loads after the page: a busy machine takes over a second.
+        { timeout: 10_000 },
       )
       .toBe(160);
     const row = await column.evaluate((side) => {

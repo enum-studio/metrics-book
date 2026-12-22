@@ -2467,13 +2467,18 @@ export function createPageMarkdown(deps: Deps) {
             }),
           );
           // As the screen heads them: the page's own words, else the field's.
-          const headings = columns.map((column, index) =>
-            "heading" in column && column.heading !== undefined
-              ? column.heading
-              : pivotHeading(
-                  index === 0 && label !== undefined ? label : column.name,
-                ),
-          );
+          const headings = columns.map((column, index) => {
+            if ("heading" in column && column.heading !== undefined)
+              return column.heading;
+            const field =
+              index === 0 && label !== undefined ? label : column.name;
+            // The dimension's governed label, where the page was given it.
+            const governed =
+              column.kind === "record"
+                ? undefined
+                : page.descriptions?.dimensions[qualify(field)]?.label;
+            return governed ?? pivotHeading(field);
+          });
           const isOpen = (row: Record<string, unknown> | undefined) =>
             openRows !== undefined &&
             row !== undefined &&
