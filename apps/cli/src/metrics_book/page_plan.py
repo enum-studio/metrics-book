@@ -27,8 +27,9 @@ metric and three more for its totals. A dataset with row rules merges only withi
 period, so there every number, sparkline and trend reads its comparison in a query of
 its own. Guide figures are left out, a long monthly trend can share a part month with
 its comparison, a weekly trend over a period to date can share a week with the period
-before in its last days, and a year to date read in the last days of a year keeps its
-sparkline windows apart, so a page can need more queries than counted here. `mb
+before in its last days, as can a monthly one that a short period opens by week, and a
+year to date read in the last days of a year keeps its sparkline windows apart, so a
+page can need more queries than counted here. `mb
 check` therefore warns from `WARN_PAGE_QUERIES` up, and `mb pages plan` against a
 running stack gives the exact plan. `apps/api/src/services/page-plan-cases.json`
 holds the cases both sides must count alike."""
