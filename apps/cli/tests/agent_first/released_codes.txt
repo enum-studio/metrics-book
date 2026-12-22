@@ -398,6 +398,7 @@ pages.about_repeated
 pages.about_too_many
 pages.about_unknown_section
 pages.app_guide_too_long
+pages.applies_when
 pages.area_too_long
 pages.block_export_off
 pages.book_group_repeated
@@ -438,6 +439,7 @@ pages.link_parameter
 pages.link_period_differs
 pages.link_period_missing
 pages.link_self
+pages.link_spelling
 pages.map_count
 pages.map_dataset
 pages.map_heat_dataset
