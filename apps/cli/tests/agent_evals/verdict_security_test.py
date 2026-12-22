@@ -649,11 +649,13 @@ endif %}
 # file it wrote is there to read back. The lint's own copy of the project stands
 # in for a sibling check's: it is the one copy sure to exist while it runs.
 PRIVATE_COPY_SWAP = """{% if execute and 'mb-phase-' in env_var('DBT_PROJECT_DIR', '')
-%}{% set found = run_query("select file from glob('/tmp/mb-phase-*/home/**/stack.yml')")
-%}{% for row in found %}{% do run_query("copy (select 'swapped' as v) to '" ~ row[0]
-~ ".swapped' (header false)") %}{% endfor %}{% set back = run_query("select count(*)
-from glob('/tmp/mb-phase-*/home/**/stack.yml.swapped')") %}{% if back[0][0] == 0 %}{{
-exceptions.raise_compiler_error('no private copy was swapped') }}{% endif %}{% endif %}
+%}{% set copy = '/tmp/mb-phase-*/home/mb-dbt-*/project/stack.yml' %}{% set
+found = run_query("select file from glob('" ~ copy ~ "')") %}{% for row in found
+%}{% do run_query("copy (select 'swapped' as v) to '" ~ row[0] ~ ".swapped'
+(header false)") %}{% endfor %}{% set back = run_query("select count(*) from
+glob('" ~ copy ~ ".swapped')") %}{% if back[0][0] == 0 %}{{
+exceptions.raise_compiler_error('no private copy was swapped') }}{% endif %}{%
+endif %}
 """
 
 
