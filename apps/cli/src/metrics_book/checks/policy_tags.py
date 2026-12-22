@@ -47,6 +47,7 @@ from metrics_book.project.column_tags import (
     upward_text,
 )
 from metrics_book.project.entity_keys import KEY as ENTITY_KEYS
+from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.metric_values import FILE as METRIC_VALUES
 from metrics_book.project.metric_values import read_metric_values
 from metrics_book.project.package_hooks import (
@@ -55,6 +56,7 @@ from metrics_book.project.package_hooks import (
     PackageHook,
     locked_revisions,
 )
+from metrics_book.project.pages import link_keys
 from metrics_book.project.policy_tags import (
     NEEDS,
     OPTIONAL,
@@ -342,7 +344,7 @@ def findings(root: Path) -> Iterator[Finding]:
     fields = tagged_fields(names, columns, blocks, lineage)
     yield from _narrow_by_tagged(root, names, fields.dimension_tags)
     yield from _values_tagged(root, fields.dimension_tags)
-    yield from _entity_keys_tagged(root, fields.dimension_tags)
+    yield from _entity_keys_tagged(root, blocks, fields.dimension_tags)
     yield from _column_values_tagged(root, columns, fields)
     yield from _unplaced_dimensions(root, names, blocks, fields)
     yield from _targets_untagged(root, declared, fields)
@@ -481,30 +483,99 @@ def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[F
 
 
 def _entity_keys_tagged(
-    root: Path, tags_of: Callable[[str], set[str]]
+    root: Path, blocks: Iterable[AmlBlock], tags_of: Callable[[str], set[str]]
 ) -> Iterator[Finding]:
-    """Refuses an entity key whose column carries a policy tag: its value goes
-    into the address of the page a row opens, and a masked one opens nothing."""
-    path = root / "semantic" / METRIC_VALUES
+    """Refuses a link whose key carries a policy tag, whether metric_values.yml
+    declares the key or it has the name of the page's parameter: its value goes
+    into the address of the page it opens, and a masked one opens nothing."""
+    dimensions = [
+        (f"{block.name}.{field.name}", field)
+        for block in blocks
+        for field in block.fields
+        if block.kind == "model" and field.kind == "dimension"
+    ]
     declared = read_metric_values(root / "semantic").get(ENTITY_KEYS)
-    file = path.relative_to(root).as_posix()
-    for dimension in sorted(declared) if isinstance(declared, dict) else ():
-        tags = sorted(tags_of(dimension))
-        if not tags:
-            continue
-        yield _finding(
-            root,
-            file,
-            _line_under(path.read_text(), ENTITY_KEYS, dimension),
-            codes.POLICY_TAGS_ENTITY_KEY_TAGGED,
-            f"{dimension} is an entity key and carries the policy "
-            f"tag{'s' if len(tags) > 1 else ''} {', '.join(tags)}",
-            f"{file}:{ENTITY_KEYS}.{dimension}",
-            dimension,
-            "An entity key is written in the address of the page a row opens, "
-            "where no mask reaches it, so its column carries no policy tag.",
-            f"Remove {ENTITY_KEYS}.{dimension}, or declare a key without a tag.",
-        )
+    declared = declared if isinstance(declared, dict) else {}
+    path = root / "semantic" / METRIC_VALUES
+    for key, parameter in sorted(declared.items()):
+        # The key and the field the page itself is read by hold the same values.
+        for name in (
+            key,
+            *(name for name, field in dimensions if field.name == parameter),
+        ):
+            if tags := sorted(tags_of(name)):
+                file = path.relative_to(root).as_posix()
+                yield _entity_key_tagged(
+                    root,
+                    file,
+                    _line_under(path.read_text(), ENTITY_KEYS, key),
+                    f"{file}:{ENTITY_KEYS}.{key}",
+                    name,
+                    tags,
+                    f"Remove {ENTITY_KEYS}.{key}, or declare a key without a tag.",
+                )
+    for path in sorted(definition_inputs(root, "pages")):
+        try:
+            text = path.read_text()
+            document = yaml.safe_load(text)
+            keys = sorted(set(link_keys(document)))
+        except (OSError, yaml.YAMLError, AttributeError, KeyError, TypeError):
+            continue  # The shell check refuses a page file it cannot read.
+        file = path.relative_to(root).as_posix()
+        for key, link in keys:
+            model = key.rpartition(".")[0]
+            # A row can open its page by its model's own key in place of the
+            # field the table is written with.
+            for name in (
+                key,
+                *(
+                    name
+                    for name, field in dimensions
+                    if field.primary_key and field.owner == model and name != key
+                ),
+            ):
+                if key in declared or not (tags := sorted(tags_of(name))):
+                    continue
+                yield _entity_key_tagged(
+                    root,
+                    file,
+                    next(
+                        (
+                            number
+                            for number, line in enumerate(text.splitlines(), 1)
+                            if key in line
+                        ),
+                        None,
+                    ),
+                    f"{file}:{key}",
+                    name,
+                    tags,
+                    f"Remove the link to {link}, or use a key without a tag.",
+                )
+
+
+def _entity_key_tagged(
+    root: Path,
+    file: str,
+    line: int | None,
+    where: str,
+    dimension: str,
+    tags: list[str],
+    fix: str,
+) -> Finding:
+    return _finding(
+        root,
+        file,
+        line,
+        codes.POLICY_TAGS_ENTITY_KEY_TAGGED,
+        f"{dimension} is an entity key and carries the policy "
+        f"tag{'s' if len(tags) > 1 else ''} {', '.join(tags)}",
+        where,
+        dimension,
+        "An entity key is written in the address of the page a row opens, "
+        "where no mask reaches it, so its column carries no policy tag.",
+        fix,
+    )
 
 
 def _column_values_tagged(

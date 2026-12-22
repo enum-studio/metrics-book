@@ -249,7 +249,7 @@ def generate_artifacts(
         raise ArtifactError("the SQL the failed build ran is unavailable")
     context.warehouse.refuse_unsafe_build_file()
     if run_id is not None:
-        # This run's own build, parsed as the build parsed it (dbt_parse.py).
+        # What dbt parsed before this run built anything (dbt_parse.py).
         KEPT_PARSE.seed(context, out_dir)
     context.run_step(DOCS_STEP, "lineage", argv, environment)
 
@@ -408,7 +408,7 @@ def read_dbt(
             primary_keys.get(model_id),
             ignored,
         )
-    _add_depends_on(graph, models, manifest["sources"])
+    _add_depends_on(graph, models, manifest)
     read = _add_column_lineage(
         graph, models, columns, manifest["sources"], dialect, kept
     )
@@ -480,12 +480,19 @@ def _mark_private_raw_columns(graph: Graph, sources: Artifact) -> None:
             graph.nodes[node_id] = replace(node, attrs={**node.attrs, **attrs})
 
 
-def _add_depends_on(graph: Graph, models: list[Artifact], sources: Artifact) -> None:
+def _add_depends_on(graph: Graph, models: list[Artifact], manifest: Artifact) -> None:
+    """An edge to each model and raw table a model reads. A seed changes with a
+    commit and is never behind, so it is a known input with no edge. A model that
+    says it reads nothing may still read a table by name, so its inputs are not
+    known."""
+    sources, nodes = manifest["sources"], manifest["nodes"]
     by_unique_id = {node["unique_id"]: node for node in models}
     for node in models:
         child = dbt_model_id(node["name"])
-        missing = False
+        missing = not node["depends_on"]["nodes"]
         for upstream in sorted(node["depends_on"]["nodes"]):
+            if nodes.get(upstream, {}).get("resource_type") == "seed":
+                continue
             if upstream in by_unique_id:
                 parent = dbt_model_id(by_unique_id[upstream]["name"])
             elif upstream in sources:

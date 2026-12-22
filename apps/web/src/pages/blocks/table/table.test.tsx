@@ -1003,6 +1003,22 @@ it("opens nothing from a column whose key came masked", async () => {
   expect(opened()).toEqual([]);
 });
 
+it.each([
+  ["a row's own page by its key", undefined, contracts.length],
+  ["nothing from a row whose key came masked", ["shop.id"], 0],
+])("opens %s", async (_name, masked, links) => {
+  await showTables(
+    [{ ...PLAIN, rows: "shop.id", link: "sales/[id]", columns: ["sales"] }],
+    () => ({
+      ...answerOf(contracts),
+      key: "shop.id",
+      ...(masked && { masked }),
+    }),
+  );
+  expect(document.body.textContent).toContain("c-1");
+  expect(opened()).toHaveLength(links);
+});
+
 it("names stored values, and sorts, counts, links and searches by the stored ones too", async () => {
   await showTables(
     [
