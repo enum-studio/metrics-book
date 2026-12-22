@@ -14,6 +14,7 @@ import {
   PeriodCaption,
   useGuideRanges,
   useMetricFormat,
+  wholeWords,
 } from "../guide/value";
 import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
@@ -150,7 +151,15 @@ function Row({
   );
 }
 
-function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
+function Waterfall({
+  data,
+  brand,
+  also,
+}: {
+  data: Bridge;
+  brand: NumberBrand;
+  also: readonly string[];
+}) {
   const start = data.lines.find(
     (line): line is Line => line.visible && line.kind === "start",
   );
@@ -196,7 +205,7 @@ function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
         ))}
       </ol>
       <div className="mt-3">
-        <PeriodCaption {...answerRanges(data.period)} />
+        <PeriodCaption {...answerRanges(data.period)} also={also} />
       </div>
       {truncated && (
         <p data-bridge-truncated className="mt-3 text-meta text-ink-muted">
@@ -207,17 +216,23 @@ function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
   );
 }
 
-export default function BridgeBlock({ inputs }: BlockProps) {
+export default function BridgeBlock({
+  inputs,
+  filters,
+  parameter,
+}: BlockProps) {
   const reference = metricRef(inputs.metric);
   if (reference === undefined)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
-  return <Loaded reference={reference} />;
+  return <Loaded reference={reference} also={wholeWords(filters, parameter)} />;
 }
 
 function Loaded({
   reference,
+  also,
 }: {
   reference: { dataset: string; metric: string };
+  also: readonly string[];
 }) {
   const bridge = useBridge(reference);
   const brand = useQuery(brandQuery);
@@ -227,5 +242,5 @@ function Loaded({
     return <Loading what="the bridge" />;
   if (bridge.data.lines.length === 0)
     return <BlockEmpty>This metric has no sum to bridge.</BlockEmpty>;
-  return <Waterfall data={bridge.data} brand={brand.data} />;
+  return <Waterfall data={bridge.data} brand={brand.data} also={also} />;
 }

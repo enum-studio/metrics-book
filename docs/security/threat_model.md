@@ -5553,6 +5553,10 @@ the route in `apps/api/src/rest/pages.ts`.
   row rules and masks apply. The page's filters and entity do not, on screen
   either, so a file of these figures alone names none and says
   "Page filters not applied".
+  An `areas` and a `metrics` block draw figures of metrics they do not name
+  either. The export pins those the page's own read would draw
+  (`listedFigures`), under the same two rules. It refuses a list whose metrics
+  of one dataset differ in date field: the pins would drop rows from both.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and
