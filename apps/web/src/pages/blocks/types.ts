@@ -3,6 +3,7 @@ import type { ComponentType } from "react";
 import type { Theme } from "../../shell/theme";
 import type { MetricRef, Page } from "../data";
 import type { PageFilters, QueryInput } from "../filters";
+import { tileLinkOf } from "./tile-link";
 
 export type Parameter = Page["parameter"];
 export type Width = "full" | "half" | "third";
@@ -43,11 +44,13 @@ export function metricRef(value: unknown): MetricRef | undefined {
   const figure = figureOf(value);
   if (figure === null || typeof dataset !== "string") return undefined;
   const { metric, where, label } = figure;
+  const link = tileLinkOf(value.link);
   return {
     metric,
     dataset,
     ...(where && { where }),
     ...(label !== undefined && { heading: label }),
+    ...(link && { link }),
   };
 }
 export const metricRefs = (value: unknown): MetricRef[] =>

@@ -121,6 +121,46 @@ function anfraImage(): string {
   return image;
 }
 
+/**
+ * docker run's arguments for anfra's health check and restart policy in
+ * stack/compose.yml, so a test sees what the stack's Docker does.
+ */
+function composeRestart(): string[] {
+  const compose = z
+    .object({
+      services: z.object({
+        anfra: z.object({
+          restart: z.string().optional(),
+          healthcheck: z.object({
+            test: z.tuple([z.literal("CMD-SHELL"), z.string()]),
+            interval: z.string(),
+            timeout: z.string(),
+            retries: z.number(),
+            start_period: z.string(),
+          }),
+        }),
+      }),
+      "x-hardened": z.object({ restart: z.string() }),
+    })
+    .parse(parse(readFileSync(join(CHECKOUT, "stack/compose.yml"), "utf8")));
+  const { healthcheck, restart } = compose.services.anfra;
+  return [
+    "--restart",
+    restart ?? compose["x-hardened"].restart,
+    // Compose reads $$ as a literal $.
+    "--health-cmd",
+    healthcheck.test[1].replaceAll("$$", "$"),
+    "--health-interval",
+    healthcheck.interval,
+    "--health-timeout",
+    healthcheck.timeout,
+    "--health-retries",
+    String(healthcheck.retries),
+    "--health-start-period",
+    healthcheck.start_period,
+  ];
+}
+
 /** The anfra version stack/compose.yml pins, such as 0.24.0. */
 export function anfraVersion(): string {
   const version = /:([\w.-]+)@sha256:/.exec(anfraImage())?.[1];
@@ -358,6 +398,11 @@ export async function startAnfraFixture(
     network?: string;
     /** Labels beside testLabels(), such as the web seed's own. */
     labels?: string[];
+    /**
+     * Docker runs anfra's health check from stack/compose.yml and starts
+     * anfra again when it stops, as the stack's restart policy does.
+     */
+    restartLikeCompose?: boolean;
   } = {},
 ): Promise<AnfraFixture> {
   const state = prepareAnfraFixture();
@@ -376,6 +421,7 @@ export async function startAnfraFixture(
       anfraConfig: options.anfraConfig,
       semanticRoot: options.semanticRoot,
       labels: options.labels,
+      restartLikeCompose: options.restartLikeCompose,
     });
     return fixtureOver(container, url, () => {
       live.delete(container);
@@ -507,6 +553,7 @@ async function launch(options: {
   network?: string;
   anfraConfig?: string;
   semanticRoot?: string;
+  restartLikeCompose?: boolean;
 }): Promise<{ container: string; url: URL; volume?: string }> {
   const { name, state, repo } = options;
   const anfraConfig = options.anfraConfig ?? join(state, "anfra_config");
@@ -586,7 +633,7 @@ async function launch(options: {
       "512",
       "--init",
       "--detach",
-      "--rm",
+      ...(options.restartLikeCompose ? composeRestart() : ["--rm"]),
       "--name",
       name,
       ...(options.network ? ["--network", options.network] : []),
