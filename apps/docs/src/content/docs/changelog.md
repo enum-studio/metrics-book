@@ -15,7 +15,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
-- One chart that crashes no longer replaces the whole Page with an error. Its block says "Not available right now" with a Try again button, and the other blocks, the filters and the tabs stay. Another filter value draws it again too. If the chart's code did not load, as in a tab left open over an upgrade, the button reloads the Page. An export of such a Page still fails instead of leaving the chart out.
+- One chart that crashes no longer replaces the whole Page with an error. Its block says "Not available right now" with a Try again button, and the other blocks, the filters and the tabs stay. Another filter value draws it again too. If the chart's code did not load, as in a tab left open over an upgrade, the button reloads the Page. An export of such a Page fails at once with `preview_script_failed` instead of leaving the chart out.
 - A `custom` block no longer carries the mark for a hidden metric its script only lists, such as the last day with data. The drawing's own figures follow the filter, so the mark warned of nothing. A hidden metric in any other block is still marked, and `mb check` still asks for `ignores`.
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
 - A block's picture is no longer cut off at the bottom when it is nearly as tall as the renderer's window, about 730 to 800 px on a phone.

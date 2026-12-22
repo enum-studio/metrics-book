@@ -3,8 +3,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PageFailureNotices } from "../failures";
-import { PreviewIdentity } from "../preview-context";
-import { previewRoot } from "../preview-root";
 import { pageSettled } from "../settled";
 import { BlockBoundary, codeGone } from "./block-boundary";
 
@@ -124,19 +122,4 @@ it.each([
   ["Cannot read properties of undefined (reading 'length')", false],
 ])("knows code that did not load by each browser's words: %s", (said, gone) => {
   expect(codeGone(new Error(said))).toBe(gone);
-});
-
-it("lets the fault through the renderer's own root, so the export fails", async () => {
-  broken = ["Denmark"];
-  const preview = previewRoot(client, () => (
-    <PreviewIdentity.Provider value="person">
-      {block("Denmark")}
-    </PreviewIdentity.Provider>
-  ));
-  await preview.router.load();
-  // What no boundary catches is a page error, which fails the file.
-  expect(() => {
-    show(preview.element);
-  }).toThrow("The chart stopped");
-  expect(one("[data-block-unavailable]")).toBeNull();
 });

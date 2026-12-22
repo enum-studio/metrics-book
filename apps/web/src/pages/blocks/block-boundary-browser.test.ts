@@ -6,23 +6,30 @@ import { startTestVite } from "../../test-vite-server";
 
 // The app's own page and router with one chart that stops, and with a chart
 // whose file is gone: only a browser loads code late and fails to.
-const path = "/block-boundary-test";
+const PAGES: Record<string, string | undefined> = {
+  "/block-boundary-test": "/src/pages/row-height-page.fixture.tsx",
+  "/block-boundary-export": "/src/pages/blocks/block-boundary.fixture.tsx",
+};
 const LINE = "/src/charts/line.tsx";
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 beforeAll(async () => {
-  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}</head>
-<body><div id="root"></div><script type="module" src="/src/pages/row-height-page.fixture.tsx"></script></body></html>`;
+  const html = (
+    script: string,
+  ) => `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}</head>
+<body><div id="root"></div><script type="module" src="${script}"></script></body></html>`;
   vite = await startTestVite({
     name: "block-boundary-test",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (request.url?.split("?")[0] !== path) {
+        const path = request.url?.split("?")[0] ?? "";
+        const script = PAGES[path];
+        if (script === undefined) {
           next();
           return;
         }
         response.setHeader("content-type", "text/html");
-        void server.transformIndexHtml(path, html).then((page) => {
+        void server.transformIndexHtml(path, html(script)).then((page) => {
           response.end(page);
         }, next);
       });
@@ -55,7 +62,7 @@ export const LineView = (props) => {
 };`,
           }),
   );
-  await page.goto(`${vite.origin}${path}`);
+  await page.goto(`${vite.origin}/block-boundary-test`);
   await page.locator("[data-block-unavailable]").first().waitFor();
   return { page, uncaught };
 }
@@ -133,5 +140,17 @@ it("keeps the page when a chart's file is gone, and offers a reload", async () =
     .first()
     .waitFor();
   expect(await page.locator("[data-block-unavailable]").count()).toBe(0);
+  await page.close();
+}, 60_000);
+
+it("fails an export at once, with the error as the page's own", async () => {
+  if (!browser || !vite) throw new Error("No browser");
+  const page = await browser.newPage();
+  // report_previews.py fails with preview_script_failed on this event.
+  const uncaught: string[] = [];
+  page.on("pageerror", (error) => uncaught.push(error.message));
+  await page.goto(`${vite.origin}/block-boundary-export`);
+  await page.locator('body[data-page-settled="failed"]').waitFor();
+  expect(uncaught).toEqual(["The chart stopped"]);
   await page.close();
 }, 60_000);

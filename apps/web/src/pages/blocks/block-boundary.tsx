@@ -19,15 +19,16 @@ type Props = {
   asked: unknown;
   children: ReactNode;
 };
+type Inner = Props & { renderer: boolean };
 /** The error is held in an object, since code may throw anything, also undefined. */
 type State = { failed: { error: unknown } | null };
 
-class Boundary extends Component<Props, State> {
+class Boundary extends Component<Inner, State> {
   override state: State = { failed: null };
   static getDerivedStateFromError(error: unknown): State {
     return { failed: { error } };
   }
-  override componentDidUpdate(before: Props, was: State) {
+  override componentDidUpdate(before: Inner, was: State) {
     // Only a failure that already stood: a block that fails on the very
     // change that asked anew would draw and fail for ever.
     if (
@@ -37,6 +38,10 @@ class Boundary extends Component<Props, State> {
       JSON.stringify(before.asked) !== JSON.stringify(this.props.asked)
     )
       this.again();
+  }
+  override componentDidCatch(error: unknown) {
+    // As an error nothing caught, which the renderer stops at.
+    if (this.props.renderer) reportError(error);
   }
   again = () => {
     this.setState({ failed: null });
@@ -61,11 +66,11 @@ class Boundary extends Component<Props, State> {
  * stays, and the block says so with a way to draw it again. Without it the
  * error reaches the router, which replaces the whole page.
  *
- * The export renderer draws without it. No one can press a button in a file,
- * so there the error stops the page and the export fails with
+ * In the export renderer it also reports the error to the window. No one can
+ * press a button in a file, so the export fails at once with
  * `preview_script_failed`, rather than hand out a file with a part missing.
  */
-export function BlockBoundary({ asked, children }: Props) {
+export function BlockBoundary(props: Props) {
   const renderer = useContext(PreviewIdentity) !== undefined;
-  return renderer ? children : <Boundary asked={asked}>{children}</Boundary>;
+  return <Boundary {...props} renderer={renderer} />;
 }

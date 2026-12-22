@@ -1582,9 +1582,10 @@ is gone, gets "Reload the page" instead. React keeps a failed load for good, so
 only a reload helps. It does not reload by itself: the reader may be in the
 middle of the page. A route's own code still does, once, through the router.
 
-The export renderer draws without the boundary. The error then stops the page and
-the export fails with `preview_script_failed`, as before. A file has no button to
-press, and one with a part missing would look finished.
+In the export renderer the boundary also reports the error to the window. The
+export then fails at once with `preview_script_failed`. A file has no button to
+press, and one with a part missing would look finished. Before, the renderer's own
+router caught the error and said nothing, so the export waited out its time.
 
 The app sends browser errors nowhere. React writes the caught error to the
 reader's own console, as it did when the router caught it.
