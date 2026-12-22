@@ -18,6 +18,22 @@ export const exportCatalogScope = z.object({
     .record(z.string(), z.record(z.string(), z.array(z.string())))
     .optional(),
   catalog_datasets: z.array(z.string()),
+  /** What the page says of its entity, as whole queries (`entityReads`). */
+  entity_reads: z
+    .array(
+      z.object({
+        dataset: z.string(),
+        aql: z.string(),
+        filters: z.array(
+          z.object({
+            field: z.string(),
+            operator: z.string(),
+            values: z.array(z.union([z.string(), z.boolean()])),
+          }),
+        ),
+      }),
+    )
+    .default([]),
   reference_date: z.iso.date(),
 });
 

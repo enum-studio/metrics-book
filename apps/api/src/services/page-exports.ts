@@ -29,6 +29,7 @@ import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { guideFigureReads } from "./page-export-figures.js";
+import { entityReads } from "./page-asks.js";
 import { pageExportPeriods, sparkPeriods } from "./page-export-periods.js";
 import { withHeaderMetrics } from "./page-metric-names.js";
 import { refuseLongAddress } from "./page-export-address.js";
@@ -1056,6 +1057,17 @@ export function createPageExports(deps: {
               }
             : {}),
           catalog_datasets: catalogDatasets,
+          entity_reads: entityReads(
+            answer,
+            answer.parameter === null
+              ? null
+              : {
+                  field: answer.parameter.dimension,
+                  operator: "is",
+                  values: [input.parameter ?? answer.parameter.value],
+                },
+            applied.input.filters,
+          ),
           reference_date: referenceDate,
         });
         // Match the page's projection. A source pinned for records alone

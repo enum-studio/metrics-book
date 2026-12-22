@@ -145,8 +145,6 @@ import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryAnswer, QueryService } from "./query.js";
 import { ALERTS_PART } from "./alert-names.js";
-import { pageExportPeriods } from "./page-export-periods.js";
-import { withHeaderMetrics } from "./page-metric-names.js";
 import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
@@ -3279,9 +3277,10 @@ export function createPageMarkdown(deps: Deps) {
     }
     /**
      * An entity page's header as the screen draws it: the entity's name, and
-     * its facts in one line, limited to the export's filters and periods. What is
-     * refused is left out or said of one fact alone, as a block's refusal is,
-     * and the page keeps its own title.
+     * its facts in one line. The name, the status and the dimensions are the
+     * entity's own, so neither the page's filters nor its period narrow them; a
+     * metric follows both. What is refused is left out or said of one fact
+     * alone, as a block's refusal is, and the page keeps its own title.
      */
     async function headerText(): Promise<{ name?: string; facts?: string }> {
       const { header } = page;
@@ -3289,33 +3288,17 @@ export function createPageMarkdown(deps: Deps) {
       const dimensions = headerDimensions(header);
       const label = headerLabel(header, entity);
       try {
-        const pins = await pageExportPeriods(
-          principal,
-          {
-            getMetric: (_as, { name }) => {
-              const split = name.indexOf(".");
-              return metric({
-                dataset: name.slice(0, split),
-                metric: name.slice(split + 1),
-              });
-            },
-            getDataset: (as, request) =>
-              read(() => deps.catalog.getDataset(as, request)),
-          },
-          withHeaderMetrics(page.sections, header),
-          [applied.range, ...(applied.comparison ? [applied.comparison] : [])],
-          [],
-        );
         const answer = await query({
           dataset: header.dataset,
           ...headerQuery(entity.dimension, label, dimensions),
           input: {
             ...input,
-            conditions: [
-              ...input.conditions,
-              ...pins
-                .filter(({ dataset }) => dataset === header.dataset)
-                .map(({ condition }) => ({ expr: condition })),
+            filters: [
+              {
+                field: entity.dimension,
+                operator: "is",
+                values: [parameter ?? entity.value],
+              },
             ],
           },
         });

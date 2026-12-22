@@ -4,7 +4,10 @@ import type { Range } from "@metrics-book/charts/page-filters";
 import type { PlannedQuery, ScalarAsk } from "./page-plan.js";
 import type { PageAnswer } from "./pages.js";
 import {
+  entityRead,
+  entityReadInput,
   outsideExport,
+  sameFilter,
   waterfallCondition,
   withPinnedPeriods,
 } from "./page-export-conditions.js";
@@ -48,7 +51,21 @@ export function exportScoped(
 ) {
   const planned: PlannedQuery[] = [];
   const outside: RefusedPart[] = [];
-  for (const query of plan) {
+  for (const { entityRead: entity, ...query } of plan) {
+    // The grant gives the whole query, filters included. Without one it is
+    // held to the export's filters and periods like any other.
+    const own =
+      entity &&
+      scope.query_datasets.includes(query.dataset) &&
+      entityRead(scope, query.dataset, query.aql);
+    if (own) {
+      planned.push({
+        ...query,
+        entityRead: true,
+        input: entityReadInput(own),
+      });
+      continue;
+    }
     const filters = query.input?.filters ?? [];
     const carried =
       scope.query_datasets.includes(query.dataset) &&
@@ -97,25 +114,6 @@ export function exportScoped(
     });
   }
   return { planned, outside };
-}
-
-type Filter = NonNullable<
-  NonNullable<Principal["page_export"]>["filters"]
->[number];
-
-/** The filter exactly, as `POST /api/v1/query`'s guard compares it: no modifier or aggregation. */
-function sameFilter(
-  actual: NonNullable<PlannedQuery["input"]>["filters"][number],
-  required: Filter,
-) {
-  return (
-    !("or" in actual) &&
-    Object.keys(actual).length === 3 &&
-    actual.field === required.field &&
-    actual.operator === required.operator &&
-    actual.values.length === required.values.length &&
-    actual.values.every((value, index) => value === required.values[index])
-  );
 }
 
 /**

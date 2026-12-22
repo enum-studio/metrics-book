@@ -10,6 +10,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Fixed**
 
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
+- A PDF, a PowerPoint file and the text of `get_page` keep the name, the status and the facts at the top of an entity's Page, and those on a printed statement, when the entity has no row in the Page's period. They were left out, while the screen showed them. The Page's other filters no longer take them off the top of a file either, as on screen.
 
 ## 0.5.34 (2026-12-22)
 

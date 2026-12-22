@@ -12362,7 +12362,19 @@ honoured only with the alert's own source check. A row-scope check of which
 entity keys the requester may see passes a `RowScopeCheck` receipt that only
 `visibleEntityKeys` in `apps/api/src/services/row-scope.ts` mints, for one
 principal, dataset and entity-key query; the query service honours it once
-and ignores a forged one. Another opt-out needs a security review. SDK-only
+and ignores a forged one. What an entity page says of its entity, the name,
+status and facts at its top and in its printed statement, passes
+`boundByExport: "entity"`. The export records each of those queries whole when
+it is asked for (`entityReads`): its dataset, its AQL, built from the page's
+reviewed definition, and its filters, which always hold the entity's. The AQL
+names dimensions only, never a measure or a date range. The page read swaps the
+planned query for the recorded one and the query service compares dataset, AQL
+and every filter again, so a query that differs in any of them keeps the pinned
+periods. So a file names an entity that has no row in the page's period, as the
+screen does. A direct query of the renderer cannot ask for it, and the dataset
+list, row rules and masks apply as before. Tests: `page-read-export.test.ts`,
+`query-page-export_security_test.ts`. Another opt-out needs a security review.
+SDK-only
 custom datasets derive that date from authorized catalog metadata; truncated
 metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a
