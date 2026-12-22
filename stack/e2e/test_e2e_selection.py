@@ -638,6 +638,27 @@ def test_phase_seven_declares_every_tests_warehouse_coverage() -> None:
         warehouses("test_phase_7", "test_new_operation")
 
 
+def test_end_to_end_declares_the_warehouses_of_every_test_on_a_stack() -> None:
+    import inspect
+
+    import test_end_to_end
+    from test_end_to_end import TEST_WAREHOUSES
+
+    tests = {
+        name: value
+        for name, value in vars(test_end_to_end).items()
+        if name.startswith("test_") and callable(value)
+    }
+    # A renamed test leaves its old entry behind and errors at collection.
+    assert set(TEST_WAREHOUSES) <= set(tests)
+    on_a_stack = {
+        name
+        for name, value in tests.items()
+        if {"stack", "warehouse"} & set(inspect.signature(value).parameters)
+    }
+    assert on_a_stack <= set(TEST_WAREHOUSES)
+
+
 def test_postgres_sample_previews_one_report_and_no_page(tmp_path: Path) -> None:
     import yaml
     from e2e_support import GROUPS, make_project

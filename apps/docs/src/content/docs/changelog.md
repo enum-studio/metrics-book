@@ -54,6 +54,10 @@ and sort one way, and no empty rail for a figure a comparison does not rank.
   the row dimension may be hidden ([#943](https://github.com/enum-studio/metrics-book/pull/943)).
 - A report preview of the sign-in page no longer fails as not settled on a busy host: it waits for
   the page's fonts in a way the page's script policy allows ([#942](https://github.com/enum-studio/metrics-book/pull/942)).
+- App backups leave out `record_publish_change`, which says which saved records the served marts
+  hold. Backups leave the marts out, so restored counts would describe another warehouse. After a
+  restore the table starts empty, and the next chain serves every save from before it
+  ([#957](https://github.com/enum-studio/metrics-book/pull/957)).
 
 **After you upgrade**
 
