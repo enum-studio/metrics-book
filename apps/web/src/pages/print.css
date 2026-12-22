@@ -34,6 +34,14 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
   padding: var(--mb-space-6);
   background: var(--mb-surface);
 }
+/*
+ * Nothing covers the top of a picture, so it keeps no room there when it is
+ * scrolled to (guide.css): the renderer's window is as tall as the picture may
+ * be, and that room pushed the last lines out of it.
+ */
+html:has([data-picture-frame]) {
+  scroll-padding-top: 0;
+}
 /* A guide's one column is a reading measure, which a frame is wider than. */
 .guide-reading[data-picture] {
   display: block;
