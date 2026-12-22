@@ -47,6 +47,13 @@ and sort one way, and no empty rail for a figure a comparison does not rank.
 - The raw lake's load picks dlt's JSON library before it imports dlt, as every other module of the core
   does. 0.5.31 imported dlt there first. dlt still used simplejson, because the guard was already
   loaded through another import ([#947](https://github.com/enum-studio/metrics-book/pull/947)).
+- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true`
+  (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden
+  dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove
+  `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says
+  the row dimension may be hidden ([#943](https://github.com/enum-studio/metrics-book/pull/943)).
+- A report preview of the sign-in page no longer fails as not settled on a busy host: it waits for
+  the page's fonts in a way the page's script policy allows ([#942](https://github.com/enum-studio/metrics-book/pull/942)).
 
 **After you upgrade**
 
