@@ -565,7 +565,7 @@ it.each([true, false])(
         metrics.flatMap((metric) =>
           fields
             .filter((field) => field !== "partners.partner_id")
-            .map((field) => ({ metric, field, named })),
+            .map((field) => ({ metric, field, named, hidden: false })),
         ),
       );
     const text = await createPageMarkdown({
