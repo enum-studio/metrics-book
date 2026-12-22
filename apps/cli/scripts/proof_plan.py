@@ -330,6 +330,8 @@ def cli_folders(
             not path.startswith(CLI_SOURCE)
             or len(parts) == 1
             or parts[0] in CLI_DATA
+            # Data, read at run time. The importer rule below would send it
+            # to all as well, as only Python is imported; this says why.
             or not path.endswith(".py")
         ):
             return None
