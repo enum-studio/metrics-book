@@ -7,7 +7,8 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { Download, X } from "lucide-react";
+import { X } from "lucide-react";
+import { CsvLink } from "../../shell/csv-button";
 import { ApiError } from "../../api/client";
 import { CopyValue, Select } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
@@ -342,10 +343,7 @@ function View({ metric }: { metric: Metric }) {
               />
               {through}
             </div>
-            <a className="mb-button" href={data.csv_url} download="values.csv">
-              <Download size={15} strokeWidth={1.75} aria-hidden="true" />
-              Download CSV
-            </a>
+            <CsvLink href={data.csv_url} name="values.csv" />
           </div>
           <ValuesChart
             brand={brand}

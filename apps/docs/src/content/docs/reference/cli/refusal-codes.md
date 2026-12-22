@@ -250,6 +250,7 @@ and add a line under Changes. Do not delete the row.
 | `notifications.secret_missing` | current |
 | `pages.export_off` | current |
 | `pages.export_not_yet` | current |
+| `pages.export_too_many` | current |
 | `page.too_many_queries` | current |
 | `page.many_queries` | current |
 | `policy_tags.column_unknown` | current |
@@ -1207,6 +1208,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-21: `pages.export_too_many` added. One person may have 3 page
+  downloads (PDF, PowerPoint or picture) queued or running at once; the api
+  refuses a fourth with 429 and `retry_after` until one finishes, and
+  `mb page export` answers with that code.
 - 2026-12-20: `pages.table_splits`, `pages.table_change` and
   `pages.table_breakdown_unsupported` no longer refuse `draw` on a table: a
   table drawn by a script that listens with `mb.onData` keeps its own switches,

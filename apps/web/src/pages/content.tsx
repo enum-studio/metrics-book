@@ -1,9 +1,11 @@
 import { valueName } from "@metrics-book/charts";
+import { GUIDE_FIGURES, GUIDE_WORDS } from "@metrics-book/charts/block-view";
 import { useQuery } from "@tanstack/react-query";
 import {
   Fragment,
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useId,
   useState,
@@ -22,7 +24,7 @@ import {
   type ExportFormat,
   type PlacedSection,
 } from "./export-formats";
-import { EmptyState } from "../shell/states";
+import { BlockSays, EmptyState, Loading, type Says } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { brandQuery } from "../shell/brand";
 import { accountQueryReference } from "../api/account-reference";
@@ -31,6 +33,14 @@ import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
+import { BlockCsv, CsvScope } from "./blocks/block-csv";
+import {
+  PICTURE_MARGIN,
+  PictureScope,
+  PictureSection,
+  PictureSheet,
+  picturable,
+} from "./blocks/block-image";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
@@ -39,6 +49,7 @@ import type { PageFilters } from "./filters";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
+import { PictureEntity } from "./page-head";
 import { placement } from "./layout/placement";
 import { useLayoutWidth } from "./layout/width";
 import { TitlePart } from "./layout/title-part";
@@ -46,10 +57,17 @@ import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
   PdfLayout,
+  periodText,
   printsAsDocument,
   usePrintMode,
-  usePrintState,
 } from "./print-mode";
+import {
+  isStatement,
+  narrowedByFilter,
+  useBlockReports,
+  useSectionsLeft,
+  type BlockReports,
+} from "./empty-sections";
 import { BlockIdContext } from "./page-read";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { PageFailureNotices } from "./failures";
@@ -59,6 +77,7 @@ import "./guide.css";
 import "./print.css";
 import "./fill-page.css";
 
+const NO_INPUTS = {};
 const SPAN = {
   full: "lg:col-span-6",
   half: "lg:col-span-3",
@@ -83,21 +102,9 @@ const saidAbove = (
 type SectionBlock = { name: string; inputs: unknown; index: number };
 
 /** A guide's figures the app draws: each sits on the prose's grey panel. */
-export const GUIDE_PANEL_BLOCKS: ReadonlySet<string> = new Set([
-  "equation",
-  "bridge",
-  "drivers",
-  "metric_card",
-  "areas",
-  "metrics",
-  "metric_list",
-]);
+export const GUIDE_PANEL_BLOCKS: ReadonlySet<string> = new Set(GUIDE_FIGURES);
 /** A guide's blocks that read as the prose itself: its text and its tables. */
-export const GUIDE_PROSE_BLOCKS: ReadonlySet<string> = new Set([
-  "prose",
-  "glossary",
-  "naming",
-]);
+export const GUIDE_PROSE_BLOCKS: ReadonlySet<string> = new Set(GUIDE_WORDS);
 
 /**
  * How a block sits in a guide's prose: a figure on the panel, text in the
@@ -194,6 +201,108 @@ const UNTITLED: Readonly<Record<string, string>> = {
   custom: "this chart",
 };
 
+/**
+ * What a block's picture says above the block: its title, or its section's,
+ * and the words of the filters and the period, so the file reads alone.
+ */
+function PictureHeader({
+  title,
+  words,
+  entity,
+}: {
+  title: string | undefined;
+  words: readonly string[];
+  entity: ReactNode;
+}) {
+  return (
+    <header
+      data-picture-header
+      className="not-content mb-3 flex flex-col gap-1"
+    >
+      {title !== undefined && title !== "" && (
+        <p className="font-semibold text-ink">{title}</p>
+      )}
+      {(words.length > 0 || entity !== undefined) && (
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-secondary">
+          {entity !== undefined && <span data-picture-entity>{entity}</span>}
+          {/* A short phrase, such as a period, stays whole on one line. The
+              gap parts them: a sign between two could end a line alone. */}
+          {words.map((word) => (
+            <span
+              key={word}
+              className={word.length <= 48 ? "whitespace-nowrap" : ""}
+            >
+              {word}
+            </span>
+          ))}
+        </p>
+      )}
+    </header>
+  );
+}
+
+/** How many pixels of the widest thing in `frame` that scrolls sideways are out of sight. */
+const scrolledAway = (frame: HTMLElement) =>
+  Math.max(
+    0,
+    ...[...frame.querySelectorAll<HTMLElement>("*")]
+      .filter((each) => /auto|scroll/u.test(getComputedStyle(each).overflowX))
+      .map((each) => each.scrollWidth - each.clientWidth),
+  );
+
+/**
+ * The element the renderer takes for a block's picture: the block at its own
+ * width in a margin, so no rule of the page or the block has a say in either.
+ * On a page on screen and in every other file, what it holds alone.
+ */
+function PictureFrame({
+  title,
+  children,
+}: {
+  title: string | undefined;
+  children: ReactNode;
+}) {
+  const picture = useContext(PictureSheet);
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const [hidden, setHidden] = useState(0);
+  // A picture does not scroll, so one of a table, a pivot or a statement with
+  // more columns than fit is as wide as its columns.
+  useEffect(() => {
+    if (frame === null || !("ResizeObserver" in window)) return;
+    let last = 0;
+    const observer = new ResizeObserver(() => {
+      const left = scrolledAway(frame);
+      // As much out of sight as before: it does not follow the frame.
+      if (left === last) return;
+      last = left;
+      setHidden((wider) => wider + left);
+    });
+    observer.observe(frame);
+    return () => {
+      observer.disconnect();
+    };
+  }, [frame]);
+  if (picture === undefined) return children;
+  return (
+    <div
+      ref={setFrame}
+      data-picture-frame
+      className="col-span-full"
+      style={{ width: picture.width + hidden + 2 * PICTURE_MARGIN }}
+    >
+      <PictureHeader
+        title={title}
+        words={picture.words}
+        entity={picture.entity}
+      />
+      {children}
+    </div>
+  );
+}
+
+/** Hears what each block of the page says of itself, by its place; undefined where no section is left out. */
+const Say = createContext<BlockReports["say"] | undefined>(undefined);
+
 /** One block of a section: its component from the map, or a quiet panel for a block no issue has drawn yet. Every block is full width below 1024 px. */
 function PageBlock({
   name,
@@ -229,15 +338,31 @@ function PageBlock({
       ? title
       : (UNTITLED[name] ?? `this ${readable(name).toLowerCase()}`);
   const inTools = HINT_IN_TOOLS.has(name);
-  const guide = useContext(PageDefinition)?.kind === "guide";
+  const page = useContext(PageDefinition);
+  const guide = page?.kind === "guide";
   const id =
     place === undefined
       ? undefined
       : `${String(place.section)}.${String(place.block)}`;
+  const say = useContext(Say);
+  const says = useMemo(
+    () =>
+      say === undefined || id === undefined
+        ? undefined
+        : (word: Says) => say(id, word),
+    [say, id],
+  );
   const controls = useContext(BlockControls);
   const control =
     controls === undefined || id === undefined ? null : controls(id, name);
-  return (
+  const sectionTitle = useContext(PictureSection);
+  // Tiles that draw their own title show it once, not again above them.
+  const heading = ownHint
+    ? undefined
+    : typeof title === "string"
+      ? title
+      : sectionTitle;
+  const drawn = (
     <div
       data-block={name}
       // An export that finds this block still loading names it by this id.
@@ -251,7 +376,7 @@ function PageBlock({
             : "a4"
           : undefined
       }
-      className={`col-span-1 min-w-0 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
+      className={`min-w-0 col-span-1 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
     >
       {control}
       {!ownHint && !inTools && <BlockHint about={about} hint={hint} />}
@@ -264,15 +389,34 @@ function PageBlock({
         </p>
       ) : (
         <BlockIdContext.Provider value={id}>
-          <ReportRenderer what={readable(name)}>
-            <ToolsHint.Provider value={inTools ? { about, hint } : undefined}>
-              <Block {...shared} inputs={blockInputs} width={width} />
-            </ToolsHint.Provider>
-          </ReportRenderer>
+          <BlockSays.Provider value={says}>
+            <ReportRenderer what={readable(name)}>
+              <BlockCsv
+                name={typeof title === "string" ? title : readable(name)}
+                inputs={blockInputs}
+                picture={
+                  id !== undefined && picturable(page, name, inputs)
+                    ? {
+                        place: id,
+                        name:
+                          typeof title === "string" ? title : readable(name),
+                      }
+                    : undefined
+                }
+              >
+                <ToolsHint.Provider
+                  value={inTools ? { about, hint } : undefined}
+                >
+                  <Block {...shared} inputs={blockInputs} width={width} />
+                </ToolsHint.Provider>
+              </BlockCsv>
+            </ReportRenderer>
+          </BlockSays.Provider>
         </BlockIdContext.Provider>
       )}
     </div>
   );
+  return <PictureFrame title={heading}>{drawn}</PictureFrame>;
 }
 
 /** The sections whose breakdowns the reader unfolded, so they stay so until the app is reloaded. */
@@ -288,6 +432,7 @@ function ReportSection({
   guide,
   interactive,
   left,
+  held,
   children,
 }: {
   /** The section among every page's, to keep what the reader unfolded. */
@@ -299,8 +444,10 @@ function ReportSection({
   hint?: string;
   /** The id a guide's "On this page" links to. */
   anchor?: string;
-  /** A printed section whose blocks all read nothing is left out. */
+  /** On a page with a statement, a section whose blocks all read nothing takes no room and no number. */
   left?: boolean;
+  /** Reads out of sight until the sections above it have answered; it keeps its width, so its charts measure right. */
+  held?: boolean;
   dashboard: boolean;
   /** A guide reads as an article: its titles take the kit's heading style. */
   guide: boolean;
@@ -367,9 +514,17 @@ function ReportSection({
   );
   return (
     <section
-      className={dashboard ? "dashboard-section" : undefined}
+      className={
+        [
+          dashboard && "dashboard-section",
+          held && "invisible absolute inset-x-0 h-0 overflow-hidden",
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
       hidden={left}
-      data-print-empty={left ? "" : undefined}
+      data-section-empty={left ? "" : undefined}
+      data-section-held={held ? "" : undefined}
     >
       {breakdowns && interactive ? (
         <div className="report-section-head">
@@ -405,9 +560,9 @@ function ReportSection({
 
 /** The page's header and sections. A page with a statement, exported as a PDF, is drawn as a printed document. */
 export function PageContent(props: ComponentProps<typeof PageBody>) {
-  const state = usePrintState(printsAsDocument(props.page, props.exportFormat));
+  const paper = printsAsDocument(props.page, props.exportFormat);
   return (
-    <PrintMode value={state}>
+    <PrintMode value={paper ? "paper" : null}>
       <PdfLayout value={props.exportFormat === "pdf"}>
         <PageBody {...props} />
       </PdfLayout>
@@ -427,6 +582,7 @@ function PageBody({
   waiting,
   exportFormat,
   only,
+  pictureWidth,
   eyebrow,
   period,
   entity,
@@ -443,6 +599,8 @@ function PageBody({
    * (`<section>.<block>`), as Present draws one step of the page.
    */
   only?: ReadonlySet<string>;
+  /** The width of the one block of a picture, as its reader has it. */
+  pictureWidth?: number;
   actions?: ReactNode;
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
@@ -509,6 +667,27 @@ function PageBody({
           : [{ ...section, blocks }];
       }),
     [hideMemberBlocks, page, exportFormat, only, said],
+  );
+  // A page with a statement is one entity's report, and many of its sections
+  // fit only some entities: the empty ones are left out. Present draws a step
+  // for each section, and a guide is read whole.
+  const reports = useBlockReports(
+    waiting === undefined &&
+      (print !== null ||
+        (exportFormat === undefined &&
+          only === undefined &&
+          !guide &&
+          isStatement(page))),
+  );
+  const left = useSectionsLeft({
+    sections,
+    reports,
+    narrowed: narrowedByFilter(page, filters),
+    asked: JSON.stringify([parameter?.value, filters]),
+    paper: print !== null,
+  });
+  const leftTitles = sections.flatMap(({ index, title: name }) =>
+    left.empty.has(index) && name ? [name] : [],
   );
   const actions = useMemo(
     () => [
@@ -585,6 +764,43 @@ function PageBody({
     sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
     waiting || guide || !parameter ? undefined : page,
   );
+  // The page's period and comparison, then its dimension filters and currency,
+  // in the words of its filter chips. A block's picture says them above it.
+  // Dates as the filter bar writes them: "1 Jan – 20 Dec 2026".
+  // Only a file says them, so only a file asks for the brand's date words.
+  const { data: brand } = useQuery({
+    ...brandQuery,
+    enabled: exportFormat !== undefined,
+  });
+  const dateWords = (start: string, end: string) =>
+    periodText(start, end, brand?.locale ?? "en-GB", "short");
+  const filterWords = [
+    ...(dates ?? [
+      `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
+      filters.comparison === null
+        ? "No comparison"
+        : `${sentence(filters.compare)}: ${dateWords(filters.comparison.start, filters.comparison.end)}`,
+    ]),
+    ...Object.entries(filters.dimensions)
+      .filter(([, values]) => values.length > 0)
+      .map(
+        ([name, values]) =>
+          `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
+      ),
+    ...(filters.currency === null ? [] : [`Currency: ${filters.currency}`]),
+  ];
+  const picture =
+    pictureWidth === undefined
+      ? undefined
+      : {
+          words: filterWords,
+          width: pictureWidth,
+          // An entity page's picture says which entity, as its title does.
+          entity:
+            parameter === null ? undefined : (
+              <PictureEntity page={page} filters={filters} />
+            ),
+        };
   // A page with sub pages: its tabs are part of the title's header where the
   // layout puts them there. An entity's header carries its facts on a line of
   // their own, so its tabs stand apart, unless the facts stand inline.
@@ -636,176 +852,209 @@ function PageBody({
     />
   );
   return (
-    <PageDefinition.Provider value={page}>
-      <HintsDrawn.Provider
-        value={
-          exportFormat === undefined && print === null && only === undefined
-        }
-      >
-        <div
-          className={guide ? "guide-reading" : "contents"}
-          data-pdf={exportFormat === "pdf" ? "" : undefined}
-          data-print={print === null ? undefined : ""}
-        >
-          {guide && <OnThisPage entries={contents} folded={false} />}
-          <div
-            className={guide ? "guide-main" : fill ? "fill-page" : "contents"}
+    <CsvScope>
+      <PageDefinition.Provider value={page}>
+        <PictureSheet.Provider value={picture}>
+          <HintsDrawn.Provider
+            value={
+              exportFormat === undefined && print === null && only === undefined
+            }
           >
-            <span hidden data-export-filters>
-              {[
-                ...(dates ?? [
-                  `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                  filters.comparison === null
-                    ? "No comparison"
-                    : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
-                ]),
-                ...Object.entries(filters.dimensions)
-                  .filter(([, values]) => values.length > 0)
-                  .map(
-                    ([name, values]) =>
-                      `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
-                  ),
-                ...(filters.currency === null
-                  ? []
-                  : [`Currency: ${filters.currency}`]),
-              ].join("; ")}
-            </span>
-            {order.map((piece) => (
-              <Fragment key={piece}>
-                {piece === "filters" && !filtersInHead && controls}
-                {piece === "tabs" && !tabsInHead && tabs}
-                {piece === "head" && (
-                  <header
-                    data-dashboard-heading={dashboard && !bar ? "" : undefined}
-                    data-tabs-beside={
-                      tabsInHead && !bar && placed.tabs === "beside"
-                        ? ""
-                        : undefined
-                    }
-                    className={[
-                      bar
-                        ? "fill-bar"
-                        : controls === undefined
-                          ? "mb-(--density-gap)"
-                          : guide
-                            ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-                            : "page-head",
-                      headRow?.classes,
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    data-mb-row={headRow?.name}
-                    data-title-size={headTitle?.size}
-                    data-crumb={headTitle?.crumb}
-                  >
+            <div
+              className={guide ? "guide-reading" : "contents"}
+              data-pdf={exportFormat === "pdf" ? "" : undefined}
+              data-picture={picture === undefined ? undefined : ""}
+              data-print={print === null ? undefined : ""}
+            >
+              {guide && <OnThisPage entries={contents} folded={false} />}
+              <div
+                className={
+                  guide ? "guide-main" : fill ? "fill-page" : "contents"
+                }
+              >
+                <span hidden data-export-filters>
+                  {filterWords.join("; ")}
+                </span>
+                {order.map((piece) => (
+                  <Fragment key={piece}>
+                    {piece === "filters" && !filtersInHead && controls}
+                    {piece === "tabs" && !tabsInHead && tabs}
+                    {piece === "head" && (
+                      <header
+                        data-dashboard-heading={
+                          dashboard && !bar ? "" : undefined
+                        }
+                        data-tabs-beside={
+                          tabsInHead && !bar && placed.tabs === "beside"
+                            ? ""
+                            : undefined
+                        }
+                        className={[
+                          bar
+                            ? "fill-bar"
+                            : controls === undefined
+                              ? "mb-(--density-gap)"
+                              : guide
+                                ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                                : "page-head",
+                          headRow?.classes,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        data-mb-row={headRow?.name}
+                        data-title-size={headTitle?.size}
+                        data-crumb={headTitle?.crumb}
+                      >
+                        <div
+                          className={
+                            bar
+                              ? "fill-title"
+                              : guide
+                                ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                                : "page-head-title"
+                          }
+                        >
+                          {title}
+                        </div>
+                        {headerActions}
+                        {tabsInHead && tabs}
+                        {filtersInHead && controls}
+                      </header>
+                    )}
+                  </Fragment>
+                ))}
+                {waiting}
+                {waiting === undefined && selectedSections.length === 0 && (
+                  <EmptyState title="This page has no sections">
+                    Add a section to the page's file to show something here.
+                  </EmptyState>
+                )}
+                {waiting === undefined && sections.length > 0 && (
+                  <PageFailureNotices>
                     <div
                       className={
-                        bar
-                          ? "fill-title"
-                          : guide
-                            ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
-                            : "page-head-title"
+                        guide
+                          ? "block-stack prose flex flex-col"
+                          : `block-stack flex flex-col ${reports === null ? "" : "relative"}`
                       }
                     >
-                      {title}
-                    </div>
-                    {headerActions}
-                    {tabsInHead && tabs}
-                    {filtersInHead && controls}
-                  </header>
-                )}
-              </Fragment>
-            ))}
-            {waiting}
-            {waiting === undefined && selectedSections.length === 0 && (
-              <EmptyState title="This page has no sections">
-                Add a section to the page's file to show something here.
-              </EmptyState>
-            )}
-            {waiting === undefined && sections.length > 0 && (
-              <PageFailureNotices>
-                <div
-                  className={
-                    guide
-                      ? "block-stack prose flex flex-col"
-                      : "block-stack flex flex-col"
-                  }
-                >
-                  {sections.map((section) => (
-                    <ReportSection
-                      key={JSON.stringify([
-                        page.path,
-                        section.title,
-                        section.index,
-                      ])}
-                      id={`${page.path} ${String(section.index)}`}
-                      breakdowns={section.blocks.some(({ block }) =>
-                        tilesBreakDown(inputsOf(block.kpi_tiles)),
-                      )}
-                      title={section.title}
-                      hint={section.hint}
-                      anchor={anchors.get(section.index)}
-                      left={
-                        print !== null &&
-                        section.blocks.length > 0 &&
-                        section.blocks.every(({ index }) =>
-                          print.empty.has(
-                            `${String(section.index)}.${String(index)}`,
-                          ),
-                        )
-                      }
-                      dashboard={dashboard}
-                      guide={guide}
-                      interactive={
-                        !guide &&
-                        controls !== undefined &&
-                        exportFormat === undefined
-                      }
-                    >
-                      {sectionRows(section, dashboard).map((row) => {
-                        const rendered = row.blocks.map(
-                          ({ name, inputs, index }) => (
-                            <PageBlock
-                              key={`${name}${String(index)}`}
-                              blocks={blocks}
-                              name={name}
-                              inputs={inputs}
-                              place={{ section: section.index, block: index }}
-                              metricSearch={metricSearch}
-                              areas={page.areas}
-                              recordTypes={page.record_types}
-                              hasNaming={hasNaming}
-                              filters={filters}
-                              filtered={page.filters.length > 0}
-                              parameter={parameter}
-                              theme={theme}
-                              actions={actions}
-                            />
-                          ),
-                        );
-                        return row.metrics > 0 ? (
-                          <div
-                            key={row.key}
-                            data-metric-count={row.metrics}
-                            className="dashboard-metrics col-span-full"
+                      <Say.Provider value={reports?.say}>
+                        {sections.map((section) => (
+                          <PictureSection.Provider
+                            key={JSON.stringify([
+                              page.path,
+                              section.title,
+                              section.index,
+                            ])}
+                            value={section.title}
                           >
-                            <DashboardTiles.Provider value={true}>
-                              {rendered}
-                            </DashboardTiles.Provider>
-                          </div>
+                            <ReportSection
+                              id={`${page.path} ${String(section.index)}`}
+                              breakdowns={section.blocks.some(({ block }) =>
+                                tilesBreakDown(inputsOf(block.kpi_tiles)),
+                              )}
+                              title={section.title}
+                              hint={section.hint}
+                              anchor={anchors.get(section.index)}
+                              left={left.empty.has(section.index)}
+                              held={left.held.has(section.index)}
+                              dashboard={dashboard}
+                              guide={guide}
+                              interactive={
+                                !guide &&
+                                controls !== undefined &&
+                                exportFormat === undefined
+                              }
+                            >
+                              {sectionRows(section, dashboard).map((row) => {
+                                const rendered = row.blocks.map(
+                                  ({ name, inputs, index }) => (
+                                    <PageBlock
+                                      key={`${name}${String(index)}`}
+                                      blocks={blocks}
+                                      name={name}
+                                      inputs={inputs}
+                                      place={{
+                                        section: section.index,
+                                        block: index,
+                                      }}
+                                      metricSearch={metricSearch}
+                                      areas={page.areas}
+                                      recordTypes={page.record_types}
+                                      hasNaming={hasNaming}
+                                      filters={filters}
+                                      filtered={page.filters.length > 0}
+                                      parameter={parameter}
+                                      theme={theme}
+                                      actions={actions}
+                                    />
+                                  ),
+                                );
+                                // A grid of one block's tiles is that block's
+                                // picture; tiles of several blocks are no one block.
+                                const [alone, ...others] = row.blocks;
+                                const gridPicture =
+                                  alone !== undefined &&
+                                  others.length === 0 &&
+                                  picturable(page, alone.name, alone.inputs)
+                                    ? {
+                                        place: `${String(section.index)}.${String(alone.index)}`,
+                                        name: section.title ?? "Numbers",
+                                      }
+                                    : undefined;
+                                return row.metrics > 0 ? (
+                                  // Tiles that share a grid share one download.
+                                  <BlockCsv
+                                    key={row.key}
+                                    name={section.title ?? "Numbers"}
+                                    inputs={NO_INPUTS}
+                                    picture={gridPicture}
+                                    className="col-span-full -mb-2"
+                                  >
+                                    <div
+                                      data-metric-count={row.metrics}
+                                      className="dashboard-metrics col-span-full"
+                                    >
+                                      <DashboardTiles.Provider value={true}>
+                                        {rendered}
+                                      </DashboardTiles.Provider>
+                                    </div>
+                                  </BlockCsv>
+                                ) : (
+                                  rendered
+                                );
+                              })}
+                            </ReportSection>
+                          </PictureSection.Provider>
+                        ))}
+                        {/* One line in one place: that sections are still read, then which had nothing. The PDF names none. */}
+                        {left.reading &&
+                        (left.held.size > 0 || leftTitles.length > 0) ? (
+                          <Loading what="the rest of the report" />
                         ) : (
-                          rendered
-                        );
-                      })}
-                    </ReportSection>
-                  ))}
-                </div>
-              </PageFailureNotices>
-            )}
-          </div>
-        </div>
-      </HintsDrawn.Provider>
-    </PageDefinition.Provider>
+                          leftTitles.length > 0 &&
+                          print === null && (
+                            <p
+                              data-sections-empty
+                              className="border-t border-border pt-4 text-ink-secondary"
+                            >
+                              <strong className="font-semibold">
+                                Nothing in this period:
+                              </strong>{" "}
+                              {leftTitles.join(", ")}
+                            </p>
+                          )
+                        )}
+                      </Say.Provider>
+                    </div>
+                  </PageFailureNotices>
+                )}
+              </div>
+            </div>
+          </HintsDrawn.Provider>
+        </PictureSheet.Provider>
+      </PageDefinition.Provider>
+    </CsvScope>
   );
 }
 
@@ -891,25 +1140,29 @@ export function PinnedBlock({
   if (entry === undefined) return null;
   const [name, inputs] = entry;
   return (
-    <PageDefinition.Provider value={page}>
-      <BlockChoicesContext.Provider value={choices}>
-        <div className="grid grid-cols-1">
-          <PageBlock
-            blocks={blocks}
-            name={name}
-            inputs={inputs}
-            place={{ section, block: index }}
-            areas={page.areas}
-            recordTypes={page.record_types}
-            hasNaming={false}
-            filters={filters}
-            filtered={page.filters.length > 0}
-            parameter={page.parameter}
-            theme={theme}
-            actions={[]}
-          />
-        </div>
-      </BlockChoicesContext.Provider>
-    </PageDefinition.Provider>
+    // A block shown away from its page, in a space or a map's place, offers
+    // no picture: the export names a block of the page on screen.
+    <PictureScope.Provider value={undefined}>
+      <PageDefinition.Provider value={page}>
+        <BlockChoicesContext.Provider value={choices}>
+          <div className="grid grid-cols-1">
+            <PageBlock
+              blocks={blocks}
+              name={name}
+              inputs={inputs}
+              place={{ section, block: index }}
+              areas={page.areas}
+              recordTypes={page.record_types}
+              hasNaming={false}
+              filters={filters}
+              filtered={page.filters.length > 0}
+              parameter={page.parameter}
+              theme={theme}
+              actions={[]}
+            />
+          </div>
+        </BlockChoicesContext.Provider>
+      </PageDefinition.Provider>
+    </PictureScope.Provider>
   );
 }

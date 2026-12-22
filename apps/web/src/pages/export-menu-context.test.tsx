@@ -230,9 +230,10 @@ it("opens the demo formats without a request and sends the selected period and c
 });
 
 it("stays open when a real click focuses the trigger and the panel takes focus", () => {
+  // A picture is a block's, from its own download: the page's menu leaves it out.
   show({
     ...original,
-    page: { ...original.page, exports: ["markdown", "pdf"] },
+    page: { ...original.page, exports: ["markdown", "pdf", "png"] },
   });
   const trigger = [...document.querySelectorAll("button")].find(
     (entry) => entry.textContent === "Export",

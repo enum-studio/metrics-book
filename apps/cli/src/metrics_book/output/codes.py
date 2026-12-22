@@ -1132,6 +1132,13 @@ AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
 
 PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
 PAGES_EXPORT_OFF: Final = "pages.export_off"
+PAGES_EXPORT_TOO_MANY: Final = "pages.export_too_many"
+# What the api refuses of a page's export: `mb page export` answers with its code.
+PAGES_EXPORT_CODES: Final = (
+    PAGES_EXPORT_NOT_YET,
+    PAGES_EXPORT_OFF,
+    PAGES_EXPORT_TOO_MANY,
+)
 PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
 PAGE_MANY_QUERIES: Final = "page.many_queries"
 

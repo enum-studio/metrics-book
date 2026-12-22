@@ -1,3 +1,7 @@
+import { PICTURE_WIDTHS } from "@metrics-book/charts/block-view";
+
+export { PICTURE_WIDTHS };
+
 export function previewParameters(
   search: string,
   kind: "report" | "page" = "report",
@@ -5,7 +9,11 @@ export function previewParameters(
   path: string;
   theme: "light" | "dark";
   filters?: Record<string, string | string[]>;
-  exportFormat?: "pdf" | "pptx";
+  exportFormat?: "pdf" | "pptx" | "png";
+  /** A picture's one block, by its place on the page: `<section>.<block>`. */
+  block?: string;
+  /** How wide that block is drawn, in pixels. */
+  width?: number;
 } {
   const parameters = new URLSearchParams(search);
   const path = parameters.get("path");
@@ -13,9 +21,11 @@ export function previewParameters(
   const keys = [...parameters.keys()];
   const allowed =
     kind === "page"
-      ? ["path", "theme", "filters", "export"]
+      ? ["path", "theme", "filters", "export", "block", "width"]
       : ["path", "theme"];
   const format = parameters.get("export");
+  const block = parameters.get("block");
+  const width = parameters.get("width");
   if (
     new Set(keys).size !== keys.length ||
     keys.some((key) => !allowed.includes(key)) ||
@@ -25,7 +35,19 @@ export function previewParameters(
     path.split("/").some((part) => ["", ".", ".."].includes(part)) ||
     path.includes("..") ||
     (theme !== "light" && theme !== "dark") ||
-    (format !== null && format !== "pdf" && format !== "pptx")
+    (format !== null &&
+      format !== "pdf" &&
+      format !== "pptx" &&
+      format !== "png") ||
+    // A picture names its one block and its width, and only a picture does.
+    (format === "png") !== (block !== null) ||
+    (block !== null) !== (width !== null) ||
+    (width !== null &&
+      (!/^[1-9][0-9]{2,3}$/u.test(width) ||
+        Number(width) < PICTURE_WIDTHS.least ||
+        Number(width) > PICTURE_WIDTHS.most)) ||
+    (block !== null &&
+      !/^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/u.test(block))
   )
     throw new Error("Choose a report path and light or dark theme.");
   const raw = parameters.get("filters");
@@ -52,11 +74,12 @@ export function previewParameters(
     theme,
     ...(filters === undefined ? {} : { filters }),
     ...(format === null ? {} : { exportFormat: format }),
+    ...(block === null ? {} : { block, width: Number(width) }),
   };
 }
 
 export function previewReferenceDate(
-  format: "pdf" | "pptx" | undefined,
+  format: "pdf" | "pptx" | "png" | undefined,
   referenceDate: string | undefined,
 ) {
   if (!format) return new Date().toISOString().slice(0, 10);

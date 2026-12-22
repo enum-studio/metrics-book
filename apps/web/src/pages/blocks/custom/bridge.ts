@@ -9,6 +9,7 @@ import {
   type Confirm,
 } from "../../../reports/calls";
 import type { BlockProps } from "../types";
+import { scriptCsv } from "./csv";
 import {
   choiceRefusal,
   DRAWING_CONTRACT,
@@ -272,6 +273,8 @@ export function blockPlugin(
     records?: readonly string[];
     /** The actions this reader may run, of those the page declares. */
     offered?: readonly string[];
+    /** Hears the file a script offers with `mb.csv`. */
+    csv?: (text: string) => void;
   } = {},
   drawn: DrawnChoices & {
     /** Takes the height the drawing asks for; absent, the frame keeps its own. */
@@ -296,7 +299,7 @@ export function blockPlugin(
     ) => MetricChange | undefined;
   } = {},
 ): Plugin {
-  const { records = [], offered = [] } = reads;
+  const { records = [], offered = [], csv } = reads;
   const {
     chosen = {},
     choices = {},
@@ -476,6 +479,14 @@ export function blockPlugin(
             return height;
           },
         },
+        // Nothing is saved until the person presses the block's button.
+        csv: {
+          frame: true,
+          handler: (request: unknown) => {
+            csv?.(scriptCsv(request));
+            return Promise.resolve(null);
+          },
+        },
       },
       middleware: [
         {
@@ -506,6 +517,7 @@ export function blockPlugin(
       const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
       const records = (type, keys) => context.call("block.records", {type, keys});
       const recordList = (type, filter) => context.call("block.recordList", {type, filter});
+      const csv = rows => context.call("block.csv", rows);
       // The reader's presses in this frame, told on a port that stays in this
       // closure (hearPresses). This runs before the script, whose own events are
       // not trusted, so what it needs is taken now, before the script can
@@ -618,7 +630,7 @@ export function blockPlugin(
         if (update.inputs !== undefined) block.inputs = update.inputs;
         for (const draw of [...listeners]) void run(draw);
       });
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, format, meaning, metric, change, contract: data.contract });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, csv, choose, fit, onData, format, meaning, metric, change, contract: data.contract });
       context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;

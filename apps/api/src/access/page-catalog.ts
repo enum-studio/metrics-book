@@ -76,7 +76,9 @@ export const navigationTeams = z
   .array(z.string().regex(/^[a-z][a-z0-9_]*$/u))
   .min(1)
   .refine((teams) => new Set(teams).size === teams.length);
-const exportsSchema = z.array(z.enum(["present", "markdown", "pdf", "pptx"]));
+const exportsSchema = z.array(
+  z.enum(["present", "markdown", "pdf", "pptx", "png"]),
+);
 const filter = z
   .strictObject({
     name,

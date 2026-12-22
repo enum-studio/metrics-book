@@ -1,5 +1,6 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { GUIDE_FIGURES, GUIDE_WORDS } from "@metrics-book/charts/block-view";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -7,7 +8,7 @@ import {
   createAnonymousLimits,
   type AnonymousLimits,
 } from "../http/anonymous-limits.js";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import {
@@ -61,6 +62,31 @@ const pages: PageCatalog = {
         {
           blocks: [
             { prose: { text: "Public prose" } },
+            { kpi_tiles: { metrics: [RULE.metric] } },
+          ],
+        },
+      ],
+    },
+    {
+      // A picture's page: the prose is the PDF's alone, each number a picture.
+      path: "sales/pictures",
+      title: "Pictures",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Pictures",
+      kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: ["period"],
+      exports: ["markdown", "pdf", "png"],
+      csv: true,
+      sections: [
+        {
+          blocks: [
+            { prose: { text: "Public prose", exports: ["pdf"] } },
             { kpi_tiles: { metrics: [RULE.metric] } },
           ],
         },
@@ -251,6 +277,14 @@ beforeAll(async () => {
   fixture = await alertFixture();
   cookie = await signIn(fixture.built, ["viewer"]);
 }, 180_000);
+// One person queues three file exports at a time: a test's own stay behind it,
+// so the next test starts with none waiting.
+afterEach(async () => {
+  await migrator.query(
+    "update page_export set status='failed',reason='render_failed' where status in ('pending','running')",
+  );
+});
+
 afterAll(async () => {
   await fixture.close();
 });
@@ -325,7 +359,7 @@ it("admits only synchronous anonymous exports under the page and dataset policie
     });
     expect(runtime.reads).toEqual([]);
 
-    for (const format of ["pdf", "pptx"]) {
+    for (const format of ["pdf", "pptx", "png"]) {
       const response = await post(app, "sales/overview", null, format);
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ error: "forbidden" });
@@ -533,6 +567,320 @@ it.each(["pdf", "pptx"])(
     expect(runtime.reads).toEqual([]);
   },
 );
+
+const picture = (
+  app: ReturnType<typeof createApp>,
+  body: Record<string, unknown>,
+  path = "sales/pictures",
+) =>
+  from(app, `/api/v1/pages/${path}/export`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      cookie,
+      origin: BASE,
+    },
+    body: JSON.stringify(body),
+  });
+
+it("queues a block's picture with that block alone, without running data queries", async () => {
+  const { app, runtime } = application();
+  const queued = await picture(app, {
+    format: "png",
+    block: "0.1",
+    width: 343,
+    window_width: 390,
+    theme: "dark",
+  });
+  expect(queued.status).toBe(202);
+  const { export_id } = z
+    .object({ export_id: z.uuid() })
+    .parse(await queued.json());
+  const { rows } = await migrator.query<{
+    format: string;
+    block: string | null;
+    width: number | null;
+    window_width: number | null;
+    theme: string;
+    datasets: string[];
+  }>(
+    "select format,block,width,window_width,theme,datasets from page_export where id=$1",
+    [export_id],
+  );
+  // The renderer draws the prose too, so the number keeps its place there.
+  expect(rows).toEqual([
+    {
+      format: "png",
+      block: "0.1",
+      width: 343,
+      window_width: 390,
+      theme: "dark",
+      datasets: [RULE.metric.dataset],
+    },
+  ]);
+  expect(runtime.reads).toEqual([]);
+});
+
+it("lays a picture out for a window that suits its width when none is named", async () => {
+  const { app } = application();
+  for (const [width, expected] of [
+    [343, 343],
+    [560, 1280],
+    [1900, 1900],
+  ]) {
+    const queued = await picture(app, {
+      format: "png",
+      block: "0.1",
+      width,
+      theme: "light",
+    });
+    const { export_id } = z
+      .object({ export_id: z.uuid() })
+      .parse(await queued.json());
+    const { rows } = await migrator.query(
+      "select window_width from page_export where id=$1",
+      [export_id],
+    );
+    expect(rows).toEqual([{ window_width: expected }]);
+  }
+});
+
+it.each([
+  ["a choice its block does not offer", "kpi_tiles.0.1.unfolded", "1"],
+  ["a choice of a block that is not there", "trend.0.1.metric", "x.y"],
+])("refuses a picture that names %s", async (_name, key, value) => {
+  const { app, runtime } = application();
+  const refused = await picture(app, {
+    format: "png",
+    block: "0.1",
+    width: 900,
+    theme: "light",
+    filters: { [key]: value },
+  });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: "pages.choice_not_offered",
+    field: `filters.${key}`,
+  });
+  expect(runtime.reads).toEqual([]);
+  const { rows } = await migrator.query<{ decision: string }>(
+    "select decision from audit_event where action='export' and resource_id='page:sales/pictures' and status='pages.choice_not_offered'",
+  );
+  expect(rows.length).toBeGreaterThan(0);
+  expect(new Set(rows.map((row) => row.decision))).toEqual(new Set(["deny"]));
+});
+
+it.each([
+  [
+    "no block for a picture",
+    { format: "png", width: 900, theme: "light" },
+    400,
+    "pages.export_block_needed",
+  ],
+  [
+    "a block for another format",
+    { format: "pdf", block: "0.1" },
+    400,
+    "pages.export_block_unused",
+  ],
+  [
+    "a place that names no block",
+    { format: "png", block: "3.0", width: 900, theme: "light" },
+    400,
+    "pages.export_block_unknown",
+  ],
+  [
+    "a block whose exports leave png out",
+    { format: "png", block: "0.0", width: 900, theme: "light" },
+    403,
+    "pages.export_block_left_out",
+  ],
+] as const)(
+  "refuses %s before queuing a file",
+  async (_name, body, status, error) => {
+    const { app, runtime } = application();
+    const before = await migrator.query("select count(*) from page_export");
+    const refused = await picture(app, body);
+    expect(refused.status).toBe(status);
+    expect(await refused.json()).toMatchObject({ error, field: "block" });
+    expect(
+      (await migrator.query("select count(*) from page_export")).rows,
+    ).toEqual(before.rows);
+    expect(runtime.reads).toEqual([]);
+    // A block the picture may not draw is a denial in the audit, with the
+    // refusal's code, as the other refusals of the export are.
+    if (
+      error === "pages.export_block_unknown" ||
+      error === "pages.export_block_left_out"
+    ) {
+      const { rows } = await migrator.query<{ decision: string }>(
+        "select decision from audit_event where action='export' and resource_id='page:sales/pictures' and status=$1",
+        [error],
+      );
+      expect(rows.length).toBeGreaterThan(0);
+      expect(new Set(rows.map((row) => row.decision))).toEqual(
+        new Set(["deny"]),
+      );
+    }
+  },
+);
+
+it.each([
+  ["no width", { format: "png", block: "0.1", theme: "light" }, "needed"],
+  [
+    "a width for a PDF",
+    { format: "pdf", width: 900, theme: "light" },
+    "unused",
+  ],
+  [
+    "a width under 160",
+    { format: "png", block: "0.1", width: 159, theme: "dark" },
+    "invalid",
+  ],
+  [
+    "a width over 2000",
+    { format: "png", block: "0.1", width: 2001, theme: "dark" },
+    "invalid",
+  ],
+  [
+    "a fractional width",
+    { format: "png", block: "0.1", width: 343.5, theme: "dark" },
+    "invalid",
+  ],
+] as const)("refuses %s before queuing a file", async (_name, body, kind) => {
+  const { app, runtime } = application();
+  const before = await migrator.query("select count(*) from page_export");
+  const refused = await picture(app, body);
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: `pages.export_width_${kind}`,
+    field: "width",
+  });
+  expect(
+    (await migrator.query("select count(*) from page_export")).rows,
+  ).toEqual(before.rows);
+  expect(runtime.reads).toEqual([]);
+});
+
+it.each([
+  ["a window for a PDF", { format: "pdf", window_width: 900 }, "unused"],
+  ["a window under 320", { window_width: 319 }, "invalid"],
+  ["a window over 4000", { window_width: 4001 }, "invalid"],
+  ["a fractional window", { window_width: 1280.5 }, "invalid"],
+] as const)("refuses %s before queuing a file", async (_name, body, kind) => {
+  const { app } = application();
+  const refused = await picture(app, {
+    ...(kind === "invalid" && { format: "png", block: "0.1", width: 900 }),
+    theme: "light",
+    ...body,
+  });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: `pages.export_width_${kind}`,
+    field: "window_width",
+  });
+});
+
+it("refuses a picture without a theme, and a theme that is neither light nor dark", async () => {
+  const { app } = application();
+  const without = await picture(app, {
+    format: "png",
+    block: "0.1",
+    width: 900,
+  });
+  expect(without.status).toBe(400);
+  expect(await without.json()).toMatchObject({
+    error: "pages.export_theme_needed",
+    field: "theme",
+  });
+  const sepia = await picture(app, {
+    format: "png",
+    block: "0.1",
+    width: 900,
+    theme: "sepia",
+  });
+  expect(sepia.status).toBe(400);
+  expect(await sepia.json()).toMatchObject({ error: "invalid_input" });
+});
+
+// One list, whatever page the block stands on: a guide's figures and words.
+it.each([...GUIDE_FIGURES, ...GUIDE_WORDS])(
+  "refuses a picture of a %s block, and audits the denial",
+  async (kind) => {
+    const page = pages.pages.find(({ path }) => path === "sales/pictures");
+    if (page === undefined) throw new Error("Missing test page");
+    const { sections } = page;
+    const inputs = {
+      metric: RULE.metric,
+      metrics: [RULE.metric],
+      text: "Public prose",
+      exports: ["png" as const],
+    };
+    page.sections = [{ blocks: [{ [kind]: inputs }] }];
+    try {
+      const { app } = application();
+      const denials = async () =>
+        Number(
+          (
+            await migrator.query<{ count: string }>(
+              "select count(*) from audit_event where action='export' and decision='deny' and resource_id='page:sales/pictures' and status='pages.export_block_left_out'",
+            )
+          ).rows[0]?.count,
+        );
+      const before = await denials();
+      const refused = await picture(app, {
+        format: "png",
+        block: "0.0",
+        width: 900,
+        theme: "light",
+      });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({
+        error: "pages.export_block_left_out",
+        field: "block",
+        value: "0.0",
+      });
+      expect(await denials()).toBe(before + 1);
+    } finally {
+      page.sections = sections;
+    }
+  },
+);
+
+it("refuses a picture of a block the reader may not query, and one of a page without png", async () => {
+  const policy = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: [viewer]
+`,
+  });
+  try {
+    const { app } = application(createAuthorizer(policy.url));
+    const hidden = await picture(app, {
+      format: "png",
+      block: "0.1",
+      width: 900,
+      theme: "light",
+    });
+    expect(hidden.status).toBe(403);
+    expect(await hidden.json()).toMatchObject({
+      error: "pages.export_block_left_out",
+      suggestion:
+        "No block of this page can be downloaded as a picture; export the page as a PDF.",
+    });
+  } finally {
+    policy.close();
+  }
+  const { app } = application();
+  const off = await picture(
+    app,
+    { format: "png", block: "0.1", width: 900, theme: "light" },
+    "sales/overview",
+  );
+  expect(off.status).toBe(403);
+  expect(await off.json()).toMatchObject({ error: "pages.export_off" });
+});
 
 it("pins the period of a dataset only an entity page's header measures", async () => {
   const { app } = application();

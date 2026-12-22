@@ -1,3 +1,4 @@
+import { PictureChoice } from "../block-image";
 import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -67,7 +68,7 @@ import {
 } from "../../../shell/data-table";
 import { Explained } from "../../../shell/explained";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
-import { Loading } from "../../../shell/states";
+import { Loading, useSays } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
 import { readable, shownName } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
@@ -82,12 +83,16 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
 import { BlockToolsHint } from "../../hint";
+import { gridValue } from "../../../charts/compact-value";
+import { Figure, RowPage } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import {
   BlockChoicesContext,
+  useBlockViews,
   useChosenRead,
+  usePicturedViews,
   useTableSplit,
 } from "../../block-choices";
 import { withTableSplit } from "../../filters";
@@ -111,6 +116,8 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
+import { countColumns, NO_COUNTS, withZeroCounts } from "./counts";
+import { isStatement } from "../../empty-sections";
 import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import {
@@ -132,7 +139,6 @@ import {
   isZero,
   usePdfLayout,
   usePrintMode,
-  useReportEmpty,
 } from "../../print-mode";
 import {
   usePageDrawnMetrics,
@@ -200,8 +206,8 @@ function SplitTable({
   const { parameter, place } = asked;
   // A script that listens (mb.onData) keeps the table's controls and notes
   // around its drawing. One that does not gets what a drawing had before them:
-  // its answer as it was read, and nothing said around it but the download and
-  // the large view. Only its frame says which it is, and not back again.
+  // its answer as it was read, and nothing said around it but the download, the
+  // page's own hint and the large view. Only its frame says which it is, and not back again.
   const script = drawingScript(asked.inputs);
   const [heard, setHeard] = useState<{ script: string; listens: boolean }>();
   const onListening = useCallback(
@@ -303,7 +309,17 @@ function SplitTable({
     place === undefined
       ? `table.${String(inputs.rows)}.`
       : `table.${String(place.section)}.${String(place.block)}.`;
-  const state = inputsOf(search);
+  // A picture has no address: it draws the table as its reader had it.
+  const pictured = usePicturedViews("table");
+  const state =
+    pictured === undefined
+      ? inputsOf(search)
+      : Object.fromEntries(
+          Object.entries(pictured).map(([view, value]) => [
+            `${prefix}${view}`,
+            value,
+          ]),
+        );
   const term = text(state[`${prefix}search`]);
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
@@ -529,7 +545,36 @@ function SplitTable({
       ? [{ value: "mine", title: "Mine", matches: mine }]
       : []),
   ];
-  const rows = answer.data?.rows ?? [];
+  const chosenSegment = choices.find(({ value }) => value === segment);
+  // What of the address the table follows; a sort it does not have is no choice.
+  const followsSort = requested === "" || requestedSort !== "";
+  useBlockViews("table", {
+    sort: requestedSort || undefined,
+    direction:
+      followsSort && state[`${prefix}direction`] !== undefined
+        ? descending
+          ? "desc"
+          : "asc"
+        : undefined,
+    page: pageNumber >= 1 ? String(Math.floor(pageNumber)) : undefined,
+    segment: chosenSegment === undefined ? undefined : segment || undefined,
+    search: (inputs.search === true && term) || undefined,
+  });
+  const readRows = answer.data?.rows ?? [];
+  // A statement's table reads a missing count beside another count as 0. A
+  // script that does not listen gets its answer as it was read.
+  const counts =
+    page !== undefined && isStatement(page) && !plain
+      ? countColumns(
+          declared,
+          answer.data?.tags,
+          (column) => withheld(column) !== undefined,
+        )
+      : NO_COUNTS;
+  const rows =
+    counts.filled.length === 0
+      ? readRows
+      : readRows.map((row) => withZeroCounts(row, counts));
   // A date column reads as a date, and the row field's as months where its groups
   // are months (see `dateWords`); the rows keep the stored value.
   const dateColumns = new Map<string, ReturnType<typeof dateWords>>();
@@ -576,32 +621,42 @@ function SplitTable({
       ? { ...partsQuery, enabled: false }
       : partsQuery,
   );
-  // A printed table leaves out a column with no value in any row, and the
-  // block is left out when only its row key remains. A zero is a value, and a
-  // column withheld from this reader prints marked, as it shows.
-  const printed =
-    print === null
-      ? declared
-      : declared.filter(
-          (column, index) =>
-            index === 0 ||
-            column.kind === "record" ||
-            withheld(column) !== undefined ||
-            rows.some(
-              (row) =>
-                !isEmptyValue(row[column.name]) &&
-                !(column.hideWhenAllZero === true && isZero(row[column.name])),
-            ),
-        );
-  useReportEmpty(
-    place === undefined
-      ? undefined
-      : `${String(place.section)}.${String(place.block)}`,
-    print !== null &&
-      !plain &&
-      answer.data !== undefined &&
-      (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
+  // The columns that hold a value in some row. A zero is a value, except on
+  // paper where its column asks to be left out, and a column withheld from this
+  // reader stays marked, as it shows.
+  const valued = declared.filter(
+    (column, index) =>
+      index === 0 ||
+      column.kind === "record" ||
+      withheld(column) !== undefined ||
+      readRows.some(
+        (row) =>
+          !isEmptyValue(row[column.name]) &&
+          !(
+            print !== null &&
+            column.hideWhenAllZero === true &&
+            isZero(row[column.name])
+          ),
+      ),
   );
+  // A printed table leaves out the other columns.
+  const printed = print === null ? declared : valued;
+  // The table has nothing to show: no rows, or rows with no value beside their
+  // key. A withheld column may have had rows, and a script that does not listen
+  // has its own words for none. Paper leaves such a table out. The screen names
+  // its section as empty "in this period", so there it stays where it leaves the
+  // period alone, or where the split it opens on may have rows.
+  const datesText = tableDatesText(inputs);
+  /** Whether the page's period leaves the rows alone. */
+  const undated = datesText !== undefined;
+  const nothing =
+    !plain &&
+    answer.data !== undefined &&
+    (readRows.length === 0
+      ? answer.data.withheld === undefined
+      : declared.length > 1 && valued.length === 1) &&
+    (print !== null ||
+      (!undated && (splits.length < 2 || inputs.rows === splits[0]?.rows)));
   const matches = (row: TableRow, column: string) =>
     valueMatches(
       term,
@@ -616,8 +671,7 @@ function SplitTable({
       (shownLabel !== undefined && matches(row, shownLabel)),
   );
   const selected = searched.filter(
-    (row) =>
-      choices.find((choice) => choice.value === segment)?.matches(row) ?? true,
+    (row) => chosenSegment?.matches(row) ?? true,
   );
   // Sorted by its first column's field, a table follows the project's order of
   // that field's values.
@@ -698,7 +752,7 @@ function SplitTable({
         ? byRecord.slice(offset, offset + size)
         : pageRows;
   const actions =
-    privateViewer === null
+    privateViewer === null || pictured !== undefined
       ? []
       : (page?.actions?.filter(
           (entry) =>
@@ -710,6 +764,14 @@ function SplitTable({
     brand.error ??
     records.find((record) => record.error)?.error ??
     (viewer === null ? person.error : null);
+  // The last answer, kept while another filter is read, says nothing of the next.
+  useSays(
+    stale !== undefined
+      ? "waiting"
+      : nothing && error === null
+        ? "empty"
+        : undefined,
+  );
   const section =
     place === undefined ? undefined : page?.sections[place.section]?.title;
   const frame = {
@@ -737,9 +799,6 @@ function SplitTable({
   if (error) return without(<BlockFailure error={error} />);
   if (!answer.data || !brand.data)
     return without(<Loading what="the table" />, held);
-  const datesText = tableDatesText(inputs);
-  /** Whether the page's period leaves the rows alone. */
-  const undated = datesText !== undefined;
   const narrower = undated
     ? "Narrow a filter"
     : "Narrow the period or a filter";
@@ -761,17 +820,16 @@ function SplitTable({
     ));
   // One that names mb.onData runs on unseen, as it may still say it listens.
   if (!named && refusal !== false) return without(refusal);
-  if (!rows.length && !plain)
-    return print === null
-      ? without(
-          <BlockEmpty filtered>
-            {undated ? "No rows across all dates." : "No rows in this period."}
-          </BlockEmpty>,
-          undefined,
-          // Its script has no rows to say it listens with.
-          true,
-        )
-      : null;
+  if (!rows.length && !plain) {
+    if (print !== null && nothing) return null;
+    const empty = (
+      <BlockEmpty filtered>
+        {undated ? "No rows across all dates." : "No rows in this period."}
+      </BlockEmpty>
+    );
+    // Its script has no rows to say it listens with.
+    return print === null ? without(empty, undefined, true) : empty;
+  }
   // A note or a long text wraps; everything else keeps one line.
   const long = (column: TableColumn) =>
     column.kind === "record"
@@ -841,6 +899,9 @@ function SplitTable({
       {shown}
     </RowsNumber>
   );
+  // A script writes its numbers whole, so what stands around its drawing does.
+  const isShort = (column: TableColumn) =>
+    script === undefined && answer.data.short?.includes(column.name) === true;
   const changed = (column: TableColumn, value: unknown) => {
     if (column.change === undefined) return "";
     const { of, as } = column.change;
@@ -851,6 +912,7 @@ function SplitTable({
         format={answer.data.formats[of.name] ?? null}
         direction={directionOfTags(answer.data.tags?.[of.name])}
         brand={brand.data}
+        short={isShort(column)}
       />
     );
   };
@@ -918,6 +980,20 @@ function SplitTable({
                 semantic_type: answer.data.types[column.name] ?? undefined,
               }),
             );
+    // What stands in the cell: a large number is short, its bar's name is not.
+    const drawn =
+      column.kind === "metric" && number !== null ? (
+        <Figure
+          full={formatted}
+          short={
+            isShort(column)
+              ? gridValue(Number(number), format, brand.data)
+              : null
+          }
+        />
+      ) : (
+        formatted
+      );
     // A value the project described: its name, with its meaning on hover and tap.
     if (
       index === 0 &&
@@ -967,7 +1043,7 @@ function SplitTable({
             <StatusChip status={formatStatus(number, format)}>
               {number === null
                 ? formatted
-                : opens(row, column, index, formatted, groups)}
+                : opens(row, column, index, drawn, groups)}
             </StatusChip>
           </span>
         </div>
@@ -986,7 +1062,7 @@ function SplitTable({
         <StatusChip status={formatStatus(number, format)}>
           {number === null
             ? formatted
-            : opens(row, column, index, formatted, groups)}
+            : opens(row, column, index, drawn, groups)}
         </StatusChip>
       </span>
     ) : index === 0 && formatted === "" ? (
@@ -999,7 +1075,9 @@ function SplitTable({
   // A total comes from its own query, over every row the filters select or,
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
-  const { totals, totalsOf, totalsMissing } = answer.data;
+  const { totalsOf, totalsMissing } = answer.data;
+  const totals =
+    answer.data.totals && withZeroCounts(answer.data.totals, counts);
   const dates =
     datesText === undefined ? undefined : (
       <p
@@ -1034,7 +1112,14 @@ function SplitTable({
       <RowsNumber
         target={behind(column, index, narrow === undefined ? [] : [narrow])}
       >
-        {formatValue(value, format, brand.data)}
+        <Figure
+          full={formatValue(value, format, brand.data)}
+          short={
+            isShort(column)
+              ? gridValue(Number(value), format, brand.data)
+              : null
+          }
+        />
       </RowsNumber>
     );
     return column.bar ? (
@@ -1127,6 +1212,14 @@ function SplitTable({
             : null;
   // One read serves the table, so with every row open its state stands once.
   const stated = allOpen ? shown.find(isOpen) : undefined;
+  /** A row's parts as they are shown, with 0 for a missing count as in the rows. */
+  const countedParts = (
+    parts: ReadonlyMap<string, readonly TableRow[]>,
+    row: TableRow,
+  ) =>
+    (parts.get(partsKey(row, key)) ?? []).map((part) =>
+      withZeroCounts(part, counts),
+    );
   /**
    * An open row's parts, in the order the table's rows have, and what to know
    * of them: the lines drawn under it, on the screen and on paper. Undefined
@@ -1139,8 +1232,8 @@ function SplitTable({
         ? undefined
         : [{ note: partsState, kind: "state" }];
     if (folded.data === undefined || folded.data.cut) return undefined;
-    const { parts, gaps, type } = folded.data;
-    const own = parts.get(partsKey(row, key)) ?? [];
+    const { gaps, type } = folded.data;
+    const own = countedParts(folded.data.parts, row);
     // The last parts beside a newer row: no difference of the two is real.
     const missed = folded.isPlaceholderData
       ? []
@@ -1581,11 +1674,13 @@ function SplitTable({
                     )
                     .map((row) => [
                       text(row[key]),
-                      (readParts.parts.get(partsKey(row, key)) ?? []).map(kept),
+                      countedParts(readParts.parts, row).map(kept),
                     ]),
                 );
           const data = {
             ...answer.data,
+            // How the table itself writes, and no part of what a script reads.
+            short: undefined,
             // A withheld column's format, type and tags stay behind as its
             // values do; its name and heading stand in `withheld`.
             formats: kept(answer.data.formats),
@@ -1602,10 +1697,7 @@ function SplitTable({
                 ]),
               ),
             })),
-            totals:
-              answer.data.totals === undefined
-                ? undefined
-                : kept(answer.data.totals),
+            totals: totals === undefined ? undefined : kept(totals),
             columns: declared.flatMap((column, index) =>
               away.has(column.name)
                 ? []
@@ -1695,7 +1787,7 @@ function SplitTable({
           );
         })();
   if (print !== null || pdf) {
-    // A statement can omit a section with no values. An ordinary PDF keeps
+    // A statement leaves out a table with no values. An ordinary PDF keeps
     // the same columns, rows and record reads as its interactive table.
     if (
       drawing === null &&
@@ -2016,7 +2108,7 @@ function SplitTable({
                       </fieldset>
                     </div>
                   )}
-              {!staticGrouped && dates}
+              {!staticGrouped && pictured === undefined && dates}
               {breakdown !== undefined && (
                 <p role="status" className="sr-only">
                   {partsState}
@@ -2053,11 +2145,12 @@ function SplitTable({
               )}
             </>,
           )}
-          {csv &&
-            refusal === false &&
-            (answer.data.csv === null ||
-            openedCsv !== undefined ||
-            stale !== undefined ? (
+          <div className="ml-auto flex items-center gap-2 empty:hidden">
+            {refusal !== false ? null : !csv ? (
+              <DownloadCsv />
+            ) : answer.data.csv === null ||
+              openedCsv !== undefined ||
+              stale !== undefined ? (
               <DownloadText
                 name={`${label(text(inputs.rows))}.csv`}
                 text={() => tableCsv(answer.data, openedCsv)}
@@ -2069,16 +2162,26 @@ function SplitTable({
               />
             ) : (
               <DownloadCsv csv={answer.data.csv} />
-            ))}
-          {!whole && (
-            <div className="ml-auto flex items-center gap-2">
-              {beside("contents", <BlockToolsHint />)}
-              <LargeViewButton large={large} />
-            </div>
-          )}
+            )}
+            {!whole && (
+              <>
+                <BlockToolsHint />
+                <LargeViewButton large={large} />
+              </>
+            )}
+          </div>
         </div>
       )}
-      {staticGrouped && beside("", dates)}
+      {(staticGrouped || pictured !== undefined) && beside("", dates)}
+      {/* A drawing alone follows neither, so its picture names neither. */}
+      {(drawing === null || listens) && (
+        <>
+          {segment !== "" && chosenSegment !== undefined && (
+            <PictureChoice>{chosenSegment.title}</PictureChoice>
+          )}
+          {term !== "" && <PictureChoice>Rows matching “{term}”</PictureChoice>}
+        </>
+      )}
       {(missingTotalNote || cappedNote || hiddenNote) &&
         beside(
           "space-y-3",
@@ -2173,9 +2276,15 @@ function SplitTable({
                   }
                 }
                 cells={declared.map((column, index) =>
-                  index === 0 && page !== null
-                    ? rowLink(page, cell(row, column, index), true)
-                    : cell(row, column, index),
+                  index === 0 && page !== null ? (
+                    rowLink(page, cell(row, column, index), true)
+                  ) : page === null ? (
+                    cell(row, column, index)
+                  ) : (
+                    <RowPage key={column.name} value={page}>
+                      {cell(row, column, index)}
+                    </RowPage>
+                  ),
                 )}
                 actions={
                   actions.length ? (

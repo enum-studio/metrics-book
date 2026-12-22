@@ -10,6 +10,8 @@ type Asked = { filters?: Record<string, unknown>; blocks?: string[] };
 type Served = {
   asked: Asked[];
   maskBefore: boolean;
+  /** Whether sales are large enough to stand short. */
+  large: boolean;
   downloads: string[];
   /** What a read of records waits for. */
   records: Promise<unknown> | undefined;
@@ -21,6 +23,7 @@ type Served = {
 const served = vi.hoisted((): Served => ({
   asked: [],
   maskBefore: false,
+  large: false,
   downloads: [],
   records: undefined,
   reads: undefined,
@@ -105,7 +108,13 @@ const answer = (fields: string[], records: unknown[][]) => ({
 function answerTo({ filters }: Asked) {
   const asked = String(filters?.[KEY]);
   const split = asked in DATA ? asked : "orders.country";
-  const { now, before } = DATA[split] ?? { now: [], before: [] };
+  const { now: small, before } = DATA[split] ?? { now: [], before: [] };
+  const times = served.large ? 100 : 1;
+  const now = small.map(([name, sales, rate]): Row => [
+    name,
+    sales === null ? null : sales * times,
+    rate,
+  ]);
   const name = split.split(".")[1] ?? "";
   const metrics = ["net_sales", "return_rate"];
   return [
@@ -137,7 +146,7 @@ function answerTo({ filters }: Asked) {
     {
       block: "0.0",
       part: "table_total:shop",
-      answer: answer(metrics, [[2130, 0.14]]),
+      answer: answer(metrics, [[2130 * times, 0.14]]),
     },
     {
       block: "0.0",
@@ -151,10 +160,12 @@ function answerTo({ filters }: Asked) {
 }
 afterEach(() => {
   close();
+  vi.unstubAllGlobals();
   drawn.given.length = 0;
   drawn.quiet = false;
   served.asked.length = 0;
   served.maskBefore = false;
+  served.large = false;
   served.records = undefined;
   served.reads = undefined;
   served.result = "result";
@@ -607,10 +618,14 @@ it("keeps the last drawing, marked as the old one, while another split is read",
   expect(countries()).toEqual(["Denmark", "Sweden", "Malta", "Norway"]);
   expect(stale()?.getAttribute("aria-busy")).toBe("true");
   expect(document.body.textContent).toContain("Loading the table");
+  // A desktop width draws the download's menu as a panel.
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-download]")?.click();
+  });
+  await settle();
   expect(
-    [...document.querySelectorAll("button")].find(
-      (each) => each.textContent === "Download CSV",
-    )?.disabled,
+    document.querySelector<HTMLButtonElement>("button[data-csv]")?.disabled,
   ).toBe(true);
   read.resolve(undefined);
   await settle();
@@ -719,6 +734,21 @@ it("shows a drawn table's Total row and sort control as the table's own", async 
   expect(countries()).toEqual(["Norway", "Malta", "Sweden", "Denmark"]);
 });
 
+it.each([
+  ["the table itself short", {}, /^213[kK]$/u],
+  ["the Total beside a drawing whole", DRAW, /^213,000$/u],
+])("writes %s", async (_, draw, total) => {
+  served.large = true;
+  await open("", { ...TABLE, ...draw });
+  const [name, sales] = rows().at(-1) ?? [];
+  expect(name).toBe("Total");
+  expect(sales).toMatch(total);
+  // The script reads whole numbers, and nothing of how the table writes.
+  if (drawn.given.length === 0) return;
+  expect(lastDrawn().data.rows[0]?.net_sales).toBe(120_000);
+  expect(lastDrawn().data).not.toHaveProperty("short", expect.anything());
+});
+
 const NOTES = {
   rows: "orders.country",
   dataset: "shop",
@@ -787,13 +817,13 @@ const surroundings = () => {
   };
 };
 const ALONE = {
-  text: "Download CSV",
-  controls: ["Download CSV", "View large"],
+  text: "",
+  controls: ["Download", "View large"],
   tables: 0,
 };
 
 it.each([false, true])(
-  "puts nothing but the download and the large view around a script that does not listen (totals: %s)",
+  "puts nothing but the download, the page's hint and the large view around a script that does not listen (totals: %s)",
   async (totals) => {
     await open("?table.0.0.sort=return_rate&table.0.0.search=malta", {
       ...TABLE,
@@ -801,7 +831,11 @@ it.each([false, true])(
       totals,
       hint: "How to read it",
     });
-    expect(surroundings()).toEqual(ALONE);
+    expect(surroundings()).toEqual({
+      ...ALONE,
+      text: "How to read it",
+      controls: ["Download", "About this table", "View large"],
+    });
     // It is given its answer as it was read, whatever the address holds of
     // controls it does not have.
     expect(countries()).toEqual(["Denmark", "Sweden", "Malta", "Norway"]);
