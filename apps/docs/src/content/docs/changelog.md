@@ -29,6 +29,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
 - A partial build that leaves out a view whose SQL changed stops before dbt builds anything (`partial_build_view_skipped`) and names the views to add. The warehouse kept the view's old SQL while the policy tag check read the new, so the check could clear a tag that the old view still showed ([#952](https://github.com/enum-studio/metrics-book/issues/952)).
