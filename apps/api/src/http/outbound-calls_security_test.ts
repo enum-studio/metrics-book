@@ -146,6 +146,10 @@ const FILE_IMPORTS = new Set(
     // What a block offers its reader, against what a picture names. Text in, text out.
     ["@metrics-book/charts/block-view", "services/block-choices.ts", "blockViewOf"],
     ["@metrics-book/charts/block-view", "services/page-exports.ts", "drawnAlone"],
+    // Which guide figures read the guide's 90 days, and those days: names and dates.
+    ["@metrics-book/charts/block-view", "services/page-export-figures.ts", "EXPLAINED"],
+    ["@metrics-book/charts/block-view", "services/page-export-figures.ts", "readsGuidePeriod"],
+    ["@metrics-book/charts/page-filters", "services/page-export-figures.ts", "guideRanges"],
     ["@metrics-book/charts/block-view", "services/page-exports.ts", "PICTURE_WIDTHS"],
     ["@metrics-book/charts/block-view", "services/page-exports.ts", "PICTURE_WINDOWS"],
     ["@metrics-book/charts/block-view", "services/block-choices.ts", "blockViewOffer"],

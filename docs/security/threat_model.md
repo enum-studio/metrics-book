@@ -420,13 +420,17 @@ file and grants no read or write operation.
   included. It is not told how such a run ended otherwise, nor of any other
   run, and never gets live delivery receipts.
 
-- Metrics, datasets and lineage can return refresh evidence for the current
-  serving generation. Reading timestamps requires describe and query on every
+- Metrics, datasets and lineage can return refresh evidence for the serving
+  generation, or the last recorded before it. Reading timestamps requires describe and query on every
   dataset reached by a node and an explicit unscoped dataset in the baked and
   published catalogs. A walk stops at withheld nodes and omits their labels
   and timestamps. No refresh facts are included with delegated export or
-  preview credentials. A stale catalog cannot supply timestamps for another
-  serving generation after publishing or rollback.
+  preview credentials. After a newer publish that no catalog job has recorded,
+  the last recorded dates are still answered; they can only be older than what
+  is served. After a rollback to a run older than the recorded one, with any
+  rollback between the recorded run's publish and the served one's, or with no
+  recorded date, no timestamp is answered: the inputs the caller may see are
+  listed with a null `loaded_at`. The access checks are the same in every case.
 
 - `GET /api/v1/shell` and `GET /api/v1/pages/{path}` authenticate for the API
   resource before validating input, send `Cache-Control: no-store`, and are
@@ -5538,6 +5542,17 @@ the route in `apps/api/src/rest/pages.ts`.
   A picture's bearer reads its one block alone: the page read leaves every other
   block of the page out, so it plans and runs the queries of that block, and of
   an entity page's own header, only.
+  A guide's `equation`, `bridge` and `drivers` read terms their block does not
+  name, which may sit in other datasets. The export finds them as the person,
+  through the catalog's own visibility, and pins only the datasets that person
+  may query, each to its dates (`page-export-figures.ts`). A term outside them
+  is hidden from the renderer as from any reader who may not see it. Its bearer
+  reaches the bridge and drivers routes only for the exact metric and route a
+  block of the export draws (`explained_metrics`), and those routes read
+  through the catalog and query services: the export's datasets, pinned dates,
+  row rules and masks apply. The page's filters and entity do not, on screen
+  either, so a file of these figures alone names none and says
+  "Page filters not applied".
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and
@@ -7963,6 +7978,18 @@ guard in Phase 7.
   that holds a secret value fails the run before dbt builds and before anything
   reaches Postgres. A project that lies there can leave its own model unbuilt, as
   it can by lying in `run_results.json`.
+  The worker keeps the `partial_parse.msgpack` a passed build's dbt left in its
+  target folder (uid 1000) in its own memory, up to 32 MiB, read without
+  following a link, and writes it into the next run's transform and lineage
+  folders before their dbt starts (`dbt_parse.py`). dbt checks every file's
+  hash, the profile, the variables and the environment variables the project
+  read against it, but not that it is what dbt wrote: a file the step altered can give a later run's dbt any parsed SQL. It is
+  kept only for a later run of the same commit in the same project folder, with
+  the same core build, dbt, adapter and their versions, where the step that wrote
+  it ran that commit's own project code, which could put that SQL in its models
+  directly. The file holds the values of the environment variables the project
+  read at parse, so it is also dropped when the run's secret values change. A
+  new worker starts cold, and a benchmark neither keeps nor uses it.
   A selected run builds the marts a sync sends, and one whose `exclude` names
   such a mart is refused (`partial_build_synced_mart_skipped`), so a sync's
   evidence is always its mart's own build and tests.

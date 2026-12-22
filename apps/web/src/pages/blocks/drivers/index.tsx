@@ -8,11 +8,11 @@ import { pointsText, shownName } from "../../../shell/text";
 import { driversQuery } from "../guide/queries";
 import {
   answerRanges,
-  currentGuideRanges,
   isHidden,
   NOT_VISIBLE,
   NotVisible,
   PeriodCaption,
+  useGuideRanges,
   useMetricFormat,
 } from "../guide/value";
 import { useCsvLines } from "../block-csv";
@@ -23,7 +23,7 @@ type Drivers = NonNullable<ReturnType<typeof useDrivers>["data"]>;
 type Term = Extract<Drivers["terms"][number], { visible: true }>;
 
 function useDrivers(ref: { dataset: string; metric: string }) {
-  return useQuery(driversQuery(ref, currentGuideRanges()));
+  return useQuery(driversQuery(ref, useGuideRanges()));
 }
 
 const capitalise = (text: string) =>

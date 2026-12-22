@@ -998,6 +998,24 @@ it("says Data may be late, with no past or within claim, when every load time is
   expect(document.body.textContent).not.toContain("Data is late");
 });
 
+it("warns when no input and no source has any recorded time", async () => {
+  const input = fresh("2026-11-28T09:00:00Z").inputs[0] as ReturnType<
+    typeof fresh
+  >["inputs"][0];
+  await show({
+    ...metric,
+    freshness_target_hours: 36,
+    data_freshness: {
+      transformed_at: null,
+      complete: false,
+      inputs: [{ ...input, loaded_at: null, source_updated_at: null }],
+    },
+  });
+  expect(document.body.textContent).toContain(
+    "Data may be late. No input has a recorded load time.",
+  );
+});
+
 it("says Unknown, not a dash, for an upstream input with no load or source update time", async () => {
   await show({
     ...metric,
