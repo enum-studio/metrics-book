@@ -302,7 +302,7 @@ When a figure is meant to stay whole, such as all partners beside the partners o
 - The check does not ask whether the Page's period reaches each metric. A metric that leaves the date out on purpose, with `of_all`, shows the same number in every period.
 - For the period, write `period: false` on a table, `kpi_tiles` or a `custom` block, as before.
 
-The Page still marks such a figure, meant or not: a small mark beside it gives the reason on hover, focus or tap, such as "Not filtered by Market." Print, the PDF and the PowerPoint write the reason under the block, and so do Markdown and `get_page`. A filter with no value marks nothing. The CSV holds the numbers alone. A figure the api cannot decide for itself, such as one defined with `keep_grains`, is not marked, and `mb check` still decides it.
+The Page still marks such a figure, meant or not: a small mark beside it gives the reason on hover, focus or tap, such as "Not filtered by Market." Print, the PDF and the PowerPoint write the reason under the block, and so do Markdown and `get_page`. A filter with no value marks nothing. A metric with `hidden: true` that a `custom` block lists in `metrics` is not marked, since it is a helper of the script, such as the last day with data. `mb check` still asks for it under `ignores`. The CSV holds the numbers alone. A figure the api cannot decide for itself, such as one defined with `keep_grains`, is not marked, and `mb check` still decides it.
 
 ### Filters narrow each other's lists
 
