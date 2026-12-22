@@ -8,7 +8,8 @@ the shape of the running stack. Needs Docker; one warehouse takes many minutes.
 import json
 import os
 import subprocess
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 import httpx
 from e2e_selection import monthly_metric_sample
 from e2e_support import MB, E2eStack, JobRun, make_project, run, running_stack
+
+from metrics_book.commands.budgets import budget_item
 
 TEST_WAREHOUSES = {
     "test_records_publish_join_and_orphan_keys": ("duckdb", "postgres"),
@@ -50,6 +53,7 @@ TEST_WAREHOUSES = {
         "duckdb",
         "postgres",
     ),
+    "test_a_saved_target_is_served_within_a_minute": ("duckdb", "postgres"),
 }
 
 CENT = Decimal("0.01")
@@ -769,6 +773,65 @@ def test_every_metric_of_every_dataset_answers_by_month_with_a_value(
         f"of {count}, in {len(metrics)} datasets"
     )
     assert problems == []
+
+
+# Martin, 22 December 2026: a saved target is in the plan in under a minute.
+# Postgres serves only marts a run built, so its refresh builds every model:
+# its time is recorded, and bounded only against a stuck run.
+SAVED_TARGET_SECONDS = {"duckdb": 60, "postgres": 300}
+SAVED_TARGET = (
+    "select target_value from marts.fct_planning_base__targets "
+    "where metric_name = 'total_net_sales_excl_vat' "
+    "and period_start_date = '2027-03-01' and dimension_name is null"
+)
+
+
+def test_a_saved_target_is_served_within_a_minute(
+    stack: E2eStack,
+    first_run: JobRun,
+    record_property: Callable[[str, object], None],
+) -> None:
+    """Last of the shared stack's readers here: its run publishes a generation."""
+    assert first_run.status == "passed", first_run.error
+    assert served_rows(stack, SAVED_TARGET) == []
+    admin = stack.signed_in_client("dev@metrics-book.test")
+    item = budget_item("total_net_sales_excl_vat", "2027-03", "123456.78", None, None)
+    saved_at = time.monotonic()
+    saved = admin.post(
+        "/api/v1/actions/set_budget",
+        params={"dry_run": "false"},
+        json={"items": [item]},
+    )
+    assert saved.status_code == 200, saved.text
+    deadline = saved_at + SAVED_TARGET_SECONDS[stack.warehouse]
+    while (
+        not (rows := served_rows(stack, SAVED_TARGET)) and time.monotonic() < deadline
+    ):
+        time.sleep(0.5)
+    seconds = round(time.monotonic() - saved_at, 1)
+    record_property("saved_target_served_seconds", seconds)
+    print(f"{stack.warehouse}: a saved target was served after {seconds} s")
+    assert [[Decimal(str(value)) for value in row] for row in rows] == [
+        [Decimal("123456.78")]
+    ], seconds
+    (refresh,) = stack.sql(
+        "jobs_rw",
+        "metrics_book",
+        "select r.id::text as id, r.status, r.trigger, q.args from run r "
+        "join job_request q on q.run_id = r.id where r.job = 'records_refresh'",
+    )
+    assert (refresh["status"], refresh["trigger"], refresh["args"]) == (
+        "passed",
+        "schedule",
+        {"type": "budget"},
+    )
+    # It is no chain: no alert rule is checked and no sync follows it.
+    assert stack.sql(
+        "migrator",
+        "metrics_book",
+        "select count(*) as checks from alert_check where run_id = %s",
+        (refresh["id"],),
+    ) == [{"checks": 0}]
 
 
 def test_removing_the_template_leaves_a_project_that_passes_every_check(

@@ -1,6 +1,7 @@
 """A saved record of a published type asks for one records_refresh run of that
 type, once its writer commits and has been quiet, and never one per record."""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from runner_support import GIT_SHA
 from testkit.postgres import Database
 
 from metrics_book_runner import records
-from metrics_book_runner.jobs import records_refresh
+from metrics_book_runner.jobs import load, records_refresh
 
 Connection = psycopg.Connection[tuple[Any, ...]]
 
@@ -41,6 +42,30 @@ def save(connection: Connection, name: str, count: int) -> None:
         )
 
 
+def serve(connection: Connection) -> None:
+    """A chain that published, as a stack has after its first run."""
+    run = records.start_run(connection, job="chain", trigger="manual", git_sha=GIT_SHA)
+    records.insert_step(
+        connection,
+        run_id=run,
+        name="publish",
+        kind="publish",
+        started_at=datetime.now(UTC),
+        wall_ms=0,
+        status="passed",
+    )
+    records.finish_run(connection, run, "passed", None)
+
+
+def fresh(connection: Connection) -> None:
+    """Nothing waits and nothing is served, so this test's requests are the only
+    ones the worker sees."""
+    connection.execute("set local role migrator")
+    connection.execute("delete from job_request where completed_at is null")
+    connection.execute("delete from record_publish_change")
+    connection.execute("delete from run_step where kind = 'publish'")
+
+
 def asked(connection: Connection) -> list[tuple[object, str, str]]:
     return connection.execute(
         "select args, trigger, requested_by from job_request where job=%s "
@@ -57,10 +82,7 @@ def test_a_batch_asks_for_one_run_of_its_type_and_one_more_after_it(
         psycopg.connect(testkit_postgres.url("postgres")) as connection,
         connection.transaction(force_rollback=True),
     ):
-        connection.execute("set local role migrator")
-        # Nothing else waits, so the worker takes this test's request.
-        connection.execute("delete from job_request where completed_at is null")
-        connection.execute("delete from record_publish_change")
+        fresh(connection)
         add_type(connection, budget, published=True)
         add_type(connection, note, published=False)
         # One batch of 400 targets, beside a type that publishes nothing.
@@ -73,6 +95,9 @@ def test_a_batch_asks_for_one_run_of_its_type_and_one_more_after_it(
         # Still being written: the worker waits for the type to go quiet.
         assert not records_refresh.request_due(connection)
         monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
+        # Nothing is served yet, so there is nothing to refresh.
+        assert not records_refresh.request_due(connection)
+        serve(connection)
         assert records_refresh.request_due(connection)
         assert asked(connection) == [({"type": budget}, "schedule", "records_refresh")]
         # The request waits: an idle worker asks for nothing more.
@@ -92,6 +117,47 @@ def test_a_batch_asks_for_one_run_of_its_type_and_one_more_after_it(
             {"type": budget},
             {"type": budget},
         ]
+
+
+def test_a_chain_serves_what_it_loaded_and_asks_for_what_came_after(
+    testkit_postgres: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
+    budget = "budget_" + uuid4().hex[:8]
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        fresh(connection)
+        add_type(connection, budget, published=True)
+        save(connection, budget, 3)
+        connection.execute("set local role jobs_rw")
+        serve(connection)
+        # A chain waits: it loads every published type, so nothing is asked.
+        chain = records.request_job(connection, "chain", {}, by="e2e", trigger="manual")
+        assert not records_refresh.request_due(connection)
+        request = records.take_request(connection, GIT_SHA)
+        assert request is not None and request.id == chain
+        # Its load reads the versions, then the rows; one more save comes after.
+        versions = load.read_record_versions(connection, [budget])
+        connection.execute("set local role migrator")
+        save(connection, budget, 1)
+        connection.execute("set local role jobs_rw")
+        load.mark_records_loaded(connection, versions)
+        assert not records_refresh.request_due(connection)
+        records.finish_run(connection, request.run_id, "passed", None)
+        # The save the chain did not read asks for one run.
+        assert records_refresh.request_due(connection)
+        assert [arguments for arguments, *_ in asked(connection)] == [{"type": budget}]
+        connection.execute(
+            "update job_request set completed_at = now() where job = %s",
+            (records_refresh.JOB,),
+        )
+        # Had the chain read every save, it would ask for none.
+        load.mark_records_loaded(
+            connection, load.read_record_versions(connection, [budget])
+        )
+        assert not records_refresh.request_due(connection)
 
 
 def test_only_a_record_write_raises_a_version(testkit_postgres: Database) -> None:

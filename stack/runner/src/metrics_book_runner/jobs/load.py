@@ -94,6 +94,7 @@ from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
 from metrics_book_runner.pipeline_values import apply as apply_plain_values
+from metrics_book_runner.records import Connection
 from metrics_book_runner.refusals import StepRefusal, refusal_in
 from metrics_book_runner.warehouses import load_warehouse
 
@@ -237,6 +238,11 @@ def load_packages(
                     inputs = package_work / "records"
                     started, tick = datetime.now(UTC), time.monotonic()
                     status, rows = "failed", None
+                    # Read before the rows, so a save after this read asks
+                    # for a records_refresh (records_refresh.py).
+                    record_versions = read_record_versions(
+                        context.connection, definitions
+                    )
                     try:
                         rows = write_record_inputs(inputs, definitions)
                         status = "passed"
@@ -324,6 +330,32 @@ def load_packages(
                     rows=report.rows,
                     detail=detail,
                 )
+            if package == "records":
+                mark_records_loaded(context.connection, record_versions)
+
+
+def read_record_versions(
+    connection: Connection, names: Collection[str]
+) -> dict[str, int]:
+    """Each type's saved-records version (record_publish_change) as of now."""
+    return dict(
+        connection.execute(
+            "select type, version from record_publish_change where type = any(%s)",
+            (list(names),),
+        ).fetchall()
+    )
+
+
+def mark_records_loaded(connection: Connection, versions: Mapping[str, int]) -> None:
+    """The records of these versions are in the warehouse: no records_refresh
+    is asked for them."""
+    connection.execute(
+        "update record_publish_change change set requested_version = "
+        "greatest(change.requested_version, loaded.version::bigint) "
+        "from jsonb_each_text(%s::jsonb) as loaded(type, version) "
+        "where change.type = loaded.type",
+        (json.dumps(versions),),
+    )
 
 
 # Recorded before a load's first source starts, so a load that failed, was

@@ -1,14 +1,15 @@
 """records_refresh: serve one published record type's new rows in seconds.
 
-A target saved in the Targets tab, by `mb budgets set` or over MCP is a record
+A target saved in the Targets tab or by `mb budgets set` is a record
 of a `publish: true` type. Postgres holds it the moment the write commits, but
 the plan reads `raw_records.<type>` through dbt, so until 0.5.31 it showed only
 after the next chain. Now a trigger on `record_version` raises the type's row
 in `record_publish_change`, and the idle worker asks for this job once the type
 has been quiet for QUIET_SECONDS (request_due). One batch of 400 targets is one
 transaction and so one run; writes that land while a run works collapse into
-one more run after it (docs/decisions/budgets.md, "A saved target is served in
-seconds").
+one more run after it (docs/decisions/budgets.md, "A saved target is served
+within a minute"). A chain's records load marks what it read as answered, so a
+save the chain served asks for no run after it.
 
 The job loads that type alone into `raw_records.<type>`, builds
 `source:records.<type>+` from it, checks the build's policy tag lineage and
@@ -42,14 +43,18 @@ QUIET_SECONDS = 2
 # waiting or working gets no second request: the change it misses raises its
 # version past requested_version, and the next idle pass asks again. The
 # version and the request are written together, so the run reads the records
-# after the change it answers committed.
+# after the change it answers committed. Nothing is asked for while a chain
+# waits or works, since it loads every published type, nor before the first
+# publish, since there is nothing served to refresh.
 ASK = """
 with due as (
   select change.type, change.version from record_publish_change change
   where change.version > change.requested_version
     and change.changed_at <= clock_timestamp() - make_interval(secs => %(quiet)s)
     and not exists (select 1 from job_request q
-      where q.job = %(job)s and q.completed_at is null)
+      where q.job in (%(job)s, 'chain') and q.completed_at is null)
+    and exists (select 1 from run_step s
+      where s.kind = 'publish' and s.status = 'passed')
   order by change.changed_at, change.type
   limit 1
   for update skip locked

@@ -298,7 +298,9 @@ right away, and a chain run can be a day away.
 
 A trigger on `record_version`, in the writer's transaction, raises the type's
 version in `record_publish_change`. A batch of 400 targets is one transaction,
-so it raises the version once, and nothing is visible before it commits. The
+so the worker sees it only once it commits, as one change. A chain's records
+load marks the versions it read, so a save the chain served asks for no run.
+Nothing is asked for while a chain waits or works, or before the first publish. The
 idle worker asks for a run of the type that waited longest, once it has had no
 write for two seconds, and only while no other `records_refresh` waits or runs.
 A save during a run raises the version again, which asks for exactly one run
