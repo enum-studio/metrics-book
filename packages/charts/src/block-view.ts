@@ -26,12 +26,48 @@ export const GUIDE_FIGURES: readonly string[] = [
 /** A guide's own words and word tables. */
 export const GUIDE_WORDS: readonly string[] = ["prose", "glossary", "naming"];
 
+/** A guide's lists of metrics: a way into the catalog, not a figure. */
+const GUIDE_LISTS: readonly string[] = ["areas", "metrics", "metric_list"];
+/** The figures the api explains: always the guide's period, also on a page with filters. */
+export const EXPLAINED = ["bridge", "drivers"] as const;
+
 /**
- * Whether a block of this kind can be a picture of its own. A guide's blocks
- * cannot: they read as part of the text around them.
+ * Whether a block of this kind can be a picture of its own. A guide's words
+ * and lists cannot: they read as part of the text around them.
  */
 export const drawnAlone = (kind: string) =>
-  !GUIDE_FIGURES.includes(kind) && !GUIDE_WORDS.includes(kind);
+  !GUIDE_LISTS.includes(kind) && !GUIDE_WORDS.includes(kind);
+
+/**
+ * Whether a block of this kind reads the guide's period, the last 90 days
+ * against the same days a year before, instead of the page's. `filtered` says
+ * whether the page has a filter bar (`figureRanges`).
+ */
+export const readsGuidePeriod = (kind: string, filtered: boolean) =>
+  EXPLAINED.some((name) => name === kind) ||
+  (!filtered && GUIDE_FIGURES.includes(kind));
+
+const everyFigure = (
+  blocks: readonly Inputs[],
+  holds: (kind: string) => boolean,
+) => {
+  const kinds = blocks
+    .flatMap((block) => Object.keys(block))
+    .filter((kind) => !GUIDE_WORDS.includes(kind));
+  return kinds.length > 0 && kinds.every(holds);
+};
+
+/** Whether every figure of these blocks reads the guide's period, and there is one. */
+export const onlyGuidePeriod = (blocks: readonly Inputs[], filtered: boolean) =>
+  everyFigure(blocks, (kind) => readsGuidePeriod(kind, filtered));
+
+/**
+ * Whether these blocks are explained figures alone. Those read the whole
+ * metric: no page filter and no entity narrows them, so nothing may name one
+ * above their numbers.
+ */
+export const onlyExplained = (blocks: readonly Inputs[]) =>
+  everyFigure(blocks, (kind) => EXPLAINED.some((name) => name === kind));
 
 /**
  * A block's picture, as the web asks for it and the api takes it: drawn at the
