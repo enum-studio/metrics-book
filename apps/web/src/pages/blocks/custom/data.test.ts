@@ -791,6 +791,17 @@ it("asks a drawn trend's notes over the days an export pins for them", async () 
         "person:viewer",
       ),
     ),
-  ).toEqual({ datasets: {}, data: [{ ...trend, annotations: [note] }] });
+  ).toEqual({
+    datasets: {},
+    data: [
+      {
+        ...trend,
+        grain: "week",
+        range: drawn.range,
+        comparison: null,
+        annotations: [note],
+      },
+    ],
+  });
   client.clear();
 });

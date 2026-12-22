@@ -423,6 +423,14 @@ it("puts consecutive full-width native KPI blocks on one grid and keeps other bl
   expect(rows[3]?.getAttribute("data-block")).toBe("kpi_tiles");
   expect(rows[4]?.querySelectorAll("[data-block=kpi_tiles]")).toHaveLength(1);
   expect(document.querySelectorAll(".dashboard-metrics")).toHaveLength(4);
+  // The drawing over tiles is marked, so the page gives it a card (dashboard.css).
+  expect(
+    rows.map(
+      (row) =>
+        row.matches("[data-drawing]") ||
+        row.querySelector("[data-drawing]") !== null,
+    ),
+  ).toEqual([false, false, false, true, false]);
 });
 
 it("shows a quiet panel naming a block that is not drawn yet, not an error", async () => {

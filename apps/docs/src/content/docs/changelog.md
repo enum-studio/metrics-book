@@ -15,6 +15,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Fixed**
 
 - "What moved net sales" on the sample shop's Management overview compares with the period the page compares with. It showed the same month last year under the name "Previous period" while the tiles above it compared with the month before. The walk, and the one from gross to net sales on Profit, now read the same totals as the tiles. A project that installed the sample shop runs `mb templates install ecommerce`.
+- A script that draws `kpi_tiles` stands in a card and keeps its height while it loads, as one that draws a `trend` does.
 - A script that draws a `trend` can say what it compares with. Each metric in `Anfra.block.data` now holds `grain`, `range` and `comparison`: the compared range's `start` and `end`, and its `name`, "Last year" or "Previous period". A trend by month compares with a year earlier whatever the page's comparison is, so a script that named or placed its comparison line from `Anfra.block.filters` was wrong while the page compared with the prior period. `mb.contract` is 1.6.
 - When a large export runs anfra out of memory, exports and new questions work again in about 30 seconds in our test, not the 65 to 86 seconds measured before. The next large export can still do the same, and questions that need anfra fail while it restarts. A busy anfra that is slow to answer its health check still gets about a minute before it is restarted ([#962](https://github.com/enum-studio/metrics-book/issues/962)).
 

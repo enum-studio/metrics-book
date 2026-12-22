@@ -315,7 +315,7 @@ it("uses the built-in data readers and their cached results for level 2", async 
         compare: false,
         annotations: false,
       },
-      [trend],
+      [{ ...trend, grain: "week", range: filters.range, comparison: null }],
     ],
     [{ block: "notice", metric }, [notice]],
     [{ block: "alerts", rules: ["sales_down"] }, alerts],
