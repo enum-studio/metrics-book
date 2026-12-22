@@ -93,7 +93,7 @@ function Row({
 }) {
   if (!line.visible)
     return (
-      <li data-bridge-row data-hidden className="py-2">
+      <li data-bridge-row data-hidden className="py-2 lg:col-span-4">
         <NotVisible />
       </li>
     );
@@ -102,7 +102,7 @@ function Row({
     <li
       data-bridge-row
       data-kind={line.kind}
-      className={`grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 py-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto_auto] ${strong ? "font-semibold" : ""}`}
+      className={`grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 py-2 lg:col-span-4 lg:grid-cols-subgrid ${strong ? "font-semibold" : ""}`}
     >
       <MetricLink
         dataset={line.dataset}
@@ -181,7 +181,8 @@ function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
           </span>
         )}
       </figcaption>
-      <ol className="divide-y divide-border">
+      {/* The rows share the list's columns, so every bar is drawn on one scale. */}
+      <ol className="divide-y divide-border lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto_auto] lg:gap-x-3">
         {data.lines.map((line, index) => (
           <Row
             key={

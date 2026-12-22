@@ -26,6 +26,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- The bars of a `bridge` share one scale on a wide window. A row with a longer amount drew a shorter bar.
+- A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file.
 - The Targets tab no longer compares a part of a month with its whole target. When a load stopped on 28 December, December's Variance reads "Through 28 Dec" until the load is past the month. It did not check this for a metric that reads a dbt seed. A frozen copy no longer holds back the last month of a finished year ([#993](https://github.com/enum-studio/metrics-book/issues/993)).
 - "What moved net sales" on the sample shop's Management overview compares with the period the page compares with. It showed the same month last year under the name "Previous period" while the tiles above it compared with the month before. The walk, and the one from gross to net sales on Profit, now read the same totals as the tiles. A project that installed the sample shop runs `mb templates install ecommerce`.
 - A script that draws `kpi_tiles` stands in a card and keeps its height while it loads, as one that draws a `trend` does.
