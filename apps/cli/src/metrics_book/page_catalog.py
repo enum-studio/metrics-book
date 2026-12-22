@@ -894,7 +894,7 @@ def named_fields(
     descriptions: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """The dimensions whose values the reader's side cannot name or order by
-    itself: those metric_values.yml names or orders, and text primary keys, whose
+    itself: those metric_values.yml names, orders or tones, and text primary keys, whose
     values may be ids, shown as they are stored. So is a dimension that shows the
     key's column under another name, such as `order` over `order_id`. A key called
     `_id`, `_key`, `_sk` or `_sku` is left out: the reader's side knows it by its
@@ -903,6 +903,7 @@ def named_fields(
     who may not see every one."""
     own = values.get("value_names", {})
     orders = values.get("value_order", {})
+    tones = values.get("value_tones", {})
     described = descriptions or {}
     fields = {
         f"{block.name}.{field.name}": field
@@ -933,6 +934,7 @@ def named_fields(
         if not (
             name in own
             or name in orders
+            or name in tones
             or name in described
             or (key and not name.endswith(("_id", "_key", "_sk", "_sku")))
         ):
@@ -946,6 +948,7 @@ def named_fields(
                 **({"key": True} if key else {}),
                 **({"names": own[name]} if name in own else {}),
                 **({"order": orders[name]} if name in orders else {}),
+                **({"tones": tones[name]} if name in tones else {}),
                 **({"descriptions": described[name]} if name in described else {}),
             }
         )

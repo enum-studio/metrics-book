@@ -5,7 +5,7 @@
   "properties": {
     "defaults": { "$ref": "#/$defs/options", "unevaluatedProperties": false },
     "value_order": {
-      "description": "The order a field's values are listed in, as model.field: [value, ...]: a tile's breakdown by it, a pivot's rows and columns, and a table sorted by it in its first column. It fixes each value's colour in a tile too. Values left out follow A to Z.",
+      "description": "The order a field's values are listed in, as model.field: [value, ...]: a tile's breakdown by it, a pivot's rows and columns, and a table sorted by it in its first column. It fixes each value's colour in a tile and on a map too. Values left out follow A to Z.",
       "type": "object",
       "propertyNames": {
         "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
@@ -16,6 +16,20 @@
         "maxItems": 50,
         "uniqueItems": true,
         "items": { "type": "string", "minLength": 1 }
+      }
+    },
+    "value_tones": {
+      "description": "What a field's values mean where they are states, as model.field: {value: bad | watch | fine}, such as {overdue: bad, due: watch, paid: fine}. Such a value has the same red, amber or green mark beside its name in every tile, table, pivot and map, and value_order still decides its place. Leave out a value with no such meaning, and use it for states only, never for things such as markets or plans.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 50,
+        "propertyNames": { "minLength": 1 },
+        "additionalProperties": { "enum": ["bad", "watch", "fine"] }
       }
     },
     "value_names": {

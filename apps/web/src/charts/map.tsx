@@ -5,6 +5,7 @@ import { cityColours, readCityRoles } from "./city/colours";
 import { BASEMAP, echarts, type GeoOption } from "./geo";
 import {
   categoryColours,
+  type CategoryValues,
   clusterPoints,
   HEAT,
   heatCells,
@@ -44,6 +45,8 @@ export type MapChartProps = {
   fit: Bounds | null;
   /** Every category either half of a split map holds, so a category keeps its colour across halves. */
   categories: readonly string[];
+  /** The project's order and tones of the category's values. */
+  values?: CategoryValues | undefined;
   /** What the map shows, for a screen reader; the list beside it holds the points. */
   label: string;
   metric: string;
@@ -217,6 +220,7 @@ export function mapOption(
     | "scale"
     | "fit"
     | "categories"
+    | "values"
     | "metric"
     | "format"
   >,
@@ -278,7 +282,7 @@ function viewOption(
   layout: ScreenLayout,
   place: MapPlace,
 ): GeoOption {
-  const { points, view, colour, sized, scale, fit, categories } = props;
+  const { points, view, colour, sized, scale, fit, categories, values } = props;
   const { metric, format } = props;
   const { roles } = theme;
   const largest = scale?.max ?? 0;
@@ -444,11 +448,7 @@ function viewOption(
     };
   }
   if (colour === "category") {
-    const colours = categoryColours(
-      categories,
-      theme.categorical,
-      roles.previous,
-    );
+    const colours = categoryColours(categories, theme, values);
     // The legend is drawn under the map, so it hides no point.
     return {
       geo,
@@ -505,15 +505,18 @@ function pair(at: unknown): readonly [number, number] | null {
 function Legend({
   points,
   categories,
+  values,
   theme,
 }: {
   points: readonly MapPoint[];
   categories: readonly string[];
+  /** The project's order and tones of the category's values. */
+  values?: CategoryValues | undefined;
   theme: ChartTheme;
 }) {
-  const colours = [
-    ...categoryColours(categories, theme.categorical, theme.roles.previous),
-  ].filter(([name]) => points.some((point) => (point.category ?? "") === name));
+  const colours = [...categoryColours(categories, theme, values)].filter(
+    ([name]) => points.some((point) => (point.category ?? "") === name),
+  );
   return (
     <ul
       aria-label="Colours"
@@ -545,6 +548,7 @@ export default function MapChart(props: MapChartProps) {
   const target = useRef<HTMLDivElement>(null);
   const theme = useChartTheme();
   const { points, view, colour, sized: amount, scale, fit, categories } = props;
+  const { values } = props;
   const { label, metric, format } = props;
   const { onBounds, onSelect, onRoam, roam = null, heat } = props;
   const dark = useShownTheme() === "dark";
@@ -600,6 +604,7 @@ export default function MapChart(props: MapChartProps) {
           scale,
           fit,
           categories,
+          values,
           metric,
           format,
         },
@@ -797,6 +802,7 @@ export default function MapChart(props: MapChartProps) {
     scale,
     fit,
     categories,
+    values,
     metric,
     format,
     theme,
@@ -819,7 +825,12 @@ export default function MapChart(props: MapChartProps) {
         className="h-80 w-full min-w-0 overflow-hidden rounded-card border border-border bg-surface sm:h-96"
       />
       {colour === "category" && view === "points" && (
-        <Legend points={points} categories={categories} theme={theme} />
+        <Legend
+          points={points}
+          categories={categories}
+          values={values}
+          theme={theme}
+        />
       )}
     </div>
   );

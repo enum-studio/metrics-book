@@ -1,4 +1,8 @@
-import { valueDescription, type ValueNames } from "@metrics-book/charts";
+import {
+  valueDescription,
+  valueTone,
+  type ValueNames,
+} from "@metrics-book/charts";
 import { useMemo, type ReactNode } from "react";
 import { Explained } from "../shell/explained";
 import {
@@ -14,12 +18,14 @@ import {
  * project described it, on hover and keyboard focus inside a control, on a
  * tap or a click where the name stands alone (`alone`). The description is
  * definition text from git that the api sends only to a reader who may read
- * the field; a value without one is drawn as its name.
+ * the field; a value without one is drawn as its name. On a page, a value that
+ * is a state (value_tones) has its tone's mark before the name, unless the
+ * block draws one of its own (`marked`).
  */
 export type LabelOf = (
   value: string,
   field: string,
-  how?: { alone?: boolean },
+  how?: { alone?: boolean; marked?: boolean },
 ) => ReactNode;
 
 const labeller =
@@ -40,7 +46,20 @@ const labeller =
 export function usePageLabelOf(): LabelOf {
   const names = usePageValueNames();
   const nameOf = usePageNameOf();
-  return useMemo(() => labeller(names, nameOf), [names, nameOf]);
+  return useMemo(() => {
+    const labelOf = labeller(names, nameOf);
+    return (value, field, how) => {
+      const label = labelOf(value, field, how);
+      const tone = how?.marked ? undefined : valueTone(value, field, names);
+      return tone === undefined ? (
+        label
+      ) : (
+        <span className="value-tone" data-tone={tone}>
+          {label}
+        </span>
+      );
+    };
+  }, [names, nameOf]);
 }
 
 /** The same for a screen that is not a page's own content, such as a filter. */

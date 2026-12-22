@@ -13,8 +13,16 @@ hex.
 """
 
 import math
+from itertools import combinations
 
-from metrics_book.palettes.colour import contrast, fit, oklch, over, to_hex
+from metrics_book.palettes.colour import (
+    contrast,
+    fit,
+    oklch,
+    over,
+    separation,
+    to_hex,
+)
 
 # The shared amber (packages/tokens, --load-warning) and the grounds it sits on.
 ANCHOR = {"light": "#905f00", "dark": "#f2be55"}
@@ -32,6 +40,17 @@ STATUSES = ("better", "warning", "worse")
 TRIO_ROLES = tuple(r for s in STATUSES for r in (s, f"{s}-soft"))
 TEXT_CONTRAST = 4.5
 STEP = 0.0025
+# The fills of a value's meaning: bad, watch, fine. The trio's texts share one
+# lightness, so its red and green look alike to a reader who does not tell the hues
+# apart. A fill needs no 4.5:1, so each has a lightness of its own: every pair keeps
+# the separation rules.py asks of neighbouring categories, also under protan and
+# deutan, each reads at a mark's 3:1 on a card, and the bad one stays as light as
+# that allows, so it reads as red.
+TONE_LIGHTNESS = {"light": (0.44, 0.67, 0.54), "dark": (0.62, 0.78, 0.78)}
+TONE_CHROMA = (0.13, 0.15, 0.10)
+WATCH_HUE = 70.0
+# The least distance of two tones, by vision; rules.py holds the categories to the same.
+TONE_SEPARATION = {None: 15.0, "protan": 8.0, "deutan": 8.0}
 
 
 def _same_chroma(lightness: float, chroma: float, hues: dict[str, float]) -> float:
@@ -96,3 +115,35 @@ def trio(
         for status in STATUSES
         for role, colour in ((status, found[status]), (f"{status}-soft", soft[status]))
     }
+
+
+def told_apart(colours: tuple[str, ...]) -> bool:
+    """Whether every two of colours keep TONE_SEPARATION in each kind of vision."""
+    return all(
+        separation(first, second, vision) >= least
+        for first, second in combinations(colours, 2)
+        for vision, least in TONE_SEPARATION.items()
+    )
+
+
+def tones(mode: str, better: str, worse: str) -> dict[str, str]:
+    """tone-bad, tone-watch and tone-fine for a mode: the hues of the palette's own
+    worse and better around one amber. A brand whose two hues cannot be told apart
+    this way gets the core's red and green."""
+
+    def fills(bad: tuple[float, float], fine: tuple[float, float]) -> tuple[str, ...]:
+        parts = (bad, (0.0, math.radians(WATCH_HUE)), fine)
+        found = []
+        for lightness, least, (chroma, hue) in zip(
+            TONE_LIGHTNESS[mode], TONE_CHROMA, parts, strict=True
+        ):
+            held = fit(lightness, max(chroma, least), hue)
+            found.append(to_hex(lightness, min(held, max(chroma, least)), hue))
+        return tuple(found)
+
+    own = fills(oklch(worse)[1:], oklch(better)[1:])
+    if not told_apart(own):
+        own = fills(
+            (0.0, math.radians(HUES["worse"])), (0.0, math.radians(HUES["better"]))
+        )
+    return dict(zip(("tone-bad", "tone-watch", "tone-fine"), own, strict=True))

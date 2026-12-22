@@ -129,6 +129,12 @@ def test_accepts_exact_expected_range_without_a_query(semantic: Path) -> None:
             "value_order.orders.chanel",
             "orders.chanel",
         ),
+        (
+            {"value_tones": {"orders.chanel": {"web": "bad"}}},
+            "unknown_field",
+            "value_tones.orders.chanel",
+            "orders.chanel",
+        ),
         # Keep real: NO_SLICE replies do not exercise valid:false errors.
         (
             {"datasets": {"sales": {"date": "orders.missing"}}},

@@ -1759,14 +1759,17 @@ const toggleOf = () => {
   return toggle;
 };
 
-it("draws a breakdown part's name as something to read when its value has a description", async () => {
+it("draws a breakdown part's description to read and a state in its tone", async () => {
   await show([{ kpi_tiles: BREAKDOWN }], (client) => {
     seedBreakdown(client);
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       sections: [{ blocks: [{ kpi_tiles: BREAKDOWN }] }],
       value_names: {
-        "places.kind": { descriptions: { gym: "A fitness club." } },
+        "places.kind": {
+          descriptions: { gym: "A fitness club." },
+          tones: { gym: "watch" },
+        },
       },
     });
   });
@@ -1777,6 +1780,17 @@ it("draws a breakdown part's name as something to read when its value has a desc
     const [sales] = document.querySelectorAll(".kpi-parts");
     const described = [...(sales?.querySelectorAll(".explained") ?? [])];
     expect(described.map((each) => each.textContent)).toEqual(["Gym"]);
+    // The tone wins the colour, the order keeps the place, and one mark is enough.
+    expect(
+      [...(sales?.querySelectorAll<HTMLElement>(".kpi-part-swatch") ?? [])].map(
+        (each) => each.style.background,
+      ),
+    ).toEqual([
+      "var(--mb-cat-1)",
+      "var(--mb-tone-watch, var(--mb-cat-4))",
+      "var(--mb-cat-3)",
+    ]);
+    expect(sales?.querySelector(".value-tone")).toBeNull();
   } finally {
     // The choice is kept for the page: fold it again for the next test.
     act(() => {
