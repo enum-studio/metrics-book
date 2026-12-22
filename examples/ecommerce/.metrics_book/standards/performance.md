@@ -273,7 +273,10 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    the events mart's date sort and a members model spilled together, at
    10.3 GiB of 16. When a model spills, give jobs more: a larger host, a
    larger `MB_STACK_MEMORY` or `MB_JOBS_MEMORY` (`mb sizing set`). Lower
-   `threads` when heavy models overlap.
+   `threads` when heavy models overlap. On a postgres warehouse the build runs
+   in the stack's Postgres instead: `mb sizing` gives Postgres the build's
+   share and sets its `work_mem` and `shared_buffers` from its limit, and
+   `MB_POSTGRES_MEMORY` gives it more.
 6. **Keep `preserve_insertion_order` on in the build.** DuckDB's guide offers
    turning it off to save memory. In a build it writes a mart's row groups out
    of date order, and `mb marts layout` refuses the mart. A dlt load reads no

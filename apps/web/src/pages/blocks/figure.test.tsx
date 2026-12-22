@@ -174,20 +174,20 @@ it("shortens a table's cells, change and total, orders by the whole number and s
     ["birch", "9.03m", "\u2191 1.2k", "12,000"],
     ["amber", "9.03m", "\u2193 17k", "12,000"],
     ["cedar", "141", "-", "12,000"],
-    ["dune", "no value", "-", "12,000"],
+    ["dune", "–", "-", "12,000"],
     ["total", "18.1m", "\u2193 15.8k", "12,000"],
   ]);
   const whole = [
     ["birch", "9,034,000", "\u2191 1,200", "12,000"],
     ["amber", "9,031,000", "\u2193 17,000", "12,000"],
     ["cedar", "141", "-", "12,000"],
-    ["dune", "no value", "-", "12,000"],
+    ["dune", "–", "-", "12,000"],
     ["total", "18,065,141", "\u2193 15,800", "12,000"],
   ];
   // What a screen reader says: the arrow and the short number are hidden from it.
   expect(rows(document, "[aria-hidden=true]")).toEqual(
     whole.map((row) =>
-      row.map((text) => text.replace(/^(?:[\u2191\u2193] |-$)/u, "")),
+      row.map((text) => text.replace(/^(?:[\u2191\u2193] |[-\u2013]$)/u, "")),
     ),
   );
   // Without a mouse: View large is a button of its own, by keyboard or tap.

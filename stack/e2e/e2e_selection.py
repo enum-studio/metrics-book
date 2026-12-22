@@ -10,7 +10,8 @@ OWN_CASE_COUNTS = {"test_own_source": 16}
 
 MODULE_WAREHOUSES = {
     "test_end_to_end": ("duckdb", "postgres"),
-    "test_dbt_memory_bound": ("duckdb",),
+    # On postgres the build runs in Postgres, at its own sized limit and settings.
+    "test_dbt_memory_bound": ("duckdb", "postgres"),
     "test_semantic_filters": ("duckdb", "postgres"),
     "policy_tags_security_test": ("duckdb", "postgres"),
     "test_phase_7": ("duckdb", "postgres"),

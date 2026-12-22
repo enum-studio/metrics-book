@@ -208,6 +208,8 @@ NOT_SETTINGS = {
         *("STATEMENT_TIMEOUT_IN_SECONDS", "STATEMENT_QUEUED_TIMEOUT_IN_SECONDS"),
         *("TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS"),
         *("O_PATH", "STREET_ZOOMS"),
+        # The pin step.out_of_memory tells the operator to set; jobs never reads it.
+        "MB_JOBS_MEMORY",
     },
     "apps/api/src": {"EAI_AGAIN"},
 }

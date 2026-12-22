@@ -521,6 +521,32 @@ describe("the public list matches the app's route table", () => {
   });
 });
 
+describe("the page routes a view as someone else may read", () => {
+  it("are the definition and the preview: the only GET routes under /api/v1/pages/", () => {
+    // The impersonation guard admits a GET or HEAD of any path under
+    // /api/v1/pages/ but the preview's (auth/impersonation-guard.ts). A new
+    // route there would be admitted unreviewed, so it fails here first: review
+    // it in the guard, then list it.
+    expect(
+      [
+        ...new Set(
+          app.routes
+            .filter(
+              (route) =>
+                !isMiddleware(route) &&
+                ["GET", "HEAD", "ALL"].includes(route.method) &&
+                route.path.startsWith("/api/v1/pages/"),
+            )
+            .map((route) => `${route.method} ${route.path}`),
+        ),
+      ].sort(),
+    ).toEqual([
+      "GET /api/v1/pages/:path{.+?}",
+      "GET /api/v1/pages/:path{.+}/preview",
+    ]);
+  });
+});
+
 describe("the gate", () => {
   it("answers 401 to a path no route has, rather than saying whether it exists", async () => {
     for (const path of ["/", "/api/v1/runs", "/api/mcp", "/no-such-path"]) {

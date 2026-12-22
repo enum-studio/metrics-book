@@ -58,8 +58,9 @@ def _apply_curation_change(
 def home(url: UrlOption = None, json_output: JsonOption = False) -> None:
     """Read your resolved home and catalog fallback with metrics:read.
 
-    Each team's section carries key_numbers: the metrics that lead your home
-    while you have pinned none.
+    Each team's section carries key_numbers: the curated metrics that lead
+    your home while you have pinned none. A team with none leads with its
+    home.teams list in shell.yml, which mb check validates.
 
     Example: mb curation home --json
     """

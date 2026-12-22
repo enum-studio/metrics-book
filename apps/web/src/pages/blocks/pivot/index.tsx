@@ -49,6 +49,7 @@ import {
 } from "./data";
 import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
+import { NO_VALUE_MARK } from "../no-value";
 import "./pivot.css";
 
 /**
@@ -507,7 +508,7 @@ export function PivotGrid({
                           data-empty=""
                           aria-label="No value"
                         >
-                          <span aria-hidden="true">-</span>
+                          <span aria-hidden="true">{NO_VALUE_MARK}</span>
                         </td>
                       );
                     const step = pivot.heat ? grid.heat(value) : null;

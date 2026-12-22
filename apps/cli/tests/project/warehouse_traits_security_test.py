@@ -9,7 +9,8 @@ from metrics_book.project import warehouse_traits as module
 
 VALID = (
     "postgres: {gateway: false, sync_reader_role: false, railway_target: false, "
-    "fixed_environment_names: [], dbt_secret_names: [NAME]}"
+    "builds_in_stack: false, fixed_environment_names: [], "
+    "dbt_secret_names: [NAME]}"
 )
 
 
@@ -34,6 +35,8 @@ def traits_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pat
         VALID.replace("false", "1"),
         VALID.replace("railway_target: false", "railway_target: 1"),
         VALID.replace("railway_target: false, ", ""),
+        VALID.replace("builds_in_stack: false", "builds_in_stack: 1"),
+        VALID.replace("builds_in_stack: false, ", ""),
         VALID.replace("[NAME]", "NAME"),
         VALID.replace("[NAME]", "[]"),
         VALID.replace("[NAME]", "[1]"),
@@ -44,6 +47,10 @@ def traits_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pat
         VALID.replace("gateway: false", "gateway: false, extra: []"),
         VALID.replace("gateway: false", "gateway: false, gateway: true"),
         VALID + "\n" + VALID,
+        VALID.replace("gateway: false", "gateway: false, local_file: 1"),
+        VALID.replace("gateway: false", "gateway: false, local_file: false").replace(
+            "[NAME]", "[]"
+        ),
     ],
 )
 def test_invalid_trait_shapes_fail_closed(traits_file: Path, text: str) -> None:
@@ -77,3 +84,24 @@ def test_only_postgres_is_a_railway_target() -> None:
     assert module.warehouse_railway_target("postgres")
     for warehouse in ("duckdb", "bigquery", "snowflake", "unknown"):
         assert not module.warehouse_railway_target(warehouse)
+
+
+def test_only_postgres_builds_in_the_stacks_postgres() -> None:
+    assert module.warehouse_builds_in_stack("postgres")
+    for warehouse in ("duckdb", "bigquery", "snowflake", "unknown"):
+        assert not module.warehouse_builds_in_stack(warehouse)
+
+
+def test_only_a_local_file_warehouse_may_have_no_dbt_secret(traits_file: Path) -> None:
+    traits_file.write_text(
+        VALID.replace("gateway: false", "gateway: false, local_file: true").replace(
+            "[NAME]", "[]"
+        )
+    )
+    assert module.warehouse_traits()["postgres"].dbt_secret_names == ()
+
+
+def test_only_duckdb_keeps_a_raw_lake() -> None:
+    assert module.warehouse_keeps_raw_lake("duckdb")
+    for warehouse in ("postgres", "bigquery", "snowflake", "unknown"):
+        assert not module.warehouse_keeps_raw_lake(warehouse)

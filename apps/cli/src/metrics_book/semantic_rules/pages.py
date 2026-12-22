@@ -1246,6 +1246,7 @@ def check_pages(
         inputs: dict[str, Any],
         scope: Sequence[str],
         period_listed: bool,
+        listed: Sequence[str],
     ) -> None:
         """A table at each of its splits, as a table of that split alone, and
         the rules of the list. One fault of every split is said once."""
@@ -1254,7 +1255,8 @@ def check_pages(
         before = len(found)
         for k, table in enumerate(split_tables(inputs)):
             at: dict[str, tuple[str | int, ...]] = {
-                key: (*where, key) for key in ("rows", "label", "link", "breakdown")
+                key: (*where, key)
+                for key in ("rows", "label", "link", "filter", "breakdown")
             }
             if splits:
                 entry = (*where, "rows", k)
@@ -1262,6 +1264,7 @@ def check_pages(
                 at = {key: (*entry, key) for key in at}
                 at["rows"] = (*entry, "dimension") if named else entry
             check_rows(document, where, table, at, scope, period_listed)
+            check_click_filter(document, table, at, listed)
             check_breakdown(document, where, table, at["breakdown"])
             # Older plain tables retain their format. A selectable split or a
             # cross-period change needs every metric to group on its key.
@@ -1507,6 +1510,7 @@ def check_pages(
         for key, hint in (
             ("label", "Move label into the entry of rows it names"),
             ("link", "Move link into the entry of rows it opens"),
+            ("filter", "Move filter into the entry of rows it narrows by"),
             ("breakdown", "Move breakdown into the entry of rows it opens"),
             ("segments", "Remove segments, or make each a page filter"),
             ("actions", "Remove actions, or give the table one dimension in rows"),
@@ -1539,6 +1543,65 @@ def check_pages(
                 "Remove this column, or give the table one dimension in rows",
             )
         return True
+
+    def check_click_filter(
+        document: Document,
+        inputs: dict[str, Any],
+        at: dict[str, tuple[str | int, ...]],
+        listed: Sequence[str],
+    ) -> None:
+        """A press on a row's name sets a filter the page lists, on the dimension
+        the rows are, so the page narrows by the value the row is."""
+        if "filter" not in inputs:
+            return
+        name: str = inputs["filter"]
+        rows: str = inputs["rows"]
+        if "link" in inputs:
+            refuse_at(
+                document,
+                at["filter"],
+                codes.PAGES_CLICK_FILTER_WITH_LINK,
+                name,
+                "A row's name opens a page or narrows this one, not both",
+                "Remove link, or remove filter",
+            )
+        if name not in listed:
+            nearest = get_close_matches(name, listed, n=1, cutoff=0)
+            refuse_at(
+                document,
+                at["filter"],
+                codes.PAGES_CLICK_FILTER_UNKNOWN,
+                name,
+                "A row narrows the page by a filter the page lists in its filters",
+                f"List {name} in the page's filters"
+                if name in filters
+                else f"Use {nearest[0]}"
+                if nearest
+                else "List a filter on the rows' dimension in the page's filters",
+            )
+            return
+
+        def same(field: str | None) -> bool:
+            if field is None:
+                return False
+            if "." in rows and "." in field:
+                return field == rows
+            return field.rpartition(".")[2] == rows.rpartition(".")[2]
+
+        if same(filter_dimensions.get(name)):
+            return
+        fitting = [each for each in listed if same(filter_dimensions.get(each))]
+        refuse_at(
+            document,
+            at["filter"],
+            codes.PAGES_CLICK_FILTER_DIMENSION,
+            name,
+            f"A row's name sets a filter to the row's own value, so {name} "
+            f"must be a filter on {rows}",
+            f"Use {fitting[0]}"
+            if fitting
+            else f"Declare a filter on {rows} in shell.yml and list it in the page",
+        )
 
     def check_changes(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, Any]
@@ -2606,17 +2669,6 @@ def check_pages(
                 problem.suggestion,
             )
 
-        home_metrics = shell.value.get("home", {}).get("metrics", [])
-        if len(home_metrics) > HOME_METRICS:
-            refuse_at(
-                shell,
-                ("home", "metrics"),
-                codes.SHELL_HOME_METRICS_TOO_MANY,
-                len(home_metrics),
-                f"The home shows at most {HOME_METRICS} key numbers",
-                f"Keep the first {HOME_METRICS} and remove "
-                + ", ".join(home_metrics[HOME_METRICS:]),
-            )
         # The catalog lists no hidden metric, so the home names none.
         catalogued = {
             f"{block.name}.{field.name}"
@@ -2625,25 +2677,75 @@ def check_pages(
             for field in block.fields
             if field.kind == "metric" and not field.hidden
         }
-        for i, name in enumerate(home_metrics):
-            if name in home_metrics[:i]:
+
+        def key_numbers(where: tuple[str | int, ...], listed: list[Any]) -> None:
+            if len(listed) > HOME_METRICS:
                 refuse_at(
                     shell,
-                    ("home", "metrics", i),
-                    codes.SHELL_HOME_METRIC_REPEATED,
-                    name,
-                    "A key number shows once on the home",
-                    f"Remove the second {name}",
+                    where,
+                    codes.SHELL_HOME_METRICS_TOO_MANY,
+                    len(listed),
+                    f"The home shows at most {HOME_METRICS} key numbers",
+                    f"Keep the first {HOME_METRICS} and remove "
+                    + ", ".join(listed[HOME_METRICS:]),
                 )
-            else:
-                reference(
+            for i, name in enumerate(listed):
+                if name in listed[:i]:
+                    refuse_at(
+                        shell,
+                        (*where, i),
+                        codes.SHELL_HOME_METRIC_REPEATED,
+                        name,
+                        "A key number shows once on the home",
+                        f"Remove the second {name}",
+                    )
+                else:
+                    reference(
+                        shell,
+                        (*where, i),
+                        name,
+                        catalogued,
+                        codes.SHELL_HOME_METRIC_UNKNOWN,
+                        "A key number is a dataset.metric the catalog lists",
+                    )
+
+        shell_home = shell.value.get("home", {})
+        key_numbers(("home", "metrics"), shell_home.get("metrics", []))
+        # A team's own key numbers: a team is a role on teams: of a group.
+        declared = list(
+            dict.fromkeys(
+                team
+                for group in shell.value.get("groups", [])
+                for team in group.get("teams", [])
+            )
+        )
+        listed_teams: list[str] = []
+        for i, entry in enumerate(shell_home.get("teams", [])):
+            team = entry.get("team", "")
+            if team in listed_teams:
+                refuse_at(
                     shell,
-                    ("home", "metrics", i),
-                    name,
-                    catalogued,
-                    codes.SHELL_HOME_METRIC_UNKNOWN,
-                    "A key number is a dataset.metric the catalog lists",
+                    ("home", "teams", i, "team"),
+                    codes.SHELL_HOME_TEAM_REPEATED,
+                    team,
+                    "A team lists its key numbers once",
+                    f"Merge the two {team} entries into one",
                 )
+            elif team not in declared:
+                nearest = get_close_matches(team, declared, n=1)
+                refuse_at(
+                    shell,
+                    ("home", "teams", i, "team"),
+                    codes.SHELL_HOME_TEAM_UNKNOWN,
+                    team,
+                    "A team with its own key numbers is named on teams: of a "
+                    "group in shell.yml",
+                    f"Use {nearest[0]}"
+                    if nearest
+                    else f"Add teams: [{team}] to a group in shell.yml",
+                )
+            listed_teams.append(team)
+            key_numbers(("home", "teams", i, "metrics"), entry.get("metrics", []))
 
     facts: PlannerFacts | None = None
 
@@ -3091,6 +3193,16 @@ def check_pages(
                             )
                 if name == "kpi_tiles":
                     check_breakdowns(document, where, inputs)
+                    if inputs.get("period") is False and inputs.get("sparkline"):
+                        refuse_at(
+                            document,
+                            (*where, "sparkline"),
+                            codes.PAGES_TILES_PERIOD,
+                            True,
+                            "Tiles with period: false read every date, and a "
+                            "sparkline draws the weeks of the page's period",
+                            "Remove sparkline, or remove period: false",
+                        )
                 if name in ("kpi_tiles", "trend", "table"):
                     check_figures(document, where, name, inputs)
                 if name == "table":
@@ -3111,6 +3223,7 @@ def check_pages(
                         inputs,
                         scope,
                         bool(period_filters.intersection(shown)),
+                        shown,
                     )
     if shell:
         found.extend(book_problems(root, shell, documents, blocks))
