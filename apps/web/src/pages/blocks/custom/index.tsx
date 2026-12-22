@@ -204,9 +204,6 @@ export function CustomFrame({
   const nameBus = useRef<{ closed?: (back: boolean) => void }>({}).current;
   const closeName = useCallback(
     (back = false) => {
-      ((window as unknown as { __dbg?: string[] }).__dbg ??= []).push(
-        `closeName ${String(back)} ${new Error().stack?.split("\n").slice(2, 5).join(" | ") ?? ""}`,
-      );
       setNamed(null);
       nameBus.closed?.(back);
       if (back) mounted.current?.frame.focus({ preventScroll: true });
@@ -214,12 +211,13 @@ export function CustomFrame({
     [nameBus],
   );
   // A modal dialog the drawing is not in: a save to confirm, which is the
-  // reader's to answer first. The large view holds the drawing's own frame, so
-  // it is no such dialog, and a card there stands inside it.
+  // reader's to answer first. The large view holds the drawing's own frame (the
+  // block's iframe, not the one the script runs in), so it is no such dialog,
+  // and a card there stands inside it.
   const foreignDialog = useCallback(
     () =>
       [...document.querySelectorAll("dialog[open]")].some(
-        (each) => !each.contains(mounted.current?.frame ?? null),
+        (each) => !each.contains(frame.current),
       ),
     [],
   );
@@ -230,9 +228,6 @@ export function CustomFrame({
         return true;
       }
       // Nothing opens over a dialog to answer first, nor in a view that has no reader.
-      ((window as unknown as { __dbg?: string[] }).__dbg ??= []).push(
-        `showName ${String(rowsFrom.current.withCards)} ${String(foreignDialog())} ${String(mounted.current?.frame.tagName)} ${String(mounted.current?.frame.closest("dialog") !== null)}`,
-      );
       if (!rowsFrom.current.withCards || foreignDialog()) {
         setNamed(null);
         return false;
@@ -581,7 +576,7 @@ export function CustomFrame({
           state={named.state}
           where={() => drawingRect(frame.current, mounted.current?.frame)}
           close={closeName}
-          host={mounted.current?.frame.closest("dialog[open]") ?? document.body}
+          host={frame.current.closest("dialog[open]") ?? document.body}
           allowed={() => !foreignDialog()}
         />
       )}
