@@ -2544,6 +2544,7 @@ it.each([
     const connectionLost = vi.fn();
     const killed = outcome === "terminated" || outcome === "withdrawn";
     if (killed) api.on("error", connectionLost);
+    const downloads: Promise<Response>[] = [];
     try {
       await gate.query("begin");
       await gate.query("lock table query_result_row in share mode");
@@ -2564,6 +2565,7 @@ it.each([
           return value;
         },
       );
+      downloads.push(download);
       const cookiePage = session
         ? send(
             `/api/v1/query-results/${first.result_id}`,
@@ -2662,6 +2664,12 @@ it.each([
     } finally {
       await gate.query("rollback");
       gate.release();
+      // A CSV body left unread, as when an assertion fails before it is
+      // read, holds its reader's transaction open until Postgres ends it
+      // 60 s later, in the middle of another case.
+      for (const settled of await Promise.allSettled(downloads))
+        if (settled.status === "fulfilled" && !settled.value.bodyUsed)
+          await settled.value.body?.cancel();
       api.off("error", connectionLost);
       if (limits) {
         limits.close();
