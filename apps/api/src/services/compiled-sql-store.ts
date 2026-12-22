@@ -239,6 +239,7 @@ export function sharedCompiledSql(options: {
   admission?: AheadAdmission;
   catalog: CompileDigests & {
     fixedCalendarSource?: boolean;
+    textField?(field: string): boolean;
     names?(): string[];
   };
   logger: Logger;
@@ -1042,6 +1043,7 @@ async function warmCompiledSql(
     engine: AheadEngine;
     catalog: CompileDigests & {
       fixedCalendarSource?: boolean;
+      textField?(field: string): boolean;
       names?(): string[];
     };
     logger: Logger;
@@ -1316,7 +1318,10 @@ async function compileNextDay(
   context: {
     pool: pg.Pool;
     engine: AheadEngine;
-    catalog: CompileDigests & { fixedCalendarSource?: boolean };
+    catalog: CompileDigests & {
+      fixedCalendarSource?: boolean;
+      textField?(field: string): boolean;
+    };
     admission?: AheadAdmission | undefined;
     now: () => number;
   },

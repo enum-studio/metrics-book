@@ -4908,6 +4908,22 @@ This is the first store of warehouse rows in the api's memory.
   spelling through each function on both warehouses, and
   `masked-plan-functions_security_test.ts` runs the same spellings through
   the replay plan check.
+- **A text value is held across days only on a field declared text.** The
+  api keeps SQL whose filter values name no time (`fixedValue`,
+  `compiled-sql.ts`), because anfra reads text on a date field as a time
+  (`2hours`, `now`). A value filtered on a dimension its model declares
+  `type: 'text'` is exempt, since anfra compares it as text there
+  (`compile-once-probe.test.ts`, case d, compiles `2hours`, `now` and a UUID
+  to the SQL of any other value, with no date in it). The build lists those
+  dimensions (`text_fields` in the catalog, `semantic_source.text_fields`),
+  the horizon is cached per served source digest, and a field the list does
+  not name is judged as a date field's. A value with `@` is refused on any
+  field. The value stays in the key, which hashes the whole input with the
+  row rules' filters, so one reader's key or rule value never selects
+  another's SQL (`compiled-sql.test.ts`, "a value filtered on a field
+  declared text"). What a wrong list could do is hold a date field's
+  time-like value across days: it is built from the AML's own declared types,
+  reviewed in git like any definition.
 - **Bounds.** Per api process, in memory only, never on disk: 500 entries,
   32 MiB charged at eight bytes a character of the rows' JSON, and an hour
   from the run. No row is logged. The api's heap is the exposure: a process

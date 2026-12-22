@@ -20,6 +20,10 @@ import type { QueryTransforms } from "./query-input.js";
 //   (b) a query with fixed dates compiles to the same SQL every time. A
 //       relative date compiles to that day's dates, in UTC as the API sends
 //       no time zone: the same SQL for every call within one day.
+//   (d) a value filtered on a text field is compared as text, whatever its
+//       letters and digits. A time-like value compiles to the SQL of any
+//       other value, with the value itself in place, and holds no date. The
+//       api keeps such a query's SQL across days (compiled-sql.ts, fixedInput).
 // It only reads, so it uses its Vitest worker's warm anfra.
 
 const DATASET = "ecommerce_sales";
@@ -286,6 +290,40 @@ test.each([
       if (daily) expect(tomorrow[0]).not.toBe(now);
       return;
     }
+  },
+  60_000,
+);
+
+test.each([
+  "DK",
+  "2hours",
+  "in 2 hrs",
+  "now",
+  "today",
+  "last 7 days",
+  "d0f1cd02-dfdc-5457-ae6f-0bba2ded9b50",
+])(
+  "(d) the value %j filtered on a text field is compared as text and moves no date",
+  async (value) => {
+    const aql = `explore {
+  measures { ${METRIC} }
+  dimensions { ${COUNTRY} }
+  filters { ${DATE} >= @2026-08-01, ${DATE} <= @2026-08-31 }
+}`;
+    const sqlFor = async (each: string) =>
+      (await engine.compile({ dataset: DATASET, aql, input: ruled([each]) }))
+        .sql;
+    const sql = await sqlFor(value);
+    // The value stands in the SQL as the text it is, and the rest of the SQL
+    // is the other values' SQL, so nothing the value says reaches a date.
+    expect(sql).toContain(value);
+    expect(sql.replaceAll(value, "<value>")).toBe(
+      (await sqlFor("DK")).replaceAll("DK", "<value>"),
+    );
+    for (const day of recentDays(31))
+      expect(sql, `the SQL holds ${day}`).not.toContain(day);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(await sqlFor(value), "a second compile differs").toBe(sql);
   },
   60_000,
 );

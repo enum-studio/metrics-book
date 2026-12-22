@@ -702,3 +702,97 @@ it("reads a query's horizon once and hands each caller its own copy", () => {
     oneDay: false,
   });
 });
+
+describe("a value filtered on a field declared text", () => {
+  const uuid = "d0f1cd02-dfdc-5457-ae6f-0bba2ded9b50";
+  const aql =
+    "explore { measures { m0: visits | where(dim_dates.day >= @2026-11-01, dim_dates.day <= @2026-11-30) } filters { dim_dates.day >= @2026-11-01, dim_dates.day <= @2026-11-30 } }";
+  const on = (field: string, value: string) => ({
+    filters: [{ field, operator: "is", values: [value] }],
+    conditions: [],
+    sorts: [],
+    dateDrills: [],
+  });
+  const catalog = (digest = "a".repeat(64)) => ({
+    semanticSourceDigest: digest,
+    fixedCalendarSource: true,
+    textField: (field: string) => field === "dim_partners.partner",
+  });
+
+  it("keeps a UUID entity key's SQL on every day", () => {
+    expect(sqlKept(catalog(), aql, on("dim_partners.partner", uuid))).toBe(
+      "every_day",
+    );
+    // Without the list, or on a field it does not name, the key is judged as
+    // a value on a date field is: a digit beside a letter could be a time.
+    const before = {
+      semanticSourceDigest: "a".repeat(64),
+      fixedCalendarSource: true,
+    };
+    for (const [each, field] of [
+      [before, "dim_partners.partner"],
+      [catalog(), "dim_partners.other"],
+    ] as const)
+      expect(sqlKept(each, aql, on(field, uuid))).toBe("undated_only");
+  });
+
+  it("still refuses a time-like value on a date field, a text field elsewhere in the query changes nothing", () => {
+    for (const value of ["2hours", "in 2 hrs", "now", "@(last 2 hours)"]) {
+      expect(
+        sqlKept(catalog(), aql, on("dim_dates.day", value)),
+        value,
+      ).not.toBe("every_day");
+    }
+    const both = {
+      ...on("dim_partners.partner", uuid),
+      filters: [
+        ...on("dim_partners.partner", uuid).filters,
+        ...on("dim_dates.day", "2hours").filters,
+      ],
+    };
+    expect(sqlKept(catalog(), aql, both)).toBe("undated_only");
+  });
+
+  it("refuses an @ value even on a text field", () => {
+    expect(
+      sqlKept(catalog(), aql, on("dim_partners.partner", "@(last 2 hours)")),
+    ).toBe("undated_only");
+  });
+
+  it("reads the list again when a publish changes it", () => {
+    const first = catalog("b".repeat(64));
+    const again = {
+      semanticSourceDigest: "c".repeat(64),
+      fixedCalendarSource: true,
+      textField: () => false,
+    };
+    const input = on("dim_partners.partner", uuid);
+    expect(compiledSqlHorizon(first, aql, input).anyDay).toBe(true);
+    expect(compiledSqlHorizon(again, aql, input).anyDay).toBe(false);
+    expect(compiledSqlHorizon(first, aql, input).anyDay).toBe(true);
+  });
+
+  it("never lets one key's SQL or a row rule's stand for another's", () => {
+    const base = {
+      dataset: "partner_costs",
+      aql,
+      semanticSourceDigest: "a".repeat(64),
+    };
+    const other = "e1a2b3c4-0000-4000-8000-000000000001";
+    const keys = new Set(
+      [
+        on("dim_partners.partner", uuid),
+        on("dim_partners.partner", other),
+        // A row rule's values are part of the input the key hashes.
+        {
+          ...on("dim_partners.partner", uuid),
+          filters: [
+            ...on("dim_partners.partner", uuid).filters,
+            { field: "dim_markets.market", operator: "is", values: ["AE"] },
+          ],
+        },
+      ].map((input) => compiledSqlKey({ ...base, input })),
+    );
+    expect(keys.size).toBe(3);
+  });
+});

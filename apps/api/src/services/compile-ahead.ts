@@ -131,7 +131,10 @@ export type AheadDeps = {
     /** anfra's processes (anfra-processes.ts); one when absent. */
     processes?(): Promise<readonly string[]>;
   };
-  catalog: CompileDigests & { fixedCalendarSource?: boolean };
+  catalog: CompileDigests & {
+    fixedCalendarSource?: boolean;
+    textField?(field: string): boolean;
+  };
   /** The SQL kept for a key, memory first. */
   get(key: string): KeptSql | undefined | Promise<KeptSql | undefined>;
   /** Keeps a compile, for this process and the others. */

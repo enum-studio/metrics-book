@@ -289,7 +289,20 @@ So a kept answer replays without a compile when its query holds for one day:
   outside a whole ISO date or month (`15`, `12/31`, `-1`, `12:30` could count
   from now), and no word such as `now`, `hour`, `hrs`, `minute`, `noon` or
   `midnight`. For "any day", a value that names a calendar period (`ytd`,
-  `Monday`, `Jan`, `last month`) is refused too;
+  `Monday`, `Jan`, `last month`) is refused too. A value filtered on a
+  dimension its model declares `type: 'text'` skips these words and digits,
+  because anfra reads text as a time only on a date field: on a text field
+  the value is what the field is compared with, and a partner's key
+  (`d0f1cd02-dfdc-...`) or a name such as "F45 Dubai" is held across days.
+  Only `@`, which AQL writes a date literal with, stays refused. The value
+  is in the key (`compiledSqlKey` hashes the whole input, row rules' filters
+  included), so another value is another request with its own SQL, and the
+  probe (`compile-once-probe.test.ts`, case d) compiles a time-like value on
+  a text field to the SQL of any other value. The build lists those
+  dimensions in the catalog (`text_fields`, `model.dimension`) and the api
+  keys what it reads from them with the served source's digest. A catalog
+  without the list, or a dimension that says no type or another, is judged
+  as before;
 - sorts on plain fields, and date drills to a day, week, month, quarter or
   year;
 - a table's segment columns: before the explore, one line per segment exactly
@@ -303,7 +316,7 @@ A window of hours or minutes, `now`, a condition, a filter through a function
 (`| month() == ...`), and anything else this check does not recognize count
 as neither horizon: the hit compiles again and the stream check compares, as
 before. So does any other clause with a quote, or one with unbalanced
-parentheses, whose items cannot be told apart. Unknown means recompile. A name such as "Last Minute Deals" is refused
+parentheses, whose items cannot be told apart. Unknown means recompile. A name such as "Last Minute Deals" on a field not declared text is refused
 with the periods and costs a compile. The answer key's UTC day means a key
 written at 23:59:59 UTC is never read at 00:00.
 
