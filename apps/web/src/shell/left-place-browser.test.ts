@@ -80,7 +80,7 @@ it("opens a screen where the reader left it on Back, and at the top on a new vis
     // The next screen opens at its top, its table with it.
     await settled(0, 0);
     await page.evaluate(() => {
-      scrollTo(0, 1200);
+      scrollTo(0, 1450);
     });
     await page.goBack();
     // Both blocks are in only 700 ms later: the place waits for them.
@@ -88,7 +88,7 @@ it("opens a screen where the reader left it on Back, and at the top on a new vis
     await page.waitForTimeout(2_000);
     expect(await place()).toEqual([1400, 640]);
     await page.goForward();
-    await settled(1200, 0);
+    await settled(1450, 0);
     // A link to the same screen is a new visit.
     await page.locator("#again").click();
     await page.waitForTimeout(1_000);
@@ -96,7 +96,7 @@ it("opens a screen where the reader left it on Back, and at the top on a new vis
 
     // The reader moves on before the blocks are in: nothing pulls them back.
     await page.goBack();
-    await settled(1200, 0);
+    await settled(1450, 0);
     await page.goBack();
     await page.mouse.move(500, 300);
     await page.mouse.wheel(0, -50);
