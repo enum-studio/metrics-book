@@ -232,6 +232,17 @@ class PrunedGenerations:
     leased_orphans: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class EngineLimit:
+    """A warehouse engine's own memory limit in a step: label names it, such
+    as "the engine's own limit", and at_most says the step's limit may be
+    lower, as for a load whose headroom grows with what its process held."""
+
+    label: str
+    mib: int
+    at_most: bool = False
+
+
 class WarehouseChildMonitor(Protocol):
     @property
     def environment(self) -> Mapping[str, str]: ...
@@ -251,6 +262,13 @@ class Warehouse(Protocol):
 
     def bind_run(self, connection: "Connection", run_id: str) -> None: ...
     def monitor_child(self, kind: str) -> WarehouseChildMonitor | None: ...
+
+    def engine_limit_mib(self, kind: str) -> EngineLimit | None:
+        """The memory this warehouse gives its own engine inside a step of
+        kind, or None when the engine runs outside the jobs container or the
+        container's limit leaves it no budget. A step the kernel kills for
+        memory names it; it is computed only then."""
+        ...
 
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
         """dlt's destination. A load passes held_bytes, the peak memory its

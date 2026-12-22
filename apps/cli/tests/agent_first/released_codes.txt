@@ -735,6 +735,8 @@ state_baseline_project_changed
 state_baseline_unreadable
 statement_footer_control_character
 statement_footer_length
+step.host_out_of_memory
+step.out_of_memory
 support_invalid
 svg_attribute
 svg_doctype
