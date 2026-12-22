@@ -12,7 +12,7 @@ class WarehouseTraits:
     gateway: bool = False
     sync_reader_role: bool = False
     railway_target: bool = False
-    builds_in_stack_postgres: bool = False
+    builds_in_stack: bool = False
     fixed_environment_names: tuple[str, ...] = ()
     dbt_secret_names: tuple[str, ...] = ()
 
@@ -25,7 +25,7 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
         "gateway",
         "sync_reader_role",
         "railway_target",
-        "builds_in_stack_postgres",
+        "builds_in_stack",
         "fixed_environment_names",
         "dbt_secret_names",
     }
@@ -38,7 +38,7 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
             "gateway",
             "sync_reader_role",
             "railway_target",
-            "builds_in_stack_postgres",
+            "builds_in_stack",
         )
         for flag in flags:
             if not isinstance(entry[flag], bool):
@@ -57,7 +57,7 @@ def warehouse_traits() -> Mapping[str, WarehouseTraits]:
                 gateway=entry["gateway"],
                 sync_reader_role=entry["sync_reader_role"],
                 railway_target=entry["railway_target"],
-                builds_in_stack_postgres=entry["builds_in_stack_postgres"],
+                builds_in_stack=entry["builds_in_stack"],
                 fixed_environment_names=tuple(entry["fixed_environment_names"]),
                 dbt_secret_names=tuple(entry["dbt_secret_names"]),
             )
@@ -81,7 +81,7 @@ def warehouse_railway_target(warehouse_type: str) -> bool:
     return warehouse_traits().get(warehouse_type, WarehouseTraits()).railway_target
 
 
-def warehouse_builds_in_stack_postgres(warehouse_type: str) -> bool:
+def warehouse_builds_in_stack(warehouse_type: str) -> bool:
     """Whether builds and queries run in the stack's own Postgres."""
     traits = warehouse_traits().get(warehouse_type, WarehouseTraits())
-    return traits.builds_in_stack_postgres
+    return traits.builds_in_stack

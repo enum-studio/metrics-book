@@ -251,18 +251,19 @@ def test_postgres_omits_sql_from_error_details_on_every_start(
         argument.split("=", 1)[0] in {"log_statement", "log_min_duration_statement"}
         for argument in command
     )
+    # Rendered unsized: each sized setting falls back to Postgres's default.
     assert command == [
         "postgres",
         "-c",
         "jit=off",
         "-c",
-        "shared_buffers=${MB_HOST_POSTGRES_SHARED_BUFFERS:-128MB}",
+        "shared_buffers=128MB",
         "-c",
-        "effective_cache_size=${MB_HOST_POSTGRES_EFFECTIVE_CACHE_SIZE:-4GB}",
+        "effective_cache_size=4GB",
         "-c",
-        "maintenance_work_mem=${MB_HOST_POSTGRES_MAINTENANCE_WORK_MEM:-64MB}",
+        "maintenance_work_mem=64MB",
         "-c",
-        "work_mem=${MB_HOST_POSTGRES_WORK_MEM:-4MB}",
+        "work_mem=4MB",
         "-c",
         "log_error_verbosity=terse",
         "-c",

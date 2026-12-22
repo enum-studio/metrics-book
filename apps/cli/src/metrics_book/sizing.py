@@ -67,7 +67,7 @@ from metrics_book.dbt_profile import (
     HEADROOM_RULE,
     MIN_DUCKDB_HEADROOM_BYTES,
 )
-from metrics_book.project.warehouse_traits import warehouse_builds_in_stack_postgres
+from metrics_book.project.warehouse_traits import warehouse_builds_in_stack
 
 MIB = 2**20
 # The smallest supported host is an 8 GiB VM; its kernel reports a little less.
@@ -147,7 +147,7 @@ SERVING_SHARE = 4
 POSTGRES_MAX_CPUS = 4
 CERBOS_MAX_CPUS = 2
 # Postgres's memory. On a warehouse whose builds run in the stack's Postgres
-# (the builds_in_stack_postgres trait) anfra and jobs each take an eighth of
+# (the builds_in_stack trait) anfra and jobs each take an eighth of
 # what the api and pins leave, Postgres the rest. On any other warehouse it
 # holds the app's state, the audit and the rate limits: a sixteenth of the
 # budget, from its old 1 GiB limit to 16 GiB, within what the other services'
@@ -992,9 +992,7 @@ def size(
                     suggestion=f"{service.pin_memory}={most}m",
                 )
     free = pool - pinned_total
-    on_postgres = warehouse is not None and warehouse_builds_in_stack_postgres(
-        warehouse
-    )
+    on_postgres = warehouse is not None and warehouse_builds_in_stack(warehouse)
     # The first unpinned service of these takes what the others leave.
     rest = next(
         (
@@ -1007,20 +1005,6 @@ def size(
         None,
     )
     shares: dict[str, tuple[int, str]] = {}
-    if POSTGRES in unpinned and POSTGRES is not rest:
-        # The pin checks count Postgres at its floor: its sixteenth never takes
-        # the other unpinned services' floors, so a pin that passed still fits.
-        floors = sum(s.floor_memory_mib for s in unpinned if s is not POSTGRES)
-        shares[POSTGRES.name] = (
-            min(
-                POSTGRES_MEMORY_MAX_MIB,
-                int(budget_memory.value) // POSTGRES_MEMORY_SHARE,
-                free - floors,
-            ),
-            f"a sixteenth of the budget, at most {POSTGRES_MEMORY_MAX_MIB} MiB, "
-            "within what the other services' floors leave, on a warehouse whose "
-            "builds run elsewhere",
-        )
     for service in (ANFRA, JOBS):
         if service not in unpinned or service is rest:
             continue
@@ -1031,16 +1015,32 @@ def size(
                 "budget: the build runs in the stack's Postgres",
             )
         else:
-            # A pinned Postgres is out of free already.
-            left_by_postgres = free - (
-                max(shares[POSTGRES.name][0], POSTGRES.floor_memory_mib)
-                if POSTGRES.name in shares
-                else 0
-            )
+            # Serving's quarter is what it was beside a fixed 1 GiB Postgres:
+            # Postgres's sixteenth comes out of the build's rest.
             shares[service.name] = (
-                left_by_postgres // ANFRA_SHARE,
-                "a quarter of what the fixed services and Postgres leave of the budget",
+                (free - (POSTGRES.floor_memory_mib if POSTGRES in unpinned else 0))
+                // ANFRA_SHARE,
+                "a quarter of what the fixed services and Postgres's floor leave "
+                "of the budget",
             )
+    if POSTGRES in unpinned and POSTGRES is not rest:
+        # The pin checks count Postgres at its floor: its sixteenth takes only
+        # what the others' shares and the rest's floor leave, so a pin that
+        # passed still fits.
+        held = sum(
+            max(share, next(s for s in SIZED if s.name == name).floor_memory_mib)
+            for name, (share, _) in shares.items()
+        ) + (rest.floor_memory_mib if rest is not None else 0)
+        shares[POSTGRES.name] = (
+            min(
+                POSTGRES_MEMORY_MAX_MIB,
+                int(budget_memory.value) // POSTGRES_MEMORY_SHARE,
+                free - held,
+            ),
+            f"a sixteenth of the budget, at most {POSTGRES_MEMORY_MAX_MIB} MiB, "
+            "within what the other services leave, on a warehouse whose builds "
+            "run elsewhere",
+        )
     if rest is not None:
         taken = sum(
             max(share, next(s for s in SIZED if s.name == name).floor_memory_mib)

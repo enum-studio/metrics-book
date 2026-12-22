@@ -16,10 +16,13 @@ from metrics_book.sizing import Host, Neighbour, size
 GIB = 1024
 FIXED = 1952
 # The api takes a sixteenth of the budget, at most 2 GiB, before jobs, anfra and
-# Postgres split the rest; on a warehouse other than postgres, Postgres takes a
-# sixteenth of the budget, at most 16 GiB.
+# Postgres split the rest. Where builds run elsewhere anfra takes a quarter of
+# what Postgres's floor leaves, as beside the old fixed 1 GiB Postgres, Postgres
+# a sixteenth of the budget, at most 16 GiB, and jobs the rest.
 API_800 = 2048
 POSTGRES_800 = 16 * GIB
+POSTGRES_FLOOR = 1024
+LEFT_800 = 800 * GIB - 800 * GIB // 16 - FIXED - API_800
 
 
 def test_the_fixed_services_are_every_limit_but_jobs_anfra_postgres_and_the_api() -> (
@@ -34,24 +37,16 @@ def test_the_fixed_services_are_every_limit_but_jobs_anfra_postgres_and_the_api(
         # The 8 GiB host keeps the floors; 2 cores share, jobs leaves one free.
         (Host(7900, 2, "t"), (2560, 1, sizing.CLAMPED), (2048, 2, sizing.CLAMPED)),
         # A 32 GB VM with 8 cores: share mode gives jobs and anfra every core.
-        (Host(32100, 8, "t"), (18287, 8, sizing.DEFAULT), (6095, 8, sizing.DEFAULT)),
+        (Host(32100, 8, "t"), (18073, 8, sizing.DEFAULT), (6309, 8, sizing.DEFAULT)),
         # An 800 GB box.
         (
             Host(800 * GIB, 96, "t"),
             (
-                int(
-                    (800 * GIB - 800 * GIB // 16 - FIXED - API_800 - POSTGRES_800)
-                    * 3
-                    / 4
-                ),
+                LEFT_800 - POSTGRES_800 - (LEFT_800 - POSTGRES_FLOOR) // 4,
                 96,
                 sizing.DEFAULT,
             ),
-            (
-                (800 * GIB - 800 * GIB // 16 - FIXED - API_800 - POSTGRES_800) // 4,
-                96,
-                sizing.DEFAULT,
-            ),
+            ((LEFT_800 - POSTGRES_FLOOR) // 4, 96, sizing.DEFAULT),
         ),
     ],
 )
@@ -654,9 +649,12 @@ def test_sizing_reads_the_warehouse_from_the_projects_stack_yml(
     assert outside["warehouse"]["value"] is None
     assert outside["warehouse"]["source"] == sizing.NO_PROJECT
     example = Path(__file__).resolve().parents[4] / "examples/ecommerce/stack.yml"
-    stack = yaml.safe_load(example.read_text())
-    stack["warehouse"] = {"type": "postgres", "settings": {}}
-    (tmp_path / "stack.yml").write_text(yaml.safe_dump(stack))
+    # The text, not a YAML round trip, which would turn its off: keys to false.
+    text = example.read_text()
+    assert "warehouse:\n  type: duckdb\n" in text
+    (tmp_path / "stack.yml").write_text(
+        text.replace("warehouse:\n  type: duckdb\n", "warehouse:\n  type: postgres\n")
+    )
     (tmp_path / "models").mkdir()
     monkeypatch.chdir(tmp_path / "models")
     code, inside = invoke(*flags)

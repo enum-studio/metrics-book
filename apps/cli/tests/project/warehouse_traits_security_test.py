@@ -9,7 +9,7 @@ from metrics_book.project import warehouse_traits as module
 
 VALID = (
     "postgres: {gateway: false, sync_reader_role: false, railway_target: false, "
-    "builds_in_stack_postgres: false, fixed_environment_names: [], "
+    "builds_in_stack: false, fixed_environment_names: [], "
     "dbt_secret_names: [NAME]}"
 )
 
@@ -35,8 +35,8 @@ def traits_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pat
         VALID.replace("false", "1"),
         VALID.replace("railway_target: false", "railway_target: 1"),
         VALID.replace("railway_target: false, ", ""),
-        VALID.replace("builds_in_stack_postgres: false", "builds_in_stack_postgres: 1"),
-        VALID.replace("builds_in_stack_postgres: false, ", ""),
+        VALID.replace("builds_in_stack: false", "builds_in_stack: 1"),
+        VALID.replace("builds_in_stack: false, ", ""),
         VALID.replace("[NAME]", "NAME"),
         VALID.replace("[NAME]", "[]"),
         VALID.replace("[NAME]", "[1]"),
@@ -83,6 +83,6 @@ def test_only_postgres_is_a_railway_target() -> None:
 
 
 def test_only_postgres_builds_in_the_stacks_postgres() -> None:
-    assert module.warehouse_builds_in_stack_postgres("postgres")
+    assert module.warehouse_builds_in_stack("postgres")
     for warehouse in ("duckdb", "bigquery", "snowflake", "unknown"):
-        assert not module.warehouse_builds_in_stack_postgres(warehouse)
+        assert not module.warehouse_builds_in_stack(warehouse)
