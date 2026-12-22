@@ -9,6 +9,7 @@ import {
   redirect,
   useRouterState,
 } from "@tanstack/react-router";
+import { keepPlaces } from "./shell/left-place";
 import { PageLayout, Shell, Sheet, WidePageLayout } from "./shell/shell";
 import { goalsSearch } from "./goals/data";
 import { budgetSearch } from "./catalog/metric/budget/search";
@@ -562,6 +563,8 @@ export function createAppRouter(queryClient: QueryClient) {
     void transition.finished.then(clearMorph, clearMorph);
     return transition.updateCallbackDone;
   };
+  // Back opens a screen where the reader left it.
+  keepPlaces(router);
   // A page load is measured from here once the first page is open (pages/page-timing.ts).
   router.subscribe("onBeforeNavigate", (event) => {
     if (event.fromLocation !== undefined) markNavigation();
