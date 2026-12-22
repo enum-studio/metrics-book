@@ -211,3 +211,31 @@ def test_a_key_made_of_a_tagged_field_is_refused(tmp_path: Path) -> None:
     model.write_text(text.replace("TAG", "  @tag('policy:pii')\n"))
     (finding,) = [each for each in tag_findings(root) if each["code"] == code]
     assert finding["value"] == "customers.customer"
+
+
+@pytest.mark.parametrize("key", ["badge", "customers.badge"])
+def test_a_key_written_in_a_dataset_file_is_refused(tmp_path: Path, key: str) -> None:
+    root = project(tmp_path)
+    (root / "pages/people.yml").write_text(
+        "page: People\nsections:\n  - blocks:\n      - table: "
+        f"{{rows: {key}, link: 'customers/[customer]', "
+        "columns: [customers.customer]}\n"
+    )
+    dataset = root / "semantic/shop.dataset.aml"
+    text = """
+Dataset shop {
+  data_source_name: 'serve'
+  models: [customers]
+  TAG
+  dimension badge {
+    model: customers label: 'Badge' type: 'text'
+    definition: @aql customers.customer ;;
+  }
+}
+"""
+    code = codes.POLICY_TAGS_ENTITY_KEY_TAGGED
+    dataset.write_text(text.replace("TAG", ""))
+    assert [each for each in tag_findings(root) if each["code"] == code] == []
+    dataset.write_text(text.replace("TAG", "@tag('policy:pii')"))
+    (finding,) = [each for each in tag_findings(root) if each["code"] == code]
+    assert (finding["value"], finding["line"]) == ("customers.badge", 4)
