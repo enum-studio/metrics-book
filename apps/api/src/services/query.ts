@@ -198,6 +198,8 @@ export interface DatasetCatalog {
   /** A dataset's own compile digest (compiled-sql.ts, compileDigest). */
   datasetDigest?(dataset: string): string | undefined;
   fixedCalendarSource?: boolean;
+  /** Whether a `model.dimension` is declared `type: 'text'` (compiled-sql.ts). */
+  textField?(field: string): boolean;
   rowRules?(dataset: string): readonly RowRule[];
   rowJoins?(dataset: string): readonly RowJoin[];
   /** Built documentation only; never used to authorize a request. */

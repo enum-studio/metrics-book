@@ -213,6 +213,39 @@ class SemanticSource(NamedTuple):
     # Each dataset's compile digest (dataset_digests), when one was asked for
     # and every dataset's inputs could be placed; () otherwise.
     dataset_digests: tuple[tuple[str, str], ...] = ()
+    # Every `model.dimension` declared `type: 'text'`, sorted: a value filtered
+    # on one is compared as text, so the api holds its SQL across days.
+    text_fields: tuple[str, ...] = ()
+
+
+def text_fields(blocks: tuple[AmlBlock, ...]) -> tuple[str, ...]:
+    """The qualified names of the dimensions of models that say `type: 'text'`.
+    A dimension that says nothing, or any other type, is not listed: the api
+    then judges a value filtered on it as one on a date field. Neither is one
+    whose properties the parser could not read plainly (a property written
+    twice), or one a dataset declares again through `model:`, which may say
+    another type."""
+    redeclared = {
+        f"{field.model}.{field.name}"
+        for block in blocks
+        if block.kind == "dataset"
+        for field in block.fields
+        if field.kind == "dimension" and field.model is not None
+    }
+    return tuple(
+        sorted(
+            {
+                f"{block.name}.{field.name}"
+                for block in blocks
+                if block.kind == "model"
+                for field in block.fields
+                if field.kind == "dimension"
+                and field.type == "text"
+                and not field.skipped
+            }
+            - redeclared
+        )
+    )
 
 
 # Names what a dataset digest covers; a change to what it covers changes it.
@@ -381,6 +414,7 @@ def semantic_source_catalog(
         ()
         if compile_context is None or unread
         else dataset_digests(blocks, hashed, words, compile_context),
+        text_fields(blocks),
     )
 
 

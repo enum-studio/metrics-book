@@ -341,7 +341,7 @@ type Deps = {
   >;
   datasets: Pick<
     DatasetCatalog,
-    "rowRules" | "semanticSourceDigest" | "fixedCalendarSource"
+    "rowRules" | "semanticSourceDigest" | "fixedCalendarSource" | "textField"
   >;
   /** Answers the page's alerts blocks inside the read. */
   alerts?: Pick<AlertService, "evaluateInRead">;

@@ -166,6 +166,10 @@ describe("the home's reads", () => {
   const home = async (
     named: { dataset: string; metric: string }[] | undefined,
     teams: { dataset: string; metric: string }[][] = [],
+    ownLists: {
+      team: string;
+      metrics: { dataset: string; metric: string }[];
+    }[] = [],
   ) => {
     const read: unknown[] = [];
     const reads = createHomeReads({
@@ -175,6 +179,7 @@ describe("the home's reads", () => {
           Promise.resolve({
             ...SHELL,
             ...(named && { home: { metrics: named } }),
+            ...(ownLists.length > 0 && { home_teams: ownLists }),
           }),
       } as unknown as Parameters<typeof createHomeReads>[0]["pages"],
       catalog: { catalogTree: () => Promise.resolve(TREE) },
@@ -223,6 +228,22 @@ describe("the home's reads", () => {
     ).toEqual([
       ["shop.a", HOME_TILE_VIEW],
       ["shop.c", HOME_TILE_VIEW],
+    ]);
+  });
+
+  it("add the list shell.yml gives a team the reader holds, not another team's", async () => {
+    expect(
+      await home(
+        [{ dataset: "shop", metric: "a" }],
+        [],
+        [
+          { team: "viewer", metrics: [{ dataset: "shop", metric: "b" }] },
+          { team: "finance", metrics: [{ dataset: "shop", metric: "c" }] },
+        ],
+      ),
+    ).toEqual([
+      ["shop.a", HOME_TILE_VIEW],
+      ["shop.b", HOME_TILE_VIEW],
     ]);
   });
 

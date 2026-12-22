@@ -58,6 +58,24 @@ describe("loadDatasetCatalog", () => {
     }
   });
 
+  it("says which fields are declared text, and none without the list", () => {
+    const listed = loadDatasetCatalog(
+      projectWith(
+        JSON.stringify({
+          datasets: [],
+          text_fields: ["dim_partners.partner"],
+        }),
+      ),
+    );
+    expect(listed.textField?.("dim_partners.partner")).toBe(true);
+    expect(listed.textField?.("dim_partners.other")).toBe(false);
+    expect(listed.textField?.("constructor")).toBe(false);
+    const bare = loadDatasetCatalog(
+      projectWith(JSON.stringify({ datasets: [] })),
+    );
+    expect(bare.textField?.("dim_partners.partner")).toBe(false);
+  });
+
   it("gives each dataset's compile digest, and refuses one that is not a SHA-256", () => {
     const whole = "a".repeat(64);
     const own = "c".repeat(64);

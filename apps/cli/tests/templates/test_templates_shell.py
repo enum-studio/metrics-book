@@ -22,6 +22,8 @@ from metrics_book.project import load_project
 from metrics_book.semantic_rules.__main__ import run_rules
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
+from metrics_book.templates import library
+from metrics_book.templates.shell import undo_shell
 
 # What a report is for: a page without it gets a warning.
 ABOUT = (
@@ -666,3 +668,26 @@ def test_template_key_numbers_are_a_labelled_block_removal_takes_away(
     # The home install added goes; a home the person shaped stays, empty.
     left = yaml.safe_load(shell.read_text()).get("home")
     assert left == (None if flow else {"metrics": []})
+
+
+def test_removing_template_key_numbers_keeps_the_teams_lists(tmp_path: Path) -> None:
+    project = testkit.project(tmp_path / "project")
+    assert install(project).exit_code == 0
+    shell = project / "shell.yml"
+    text = shell.read_text()
+    teams = "  teams:\n    - team: marketing\n      metrics: [shop.orders]\n"
+    at = text.index("guides:")
+    shell.write_text(text[:at] + teams + text[at:])
+    before = shell.read_text()
+    # The template's group declares the team, so removal refuses and changes nothing.
+    removed = run_templates("remove", project)
+    assert removed.exit_code == 1, removed.output
+    assert "shell.yml.home.teams[0].team" in removed.output
+    assert shell.read_text() == before
+    # What removal writes keeps the person's list and drops only the template's.
+    edits = lock_edits(project)
+    assert edits is not None
+    left = undo_shell(project, library.find_template("ecommerce"), edits, False)
+    assert yaml.safe_load(left["shell.yml"] or "")["home"] == {
+        "teams": [{"team": "marketing", "metrics": ["shop.orders"]}]
+    }
