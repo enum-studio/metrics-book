@@ -3682,13 +3682,13 @@ class DuckdbWarehouse(PruningWarehouse):
 
     @contextmanager
     def benchmark_environment(self, run_id: str) -> Iterator[Mapping[str, str]]:
-        # The lake step makes the benchmark's lake closed to the worker, so the
-        # step identity removes it.
+        # The lake steps make the benchmark's lake and raw lake closed to the
+        # worker, so the step identity removes them.
         with diagnostics.benchmark_directories(
             run_id,
             self.type,
             self.threads,
-            step_folders=(BENCHMARK_LAKE,),
+            step_folders=(BENCHMARK_LAKE, f"build/{raw_lake.FOLDER}"),
         ) as overrides:
             yield overrides
 

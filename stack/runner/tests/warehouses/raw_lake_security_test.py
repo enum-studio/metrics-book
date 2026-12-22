@@ -139,9 +139,11 @@ def test_the_copy_refuses_a_lake_that_writes_somewhere_else(
         ).fetchall()
     assert len(changed) == 1
 
-    with pytest.raises(StepFailedError, match=r"lake\.option_refused"):
+    with pytest.raises(StepFailedError, match=r"lake\.option_refused") as refused:
         copy(loaded)
     assert kept.read_bytes() == b"not the lake's"
+    # The path came from a catalog another pipeline could write: never repeat it.
+    assert str(other) not in str(refused.value)
 
 
 def test_the_copy_reads_no_file_outside_the_lake_that_its_catalog_names(

@@ -286,7 +286,8 @@ def data_folder(connection: Any, folder: Path, alias: str = ALIAS) -> Path:
     for child in folder.iterdir():
         if row == (f"{child}/",) and DATA.fullmatch(child.name):
             return child
-    refuse(OPTION_REFUSED, f"the raw lake's data path is {row}, not in {folder}")
+    # The value is left out: another pipeline's load could have written it.
+    refuse(OPTION_REFUSED, f"the raw lake's catalog writes its data outside {folder}")
 
 
 def current_data(folder: Path, extension: str) -> Path:
