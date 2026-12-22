@@ -18,7 +18,7 @@ A metric that takes a target has a Targets tab on its page. Its target owners an
 
 Each period shows the Target, the Actual so far and the Variance between them. "Not yet" marks a period that has not started. A year or month that is all ahead shows the targets alone.
 
-A period that is over has a Variance only when its data is all in. "Through 28 Dec" in its place means a source stopped loading on that day, so the Actual may be a part. It goes away when the source has loaded past the period, or when the metric has numbers from after it. "Load time unknown" means a source has no load on record. A source that is a frozen copy never holds a Variance back.
+A period that is over has a Variance only when its data is all in. "Through 28 Dec" in its place means a source stopped loading on that day, so the Actual may be a part. It goes away when the source has loaded past the period, or when the metric has actuals from after it, up to today. In a split, each value needs its own: one market's January does not clear another's December. "Load time unknown" means a source has no load on record. A source that is a frozen copy never holds a Variance back.
 
 ## Set a campaign by day
 

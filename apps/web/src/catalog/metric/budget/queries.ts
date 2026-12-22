@@ -213,3 +213,45 @@ export const valuesQuery = (request: {
       );
     },
   });
+
+/**
+ * The start of the latest month each value of a split has an actual in, up to
+ * and with `to`; under "" when there is no split. A zero is no evidence that
+ * the metric went on: a calendar gives one to every month, also those ahead.
+ */
+export const latestQuery = (request: {
+  dataset: string;
+  metric: string;
+  date: string;
+  member: string | null;
+  from: string;
+  to: string;
+}) =>
+  queryOptions({
+    queryKey: ["budget", "latest", request],
+    retry: false,
+    queryFn: async (): Promise<ReadonlyMap<string, string>> => {
+      const { dataset, metric, date, member, from, to } = request;
+      const aql = `explore { dimensions { period: ${date} | month()${
+        member === null ? "" : `, member: ${member}`
+      } } measures { actual: ${metric} } filters { ${date} >= @${from}, ${date} <= @${to} } sorts { period desc } }`;
+      // The newest months come first, so a cut answer leaves out only old ones.
+      const { result } = await read(
+        api.POST("/api/v1/query", {
+          body: { dataset, aql, limit: 1000, page_size: 1000 },
+        }),
+      );
+      const { fields, records } = result;
+      const period = fields.indexOf("period");
+      const who = fields.indexOf("member");
+      const actual = fields.indexOf("actual");
+      const latest = new Map<string, string>();
+      for (const row of records) {
+        if ((cellNumber(row[actual]) ?? 0) === 0) continue;
+        const name = member === null ? "" : valueText(row[who]);
+        const start = valueText(row[period]).slice(0, 10);
+        if (start > (latest.get(name) ?? "")) latest.set(name, start);
+      }
+      return latest;
+    },
+  });

@@ -80,6 +80,7 @@ import {
   actualsQuery,
   budgetRecordsQuery,
   budgetValue,
+  latestQuery,
   valuesQuery,
   writeBudget,
   type WriteAnswer,
@@ -342,26 +343,6 @@ export function BudgetView({
     }),
     enabled: date !== null,
   });
-  const live = liveThrough(metric.data_freshness);
-  const isLoadedShort = (period: Period) =>
-    live !== undefined && (live === null || live <= period.to);
-  // The reads above end with the last period shown, so whether the metric went
-  // on after it is a read of its own, made only when that load is in doubt.
-  const lastShown = periods.at(-1);
-  const after = useQuery({
-    ...actualsQuery({
-      ...request,
-      year: byDay && month < 12 ? year : year + 1,
-      grain: "month",
-      member: null,
-      plan: false,
-    }),
-    enabled:
-      date !== null &&
-      lastShown !== undefined &&
-      lastShown.to < now.toISOString().slice(0, 10) &&
-      isLoadedShort(lastShown),
-  });
   // Ahead of time a period has no values of its own, so one that is still open
   // offers those the metric has had since the start of last year.
   const today = now.toISOString().slice(0, 10);
@@ -396,6 +377,26 @@ export function BudgetView({
       to: today,
     }),
     enabled: date !== null && offered !== null && offered in breakdowns && open,
+  });
+  const live = liveThrough(metric.data_freshness);
+  /** Over, while a live load stopped before its end: its actual may be a part. */
+  const isShort = (period: Period) =>
+    period.to < today &&
+    live !== undefined &&
+    (live === null || live <= period.to);
+  // A load date moves only when new rows arrive, so an old one can also be a
+  // table that seldom changes. The metric's own later actuals tell them apart,
+  // each value of a split for itself, and none dated after today.
+  const latest = useQuery({
+    ...latestQuery({
+      dataset,
+      metric: metric.name,
+      date: date ?? "",
+      member: offered === null ? null : (breakdowns[offered] ?? null),
+      from: `${String(year)}-01-01`,
+      to: today,
+    }),
+    enabled: date !== null && periods.some(isShort),
   });
   // A split's lines are known once both reads are in. Until then a pasted
   // block has no lines to go to.
@@ -765,16 +766,50 @@ export function BudgetView({
   const isFuture = (period: Period) =>
     period.from > latestActual &&
     (loaded === undefined || daysFrom(period.to, loaded) <= SOURCE_LAG);
+  /** The split a period's target stands on, or null for one total. */
+  const levelOf = (period: Period, parts = holding(period)): By => {
+    const [part] = parts;
+    if (part !== undefined) return dimensionOf(part);
+    const { levels } = model;
+    return levels.has(period.from) ? (levels.get(period.from) ?? null) : by;
+  };
+  /** The actuals shown of one value of a split, or of the whole under "". */
+  const shownOf = (value: string) =>
+    value === ""
+      ? grid.data?.total
+      : (by === null ? sold : grid).data?.members.get(value);
+  /** Whether a value has an actual between a period's end and today. */
+  const hasLater = (period: Period, value: string) =>
+    (latest.data?.get(value) ?? "") > period.to ||
+    // The months read do not tell a month's own days apart.
+    (byDay &&
+      [...(shownOf(value) ?? [])].some(
+        ([from, actual]) => from > period.to && from <= today && actual !== 0,
+      ));
   /**
-   * A live load stopped before the end of a period that is over, so its actual
-   * may be a part. Rows after the period show that the metric went on, and the
-   * old load is a table that seldom changes.
+   * Whether the metric went on after a period, for the same part of it as the
+   * target: one value, or in total every value that a split's target is for.
    */
-  const isCut = (period: Period) =>
-    period.to < today &&
-    isLoadedShort(period) &&
-    latestActual <= period.to &&
-    ![...(after.data?.total.keys() ?? [])].some((from) => from > period.to);
+  const wentOn = (period: Period, value?: string) => {
+    if (value !== undefined) return hasLater(period, value);
+    const level = totalOf(period).plan === true ? null : levelOf(period);
+    if (level === null)
+      return ["", ...(latest.data?.keys() ?? [])].some((name) =>
+        hasLater(period, name),
+      );
+    const members =
+      level === by
+        ? grid.data?.members
+        : level === splitBy
+          ? sold.data?.members
+          : undefined;
+    const names = [...(members ?? [])].flatMap(([name, series]) =>
+      series.get(period.from) ? [name] : [],
+    );
+    return names.length > 0 && names.every((name) => hasLater(period, name));
+  };
+  const isCut = (period: Period, value?: string) =>
+    isShort(period) && !wentOn(period, value);
   const cut: Cell = {
     kind: "text",
     text: live
@@ -794,8 +829,10 @@ export function BudgetView({
     actual: number | undefined,
     target: string | null,
     period: Period,
+    short: boolean,
   ): Cell => {
-    if (target !== null && actual !== undefined && isCut(period)) return cut;
+    if (target !== null && actual !== undefined && short)
+      return latest.isPending ? { kind: "text", text: "" } : cut;
     const entry = variance(actual ?? null, target);
     if (entry === null)
       return isFuture(period) ? notYet : { kind: "text", text: "" };
@@ -858,11 +895,7 @@ export function BudgetView({
   const isPartial = (period: Period, saved = false): boolean | undefined => {
     const { from } = period;
     const parts = saved ? (held.get(from) ?? []) : holding(period);
-    const [part] = parts;
-    const level =
-      part === undefined
-        ? (model.levels.get(from) ?? (model.levels.has(from) ? null : by))
-        : dimensionOf(part);
+    const level = levelOf(period, parts);
     if (level === null || totalOf(period).plan === true) return false;
     const members =
       level === by
@@ -898,12 +931,13 @@ export function BudgetView({
     target: Cell,
     actual: number | undefined,
     against: string | null,
+    short = isCut(period),
   ): Figures => ({
     target,
     ...(begun
       ? {
           actual: actualCell(actual, period),
-          variance: varianceCell(actual, against, period),
+          variance: varianceCell(actual, against, period, short),
         }
       : {}),
   });
@@ -949,6 +983,7 @@ export function BudgetView({
             ? grid.data?.total.get(from)
             : grid.data?.members.get(value)?.get(from),
           by === null && isPartial(period) !== false ? null : shown,
+          isCut(period, by === null ? undefined : value),
         ),
       },
     ];
@@ -1026,6 +1061,7 @@ export function BudgetView({
         some.every((period) => isPartial(period) === false)
         ? text
         : null,
+      some.some((period) => isCut(period)),
     );
   };
   const at = periods.map((period, column) => ({ period, column }));
