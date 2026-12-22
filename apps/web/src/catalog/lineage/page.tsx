@@ -1,3 +1,4 @@
+import { oldest } from "../../pages/freshness";
 import {
   keepPreviousData,
   useQuery,
@@ -295,14 +296,7 @@ function RawTableFacts({
   const inputs = root?.data_freshness?.inputs ?? [];
   const loaded =
     inputs.find((input) => input.node_id === id)?.loaded_at ??
-    inputs.reduce<string | null>(
-      (oldest, input) =>
-        input.loaded_at &&
-        (!oldest || Date.parse(input.loaded_at) < Date.parse(oldest))
-          ? input.loaded_at
-          : oldest,
-      null,
-    );
+    oldest(inputs, "loaded_at");
   const rows = profile.data?.profile?.row_count;
   return (
     <div className="resource-facts">

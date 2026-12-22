@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
 import { utcDateTime } from "../shell/dates";
-import { oldest, throughOf } from "../pages/freshness";
+import { allFrozen, oldest, throughOf } from "../pages/freshness";
 import type { LineageNode } from "./lineage/graph";
 
 type DataFreshness = NonNullable<LineageNode["data_freshness"]>;
@@ -51,6 +51,7 @@ export function isKnownLate(
   now: number = Date.now(),
 ) {
   if (!freshness || targetHours === undefined) return false;
+  if (allFrozen(freshness.inputs)) return false;
   const loaded = oldest(freshness.inputs, "loaded_at");
   if (!loaded) return false;
   return now - Date.parse(loaded) > targetHours * 3_600_000;
@@ -199,7 +200,9 @@ export function DataFreshnessDetails({
                   {input.label}
                 </Link>
                 <span className="text-meta text-ink-secondary">
-                  Loaded{" "}
+                  {input.frozen && input.loaded_at
+                    ? "Frozen, through"
+                    : "Loaded"}{" "}
                   {input.loaded_at ? (
                     <Timestamp value={input.loaded_at} />
                   ) : (

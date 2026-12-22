@@ -194,6 +194,39 @@ it("says the load time is unknown when no input has a load record", async () => 
   expect(pill()?.getAttribute("aria-label")).toBe("Load time unknown");
 });
 
+it("lists a frozen input with its date, and takes its age from the others", async () => {
+  await openWith({
+    complete: true,
+    transformed_at: null,
+    inputs: [
+      ORDERS,
+      { ...ADS, label: "Old shop", behind: false, frozen: true },
+    ],
+  });
+  expect(pill()?.dataset.fresh).toBe("fresh");
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "Updated 2 h ago · through 24 Nov",
+  );
+  const panel = openList();
+  expect(rows(panel).map((each) => each.text)).toEqual([
+    "Shopify ordersLoaded 24 Nov, 10:00",
+    "Old shopFrozen, through 22 Nov, 06:12",
+  ]);
+  expect(panel.textContent).toContain("its age is not counted");
+});
+
+it("says so when every input is frozen", async () => {
+  await openWith({
+    complete: true,
+    transformed_at: null,
+    inputs: [{ ...ADS, behind: false, frozen: true }],
+  });
+  expect(pill()?.dataset.fresh).toBe("fresh");
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "Every input is frozen · through 22 Nov",
+  );
+});
+
 it("warns, and never looks fresh, when no input has a load record", async () => {
   await openWith({
     complete: false,

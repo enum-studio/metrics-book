@@ -422,6 +422,31 @@ def test_a_failing_pipeline_fails_the_job_after_recording_its_step(
     assert "the shop's API said no" in str(failed["log_tail"])
 
 
+def test_a_frozen_source_that_brings_rows_again_says_so(
+    loader: JobContext, target: Target, capfd: pytest.CaptureFixture[str]
+) -> None:
+    write_package(loader.project.root, "nested", NESTED_SOURCE)
+    settings = loader.project.root / "pipelines/nested/pipeline.yml"
+    settings.write_text("frozen: One-time copy of the old parcels.\n")
+
+    def marked() -> list[object]:
+        return [
+            step["detail"].get("frozen_source_loaded")
+            for step in steps(loader)
+            if step["name"] == "nested.parcels" and isinstance(step["detail"], dict)
+        ]
+
+    # The first rows are the copy itself.
+    load(loader)
+    assert marked() == [None]
+    assert "frozen_source_loaded" not in capfd.readouterr().err
+    load(loader)
+    assert marked() == [None, True]
+    said = capfd.readouterr().err
+    assert "mbr: pipelines.frozen_source_loaded: nested.parcels" in said
+    assert "pipelines/nested/pipeline.yml" in said
+
+
 def test_a_resource_step_counts_the_rows_of_its_child_tables(
     loader: JobContext, target: Target
 ) -> None:

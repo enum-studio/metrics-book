@@ -16,6 +16,7 @@ const observation = z.object({
   transformed_at: z.iso.datetime().optional(),
   ingested_at: z.iso.datetime().optional(),
   freshness_inputs_incomplete: z.boolean().optional(),
+  frozen: z.boolean().optional(),
 });
 
 type Observation = {
@@ -95,7 +96,8 @@ export const DATA_FRESHNESS_STATEMENT = `with recursive visible as materialized 
            'freshness_run_id', n.attrs->'freshness_run_id',
            'transformed_at', n.attrs->'transformed_at',
            'ingested_at', n.attrs->'ingested_at',
-           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete'
+           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete',
+           'frozen', n.attrs->'frozen'
          )) as evidence,
          coalesce(array_agg(reached_input.id order by reached_input.id)
            filter (where reached_input.id is not null), '{}') as parents,
@@ -357,6 +359,7 @@ export async function readDataFreshness(
           ...row,
           evidence,
           incomplete: parsed.data?.freshness_inputs_incomplete === true,
+          frozen: parsed.data?.frozen === true,
         },
       ];
     }),
@@ -389,6 +392,7 @@ export async function readDataFreshness(
           label: node.label,
           loaded_at: node.evidence?.ingested_at ?? null,
           source_updated_at: null,
+          ...(node.frozen && { frozen: true }),
         });
       } else if (!node.parents.length || node.withheld || node.incomplete) {
         unknownInputs = true;
@@ -406,8 +410,10 @@ export async function readDataFreshness(
         });
       }
     }
+    // Frozen inputs come last, so a cut list never drops a late one for them.
     const ordered = [...inputs.values()].sort(
       (left, right) =>
+        Number(left.frozen === true) - Number(right.frozen === true) ||
         oldestFirst(left.loaded_at, right.loaded_at) ||
         left.node_id.localeCompare(right.node_id),
     );

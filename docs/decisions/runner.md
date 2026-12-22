@@ -432,7 +432,8 @@ What a package sets in `pipelines/<name>/pipeline.yml`
 (docs/standards/pipelines.md): `timeout_minutes` (default 360, so a hung
 source no longer blocks every later run), `buffer_max_items`,
 `file_max_bytes`, `extract_workers`, `store` (the build file or the raw lake),
-and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
+`frozen` (why the source brings no new rows, which only the freshness of its
+inputs reads), and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
 long its first load takes, whether its resources run in parallel. Everything
 else refuses with `pipelines.settings_invalid`, because a project that tunes
 normalize workers or load workers can push the container past its memory.
