@@ -36,6 +36,23 @@ export type PolicyCerbos = {
 const ADMIN_PASSWORD = "cerbosAdmin";
 const ADMIN_API_OFF = "  adminAPI:\n    enabled: false\n";
 
+// One check Cerbos must answer, run by a child Node: it exits 0 once Cerbos
+// returned a decision for it.
+const DECIDE = `
+const url = new URL("/api/check/resources", process.argv[1]);
+const body = JSON.stringify({
+  requestId: "started",
+  principal: { id: "started", roles: ["user"] },
+  resources: [{ actions: ["describe"], resource: { kind: "dataset", id: "started" } }],
+});
+fetch(url, { method: "POST", body, signal: AbortSignal.timeout(10000) })
+  .then(async (response) => {
+    const answer = await response.json();
+    process.exit(response.ok && Array.isArray(answer.results) ? 0 : 1);
+  })
+  .catch(() => process.exit(1));
+`;
+
 function docker(commandArguments: string[]): string {
   const done = spawnSync("docker", commandArguments, { encoding: "utf8" });
   if (done.status !== 0)
@@ -60,7 +77,7 @@ function image(): string {
  * API for this Cerbos alone, under a random per-run username, so `reload()`
  * makes it reread a policy file the test rewrites. A file watch would not do:
  * inotify events from the host do not cross Docker Desktop's bind mounts.
- * `cpus` defaults to 0.25. Returns once Cerbos answers its health check.
+ * `cpus` defaults to 0.25. Returns once Cerbos has decided a first check.
  */
 export function startPolicyCerbos(options: {
   policies: string;
@@ -151,6 +168,20 @@ export function startPolicyCerbos(options: {
       Atomics.wait(pause, 0, 0, 100);
     }
     const url = new URL(`http://127.0.0.1:${port}`);
+    // Healthy is not yet quick: on a quarter of a CPU the first decision can
+    // take longer than the api waits for one (DECISION_TIMEOUT_MS), and a test
+    // would read Cerbos's silence as a denial. So one decision is asked for
+    // here, within the same budget as the health check.
+    while (
+      spawnSync(process.execPath, ["-e", DECIDE, url.href], {
+        timeout: 30_000,
+        stdio: "ignore",
+      }).status !== 0
+    ) {
+      if (Date.now() > deadline)
+        throw new Error("Policy Cerbos became healthy but decided nothing");
+      Atomics.wait(pause, 0, 0, 100);
+    }
     const reload = async () => {
       if (options.adminReload !== true)
         throw new Error("startPolicyCerbos needs adminReload to reload");
