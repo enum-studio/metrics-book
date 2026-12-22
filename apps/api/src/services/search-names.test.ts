@@ -8,7 +8,8 @@ import {
   namesFirst,
   NAMES_MAX,
   plain,
-  tierOf,
+  TEXT_MAX,
+  tierFor,
 } from "./search-names.js";
 import type { SearchAnchor } from "./search-shapes.js";
 import { ServiceError } from "./service-error.js";
@@ -59,7 +60,7 @@ function search(
   lists: Record<string, Reply>,
   pages: CatalogPage[] = [PARTNER, VENUE],
   menu = shell("partners/[partner]", "venues/[venue]"),
-  allowed = true,
+  { allowed = true, lost }: { allowed?: boolean; lost?: Error } = {},
 ) {
   const asked: string[] = [];
   const handed: Row[][] = [];
@@ -94,10 +95,10 @@ function search(
   const find = createNameSearch(
     menu,
     () =>
-      ({ queryPageDataset }) as unknown as Pick<
-        QueryService,
-        "queryDataset" | "queryPageDataset"
-      >,
+      ({
+        queryPageDataset,
+        readAuditFailure: () => lost,
+      }) as unknown as Pick<QueryService, "queryDataset" | "queryPageDataset">,
     {
       take: () =>
         Promise.resolve(allowed ? { allowed } : { allowed, retryAfter: 9 }),
@@ -111,7 +112,7 @@ function search(
         query,
         visible: pages,
         queryable: new Set(["network"]),
-        names: {},
+        valueNames: {},
         limit,
         requestId: "r1",
       }),
@@ -135,7 +136,7 @@ describe("how well a name answers", () => {
     ["yoga", "Fitness First", -1],
     ["", "Fitness First", -1],
   ])("%j in %j is tier %i", (query, name, tier) => {
-    expect(tierOf(plain(query), name)).toBe(tier);
+    expect(tierFor(plain(query))(name)).toBe(tier);
   });
 });
 
@@ -273,13 +274,47 @@ it("answers a refused list as one without the name, and tells of one it could no
 });
 
 it("asks no list for a reader out of tokens, and says what it left", async () => {
-  const { find, asked } = search({}, [PARTNER, VENUE], undefined, false);
+  const { find, asked } = search({}, [PARTNER, VENUE], undefined, {
+    allowed: false,
+  });
   expect(await find("palm")).toEqual({
     anchors: [],
     truncated: false,
     unsearched: ["Partner", "Venue"],
   });
   expect(asked).toEqual([]);
+});
+
+it("refuses the search where a list's audit row was lost, whatever the list answered", async () => {
+  const lost = new Error("the audit row was not written");
+  for (const partners of [[["AE:1", "Palm"]], refused(503)])
+    await expect(
+      search({ "partners.partner": partners }, [PARTNER], undefined, {
+        lost,
+      }).find("palm"),
+    ).rejects.toBe(lost);
+});
+
+it("matches no text longer than a name, so a paste costs no reader the api", async () => {
+  const { find, asked } = search({});
+  // The ligature is one character, and eighteen once it is plain.
+  for (const text of [
+    "b ".repeat(4096),
+    "x".repeat(TEXT_MAX + 1),
+    "\uFDFA".repeat(TEXT_MAX),
+  ])
+    expect(await find(text)).toEqual({
+      anchors: [],
+      truncated: false,
+      unsearched: [],
+    });
+  expect(asked).toEqual([]);
+  // The longest text that is matched, against the longest list there is.
+  const tier = tierFor(plain("b ".repeat(TEXT_MAX / 2)));
+  const started = performance.now();
+  for (let name = 0; name < NAMES_MAX; name += 1)
+    tier(`Harbour Club number ${String(name)}`);
+  expect(performance.now() - started).toBeLessThan(1000);
 });
 
 it("skips a key that is no part of an address", async () => {

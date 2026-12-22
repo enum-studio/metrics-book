@@ -380,7 +380,11 @@ store or a client, by the name the page's own switcher shows
   that failed just now, and those past the first ten.
 - **One page per kind of entity:** the first in the menu of those the reader may
   open.
-- **Two tokens.** The names cost one beside the search's own.
+- **Two tokens.** The names cost one beside the search's own. A visitor of a
+  public demo pays one per list, on the demo's own lanes.
+- **At most 200 characters.** The text is matched with every name of every list
+  on the event loop, so a longer one, which is nobody's name, is not matched.
+- **A lost audit row refuses the search,** as it refuses a page read.
 
 Stops being right: if projects need names among more than 10,000, or the audit
 rows of typing outgrow their retention. Then keep the names in Postgres, with

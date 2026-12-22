@@ -1,6 +1,7 @@
 import { sentence, valueName, type ValueNames } from "@metrics-book/charts";
 import { keySegment } from "@metrics-book/charts/page-filters";
 import { entitiesAql } from "@metrics-book/charts/page-queries";
+import { anonymousLanes } from "../http/anonymous-limits.js";
 import {
   type CatalogPage,
   type PageCatalog,
@@ -43,22 +44,33 @@ export const plain = (text: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-/** The tier of one name for a text already `plain`, or -1 where it does not hold it. */
-export function tierOf(sought: string, name: string): number {
-  const held = plain(name);
-  if (sought === "" || held === "") return -1;
-  if (held === sought) return TIERS.indexOf("exact");
-  if (held.startsWith(sought)) return TIERS.indexOf("starts");
-  if (held.includes(` ${sought}`)) return TIERS.indexOf("word");
-  const words = held.split(" ");
-  if (
-    sought.includes(" ") &&
-    sought
-      .split(" ")
-      .every((part) => words.some((word) => word.startsWith(part)))
-  )
-    return TIERS.indexOf("words");
-  return held.includes(sought) ? TIERS.indexOf("inside") : -1;
+/**
+ * A text longer than this is a question or a paste, and nobody's name. The
+ * matching runs for every name of every list, so its text stays short, before
+ * and after `plain`, which can write one character as eighteen.
+ */
+export const TEXT_MAX = 200;
+
+/**
+ * The tier of a name for a text already `plain`, or -1 where it does not hold
+ * it. The text is taken apart once, not once per name.
+ */
+export function tierFor(sought: string): (name: string) => number {
+  const parts = [...new Set(sought.split(" "))];
+  const several = sought.includes(" ");
+  return (name) => {
+    const held = plain(name);
+    if (sought === "" || held === "") return -1;
+    if (held === sought) return TIERS.indexOf("exact");
+    if (held.startsWith(sought)) return TIERS.indexOf("starts");
+    if (held.includes(` ${sought}`)) return TIERS.indexOf("word");
+    if (several) {
+      const words = held.split(" ");
+      if (parts.every((part) => words.some((word) => word.startsWith(part))))
+        return TIERS.indexOf("words");
+    }
+    return held.includes(sought) ? TIERS.indexOf("inside") : -1;
+  };
 }
 
 type Found = { key: string; name: string; tier: number };
@@ -117,7 +129,7 @@ export type NameSearch = (
     visible: readonly CatalogPage[];
     /** The datasets the reader may query. */
     queryable: ReadonlySet<string>;
-    names: ValueNames;
+    valueNames: ValueNames;
     labels?: readonly string[] | undefined;
     limit: number;
     requestId: string;
@@ -127,7 +139,10 @@ export type NameSearch = (
 export function createNameSearch(
   pages: Pick<PageCatalog, "shell" | "record_types">,
   /** Asked for on each search: the query service is built after this one. */
-  queries: () => Pick<QueryService, "queryDataset" | "queryPageDataset">,
+  queries: () => Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "readAuditFailure"
+  >,
   limiter: RateLimiter,
 ): NameSearch {
   /**
@@ -139,11 +154,19 @@ export function createNameSearch(
   async function read(
     principal: Principal,
     { entity }: Listed,
-    sought: string,
-    text: string,
-    names: ValueNames,
-    prepaid: PrepaidRead,
-    requestId: string,
+    {
+      tier,
+      text,
+      valueNames,
+      prepaid,
+      requestId,
+    }: {
+      tier: (name: string) => number;
+      text: string;
+      valueNames: ValueNames;
+      prepaid: PrepaidRead;
+      requestId: string;
+    },
   ): Promise<Found[] | undefined> {
     const { dataset, label } = entity.choices ?? { dataset: "", label: null };
     const service = queries();
@@ -180,16 +203,15 @@ export function createNameSearch(
           const shown = valueName(
             named ? stored : key,
             named && label !== null ? label : entity.dimension,
-            names,
+            valueNames,
           );
-          const tier =
+          const at =
             key.toLowerCase() === text.toLowerCase()
               ? TIERS.indexOf("exact")
-              : tierOf(sought, shown);
+              : tier(shown);
           const held = found.get(key);
-          if (tier < 0 || (held !== undefined && held.tier <= tier))
-            return false;
-          found.set(key, { key, name: shown, tier });
+          if (at < 0 || (held !== undefined && held.tier <= at)) return false;
+          found.set(key, { key, name: shown, tier: at });
           // The matches are the answer's rows, as far as it goes unstored.
           seen.kept += 1;
           return seen.kept <= KEPT_ROWS;
@@ -205,15 +227,18 @@ export function createNameSearch(
 
   return async (
     principal,
-    { query, visible, queryable, names, labels, limit, requestId },
+    { query, visible, queryable, valueNames, labels, limit, requestId },
   ) => {
     const text = query.trim();
-    const sought = plain(text);
+    const sought = text.length > TEXT_MAX ? "" : plain(text);
     const listed = namedPages(pages, visible, queryable, labels);
-    const searched = sought === "" ? [] : listed.slice(0, LISTS_MAX);
+    const searched =
+      sought === "" || sought.length > TEXT_MAX
+        ? []
+        : listed.slice(0, LISTS_MAX);
     if (searched.length === 0)
       return { anchors: [], truncated: false, unsearched: [] };
-    const unsearched = listed.slice(LISTS_MAX);
+    const unsearched = new Set(listed.slice(LISTS_MAX));
     let prepaid: PrepaidRead;
     try {
       prepaid = await openPrepaidRead(limiter, principal, true);
@@ -226,36 +251,40 @@ export function createNameSearch(
         unsearched: listed.map(({ entity }) => sentence(entity.name)),
       };
     }
-    const hits = (
-      await Promise.all(
-        searched.map(async (each, place) => {
-          try {
-            const found = await read(
-              principal,
-              each,
-              sought,
-              text,
-              names,
-              prepaid,
-              requestId,
-            );
-            if (found === undefined) unsearched.push(each);
-            return (found ?? []).map((hit) => ({ ...hit, ...each, place }));
-          } catch (error) {
-            if (!(error instanceof ServiceError)) throw error;
-            // Refused is the reader's answer, the same as no such name; a
-            // failure that passes says nothing about the names, so it is told.
-            if (
-              error.status >= 500 ||
-              error.status === 429 ||
-              error.code === "demo_result_too_large"
-            )
-              unsearched.push(each);
-            return [];
-          }
-        }),
-      )
-    )
+    const tier = tierFor(sought);
+    // A signed-in reader's lists together, and a visitor's on as many lanes as
+    // the public demo's limits give one request.
+    const found = await anonymousLanes(
+      principal,
+      searched.map((each, place) => async () => {
+        try {
+          const names = await read(principal, each, {
+            tier,
+            text,
+            valueNames,
+            prepaid,
+            requestId,
+          });
+          if (names === undefined) unsearched.add(each);
+          return (names ?? []).map((hit) => ({ ...hit, ...each, place }));
+        } catch (error) {
+          if (!(error instanceof ServiceError)) throw error;
+          // Refused is the reader's answer, the same as no such name; a
+          // failure that passes says nothing about the names, so it is told.
+          if (
+            error.status >= 500 ||
+            error.status === 429 ||
+            error.code === "demo_result_too_large"
+          )
+            unsearched.add(each);
+          return [];
+        }
+      }),
+    );
+    // A list whose audit row was lost refuses the search, as it does a page.
+    const lost = queries().readAuditFailure?.(prepaid);
+    if (lost !== undefined) throw lost;
+    const hits = found
       .flat()
       .map((hit) => ({
         ...hit,
@@ -279,7 +308,9 @@ export function createNameSearch(
     );
     return {
       truncated: hits.length > limit,
-      unsearched: unsearched.map(({ entity }) => sentence(entity.name)),
+      unsearched: listed
+        .filter((each) => unsearched.has(each))
+        .map(({ entity }) => sentence(entity.name)),
       anchors: hits.slice(0, limit).map((hit) => ({
         kind: "entity" as const,
         id: `entity:${hit.path}`,

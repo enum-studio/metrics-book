@@ -71,7 +71,10 @@ export type SearchDeps = {
    * The query service, built after this one; without it a search finds no
    * partner, store or client by name.
    */
-  queries?: () => Pick<QueryService, "queryDataset" | "queryPageDataset">;
+  queries?: () => Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "readAuditFailure"
+  >;
   audit: AuditLog;
   limiter: RateLimiter;
   embedder: QueryEmbedder | null;
@@ -353,7 +356,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
           query,
           visible: openPages,
           queryable,
-          names: readableValueNames(pages, catalog, queryable),
+          valueNames: readableValueNames(pages, catalog, queryable),
           labels,
           limit,
           requestId,

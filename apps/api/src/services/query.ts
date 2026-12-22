@@ -4433,7 +4433,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
               flightLead?.end({ kept: answerKept });
               deadline.throwIfAborted();
               const stored =
-                staged && !streamed.has_more
+                // Whoever keeps some rows reads them once, cut short or not.
+                staged && (!streamed.has_more || keepRows !== undefined)
                   ? staged.take()
                   : await (
                       await openWriter()

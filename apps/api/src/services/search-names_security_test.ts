@@ -19,6 +19,9 @@ import { seedTemplateGraph } from "../../test/template-catalog.js";
 import { loadDatasetCatalog } from "../access/catalog.js";
 import type { CatalogPage } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import { type AuditLog, AuditUnavailable } from "../audit/audit-log.js";
+import { ANONYMOUS_LIMITS } from "../config.js";
+import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { maskingKey } from "./masking.js";
 import { createQueryResultStore } from "./query-results-store.js";
@@ -73,6 +76,7 @@ const product = (rest: Partial<CatalogPage> = {}): CatalogPage => ({
 function application(
   pages: CatalogPage[] = [product()],
   rowRules: (name: string) => readonly RowRule[] = () => [],
+  audit: AuditLog = fixture.audit,
 ) {
   let runs = 0;
   const catalog = {
@@ -92,7 +96,7 @@ function application(
     results: createQueryResultStore(pool),
     catalog,
     authorizer,
-    audit: fixture.audit,
+    audit,
     engine: eachRun(engine, (run, ...asked) => {
       runs += 1;
       return run(...asked);
@@ -128,9 +132,13 @@ let callers = 0;
 const caller = (
   roles: string[],
   attributes: Principal["attributes"] = {},
+  kind: "person" | "anonymous" = "person",
 ): Principal => ({
-  kind: "person",
-  id: `names-${String(process.pid)}-${String(++callers)}`,
+  kind,
+  id:
+    kind === "anonymous"
+      ? kind
+      : `names-${String(process.pid)}-${String(++callers)}`,
   client_id: null,
   via: "api",
   roles,
@@ -140,8 +148,13 @@ const ids = (answer: { anchors: { id: string }[] }) =>
   answer.anchors.map(({ id }) => id);
 const queriesOf = async (principal: Principal) =>
   (
-    await migrator.query<{ resource_id: string; decision: string }>(
-      "select resource_id, decision from audit_event where principal_id = $1 and resource_kind = 'dataset' and action = 'query' order by id",
+    await migrator.query<{
+      resource_id: string;
+      decision: string;
+      status: string;
+      rows: number | null;
+    }>(
+      "select resource_id, decision, status, rows from audit_event where principal_id = $1 and resource_kind = 'dataset' and action = 'query' order by id",
       [principal.id],
     )
   ).rows;
@@ -240,9 +253,18 @@ it("finds a name at its page, audits each list, stores none and asks anfra once"
   for (const letters of ["a", "an", mine.name.slice(0, 4)])
     await find(two, letters);
   expect(runs()).toBe(read);
-  expect(await queriesOf(one)).toHaveLength(1);
-  expect(await queriesOf(two)).toEqual(
-    Array(3).fill({ resource_id: SALES, decision: "allow" }),
+  // Two rows per list: that it was allowed, and how many names it gave.
+  expect(await queriesOf(one)).toMatchObject([
+    { resource_id: SALES, decision: "allow", status: "decided" },
+    {
+      resource_id: SALES,
+      decision: "allow",
+      status: "ok",
+      rows: found.anchors.length,
+    },
+  ]);
+  expect((await queriesOf(two)).map(({ status }) => status)).toEqual(
+    Array(3).fill(["decided", "ok"]).flat(),
   );
   const { rows } = await migrator.query(
     "select 1 from query_result where principal_id = any($1::text[])",
@@ -344,3 +366,45 @@ it.each([
         );
   },
 );
+
+it("refuses the search where a list's own audit row cannot be written", async () => {
+  // The search's row still can: only the list's is lost.
+  const { find } = application([product()], () => [], {
+    ...fixture.audit,
+    record: () =>
+      Promise.reject(new AuditUnavailable({ cause: new Error("down") })),
+  });
+  await expect(find(caller(["viewer"]), mine.name)).rejects.toMatchObject({
+    status: 503,
+  });
+});
+
+it("searches every list for a visitor of a public demo, one after the other", async () => {
+  const city = "dim_orders_base__shipping_cities.shipping_city";
+  const { find } = application([
+    product(),
+    product({
+      path: "cities/[city]",
+      parameter: "city",
+      dimension: city,
+      entity_label: { dimension: city, dataset: SALES, datasets: [SALES] },
+    }),
+  ]);
+  const visitor = caller(["viewer"], {}, "anonymous");
+  const limits = createAnonymousLimits(ANONYMOUS_LIMITS, () =>
+    Promise.resolve({ bavail: 900, blocks: 1000 }),
+  );
+  // The disk sample starts closed and opens on its first reading.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const found = await limits
+    .run("192.0.2.1", false, new AbortController().signal, () =>
+      find(visitor, "a"),
+    )
+    .finally(() => {
+      limits.close();
+    });
+  expect(found.unsearched).toBeUndefined();
+  expect(new Set(ids(found).map((id) => id.split("/")[0]))).toEqual(
+    new Set(["entity:products", "entity:cities"]),
+  );
+});
