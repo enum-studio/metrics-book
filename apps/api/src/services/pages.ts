@@ -1697,6 +1697,17 @@ function readableOrders(
  * The declared set bounds both browser query admission and preview downloads.
  * A hint's links read no data, and `visibleHint` decides them on their own.
  */
+/**
+ * Whether `key` of this object is a drawn table's listed `metrics`: figures it
+ * names for their words alone, which the table does not read. They are no read
+ * of their dataset, for an export's scope or a preview's access.
+ */
+export const isListedForWords = (value: object, key: string): boolean =>
+  key === "metrics" &&
+  "rows" in value &&
+  "draw" in value &&
+  typeof value.draw === "string";
+
 export function pageDatasets(value: unknown): string[] {
   if (Array.isArray(value))
     return [...new Set(value.flatMap(pageDatasets))].sort();
@@ -1711,7 +1722,12 @@ export function pageDatasets(value: unknown): string[] {
           )
         : []),
       ...Object.entries(value)
-        .filter(([key]) => key !== "code" && key !== "hint_metrics")
+        .filter(
+          ([key]) =>
+            key !== "code" &&
+            key !== "hint_metrics" &&
+            !isListedForWords(value, key),
+        )
         .flatMap(([, entry]) => pageDatasets(entry)),
     ]),
   ].sort();
