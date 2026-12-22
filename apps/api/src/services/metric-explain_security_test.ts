@@ -29,7 +29,7 @@ import { ANONYMOUS_LIMITS } from "../config.js";
 import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { createBookService } from "./book.js";
-import { createCatalogService } from "./catalog.js";
+import { createCatalogService, pageFigureNames } from "./catalog.js";
 import { deadlinedPool } from "./deadlined-pool.js";
 import {
   createMetricExplain,
@@ -729,6 +729,15 @@ it("names a hidden metric's figures by its short name as a listed one's, and a r
   const [listed] = await service.linkPages(viewer);
   expect(listed?.sections).toEqual(page.sections);
   expect(JSON.stringify(listed)).not.toContain("Goods cost");
+  // The catalog's own gate, apart from the page's: a reader who may describe
+  // only the sales dataset gets no name for the hidden profit metric, and
+  // one who may describe the profit dataset does.
+  expect(await pageFigureNames(fixture.db, [SALES], [HIDDEN])).toEqual(
+    new Map(),
+  );
+  expect(await pageFigureNames(fixture.db, [PROFIT], [HIDDEN])).toEqual(
+    new Map([[HIDDEN, "Goods cost"]]),
+  );
 });
 
 it("ranks and resolves only aliases the reader may see, including compiled short names", async () => {
