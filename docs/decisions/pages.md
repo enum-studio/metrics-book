@@ -1536,6 +1536,15 @@ It names a metric only to a reader who may see its figure. A field they see
 masked, and the filter on it, stay unnamed: the mark then says that one of the
 page's filters is not applied.
 
+A drawn block lists the metrics its script may ask about, and the script chooses
+the query. So `ignores` may also name a filter anfra refuses for one of them. In
+any other block that query fails, and `ignores` does not cover it.
+
+What the question cannot see: a filter that reaches a metric only through the
+calendar. The filter then picks dates, not rows, so the SQL does change and the
+figure is still not the filtered one. The api's rule answers the same, so
+neither refuses nor marks it.
+
 A sub page shows its parent's header under its own filters, so the header can
 miss a filter that only the sub page lists. `mb check` refuses that at the
 parent's header, which is also where `ignores` says it is meant to.

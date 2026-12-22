@@ -296,6 +296,9 @@ When a figure is meant to stay whole, such as all partners beside the partners o
 
 - `ignores` names a metric of the block and what it does not follow: a filter's name, the entity's parameter, or the field the rows are, as `model.field`. An entity Page's `header` takes it too.
 - It covers that block, that metric and that name alone. `mb check` refuses a name that does reach the metric (`pages.ignores_unused`), so it goes away when the join arrives.
+- A `custom` block lists the metrics its script may ask about, and the script chooses how. There `ignores` also covers a filter that anfra refuses for the metric. In any other block that figure cannot be drawn, so move it or add the join.
+- A sub page of an entity Page shows its parent's `header`. When only the sub page lists the filter, `mb check` still refuses the header, and `ignores` goes there.
+- The check does not see a filter that reaches a metric only through the calendar, such as a market that only picks the days it was active. Open such a Page with the filter on, and compare the figure with what you expect.
 - For the period, write `period: false` on a table, `kpi_tiles` or a `custom` block, as before.
 
 The Page still marks such a figure, meant or not: a small mark beside it gives the reason on hover, focus or tap, such as "Not filtered by Market." Print, the PDF and the PowerPoint write the reason under the block, and so do Markdown and `get_page`. A filter with no value marks nothing. The CSV holds the numbers alone. A figure the api cannot decide for itself, such as one defined with `keep_grains`, is not marked, and `mb check` still decides it.

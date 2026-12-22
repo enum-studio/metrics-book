@@ -122,6 +122,10 @@ def block_needs(
 ) -> Iterator[tuple[tuple[str, str], tuple[str, str] | None]]:
     """Each metric a block reads, first alone and then with each field that
     splits it ("rows") or dates it ("period")."""
+    if kind == "map" and isinstance(heat := inputs.get("heat"), dict):
+        # The heat lies under the points with places of its own.
+        yield from block_needs("map", heat, values)
+        inputs = {k: v for k, v in inputs.items() if k != "heat"}
     for each in tables_of(inputs) if kind == "table" else [inputs]:
         refs = list(dict.fromkeys(metric_refs(each)))
         split = []
@@ -133,13 +137,6 @@ def block_needs(
             split = [each.get("points")]
         for ref in refs:
             yield ref, None
-            # A map's heat has points of its own, which its dataset holds.
-            heat = each.get("heat") if kind == "map" else None
-            if isinstance(heat, dict) and ref == (
-                heat.get("dataset"),
-                heat.get("metric"),
-            ):
-                continue
             for field in split:
                 if isinstance(field, str) and "." in field:
                     yield ref, ("rows", field)
@@ -318,7 +315,11 @@ def check_root(root: Path) -> list[Problem]:
             if answer == "reaches":
                 continue
             missed.add((pair.metric, need.name))
-            if need.name in meant.get(pair.metric, []) and answer == "misses":
+            # A drawn block's script decides what it asks of each metric it
+            # lists; any other block sends the query that anfra refuses.
+            if need.name in meant.get(pair.metric, []) and (
+                answer == "misses" or at[-1] == "custom"
+            ):
                 continue
             code, rule, suggestion = words_for(need, answer)
             refuse(page, at, code, pair.metric, rule, suggestion)
@@ -384,7 +385,12 @@ def words_for(need: Need, answer: Reach) -> tuple[str, str, str]:
         return (
             code,
             rule,
-            f"{move}, or add {model} and its join to {pair.dataset}",
+            f"{move}, or add {model} and its join to {pair.dataset}"
+            + (
+                f". If the script asks for it another way, {meant}"
+                if where == "custom"
+                else ""
+            ),
         )
     return (
         code,

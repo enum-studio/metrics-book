@@ -85,6 +85,14 @@ function refsOf(value: unknown): Ref[] {
 type Split = { refs: Ref[]; fields: string[]; dated: Ref[] };
 
 /** What a block's figures are grouped by, and the figure that dates each dataset. */
+function splitsOf(kind: string, inputs: Inputs): Split[] {
+  const { heat } = inputs;
+  // The heat lies under the map's points with places of its own.
+  return kind === "map" && isRecord(heat)
+    ? [splitOf(kind, inputs), { ...splitOf(kind, heat), refs: refsOf(heat) }]
+    : [splitOf(kind, inputs)];
+}
+
 function splitOf(kind: string, inputs: Inputs): Split {
   if (kind === "table") {
     const refs = refsOf(inputs.columns);
@@ -117,7 +125,6 @@ function splitOf(kind: string, inputs: Inputs): Split {
   }
   if (kind === "map")
     return {
-      // The heat layer has points of its own.
       refs: refsOf(inputs.metrics),
       fields: typeof inputs.points === "string" ? [inputs.points] : [],
       dated: [],
@@ -184,8 +191,10 @@ export async function unappliedFigures(
     ),
   ].filter(({ block }) => only === undefined || only.has(block));
   const wanted: (UnappliedFigure & { field: string })[] = [];
-  for (const { block, kind, inputs } of blocks) {
-    const split = splitOf(kind, inputs);
+  const splits = blocks.flatMap(({ block, kind, inputs }) =>
+    splitsOf(kind, inputs).map((split) => ({ block, split })),
+  );
+  for (const { block, split } of splits) {
     const refs = new Map(
       split.refs.map((ref) => [`${ref.dataset}.${ref.metric}`, ref]),
     );

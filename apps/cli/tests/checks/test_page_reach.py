@@ -8,7 +8,12 @@ import pytest
 import yaml
 
 from metrics_book.checks import page_reach
-from metrics_book.checks.page_reach import Pair, check_root, needs_of
+from metrics_book.checks.page_reach import (
+    Pair,
+    block_needs,
+    check_root,
+    needs_of,
+)
 from metrics_book.checks.registry import checks_for
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project.metric_values import read_metric_values
@@ -192,6 +197,40 @@ def test_an_ignored_name_that_reaches_or_is_not_there_is_refused(
         ("pages.ignores_unused", f"{at}.ignores.{ORDERS}", "area"),
         ("pages.ignores_unused", f"{at}.ignores.{PARTNERS}", "aera"),
     ]
+
+
+def test_a_heat_is_asked_by_its_own_places() -> None:
+    orders, partners = ({"dataset": "sales", "metric": m} for m in (ORDERS, PARTNERS))
+    asked = block_needs(
+        "map",
+        {
+            "points": "stores.store",
+            "metrics": [orders],
+            "heat": {"points": "areas.area", "metric": partners},
+        },
+        {},
+    )
+    assert set(asked) == {
+        (("sales", ORDERS), None),
+        (("sales", ORDERS), ("rows", "stores.store")),
+        (("sales", PARTNERS), None),
+        (("sales", PARTNERS), ("rows", "areas.area")),
+    }
+
+
+@pytest.mark.parametrize(("kind", "waived"), [("custom", True), ("kpi_tiles", False)])
+def test_only_a_script_may_ignore_what_anfra_refuses(
+    project: Path, monkeypatch: pytest.MonkeyPatch, kind: str, waived: bool
+) -> None:
+    (project / "blocks").mkdir()
+    (project / "blocks/drawing.js").write_text("mb.ready();\n")
+    script = {"script": "drawing", "datasets": ["sales"]} if kind == "custom" else {}
+    block = {"metrics": [PARTNERS], "ignores": {PARTNERS: ["area"]}, **script}
+    write(project, {kind: block})
+    monkeypatch.setattr(
+        page_reach, "reaches", lambda _root, pairs: dict.fromkeys(pairs, "refused")
+    )
+    assert (found(project) == []) is waived
 
 
 def test_a_page_without_the_filter_asks_nothing(

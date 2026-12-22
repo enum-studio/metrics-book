@@ -78,6 +78,13 @@ describe("unappliedFigures", () => {
             },
           },
           { map: { points: "stores.store", metrics: [partners] } },
+          {
+            map: {
+              points: "stores.store",
+              metrics: [orders],
+              heat: { points: "areas.area", metric: partners },
+            },
+          },
         ],
         { filters: [] },
       ),
@@ -99,6 +106,7 @@ describe("unappliedFigures", () => {
         ["0.2", "rows", MARKET],
         ["0.2", "rows", "orders.channel"],
         ["0.3", "rows", "stores.store"],
+        ["0.4", "rows", "areas.area"],
       ].map((each) => [...each, "sales.number_of_partners"]),
     );
   });
