@@ -35,6 +35,7 @@ from metrics_book.project.pages import (
 )
 from metrics_book.project.row_columns import chosen_rows, metric_rows
 from metrics_book.project.table_splits import split_tables, table_splits
+from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.quality.templates import Documentation
@@ -294,6 +295,9 @@ def page_catalog_json(project_root: Path) -> str:
             named |= limits(entry, named)
             if "label" in entry:
                 named["label"] = entry["label"]
+            # The page it names; link_tiles writes what it opens with.
+            if "link" in entry:
+                named["link"] = entry["link"]
         name = entry.get("breakdown") if own else None
         name = name or block.get("breakdown")
         field = (
@@ -506,6 +510,43 @@ def page_catalog_json(project_root: Path) -> str:
 
     pages = []
     project_pages = load_pages(project_root)
+    page_documents = {each.path: each.document for each in project_pages}
+
+    def link_tiles(path: str, sections: Any, entity: str | None) -> None:
+        """Each tile's link as the page it opens, its title and the values
+        of each filter there, so the browser writes the number's group."""
+        for section in sections:
+            for block in section["blocks"]:
+                inputs = block.get("kpi_tiles")
+                if not isinstance(inputs, dict):
+                    continue
+                for entry in inputs.get("metrics", []):
+                    if not isinstance(entry.get("link"), str):
+                        continue
+                    found = tile_link(
+                        entry["link"],
+                        source=path,
+                        pages=page_documents,
+                        shell_filters=shell["filters"],
+                        where=[
+                            Where(each["field"], each["field"], each["values"])
+                            for each in entry.get("where", [])
+                        ],
+                        dated=metric_date(values, entry["dataset"], entry["metric"])
+                        is not None,
+                        entity_field=entity,
+                        unfolded="breakdown" in entry,
+                        drawn="draw" in inputs,
+                    )
+                    if isinstance(found, list):
+                        raise ProjectError(
+                            f"{path}: {found[0].rule}",
+                            field="link",
+                            value=entry["link"],
+                            suggestion="Run mb check, which names the tile",
+                        )
+                    entry["link"] = found.compiled()
+
     template = (loaded.documentation if loaded else Documentation()).template("page")
     for page in [*project_pages, *core_documents]:
         document = page.document
@@ -521,6 +562,7 @@ def page_catalog_json(project_root: Path) -> str:
         sections = resolve(
             scope_pivots(place_maps(document["sections"], blocks), blocks, metrics)
         )
+        link_tiles(page.path, sections, dimension)
         filters, options = page_filters(document, [f["name"] for f in shell["filters"]])
         dating = {
             f["name"] for f in shell["filters"] if f["kind"] in ("period", "compare")
