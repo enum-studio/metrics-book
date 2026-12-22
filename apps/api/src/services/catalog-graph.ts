@@ -49,7 +49,8 @@ export const GRAPH_STATEMENT = `select
         'freshness_run_id', attrs->'freshness_run_id',
         'transformed_at', attrs->'transformed_at',
         'ingested_at', attrs->'ingested_at',
-        'freshness_inputs_incomplete', attrs->'freshness_inputs_incomplete')),
+        'freshness_inputs_incomplete', attrs->'freshness_inputs_incomplete',
+        'frozen', attrs->'frozen')),
       attrs->'row_scoped', attrs->'aliases'))
     from catalog_node), '[]') as nodes,
   coalesce((select json_agg(json_build_array(child_id, parent_id, level, edge_type))

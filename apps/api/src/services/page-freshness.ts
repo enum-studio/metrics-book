@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { byUrgency, isSettled } from "./catalog-data-freshness.js";
 import { dataFreshness, type DataFreshness } from "./catalog-shapes.js";
 
 /**
@@ -23,8 +24,8 @@ const time = (value: string | null) =>
 /**
  * Merges the freshness of each metric the viewer may see on a page. The page
  * runs through its oldest build, and an unknown build of any metric makes it
- * unknown. An input loaded at unknown time counts as behind. Undefined when no
- * metric has freshness evidence.
+ * unknown. An input loaded at unknown time counts as behind, and a frozen one
+ * with a load date never does. Undefined when no metric has freshness evidence.
  */
 export function mergePageFreshness(
   metrics: readonly string[],
@@ -43,11 +44,7 @@ export function mergePageFreshness(
       if (seen === undefined || time(input.loaded_at) < time(seen.loaded_at))
         inputs.set(input.node_id, input);
     }
-  const ordered = [...inputs.values()].sort(
-    (left, right) =>
-      time(left.loaded_at) - time(right.loaded_at) ||
-      left.node_id.localeCompare(right.node_id),
-  );
+  const ordered = [...inputs.values()].sort(byUrgency);
   const builds = known.map(({ transformed_at }) => transformed_at);
   const behindBefore = now - INPUT_BEHIND_HOURS * 3_600_000;
   return pageDataFreshness.parse({
@@ -57,7 +54,7 @@ export function mergePageFreshness(
         : (builds.sort((left, right) => time(left) - time(right))[0] ?? null),
     inputs: ordered.slice(0, INPUT_LIMIT).map((input) => ({
       ...input,
-      behind: time(input.loaded_at) < behindBefore,
+      behind: time(input.loaded_at) < behindBefore && !isSettled(input),
     })),
     complete:
       known.length === metrics.length &&

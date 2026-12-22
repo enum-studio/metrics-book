@@ -5,8 +5,8 @@ Read it before you write a `draw` script or a `custom` block, add a page `header
 
 Add `draw: step_chart` to a block (`mb blocks list --json` names which) to draw its shared data with
 `blocks/step_chart.js`. A drawn `table` keeps its download, its (?) and the large view. Where its
-script listens with `mb.onData(draw)`, the table also keeps its switches, sort control,
-search, notes, Total row and row count around the drawing, and the script draws only
+script listens with `mb.onData(draw)`, the table also keeps its switches, search, notes
+and Total row around the drawing, and a sort control with `sortable: true`; the script draws only
 the rows: it reads the reader's choices in `Anfra.block.chosen`, makes one from a click with
 `mb.choose(name, value)`, and draws each new answer in place (`mb help reports`). Its rows
 arrive in the order the table shows them. A script that never calls `mb.onData` stands alone, as
@@ -14,7 +14,8 @@ before: it sorts, counts and totals its own rows, gets them in no set order, and
 `mb.choose` refuses it. Write new scripts to listen, and give a table with several `rows`,
 `segments`, `search` or a `breakdown` one that does, or nobody can use them.
 `mb.fit()` gives the drawing the height of what it drew; without it (or `height`, on a
-`custom` block) the frame is 320 px and a short drawing leaves empty space below it. Each column says what it is:
+`custom` block) the frame is 320 px and a short drawing leaves empty space below it. It fits from 24 to
+2,000 px, so give the drawing no `min-height: 100vh`, which would only measure the frame. Each column says what it is:
 `heading`, `full_name`, and for a metric `format`, `unit`, `rollup`,
 `direction` and `adds_up` (true for a count or amount whose groups add up,
 false for a rate, share or average, so a script never guesses from a name).

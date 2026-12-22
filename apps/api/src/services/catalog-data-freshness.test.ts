@@ -61,7 +61,8 @@ const REFERENCE_STATEMENT = `with recursive visible as materialized (
            'freshness_run_id', n.attrs->'freshness_run_id',
            'transformed_at', n.attrs->'transformed_at',
            'ingested_at', n.attrs->'ingested_at',
-           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete'
+           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete',
+           'frozen', n.attrs->'frozen'
          )) as evidence,
          coalesce(array_agg(reached_input.id order by reached_input.id)
            filter (where reached_input.id is not null), '{}') as parents,
@@ -147,7 +148,8 @@ const SEED = [
           case when k % 3 = 1 then array['d' || k, 'd' || ((k + $1::int - 2) % $1::int + 1)] else array['d' || k] end,
           jsonb_strip_nulls(jsonb_build_object('freshness_run_id', $2::text,
             'ingested_at', '2026-11-' || lpad((k % 26 + 1)::text, 2, '0') || 'T04:00:00Z',
-            'freshness_inputs_incomplete', case when k % 7 = 0 then true end))
+            'freshness_inputs_incomplete', case when k % 7 = 0 then true end,
+            'frozen', case when k % 9 = 0 then true end))
      from generate_series(1, $1::int) k
    union all
    select 'source:s_' || k, 'source', 'source', 's_' || k, null, null, array['d' || k], '{}'

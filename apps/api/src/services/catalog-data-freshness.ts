@@ -16,6 +16,7 @@ const observation = z.object({
   transformed_at: z.iso.datetime().optional(),
   ingested_at: z.iso.datetime().optional(),
   freshness_inputs_incomplete: z.boolean().optional(),
+  frozen: z.boolean().optional(),
 });
 
 type Observation = {
@@ -95,7 +96,8 @@ export const DATA_FRESHNESS_STATEMENT = `with recursive visible as materialized 
            'freshness_run_id', n.attrs->'freshness_run_id',
            'transformed_at', n.attrs->'transformed_at',
            'ingested_at', n.attrs->'ingested_at',
-           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete'
+           'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete',
+           'frozen', n.attrs->'frozen'
          )) as evidence,
          coalesce(array_agg(reached_input.id order by reached_input.id)
            filter (where reached_input.id is not null), '{}') as parents,
@@ -120,11 +122,32 @@ const temporalKinds = new Set([
 ]);
 export const hasDataFreshness = (kind: string) => temporalKinds.has(kind);
 
+/**
+ * A frozen input whose load is on record: its age is no fault. Without a date
+ * nothing says how far its data goes, so it warns like any other.
+ */
+export const isSettled = (input: {
+  frozen?: true | undefined;
+  loaded_at: string | null;
+}): boolean => input.frozen === true && input.loaded_at !== null;
+
 /** An unknown time comes first, so a cut list never drops it for a known one. */
 function oldestFirst(left: string | null, right: string | null): number {
   return (
     (left === null ? Number.MIN_SAFE_INTEGER : Date.parse(left)) -
     (right === null ? Number.MIN_SAFE_INTEGER : Date.parse(right))
+  );
+}
+
+/** The order a list is cut in: undated, then oldest, then settled inputs. */
+export function byUrgency(
+  left: DataFreshness["inputs"][number],
+  right: DataFreshness["inputs"][number],
+): number {
+  return (
+    Number(isSettled(left)) - Number(isSettled(right)) ||
+    oldestFirst(left.loaded_at, right.loaded_at) ||
+    left.node_id.localeCompare(right.node_id)
   );
 }
 
@@ -357,6 +380,7 @@ export async function readDataFreshness(
           ...row,
           evidence,
           incomplete: parsed.data?.freshness_inputs_incomplete === true,
+          frozen: parsed.data?.frozen === true,
         },
       ];
     }),
@@ -389,6 +413,7 @@ export async function readDataFreshness(
           label: node.label,
           loaded_at: node.evidence?.ingested_at ?? null,
           source_updated_at: null,
+          ...(node.frozen && { frozen: true }),
         });
       } else if (!node.parents.length || node.withheld || node.incomplete) {
         unknownInputs = true;
@@ -406,11 +431,7 @@ export async function readDataFreshness(
         });
       }
     }
-    const ordered = [...inputs.values()].sort(
-      (left, right) =>
-        oldestFirst(left.loaded_at, right.loaded_at) ||
-        left.node_id.localeCompare(right.node_id),
-    );
+    const ordered = [...inputs.values()].sort(byUrgency);
     const transformedAt = unknownTransform
       ? null
       : (transforms.sort(oldestFirst)[0] ?? null);

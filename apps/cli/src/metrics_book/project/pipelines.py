@@ -11,6 +11,7 @@ timeout_minutes: 120
 buffer_max_items: 1000
 file_max_bytes: 67108864
 extract_workers: 5
+frozen: One-time copy of the shop system we left in 2024.
 resources:
   customers:
     drop: [notes]
@@ -49,6 +50,7 @@ LIMITS: Mapping[str, tuple[int, int]] = {
     "extract_workers": (1, 20),
 }
 COLUMN_LISTS = ("drop", "pseudonymize")
+MAX_FROZEN_REASON = 200
 # Where a package's raw tables live on the duckdb warehouse: the build file, or
 # a DuckLake beside it, which dbt reads as the database RAW_LAKE_DATABASE.
 BUILD_STORE = "build"
@@ -100,6 +102,9 @@ class PipelineSettings:
     file_max_bytes: int | None = None
     extract_workers: int | None = None
     store: str = BUILD_STORE
+    # Why the source brings no new rows, such as a one-time copy. Its inputs are
+    # then never behind on a page. None for a source that loads.
+    frozen: str | None = None
     resources: Mapping[str, ResourceColumns] = field(default_factory=dict)
 
     @property
@@ -140,7 +145,7 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
         raise PipelineSettingsError(
             relative, "file", document, "is a mapping of settings"
         )
-    known = {*LIMITS, "resources", "store"}
+    known = {*LIMITS, "frozen", "resources", "store"}
     for key in document:
         if key not in known:
             raise PipelineSettingsError(
@@ -175,6 +180,19 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
             suggestion=f"Set store to {LAKE_STORE}, or remove it to load into the "
             "build file.",
         )
+    frozen = document.get("frozen")
+    if "frozen" in document and (
+        not isinstance(frozen, str) or not 0 < len(frozen.strip()) <= MAX_FROZEN_REASON
+    ):
+        raise PipelineSettingsError(
+            relative,
+            "frozen",
+            frozen,
+            "is the reason the source brings no new rows, in at most "
+            f"{MAX_FROZEN_REASON} characters",
+            suggestion="Write why it is frozen, such as frozen: One-time copy of "
+            "the old shop system. Remove frozen from a source that still loads.",
+        )
     resources = parse_resources(relative, document.get("resources", {}))
     return PipelineSettings(
         timeout_minutes=numbers.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES),
@@ -182,6 +200,7 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
         file_max_bytes=numbers.get("file_max_bytes"),
         extract_workers=numbers.get("extract_workers"),
         store=store,
+        frozen=frozen.strip() if isinstance(frozen, str) else None,
         resources=resources,
     )
 
