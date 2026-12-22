@@ -508,6 +508,7 @@ describe("reports in search", () => {
       pages: {
         shell: { groups: [], filters: [], exports: [], csv: true },
         pages,
+        record_types: [],
       },
       audit: createAuditLog(auditPool, api),
       limiter: createRateLimiter(api, { limit, windowSeconds: 86400 }),

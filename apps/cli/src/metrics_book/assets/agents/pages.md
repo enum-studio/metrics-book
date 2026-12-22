@@ -57,6 +57,9 @@ the title switches partner and keeps the filters and the tab. Names come from
 the `label` of the page's `statement`, else of a table of partners on it, else
 of the table or map that links to it (`entity_label` in `mb page list --json`); without
 one the list shows keys, so give one of them a `label`.
+Search finds the same names, for readers who may open the page. A list whose key
+or name carries a policy tag stays out for everyone, and so does one of more than
+10,000. `search: false` on a page keeps the page and its names out.
 
 A page's sub pages are the files in the folder named after it, shown as tabs
 under its title. `pages/partners/overview.yml` lists them in tab order with

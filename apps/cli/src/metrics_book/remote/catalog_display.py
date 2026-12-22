@@ -89,6 +89,9 @@ def search_text(data: JsonValue) -> str:
     lines = [f"Search mode={cell(answer['mode'])}"]
     if "notice" in answer:
         lines.append(f"Notice: {cell(answer['notice'])}")
+    if "unsearched" in answer:
+        kinds = ", ".join(cell(kind) for kind in _items(answer["unsearched"]))
+        lines.append(f"Not searched by name: {kinds}")
     anchors = _items(answer["anchors"])
     lines.extend(
         ["KIND | ID | NAME | SUMMARY | FROM_TEMPLATE", *map(_anchor, anchors)]

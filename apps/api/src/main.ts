@@ -470,6 +470,8 @@ const catalogService = timeService(live.catalogService, "catalog");
 const search = createSearchService({
   ...services,
   pages,
+  // Built below; a search asks for it when it runs.
+  queries: () => queries,
   limiter,
   logger,
   embedder:

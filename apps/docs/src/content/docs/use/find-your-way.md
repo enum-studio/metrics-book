@@ -23,9 +23,9 @@ The Team switcher, labelled Team, narrows the pages to one team's groups. It als
 
 Picking a team takes you to its pages. The page you are reading stays open when it is one of the team's pages, a page for every team or a Metrics Book page. Otherwise Home opens for the team when the team has a home of its own, and the team's first page when it has none. A page you move to keeps the filters it shares with the page you left. All teams keeps the page you are on, and Back returns to the page before.
 
-## Search finds metrics, terms and reports
+## Search finds things by name, reports and metrics
 
-Press `/` anywhere, or open [Search](app:/search). One box searches metrics, terms, datasets, fields, tables and reports, and the tabs narrow it to one kind. The best match comes first, as Top result.
+Press `/` anywhere, or open [Search](app:/search). One box finds a partner, a store or anything else with a page of its own by its name, then reports, metrics and terms. Datasets, fields and tables are under More, and the tabs narrow the list to one kind. You find only what you may open.
 
 Press `⌘K`, or `Ctrl+K`, to search and run a command from one box. Press `?` to see every shortcut.
 
