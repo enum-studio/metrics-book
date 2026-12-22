@@ -1293,19 +1293,23 @@ export type TableField = {
 /**
  * Whether a table's rows are a key declared for the linked page under another
  * name (`entity_keys`), such as late orders by customer: the rows are then
- * customers, and the primary key beside them is an order's.
+ * customers, and the primary key beside them is an order's. The row's own link
+ * can say so, or that of a column that opens its page by the same field.
  */
-const opensByRows = ({
-  rows,
-  link,
-}: Readonly<Record<string, unknown>>): boolean => {
-  const parameter =
-    typeof link === "string" ? /\[([^\]]+)\]/u.exec(link)?.[1] : undefined;
-  return (
-    parameter !== undefined &&
-    typeof rows === "string" &&
-    rows.slice(rows.lastIndexOf(".") + 1) !== parameter
-  );
+const opensByRows = (inputs: Readonly<Record<string, unknown>>): boolean => {
+  const { rows, link } = inputs;
+  if (typeof rows !== "string") return false;
+  const named = rows.slice(rows.lastIndexOf(".") + 1);
+  return [
+    link,
+    ...columnsOf(inputs).flatMap(({ opens }) =>
+      opens?.key === rows ? [opens.link] : [],
+    ),
+  ].some((page) => {
+    const parameter =
+      typeof page === "string" ? /\[([^\]]+)\]/u.exec(page)?.[1] : undefined;
+    return parameter !== undefined && named !== parameter;
+  });
 };
 
 /**

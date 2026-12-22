@@ -1,5 +1,5 @@
 import type { ValueNames } from "@metrics-book/charts";
-import { notifyManager } from "@tanstack/react-query";
+import { notifyManager, QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
@@ -882,6 +882,72 @@ it("opens the page of what a column names, by the key beside it", async () => {
   // The row itself opens nothing, so it is no card.
   expect(document.querySelector("tr.link-card")).toBeNull();
 });
+
+it.each<[string, Inputs]>([
+  [
+    "row",
+    {
+      link: "customers/[customer]",
+      columns: [{ metric: "total", dataset: "shop" }],
+    },
+  ],
+  [
+    "column",
+    {
+      columns: [
+        { dimension: "late_orders.customer_id", link: "customers/[customer]" },
+        { metric: "total", dataset: "shop" },
+      ],
+    },
+  ],
+])(
+  "opens the customer a %s names, never the order that is the primary key",
+  async (_name, inputs) => {
+    const table: Inputs = { rows: "late_orders.customer_id", ...inputs };
+    // The answer comes through the table's own query, which picks the key.
+    const answers = vi.fn((request: Request) =>
+      Promise.resolve(
+        Response.json(
+          request.url.includes("/datasets/")
+            ? {
+                models: [
+                  {
+                    name: "late_orders",
+                    fields: [
+                      { name: "order_id", primary_key: true },
+                      { name: "customer_id" },
+                    ],
+                  },
+                ],
+                dimensions: [],
+                metrics: [],
+              }
+            : request.url.includes("/catalog/tree")
+              ? { datasets: [{ name: "shop" }] }
+              : {
+                  result_id: "late",
+                  columns: [],
+                  result: {
+                    fields: ["customer_id", "total"],
+                    records: [["c-7", 3]],
+                  },
+                  next_cursor: null,
+                },
+        ),
+      ),
+    );
+    vi.stubGlobal("fetch", answers);
+    const read = await new QueryClient().query(
+      tableQuery(table, FILTERS, null, undefined, "person:viewer"),
+    );
+    vi.unstubAllGlobals();
+    await showTables([table], () => ({
+      ...answerOf(read.rows),
+      key: read.key,
+    }));
+    expect(opened()).toEqual([["c-7", "/pages/customers/c-7"]]);
+  },
+);
 
 it("keeps a row's own link beside a column's", async () => {
   await showTables(
