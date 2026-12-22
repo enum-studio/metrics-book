@@ -496,6 +496,20 @@ connector has an upstream watermark. A blocked branch, missing input evidence
 or truncated input list makes the set incomplete. The older `freshness` field
 still identifies the active publication event.
 
+A dbt seed changes with a commit and is never behind, so it is a known input:
+it is not listed and leaves the set complete. A model that names no dependency
+at all may still read a table by name, so it does not.
+
+When a live input is left out of `inputs`, because the caller may not see it or
+because the catalog hides it or a model on the way to it, the answer carries
+`live_input_withheld: true` and nothing more: no name, count or date. A frozen
+input left out is not told. Without it the Targets tab compared a period with
+its target while a source the viewer could not see had stopped (#996). It now
+holds the period back until the metric has actuals from after it, as it does
+for a load of unknown date. An answer is given for this alone, with no input
+listed. A metric whose own dataset is restricted or row-scoped for the caller
+still has no answer.
+
 A load date changes only when a load brought rows (a record type's load
 replaces its table, so it always counts). A load of 0 rows, a chain with
 `skip_load`, a rebuild and a deploy all keep it, so data from a source that

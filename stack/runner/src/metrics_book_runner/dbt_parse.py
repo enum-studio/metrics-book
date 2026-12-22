@@ -1,18 +1,20 @@
-"""The last build's dbt parse, kept so the next run's dbt starts warm.
+"""The last run's dbt parse, kept so the next dbt starts warm.
 
 dbt writes what it parsed to partial_parse.msgpack in its target folder, and a
 later dbt in that folder parses only the files that changed. Each run's
 workspace is a new folder, so every run parsed the whole project again: about
 10 s of each dbt call on the example, three times in a run. The worker keeps
-the file of the last build that passed and writes it into the next run's
-target folders before dbt starts (docs/decisions/runner.md, "dbt starts from
-the last build's parse").
+the file a run's select step wrote and writes it into the target folders of
+that run's lineage step and of the next run, before dbt starts
+(docs/decisions/runner.md, "dbt starts from the last run's parse").
 
 dbt itself decides what of the file it may use: it compares each file's hash,
 the profile, the variables and the environment variables the project read, and
 parses again whatever changed. What it cannot check is that the file says what
-dbt wrote. The file comes from the step that built the same commit's project,
-so it holds no more than that project's code could put there, and it is kept
+dbt wrote. So the worker reads it before the build starts: the select step
+parses and lists nodes, and runs no SQL, while a model's SQL can write any file
+of the run's folder, and the lineage step takes the policy tags from what it
+parses. A warehouse that has no select step keeps nothing. The file is kept
 only for that commit and that project folder, and while the core, dbt, the
 adapter and their versions are the ones that wrote it. It lives in the memory of
 the worker process, so nothing else writes it between runs, and a new worker
@@ -71,14 +73,14 @@ def _key(context: JobContext) -> tuple[str, ...] | None:
 
 
 class KeptParse:
-    """One build's partial_parse.msgpack, for the runs of the same commit."""
+    """One run's partial_parse.msgpack, for the runs of the same commit."""
 
     def __init__(self) -> None:
         self._kept: _Kept | None = None
 
     def keep(self, context: JobContext, target: Path) -> None:
-        """Keeps the file dbt left in target after a build that passed. A file
-        the worker cannot read safely, or one over the artifact bound, keeps
+        """Keeps the file dbt left in target, before any SQL ran. A file the
+        worker cannot read safely, or one over the artifact bound, keeps
         nothing: the next run parses the whole project."""
         key = _key(context)
         if key is None:

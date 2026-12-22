@@ -13110,6 +13110,8 @@ export interface operations {
                 node_id: string;
                 source_updated_at: string | null;
               }[];
+              /** @constant */
+              live_input_withheld?: true;
               transformed_at: string | null;
             };
             description: string | null;
@@ -13994,6 +13996,8 @@ export interface operations {
                       node_id: string;
                       source_updated_at: string | null;
                     }[];
+                    /** @constant */
+                    live_input_withheld?: true;
                     transformed_at: string | null;
                   };
                   dataset?: string | null;
@@ -14153,6 +14157,8 @@ export interface operations {
                         node_id: string;
                         source_updated_at: string | null;
                       }[];
+                      /** @constant */
+                      live_input_withheld?: true;
                       transformed_at: string | null;
                     };
                     dataset?: string | null;
@@ -14308,6 +14314,8 @@ export interface operations {
                   node_id: string;
                   source_updated_at: string | null;
                 }[];
+                /** @constant */
+                live_input_withheld?: true;
                 transformed_at: string | null;
               };
               dataset?: string | null;
@@ -21109,6 +21117,8 @@ export interface operations {
                 node_id: string;
                 source_updated_at: string | null;
               }[];
+              /** @constant */
+              live_input_withheld?: true;
               transformed_at: string | null;
             };
             dataset: string | null;
@@ -24764,6 +24774,8 @@ export interface operations {
                 node_id: string;
                 source_updated_at: string | null;
               }[];
+              /** @constant */
+              live_input_withheld?: true;
               transformed_at: string | null;
             };
             descriptions?: {

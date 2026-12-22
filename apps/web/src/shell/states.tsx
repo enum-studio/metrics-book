@@ -222,7 +222,7 @@ export function ErrorState({
   const sentence =
     error instanceof ApiError
       ? error.message
-      : "This page stopped because of a fault in its own code, not in your data.";
+      : `This ${retry ? "part" : "page"} stopped because of a fault in its own code, not in your data.`;
   return (
     <section
       role="alert"
