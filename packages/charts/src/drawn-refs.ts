@@ -40,7 +40,8 @@ const listOf = (value: unknown): DrawnRef[] =>
  * for the page read (what to describe) and the browser (what a drawing is
  * handed), so the two never name different metrics. Tiles, trends, pivots and
  * maps name them in `metrics`; a notice, metric card and equation in `metric`;
- * a table in its metric columns; a statement in its lines; a `custom` block in the `metrics` its page file
+ * a table in its metric columns and the `metrics` its page file lists (at most 30);
+ * a statement in its lines; a `custom` block in the `metrics` its page file
  * lists (at most 30), and in nothing else: a block that names none is told of none.
  */
 export function drawnRefsOf(
@@ -61,7 +62,12 @@ export function drawnRefsOf(
       case "equation":
         return refOf(inputs.metric);
       case "table":
-        return listOf(inputs.columns);
+        // The metric columns, then the metrics a drawn table lists in its own
+        // `metrics` (at most 30), for the rows it draws as figures.
+        return [
+          ...listOf(inputs.columns),
+          ...listOf(inputs.metrics).slice(0, CUSTOM_METRICS_MOST),
+        ];
       case "profit_and_loss":
         return statementLines(inputs).flatMap(({ ref }) => ref ?? []);
       default:

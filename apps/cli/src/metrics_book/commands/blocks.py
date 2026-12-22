@@ -21,9 +21,10 @@ DRAWING_CONTRACT = "1.5"
 METRIC_FIGURES = {
     "asked": "mb.metric(name) answers a metric's own description, by "
     "`dataset.metric`, or by `metric` alone when only one of the block's "
-    "metrics has that name, for the metrics the block names (a custom block in "
-    "its `metrics: [dataset.metric, ...]` key, at most 30; one that names none is "
-    "told of none) that the reader may see. "
+    "metrics has that name, for the metrics the block names (a custom block, "
+    "or a drawn table, in its `metrics: [dataset.metric, ...]` key, at most 30; "
+    "a table also names its metric columns; one that names none is told of "
+    "none) that the reader may see. "
     "It reads what the page read already described, so it asks for nothing and "
     "costs no request",
     "answers": "undefined for a name that is not a plain metric name, that the "

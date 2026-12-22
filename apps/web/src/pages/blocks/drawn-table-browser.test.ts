@@ -374,6 +374,113 @@ it("hears that a script listens from its own frame alone, and takes no choice fo
   await own.close();
 }, 120_000);
 
+it("tells a table's script of the metrics it lists and of no other, and opens no rows for either", async () => {
+  const page = await open(1280, "#metrics");
+  await expect
+    .poll(() => noted(page, "unlistedrows"), { timeout: 90_000 })
+    .not.toBeNull();
+  // A listed metric the page describes is answered with its governed name.
+  expect(await noted(page, "listed")).toBe("Net sales");
+  // One it lists that the page did not describe, and one it described for
+  // nobody to read, are not: the script cannot tell them from a missing name.
+  expect(await noted(page, "ghost")).toBe("undefined");
+  expect(await noted(page, "unlisted")).toBe("undefined");
+  for (const name of ["ghostrows", "unlistedrows"])
+    expect(["false", "refused"]).toContain(await noted(page, name));
+  expect(await noted(page, "rows")).toBe("6");
+  await page.close();
+}, 120_000);
+
+/** What the comparison drawing shows: its rows (a chart) or table cells. */
+async function compared(page: Page, wide: boolean) {
+  await expect
+    .poll(
+      () =>
+        drawing(page)
+          .locator(wide ? ".row" : "tbody tr, tr:not(:first-child)")
+          .count(),
+      { timeout: 90_000 },
+    )
+    .toBe(6);
+  return drawing(page)
+    .locator(wide ? ".row" : "tr:not(:first-child)")
+    .evaluateAll((rows) =>
+      rows.map((row) => ({
+        text: row.textContent,
+        few: row.classList.contains("few-row"),
+        rings: row.querySelectorAll("button.ring").length,
+      })),
+    );
+}
+
+it("draws a comparison as a chart on a wide window and as a table on a narrow one, never both", async () => {
+  const wide = await open(1280, "#comparison");
+  const rows = await compared(wide, true);
+  expect(await drawing(wide).locator("table").count()).toBe(0);
+  // Rows ranked first, the few-data rows after them, each with a ring.
+  expect(rows.map((row) => row.few)).toEqual([
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+  ]);
+  expect(rows.map((row) => row.rings)).toEqual([0, 0, 0, 0, 1, 1]);
+  expect(
+    rows.map((row) => /Above|Normal|Below|Not compared/.exec(row.text)?.[0]),
+  ).toEqual([
+    // As the table sorts its rows (by the figure's name), ranked ones first.
+    "Below",
+    "Normal",
+    "Above",
+    "Above",
+    "Not compared",
+    "Not compared",
+  ]);
+  const sales = rows.find((row) => row.text.includes("Net sales"));
+  expect(sales?.text).toContain("€212,000");
+  expect(sales?.text).toContain("Above");
+  // The legend is one line and says the ring's meaning word for word.
+  expect(await drawing(wide).locator(".legend").innerText()).toContain(
+    "Few data: not compared",
+  );
+  // Pointing at the ring gives the reason the data worded.
+  expect(
+    await drawing(wide).locator("button.ring").first().getAttribute("title"),
+  ).toBe("Few ratings");
+  await wide.close();
+
+  const narrow = await open(375, "#comparison");
+  const cells = await compared(narrow, false);
+  expect(await drawing(narrow).locator(".row").count()).toBe(0);
+  expect(cells.map((row) => row.rings)).toEqual([0, 0, 0, 0, 1, 1]);
+  await narrow.close();
+}, 180_000);
+
+it.skipIf(SHOTS === undefined)(
+  "shoots the comparison at 1280 and 375, in light and dark",
+  async () => {
+    if (SHOTS === undefined) return;
+    await mkdir(SHOTS, { recursive: true });
+    for (const width of [1280, 375])
+      for (const dark of [false, true]) {
+        const page = await open(width, "#comparison", dark);
+        await compared(page, width >= 640);
+        await page.waitForTimeout(2000);
+        await page.screenshot({
+          path: join(
+            SHOTS,
+            `comparison-${String(width)}-${dark ? "dark" : "light"}.png`,
+          ),
+          fullPage: true,
+        });
+        await page.close();
+      }
+  },
+  180_000,
+);
+
 it.skipIf(SHOTS === undefined)(
   "is shot at 1920 and 375, in light and dark",
   async () => {

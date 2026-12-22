@@ -549,6 +549,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.table_breakdown_unsupported` | current |
 | `pages.table_change` | current |
 | `pages.table_dataset` | current |
+| `pages.table_metrics_need_dataset` | current |
+| `pages.table_metrics_need_draw` | current |
 | `pages.table_period` | current |
 | `pages.table_sort` | current |
 | `pages.table_splits` | current |
@@ -1216,6 +1218,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.table_metrics_need_draw` and `pages.table_metrics_need_dataset`
+  added. A drawn table may list `metrics` (`dataset.metric`, at most 30) its script
+  is told of, besides its metric columns. A table with no `draw`, or with no
+  `dataset`, is refused; a metric of another dataset or one the project does not
+  have is `pages.unknown_metric`, and one named twice is refused by the page's
+  schema.
 - 2026-12-22: `pages.column_role_needs_draw`, `pages.column_role_repeated` and
   `pages.column_role_pair` added. A drawn table's column may say what it is to
   the script (`role`: metric, own, low, high, healthy_low, healthy_high, group,

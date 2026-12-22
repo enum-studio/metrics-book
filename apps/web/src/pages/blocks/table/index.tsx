@@ -148,6 +148,7 @@ import {
   usePageViewer,
   type SignedInPageViewer,
 } from "../../viewer";
+import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
 import { figuresOfDrawn } from "../custom/metric-figures";
 
 /** A metric value the number formats can draw: a number, or decimal text. */
@@ -1780,9 +1781,8 @@ function SplitTable({
           };
           // What the page read says of the metrics of the columns drawn: a
           // withheld column is not among them.
-          const told = figuresOfDrawn(
-            drawnMetrics,
-            declared.flatMap((column) =>
+          const told = figuresOfDrawn(drawnMetrics, [
+            ...declared.flatMap((column) =>
               column.kind === "metric" &&
               !away.has(column.name) &&
               column.dataset !== undefined
@@ -1794,7 +1794,10 @@ function SplitTable({
                   ]
                 : [],
             ),
-          );
+            // The metrics the page file lists for the rows that are figures
+            // (the server chose them with this same function).
+            ...drawnRefsOf("table", { metrics: inputs["metrics"] }),
+          ]);
           return (
             <DrawnTable
               {...asked}

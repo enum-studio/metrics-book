@@ -581,6 +581,18 @@
           "description": "Draw the declared data with blocks/<name>.js in the report frame.",
           "examples": ["step_chart"]
         },
+        "metrics": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+          },
+          "description": "The metrics a drawn table's script may ask about besides its metric columns, as dataset.metric of the dataset the table names (dataset is required with it): the figures its rows are, such as a row for each metric of a comparison. It is told, for each, the name the page shows for it, its first sentence, number format and what kind of number it is, and nothing else: it reads them with mb.metric, mb.meaning, mb.format and mb.change, and shows a name with mb.metricName. A table without draw takes none. mb check refuses another dataset, a name the project does not have and one named twice.",
+          "examples": [["sales.net_sales", "sales.number_of_orders"]]
+        },
         "width": {
           "enum": ["full", "half", "third"],
           "default": "full"

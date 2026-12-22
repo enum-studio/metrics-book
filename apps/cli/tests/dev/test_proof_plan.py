@@ -798,7 +798,11 @@ def imported_modules(text: str) -> set[str]:
 
 def test_a_narrowed_plan_holds_every_cli_test_that_imports_the_module() -> None:
     """On the real tree: a change to any module of apps/cli plans each apps/cli
-    test that imports it directly, or plans all of apps/cli."""
+    test that imports it directly, or plans all of apps/cli.
+
+    This proves the import detection and the __init__.py rule, not the whole
+    narrowing rule: a test that reaches a module through another module, or
+    drives a command without importing it, is outside what it checks."""
     root = Path(__file__).resolve().parents[4]
     sha = proof_plan.git(root, "rev-parse", "HEAD").strip()
     tree = proof_plan.Tree(root, sha)
