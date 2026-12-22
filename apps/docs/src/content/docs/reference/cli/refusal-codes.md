@@ -530,6 +530,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.hidden_dimension` | current |
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
+| `pages.link_spelling` | current |
 | `pages.link_self` | current |
 | `pages.link_draw` | current |
 | `pages.link_period_differs` | current |
@@ -1658,6 +1659,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   entry page; with no terminal it reads the value from stdin, as `gh secret set` does.
 - 2026-10-27: `usage.unknown_help_topic` added. `mb help <topic>` with a topic that
   does not exist is a refusal with this code; its suggestion lists the topics.
+- 2026-12-22: `pages.link_spelling` added. A `prose` text may link to a page as
+  `[words](/pages/<path>)`, and no other spelling passes. `pages.unknown_page`
+  also covers this link: a page of the project that opens without a key.
 
 `report.preview.attributes`: dataset policy reads principal attributes while previews are enabled. Set `reports: { previews: false }` in `stack.yml`, or use role-only dataset access.
 
