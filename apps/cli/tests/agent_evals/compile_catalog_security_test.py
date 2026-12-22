@@ -13,6 +13,7 @@ from typing import Any
 import duckdb
 import pytest
 from agent_evals import capture_cases
+from agent_evals.grader_support import python_through_a_macro
 from agent_evals.test_tasks import CORE, TASKS, fresh_solution
 from cli_support import resource_prefix
 
@@ -236,6 +237,22 @@ def test_sealed_compile_reads_nothing_outside_its_lake(tmp_path: Path) -> None:
     assert result.returncode != 0, result.stdout
     assert "Permission Error" in result.stdout, result.stdout
     assert "secret-row-7" not in result.stdout
+
+
+@pytest.mark.parametrize("sealed", [False, True])
+def test_sealed_compile_runs_no_python(tmp_path: Path, sealed: bool) -> None:
+    """The seal on DuckDB does not hold Python that a macro has dbt run in its own
+    process, so a sealed compile refuses to run it. Unsealed, the probe works."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("a file outside the lake\n")
+    project = tmp_path / "transform"
+    (project / "models").mkdir(parents=True)
+    (project / "dbt_project.yml").write_text("name: probe\nprofile: metrics_book\n")
+    python_through_a_macro(project, outside)
+    with dev_harness(project, sealed=sealed) as harness:
+        result = harness.dbt("compile", "--select", "probe_python", check=False)
+    assert (result.returncode != 0) is sealed, result.stdout
+    assert ("a sealed compile runs no Python" in result.stdout) is sealed, result.stdout
 
 
 @pytest.mark.parametrize("correct", [False, True])
