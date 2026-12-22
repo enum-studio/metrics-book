@@ -1208,7 +1208,13 @@ what the entity has, numbered without a gap, and names the rest in one line.
   something without the filter, and the reader needs the message that offers to
   clear it. The dates do not count: the line says "in this period". A filter the
   page needs does not count either, since it names what the page is about. A
-  table that reads all dates stays, since the line would be untrue of it.
+  table that reads all dates stays, and so does a figure without a date, since
+  the line would be untrue of them.
+- **An empty block is one line on every page, never a box.** A box as large as a
+  chart reads as something broken, and it pushed the figures under it off the
+  screen. The line says "Nothing in this period" only where the page's period
+  moves the block, and "Nothing to show" elsewhere. "Not available right now" is
+  kept for a block that could not be read.
 - **The PDF leaves out whatever has nothing to print**, under a filter and for a
   table of all dates too. Its reader has no filter to clear. A column of zeros
   that is left out on paper leaves a table with rows and nothing to print, and

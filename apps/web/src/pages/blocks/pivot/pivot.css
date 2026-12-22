@@ -4,8 +4,8 @@
    a list of its columns' values instead, and nothing scrolls sideways.
    Colour comes only from the palette's roles: a cell's heat runs in seven
    even steps from a low ground to a high one, mixed in OKLab. Light mode runs
-   from the lightest sequential step to the fourth; dark mode from the page
-   colour to the third, because the sequential ramp turns light in dark mode
+   from the lightest sequential step to the fourth; dark mode from the card
+   itself to the third, because the sequential ramp turns light in dark mode
    and the ink could not read on it. Adjacent steps differ by at least 0.04
    in OKLCH lightness and the ink keeps 4.5:1 on all of them, on every core
    palette (pivot-heat.test.ts). */
@@ -29,7 +29,7 @@
   background: var(--mb-surface);
 }
 .dark .mb-pivot {
-  --mb-pivot-low: var(--mb-page);
+  --mb-pivot-low: var(--mb-surface);
   --mb-pivot-high: color-mix(in oklab, var(--mb-seq-3) 85%, var(--mb-surface));
 }
 /* A fade at the right edge while more grid lies that way, as the phone's

@@ -529,12 +529,11 @@ function PlainMap(
       {answer.points.length === 0 ? (
         <BlockEmpty
           filtered
+          dated={answer.dated}
           nothing={
             choices.length === 1 && answer.data.rows.length === 0 && noHeat
           }
-        >
-          No points in this period.
-        </BlockEmpty>
+        />
       ) : (
         <div
           className={

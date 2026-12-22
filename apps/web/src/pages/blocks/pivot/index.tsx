@@ -166,9 +166,11 @@ export default function PivotBlock(props: BlockProps) {
       ) : !ready ? (
         <Loading what="the pivot" />
       ) : cells.cells.length === 0 ? (
-        <BlockEmpty filtered nothing={metrics.length === 1}>
-          No values in this period.
-        </BlockEmpty>
+        <BlockEmpty
+          filtered
+          dated={cells.date !== null}
+          nothing={metrics.length === 1}
+        />
       ) : (
         <PivotGrid
           pivot={pivot}
