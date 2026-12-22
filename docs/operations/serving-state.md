@@ -301,11 +301,16 @@ and roll back to that. The old folders are removed by prune after the reader gra
 
 **`build_file_unsafe`.** A step planted something DuckDB would open as the worker: a
 link or FIFO at `build.duckdb`, `.wal`, `.wal.checkpoint` or `.wal.recovery`, or
-anything at `.tmp` but regular files and folders the worker can list. The worker
+anything at `.tmp` or in `raw_lake` but regular files and folders the worker can
+list. The worker
 checks before it starts each load, dbt build and dbt docs step, so the run fails at
 once, where a FIFO would have hung the step with the build lock held. The refusal
-names the path. Treat it as an incident and remove that path from the build volume,
-then rerun the job. If you removed `build.duckdb`, the next chain builds again. A
+names the path. Treat it as an incident and remove that one path from the build volume,
+then rerun the job. If you removed `build.duckdb`, the next chain loads and builds again,
+and every source that loads into it is read from its start. In `raw_lake`, never remove
+more than the named path: the folder holds loaded data no other place has. If the named
+path is `raw_lake/raw_lake.ducklake` itself, a step has replaced the lake's catalog: read
+`lake.catalog_missing` below before you run anything. A
 model diagnostic reports this as `diagnostics_failed`. It reports the same for a FIFO,
 a link or a folder the worker cannot list anywhere under marts, such as the old
 `marts/current`, and a query diagnostic does so inside the served run's folder.
@@ -313,12 +318,31 @@ a link or a folder the worker cannot list anywhere under marts, such as the old
 ignores a folder whose name is not a run id, so a step's `marts/x` stays until you
 remove it.
 
+**`lake.catalog_missing`.** `raw_lake/raw_lake.ducklake` is gone and the data files
+beside it are not. The catalog names every row's file and holds the place each load goes
+on from. A load that made a new one would ask every source of the lake for everything
+again, from live systems, so loads, dbt builds and dbt docs are refused. Nothing was
+removed, no source was read, and what is published stays served.
+
+1. Find the catalog: moved by hand, or in an image of the build volume or the server. Put
+   it back with owner and group 1000 and mode 640, and run the chain. An older one works
+   too: each load goes on from the place that catalog holds and reads again what came
+   after it. One from before the last weekly copy names a data folder that is gone, and
+   is refused (`lake.option_refused`).
+2. Without a catalog the data files cannot be read. First check what a load of each
+   source from its start costs that system, and what the source no longer holds: those
+   rows are lost. Then stop the jobs container, remove the whole `raw_lake` folder, start
+   the container and run the chain. **That chain reads every source of the lake from its
+   start.**
+
 **The build volume.** The lake lives here (`LAKE_URI`, `lake.ducklake` and its
 `lake/` folder), so a large project's marts are most of its disk. Every build
 starts by restoring the catalog from the served generation, so a catalog a step
 damaged costs nothing served; orphaned data files are deleted by that step. The
 dbt build, `lake_maintain` and `lake_prepare` stop with `build.disk_floor` when
-free space on any disk they write falls under `BUILD_DISK_FLOOR_BYTES`.
+free space on any disk they write falls under `BUILD_DISK_FLOOR_BYTES`. Each load and
+build first removes what a stopped raw lake copy left (`docs/specs/2026-12-18-raw-lake.md`,
+D7), so a full disk that a copy caused needs nobody.
 A step can stop the runs after it here. A link or FIFO at
 `build.duckdb` or beside it fails the next load, dbt build or dbt docs step with
 `build_file_unsafe`, and so does anything at `.tmp` but folders the worker can list

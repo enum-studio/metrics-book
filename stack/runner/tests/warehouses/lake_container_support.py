@@ -18,6 +18,16 @@ def lake_build(store, marts, *, seconds=300):
                    _lake.EXTENSION_DIRECTORY: _os.environ[_lake.EXTENSION_DIRECTORY]}
 
     class Context:
+        # The app database, which has no copy of a raw lake on record: neither
+        # a last copy that passed nor a last try.
+        connection = property(lambda self: self)
+
+        def execute(self, sql, parameters):
+            return self
+
+        def fetchone(self):
+            return (None, None)
+
         def run_watched_step(self, name, kind, argv, env=None, *,
                              timeout_seconds=None, watch=None, secrets=(),
                              pass_fds=()):

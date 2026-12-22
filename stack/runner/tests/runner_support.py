@@ -247,6 +247,12 @@ class StubWarehouse:
     def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
         return dlt.destinations.duckdb(":memory:")
 
+    def dlt_lake_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
+        return self.dlt_destination(held_bytes)
+
+    def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
+        pass
+
     def refuse_unreadable_served_generation(self) -> None:
         pass
 
