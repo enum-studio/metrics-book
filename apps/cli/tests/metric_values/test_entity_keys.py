@@ -2,6 +2,7 @@
 under another name."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -43,9 +44,10 @@ def project(root: Path, declared: str = KEY, test: str = PROOF, meta: str = "") 
         ("pages/customers/[customer].yml", "page: Customer\nsections: []\n"),
         (
             "access/policy_tags.yml",
-            "pii:\n  description: Points to a person.\n"
-            "  applies_when: The column names a person.\n"
-            "  examples: [an email address]\n  mask: sha256\n",
+            "tags:\n  pii:\n    description: Points to a person.\n"
+            "    applies_when: The column names a person.\n"
+            "    examples: [an email address]\n    mask: sha256\n"
+            "    aggregates: allowed\n",
         ),
         (
             "transform/models/marts.yml",
@@ -115,11 +117,12 @@ def test_a_key_that_cannot_open_the_page_is_refused(
 
 
 def test_a_tagged_key_is_refused(tmp_path: Path) -> None:
-    def tagged(root: Path) -> list[dict[str, object]]:
+    def tagged(root: Path) -> list[Any]:
         code = codes.POLICY_TAGS_ENTITY_KEY_TAGGED
         return [each for each in tag_findings(root) if each["code"] == code]
 
-    assert tagged(project(tmp_path)) == []
+    # The tag itself is declared well: the project has nothing else refused.
+    assert list(tag_findings(project(tmp_path))) == []
     meta = "        config: {meta: {policy_tags: [pii]}}\n"
     (finding,) = tagged(project(tmp_path, meta=meta))
     assert finding["value"] == "late_orders.customer_id"
