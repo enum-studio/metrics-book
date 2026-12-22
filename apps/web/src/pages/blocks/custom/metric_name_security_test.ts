@@ -34,17 +34,16 @@ const SCRIPTS: Record<string, string> = {
   rows: `
     document.body.innerHTML = '<button id="r">Rows</button> <button id="days">Days</button> <button id="own">Own</button>';
     const log = (value) => console.log("rows " + JSON.stringify(value));
-    document.getElementById("r").addEventListener("click", async () => {
+    const run = (id, work) => document.getElementById(id).addEventListener("click", async () => {
+      try { log([id, await work()]); } catch (error) { log([id, "failed", String(error && error.message)]); }
+    });
+    run("r", async () => {
       const first = mb.rows("net_sales", [{ field: "sales.country", value: "DK" }]);
       const second = mb.rows("net_sales", []).then(() => "opened", () => "refused");
-      log(["one", await first, await second]);
+      return [await first, await second];
     });
-    document.getElementById("days").addEventListener("click", async () => {
-      log(["days", await mb.rows("net_sales", [], { from: "2026-01-02", to: "2026-01-03" })]);
-    });
-    document.getElementById("own").addEventListener("click", async () => {
-      log(["own", await mb.rows("net_sales", [])]);
-    });
+    run("days", () => mb.rows("net_sales", [], { from: "2026-01-02", to: "2026-01-03" }));
+    run("own", () => mb.rows("net_sales", []));
     console.log("rows ready");
   `,
 };
@@ -297,7 +296,7 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
     await opened.inner.locator("#r").click();
     await expect
       .poll(() => opened.said.join(" | "))
-      .toContain('rows ["one",true,"refused"]');
+      .toContain('rows ["r",[true,"refused"]]');
     expect(await rows(opened.page)).toBe(1);
     const target = await opened.page.evaluate(
       () =>
