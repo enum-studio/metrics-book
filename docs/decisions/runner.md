@@ -716,7 +716,9 @@ profile, the variables and the environment variables the project read, and
 parses again what changed. It cannot check that the file is what dbt wrote, so
 the worker keeps it only from a build of the same commit in the same project
 folder, where the step that wrote it ran that commit's own project code, and
-drops it when the core's build, dbt, the adapter or their versions differ. It
+drops it when the core's build, dbt, the adapter or their versions differ, or
+when the run's secret values do: dbt keeps the value of each environment
+variable the project read. It
 lives in the worker's memory (`dbt_parse.py`): no other process writes it, a new
 worker starts cold, and a benchmark neither keeps nor uses it.
 

@@ -19,6 +19,7 @@ the worker process, so nothing else writes it between runs, and a new worker
 starts cold. A benchmark's runs neither keep nor use it.
 """
 
+import hashlib
 import os
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
@@ -39,9 +40,11 @@ class _Kept:
 
 
 def _key(context: JobContext) -> tuple[str, ...] | None:
-    """The commit, the project folder, the core's build, and dbt and the
-    adapter with their versions. None for a benchmark, or where a version is
-    unknown: such a run neither keeps nor uses a parse."""
+    """The commit, the project folder, the core's build, dbt and the adapter
+    with their versions, and a digest of the run's secret values: dbt keeps the
+    value of each environment variable the project read, so a rotated secret
+    starts cold. None for a benchmark, or where a version is unknown: such a
+    run neither keeps nor uses a parse."""
     if context.benchmark_environment is not None:
         return None
     adapter = str(context.warehouse.dbt_target()["type"])
@@ -49,12 +52,16 @@ def _key(context: JobContext) -> tuple[str, ...] | None:
         versions = (version("dbt-core"), version(f"dbt-{adapter}"))
     except PackageNotFoundError:
         return None
+    secrets = hashlib.sha256()
+    for value in sorted(context.secret_values):
+        secrets.update(hashlib.sha256(value.encode()).digest())
     return (
         context.git_sha,
         str(context.project.root.resolve()),
         check_build(),
         adapter,
         *versions,
+        secrets.hexdigest(),
     )
 
 
@@ -85,14 +92,18 @@ class KeptParse:
         key = _key(context)
         if kept is None or key is None or kept.key != key:
             return False
-        target.mkdir(exist_ok=True)
-        share_directory(target)
-        # The step's dbt replaces the file when it writes its own.
-        descriptor = os.open(
-            target / PARSE_FILE,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o660,
-        )
+        try:
+            target.mkdir(exist_ok=True)
+            share_directory(target)
+            # The step's dbt replaces the file when it writes its own.
+            descriptor = os.open(
+                target / PARSE_FILE,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o660,
+            )
+        except OSError:
+            # A file or link already there: dbt parses the whole project.
+            return False
         with os.fdopen(descriptor, "wb") as output:
             # The mode os.open was given is narrowed by the umask.
             os.fchmod(output.fileno(), 0o660)

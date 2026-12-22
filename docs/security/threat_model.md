@@ -7903,13 +7903,14 @@ guard in Phase 7.
   target folder (uid 1000) in its own memory, up to 32 MiB, read without
   following a link, and writes it into the next run's transform and lineage
   folders before their dbt starts (`dbt_parse.py`). dbt checks every file's
-  hash, the profile and the variables against it, but not that it is what dbt
-  wrote: a file the step altered can give a later run's dbt any parsed SQL. It is
+  hash, the profile, the variables and the environment variables the project
+  read against it, but not that it is what dbt wrote: a file the step altered can give a later run's dbt any parsed SQL. It is
   kept only for a later run of the same commit in the same project folder, with
   the same core build, dbt, adapter and their versions, where the step that wrote
   it ran that commit's own project code, which could put that SQL in its models
-  directly. A new worker starts cold, and a benchmark neither
-  keeps nor uses it.
+  directly. The file holds the values of the environment variables the project
+  read at parse, so it is also dropped when the run's secret values change. A
+  new worker starts cold, and a benchmark neither keeps nor uses it.
   A selected run builds the marts a sync sends, and one whose `exclude` names
   such a mart is refused (`partial_build_synced_mart_skipped`), so a sync's
   evidence is always its mart's own build and tests.

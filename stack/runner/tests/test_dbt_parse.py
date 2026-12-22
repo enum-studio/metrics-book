@@ -10,7 +10,12 @@ from metrics_book_runner.dbt_parse import PARSE_FILE, KeptParse
 
 
 def run(
-    root: Path, git_sha: str = "a" * 40, *, bench: bool = False, adapter: str = "duckdb"
+    root: Path,
+    git_sha: str = "a" * 40,
+    *,
+    bench: bool = False,
+    adapter: str = "duckdb",
+    secrets: tuple[str, ...] = ("s3cret",),
 ) -> JobContext:
     return cast(
         JobContext,
@@ -19,6 +24,7 @@ def run(
             project=SimpleNamespace(root=root),
             benchmark_environment={} if bench else None,
             warehouse=SimpleNamespace(dbt_target=lambda: {"type": adapter}),
+            secret_values=secrets,
         ),
     )
 
@@ -46,6 +52,11 @@ def test_a_build_seeds_only_later_runs_of_its_commit_and_project(
     assert not kept.seed(run(other), tmp_path / "folder")
     assert not kept.seed(run(project, bench=True), tmp_path / "bench")
     assert not kept.seed(run(project, adapter="postgres"), tmp_path / "adapter")
+    assert not kept.seed(run(project, secrets=("rotated",)), tmp_path / "secret")
+    # A file already where the seed goes: dbt parses cold, the run goes on.
+    (tmp_path / "taken").mkdir()
+    (tmp_path / "taken" / PARSE_FILE).write_bytes(b"other")
+    assert not kept.seed(run(project), tmp_path / "taken")
     assert not (tmp_path / "commit").exists()
     # Another build of the core, or another dbt, starts cold too.
     build = dbt_parse.check_build()
