@@ -32,7 +32,10 @@ export type Brand = NumberBrand & {
       number_colour: "muted" | "previous";
     };
     strip: { style: "none" | "gradient" };
-    charts: { line: "regular" | "bold"; tooltip: "raised" | "inverse" };
+    charts: {
+      line: "regular" | "bold";
+      tooltip: "raised" | "inverse" | "dark";
+    };
   };
   name: string;
   /** The line printed at the foot of an exported statement (brand.json `statement_footer`); empty for none. */
@@ -179,7 +182,12 @@ export function parseBrand(document: unknown): Brand {
       strip: { style: read("strip", "style", ["none", "gradient"], "none") },
       charts: {
         line: read("charts", "line", ["regular", "bold"], "regular"),
-        tooltip: read("charts", "tooltip", ["raised", "inverse"], "raised"),
+        tooltip: read(
+          "charts",
+          "tooltip",
+          ["raised", "inverse", "dark"],
+          "raised",
+        ),
       },
     },
   };

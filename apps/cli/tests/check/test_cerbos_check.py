@@ -324,6 +324,23 @@ def test_a_compose_file_that_differs_from_the_one_mb_writes_is_refused(
     assert "mb upgrade" not in out
 
 
+def test_an_anfra_image_of_another_core_is_refused(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The api reads only its own core's anfra: a mix reports anfra as down."""
+    compose = yaml.safe_load((project / "compose.yml").read_text())
+    compose["x-base-images"]["anfra"] = (
+        f"ghcr.io/holistics/anfra:0.26.0@sha256:{'0' * 64}"
+    )
+    (project / "compose.yml").write_text(yaml.safe_dump(compose))
+
+    code, out = check(capsys, "compose.yml")
+
+    assert code == 1
+    assert "compose.yml differs from what mb generates (" in out
+    assert "x-base-images" in out
+
+
 def test_a_change_to_compose_that_parses_the_same_passes(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

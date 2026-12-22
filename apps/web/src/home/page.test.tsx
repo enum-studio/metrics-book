@@ -2,6 +2,7 @@ import { DEFAULT_NUMBER_BRAND, formatValue } from "@metrics-book/charts";
 import { HOME_TILE_VIEW, keyNumbers } from "@metrics-book/charts/page-queries";
 import {
   focusManager,
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
@@ -959,40 +960,57 @@ describe("a pinned tile's value by width", () => {
   });
 });
 
-it("says No value, and leaves a tile without a number while its read is pending or after it failed", async () => {
-  await open((cache) => {
-    asPerson({
-      pins: [metricPin("m0", 0), metricPin("m1", 1), metricPin("m2", 2)],
-    })(cache);
-    for (const name of ["m0", "m1", "m2"])
+it("says No value, leaves a tile without a number while its read is pending, and says so once it failed", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const request = input instanceof Request ? input : new Request(input);
+    return new URL(request.url).pathname.endsWith("/shop.m2/values")
+      ? Promise.resolve(
+          Response.json(
+            { error: "unavailable", message: "anfra is down." },
+            { status: 503 },
+          ),
+        )
+      : new Promise<Response>(() => undefined);
+  });
+  await open(
+    (cache) => {
+      asPerson({
+        pins: [metricPin("m0", 0), metricPin("m1", 1), metricPin("m2", 2)],
+      })(cache);
+      for (const name of ["m0", "m1", "m2"])
+        cache.setQueryData(
+          metricQuery(`shop.${name}`).queryKey,
+          definition(name),
+        );
       cache.setQueryData(
-        metricQuery(`shop.${name}`).queryKey,
-        definition(name),
+        valuesQuery("shop.m0", resolveView(BLOCK, {})).queryKey,
+        answer(null, null, ["1"]),
       );
-    const view = resolveView(BLOCK, {});
-    cache.setQueryData(
-      valuesQuery("shop.m0", view).queryKey,
-      answer(null, null, ["1"]),
-    );
-    cache
-      .getQueryCache()
-      .build(cache, { queryKey: valuesQuery("shop.m2", view).queryKey })
-      .setState({
-        status: "error",
-        error: new ApiError(503, "unavailable", "anfra is down."),
-      });
+    },
+    "/",
+    true,
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
   });
   expect(tile("m0")?.textContent).toContain("No value");
   // One point draws no line.
   expect(tile("m0")?.querySelector("[data-line]")).toBeNull();
-  for (const name of ["m1", "m2"]) {
-    expect(
-      tile(name)
-        ?.querySelector("[data-home-value]")
-        ?.getAttribute("data-home-value"),
-    ).toBe("none");
-    expect(tile(name)?.querySelector("[data-home-change]")).toBeNull();
-  }
+  const card = (name: string) => tile(name)?.closest("li");
+  const state = (name: string) =>
+    card(name)
+      ?.querySelector("[data-home-value]")
+      ?.getAttribute("data-home-value");
+  expect(state("m1")).toBe("none");
+  expect(state("m2")).toBe("failed");
+  for (const name of ["m1", "m2"])
+    expect(card(name)?.querySelector("[data-home-change]")).toBeNull();
+  expect(card("m1")?.textContent).not.toContain("could not be read");
+  expect(card("m2")?.textContent).toContain("This number could not be read.");
+  expect(card("m2")?.textContent).toContain("anfra is down.");
+  // The button is no part of the link, which still opens the metric.
+  expect(card("m2")?.querySelector("a button")).toBeNull();
+  expect(tile("m2")?.textContent).toBe("Metric m2");
   expect(
     document.querySelector("[data-home-section=key-numbers] [role=alert]"),
   ).toBeNull();
@@ -1369,7 +1387,20 @@ it("reads definitions and values for the first 8 metric tiles only, and neither 
     return new Promise<Response>(() => undefined);
   });
   await open(
-    asPerson({ pins: names.map((name, index) => metricPin(name, index)) }),
+    (cache) => {
+      asPerson({ pins: names.map((name, index) => metricPin(name, index)) })(
+        cache,
+      );
+      // Its own page failed to read it: a tile with no number has none to miss.
+      cache
+        .getQueryCache()
+        .build(cache, { queryKey: metricQuery("shop.m9").queryKey })
+        .setState({
+          status: "error",
+          error: new ApiError(503, "unavailable", "anfra is down."),
+          errorUpdateCount: 1,
+        });
+    },
     "/",
     "stale",
   );
@@ -1383,7 +1414,9 @@ it("reads definitions and values for the first 8 metric tiles only, and neither 
       "[data-home-section=key-numbers] [data-home-value]",
     ),
   ).toHaveLength(8);
-  expect(tile("m9")?.querySelector("[data-home-value]")).toBeNull();
+  expect(
+    tile("m9")?.closest("li")?.querySelector("[data-home-value]"),
+  ).toBeNull();
   expect(tile("m9")?.textContent).toContain("Metric m9");
 
   // Back to the tab: the app refetches stale reads on focus, but no tile reads
@@ -1587,7 +1620,7 @@ describe("Key numbers", () => {
     expect(reads).toHaveLength(2);
   });
 
-  it("leaves a tile empty when its values read is refused, and keeps the page", async () => {
+  it("says why a refused values read gave no number, offers no second try, and keeps the page", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const request = input instanceof Request ? input : new Request(input);
       const path = new URL(request.url).pathname;
@@ -1619,8 +1652,152 @@ describe("Key numbers", () => {
         "[data-home-section=key-numbers] [data-home-value]",
       ),
     ].map((value) => value.getAttribute("data-home-value"));
-    expect(values).toEqual(Array.from({ length: 8 }, () => "none"));
+    expect(values).toEqual(Array.from({ length: 8 }, () => "failed"));
+    const section = document.querySelector("[data-home-section=key-numbers]");
+    expect(section?.textContent).toContain("Refused.");
+    expect(section?.querySelector("button")).toBeNull();
     expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("keeps the reader on the tile when a second try is refused", async () => {
+    let calls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      if (!new URL(request.url).pathname.endsWith("/values"))
+        return new Promise<Response>(() => undefined);
+      calls += 1;
+      return Promise.resolve(
+        calls === 1
+          ? Response.json(
+              { error: "unavailable", message: "anfra is down." },
+              { status: 503 },
+            )
+          : Response.json(
+              { error: "access.denied", message: "Refused." },
+              { status: 403 },
+            ),
+      );
+    });
+    await open(
+      (cache) => {
+        asPerson({ pins: [metricPin("m0", 0)] })(cache);
+        cache.setQueryData(metricQuery("shop.m0").queryKey, definition("m0"));
+      },
+      "/",
+      true,
+    );
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    await settle();
+    const card = document.querySelector("[data-pin=metric]");
+    const again = card?.querySelector<HTMLButtonElement>(
+      "[data-home-value=failed] button",
+    );
+    again?.focus();
+    act(() => {
+      again?.click();
+    });
+    await settle();
+    expect(calls).toBe(2);
+    expect(card?.textContent).toContain("Refused.");
+    expect(card?.textContent).not.toContain("anfra is down.");
+    expect(card?.querySelector("[data-home-value=failed] button")).toBeNull();
+    expect(document.activeElement).toBe(tile("m0"));
+  });
+
+  it("keeps saying so while a second try waits for a connection", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    await open(
+      (cache) => {
+        asPerson({ pins: [metricPin("m0", 0)] })(cache);
+        cache.setQueryData(metricQuery("shop.m0").queryKey, definition("m0"));
+      },
+      "/",
+      true,
+    );
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    await settle();
+    const card = document.querySelector("[data-pin=metric]");
+    const again = card?.querySelector<HTMLButtonElement>(
+      "[data-home-value=failed] button",
+    );
+    expect(again?.textContent).toBe("Try again");
+    onlineManager.setOnline(false);
+    try {
+      act(() => {
+        again?.click();
+      });
+      await settle();
+      expect(card?.textContent).toContain("This number could not be read.");
+      expect(again?.textContent).toBe("Trying again");
+      expect(again?.isConnected).toBe(true);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("reads a number again when asked to, and puts the reader back on the tile", async () => {
+    let calls = 0;
+    let answerSecond: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answerSecond = resolve;
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      if (!new URL(request.url).pathname.endsWith("/values"))
+        return new Promise<Response>(() => undefined);
+      calls += 1;
+      if (calls === 1)
+        return Response.json(
+          { error: "engine_query_failed", message: "The query failed." },
+          { status: 400 },
+        );
+      await held;
+      return Response.json(answer("1234", 0.125, ["1", "2"]));
+    });
+    await open(
+      (cache) => {
+        asPerson({ pins: [metricPin("m0", 0)] })(cache);
+        cache.setQueryData(metricQuery("shop.m0").queryKey, definition("m0"));
+      },
+      "/",
+      true,
+    );
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    await settle();
+    const card = document.querySelector("[data-pin=metric]");
+    const again = card?.querySelector<HTMLButtonElement>(
+      "[data-home-value=failed] button",
+    );
+    expect(again?.textContent).toBe("Try again");
+    expect(again?.getAttribute("aria-label")).toBe("Try again: Metric m0");
+    again?.focus();
+    act(() => {
+      again?.click();
+    });
+    await settle();
+    // Pressed again while it reads, it asks no second time.
+    expect(again?.textContent).toBe("Trying again");
+    expect(card?.textContent).toContain("The query failed.");
+    expect(document.activeElement).toBe(again);
+    act(() => {
+      again?.click();
+    });
+    expect(calls).toBe(2);
+    answerSecond();
+    await settle();
+    expect(calls).toBe(2);
+    expect(card?.textContent).toContain(formatValue("1234", "#,##0", BRAND));
+    expect(card?.textContent).not.toContain("could not be read");
+    expect(document.activeElement).toBe(tile("m0"));
   });
 
   describe("pacing the values reads", () => {
@@ -1722,7 +1899,7 @@ describe("Key numbers", () => {
       ).toContain(formatValue("1234", "#,##0", BRAND));
     });
 
-    it("leaves the tile empty after three retries that all answer 429, each after its capped Retry-After", async () => {
+    it("says so after three retries that all answer 429, each after its capped Retry-After", async () => {
       let calls = 0;
       let open429: () => void = () => undefined;
       const held = new Promise<void>((resolve) => {
@@ -1751,9 +1928,10 @@ describe("Key numbers", () => {
       expect(calls).toBe(3);
       await advance(1_000);
       expect(calls).toBe(4);
+      await advance(50);
+      expect(keyValues()).toEqual(["failed"]);
       await advance(60_000);
       expect(calls).toBe(4);
-      expect(keyValues()).toEqual(["none"]);
       expect(document.querySelector("[role=alert]")).toBeNull();
     });
   });

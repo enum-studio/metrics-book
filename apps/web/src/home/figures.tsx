@@ -9,7 +9,8 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { changeArrow } from "../charts/change";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { ApiError } from "../api/client";
 import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
 import {
   metricQuery,
@@ -23,6 +24,7 @@ import { LineView } from "../charts/line";
 import { valuesToDate } from "../charts/to-date";
 import { compactValue } from "../pages/blocks/kpi-tiles";
 import { brandQuery } from "../shell/brand";
+import { TAP } from "./parts";
 import { tileReads } from "./tile-reads";
 
 type Verdict = "better" | "worse" | "flat" | null;
@@ -70,8 +72,8 @@ export const VALUE_TILES = KEY_NUMBERS_MAX;
  * Each values read is one governed query from the reader's per-minute quota,
  * so a tile keeps its answer for 5 minutes and does not read again when the
  * tab comes back into focus. A 429, which the demo's visitor meets when the
- * query slots are full, is tried again after its Retry-After; any other
- * failure leaves the tile empty.
+ * query slots are full, is tried again after its Retry-After; after any other
+ * failure the tile says so (FailedFigure) and the reader decides.
  */
 const TILE_CACHE = {
   staleTime: 5 * 60_000,
@@ -85,22 +87,15 @@ const TILE_CACHE = {
  * Every tile compares with last year. It reads the definition the values page
  * reads, then that page's default view with compare set to last year: the two
  * share the values answer when the metric's own default compare is last year.
- * The tile keeps this space while it loads; a failed read leaves it empty. A
- * trend line is drawn from the same answer's current series. The values read
- * waits its turn in the home's tile queue at `place`, two at a time.
+ * The values read waits its turn in the home's tile queue at `place`, two at a
+ * time; lower places read first. A null place reads nothing.
  */
-export function PinnedFigure({
-  target,
-  label,
-  place,
-}: {
-  target: string;
-  label: string;
-  /** Where the tile stands on the home: lower places read first. */
-  place: number;
-}) {
-  const brand = useQuery(brandQuery);
-  const metric = useQuery({ ...metricQuery(target), ...TILE_CACHE });
+export function useFigure(target: string, place: number | null) {
+  const metric = useQuery({
+    ...metricQuery(target),
+    ...TILE_CACHE,
+    enabled: place !== null,
+  });
   const block = metric.data?.values ?? undefined;
   const view =
     block === undefined
@@ -109,13 +104,117 @@ export function PinnedFigure({
   const values = useQuery({
     ...valuesQuery(target, view ?? {}),
     queryFn: ({ signal }) =>
-      tileReads(place, () => readValues(target, view ?? {}, signal), signal),
+      tileReads(
+        place ?? 0,
+        () => readValues(target, view ?? {}, signal),
+        signal,
+      ),
     ...TILE_CACHE,
-    enabled: view !== undefined,
+    enabled: place !== null && view !== undefined,
   });
-  const answer = values.data;
-  // The catalog's format, as the values page formats its headline.
-  const format = metric.data?.format ?? answer?.format ?? null;
+  // The first of the two reads that failed with nothing to show. It stays
+  // failed while it is read again, also when that waits for a connection. A
+  // disabled read still carries an error another page left in the cache.
+  const failed =
+    place === null
+      ? undefined
+      : [metric, values].find(
+          (read) => read.data === undefined && read.errorUpdateCount > 0,
+        );
+  // A read asked for again forgets its error, so the tile keeps the last one.
+  const [last, setLast] = useState<Error | null>(null);
+  if (failed !== undefined && failed.error !== null && failed.error !== last)
+    setLast(failed.error);
+  // Null while the tile comes back and first reads again: it then loads as any.
+  const error = failed?.error ?? last;
+  return {
+    answer: values.data,
+    // The catalog's format, as the values page formats its headline.
+    format: metric.data?.format ?? values.data?.format ?? null,
+    failure:
+      failed === undefined || error === null
+        ? null
+        : {
+            error,
+            asking: failed.fetchStatus !== "idle",
+            again: () => void failed.refetch(),
+          },
+  };
+}
+
+type Figure = ReturnType<typeof useFigure>;
+
+/**
+ * A refusal answers the same the next time; anything else may not. A query the
+ * data source failed is a 400 that passes once its table is back.
+ */
+const mayPass = (error: unknown) =>
+  !(error instanceof ApiError) ||
+  error.status === 0 ||
+  error.status === 429 ||
+  error.status >= 500 ||
+  error.kind === "engine_query_failed";
+
+/**
+ * What a tile says in place of a number it could not read: that, the api's own
+ * reason, and a button to try again where that can help. The button sits
+ * above the link that covers the tile. No alert role: eight tiles can fail at
+ * once, and each says it where its number would be.
+ */
+export function FailedFigure({
+  failure,
+  label,
+  onAgain,
+}: {
+  failure: NonNullable<Figure["failure"]>;
+  label: string;
+  onAgain: () => void;
+}) {
+  const { error, asking, again } = failure;
+  const doing = asking ? "Trying again" : "Try again";
+  return (
+    <span
+      className="mt-1 flex w-full min-w-0 flex-col items-start gap-1 text-meta text-ink-secondary"
+      data-home-value="failed"
+    >
+      <span>This number could not be read.</span>
+      <span className="[overflow-wrap:anywhere] text-ink-muted">
+        {error instanceof ApiError
+          ? error.message
+          : "The answer was not one this page can read."}
+      </span>
+      {mayPass(error) && (
+        <button
+          type="button"
+          className={`link relative z-1 ${TAP}`}
+          aria-label={`${doing}: ${label}`}
+          aria-disabled={asking}
+          onClick={() => {
+            if (asking) return;
+            onAgain();
+            again();
+          }}
+        >
+          {doing}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The tile's number, its change and a trend line, which is drawn from the same
+ * answer's current series. The tile keeps this space while it loads.
+ */
+export function PinnedFigure({
+  figure,
+  label,
+}: {
+  figure: Figure;
+  label: string;
+}) {
+  const brand = useQuery(brandQuery);
+  const { answer, format } = figure;
   const raw = answer?.headline.value ?? null;
   const full =
     raw === null || brand.data === undefined
