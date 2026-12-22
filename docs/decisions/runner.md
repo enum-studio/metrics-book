@@ -872,6 +872,31 @@ killed with exit -9 in both the full end-to-end run and an isolated retry. At
 the default 2560 MiB, dev and runtime profiles use the same 1,536 MiB; "dbt's
 memory on duckdb" below has the rule.
 
+## dbt starts from the last build's parse
+
+**The worker keeps the `partial_parse.msgpack` of the last build that passed
+and writes it into the next run's dbt target folders before dbt starts:
+transform's workspace and the lineage step's folder.** Each run's workspace is a
+new folder, so each dbt call parsed the whole project again. On the example, on
+a test server, a cold parse took 16.5 s, and a parse seeded with the last
+build's file 5.9 s, most of it dbt starting up. A saved target's refresh runs
+three dbt calls, two of them cold before this.
+
+dbt decides what of the file it may use. It compares each file's hash, the
+profile, the variables and the environment variables the project read, and
+parses again what changed. It cannot check that the file is what dbt wrote, so
+the worker keeps it only from a build of the same commit in the same project
+folder, where the step that wrote it ran that commit's own project code, and
+drops it when the core's build, dbt, the adapter or their versions differ, or
+when the run's secret values do: dbt keeps the value of each environment
+variable the project read. It
+lives in the worker's memory (`dbt_parse.py`): no other process writes it, a new
+worker starts cold, and a benchmark neither keeps nor uses it.
+
+This stops being right when dbt keeps its parse across runs itself, or when a
+file dbt reads at parse can differ between two runs of one commit in ways dbt
+does not compare.
+
 ## The postgres server's memory
 
 **The postgres warehouse loads `insert_values` in INSERT statements of at most

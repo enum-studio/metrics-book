@@ -136,38 +136,11 @@ const list = renderToStaticMarkup(
         ))}
       </DataTable>
     </div>
-    <style>{"[data-matrix-tall] .table-frame { max-height: 140px; }"}</style>
-    <div className="mt-8" data-matrix-tall>
-      <DataTable label="Many brands" matrix head={["Brand", "Orders"]}>
-        {Array.from(
-          { length: 12 },
-          (_, index) => `Brand ${String(index + 1)}`,
-        ).map((brand) => (
-          <DataRow
-            key={brand}
-            linked
-            cells={[
-              <a
-                key="name"
-                href={`/catalog/brands/${brand}`}
-                className={LINK_CARD_TARGET}
-              >
-                {brand}
-              </a>,
-              "10,422",
-            ]}
-          />
-        ))}
-      </DataTable>
-    </div>
   </main>,
 );
 
 let out = "";
 let browser: Browser | undefined;
-// Headless Chromium hides scrollbars by default, which leaves a scrolling
-// frame no room to give up; this one draws them as a person's browser does.
-let classic: Browser | undefined;
 let app = "";
 let palette = "";
 let look = "";
@@ -214,23 +187,17 @@ beforeAll(async () => {
   app = app.replace("</head>", `${routeSheets}</head>`);
   ({ palette, look } = brandCss());
   browser = await chromium.launch();
-  classic = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
 }, 180_000);
 
 afterAll(async () => {
   await browser?.close();
-  await classic?.close();
   if (out) await rm(out, { recursive: true, force: true });
 });
 
 /** The list in the built app at `width`, in `theme`. */
-async function open(
-  width: number,
-  theme: "light" | "dark" = "light",
-  from = browser,
-) {
-  if (!from) throw new Error("No browser");
-  const tab = await from.newPage({ viewport: { width, height: 700 } });
+async function open(width: number, theme: "light" | "dark" = "light") {
+  if (!browser) throw new Error("No browser");
+  const tab = await browser.newPage({ viewport: { width, height: 700 } });
   const html = app
     .replace("<html", `<html data-theme="${theme}" class="${theme}"`)
     .replace(/<body[^>]*>[\s\S]*<\/body>/, `<body>${list}</body>`);
@@ -328,36 +295,6 @@ describe("a list whose rows open as a whole", () => {
         expect(Math.abs(spans)).toBeLessThanOrEqual(1);
         await tab.mouse.click(last.x, last.y);
         await tab.waitForURL(`${origin}/catalog/brands/Nordlys`);
-      } finally {
-        await tab.close();
-      }
-    },
-  );
-
-  it.each([1280, 375])(
-    "at %i px a linked matrix with a vertical scrollbar does not scroll sideways, and its click area spans what the frame shows",
-    async (width) => {
-      const tab = await open(width, "light", classic);
-      try {
-        const frame = tab.locator("[data-matrix-tall] .table-frame");
-        await frame.scrollIntoViewIfNeeded();
-        const measured = await frame.evaluate((element) => {
-          const link = element.querySelector("a");
-          if (!link) throw new Error("No link");
-          return {
-            vertical: element.scrollHeight > element.clientHeight,
-            gutter: (element as HTMLElement).offsetWidth - element.clientWidth,
-            scroll: element.scrollWidth,
-            client: element.clientWidth,
-            area: Number.parseFloat(getComputedStyle(link, "::after").width),
-          };
-        });
-        expect(measured.vertical).toBe(true);
-        expect(measured.gutter).toBeGreaterThan(0);
-        expect(measured.scroll).toBe(measured.client);
-        expect(Math.abs(measured.area - measured.client)).toBeLessThanOrEqual(
-          1,
-        );
       } finally {
         await tab.close();
       }

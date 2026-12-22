@@ -55,7 +55,7 @@ mode so `ink-muted` keeps 4.5:1 over every large area of one colour behind it:
 thin strokes the blur averages away. A palette that needs it solid warns
 `brand.material.opaque` with the nearest `ink-muted` that passes (`kit.md`).
 A visible change for every project: under `solid`, or with `material` unset,
-the phone top bar is now solid `page`, where it was translucent with a blur.
+the phone top bar is solid `surface`, the colour of the rail and of the menu it opens.
 Only `glass` frosts it.
 
 Two things are left out on purpose:
@@ -171,7 +171,7 @@ text, never CSS. Left out, each is today's look.
 | `rail.active` | `tint`, `pill` | `pill` fills the current row with `accent`, its text in `accent-ink`, as `nav_item.style: filled` does |
 | `rail.items` | `regular`, `large` | `large`: 15 px text in 44 px rows, 20 px icons, the team menu and the collapsed rail included; sub pages and catalog folders have 14 px text in 36 px rows |
 | `rail.logo_height` | 24, or 12 to 32 | the logo's height in px, in the menu and in the sign-in corner; a wordmark keeps its proportions. A stacked logo (your product name under your wordmark) works best at 28 to 32 |
-| `page.inset` | `normal`, `none` | `none`: no sheet; the page, home included, sits on the page colour |
+| `page.inset` | `normal`, `none` | `none`: no sheet; every screen, such as the home, Goals and the guides, sits on the page colour |
 | `kpi_tiles.layout` | `cards`, `joined` | separate cards or one joined strip |
 | `kpi_tiles.change` | `pill`, `inline` | `inline`: the arrow and the signed change in `better` or `worse`, then "vs prior period" in `ink-muted` |
 | `kpi_tiles.label` | `plain`, `dotted` | `dotted`: a dotted underline, as the tile opens the metric's definition |
