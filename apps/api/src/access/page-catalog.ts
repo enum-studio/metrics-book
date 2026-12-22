@@ -24,6 +24,7 @@ const columnRole = z.enum([
   "healthy_high",
   "group",
   "count",
+  "small",
 ]);
 /** A column's printed heading: 1 to 60 characters, as `mb check` holds it. */
 const heading = z

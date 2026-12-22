@@ -1216,7 +1216,7 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-22: `pages.column_role_needs_draw`, `pages.column_role_repeated` and
   `pages.column_role_pair` added. A drawn table's column may say what it is to
   the script (`role`: metric, own, low, high, healthy_low, healthy_high, group,
-  count). A role on a table with no `draw`, a role given to two columns, and
+  count, small). A role on a table with no `draw`, a role given to two columns, and
   half of a pair (low without high, healthy_low without healthy_high) are
   refused.
 - 2026-12-21: `pages.export_too_many` added. One person may have 3 page

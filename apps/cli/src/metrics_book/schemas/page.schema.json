@@ -716,9 +716,10 @@
                       "healthy_low",
                       "healthy_high",
                       "group",
-                      "count"
+                      "count",
+                      "small"
                     ],
-                    "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words) and count (how many are in that group). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
+                    "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words) count (how many are in that group) and small (true where the row rests on too few data points to be compared: the data decides the limit, never the script). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
                   },
                   "hide_when_all_zero": {
                     "type": "boolean",
@@ -779,9 +780,10 @@
                       "healthy_low",
                       "healthy_high",
                       "group",
-                      "count"
+                      "count",
+                      "small"
                     ],
-                    "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words) and count (how many are in that group). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
+                    "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words) count (how many are in that group) and small (true where the row rests on too few data points to be compared: the data decides the limit, never the script). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
                   }
                 },
                 "required": ["dimension"]

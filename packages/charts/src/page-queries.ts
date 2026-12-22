@@ -775,6 +775,7 @@ export const COLUMN_ROLES = [
   "healthy_high",
   "group",
   "count",
+  "small",
 ] as const;
 export type ColumnRole = (typeof COLUMN_ROLES)[number];
 

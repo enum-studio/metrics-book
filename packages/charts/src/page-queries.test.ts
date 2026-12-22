@@ -310,6 +310,7 @@ describe("table queries", () => {
       "healthy_high",
       "healthy_high",
     ]);
+    expect(roles("small")).toEqual([undefined, "small", "small"]);
     expect(roles("Own")).toEqual([undefined, undefined, undefined]);
     expect(roles(3)).toEqual([undefined, undefined, undefined]);
   });

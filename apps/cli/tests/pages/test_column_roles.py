@@ -24,7 +24,8 @@ def project(page_project: Path) -> Path:
         "dimension high { type: 'number' } "
         "dimension healthy_from { type: 'number' } "
         "dimension healthy_to { type: 'number' } "
-        "dimension group_name { type: 'text' } }\n"
+        "dimension group_name { type: 'text' } "
+        "dimension is_small { type: 'truefalse' } }\n"
         "Dataset shop { models: [fct_comparisons] "
         "metric number_of_rows { type: 'number' } }\n"
     )
@@ -74,6 +75,7 @@ FULL = [
     column("healthy_from", "healthy_low"),
     column("healthy_to", "healthy_high"),
     column("group_name", "group"),
+    column("is_small", "small"),
 ]
 
 
@@ -96,6 +98,7 @@ def test_a_role_is_in_the_catalog_for_the_web_app_to_hand_over(
         "healthy_low",
         "healthy_high",
         "group",
+        "small",
     ]
 
 

@@ -90,7 +90,7 @@ TABLE_DRAWING = {
         "masked": "columns whose values came masked (a hash, a rounded figure), "
         "each with its name and heading: read them as masked, never as real",
         "roles": "the column each role names in the page file, by role: metric, "
-        "own, low, high, healthy_low, healthy_high, group, count; read a "
+        "own, low, high, healthy_low, healthy_high, group, count, small; read a "
         "row's cell by data.roles[role], not by the column's name",
         "changes": "one entry for each row, in the rows' order: for each metric "
         "column with a change, its change as mb.change gives it (change, text, "
@@ -128,7 +128,8 @@ TABLE_DRAWING = {
         "which is compared across groups and never added",
         "field": "a dimension column's model.field",
         "role": "what the page file says the column is to the drawing, when it "
-        "says: metric, own, low, high, healthy_low, healthy_high, group or count",
+        "says: metric, own, low, high, healthy_low, healthy_high, group, count "
+        "or small",
     },
     "choices": {
         "split": "the grouping of the rows, where the table has several",
