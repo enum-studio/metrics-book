@@ -235,6 +235,11 @@ export function createBackend(
   return {
     async submitQuery(request, signal) {
       let answer = await scoped(request, signal);
+      // A column whose values came masked says so by name, so a drawing never
+      // reads a hash or a rounded figure as the real one. The mask stays here.
+      const masked = new Set(
+        (answer.masked_fields ?? []).map(({ field }) => field),
+      );
       const columns = answer.columns.map((column) => {
         if (column.arrow_type === undefined || column.db_type === undefined)
           throw new Error("Query column metadata missing");
@@ -243,6 +248,7 @@ export function createBackend(
           semantic_type: column.semantic_type ?? "unknown",
           arrow_type: column.arrow_type,
           db_type: column.db_type,
+          ...(masked.has(column.name) && { masked: true }),
         };
       });
       const values = [...answer.result.records];

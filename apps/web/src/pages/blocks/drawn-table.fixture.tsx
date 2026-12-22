@@ -162,6 +162,19 @@ setTimeout(() => mb.choose("sort", "orders").catch((error) => { document.body.da
 /** Names mb.onData in a comment and never calls it. */
 const COMMENT = `// Later: mb.onData(draw).
 ${DEAF}`;
+/** Writes what the table gives by role onto the document, for the test to read. */
+const ROLES = `
+function draw(block) {
+  const { data } = block;
+  document.body.dataset.roles = JSON.stringify(data.roles);
+  document.body.dataset.changes = JSON.stringify(data.changes);
+  document.body.dataset.masked = JSON.stringify(data.masked);
+  document.body.dataset.columnroles = data.columns.filter((column) => column.role).map((column) => column.name + ":" + column.role).join();
+  document.body.dataset.rows = String(data.rows.length);
+}
+draw(Anfra.block);
+mb.onData(draw);
+`;
 const SCRIPTS: Readonly<Record<string, string>> = {
   deaf: DEAF,
   late: LATE,
@@ -169,16 +182,26 @@ const SCRIPTS: Readonly<Record<string, string>> = {
   hidden: HIDDEN,
   claims: CLAIMS,
   comment: COMMENT,
+  roles: ROLES,
 };
 /** Half stands beside a taller block, in the same row of the page. */
 const [WHICH = "", TOTALS, HALF] = location.hash.slice(1).split("+");
 
-const COLUMNS = [
-  { metric: "sales", dataset: "shop" },
-  { metric: "orders", dataset: "shop" },
-  { metric: "return_rate", dataset: "shop" },
-  { metric: "average_order_value", dataset: "shop" },
-];
+/** The roles variant: columns that say what they are, one with a change. */
+const ROLED = WHICH === "roles";
+const COLUMNS = ROLED
+  ? [
+      { metric: "sales", dataset: "shop", change: "percent", role: "own" },
+      { metric: "return_rate", dataset: "shop", change: "percent" },
+      { metric: "orders", dataset: "shop", role: "count" },
+      { dimension: "shop.city", role: "group" },
+    ]
+  : [
+      { metric: "sales", dataset: "shop" },
+      { metric: "orders", dataset: "shop" },
+      { metric: "return_rate", dataset: "shop" },
+      { metric: "average_order_value", dataset: "shop" },
+    ];
 const TABLE = {
   rows: "shop.name",
   columns: COLUMNS,
@@ -273,6 +296,9 @@ const SHOPS = [
   orders: 2410 - index * 311,
   return_rate: 0.041 + index * 0.006,
   average_order_value: 76.4 + index * 1.7,
+  "shop.city": ["Aarhus", "Bergen", "Cork"][index % 3],
+  "change:sales": 0.1 - index * 0.04,
+  "change:return_rate": 0.05 + index * 0.02,
 }));
 
 function seed(client: QueryClient) {
@@ -330,6 +356,17 @@ function seed(client: QueryClient) {
       }),
       types: {},
       data: { columns: [], rows: [] },
+      ...(ROLED && {
+        masked: ["shop.city"],
+        tags: {
+          sales: ["unit:money", "rollup:sum", "direction:higher_is_better"],
+          return_rate: [
+            "unit:rate",
+            "rollup:ratio",
+            "direction:lower_is_better",
+          ],
+        },
+      }),
       formats: {
         sales: "€#,##0",
         orders: "#,##0",

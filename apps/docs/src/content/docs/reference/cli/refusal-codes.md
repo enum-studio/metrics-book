@@ -101,6 +101,9 @@ and add a line under Changes. Do not delete the row.
 | `kit.variant.stale` | current |
 | `pages.column_label_empty` | current |
 | `pages.column_label_long` | current |
+| `pages.column_role_needs_draw` | current |
+| `pages.column_role_pair` | current |
+| `pages.column_role_repeated` | current |
 | `pages.statement_fact` | current |
 | `pages.about_missing` | current |
 | `pages.about_unknown_section` | current |
@@ -1210,6 +1213,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.column_role_needs_draw`, `pages.column_role_repeated` and
+  `pages.column_role_pair` added. A drawn table's column may say what it is to
+  the script (`role`: metric, own, low, high, healthy_low, healthy_high, group,
+  count, small, small_reason). A role on a table with no `draw`, a role given to two columns, and
+  half of a pair (low without high, healthy_low without healthy_high) are
+  refused.
 - 2026-12-21: `pages.export_too_many` added. One person may have 3 page
   downloads (PDF, PowerPoint or picture) queued or running at once; the api
   refuses a fourth with 429 and `retry_after` until one finishes, and

@@ -295,6 +295,31 @@ describe("table queries", () => {
     ]);
   });
 
+  it("keeps a column's role only when it is one the contract names", () => {
+    const roles = (role: unknown) =>
+      columnsOf({
+        rows: "dim_products_base__products.product",
+        columns: [
+          { dimension: "product_title", role },
+          { metric: "total_net_sales_excl_vat", role },
+        ],
+      }).map((column) => column.role);
+    expect(roles("own")).toEqual([undefined, "own", "own"]);
+    expect(roles("healthy_high")).toEqual([
+      undefined,
+      "healthy_high",
+      "healthy_high",
+    ]);
+    expect(roles("small")).toEqual([undefined, "small", "small"]);
+    expect(roles("small_reason")).toEqual([
+      undefined,
+      "small_reason",
+      "small_reason",
+    ]);
+    expect(roles("Own")).toEqual([undefined, undefined, undefined]);
+    expect(roles(3)).toEqual([undefined, undefined, undefined]);
+  });
+
   it("keeps a column's own heading only when it is 1 to 60 characters", () => {
     const heads = (label: unknown) =>
       columnsOf({

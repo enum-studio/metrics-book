@@ -72,7 +72,7 @@ def test_a_table_lists_what_its_drawing_reads() -> None:
     described = between(table, "const describedColumn = ", "\n          };")
     described_keys = set(re.findall(r"^ {14,16}(\w+):", described, re.M))
     assert set(drawing["column_fields"]) == (
-        {"name", "kind", "heading", "field"} | returned | described_keys
+        {"name", "kind", "heading", "field", "role"} | returned | described_keys
     )
 
     offered = between(bridge, "context.window.mb = Object.freeze({", "})")

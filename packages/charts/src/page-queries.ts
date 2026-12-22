@@ -759,6 +759,33 @@ export function breakdownForm(
     : "dot";
 }
 
+/**
+ * What a column is to the script that draws its table, as the page file says
+ * (`role`): the row's governed metric name, its own value, the two ends of the
+ * range it is compared with, the limits its metric calls healthy, who it is
+ * compared with and how many are in that group. `mb check` holds one column to
+ * each role and the ends in pairs.
+ */
+export const COLUMN_ROLES = [
+  "metric",
+  "own",
+  "low",
+  "high",
+  "healthy_low",
+  "healthy_high",
+  "group",
+  "count",
+  "small",
+  "small_reason",
+] as const;
+export type ColumnRole = (typeof COLUMN_ROLES)[number];
+
+/** A column's declared role: one the contract names, else none. */
+const roleOf = (value: unknown): { role?: ColumnRole } =>
+  COLUMN_ROLES.find((role) => role === value) === undefined
+    ? {}
+    : { role: value as ColumnRole };
+
 export type TableColumn = {
   /** What the column's cells are keyed by: a metric column's `figureAql`, a dimension's name. */
   name: string;
@@ -769,6 +796,8 @@ export type TableColumn = {
   show?: unknown;
   /** The column's heading when the page names one: display text, 1 to 60 characters. */
   label?: string;
+  /** What the column is to the script that draws the table, when the page says. */
+  role?: ColumnRole;
   /** What a metric column is limited by, when it is not the whole metric. */
   where?: FigureFilter[];
   /** A printed table leaves the column out when every row is zero (or has no value). */
@@ -829,6 +858,7 @@ const declaredColumns = (
         dataset:
           typeof column.dataset === "string" ? column.dataset : undefined,
         ...headingOf(column.label),
+        ...roleOf(column.role),
         ...(figure.where && { where: figure.where }),
         ...(column.hide_when_all_zero === true
           ? { hideWhenAllZero: true }
@@ -860,6 +890,7 @@ const declaredColumns = (
           kind: "dimension",
           bar: false,
           ...headingOf(column.label),
+          ...roleOf(column.role),
         },
       ];
     if (typeof column.record === "string")

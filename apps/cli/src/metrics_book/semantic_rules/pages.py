@@ -1025,6 +1025,58 @@ def check_pages(
                 )
         return frozenset(parts)
 
+    def check_roles(
+        document: Document,
+        where: tuple[str | int, ...],
+        inputs: dict[str, Any],
+    ) -> None:
+        """A column's role says what it is to the script that draws the table:
+        only a drawn table reads roles, each role is one column, and a range or
+        healthy limits come as a pair, so the drawing never meets half of one."""
+        taken: dict[str, int] = {}
+        for k, entry in enumerate(inputs.get("columns", [])):
+            if not isinstance(entry, dict) or "role" not in entry:
+                continue
+            role = str(entry["role"])
+            at = (*where, "columns", k, "role")
+            if "draw" not in inputs:
+                refuse_at(
+                    document,
+                    at,
+                    codes.PAGES_COLUMN_ROLE_NEEDS_DRAW,
+                    role,
+                    "A role tells a drawing what the column is: the built-in "
+                    "table has no use for it",
+                    "Add draw: <script> to the table, or remove the role",
+                )
+            elif role in taken:
+                refuse_at(
+                    document,
+                    at,
+                    codes.PAGES_COLUMN_ROLE_REPEATED,
+                    role,
+                    f"Column {taken[role]} already has the role {role}: "
+                    "a drawing reads one column for each",
+                    "Give this column another role, or remove it",
+                )
+            else:
+                taken[role] = k
+        if "draw" not in inputs:
+            return
+        for first, second in (("low", "high"), ("healthy_low", "healthy_high")):
+            if (first in taken) != (second in taken):
+                named = first if first in taken else second
+                missing = second if named == first else first
+                refuse_at(
+                    document,
+                    (*where, "columns", taken[named], "role"),
+                    codes.PAGES_COLUMN_ROLE_PAIR,
+                    named,
+                    f"{first} and {second} are the two ends of one range: "
+                    "a drawing cannot place a value against one end",
+                    f"Add a column with the role {missing}, or remove this one",
+                )
+
     def check_figures(
         document: Document,
         where: tuple[str | int, ...],
@@ -2964,6 +3016,8 @@ def check_pages(
                     check_breakdowns(document, where, inputs)
                 if name in ("kpi_tiles", "trend", "table"):
                     check_figures(document, where, name, inputs)
+                if name == "table":
+                    check_roles(document, where, inputs)
                 if name == "waterfall":
                     check_waterfall(document, where, inputs)
                 if name == "map":
