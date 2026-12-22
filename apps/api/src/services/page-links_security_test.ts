@@ -1,3 +1,4 @@
+import { tableQuery } from "@metrics-book/charts/page-queries";
 import { expect, it } from "vitest";
 import type { Authorizer } from "../access/authorize.js";
 import type { PageCatalog } from "../access/page-catalog.js";
@@ -128,7 +129,7 @@ const KINDS: [string, object, object][] = [
   [
     "a table's rows",
     { table: { rows, columns: [sales], link: CLOSED } },
-    { table: { rows, columns: [sales] } },
+    { table: { rows, columns: [sales], keyed: "model" } },
   ],
   [
     "one of a table's splits",
@@ -161,7 +162,7 @@ const KINDS: [string, object, object][] = [
     {
       table: {
         rows: "orders.id",
-        columns: [{ dimension: "stores.name" }, sales],
+        columns: [{ dimension: "stores.name", key: rows }, sales],
       },
     },
   ],
@@ -184,7 +185,7 @@ const KINDS: [string, object, object][] = [
   [
     "a sub page whose parent is closed",
     { table: { rows, columns: [sales], link: "closed/[store]/usage" } },
-    { table: { rows, columns: [sales] } },
+    { table: { rows, columns: [sales], keyed: "model" } },
   ],
 ];
 
@@ -229,3 +230,82 @@ it("names no linked page at all when what the reader may have cannot be decided"
     },
   ]);
 });
+
+// Two readers of one page see the same numbers: a link also says what the rows of
+// its table are, so a table that loses one is still grouped as with it.
+const TABLES: [string, object][] = [
+  ["rows that are the linked page's key", { rows, link: CLOSED }],
+  [
+    "rows that are its key by another name",
+    { rows: "orders.store_id", link: CLOSED },
+  ],
+  [
+    "rows that open by their model's key",
+    { rows: "stores.name", link: CLOSED },
+  ],
+  [
+    "a column that opens by the rows, by another name",
+    {
+      rows: "orders.store_id",
+      columns: [
+        { dimension: "orders.city", link: CLOSED, key: "orders.store_id" },
+        sales,
+      ],
+      actions: ["note"],
+    },
+  ],
+  [
+    "a column that opens by a key of its own",
+    {
+      rows: "orders.city",
+      columns: [{ dimension: "orders.name", link: CLOSED, key: rows }, sales],
+    },
+  ],
+];
+it.each(TABLES)(
+  "reads the same rows for %s, whoever may open the page",
+  async (_kind, table) => {
+    const pages = service([{ table: { columns: [sales], ...table } }]);
+    const aql = async (who: Principal, entity: boolean) => {
+      const { sections } = await pages.getPage(who, "overview");
+      const inputs = sections[0]?.blocks[0]?.table;
+      if (inputs === undefined) throw new Error("no table");
+      expect(JSON.stringify(inputs).includes("closed")).toBe(
+        who.roles.includes("finance"),
+      );
+      const field = (name: string, primary_key = false) => ({
+        name,
+        primary_key,
+      });
+      return tableQuery(
+        inputs,
+        {
+          models: [
+            { name: "stores", fields: [field("store", true), field("name")] },
+            {
+              name: "orders",
+              fields: [
+                field("id", true),
+                field("store_id"),
+                field("city"),
+                field("name"),
+              ],
+            },
+          ],
+          dimensions: [],
+        },
+        {
+          entity,
+          anonymous: false,
+          date: null,
+          range: { start: "2026-12-01", end: "2026-12-31" },
+        },
+      )?.aql;
+    };
+    for (const entity of [false, true]) {
+      const whole = await aql(reader("finance"), entity);
+      expect(whole).toBeDefined();
+      expect(await aql(reader("viewer"), entity)).toBe(whole);
+    }
+  },
+);

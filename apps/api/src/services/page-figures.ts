@@ -2,6 +2,7 @@ import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 import {
   columnsOf,
   tableDataset,
+  tableKeyed,
   tableSortColumn,
 } from "@metrics-book/charts/page-queries";
 import type { Authorizer } from "../access/authorize.js";
@@ -180,15 +181,14 @@ const linkedPath = (link: unknown): string | undefined =>
       ? link.page
       : undefined;
 
-/** This without its link, and a column's key that only the link reads, unless `keep` takes it. */
+/** This without its link, unless `keep` takes it. A column's key stays: its table's rows are read with it. */
 function keepLink<T>(entry: T, keep: (page: string) => boolean): T {
   if (typeof entry !== "object" || entry === null || !("link" in entry))
     return entry;
   const page = linkedPath(entry.link);
   if (page !== undefined && keep(page)) return entry;
-  const kept: T & { link?: unknown; key?: unknown } = { ...entry };
+  const kept: T & { link?: unknown } = { ...entry };
   delete kept.link;
-  if ("dimension" in kept) delete kept.key;
   return kept;
 }
 
@@ -196,7 +196,8 @@ function keepLink<T>(entry: T, keep: (page: string) => boolean): T {
  * A block's inputs with only the links `keep` takes: a tile's, a table's own
  * and those of its splits and columns, a map's and the ones a script may open.
  * What is asked about and what is left out is this one walk, so no kind of link
- * is in one and not in the other.
+ * is in one and not in the other. A table that loses one keeps what it said of
+ * its rows, so it is grouped alike for every reader.
  */
 function keepLinks(inputs: Inputs, keep: (page: string) => boolean): Inputs {
   const kept: Inputs = { ...keepLink(inputs, keep) };
@@ -213,6 +214,8 @@ function keepLinks(inputs: Inputs, keep: (page: string) => boolean): Inputs {
     kept.splits = kept.splits.map((entry) => keepLink(entry, keep));
   if (Array.isArray(kept.columns))
     kept.columns = kept.columns.map((entry) => keepLink(entry, keep));
+  const keyed = "rows" in inputs ? tableKeyed(inputs) : undefined;
+  if (keyed !== undefined && tableKeyed(kept) !== keyed) kept.keyed = keyed;
   return kept;
 }
 

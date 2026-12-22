@@ -280,6 +280,11 @@ const inputs = z
         }),
       )
       .optional(),
+    /**
+     * What a table's links said its rows are, where one was left out for this
+     * reader (`keepLinks`). No page file writes it.
+     */
+    keyed: z.enum(["rows", "model"]).optional(),
     /** The dimensions a table's buttons split it by; its own rows are the first. */
     splits: z
       .array(
