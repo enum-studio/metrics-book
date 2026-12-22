@@ -429,6 +429,7 @@ def check(
         sizing.running_limits(capture, project),
         sizing.compose_limits(compose),
         sizing.compose_environment(compose),
+        result.cpu_mode,
     )
     refusals = drift_refusals(compared, to, env_file, project, host_memory, host_cpus)
     emit(

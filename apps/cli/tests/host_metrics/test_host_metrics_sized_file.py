@@ -146,8 +146,8 @@ def test_the_untrusted_folder_helper_names_a_symlink_or_a_foreign_owner(
     file = real / "acme.sizing.env"
     assert _untrusted_folder(file, os.getuid(), tmp_path) is None
 
-    # lstat reports a symlink as 0777 on Linux, so only the symlink clause is
-    # asked here: the link's own target is a trusted folder.
+    # lstat does not follow the link, so it is not a directory and is refused
+    # on that alone, though its target is a trusted folder.
     link = tmp_path / "link"
     link.symlink_to(real)
     assert _untrusted_folder(link / "acme.sizing.env", os.getuid(), tmp_path) == link

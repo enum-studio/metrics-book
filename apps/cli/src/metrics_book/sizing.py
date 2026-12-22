@@ -1458,16 +1458,8 @@ def shipped_compose() -> dict[str, object]:
     return compose if isinstance(compose, dict) else {}
 
 
-def shipped_environment(
-    compose: Mapping[str, object] | None = None,
-) -> dict[str, tuple[str, ...]]:
-    return compose_environment(shipped_compose() if compose is None else compose)
-
-
-def shipped_limits(
-    compose: Mapping[str, object] | None = None,
-) -> dict[str, tuple[Limit, ...]]:
-    return compose_limits(shipped_compose() if compose is None else compose)
+def shipped_limits() -> dict[str, tuple[Limit, ...]]:
+    return compose_limits(shipped_compose())
 
 
 def within_slack(expected: str | None, sized: str | None, name: str) -> int | None:
@@ -1483,29 +1475,54 @@ def within_slack(expected: str | None, sized: str | None, name: str) -> int | No
     return sized_mib if gap <= SIZING_MEMORY_SLACK_MIB else None
 
 
+def anfra_basis(
+    expected: Mapping[str, str],
+    sized: Mapping[str, str],
+    cpu_mode: str,
+) -> dict[str, str] | None:
+    """anfra's processes, memory and CPUs worked out from the sized file's own
+    total memory (its per-process memory times its processes) when that total
+    is within the slack of the total apply would write now. The processes are
+    counted from that total and the cores apply would give anfra now, then the
+    per-process memory and CPUs are the values for that many processes, so a
+    changed core count or a memory move beyond the slack still shows."""
+    processes_now = int(expected[ANFRA_PROCESSES])
+    per_process = memory_mib(expected[ANFRA.host_memory], field=ANFRA.host_memory)
+    cpus = cpus_number(expected[ANFRA.host_cpus], field=ANFRA.host_cpus)
+    # Cap mode's per-process cores are the total split and rounded down.
+    cores = cpus if cpu_mode == "share" else round(cpus * processes_now)
+    sized_processes = int(sized[ANFRA_PROCESSES])
+    sized_each = memory_mib(sized[ANFRA.host_memory], field=ANFRA.host_memory)
+    total = sized_each * sized_processes
+    if abs(total - per_process * processes_now) > SIZING_MEMORY_SLACK_MIB:
+        return None
+    processes = anfra_processes(total, cores)
+    return {
+        ANFRA_PROCESSES: str(processes),
+        ANFRA.host_memory: f"{total // processes}m",
+        ANFRA.host_cpus: cpus_text(
+            cores if cpu_mode == "share" else math.floor(cores / processes * 100) / 100
+        ),
+    }
+
+
 def derived_basis(
     name: str,
     expected: Mapping[str, str],
     sized: Mapping[str, str],
     settings: Mapping[str, str],
+    cpu_mode: str = "share",
 ) -> str | None:
     """The value of a name derived from memory, worked out from the sized file's
     own memory when that memory is within the slack of what apply would write.
     Its other inputs stay the ones apply would use, so a changed core count or
     an anfra pin still shows."""
     try:
-        if name == ANFRA_PROCESSES:
+        if name in (ANFRA_PROCESSES, ANFRA.host_memory, ANFRA.host_cpus):
             if settings.get(ANFRA.pin_memory) or settings.get(ANFRA.pin_cpus):
                 return None
-            memory = within_slack(
-                expected.get(ANFRA.host_memory),
-                sized.get(ANFRA.host_memory),
-                ANFRA.host_memory,
-            )
-            if memory is None:
-                return None
-            cpus = cpus_number(expected[ANFRA.host_cpus], field=ANFRA.host_cpus)
-            return str(anfra_processes(memory, cpus))
+            found = anfra_basis(expected, sized, cpu_mode)
+            return None if found is None else found[name]
         if name == API_QUERY_SLOTS:
             memory = within_slack(
                 expected.get(API.host_memory),
@@ -1514,9 +1531,12 @@ def derived_basis(
             )
             if memory is None:
                 return None
-            processes = int(sized.get(ANFRA_PROCESSES) or expected[ANFRA_PROCESSES])
+            try:
+                processes = int(sized.get(ANFRA_PROCESSES) or expected[ANFRA_PROCESSES])
+            except ValueError:
+                return None
             return str(api_query_slots(memory, processes))
-    except (KeyError, ValueError, SizingError):
+    except (KeyError, SizingError):
         return None
     return None
 
@@ -1591,6 +1611,7 @@ def compare(
     running: Iterable[Running],
     limits: Mapping[str, tuple[Limit, ...]],
     environment: Mapping[str, tuple[str, ...]] | None = None,
+    cpu_mode: str = "share",
 ) -> tuple[Compared, ...]:
     """Every sized name, compared three ways. A container limit is what compose
     gives it: an operator's pin first, then the sized file, then the floor."""
@@ -1622,7 +1643,7 @@ def compare(
                 environment=(environment or {}).get(name, ()),
                 wanted=wanted,
                 running=tuple(sorted(set(seen))),
-                basis=derived_basis(name, expected, sized, settings),
+                basis=derived_basis(name, expected, sized, settings, cpu_mode),
             )
         )
     return tuple(found)

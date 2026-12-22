@@ -195,13 +195,14 @@ def _untrusted_folder(
     sized_file: Path, owner: int = 0, through: Path = Path("/")
 ) -> Path | None:
     """The first folder on the way to the file that another user could swap or
-    redirect: one that is a symlink, not owned by `owner` (root) or writable by
-    its group or others. Folders are read from the file up to `through`."""
+    redirect: one that is not a directory (lstat does not follow a symlink, so
+    a symlink is refused by that same check), not owned by `owner` (root) or
+    writable by its group or others. Folders are read from the file up to
+    `through`."""
     for folder in sized_file.parents:
         status = folder.lstat()
         if (
-            stat.S_ISLNK(status.st_mode)
-            or not stat.S_ISDIR(status.st_mode)
+            not stat.S_ISDIR(status.st_mode)
             or status.st_uid != owner
             or status.st_mode & 0o022
         ):

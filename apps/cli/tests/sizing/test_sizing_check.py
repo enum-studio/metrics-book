@@ -303,7 +303,7 @@ def compared_slots(
     sized: dict[str, str], now: dict[str, str]
 ) -> dict[str, sizing.Compared]:
     text = "".join(f"{name}={value}\n" for name, value in sized.items())
-    found = sizing.compare(now, sizing.HEADER + "\n" + text, {}, (), {})
+    found = sizing.compare(now, sizing.HEADER + "\n" + text, {}, (), {}, None, "cap")
     return {each.name: each for each in found}
 
 
@@ -312,6 +312,24 @@ def compared_slots(
     [(16000, 4, 920, 940), (16000, 4, 2840, 2860)],
 )
 def test_derived_slots_follow_the_sized_files_memory(
+    memory: int, cpus: int, before: int, after: int
+) -> None:
+    sized = derived(memory, cpus, before)
+    now = derived(memory, cpus, after)
+    found = compared_slots(sized, now)
+    assert not any(each.file_behind for each in found.values())
+
+
+@pytest.mark.parametrize(
+    ("memory", "cpus", "before", "after"),
+    [
+        (32768, 8, 1320, 1340),
+        (32768, 8, 1333, 1337),
+        (20000, 8, 2470, 2476),
+        (49152, 12, 3110, 3116),
+    ],
+)
+def test_anfra_values_follow_the_sized_totals_across_a_process_boundary(
     memory: int, cpus: int, before: int, after: int
 ) -> None:
     sized = derived(memory, cpus, before)
