@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- A tile on an entity page can say which entities it is about with `applies_when`, one field and a list of values. For another entity it is left out while it has no number, and one line under the tiles names it: "Doesn't apply here: Average shipping cost". The PDF, PowerPoint, Markdown and `get_page` do the same. Nothing looks different after the upgrade until a page file uses it
+
 **Changed**
 
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.

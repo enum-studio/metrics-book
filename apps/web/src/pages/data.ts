@@ -6,6 +6,7 @@ import { metricQuery, readMetric } from "../catalog/values/queries";
 import { accountQueryReference } from "../api/account-reference";
 import {
   badgeRequest,
+  type AppliesWhen,
   type Figure,
   type Grain,
   figureAql,
@@ -192,6 +193,8 @@ export type MetricRef = Figure & {
   heading?: string;
   /** The page a tile's number opens. */
   link?: TileLink;
+  /** The entities a tile is about (`applies_when`). */
+  applies?: AppliesWhen;
 };
 
 export const metricDefinition = (
@@ -256,6 +259,8 @@ export function valueData(answer: QueryAnswer | null) {
     value: answer === null ? null : numberCell(answer.result.records[0]?.[at]),
     columns: answer?.columns ?? [],
     rows: answer?.result.records ?? [],
+    // A number behind a mask is no missing one.
+    ...(answer?.masked_fields?.length && { masked: true }),
   };
 }
 

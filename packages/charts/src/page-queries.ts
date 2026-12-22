@@ -421,7 +421,62 @@ export type PageHeader = {
   dataset: string;
   status?: string;
   facts: HeaderFact[];
+  /**
+   * The fields the page's tiles name in `applies_when`, read in the same query
+   * and drawn nowhere. The api lists those this reader may have.
+   */
+  applies?: string[];
 };
+
+/** What a tile applies to: one field of the page's entity and the values it keeps. */
+export type AppliesWhen = {
+  field: string;
+  values: (string | number | boolean)[];
+};
+
+/** A tile's `applies_when`, as mb build wrote it; undefined on any other tile. */
+export const appliesWhen = (tile: unknown): AppliesWhen | undefined => {
+  if (!isRecord(tile) || !isRecord(tile.applies_when)) return undefined;
+  const { field, values } = tile.applies_when;
+  return typeof field === "string" && Array.isArray(values)
+    ? { field, values: values as AppliesWhen["values"] }
+    : undefined;
+};
+
+/**
+ * Whether the entity's own field says that a tile does not apply to it: it
+ * holds a value, and none that the tile lists. Undefined where the field does
+ * not say, such as an empty one, so the tile stays. A field with a mask, with
+ * more than one value or that could not be read is the caller's to keep out.
+ */
+export function fieldRulesOut(
+  { values }: AppliesWhen,
+  held: unknown,
+): boolean | undefined {
+  const [first] = values;
+  if (typeof first === "boolean") {
+    const said = String(held).toLowerCase();
+    return said === "true" || said === "false"
+      ? !values.includes(said === "true")
+      : undefined;
+  }
+  if (typeof first === "number") {
+    const said =
+      typeof held === "number"
+        ? held
+        : typeof held === "string" && held.trim() !== ""
+          ? Number(held)
+          : Number.NaN;
+    return Number.isFinite(said) ? !values.includes(said) : undefined;
+  }
+  return typeof held === "string" && held !== ""
+    ? !values.includes(held)
+    : undefined;
+}
+
+/** The one line that names the tiles left out of a block. */
+export const appliesNotText = (labels: readonly string[]) =>
+  `Doesn't apply here: ${labels.join(", ")}`;
 
 /**
  * What an entity page reads for its top: its header, else only the open
@@ -443,13 +498,14 @@ export const headerOf = (page: {
   );
 };
 
-/** The dimensions a header reads, each once: its status, then its facts'. */
+/** The dimensions a header reads, each once: its status, its facts', then what the tiles apply to. */
 export const headerDimensions = (header: PageHeader): string[] => [
   ...new Set([
     ...(header.status === undefined ? [] : [header.status]),
     ...header.facts.flatMap((fact) =>
       "dimension" in fact ? [fact.dimension] : [],
     ),
+    ...(header.applies ?? []),
   ]),
 ];
 

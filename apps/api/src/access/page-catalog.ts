@@ -90,6 +90,20 @@ const tileLink = z.strictObject({
   filters: z.record(name, z.array(name).max(20)),
   entity: name.optional(),
 });
+/**
+ * The entities a tile is about, resolved by mb build: one field with one value
+ * per entity, the values it applies to, and the dataset the page's header reads
+ * it on.
+ */
+const appliesWhen = z.strictObject({
+  field: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u),
+  values: z
+    .array(z.union([name, z.number(), z.boolean()]))
+    .min(1)
+    .max(20),
+  source: name,
+});
+
 /** The blocks whose metrics may be limited by `where`. */
 const LIMITED_BLOCKS: ReadonlySet<string> = new Set(["kpi_tiles", "trend"]);
 /** The grains a period record attaches to, as Postgres checks them. */
@@ -276,6 +290,7 @@ const inputs = z
           label: heading.optional(),
           where: where.optional(),
           link: tileLink.optional(),
+          applies_when: appliesWhen.optional(),
         }),
       )
       .optional(),

@@ -56,6 +56,7 @@ import {
   withHeaderMetrics,
 } from "./page-metric-names.js";
 import {
+  appliedFields,
   readableFigures,
   visibleTableDates,
   wholeFigures,
@@ -163,7 +164,9 @@ export type PageAnswer = Omit<
   | "subpages"
   | "tab"
   | "filter_options"
+  | "header"
 > & {
+  header?: ReaderHeader;
   family: PageFamily | null;
   actions: PageCatalog["actions"];
   record_types: Pick<
@@ -386,20 +389,27 @@ export function blockInView(
   return { ...shown, table: { ...shown.table, split_key: stable } };
 }
 
+/** A header with the fields the reader's own tiles apply by, read with it. */
+type ReaderHeader = NonNullable<CatalogPage["header"]> & { applies?: string[] };
+
 /**
  * An entity page's header as this reader may have it: none when they may not
  * query the dataset its dimensions are read from, as a block over it is left
- * out, and without a metric of a dataset they may not.
+ * out, and without a metric of a dataset they may not. It reads what the tiles
+ * of `sections` apply to as well, which are the ones this reader gets.
  */
 export const visibleHeader = (
   header: CatalogPage["header"],
   datasets: ReadonlySet<string>,
   queryable: ReadonlySet<string>,
-): CatalogPage["header"] => {
+  sections: CatalogPage["sections"] = [],
+): ReaderHeader | undefined => {
   const reads = (name: string) => datasets.has(name) && queryable.has(name);
   if (header === undefined || !reads(header.dataset)) return undefined;
+  const applies = appliedFields(sections);
   return {
     ...header,
+    ...(applies.length > 0 && { applies }),
     facts: header.facts.filter(
       (fact) => "dimension" in fact || reads(fact.dataset),
     ),
@@ -1515,7 +1525,12 @@ export function createPageService({
             [sectionsInView(page.sections, seen, askable)],
           );
           const projected = visibleSections(figures, datasets, queryable);
-          const header = visibleHeader(page.header, datasets, queryable);
+          const header = visibleHeader(
+            page.header,
+            datasets,
+            queryable,
+            projected,
+          );
           const ownDates = allDates(projected, header);
           const visible = ownDates
             ? projected.map((section) => ({

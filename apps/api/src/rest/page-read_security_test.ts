@@ -597,6 +597,38 @@ pages.pages.push(
     ],
   },
 );
+// One market's page whose tiles have no number for it and do not apply to it:
+// net sales, gross sales, and net sales by a field a policy tag may mask.
+const APPLIES = "applies/[market]";
+const nowhere = (
+  metric: typeof SALES,
+  label: string,
+  field = COUNTRY_FIELD,
+) => ({
+  ...metric,
+  label,
+  where: [{ field: COUNTRY_FIELD, label: "Country", values: ["ZZ"] }],
+  applies_when: { field, values: ["none-such"], source: SALES.dataset },
+});
+pages.pages.push({
+  ...page(APPLIES, "everyone", []),
+  ...BY_MARKET,
+  exports: ["markdown"],
+  header: { dataset: SALES.dataset, facts: [] },
+  sections: [
+    {
+      blocks: [
+        { kpi_tiles: { metrics: [nowhere(SALES, "Parking income"), SALES] } },
+        { kpi_tiles: { metrics: [nowhere(GROSS, "Secret income")] } },
+        {
+          kpi_tiles: {
+            metrics: [nowhere(SALES, "Web income", `${ORDERS}.channel`)],
+          },
+        },
+      ],
+    },
+  ],
+});
 /** The tokens a principal has drawn from one rate bucket, in every window. */
 const inBucket = async (who: Principal, bucket: string) =>
   Number(
@@ -4441,6 +4473,113 @@ describe("a metric no aggregate of may reach the reader", () => {
         [requestId],
       );
       expect(rows.rows).toEqual([]);
+    });
+  });
+
+  /** Lists the two fields the applying tiles read with the columns behind them. */
+  async function withPlacedFields(run: () => Promise<void>) {
+    const placed = [COUNTRY_FIELD, `${ORDERS}.channel`];
+    const nodes = await migrator.query<{ id: string }>(
+      `insert into catalog_node(id,kind,layer,name,attrs,datasets)
+       select kind || ':' || field, kind, case kind when 'dimension' then 'semantic' else 'mart' end,
+              split_part(field,'.',2), '{}'::jsonb, array['ecommerce_sales']
+       from unnest($1::text[]) field, unnest(array['dimension','dbt_column']) kind
+       on conflict (id) do nothing returning id`,
+      [placed],
+    );
+    await migrator.query(
+      `insert into catalog_edge(child_id,parent_id,level,edge_type)
+       select 'dimension:' || field, 'dbt_column:' || field, 'column', 'reads'
+       from unnest($1::text[]) field on conflict do nothing`,
+      [placed],
+    );
+    try {
+      await run();
+    } finally {
+      await migrator.query(
+        "delete from catalog_node where id=any($1::text[])",
+        [nodes.rows.map(({ id }) => id)],
+      );
+    }
+  }
+  /** One market's applying page as get_page and the Markdown export write it. */
+  async function appliesMarkdown(reader: Principal) {
+    const { pageService, queries } = services();
+    const answer = await pageService.getPage(
+      reader,
+      "applies/DK",
+      randomUUID(),
+    );
+    const text = await createPageMarkdown({
+      ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
+      queries,
+      catalog: fixture.catalog,
+      records: { listByKeys: () => Promise.reject(new Error("unused")) },
+      alerts: { evaluate: () => Promise.reject(new Error("unused")) },
+      now: () => NOW,
+    })(reader, answer, { compare: "none" });
+    return { answer, text };
+  }
+
+  it("is never named among the tiles that do not apply, in get_page or the Markdown, and its part is refused as any other", async () => {
+    await withCost(async () => {
+      await withPlacedFields(async () => {
+        const viewer = person(["viewer"]);
+        const reader = person(["viewer", "cost_reader"]);
+        const seen = await appliesMarkdown(viewer);
+        // Its neighbour, which this reader may have, is named.
+        expect(seen.text).toContain("_Doesn't apply here: Parking income._");
+        expect(seen.text).toContain("_Not shown: kpi tiles._");
+        expect(seen.text).not.toContain("Secret");
+        expect(seen.text).not.toContain(GROSS.metric);
+        const all = await appliesMarkdown(reader);
+        expect(all.text).toContain("_Doesn't apply here: Secret income._");
+        // The screen decides from these lines: a refused part has no number to
+        // be missing, so the tile stays locked and no line names it.
+        const { lines } = await readLines(viewer, "applies/DK");
+        expect(outcomes(lines)).toMatchObject({
+          "header entity": "answer",
+          "0.0 tile:0:current": "answer",
+          "0.1 tile:0:current": WITHHELD,
+        });
+      });
+    });
+  });
+
+  it("sends nothing of what a tile applies to where a policy tag masks that field, and reads it for no one it is masked for", async () => {
+    const pii = tagPolicy("pii", "Identifies a single person.", {
+      mask: "sha256",
+      aggregates: "count_only",
+    });
+    policies = new Map([[pii.tag, pii]]);
+    const channel = `${ORDERS}.channel`;
+    await withPlacedFields(async () => {
+      await migrator.query(
+        `update catalog_node set attrs='{"policy_tags":["pii"]}'::jsonb where id=$1`,
+        [`dbt_column:${channel}`],
+      );
+      const rules = (answer: Awaited<ReturnType<typeof appliesMarkdown>>) => ({
+        header: answer.answer.header?.applies,
+        tile: answer.answer.sections[0]?.blocks[2]?.kpi_tiles?.metrics?.[0]
+          ?.applies_when?.field,
+      });
+      const viewer = person(["viewer"]);
+      const masked = await appliesMarkdown(viewer);
+      expect(rules(masked)).toEqual({
+        header: [COUNTRY_FIELD],
+        tile: undefined,
+      });
+      expect(JSON.stringify(masked.answer)).not.toContain(channel);
+      // The tile stays, with no word of why.
+      expect(masked.text).toContain("| Web income");
+      const { plan } = await readLines(viewer, "applies/DK");
+      expect(JSON.stringify(plan.queries)).not.toContain(channel);
+      const open = await appliesMarkdown(person(["viewer", "pii_reader"]));
+      expect(rules(open)).toEqual({
+        header: [COUNTRY_FIELD, channel],
+        tile: channel,
+      });
     });
   });
 

@@ -217,6 +217,17 @@ def header_dataset(
     return None
 
 
+def applied_tiles(document: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The tiles of a page that say which entities they apply to."""
+    return [
+        entry
+        for section in document.get("sections", [])
+        for block in section.get("blocks", [])
+        for entry in block.get("kpi_tiles", {}).get("metrics", [])
+        if isinstance(entry, dict) and "applies_when" in entry
+    ]
+
+
 def table_metrics(
     inputs: Mapping[str, Any], metric_datasets: Mapping[str, Collection[str]]
 ) -> list[tuple[int, str, str]]:
@@ -962,6 +973,129 @@ def check_pages(
                     problem.value,
                     problem.rule,
                     problem.suggestion,
+                )
+
+    def check_applies(
+        document: Document,
+        where: tuple[str | int, ...],
+        inputs: dict[str, Any],
+        parameter: str | None,
+    ) -> None:
+        """What a tile applies to is one field of the page's entity, read with
+        its header (docs/decisions/pages.md, A tile that cannot apply)."""
+        for k, entry in enumerate(inputs["metrics"]):
+            if not isinstance(entry, dict) or "applies_when" not in entry:
+                continue
+            place = (*where, "metrics", k, "applies_when")
+            ((field, kept),) = entry["applies_when"].items()
+
+            def refuse_here(
+                at: tuple[str | int, ...],
+                value: object,
+                rule: str,
+                suggestion: str,
+                place: tuple[str | int, ...] = place,
+            ) -> None:
+                refuse_at(
+                    document,
+                    (*place, *at),
+                    codes.PAGES_APPLIES_WHEN,
+                    value,
+                    rule,
+                    suggestion,
+                )
+
+            if "draw" in inputs:
+                refuse_here(
+                    (),
+                    field,
+                    "A drawn block's script decides what it shows, so its tiles "
+                    "take no applies_when",
+                    "Remove applies_when, or remove draw",
+                )
+                continue
+            if parameter is None or document.value.get("kind") == "guide":
+                refuse_here(
+                    (),
+                    field,
+                    "applies_when asks a field of the page's entity, so it "
+                    "stands on an entity page",
+                    "Remove applies_when, or move the tile to a page named "
+                    "after the entity's key: [product].yml",
+                )
+                continue
+            reference(
+                document,
+                (*place, field),
+                field,
+                qualified,
+                codes.PAGES_UNKNOWN_DIMENSION,
+            )
+            entity = next(
+                (f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter),
+                None,
+            )
+            if field not in dimension_fields or entity is None:
+                continue
+            name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
+            dataset = header_dataset(
+                header_of(name) or {}, entity, label_of(name), blocks
+            )
+            if dataset is None:
+                continue  # pages.header already refuses the header.
+            model = entity.partition(".")[0]
+            if field != entity and not narrows(blocks, field, entity):
+                refuse_here(
+                    (field,),
+                    field,
+                    f"applies_when needs a field with one value for each {parameter}",
+                    f"Name a field of {model}, or of a model it reaches by a "
+                    "many-to-one relationship",
+                )
+                continue
+            holding = datasets_holding(blocks, field)
+            if dataset not in holding:
+                both = sorted(holding & datasets_holding(blocks, entity))
+                refuse_here(
+                    (field,),
+                    field,
+                    "applies_when is read with the page's header, and its "
+                    f"dataset {dataset} does not hold the field",
+                    f"Name a field of {model}"
+                    + (
+                        f", or set header.dataset to {' or '.join(both)}"
+                        if both
+                        else ""
+                    ),
+                )
+                continue
+            kind = dimension_fields[field].type
+            if kind not in WHERE_FIX:
+                refuse_here(
+                    (field,),
+                    field,
+                    "applies_when takes a text, number or true or false field; "
+                    f"{field} is {kind or 'of no known type'}",
+                    "Name another field, or add a true or false field that says "
+                    "what the tile needs",
+                )
+                continue
+            for n, value in enumerate(kept):
+                if not _fits(value, kind):
+                    refuse_here(
+                        (field, n),
+                        value,
+                        f"{field} is a {kind} field, and applies_when lists "
+                        "values of its type, with no control or invisible "
+                        "characters",
+                        WHERE_FIX[kind],
+                    )
+            if kind == "truefalse" and len(kept) > 1:
+                refuse_here(
+                    (field,),
+                    "true, false",
+                    "Both true and false together leave nothing out",
+                    "Keep true or false, or remove applies_when",
                 )
 
     def check_figure_label(
@@ -2365,19 +2499,21 @@ def check_pages(
         )
         return entity_label(next(page for page in read if page.path == name), read)
 
+    def header_of(name: str) -> Any:
+        """The header a page shows: its own, its parent's for a tab, or None."""
+        head = home / "pages" / f"{parent_page(name, pages) or name}.yml"
+        return next((d.value.get("header") for d in documents if d.path == head), None)
+
     def top_metrics(
         document: Document, parameter: str | None
     ) -> Sequence[object] | None:
         """The metrics the top of an entity page reads: those of its header, its
-        parent's for a tab, none where it reads the entity's name alone. None
-        when it reads nothing there."""
+        parent's for a tab, none where it reads only the entity's name or what
+        its tiles apply to. None when it reads nothing there."""
         if parameter is None or document.value.get("kind") == "guide":
             return None
         name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
-        head = home / "pages" / f"{parent_page(name, pages) or name}.yml"
-        header = next(
-            (d.value.get("header") for d in documents if d.path == head), None
-        )
+        header = header_of(name)
         if header is not None:
             return [
                 fact
@@ -2385,7 +2521,8 @@ def check_pages(
                 if isinstance(fact, dict) and "metric" in fact
             ]
         label = label_of(name)
-        return [] if label and datasets_holding(blocks, label["dimension"]) else None
+        named = label and datasets_holding(blocks, label["dimension"])
+        return [] if named or applied_tiles(document.value) else None
 
     def check_header(document: Document, parameter: str | None) -> None:
         """An entity page's header names what one dataset answers for its entity
@@ -3338,6 +3475,7 @@ def check_pages(
                 if name == "kpi_tiles":
                     check_breakdowns(document, where, inputs)
                     check_tile_links(document, where, inputs, parameter)
+                    check_applies(document, where, inputs, parameter)
                     if inputs.get("period") is False and inputs.get("sparkline"):
                         refuse_at(
                             document,

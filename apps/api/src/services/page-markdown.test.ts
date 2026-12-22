@@ -1097,6 +1097,131 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
   expect(noHeader).not.toContain("Period:");
 });
 
+it("leaves out a tile that cannot apply to the entity and names it, only where it has no number", async () => {
+  const { dependencies } = reader();
+  const { queries } = dependencies;
+  const parking = {
+    ...ref,
+    label: "Parking income",
+    where: [{ field: "orders.kind", label: "Kind", values: ["parking"] }],
+    applies_when: { field: "stores.has_parking", values: [true] },
+  };
+  const store: PageAnswer = {
+    ...page,
+    parameter: { name: "store", dimension: "stores.id", value: "S-1" },
+    header: { dataset: "sales", facts: [], applies: ["stores.has_parking"] },
+    sections: [{ blocks: [{ kpi_tiles: { metrics: [ref, parking] } }] }],
+  };
+  type Told = {
+    /** The entity's rows, for each time they are read. */
+    rows?: (string | boolean | null)[][][];
+    value?: string | null;
+    masks?: ("value" | "value_0")[];
+    refuse?: "entity" | "tile";
+    period?: false;
+  };
+  const written = async ({
+    rows = [[["S-1", false]]],
+    value = null,
+    masks = [],
+    refuse,
+    period,
+  }: Told) => {
+    const entity: QueryInput[] = [];
+    const text = await createPageMarkdown({
+      ...dependencies,
+      queries: {
+        ...queries,
+        queryDataset: async (as, asked, ...rest) => {
+          const answer = await queries.queryDataset(as, asked, ...rest);
+          const refused = () => {
+            throw new ServiceError(403, "forbidden", "No");
+          };
+          const masked = (field: "value" | "value_0") =>
+            masks.includes(field)
+              ? {
+                  masked_fields: [{ field, tag: "fin", mask: "null" as const }],
+                }
+              : {};
+          if (asked.aql.includes("entity_key")) {
+            entity.push(asked);
+            if (refuse === "entity") refused();
+            return {
+              ...answer,
+              ...masked("value_0"),
+              result: {
+                fields: ["entity_key", "value_0"],
+                records: rows[entity.length - 1] ?? [],
+              },
+            };
+          }
+          if (!asked.aql.includes("parking")) return answer;
+          if (refuse === "tile") refused();
+          return {
+            ...answer,
+            ...masked("value"),
+            result: { fields: ["value"], records: [[value]] },
+          };
+        },
+      },
+    })(
+      principal,
+      period === false
+        ? {
+            ...store,
+            sections: [
+              { blocks: [{ kpi_tiles: { metrics: [ref, parking], period } }] },
+            ],
+          }
+        : store,
+      {},
+    );
+    return { text, entity };
+  };
+  const LINE = "_Doesn't apply here: Parking income";
+  const ROW = "| Parking income";
+  for (const told of [{}, { period: false }] satisfies Told[]) {
+    const { text } = await written(told);
+    expect(text).toContain(LINE);
+    expect(text).not.toContain(ROW);
+    expect(text).toContain("123.4500");
+  }
+  for (const told of [
+    { value: "0" },
+    { rows: [[["S-1", true]]] },
+    { rows: [[["S-1", null]]] },
+    {
+      rows: [
+        [
+          ["S-1", false],
+          ["S-1", true],
+        ],
+      ],
+    },
+    { rows: [[], []] },
+    { masks: ["value_0"] },
+    { masks: ["value"] },
+    { refuse: "entity" },
+  ] satisfies Told[]) {
+    const { text } = await written(told);
+    expect(text).not.toContain("Doesn't apply");
+    expect(text).toContain(ROW);
+  }
+  // The page's period left the entity's row out: it is asked for again as the
+  // screen asks, for the entity alone.
+  const { text, entity } = await written({ rows: [[], [["S-1", false]]] });
+  expect(text).toContain(LINE);
+  expect(entity).toHaveLength(2);
+  expect(entity[1]?.input).toMatchObject({
+    filters: [{ field: "stores.id", values: ["S-1"] }],
+    conditions: [],
+  });
+  // A number the reader may not have is never named, whatever the entity says.
+  const refused = await written({ refuse: "tile" });
+  expect(refused.text).not.toContain("Parking");
+  expect(refused.text).toContain("_Not shown: kpi tiles._");
+});
+
 it("shows no ambiguous statement label instead of choosing another entity's name", async () => {
   const { markdown } = reader(["First", "Second"]);
   const text = await markdown(principal, {

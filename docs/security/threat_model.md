@@ -4752,6 +4752,24 @@ from runtime resolution to the merge.
   page's prose does. `rest/page-read_security_test.ts`,
   `rest/pages_security_test.ts`, `rest/page-export-pdf_security_test.ts` and
   `services/query-masking_security_test.ts` prove these.
+- **A page sends what a tile applies to only where the reader may have the
+  field, 22 December 2026.**
+  A tile on an entity page may carry `applies_when`: one field of the entity and
+  its values, written in git. `readableFigures` decides that field with the
+  `where` fields above and removes the rule, never the tile, where the field is
+  masked, flagged by lineage or unplaceable. Over a header dataset a row rule
+  protects it also removes a rule with text or numbers; true and false name no
+  value. `visibleHeader` lists the fields of the rules that are left, so the
+  header's query asks for no field that was removed. A rule only ever leaves out
+  a tile whose own query was answered with no value and no mask. A withheld or
+  refused metric has a refusal in its place, so the line "Doesn't apply here"
+  never names it on the screen, in `get_page`, in the Markdown or in a file. The
+  export's pins are unchanged: a PDF or PowerPoint reads the entity within its
+  period and keeps the tile when no row is there. Residual: a reader who sees
+  the line learns whether the entity's field holds one of the listed values,
+  which that reader may query. `rest/page-read_security_test.ts` proves the
+  withheld metric and the masked field on Postgres, Cerbos and anfra, and
+  `services/page-figures.test.ts` the row rule.
 - **A plan's binding to the recorded columns is kept with its tag catalog,
   14 December 2026.** Every query also bound each column reference of its
   plan to the columns the served run's lineage step recorded

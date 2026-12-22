@@ -129,10 +129,67 @@ function withoutHidden(
   });
 }
 
+/** What a tile applies to, as mb build wrote it (`applies_when`). */
+type Applies = NonNullable<
+  NonNullable<Inputs["metrics"]>[number]["applies_when"]
+>;
+
+const appliesOf = (entry: unknown): Applies | undefined =>
+  typeof entry === "object" && entry !== null && "applies_when" in entry
+    ? (entry.applies_when as Applies | undefined)
+    : undefined;
+
+/**
+ * The tiles without what they apply to where `kept` says no. The tile itself
+ * stays, as one that could not be decided does.
+ */
+const withoutApplies = (
+  pages: readonly Sections[],
+  kept: (rule: Applies) => boolean,
+): readonly Sections[] =>
+  pages.map((sections) =>
+    sections.map((section) => ({
+      ...section,
+      blocks: section.blocks.map((block) => {
+        const tiles = block.kpi_tiles;
+        const drops = (entry: unknown) => {
+          const rule = appliesOf(entry);
+          return rule !== undefined && !kept(rule);
+        };
+        if (!tiles?.metrics?.some(drops)) return block;
+        return {
+          ...block,
+          kpi_tiles: {
+            ...tiles,
+            metrics: tiles.metrics.map((entry) => {
+              if (!drops(entry)) return entry;
+              const plain = { ...entry };
+              delete plain.applies_when;
+              return plain;
+            }),
+          },
+        };
+      }),
+    })),
+  );
+
+/** The fields these sections' tiles apply by, each once: the header reads them. */
+export const appliedFields = (sections: Sections): string[] => [
+  ...new Set(
+    sections.flatMap(({ blocks }) =>
+      blocks.flatMap(({ kpi_tiles: tiles }) =>
+        (tiles?.metrics ?? []).flatMap(
+          (entry) => appliesOf(entry)?.field ?? [],
+        ),
+      ),
+    ),
+  ),
+];
+
 /** What the catalog says of the limited figures' fields and metrics. */
 type Evidence = {
   tags: Awaited<ReturnType<typeof dimensionTags>>;
-  /** The metrics a row rule protects, `dataset.metric`. */
+  /** The metrics a row rule protects, `dataset.metric`, and such datasets by name. */
   ruled: ReadonlySet<string>;
 };
 
@@ -280,6 +337,11 @@ export async function hiddenFields(
  * reader may not see does. One tag read and one decision cover every page
  * given. Cerbos failing refuses them all. The query's own masking decides every
  * figure that is left (query-masking.ts).
+ *
+ * What a tile applies to is decided with them, by its field: a masked field and
+ * its values are not sent, nor are text or numbers over a dataset a row rule
+ * protects, since git names values the rule may keep from this reader. True and
+ * false name none. The tile stays, and nothing says why.
  */
 export async function readableFigures(
   deps: {
@@ -323,14 +385,26 @@ export async function readableFigures(
   const limited = figures.flatMap(({ entries }) =>
     entries.filter((entry) => fieldsOf(entry).length > 0),
   );
-  if (limited.length === 0)
+  const applied = figures.flatMap(({ entries }) =>
+    entries.flatMap((entry) => appliesOf(entry) ?? []),
+  );
+  if (limited.length === 0 && applied.length === 0)
     return { pages: invalid ? wholeFigures(pages) : pages };
-  const fields = [...new Set(limited.flatMap(fieldsOf))];
+  const fields = [
+    ...new Set([
+      ...limited.flatMap(fieldsOf),
+      ...applied.map(({ field }) => field),
+    ]),
+  ];
   const { tags, ruled } = await read(
     fields,
-    new Map(
-      limited.map((entry) => [metricOf(entry), (entry as Metric).dataset]),
-    ),
+    new Map([
+      ...limited.map(
+        (entry) => [metricOf(entry), (entry as Metric).dataset] as const,
+      ),
+      // A dataset's own name is no metric's, so it stands for itself.
+      ...applied.map(({ source }) => [source, source] as const),
+    ]),
   );
   const { hidden, decision } = await hiddenFields(
     deps.authorizer,
@@ -350,7 +424,13 @@ export async function readableFigures(
   };
   return {
     ...masking,
-    pages: pages.map((sections) => readableSections(sections, shown)),
+    pages: withoutApplies(
+      pages,
+      ({ field, values, source }) =>
+        !hidden.has(field) &&
+        (!ruled.has(source) ||
+          values.every((value) => typeof value === "boolean")),
+    ).map((sections) => readableSections(sections, shown)),
   };
 }
 
@@ -359,7 +439,7 @@ export async function readableFigures(
  * when what this reader may have of them cannot be read.
  */
 export const wholeFigures = (pages: readonly Sections[]) =>
-  pages.map((sections) =>
+  withoutApplies(pages, () => false).map((sections) =>
     readableSections(sections, (entry) => fieldsOf(entry).length === 0),
   );
 

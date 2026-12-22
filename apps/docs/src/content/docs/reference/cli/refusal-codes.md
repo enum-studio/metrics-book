@@ -892,6 +892,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.ignores_unused` | current |
 | `pages.rows_unreached` | current |
 | `pages.header` | current |
+| `pages.applies_when` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |
@@ -1243,6 +1244,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
+  entity page, not beside `draw`, and names one field with one value for each
+  entity, on the dataset the page's header reads, with values of the field's type.
 - 2026-12-22: `pages.link_parameter`, `pages.hidden_dimension` and `pages.link_draw`
   also cover a table column's `link`: its key is named like the linked page's
   parameter or declared under `entity_keys`, is not hidden, and the table is not

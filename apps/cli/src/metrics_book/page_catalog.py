@@ -300,6 +300,9 @@ def page_catalog_json(project_root: Path) -> str:
             # The page it names; link_tiles writes what it opens with.
             if "link" in entry:
                 named["link"] = entry["link"]
+            # Its source, the header's dataset, is written with the header.
+            for field, kept in entry.get("applies_when", {}).items():
+                named["applies_when"] = {"field": field, "values": kept}
         name = entry.get("breakdown") if own else None
         name = name or block.get("breakdown")
         field = (
@@ -652,16 +655,26 @@ def page_catalog_json(project_root: Path) -> str:
                 for b in blocks
                 if b.kind == "dataset" and (b.name == labelled or labelled in b.models)
             )
-        # A tab shows the header of the page it belongs to.
+        # A tab shows the header of the page it belongs to. What a tile applies
+        # to is read with it, so such a page has one that shows only the name.
+        applied = [
+            tile["applies_when"]
+            for section in sections
+            for block in section["blocks"]
+            for tile in block.get("kpi_tiles", {}).get("metrics", [])
+            if "applies_when" in tile
+        ]
         head = next(
             (each for each in project_pages if each.path == page.parent), page
-        ).document.get("header")
+        ).document.get("header", {} if applied else None)
         resolved_header = (
             header(head, dimension, label)
             if head is not None and dimension is not None and page.kind != "guide"
             else None
         )
         if resolved_header is not None:
+            for rule in applied:
+                rule["source"] = resolved_header["dataset"]
             for fact in resolved_header["facts"]:
                 if "metric" in fact:
                     date = metric_date(values, fact["dataset"], fact["metric"])

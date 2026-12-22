@@ -525,6 +525,125 @@ it("marks an entity page's fact that does not follow a filter, and no other", as
   });
 });
 
+it("leaves out a tile that cannot apply to the entity and names it under the tiles, only where it read no number", async () => {
+  const none = {
+    ...answer(0),
+    result: { fields: ["value"], records: [[null]] },
+  };
+  const entity = (value: unknown, more: object = {}) =>
+    line({
+      block: HEADER_BLOCK,
+      part: partNames.entity,
+      answer: {
+        ...answer(0),
+        columns: [],
+        result: {
+          fields: ["entity_key", "value_0"],
+          records: [["P-1", value]],
+        },
+        ...more,
+      },
+    });
+  const tileLine = (index: number, part: string, said: object) =>
+    line({ block: "0.0", part: `tile:${String(index)}:${part}`, ...said });
+  const refused = (block: string, part: string) =>
+    line({
+      block,
+      part,
+      error: { status: 403, code: "masked_field_use", message: "No" },
+    });
+  const masked = (field: string) => ({
+    masked_fields: [{ field, tag: "fin", mask: "null" }],
+  });
+  const LINE = "Doesn't apply here: Orders";
+  const cases: [string, string, string[], string | undefined][] = [
+    ["no", entity(false), [], LINE],
+    ["yes", entity(true), [], undefined],
+    ["no answer", entity(null), [], undefined],
+    ["a masked field", entity(false, masked("value_0")), [], undefined],
+    ["a refused field", refused(HEADER_BLOCK, partNames.entity), [], undefined],
+    [
+      "a number",
+      entity(false),
+      [tileLine(1, "current", { answer: answer(0) })],
+      undefined,
+    ],
+    [
+      "a number before",
+      entity(false),
+      [tileLine(1, "comparison", { answer: answer(7) })],
+      undefined,
+    ],
+    [
+      "a masked number",
+      entity(false),
+      [tileLine(1, "current", { answer: { ...none, ...masked("value") } })],
+      undefined,
+    ],
+    [
+      "a withheld number",
+      entity(false),
+      [refused("0.0", "tile:1:current")],
+      undefined,
+    ],
+  ];
+  for (const [name, header, over, said] of cases) {
+    const page = await openPage({
+      blocks: [
+        {
+          kpi_tiles: {
+            metrics: [
+              SALES,
+              {
+                ...ORDERS,
+                applies_when: { field: "partners.has_shop", values: [true] },
+              },
+            ],
+          },
+        },
+      ],
+      page: {
+        parameter: { name: "partner", dimension: "partners.id", value: "P-1" },
+        header: { dataset: "shop", facts: [], applies: ["partners.has_shop"] },
+      },
+      seed: (client) => {
+        client.setQueryDefaults(["pages", "header"], { enabled: true });
+      },
+    });
+    await vi.waitFor(() => {
+      expect(page.requests).toHaveLength(1);
+    });
+    const tiles = [
+      tileLine(0, "current", { answer: answer(100) }),
+      tileLine(0, "comparison", { answer: answer(80) }),
+      ...["current", "comparison"].flatMap((part) =>
+        over.some((each) => each.includes(`tile:1:${part}`))
+          ? []
+          : [tileLine(1, part, { answer: none })],
+      ),
+      ...over,
+    ];
+    await page.write(tiles.join(""));
+    // Nothing is said of the tile before the entity's own row is here.
+    expect(document.querySelector("[data-tiles-left-out]"), name).toBeNull();
+    await page.write(header + line({ done: true, queries: 3 }));
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-loading]"), name).toBeNull();
+      expect(
+        document.querySelector("[data-tiles-left-out]")?.textContent,
+        name,
+      ).toBe(said);
+    });
+    const labels = [...document.querySelectorAll("[data-kpi-label]")].map(
+      (label) => label.textContent,
+    );
+    expect(labels, name).toEqual(
+      said === undefined ? ["Net sales", "Orders"] : ["Net sales"],
+    );
+    close();
+  }
+});
+
 it("draws an alerts block from the read's alerts line, never asking on its own", async () => {
   const page = await openPage({
     blocks: [{ alerts: { rules: ["sales_down"] } }],
