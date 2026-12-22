@@ -4,6 +4,7 @@ save counts as answered once a publish served it, never before."""
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
@@ -298,7 +299,11 @@ def test_nothing_is_asked_while_a_switch_waits_for_its_record(
         with connection.transaction(force_rollback=True):
             intend(
                 records.start_run(
-                    connection, job="chain", trigger="bench", git_sha=GIT_SHA
+                    connection,
+                    job="bench",
+                    trigger="bench",
+                    git_sha=GIT_SHA,
+                    scale=Decimal("0.05"),
                 )
             )
             assert due(connection)
