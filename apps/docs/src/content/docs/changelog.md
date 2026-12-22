@@ -44,6 +44,9 @@ and sort one way, and no empty rail for a figure a comparison does not rank.
 
 - A benchmark's load names the record types it loads. It named none, loaded an empty source and
   DuckDB refused it ([#935](https://github.com/enum-studio/metrics-book/pull/935)).
+- The raw lake's load picks dlt's JSON library before it imports dlt, as every other module of the core
+  does. 0.5.31 imported dlt there first. dlt still used simplejson, because the guard was already
+  loaded through another import ([#947](https://github.com/enum-studio/metrics-book/pull/947)).
 
 **After you upgrade**
 
