@@ -157,8 +157,8 @@ folders named after its package or itself (`checks/lint.py` touches
 tests that name it. Every security test that imports or names your change comes
 too. Anything else plans all of them: a file no `apps/cli` test reaches, a
 module none imports or whose package and name no test folder carries
-(`commands/query.py`), data the app reads, a module 25 test files import, a
-helper directly in `apps/cli/tests`. It says how many it leaves to the release;
+(`commands/query.py`), data the app reads, a package's `__init__.py`, a module
+25 test files import, a helper directly in `apps/cli/tests`. It says how many it leaves to the release;
 `--areas apps/cli` runs all. The release adds
 `stack/e2e` and `stack/tests` for a change in an app or the stack; the plan
 names them as an option, with 60 minutes, for a change that reaches that far. A
