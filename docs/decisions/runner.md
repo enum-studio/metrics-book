@@ -683,8 +683,10 @@ What the run found:
   cores and still missed by more there. Postgres sat at its fixed 1 GiB at both
   sizes while each export stored its rows in it (#527). The run did not
   separate the export from the chain; #963 measures them apart.
-- **anfra ran out of memory once at the 8 GiB size** under the export, and
-  exports failed for the rest of the chain (#962).
+- **anfra ran out of memory four times at the 8 GiB size** under the export.
+  Exports failed for 65 to 86 seconds until anfra was back (the fourth outage
+  was still on when the chain ended), 277 of 823 seconds in all, and 47 exports
+  passed (#962).
 - **jobs reached its 2,560 MiB limit at the 8 GiB size** without being killed,
   with a 703 MB DuckDB spill file. The dbt build took 213 s under reads, against
   142 s without.

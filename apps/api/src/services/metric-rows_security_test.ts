@@ -863,6 +863,43 @@ describe("a masked value is never told", () => {
     });
   });
 
+  it.each([
+    [ORDER_COUNT, "a count"],
+    ["ecommerce_sales.total_order_value_incl_vat", "a sum"],
+  ])("lists %s, %s, by the hash of each row's own key", async (metric) => {
+    const KEY = `${ORDERS}.order_id`;
+    const real = await service().read(reader(), metric);
+    const at = (answer: typeof real) =>
+      answer.rows?.columns.findIndex(({ field }) => field === KEY) ?? -1;
+    const ids = (real.rows?.records ?? []).map((row) => String(row[at(real)]));
+    expect(ids.length).toBeGreaterThan(10);
+    await tag(KEY, { mask: "sha256", aggregates: "count_only" });
+    const { read, queries } = service();
+    const plain = viewer();
+    const answer = await read(plain, metric);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    expect(answer.value).toBe(real.value);
+    expect(answer.rows?.listed).toBe(real.rows?.listed);
+    expect(answer.rows?.columns[at(answer)]).toMatchObject({
+      role: "key",
+      mask: "sha256",
+    });
+    const hashes = (answer.rows?.records ?? []).map((row) => row[at(answer)]);
+    expect(hashes.length).toBe(ids.length);
+    expect(new Set(hashes).size).toBe(hashes.length);
+    for (const hash of hashes) expect(hash).toMatch(/^h_[0-9a-f]{16}$/u);
+    // The CSV is the stored list, so it holds the same hashes and no id.
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of await queries.downloadQueryResult(
+      plain,
+      answer.rows?.result_id ?? "",
+    ))
+      chunks.push(chunk);
+    const csv = Buffer.concat(chunks).toString();
+    expect(csv).toContain(String(hashes[0]));
+    for (const id of ids) expect(csv).not.toContain(id);
+  });
+
   it("gives no list whose rows are named by a key that is masked away", async () => {
     await tag(`${ORDERS}.order_id`, {
       mask: "null",

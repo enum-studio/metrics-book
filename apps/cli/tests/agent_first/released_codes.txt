@@ -426,7 +426,16 @@ pages.header
 pages.hidden_dimension
 pages.hint_needs_title
 pages.hint_too_long
+pages.link_breakdown
+pages.link_draw
+pages.link_field_repeated
+pages.link_filter_missing
+pages.link_needed_one
+pages.link_needed_open
 pages.link_parameter
+pages.link_period_differs
+pages.link_period_missing
+pages.link_self
 pages.map_count
 pages.map_dataset
 pages.map_heat_dataset
