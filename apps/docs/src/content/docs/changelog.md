@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- `kpi_tiles` take `period: false`, as a table and a `custom` block do: each figure and breakdown reads every date, so tiles above a list of how things stand now agree with it. A snapshot metric reads its latest loaded day, and a count or amount equals the Total row of a `period: false` table of the same metric. The tiles say "Latest" and show no change, on the screen, in `get_page`, `mb pages plan` and every export; the page's other filters still narrow them. `mb check` refuses `sparkline` beside it (`pages.tiles_period`) ([#917](https://github.com/enum-studio/metrics-book/issues/917)).
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

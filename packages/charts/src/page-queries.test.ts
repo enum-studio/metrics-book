@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   pageDates,
+  tilesUndated,
+  undatedScalarAql,
   tableDatesText,
   pageReadRequest,
   ANONYMOUS_PIVOT_CELLS,
@@ -128,6 +130,19 @@ describe("page block queries", () => {
     expect(tableDatesText(table.table)).toBe("All dates");
     expect(tableDatesText({ ...table.table, dates: "rows" })).toBe("All dates");
     expect(tableDatesText({ rows: "shop.name" })).toBeUndefined();
+  });
+
+  it("says Latest for tiles with period: false and reads each over every date (#917)", () => {
+    const tiles = { kpi_tiles: { metrics: ["stock"], period: false } };
+    expect(pageDates([tiles])).toEqual(["Latest"]);
+    expect(
+      pageDates([tiles, { kpi_tiles: { metrics: ["sales"] } }]),
+    ).toBeUndefined();
+    expect(tilesUndated(tiles.kpi_tiles)).toBe(true);
+    expect(tilesUndated({ metrics: ["sales"] })).toBe(false);
+    expect(undatedScalarAql("latest_units")).toBe(
+      "explore { measures { value: latest_units } }",
+    );
   });
 
   it("keeps the period beside an own-days drawing when another shown block follows it", () => {
@@ -1193,6 +1208,29 @@ describe("tile breakdowns", () => {
     if (first === undefined) throw new Error("no group");
     expect(breakdownAql(first, RANGE)).toBe(
       `explore { dimensions { category: countries.country } measures { value_0: orders, value_2: net_sales } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } sorts { category asc } }`,
+    );
+  });
+
+  it("breaks down tiles with period: false over every date, a metric without a date too (#917)", () => {
+    const groups = breakdownGroups(
+      { ...inputs, period: false },
+      ({ metric }) => (metric === "undated" ? null : DATE),
+    );
+    expect(
+      groups.map(({ by, tiles, date }) => [
+        by,
+        tiles.map((tile) => tile.index),
+        date,
+      ]),
+    ).toEqual([
+      [COUNTRY, [0, 2, 4], null],
+      ["reasons.reason", [1], null],
+      [COUNTRY, [3], null],
+    ]);
+    const [first] = groups;
+    if (first === undefined) throw new Error("no group");
+    expect(breakdownAql(first, RANGE)).toBe(
+      "explore { dimensions { category: countries.country } measures { value_0: orders, value_2: net_sales, value_4: undated } sorts { category asc } }",
     );
   });
 

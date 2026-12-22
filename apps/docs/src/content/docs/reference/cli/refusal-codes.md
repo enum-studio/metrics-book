@@ -552,6 +552,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.table_metrics_need_dataset` | current |
 | `pages.table_metrics_need_draw` | current |
 | `pages.table_period` | current |
+| `pages.tiles_period` | current |
 | `pages.table_sort` | current |
 | `pages.table_splits` | current |
 | `pages.table_totals` | current |
@@ -1218,6 +1219,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.tiles_period` added. `kpi_tiles` may say `period: false`
+  and read every date; `mb check` refuses `sparkline` beside it, because a
+  sparkline draws the weeks of the page's period.
 - 2026-12-22: `pages.table_metrics_need_draw` and `pages.table_metrics_need_dataset`
   added. A drawn table may list `metrics` (`dataset.metric`, at most 30) its script
   is told of, besides its metric columns. A table with no `draw`, or with no

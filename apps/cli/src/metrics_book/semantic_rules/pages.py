@@ -3078,6 +3078,16 @@ def check_pages(
                             )
                 if name == "kpi_tiles":
                     check_breakdowns(document, where, inputs)
+                    if inputs.get("period") is False and inputs.get("sparkline"):
+                        refuse_at(
+                            document,
+                            (*where, "sparkline"),
+                            codes.PAGES_TILES_PERIOD,
+                            True,
+                            "Tiles with period: false read every date, and a "
+                            "sparkline draws the weeks of the page's period",
+                            "Remove sparkline, or remove period: false",
+                        )
                 if name in ("kpi_tiles", "trend", "table"):
                     check_figures(document, where, name, inputs)
                 if name == "table":

@@ -453,6 +453,7 @@ pages.table_period
 pages.table_sort
 pages.table_splits
 pages.table_totals
+pages.tiles_period
 pages.unknown_action
 pages.unknown_alert_rule
 pages.unknown_area

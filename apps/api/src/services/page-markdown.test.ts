@@ -3413,6 +3413,34 @@ it("takes an alerts block's rules from the read, and evaluates them itself when 
   ).toEqual([true, false]);
 });
 
+it("reads tiles with period: false over every date, with no change (#917)", async () => {
+  const { markdown, reads } = reader();
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            kpi_tiles: {
+              period: false,
+              metrics: ["net_sales", "orders"].map((metric) => ({
+                ...ref,
+                metric,
+              })),
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| Metric | Latest |");
+  expect(text).not.toContain("| Change |");
+  expect(reads.map(({ input }) => input.aql).sort()).toEqual([
+    "explore { measures { value: net_sales } }",
+    "explore { measures { value: orders } }",
+  ]);
+});
+
 it("writes what a tile unfolds into as a table per dimension, and names a metric it does not split", async () => {
   const { markdown, reads, dependencies } = reader();
   const answered = dependencies.queries.queryDataset;
