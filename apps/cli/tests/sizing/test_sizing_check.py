@@ -236,3 +236,56 @@ def test_it_refuses_a_foreign_file_and_needs_a_project(
     result = runner.invoke(app, ["sizing", "check", "--to", str(stack), "--json"])
     assert result.exit_code == 2
     assert json.loads(result.stdout)["refusals"][0]["field"] == "--project-name"
+
+
+def host_docker(rows: list[str], usage_mib: int) -> sizing.Capture:
+    """A Docker host of 32 GiB and 8 CPUs with one unlimited neighbour outside
+    the project, using `usage_mib`, beside the project's own containers."""
+
+    def capture(argv: list[str]) -> str:
+        if argv[1] == "info":
+            return f"{32 * 1024 * MIB} 8"
+        if argv[1] == "ps":
+            own = "--filter" in argv
+            return "".join(f"{i:064x}\n" for i in range(len(rows) if own else 1))
+        if argv[1] == "stats":
+            return f"neighbour|{usage_mib}MiB / 32GiB\n"
+        assert argv[1] == "inspect"
+        if "{{.Name}}" in argv[3]:
+            return "/neighbour|other|0|0\n"
+        return "\n".join(rows) + "\n"
+
+    return capture
+
+
+def test_a_neighbours_usage_moving_is_not_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sized = tmp_path / "acme.sizing.env"
+    monkeypatch.setattr(command, "capture", host_docker([], 2048))
+    apply("--to", str(sized), "--project-name", "acme")
+    written = sizing.sized_values(sized.read_text())
+    rows = containers(sized.read_text())
+
+    monkeypatch.setattr(command, "capture", host_docker(rows, 2148))
+    again = runner.invoke(
+        app, ["sizing", "apply", "--to", str(tmp_path / "now.env"), "--json"]
+    )
+    assert again.exit_code == 0
+    moved = sizing.sized_values((tmp_path / "now.env").read_text())
+    assert moved != written, "the neighbour's usage must move a sized value"
+
+    result = runner.invoke(
+        app, ["sizing", "check", "--to", str(sized), "--project-name", "acme", "--json"]
+    )
+    assert result.exit_code == 0, result.stdout
+    assert json.loads(result.stdout)["refusals"] == []
+
+
+def test_memory_drift_beyond_the_slack_is_reported() -> None:
+    name = sizing.ANFRA.host_memory
+    near = sizing.Compared(name, "2048m", f"{2048 + sizing.SIZING_MEMORY_SLACK_MIB}m")
+    far = sizing.Compared(name, "2048m", f"{2049 + sizing.SIZING_MEMORY_SLACK_MIB}m")
+    assert not near.file_behind and far.file_behind
+    # CPUs, replicas and slots stay exact.
+    assert sizing.Compared(sizing.API_QUERY_SLOTS, "8", "9").file_behind

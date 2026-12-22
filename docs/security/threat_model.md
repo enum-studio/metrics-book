@@ -9489,7 +9489,9 @@ already takes: the memory limit `docker stats` reports beside the use, the
 and, when `mb host-metrics install --sized-file` names it, the sized file as a
 systemd credential that systemd reads as root before the sandbox starts. The
 install refuses a path that is not plain characters ending in `.sizing.env`,
-and a file that is not root's alone or that `mb sizing apply` did not write.
+and a file that is not root's alone, that sits under a folder another user
+could write or that is a symlink, that `mb sizing apply` did not write, or that
+was sized by hand with `--host-memory`.
 The collector reads at most 4 KiB of it, refuses a file without apply's header,
 and takes only the numbers of its "Sized from" line; the file holds no secret.
 The api reads the four host sizing series through the images query it already

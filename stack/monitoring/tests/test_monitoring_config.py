@@ -1186,6 +1186,29 @@ def test_every_static_alert_has_firing_and_quiet_series(
     assert actual == (missing if firing is None else expected if firing else set())
 
 
+@pytest.mark.parametrize(
+    ("apart", "fires"), [(256 * 2**20 + 1, True), (256 * 2**20, False)]
+)
+def test_host_sizing_drift_fires_on_memory_more_than_256_mib_apart(
+    state: Path,
+    apart: int,
+    fires: bool,
+    rules_engine: Callable[[Path], AbstractContextManager[tuple[str, str]]],
+    evaluate: Callable[..., set[str]],
+) -> None:
+    host_memory = 32 * 2**30
+    series = (
+        'up{job="node"} 1\nprocess_start_time_seconds{job="node"} 1'
+        '\njob_last_success_timestamp_seconds{job="chain"} 1'
+        "\nmetrics_book_host_cpus 8\nmetrics_book_host_sized_from_cpus 8"
+        f"\nmetrics_book_host_memory_bytes {host_memory}"
+        f"\nmetrics_book_host_sized_from_memory_bytes {host_memory - apart}"
+    )
+    with rules_engine(state) as (database, origin):
+        fired = evaluate(state, database, origin, series)
+    assert ("metrics_book_host_sizing_drift" in fired) is fires
+
+
 @pytest.mark.parametrize("overlay", [False, True])
 def test_missing_required_series_and_overlay_disk_alert(
     state: Path,

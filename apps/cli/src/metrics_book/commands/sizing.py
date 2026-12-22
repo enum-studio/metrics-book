@@ -309,9 +309,13 @@ def recreate(
     files = " ".join(f"--env-file {path}" for path in [*(env_files or ()), to])
     return (
         f"docker compose --project-name {project} {files} -f compose.yml "
-        f"up -d --force-recreate {' '.join(services)} (with every -f file the "
-        "stack uses; the deploy guide's dc)"
+        f"up -d --force-recreate {' '.join(services)}"
     )
+
+
+RECREATE_NOTE = (
+    "Recreate with every -f file the stack uses, as the deploy guide's dc does"
+)
 
 
 def drift_refusals(
@@ -328,9 +332,7 @@ def drift_refusals(
     ]
     apply = f"mb sizing apply {_flags(to, env_files, project, host_memory, host_cpus)}"
     changed = sorted({s for each in behind for s in each.services})
-    after_apply = (
-        f", then {recreate(to, env_files, project, changed)}" if changed else ""
-    )
+    after_apply = f" && {recreate(to, env_files, project, changed)}" if changed else ""
     fix_containers = recreate(
         to, env_files, project, sorted({s for each in stale for s in each.services})
     )
@@ -348,7 +350,8 @@ def drift_refusals(
                     f" and the running {'/'.join(each.services)} has {running}"
                     if each.limits
                     else ""
-                ),
+                )
+                + (f". {RECREATE_NOTE}" if changed else ""),
                 f"{apply}{after_apply}",
             )
         )
@@ -361,7 +364,7 @@ def drift_refusals(
                 running,
                 f"{each.name} is {each.sized} in the sized file, so compose gives "
                 f"{'/'.join(each.services)} {each.wanted}; the running container has "
-                f"{running}",
+                f"{running}. {RECREATE_NOTE}",
                 fix_containers,
             )
         )
@@ -400,7 +403,8 @@ def check(
     with the file's old limits. Run it after every deploy and upgrade, and
     after resizing the host. Changes nothing.
 
-    Example: mb sizing check --to acme.sizing.env --project-name acme --json
+    Example: mb sizing check --to /etc/metrics-book/acme.sizing.env
+    --project-name acme --json
     """
     project = project_name or os.environ.get("COMPOSE_PROJECT_NAME") or None
     if project is None:
@@ -423,6 +427,7 @@ def check(
         settings,
         sizing.running_limits(capture, project),
         sizing.shipped_limits(),
+        sizing.shipped_environment(),
     )
     refusals = drift_refusals(compared, to, env_file, project, host_memory, host_cpus)
     emit(

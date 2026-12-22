@@ -588,7 +588,7 @@ def test_a_host_resized_since_its_sizing_refuses_with_the_host_fix(api: Api) -> 
     api.failing_doctor = {"sizing"}
     [refusal] = run(api, None).refusals
     assert (refusal.code, refusal.field) == ("verify.sizing_drift", "sizing")
-    # The doctor's own fix, mb sizing apply on the host, never a rollback.
+    # It points at mb ops doctor, which names the host's fix, never a rollback.
     assert refusal.suggestion == "mb ops doctor"
 
 

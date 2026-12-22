@@ -1,6 +1,7 @@
 """mb host-metrics install --sized-file hands the stack's sized file to the
 collector as a systemd credential, and only a file root alone can change."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ from host_metrics_support import ExecutorFake, Host
 
 from metrics_book import sizing
 from metrics_book.assets import ASSETS
-from metrics_book.host_metrics_install import install, render_service
+from metrics_book.host_metrics_install import _sized_file, install, render_service
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError
 
@@ -85,3 +86,46 @@ def test_a_file_another_user_could_change_or_apply_did_not_write_refuses(
     # The test runs as an ordinary user, so even apply's own file is not root's.
     assert refused.value.refusals[0].field == "--sized-file"
     assert not host.units[0].exists()
+
+
+DOCKER_SIZED = (
+    sizing.HEADER + "\n# Sized from 8192 MiB and 2 CPUs (docker info) for a budget\n"
+)
+
+
+def mine(directory: Path, name: str = "acme.sizing.env", text: str = "") -> Path:
+    path = directory / name
+    path.write_text(text or DOCKER_SIZED)
+    return path
+
+
+def check(path: Path, through: Path) -> None:
+    _sized_file(path, dry_run=False, owner=os.getuid(), through=through)
+
+
+def test_a_file_sized_with_host_memory_refuses(tmp_path: Path) -> None:
+    tmp_path.chmod(0o755)
+    check(mine(tmp_path), tmp_path)
+    by_hand = mine(
+        tmp_path, "hand.sizing.env", DOCKER_SIZED.replace("docker info", "flags")
+    )
+    with pytest.raises(RefusalError) as refused:
+        check(by_hand, tmp_path)
+    assert refused.value.refusals[0].field == "--sized-file"
+
+
+def test_a_folder_others_can_write_or_a_symlink_refuses(tmp_path: Path) -> None:
+    tmp_path.chmod(0o755)
+    real = tmp_path / "real"
+    real.mkdir(mode=0o755)
+    real.chmod(0o755)
+    check(mine(real), tmp_path)
+
+    real.chmod(0o775)
+    with pytest.raises(RefusalError):
+        check(real / "acme.sizing.env", tmp_path)
+    real.chmod(0o755)
+
+    (tmp_path / "link").symlink_to(real)
+    with pytest.raises(RefusalError):
+        check(tmp_path / "link" / "acme.sizing.env", tmp_path)

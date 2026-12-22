@@ -182,16 +182,53 @@ def _textfiles(paths: HostPaths, project: str, textfiles: Path) -> None:
 SIZED_FILE = re.compile(r"/[A-Za-z0-9._/-]{1,250}\.sizing\.env")
 
 
-def _sized_file(sized_file: Path, *, dry_run: bool) -> None:
+# The collector reads only a file sized from the host Docker reports (its own
+# SIZED_FROM, stack/monitoring/host_metrics.py): a file sized by hand with
+# --host-memory says nothing about this host.
+SIZED_FROM_DOCKER = re.compile(
+    r"^# Sized from [0-9]{1,9} MiB and [0-9]{1,5} CPUs \(docker info\) ",
+    re.MULTILINE,
+)
+
+
+def _untrusted_folder(
+    sized_file: Path, owner: int = 0, through: Path = Path("/")
+) -> Path | None:
+    """The first folder on the way to the file that another user could swap or
+    redirect: one that is a symlink, not owned by `owner` (root) or writable by
+    its group or others. Folders are read from the file up to `through`."""
+    for folder in sized_file.parents:
+        status = folder.lstat()
+        if (
+            stat.S_ISLNK(status.st_mode)
+            or not stat.S_ISDIR(status.st_mode)
+            or status.st_uid != owner
+            or status.st_mode & 0o022
+        ):
+            return folder
+        if folder == through:
+            break
+    return None
+
+
+def _sized_file(
+    sized_file: Path,
+    *,
+    dry_run: bool,
+    owner: int = 0,
+    through: Path = Path("/"),
+) -> None:
     """The sized file systemd hands the collector: an absolute path of plain
-    characters, written by mb sizing apply, owned by root and writable by no
-    one else, so no other user decides what the collector reads."""
+    characters, written by mb sizing apply from the host Docker reports, owned
+    by root and writable by no one else, in folders that are root's alone and
+    no symlinks, so no other user decides what the collector reads."""
     text = str(sized_file)
     refusal = refuse(
         codes.HOST_METRICS_PATH_INVALID,
         "The sized file is an absolute path ending in .sizing.env, of letters, "
-        "digits, dots, dashes and slashes, written by mb sizing apply, owned by "
-        "root and writable by root alone",
+        "digits, dots, dashes and slashes, written by mb sizing apply without "
+        "--host-memory, owned by root and writable by root alone, in folders "
+        "that are root's alone and no symlinks",
         field="--sized-file",
         value=text,
         suggestion=(
@@ -205,13 +242,16 @@ def _sized_file(sized_file: Path, *, dry_run: bool) -> None:
         return
     try:
         status = sized_file.lstat()
-        own = sizing.read_sized_file(sized_file) is not None
+        content = sizing.read_sized_file(sized_file)
+        folder = _untrusted_folder(sized_file, owner, through)
     except (OSError, sizing.SizingError):
         raise refusal from None
     if (
-        not own
+        content is None
+        or SIZED_FROM_DOCKER.search(content) is None
+        or folder is not None
         or not stat.S_ISREG(status.st_mode)
-        or status.st_uid != 0
+        or status.st_uid != owner
         or status.st_mode & 0o022
     ):
         raise refusal

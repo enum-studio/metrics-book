@@ -123,7 +123,9 @@ def host_samples(sized: Path | None) -> list[str]:
 def oom_kills(cgroup: Path, container: str) -> int | None:
     """How many processes the kernel killed for memory in this container's
     cgroup, from memory.events, or None when it cannot be read: an unknown
-    count never becomes a healthy zero."""
+    count never becomes a healthy zero. It is the running container's cgroup:
+    a kill of its main process restarts it in a fresh cgroup, so only child
+    kills show here and a main-process kill shows as a restart."""
     for path in (
         cgroup / "system.slice" / f"docker-{container}.scope" / "memory.events",
         cgroup / "docker" / container / "memory.events",

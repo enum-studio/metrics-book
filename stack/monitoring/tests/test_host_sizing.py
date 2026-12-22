@@ -124,3 +124,16 @@ def test_a_sized_file_not_written_by_apply_fails_the_inventory(
         tmp_path, "host_sizing_probe", run, cgroup=tmp_path, sized=sized
     )
     assert not (tmp_path / "metrics_book_host.prom").exists()
+
+
+def test_the_collector_reads_the_file_mb_sizing_apply_writes(tmp_path: Path) -> None:
+    from metrics_book import sizing
+
+    result = sizing.size(sizing.Host(memory_mib=32000, cpus=8, source="docker info"))
+    sized = tmp_path / "acme.sizing.env"
+    sized.write_text(result.env_file())
+
+    assert host.host_samples(sized)[2:] == [
+        "metrics_book_host_sized_from_memory_bytes 33554432000",
+        "metrics_book_host_sized_from_cpus 8",
+    ]

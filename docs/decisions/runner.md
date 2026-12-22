@@ -603,7 +603,11 @@ Why this shape:
   Postgres or Cerbos stayed above 90% of its limit for ten minutes: a spike
   passes, a working set that grew to its limit does not, and the kernel kills
   at 100%. Jobs is left out, because DuckDB fills its budget by design.
-  `metrics_book_container_oom_killed` fires on any kill in any stack container.
+  `metrics_book_container_oom_killed` fires on a kill of a child process in
+  any stack container, such as a dbt step or a Postgres backend. The count is
+  the running container's cgroup, so a kill of a container's main process
+  restarts it in a fresh cgroup and shows as `metrics_book_container_restarted`
+  instead.
 - **Inside the containers nothing reads the host.** DuckDB's budget and
   threads in `jobs` follow the container's own cgroup (`memory.max`,
   `cpu.max`), as `duckdb_memory_limit` already did. dbt's own thread count
@@ -616,7 +620,9 @@ hands Compose an allowlisted environment and no env file, so anfra keeps its
 floor there while jobs, started with `dc`, is sized; the api, Postgres and
 Cerbos keep their floors and the api its 2 anfra query slots. Widening that allowlist is
 a change to the host launcher's security test, left for its own review.
-Three more pieces are open issues: Postgres's memory and settings, with the
+Four more pieces are open: advice from real runs (item 4 of
+[#529](https://github.com/enum-studio/metrics-book/issues/529), not built yet),
+Postgres's memory and settings, with the
 build share when it is the warehouse
 ([#527](https://github.com/enum-studio/metrics-book/issues/527)), a step that
 runs out of memory saying so

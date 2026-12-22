@@ -5498,7 +5498,7 @@ mb sizing check [OPTIONS]
 **Example**
 
 ```bash
-mb sizing check --to acme.sizing.env --project-name acme --json
+mb sizing check --to /etc/metrics-book/acme.sizing.env
 ```
 
 **Refusal codes**

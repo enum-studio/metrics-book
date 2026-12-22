@@ -64,6 +64,11 @@ from metrics_book.dbt_profile import (
 )
 
 MIB = 2**20
+# A sized memory value counts as current within this much of what apply would
+# write now: a neighbour container's usage moves it MiB for MiB, a kernel update
+# moves the host by megabytes. mb verify's sizing check uses the same 256 MiB
+# (SIZING_MEMORY_SLACK in apps/api/src/services/ops-health.ts).
+SIZING_MEMORY_SLACK_MIB = 256
 # The smallest supported host is an 8 GiB VM; its kernel reports a little less.
 MIN_HOST_MEMORY_MIB = 7 * 1024
 MIN_HOST_CPUS = 2
@@ -208,6 +213,7 @@ CERBOS = CpuService("cerbos", floor_cpus=0.5)
 SIZED = (JOBS, ANFRA)
 MEMORY_SIZED = (*SIZED, API)
 CPU_SIZED = (*SIZED, API, POSTGRES, CERBOS)
+MEMORY_NAMES = frozenset(s.host_memory for s in MEMORY_SIZED)
 PINS = (*(s.pin_memory for s in MEMORY_SIZED), *(s.pin_cpus for s in CPU_SIZED))
 SETTINGS = (STACK_MEMORY, STACK_CPUS, CPU_MODE, *PINS)
 # Read by the api as ANFRA_QUERIES_IN_FLIGHT; follows the api's memory.
@@ -1353,14 +1359,30 @@ class Compared:
     limits: tuple[Limit, ...] = ()
     wanted: str | None = None
     running: tuple[str, ...] = ()
+    # Services that read this name through their environment, such as the api's
+    # query slots: a value change reaches them only when they are recreated.
+    environment: tuple[str, ...] = ()
 
     @property
     def services(self) -> tuple[str, ...]:
-        return tuple(sorted({limit.service for limit in self.limits}))
+        return tuple(
+            sorted({limit.service for limit in self.limits} | set(self.environment))
+        )
 
     @property
     def file_behind(self) -> bool:
-        return self.sized != self.expected
+        if self.sized == self.expected:
+            return False
+        if self.name in MEMORY_NAMES and self.sized is not None:
+            try:
+                gap = abs(
+                    memory_mib(self.sized, field=self.name)
+                    - memory_mib(self.expected, field=self.name)
+                )
+            except SizingError:
+                return True
+            return gap > SIZING_MEMORY_SLACK_MIB
+        return True
 
     @property
     def containers_behind(self) -> bool:
@@ -1403,6 +1425,31 @@ def compose_limits(compose: Mapping[str, object]) -> dict[str, tuple[Limit, ...]
                 Limit(str(service), "replicas", None, match[2])
             )
     return {name: tuple(limits) for name, limits in found.items()}
+
+
+def compose_environment(compose: Mapping[str, object]) -> dict[str, tuple[str, ...]]:
+    """The services whose environment reads each MB_HOST_* name in this compose
+    file, so a changed value names them for recreation."""
+    found: dict[str, set[str]] = {}
+    services = compose.get("services")
+    for service, spec in (services if isinstance(services, dict) else {}).items():
+        environment = spec.get("environment") if isinstance(spec, dict) else None
+        values = (
+            environment.values()
+            if isinstance(environment, dict)
+            else environment
+            if isinstance(environment, list)
+            else ()
+        )
+        for value in values:
+            for name in re.findall(r"\$\{(MB_HOST_\w+)", str(value)):
+                found.setdefault(name, set()).add(str(service))
+    return {name: tuple(sorted(each)) for name, each in found.items()}
+
+
+def shipped_environment() -> dict[str, tuple[str, ...]]:
+    compose = yaml.safe_load((ASSETS / "compose.yml").read_text())
+    return compose_environment(compose if isinstance(compose, dict) else {})
 
 
 def shipped_limits() -> dict[str, tuple[Limit, ...]]:
@@ -1479,6 +1526,7 @@ def compare(
     settings: Mapping[str, str],
     running: Iterable[Running],
     limits: Mapping[str, tuple[Limit, ...]],
+    environment: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[Compared, ...]:
     """Every sized name, compared three ways. A container limit is what compose
     gives it: an operator's pin first, then the sized file, then the floor."""
@@ -1507,6 +1555,7 @@ def compare(
                 expected=value,
                 sized=sized.get(name),
                 limits=feeds,
+                environment=(environment or {}).get(name, ()),
                 wanted=wanted,
                 running=tuple(sorted(set(seen))),
             )

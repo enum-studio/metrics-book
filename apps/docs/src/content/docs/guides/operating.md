@@ -222,7 +222,7 @@ slower. Run `docker compose ps -a anfra` to find the stopped one, then read its 
 
 `metrics_book_container_memory_near_limit` alerts when the api, anfra, Postgres or Cerbos stayed above 90% of its memory limit for ten minutes. Raise that service's limit with `mb sizing set`, then `mb sizing apply`, or give the stack more of the host. Jobs is not watched: DuckDB fills its budget by design.
 
-`metrics_book_container_oom_killed` alerts when the kernel killed a process for memory in any stack container. The service's `docker logs` show which step it was.
+`metrics_book_container_oom_killed` alerts when the kernel killed a child process for memory in a stack container, such as a dbt step or a Postgres backend. The service's `docker logs` show which step it was. A kill of a container's main process restarts the container in a fresh cgroup, so that one shows as `metrics_book_container_restarted`, not here.
 
 `metrics_book_host_sizing_drift` alerts when the host's memory or CPUs no longer match what `mb sizing apply` sized the stack from. Run `mb sizing apply` again, recreate the sized services and confirm with `mb sizing check`.
 
