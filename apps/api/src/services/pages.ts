@@ -1,4 +1,3 @@
-import { isListedForWords } from "./listed-for-words.js";
 import { randomUUID } from "node:crypto";
 import type { ValueNames } from "@metrics-book/charts";
 import {
@@ -43,6 +42,7 @@ import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { HiddenNumbers, NumberRef } from "./hidden-numbers.js";
+import { isListedForWords } from "./listed-for-words.js";
 import { served } from "./ui.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
