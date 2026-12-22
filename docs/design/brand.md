@@ -186,7 +186,7 @@ text, never CSS. Left out, each is today's look.
 | `table.style` | `lines`, `card` | `card`: the card's corners and shadow, a `sunken` header, 44 px rows, cells in `ink`, the first column and the numbers at weight 600; a pivot keeps its grid |
 | `strip.style` | `none`, `gradient` | a 4 px band of `gradient-start` to `gradient-end` across the top (palettes.md) |
 | `charts.line` | `regular`, `bold` | `bold`: the current line at 2.5 px, the comparison at 1.5 px |
-| `charts.tooltip` | `raised`, `inverse` | `inverse`: a chart's tooltip in `surface` text on an `ink` ground with round corners, whatever `tooltip.style` is |
+| `charts.tooltip` | `raised`, `inverse`, `dark` | `inverse`: a chart's tooltip in `surface` text on an `ink` ground with round corners, whatever `tooltip.style` is. `dark`: the same in light mode, and `ink` on `surface-raised` in dark mode, so it is dark in both |
 | `sign_in.eyebrow` | 1 to 40 characters | the panel's eyebrow, in the display font, italic, in the dark `accent`, which must reach 4.5:1 on the dark `surface` |
 | `sign_in.headline` | 1 to 80 characters, one line break at most | the panel's headline, 36 px in a narrow panel up to 52 px in a wide one, so two lines stay two lines |
 | `sign_in.line` | 1 to 120 characters | the panel's line under the headline |

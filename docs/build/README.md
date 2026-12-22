@@ -403,7 +403,7 @@ a line adding up the run: on stdout, or on stderr beside `--json`.
 - `sops` and `age` are installed, and the Codex CLI at the version the spec's
   Versions table pins (`npm install -g @openai/codex@0.160.0`): the tests of the
   agent settings run `codex execpolicy check` and fail on another version. anfra runs from its image
-  `ghcr.io/holistics/anfra:0.26.0@sha256:cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5`; nothing installs it locally.
+  `ghcr.io/holistics/anfra:0.28.0@sha256:88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160`; nothing installs it locally.
 - A dependency is pinned to a stable release, never a pre-release, and may be
   taken the day it comes out ([dependencies.md](../decisions/dependencies.md)).
 - If you must add a dependency, add it to the manifest of the package you own, run
@@ -445,7 +445,7 @@ Use these exactly; every part of the core builds against them.
 | warehouse secrets | `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON` and `WAREHOUSE_SNOWFLAKE_PRIVATE_KEY` for jobs; `WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON` and `WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY` for jobs and anfra; names are reserved in core.yml |
 | compose volumes | `pgdata` (postgres), `build` (jobs only, `/data/build`), `marts` (jobs and serve_init write, anfra reads; mounted at `/data/marts`), `anfra_config` (an ordinary volume at `/data/anfra_config`: the uid 1001 worker and serve_init write the manifest, per-run serving catalogs, history and lock; anfra reads them read-only through a link from `/repo/.anfra/`; unsafe volume ownership is refused) |
 | core images | `apps/api/Dockerfile` (image `metrics-book-api`), `stack/runner/Dockerfile` (image `metrics-book-jobs`, also used by `serve_init`) |
-| project images | `mb build` layers a project's files onto the core images and the pinned anfra and Cerbos images (`stack/project/*.Dockerfile`), tagged `<name>-{api,jobs,anfra,cerbos}:<git sha>` (`name` from `stack.yml`); compose names them through `MB_API_IMAGE`, `MB_JOBS_IMAGE`, `MB_ANFRA_IMAGE`, `MB_CERBOS_IMAGE`, with no defaults |
+| project images | `mb build` layers a project's files onto the core images and the pinned anfra and Cerbos images (`stack/project/*.Dockerfile`), tagged `<name>-{api,jobs,anfra,cerbos}:<git sha>` (`name` from `stack.yml`); compose names them through `MB_API_IMAGE`, `MB_JOBS_IMAGE`, `MB_ANFRA_IMAGE`, `MB_CERBOS_IMAGE`, with no defaults. `mb build` refuses project files the commit does not hold as they are; `mb dev up` builds them |
 | template dbt layout | the template's `transform/` holds `models/`, `tests/` and `macros/` only, no `dbt_project.yml`; `mb templates install` copies them into the project's own dbt project under `transform/{models,tests,macros}/templates/ecommerce/` and adds the hub packages they call (`dbt_utils`) to the project's `packages.yml`; `mb init` writes the project's `dbt_project.yml`, `packages.yml` and the macros `generate_schema_name` and `profiling` |
 | app database | `metrics_book`, on the `postgres` service |
 | warehouse database | `warehouse`, on the same server, owned by role `warehouse`; used only when `warehouse.type` is `postgres` |

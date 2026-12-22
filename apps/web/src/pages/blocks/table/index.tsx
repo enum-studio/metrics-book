@@ -671,8 +671,11 @@ function SplitTable({
   // its section as empty "in this period", so there it stays where it leaves the
   // period alone, or where the split it opens on may have rows.
   const datesText = tableDatesText(inputs);
-  /** Whether the page's period leaves the rows alone. */
-  const undated = datesText !== undefined;
+  const fields = Object.values(answer.data?.behind?.dates ?? {});
+  /** Whether the page's period leaves the rows alone: none of its datasets has a date, or the table says so. */
+  const undated =
+    datesText !== undefined ||
+    (fields.length > 0 && fields.every((date) => date === null));
   const nothing =
     !plain &&
     answer.data !== undefined &&
@@ -846,11 +849,7 @@ function SplitTable({
   if (!named && refusal !== false) return without(refusal);
   if (!rows.length && !plain) {
     if (print !== null && nothing) return null;
-    const empty = (
-      <BlockEmpty filtered>
-        {undated ? "No rows across all dates." : "No rows in this period."}
-      </BlockEmpty>
-    );
+    const empty = <BlockEmpty filtered dated={!undated} />;
     // Its script has no rows to say it listens with.
     return print === null ? without(empty, undefined, true) : empty;
   }
@@ -902,10 +901,12 @@ function SplitTable({
       },
     );
   };
-  /** A row that opens its own page keeps that link over its numbers. */
-  const linkedRow = (row: TableRow) =>
+  /** The page a row opens: none for a masked or missing key. */
+  const rowPage = (row: TableRow) =>
     typeof inputs.link === "string" &&
-    linkedPage(inputs.link, text(row[key])) !== null;
+    answer.data.masked?.includes(key) !== true
+      ? linkedPage(inputs.link, text(row[key]))
+      : null;
   const opens = (
     row: TableRow,
     column: TableColumn,
@@ -915,7 +916,8 @@ function SplitTable({
   ) => (
     <RowsNumber
       target={
-        column.kind === "metric" && !linkedRow(row)
+        // A row that opens its own page keeps that link over its numbers.
+        column.kind === "metric" && rowPage(row) === null
           ? behind(column, index, groups)
           : null
       }
@@ -1165,10 +1167,6 @@ function SplitTable({
       <span className="block text-right tabular-nums">{formatted}</span>
     );
   };
-  const rowPage = (row: TableRow) =>
-    typeof inputs.link === "string"
-      ? linkedPage(inputs.link, text(row[key]))
-      : null;
   /** The page a column's value opens in this row: none on paper, and none for a masked or missing key. */
   const columnPage = (row: TableRow, { opens }: TableColumn) =>
     opens === undefined ||

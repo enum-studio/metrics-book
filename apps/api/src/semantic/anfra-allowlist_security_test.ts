@@ -27,9 +27,13 @@ import {
 } from "./engine.js";
 import { createLogger } from "../log.js";
 import type { Principal } from "../access/principal.js";
-import { parseQueryResult, parseShowResult } from "./parse.js";
+import {
+  parseQueryResult,
+  parseShowResult,
+  parseStatusResult,
+} from "./parse.js";
 
-// Every operation of anfra 0.26.0's core API, and whether the api passes it.
+// Every operation of anfra 0.28.0's core API, and whether the api passes it.
 // An SDK bump that adds one fails to compile here until it is decided.
 const CORE_OPERATIONS = {
   "/core.cache.clean": false,
@@ -270,6 +274,47 @@ test("a body key off the operation's list is refused, page included", async () =
     ),
   ).toBe("operation");
   expect(received).toEqual([]);
+});
+
+test("the keys anfra 0.27 and 0.28 added never leave the api", async () => {
+  // call_origin names a Data App, which a server may hold to the datasets the
+  // app lists; the api names none, so no caller can choose one. digests
+  // describe the whole repo.
+  const send = createAnfraSender(options());
+  const origin = { data_app: { id: "apps/sales.html" } };
+  const aql = { dataset: "ecommerce_sales", query: "x", lang: "aql" };
+  expect(
+    await refusal(send("/core.lineage", { targets: [], call_origin: origin })),
+  ).toBe("operation");
+  expect(await refusal(send("/core.show", { digests: true }))).toBe(
+    "operation",
+  );
+  expect(await refusal(send("/core.show", { detail: "index" }))).toBe(
+    "operation",
+  );
+  expect(
+    await refusal(send("/core.query", { ...aql, call_origin: origin })),
+  ).toBe("operation");
+  expect(
+    await refusal(send("/core.query.compile", { ...aql, call_origin: origin })),
+  ).toBe("operation");
+  expect(received).toEqual([]);
+});
+
+test("anfra 0.28's show digests and node pool never leave the parser", () => {
+  const answer = recorded("core.show.json") as { object: object };
+  const digests = { version: "1", resources: [], files: [] };
+  const { object } = parseShowResult(
+    { ...answer, object: { ...answer.object, digests } },
+    "core.show",
+  );
+  expect(object).not.toHaveProperty("digests");
+  const status = recorded("core.status.json") as {
+    server: { sidecars: { node: { pool?: unknown } } };
+  };
+  expect(status.server.sidecars.node.pool).toBeDefined();
+  const { server } = parseStatusResult(status, "core.status");
+  expect(server.sidecars?.node).toEqual({ health: "ok" });
 });
 
 test("a language other than AQL is refused before a request leaves", async () => {

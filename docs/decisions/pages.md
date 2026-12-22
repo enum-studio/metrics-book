@@ -1214,7 +1214,13 @@ what the entity has, numbered without a gap, and names the rest in one line.
   something without the filter, and the reader needs the message that offers to
   clear it. The dates do not count: the line says "in this period". A filter the
   page needs does not count either, since it names what the page is about. A
-  table that reads all dates stays, since the line would be untrue of it.
+  table that reads all dates stays, and so does a figure without a date, since
+  the line would be untrue of them.
+- **An empty block is one line on every page, never a box.** A box as large as a
+  chart reads as something broken, and it pushed the figures under it off the
+  screen. The line says "Nothing in this period" only where the page's period
+  moves the block, and "Nothing to show" elsewhere. "Not available right now" is
+  kept for a block that could not be read.
 - **The PDF leaves out whatever has nothing to print**, under a filter and for a
   table of all dates too. Its reader has no filter to clear. A column of zeros
   that is left out on paper leaves a table with rows and nothing to print, and
@@ -1569,3 +1575,33 @@ parent's header, which is also where `ignores` says it is meant to.
 
 Stops being right when anfra answers which filters a metric ignores itself: both
 then read that answer.
+
+## A block that crashes leaves the rest of the page
+
+2026-12-22. A fault in one block's own code, such as a chart that throws, used to
+reach the router, whose one error screen replaced every block, the filters and
+the tabs. `BlockBoundary` (`apps/web/src/pages/blocks/block-boundary.tsx`) now
+stands around each block. The block says "Not available right now" with Try
+again, and the page says once above its sections that a part could not be drawn,
+as it does for a block whose data failed.
+
+It draws the block again when the page's filters, its entity or the block's own
+definition change. A change that breaks the block leaves it broken until the next
+one, so it cannot loop.
+
+Code that did not load, as after an upgrade when an open tab asks for a file that
+is gone, gets "Reload the page" instead. React keeps a failed load for good, so
+only a reload helps. It does not reload by itself: the reader may be in the
+middle of the page. A route's own code still does, once, through the router.
+
+In the export renderer the boundary also reports the error to the window. The
+export then fails at once with `preview_script_failed`. A file has no button to
+press, and one with a part missing would look finished. Before, the renderer's own
+router caught the error and said nothing, so the export waited out its time.
+
+The app sends browser errors nowhere. React writes the caught error to the
+reader's own console, as it did when the router caught it.
+
+Not covered: the page's title, header facts, filters and tabs, which stand outside
+any block. Stops being right when browser errors are collected: the boundary is
+then the place to send one from, without its message, which can hold a figure.

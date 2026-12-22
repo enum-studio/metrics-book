@@ -932,6 +932,40 @@ def test_captured_lint_refuses_file_swap(tmp_path: Path, eval_image: str) -> Non
     assert (tree / "bad.yml").read_bytes() == content.encode()
 
 
+def test_captured_lint_runs_no_python(tmp_path: Path, eval_image: str) -> None:
+    # The real grader: the Python reads the seed, which the sealed DuckDB refuses.
+    # Were it run, the model would compile and the verdict would be a pass.
+    from agent_evals.grader_support import python_through_a_macro
+
+    seed, tree = fresh_solution(tmp_path, "finance_margins", "untouched")
+    swap_settings((seed, tree), "sqlfluff_lint")
+    transform = tree / "transform"
+    format_sql(python_through_a_macro(transform, Path("/seed/stack.yml")))
+    format_sql(transform / "macros/probe_materialization.sql")
+    task = tmp_path / "task"
+    task.mkdir()
+    (task / "grade.py").write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "from metrics_book.agent_evals.harness import task_verdict\n"
+        "task_verdict(True, 'finance_policy', Path(sys.argv[1]))\n"
+    )
+    verdict = run_grader(
+        eval_image,
+        tree,
+        task,
+        tmp_path / "out",
+        resource_prefix() + "-" + uuid.uuid4().hex,
+        seed,
+    )
+    assert verdict["passed"] is False, verdict
+    assert verdict["reasons"] == ["mb_check_failed"], verdict
+    refusal = str(verdict["refusal"])
+    assert refusal.startswith("captured SQL lint failed: SQLFluff did not lint "), (
+        verdict
+    )
+    assert "a sealed compile runs no Python" in refusal, verdict
+
+
 def retyped(block: bytes, kind: bytes, size: int) -> bytes:
     """A tar header block with another type and size, its checksum redone."""
     header = bytearray(block)

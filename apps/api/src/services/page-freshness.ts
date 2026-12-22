@@ -60,5 +60,8 @@ export function mergePageFreshness(
       known.length === metrics.length &&
       known.every(({ complete }) => complete) &&
       ordered.length <= INPUT_LIMIT,
+    ...(known.some(({ live_input_withheld }) => live_input_withheld) && {
+      live_input_withheld: true,
+    }),
   });
 }

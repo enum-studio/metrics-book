@@ -346,7 +346,7 @@ A section stays, with its message, when:
 - a block in it failed to load, or holds something the reader may not see
 - a filter other than the dates is set, since the section may have something without it. A filter the Page needs does not count
 - it has no title, since the line could not name it
-- its table says "All dates" or "Rows from all dates", since the line says "in this period"
+- its table says "All dates" or "Rows from all dates", or it holds figures without a date, since the line says "in this period"
 - it holds a block that is never empty, such as `kpi_tiles` or `prose`, or one drawn by a script that does not listen with `mb.onData`. A table counts as empty when it has no rows, or no value beside its row names; a real zero is a value. A `trend`, `pivot`, `map` or `profit_and_loss` counts as empty when it has no data, and a block with metric or split buttons only when no other choice could hold something. A `map` with a `heat` layer also needs that layer to have no places and no note, and a street map (`places`) never counts as empty
 
 Nothing the reader has seen moves while the Page loads. Sections appear from the top, each once those above it have answered. After a change of dates the Page keeps its sections until all have answered, then changes once. Another split or an unfolded tile leaves the closing line as it is.
@@ -414,11 +414,11 @@ entity_keys:
   fct_late_orders.customer_id: customer
 ```
 
-`mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`), because the key is written in the page's address.
+`mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A key with a policy tag is refused (`policy_tags.entity_key_tagged`), because it is written in the page's address. That holds for the key of every table, column and map with a `link`, declared here or not.
 
-A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key.
+A reader who may not open the linked page gets the block without the link: the page's path is not sent to them. The same holds for a tile's link, the `link` and `links` of a custom block and those of an HTML app: `mb.open` is then refused, as for a page that is not declared.
 
-**Not in 0.5.34:** `mb check` accepts a link on a column there, but the api does not start with it. The fix is planned for 0.5.35.
+A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key:
 
 ```yaml
 - table:
