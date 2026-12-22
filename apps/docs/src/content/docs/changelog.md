@@ -18,11 +18,20 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
+- When a live input of a metric is not shown to the reader, `data_freshness` says so with `live_input_withheld: true`, never which input or its date. The metric page, its dataset, lineage and the Page's freshness list say it in words. The Targets tab then compares a period that is over only once the metric has numbers from after it.
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
 
 **Fixed**
 
+- One chart that crashes no longer replaces the whole Page with an error. Its block says "Not available right now" with a Try again button, and the other blocks, the filters and the tabs stay. Another filter value draws it again too. If the chart's code did not load, as in a tab left open over an upgrade, the button reloads the Page. An export of such a Page fails at once with `preview_script_failed` instead of leaving the chart out.
+- A `custom` block no longer carries the mark for a hidden metric its script only lists, such as the last day with data. The drawing's own figures follow the filter, so the mark warned of nothing. A hidden metric in any other block is still marked, and `mb check` still asks for `ignores`.
+- A wide pivot no longer makes the whole page scroll sideways. A pivot or statement that writes its numbers short keeps each full number as a hidden text for a screen reader, and those of the columns out of sight lay outside the card's own scroll box.
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
+- A saved target no longer publishes over a rollback that landed without being recorded, as when the worker died in between. The save waits for the next chain, as it does after any rollback.
+- A block's picture is no longer cut off at the bottom when it is nearly as tall as the renderer's window, about 730 to 800 px on a phone.
+- A metric that reads a dbt seed no longer says "Known data through" for that alone. A seed changes with a commit and is never behind, so it counts as a known input. The next catalog job after the upgrade corrects it.
+- A list of metrics in a PDF, a PowerPoint or a picture says how much of it is shown, such as 3 of 13 metrics. It no longer draws a "Show all" button nobody can press.
+- A drawing that asks for its height too late keeps standing. A tall one below the fold could be replaced by "Not available right now" as the reader scrolled to it.
 
 ## 0.5.34 (2026-12-22)
 

@@ -4,6 +4,7 @@ import { DataRow, DataTable } from "../../../shell/data-table";
 import { sentence } from "../../../shell/text";
 import { useCsvLines } from "../block-csv";
 import type { BlockProps } from "../types";
+import { ShowAll } from "../show-all";
 import { BlockEmpty } from "../state";
 import {
   allMetrics,
@@ -115,18 +116,13 @@ function MetricList({
         </DataTable>
       )}
       {metrics.length > show && (
-        <button
-          type="button"
-          className="mb-button mt-3"
-          aria-expanded={expanded}
-          onClick={() => {
-            setExpanded(!expanded);
-          }}
-        >
-          {expanded
-            ? `Show the first ${String(show)}`
-            : `Show all ${String(metrics.length)}`}
-        </button>
+        <ShowAll
+          show={show}
+          total={metrics.length}
+          expanded={expanded}
+          onChange={setExpanded}
+          className="mt-3"
+        />
       )}
     </>
   );

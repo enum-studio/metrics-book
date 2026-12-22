@@ -491,4 +491,17 @@ it("merges the oldest build and loads, and an unknown build stays unknown", () =
     mergePageFreshness(["metric:a.x", "metric:a.z"], found, now),
   ).toMatchObject({ transformed_at: null, complete: false });
   expect(mergePageFreshness(["metric:a.z"], found, now)).toBeUndefined();
+  // One metric with a live input left out is enough for the page to say so.
+  const told = new Map(
+    [...found].map(([id, evidence]) => [
+      id,
+      id === "metric:a.y"
+        ? { ...evidence, live_input_withheld: true as const }
+        : evidence,
+    ]),
+  );
+  expect(
+    mergePageFreshness(["metric:a.x", "metric:a.y"], told, now)
+      ?.live_input_withheld,
+  ).toBe(true);
 });

@@ -1440,7 +1440,7 @@ describe("a column pasted down the year", () => {
     });
     const december = async (
       inputs: ReturnType<typeof input>[],
-      { complete = true, latest = "2026-12-01" } = {},
+      { complete = true, latest = "2026-12-01", withheld = false } = {},
     ) => {
       const total = actuals([
         ["2026-11-01", 1000],
@@ -1453,7 +1453,13 @@ describe("a column pasted down the year", () => {
         { trend: total },
       );
       went(null, "2027-01-05", { "": latest });
-      Object.assign(metric, { data_freshness: { complete, inputs } });
+      Object.assign(metric, {
+        data_freshness: {
+          complete,
+          inputs,
+          ...(withheld && { live_input_withheld: true }),
+        },
+      });
       try {
         await show({ year: 2026 }, { now: JANUARY });
         expect(monthCell("Variance", 11)).toContain("100");
@@ -1466,7 +1472,7 @@ describe("a column pasted down the year", () => {
     const stopped = input("2026-12-28T03:00:00Z");
     const copy = input("2026-12-10T03:00:00Z", true);
 
-    // An input that is not traced, such as a dbt seed, leaves `complete` false.
+    // A part of the upstream that is not traced leaves `complete` false.
     it.each([true, false])(
       "compares it once every live load is past it (complete: %s)",
       async (complete) => {
@@ -1482,6 +1488,15 @@ describe("a column pasted down the year", () => {
         );
       },
     );
+
+    it("holds it back for a live input that is not shown, until January has rows", async () => {
+      const hidden = { complete: false, withheld: true };
+      for (const inputs of [[recent, copy], []])
+        expect(await december(inputs, hidden)).toBe("Load time unknown");
+      expect(
+        await december([recent], { ...hidden, latest: "2027-01-01" }),
+      ).toContain("-100");
+    });
 
     it("compares it when a table is only quiet, since January has rows", async () => {
       const latest = "2027-01-01";
