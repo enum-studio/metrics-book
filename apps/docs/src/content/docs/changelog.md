@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Added**
+
+- A list can open an entity page when its key column has another name. Declare it in `semantic/metric_values.yml`, as `entity_keys: {fct_late_orders.customer_id: customer}`, and a table with those rows, or a map with those points, takes `link: customers/[customer]`. `mb check` asks for proof that it is the same key: the dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`). The page decides who may open it, as before.
 
 ## 0.5.32 (2026-12-22)
 
