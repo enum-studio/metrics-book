@@ -211,6 +211,7 @@ def destination(
 ) -> "Destination[Any, Any]":
     """dlt's own DuckLake destination. Its `duckdb` destination also opens a lake,
     but writes an upsert's deletes as DuckLake does not take them."""
+    import metrics_book.dlt_json  # noqa: F401
     from metrics_book_runner.warehouses.duckdb_pipeline import DucklakeDestination
 
     # isort: split
