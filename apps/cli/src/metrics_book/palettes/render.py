@@ -4,7 +4,15 @@ mb fmt writes into each report, and the palette.css the web app reads."""
 import re
 
 from metrics_book.kit import block as kit
-from metrics_book.palettes import GRADIENT_ROLES, ROLES, Palette
+from metrics_book.palettes import (
+    GRADIENT_ROLES,
+    ROLES,
+    SELECTED_ROLES,
+    SIDEBAR_ROLES,
+    Palette,
+    panel,
+    sidebar,
+)
 
 START = "/* palette "
 END = "/* palette end */"
@@ -229,15 +237,58 @@ def block(name: str, palette: Palette) -> str:
     )
 
 
+def _sidebar_rules(palette: Palette) -> list[str]:
+    """The sidebar's own colours, none when the palette sets none. In light mode they
+    hold on the sidebar and the phone's top bar, which is drawn as part of it; in dark
+    mode on the sidebar alone, and the bar takes the page's roles. A dark rail carries
+    `.dark` itself in light mode, and the phone's menu opens inside such a bar, so dark
+    mode is named by the root's class. The sidebar's page is its own surface: its
+    tooltips write in it."""
+    lines: list[str] = []
+
+    def rule(selector: str, values: dict[str, str]) -> None:
+        lines.append(f"{selector} {{")
+        lines.extend(f"  --mb-{name}: {value};" for name, value in values.items())
+        lines.append("}")
+
+    def own(mode: str) -> dict[str, str]:
+        found = sidebar(palette[mode])
+        values = {"page": found["surface"]}
+        values |= {role: found[role] for role in SIDEBAR_ROLES}
+        # `initial` leaves a property unset, so the current item falls back to the
+        # look's nav_item, whatever the other mode sets.
+        for role in SELECTED_ROLES:
+            values[f"sidebar-{role}"] = found.get(role, "initial")
+        values["sidebar-selected-icon"] = (
+            "var(--mb-accent)" if "selected" in found else "initial"
+        )
+        return values
+
+    if not all(sidebar(colours) for colours in palette.values()):
+        return lines
+    if "light" in palette:
+        rule(".look-rail", own("light"))
+    if "dark" in palette:
+        if "light" in palette:
+            bar = {r: palette["dark"][r] for r in ("page", *SIDEBAR_ROLES)}
+            rule(":root.dark .look-rail", bar)
+            rule(":root.dark .navigation-sidebar", own("dark"))
+        else:
+            rule(".navigation-sidebar", own("dark"))
+        if night := panel(palette):
+            rule(".night", night)
+    return lines
+
+
 def stylesheet(palette: Palette, offered: tuple[str, ...] | None = None) -> str:
     """The same properties as palette.css, with no markers, and the gradient's
     two ends, which only the app draws. offered are the modes the project offers,
     every mode of palette unless given. Under light only, a palette that also has
     dark (brand.look.drawn_modes: a dark rail or the sign-in brand panel) keeps
     those roles, the gradient's included, under `.dark`, and nothing follows the
-    system into dark."""
+    system into dark. The sidebar's own colours follow (_sidebar_rules)."""
     roles = (*ROLES, *GRADIENT_ROLES)
-    lines = _rules(palette, "", roles)
+    lines = _rules(palette, "", roles) + _sidebar_rules(palette)
     if len(palette) == 1 or len(offered or palette) == 1:
         return "\n".join(lines) + "\n"
     lines += ["@media (prefers-color-scheme: dark) {", "  :root:not([data-theme]) {"]

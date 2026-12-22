@@ -1174,11 +1174,11 @@ table on one row. The first number of one product stood 557 px down the page at
   not hold. The query states neither a period nor the page's filters: an order's
   status is true on a day nothing was sold. A metric is read for the page's period
   and filters, as its tile is.
-- **An export keeps its own bounds, also for the header.** Each of its queries carries
-  the export's filters, and its periods on every dataset the page reads a metric of
-  (`docs/security/threat_model.md`, page exports). For an entity with no row
-  inside them a file leaves the facts out, and never writes "None". The file is
-  titled with the key when none of its own datasets hold the name.
+- **A file says of the entity what the screen says.** Its page read answers the name,
+  the status and the facts by the entity's key alone, as the export recorded that
+  query (`docs/security/threat_model.md`, page exports), so an entity with no row in
+  the period keeps them. Every other query carries the export's filters and periods.
+  The file is titled with the key when none of its own datasets hold the name.
 - **Access is the block's.** A reader who may not query the header's dataset gets
   no header, a metric of another dataset is left out alone, a metric withheld
   from them says so in its place, and a masked field shows masked. Markdown,
@@ -1208,7 +1208,13 @@ what the entity has, numbered without a gap, and names the rest in one line.
   something without the filter, and the reader needs the message that offers to
   clear it. The dates do not count: the line says "in this period". A filter the
   page needs does not count either, since it names what the page is about. A
-  table that reads all dates stays, since the line would be untrue of it.
+  table that reads all dates stays, and so does a figure without a date, since
+  the line would be untrue of them.
+- **An empty block is one line on every page, never a box.** A box as large as a
+  chart reads as something broken, and it pushed the figures under it off the
+  screen. The line says "Nothing in this period" only where the page's period
+  moves the block, and "Nothing to show" elsewhere. "Not available right now" is
+  kept for a block that could not be read.
 - **The PDF leaves out whatever has nothing to print**, under a filter and for a
   table of all dates too. Its reader has no filter to clear. A column of zeros
   that is left out on paper leaves a table with rows and nothing to print, and

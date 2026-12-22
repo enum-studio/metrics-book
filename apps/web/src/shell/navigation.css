@@ -3,6 +3,21 @@
   background-color: var(--mb-surface);
 }
 
+/* In dark mode, on a page with no inset, the phone's top bar and the filters
+   belong to the page: on `surface` they would read as one more card, or as the
+   sidebar running on over the top. `:where` keeps the glass material's grounds. */
+.dark:where([data-page-inset="none"]) header.look-rail,
+.dark:where([data-page-inset="none"]) .filter-bar,
+.dark:where([data-page-inset="none"]) .filter-actions,
+.dark:where([data-page-inset="none"])
+  .page-controls:has(> [data-dashboard-filters]) {
+  background-color: var(--mb-page);
+}
+
+.dark:where([data-page-inset="none"]) .filter-bar .chip:not(.on, :hover) {
+  background-color: transparent;
+}
+
 .navigation-sidebar nav[aria-label="Pages"] section + section {
   margin-block-start: var(--space-2);
 }
@@ -12,9 +27,11 @@
   line-height: 1.2;
 }
 
+/* A palette's sidebar may name the current item's ground and text (`selected`,
+   palette.css); unset, the look's nav_item draws it. */
 .navigation-sidebar nav a[aria-current="page"] {
-  color: var(--mb-accent);
-  background-color: var(--mb-nav-highlight);
+  color: var(--mb-sidebar-selected-ink, var(--mb-accent));
+  background-color: var(--mb-sidebar-selected, var(--mb-nav-highlight));
   font-weight: 550;
 }
 
@@ -28,8 +45,8 @@
 :root[data-nav-item="filled"]
   .navigation-sidebar
   .nav-row[aria-current="page"] {
-  color: var(--mb-accent-ink);
-  background-color: var(--mb-accent);
+  color: var(--mb-sidebar-selected-ink, var(--mb-accent-ink));
+  background-color: var(--mb-sidebar-selected, var(--mb-accent));
 }
 
 /* Its secondary text and icons too; a count keeps its own colours, reversed below. */
@@ -42,6 +59,18 @@
   .nav-row[aria-current="page"]
   :is(span, svg):not(.badge, .alerts-bell-count) {
   color: inherit;
+}
+
+/* On a ground of the palette's own its icon keeps the accent. */
+:root[data-nav-item="filled"]
+  .navigation-sidebar:not(:has(.nav-row[aria-current="page"]))
+  .nav-item[aria-current="page"]:not(.nav-account, .nav-search)
+  svg:not(.badge, .alerts-bell-count),
+:root[data-nav-item="filled"]
+  .navigation-sidebar
+  .nav-row[aria-current="page"]
+  svg:not(.badge, .alerts-bell-count) {
+  color: var(--mb-sidebar-selected-icon, inherit);
 }
 
 /* A badge is drawn on the accent, so on the filled row it turns over. */

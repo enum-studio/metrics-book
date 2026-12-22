@@ -8,6 +8,7 @@ from dev_support import FakeExecutor
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.sizing import POSTGRES_SETTINGS
 
 
 @pytest.fixture
@@ -88,6 +89,24 @@ def test_railway_builds_five_images_with_platform_and_no_password_arguments(
     assert "BASE_IMAGE=" + compose["services"]["postgres"]["image"] in builds[-1].argv
 
 
+def without_sizing(command: list[str]) -> list[str]:
+    """Compose's Postgres command less the memory settings `mb sizing` writes.
+
+    Railway has no `mb sizing`, and the image's CMD cannot read a variable: a shell
+    in front of it would skip the entrypoint's first start. A fixed value there would
+    also win over one an operator sets in the database. So the image leaves them to
+    Postgres, whose own defaults compose falls back to. Any other difference fails.
+    """
+    settings = [
+        f"{name}=${{{variable}:-{default}}}"
+        for name, (variable, default) in POSTGRES_SETTINGS.items()
+    ]
+    start = command.index(settings[0]) - 1
+    end = start + 2 * len(settings)
+    assert command[start:end] == [part for each in settings for part in ("-c", each)]
+    return command[:start] + command[end:]
+
+
 def test_postgres_and_cerbos_start_with_the_compose_arguments(
     repo_root: Path,
 ) -> None:
@@ -99,7 +118,10 @@ def test_postgres_and_cerbos_start_with_the_compose_arguments(
             for line in text.splitlines()
             if line.startswith("CMD ")
         )
-        assert json.loads(command) == compose["services"][service]["command"]
+        expected = compose["services"][service]["command"]
+        if service == "postgres":
+            expected = without_sizing(expected)
+        assert json.loads(command) == expected
 
     anfra = (repo_root / "stack/project/anfra.Dockerfile").read_text()
     assert "ENV ANFRA_HIDE_ERROR_CAUSES=0" in anfra

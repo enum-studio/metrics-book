@@ -96,6 +96,26 @@ describe("the chart theme", () => {
     });
   });
 
+  it("draws the brand's dark tooltip dark in both modes, whatever the look's is", () => {
+    const element = painted();
+    element.setAttribute("data-chart-tooltip", "dark");
+    element.setAttribute("data-tooltip", "inverse");
+    element.style.setProperty("--mb-tooltip-ground", "value-of-ink");
+    element.style.setProperty("--mb-tooltip-ink", "value-of-surface");
+    // In light mode the ink is the dark colour, in dark mode the raised surface.
+    expect(readChartTheme(element).tooltip).toEqual({
+      ground: "value-of-ink",
+      ink: "value-of-surface",
+      border: "value-of-ink",
+    });
+    element.classList.add("dark");
+    expect(readChartTheme(element).tooltip).toEqual({
+      ground: "value-of-surface-raised",
+      ink: "value-of-ink",
+      border: "value-of-border",
+    });
+  });
+
   it("is read once for every chart, and again when the root changes", () => {
     const element = painted();
     document.body.append(element);

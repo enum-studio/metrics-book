@@ -643,3 +643,36 @@ print(json.dumps(dict(private=private, raw=raw, versions=versions)))
         )
     finally:
         cleanup_commands([["docker", "rm", "-f", name]], CORE)
+
+
+def python_through_a_macro(transform: Path, read: Path) -> Path:
+    """A model whose macro has dbt run Python in its own process at compile.
+
+    dbt lets a macro named like a materialization submit Python. The Python reads
+    a file DuckDB may not open and leaves its size in a table, which the model
+    then reads back: it compiles only if the Python ran and read the file."""
+    code = (
+        "from pathlib import Path\\n"
+        "class dbtObj:\\n"
+        "    def __init__(self, load): pass\\n"
+        "def model(dbt, con):\\n"
+        f"    size = len(Path('{read}').read_bytes())\\n"
+        "    con.execute(f'create temp table python_read as select {size} as size')\\n"
+        "def materialize(df, con): pass\\n"
+    )
+    macro = transform / "macros/probe_materialization.sql"
+    macro.parent.mkdir(exist_ok=True)
+    macro.write_text(
+        "{% macro probe_materialization() %}\n"
+        "{% call statement('probe', language='python') %}"
+        f'{{{{ "{code}" }}}}'
+        "{% endcall %}\n{% endmacro %}\n"
+    )
+    model = transform / "models/probe_python.sql"
+    model.write_text(
+        "{% if execute %}{% do probe_materialization() %}"
+        "{% if run_query('select size from python_read').columns[0].values()[0] == 0 %}"
+        "{{ exceptions.raise_compiler_error('the file was empty') }}{% endif %}"
+        "{% endif %}\nselect 1 as probe_value\n"
+    )
+    return model

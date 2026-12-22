@@ -1235,11 +1235,30 @@ it("describes the date scope of empty rows", async () => {
       (state) => state.textContent,
     ),
   ).toEqual([
-    expect.stringContaining("No rows across all dates."),
-    expect.stringContaining("No rows across all dates."),
-    expect.stringContaining("No rows across all dates."),
-    expect.stringContaining("No rows in this period."),
+    "Nothing to show",
+    "Nothing to show",
+    "Nothing to show",
+    "Nothing in this period",
   ]);
+});
+
+it("does not blame the period where none of a table's datasets has a date", async () => {
+  const lines = () =>
+    [...document.querySelectorAll("[data-empty-state]")].map(
+      (state) => state.textContent,
+    );
+  for (const [dates, line] of [
+    [{ shop: null }, "Nothing to show"],
+    [{ shop: "shop.day" }, "Nothing in this period"],
+    [{ shop: null, stock: "stock.day" }, "Nothing in this period"],
+  ] as const) {
+    await showTables([PLAIN], () => ({
+      ...answerOf([]),
+      behind: { dataset: "shop", dates, groups: [] },
+    }));
+    expect(lines()).toEqual([line]);
+    close();
+  }
 });
 
 it("says which dates a table covers, and opens on a period its page no longer offers", async () => {
