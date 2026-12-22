@@ -107,10 +107,15 @@ export function useTopLayer(
  * With `action` it stands where a button the reader cannot use would: the
  * button's words, drawn disabled, and the text says why. It stays in the tab
  * order, so the reason reaches the keyboard and a finger too.
+ *
+ * With `icon` it is a mark that says something of the figure it stands beside,
+ * and `about` is the whole of what it says.
  */
 export function Hint({
   about,
   action,
+  icon,
+  tabIndex,
   children,
   description,
 }: {
@@ -118,6 +123,10 @@ export function Hint({
   about: string;
   /** The words of the button this stands in for; `about` is then its whole name. */
   action?: string;
+  /** Drawn in place of the (?); `about` is then the button's whole name. */
+  icon?: ReactNode;
+  /** -1 where the text repeats what a screen reader already has elsewhere. */
+  tabIndex?: number;
   /** One to three sentences. Links are fine: the keyboard reaches them after the button. */
   children: ReactNode;
   /** The same words as plain text for screen readers; needed when `children` is not a string. */
@@ -207,7 +216,10 @@ export function Hint({
         type="button"
         data-hint
         className={action === undefined ? "hint-button" : "mb-button"}
-        aria-label={action === undefined ? `About ${about}` : about}
+        tabIndex={tabIndex}
+        aria-label={
+          action === undefined && icon === undefined ? `About ${about}` : about
+        }
         aria-disabled={action !== undefined || undefined}
         aria-expanded={open}
         aria-controls={open ? `${id}-text` : undefined}
@@ -235,7 +247,7 @@ export function Hint({
           show();
         }}
       >
-        {action ?? (
+        {action ?? icon ?? (
           <CircleHelp size={15} strokeWidth={1.75} aria-hidden="true" />
         )}
       </button>

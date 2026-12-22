@@ -679,6 +679,110 @@ it("draws the icon a project names, and the guessed one when it names none", asy
   );
 });
 
+/** A shell whose Margin page has two sub pages, beside the open Sales overview. */
+const foldShell = (): Shell => {
+  const shell = structuredClone(SHELL);
+  shell.groups[0]?.pages.push({
+    path: "sales/margin",
+    title: "Margin",
+    kind: "dashboard",
+    subpages: [
+      { path: "sales/margin/by-market", title: "By market", tab: "By market" },
+      { path: "sales/margin/bridge", title: "Bridge", tab: "Bridge" },
+    ],
+    badge: null,
+    icon: null,
+  });
+  return shell;
+};
+const marginToggle = () => {
+  const toggle = rail().querySelector<HTMLButtonElement>(
+    'button[aria-label="Show pages of Margin"]',
+  );
+  if (toggle === null) throw new Error("no sub pages toggle");
+  return toggle;
+};
+const marginTabs = () =>
+  [...rail().querySelectorAll("nav[aria-label=Pages] li li a")].map((link) =>
+    link.getAttribute("href"),
+  );
+
+it("folds a page's sub pages until the reader opens them, without leaving the page", async () => {
+  const { router } = await openAt("/pages/sales/overview", (cache) => {
+    cache.setQueryData(shellQuery.queryKey, foldShell());
+  });
+  const toggle = marginToggle();
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  const list = document.getElementById(
+    toggle.getAttribute("aria-controls") ?? "",
+  );
+  expect(list?.hidden).toBe(true);
+  expect(marginTabs()).toEqual([]);
+  await act(async () => {
+    toggle.click();
+    await router.invalidate();
+  });
+  expect(router.state.location.pathname).toBe("/pages/sales/overview");
+  expect(marginToggle().getAttribute("aria-expanded")).toBe("true");
+  expect(
+    document.getElementById(marginToggle().getAttribute("aria-controls") ?? "")
+      ?.hidden,
+  ).toBe(false);
+  expect(marginTabs()).toEqual([
+    "/pages/sales/margin/by-market",
+    "/pages/sales/margin/bridge",
+  ]);
+  act(() => {
+    marginToggle().click();
+  });
+  expect(marginToggle().getAttribute("aria-expanded")).toBe("false");
+  expect(marginTabs()).toEqual([]);
+});
+
+it("opens the sub pages of the page the reader is on, and of a sub page's parent", async () => {
+  const { router } = await openAt("/pages/sales/margin/bridge", (cache) => {
+    cache.setQueryData(shellQuery.queryKey, foldShell());
+  });
+  expect(marginToggle().getAttribute("aria-expanded")).toBe("true");
+  expect(
+    rail()
+      .querySelector("a[href='/pages/sales/margin/bridge']")
+      ?.getAttribute("aria-current"),
+  ).toBe("page");
+  // The reader may fold it where they are; opening the page shows them again.
+  act(() => {
+    marginToggle().click();
+  });
+  expect(marginTabs()).toEqual([]);
+  await act(async () => {
+    rail()
+      .querySelector<HTMLAnchorElement>("a[href='/pages/sales/margin']")
+      ?.click();
+    await router.invalidate();
+  });
+  expect(router.state.location.pathname).toBe("/pages/sales/margin");
+  expect(marginToggle().getAttribute("aria-expanded")).toBe("true");
+  expect(marginTabs()).toHaveLength(2);
+});
+
+it("leaves the fold out of the compact rail", async () => {
+  await openAt("/pages/sales/margin", (cache) => {
+    cache.setQueryData(shellQuery.queryKey, foldShell());
+  });
+  act(() => {
+    rail()
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="Collapse the navigation"]',
+      )
+      ?.click();
+  });
+  expect(
+    rail().querySelector('button[aria-label="Show pages of Margin"]'),
+  ).toBeNull();
+  expect(marginTabs()).toEqual([]);
+  expect(rail().querySelector("a[href='/pages/sales/margin']")).not.toBeNull();
+});
+
 const page = (path: string, subpages: string[] = []) => ({
   path,
   title: path,

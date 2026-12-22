@@ -49,7 +49,7 @@ Stops being right when a full suite runs before every tag.
 
 Until 0.5.32 no workflow ran the web's unit tests, and three files were red on `main` at that release. `look_tokens.test.ts` and `kit-specimen.test.tsx` read files and take about 5 seconds, so they also run on every pull request, in the preview bundle's job. `link-card-browser.test.tsx` opens a browser, so only the server run finds one like it.
 
-Measured on 22 December 2026: the job on GitHub took 203 seconds, 158 of them tests, beside a TypeScript job of 208 seconds, so the check set takes no longer than before. The 43 browser files took 395 seconds with 4 workers on a test server under load. That run found two tests that failed only on a busy machine, `link-card-browser` and `open_security_test`; both now wait for the state they need. A browser test that fails there is a bug in the test or the app, not a reason to run it again until it passes.
+Measured on 22 December 2026: the job on GitHub took 203 seconds, 158 of them tests, beside a TypeScript job of 208 seconds, so the check set takes no longer than before. The 43 browser files took 395 seconds with 4 workers on a test server under load. That run found two tests that failed only on a busy machine, `link-card-browser` and `open_security_test`; both got an extra wait, which has not been proven under load yet. A browser test that fails there is a bug in the test or the app, not a reason to run it again until it passes.
 
 Stops being right when the browser half fits the release checks' time.
 

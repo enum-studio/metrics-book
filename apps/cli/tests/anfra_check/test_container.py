@@ -219,6 +219,7 @@ def test_a_server_that_ignores_sigterm_is_killed(
 ENTRYPOINTS = [
     ("metrics_book.anfra_check.__main__", "check_root"),
     ("metrics_book.checks.metric_values", "check_root"),
+    ("metrics_book.checks.page_reach", "check_root"),
     ("metrics_book.template_semantics.__main__", "check_semantic"),
 ]
 

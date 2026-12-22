@@ -277,8 +277,15 @@ it.each([false, true])(
     // Open, the menu holds a small "Team" above the team's name.
     if (collapsed) expect(closed.row).toBe(item.row);
     else expect(closed.row).toBeGreaterThan(item.row);
-    // A sub page is one pixel smaller. The collapsed rail leaves it out.
+    // A sub page is one pixel smaller, once its page's fold is open. The
+    // collapsed rail leaves it and the fold out.
+    const fold = rail.getByRole("button", {
+      name: "Show pages of Sales overview",
+    });
+    expect(await fold.count()).toBe(collapsed ? 0 : 1);
     const mix = rail.getByRole("link", { name: "Mix" });
+    expect(await mix.count()).toBe(0);
+    if (!collapsed) await fold.click();
     expect(await mix.count()).toBe(collapsed ? 0 : 1);
     if (!collapsed)
       expect(await mix.evaluate((row) => getComputedStyle(row).fontSize)).toBe(
@@ -334,8 +341,10 @@ it.each([200, 232, 480])(
     const column = page.locator("aside.navigation-sidebar");
     const logo = column.locator('img[alt="Acme Metrics"]');
     await expect
-      .poll(() =>
-        logo.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+      .poll(
+        () => logo.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+        // The logo loads after the page: a busy machine takes over a second.
+        { timeout: 10_000 },
       )
       .toBe(160);
     const row = await column.evaluate((side) => {
@@ -380,3 +389,51 @@ it("names a compact rail's icon in front of the page, right beside it", async ()
   await expect.poll(() => tip.isVisible()).toBe(false);
   await page.context().close();
 });
+
+// A page's sub pages start folded under a chevron that opens them in place, in
+// the open sidebar at 1280 and in the phone menu at 375 alike.
+it.each([1280, 375])(
+  "folds a page's sub pages under a chevron that opens them without leaving the page, at %i px",
+  async (width) => {
+    const page = await open("/catalog", FILLED, { groups: GROUPS });
+    await page.setViewportSize({ width, height: 812 });
+    const nav =
+      width < 1024
+        ? page.getByRole("dialog", { name: "Navigation" })
+        : page.locator("aside.navigation-sidebar");
+    if (width < 1024)
+      await page.getByRole("button", { name: "Open the navigation" }).click();
+    const fold = nav.getByRole("button", {
+      name: "Show pages of Sales overview",
+    });
+    await fold.waitFor();
+    expect(await fold.getAttribute("aria-expanded")).toBe("false");
+    expect(await nav.getByRole("link", { name: "Mix" }).count()).toBe(0);
+    await fold.click();
+    expect(await fold.getAttribute("aria-expanded")).toBe("true");
+    await nav.getByRole("link", { name: "Mix" }).waitFor();
+    expect(new URL(page.url()).pathname).toBe("/catalog");
+    // The chevron sits on its page's row, inside the menu, with nothing to
+    // scroll sideways.
+    const row = await nav
+      .getByRole("link", { name: "Sales overview" })
+      .boundingBox();
+    const chevron = await fold.boundingBox();
+    const menu = await nav.boundingBox();
+    if (row === null || chevron === null || menu === null)
+      throw new Error("The menu is not drawn");
+    expect(chevron.y + chevron.height / 2).toBeGreaterThan(row.y);
+    expect(chevron.y + chevron.height / 2).toBeLessThan(row.y + row.height);
+    expect(chevron.x + chevron.width).toBeLessThanOrEqual(
+      menu.x + menu.width + 0.5,
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await fold.press("Enter");
+    expect(await fold.getAttribute("aria-expanded")).toBe("false");
+    await page.context().close();
+  },
+);

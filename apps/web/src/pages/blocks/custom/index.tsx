@@ -33,6 +33,7 @@ import {
 } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
 import { BlockToolsHint } from "../../hint";
+import { BlockReach } from "../../reach";
 import { DownloadText, useCsvOffered } from "../download-csv";
 import { fileName } from "../block-image";
 import { DownloadMenu } from "../download-menu";
@@ -587,6 +588,7 @@ export function CustomFrame({
           data-tools
           className="flex items-center justify-end gap-2 empty:hidden"
         >
+          <BlockReach />
           {error === undefined &&
             (file === null ? (
               <DownloadMenu />

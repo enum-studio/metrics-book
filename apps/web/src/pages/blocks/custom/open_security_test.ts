@@ -27,9 +27,7 @@ const SCRIPT = `
   other.textContent = "Open admin";
   other.onclick = () => { void call("undeclared", "A", "admin"); };
   document.body.append(button, member, other);
-  // Marked once answered, so a test can tell this document's call from the
-  // same message of the drawing before it.
-  void call("load", "A/B 50%").then(() => { document.body.dataset.asked = "yes"; });
+  void call("load", "A/B 50%");
 `;
 
 it("opens the declared entity page at its own address from one click, keeping the filters, and Back returns", async () => {
@@ -114,17 +112,29 @@ it("opens the declared entity page at its own address from one click, keeping th
       "/pages/stores/A%2FB 50%25",
     );
     expect(address.search).toBe("?country=DK");
+    // Back draws the list anew, and its call at load says so too. Heard here,
+    // that message cannot pass for the reloaded drawing's below: a click looked
+    // for before the drawing is there is a press held as it arrives, which
+    // opens nothing.
+    const redrawn = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("open load: "),
+    });
     await page.goBack();
+    await redrawn;
     await page.locator("main[data-page='stores/list']").waitFor();
     expect(page.url()).toBe(list);
 
     // A second declared page opens the same way, from its own click.
-    // Back drew the list anew and may still say its load; only the reloaded
-    // drawing carries the mark.
+    const reloaded = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("open load: "),
+    });
     await page.goto(list);
-    const drawing = page.frameLocator("iframe").frameLocator("iframe");
-    await drawing.locator('body[data-asked="yes"]').waitFor();
-    await drawing.getByRole("button", { name: "Open member" }).click();
+    await reloaded;
+    await page
+      .frameLocator("iframe")
+      .frameLocator("iframe")
+      .getByRole("button", { name: "Open member" })
+      .click();
     await page.locator("main:not([data-page='stores/list'])").waitFor();
     expect(await page.locator("main").first().getAttribute("data-page")).toBe(
       "people/M 1",

@@ -206,6 +206,84 @@ it("parses an answer, a refusal, a stop line and the done line", () => {
   ).toThrow(ApiError);
 });
 
+it("reads what the figures do not follow from the done line, without an entry it cannot read", () => {
+  const figure = {
+    block: "1.0",
+    dataset: "sales",
+    metric: "partners",
+    field: "markets.market",
+  };
+  const done = (unapplied?: unknown) =>
+    parseLine(JSON.stringify({ done: true, queries: 1, unapplied }));
+  // A reader who sees the fields masked is told no field and no filter.
+  const masked = { block: "1.0", dataset: "sales", metric: "partners" };
+  expect(
+    done([
+      { ...figure, kind: "filter", filter: "market" },
+      { ...figure, kind: "period", filter: "period" },
+      { ...figure, kind: "rows" },
+      { ...masked, kind: "filter" },
+      { ...masked, kind: "rows" },
+      // A kind this page does not know, no metric, no entry.
+      { ...figure, kind: "currency" },
+      { ...figure, kind: "rows", metric: 1 },
+      "market",
+    ]),
+  ).toEqual({
+    kind: "done",
+    queries: 1,
+    unapplied: [
+      { ...figure, kind: "filter", filter: "market" },
+      { ...figure, kind: "period" },
+      { ...figure, kind: "rows" },
+      { ...masked, kind: "filter" },
+      { ...masked, kind: "rows" },
+    ],
+  });
+  // An older api sends none, and a list in another shape is none.
+  for (const none of [undefined, [], {}, "market", [null]])
+    expect(done(none)).toEqual({ kind: "done", queries: 1 });
+});
+
+it("starts a new read of the page without what the last one's figures did not follow", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const observer = new QueryObserver(
+    client,
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
+  const unsubscribe = observer.subscribe(() => undefined);
+  const entry = {
+    block: "0.0",
+    dataset: "sales",
+    metric: "partners",
+    field: "markets.market",
+    kind: "filter",
+    filter: "market",
+  };
+  const first = await started(reads, 0);
+  first.write(line({ done: true, queries: 1, unapplied: [entry] }));
+  first.close();
+  await vi.waitFor(() => {
+    expect(client.getQueryData(KEY)?.phase).toBe("done");
+  });
+  expect(client.getQueryData(KEY)?.unapplied).toEqual([entry]);
+  await vi.waitFor(() => {
+    expect(client.isFetching()).toBe(0);
+  });
+  void observer.refetch();
+  const second = await started(reads, 1);
+  expect(client.getQueryData(KEY)?.phase).toBe("reading");
+  expect(client.getQueryData(KEY)?.unapplied).toBeUndefined();
+  second.write(line({ done: true, queries: 1 }));
+  second.close();
+  await vi.waitFor(() => {
+    expect(client.getQueryData(KEY)?.phase).toBe("done");
+  });
+  expect(client.getQueryData(KEY)?.unapplied).toBeUndefined();
+  unsubscribe();
+});
+
 const ALERT = {
   rule: "sales_down",
   severity: "warning",

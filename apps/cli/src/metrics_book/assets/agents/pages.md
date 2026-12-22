@@ -84,6 +84,11 @@ A dimension filter in `shell.yml` may set `default: DK`, one value: each page th
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
 value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
+Every figure must follow the page's dimension filters, its entity and its own rows:
+`mb check` asks anfra and refuses a metric they do not reach
+(`pages.filter_unreached`, `pages.rows_unreached`). Move it to another page or add
+the join. Only when it is meant to stay whole, write
+`ignores: {number_of_partners: [market]}` on the block; the page still marks it.
 In the web app a dimension filter's list holds only values that fit the other
 chosen filters on the same rows (its model, or one reached many to one);
 `narrowed: false` on the `shell.yml` filter lists every value. Where two filters
