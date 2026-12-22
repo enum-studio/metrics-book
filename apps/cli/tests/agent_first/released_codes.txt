@@ -399,6 +399,9 @@ pages.book_group_repeated
 pages.book_too_long
 pages.breakdown_not_offered
 pages.bridge_needs_sum
+pages.click_filter_dimension
+pages.click_filter_unknown
+pages.click_filter_with_link
 pages.column_label_empty
 pages.column_label_long
 pages.column_role_needs_draw

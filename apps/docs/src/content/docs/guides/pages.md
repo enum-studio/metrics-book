@@ -535,6 +535,29 @@ It refuses what it cannot prove:
 - `pages.where_is_breakdown`: a column's `where` is on the finer dimension itself, so every other part would be empty.
 - `pages.table_breakdown_unsupported`: `segments`, `actions`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
 
+## Narrow the Page from a table row
+
+Give a table `filter:` with the name of a filter of `shell.yml`, and a press on a row's name narrows the whole Page to that row, as choosing it in the filter bar would:
+
+```yaml
+filters: [market, period]
+sections:
+  - blocks:
+      - table:
+          rows: dim_markets.market_name
+          columns: [net_sales]
+          filter: market
+```
+
+- The press sets the filter to the row's value, the stored one and not its label, and a second press on the same row takes the filter off. The row that holds the filter is marked pressed.
+- It is the filter bar's own value. The chip shows it and can change or remove it, every block of the Page reads it, a link or a saved view carries it, and Back undoes the press. Every other value in the address stays.
+- The Page must list the filter, and `rows` must be the filter's dimension. `mb check` refuses a filter the Page does not list (`pages.click_filter_unknown`) and one on another dimension (`pages.click_filter_dimension`), and suggests the one that fits.
+- With a list of `rows`, write `filter` in the entry it belongs to, such as `{dimension: dim_markets.market_name, button: Market, filter: market}`.
+- A row either opens an entity Page or narrows this one: `filter` beside `link` is refused (`pages.click_filter_with_link`).
+- A press only narrows, to a row the reader already sees. A row with no value, or whose value is masked for the reader, has no button. The rows behind a number still open as before.
+- A drawn table (`draw`) does not offer it yet. One that listens with `mb.onData` and has a `link` opens a row's Page with `mb.open(key)` (`Anfra.block.open(key)` in the SDK) when the reader presses.
+- In an HTML report the same idea is `app.mapCrossFilter`, as `mb help reports` describes.
+
 ## Show places on a map
 
 A `map` block draws one point per place, sized and coloured by a governed metric under the page filters. Name the dimension with one value per place in `points`, and its `latitude` and `longitude`. Both must be dimensions of the same model, and so must the optional `label` and `category`.

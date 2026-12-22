@@ -132,6 +132,7 @@ import {
   type Offered,
 } from "../drawn-marks";
 import { DrawnTable } from "./drawn";
+import { RowFilterButton, rowFilterValue, useRowFilter } from "./row-filter";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -329,6 +330,7 @@ function SplitTable({
   const nameOf = usePageNameOf();
   const labelOf = usePageLabelOf();
   const valueNames = usePageValueNames();
+  const filterRow = useRowFilter(inputs.filter, filters);
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
@@ -931,7 +933,7 @@ function SplitTable({
       const name = text(row[shownLabel]);
       // A row that opens a page has a link around it, which holds the keyboard
       // and a held finger; any other row's name is a button of its own.
-      const alone = rowPage(row) === null;
+      const alone = rowPage(row) === null && pressing(row) === undefined;
       return name === ""
         ? labelOf(text(row[column.name]), fieldOf(column.name), { alone })
         : labelOf(name, fieldOf(shownLabel), { alone });
@@ -1007,7 +1009,7 @@ function SplitTable({
         undefined
     )
       return labelOf(String(value), fieldOf(column.name), {
-        alone: rowPage(row) === null,
+        alone: rowPage(row) === null && pressing(row) === undefined,
       });
     if (column.bar && !asText) {
       const maximum = Math.max(
@@ -1144,6 +1146,37 @@ function SplitTable({
     typeof inputs.link === "string"
       ? linkedPage(inputs.link, text(row[key]))
       : null;
+  /**
+   * What a press on a row's name does where the table narrows the page by it.
+   * A row that opens a page keeps its link, a drawing and a file offer no
+   * button, and a row without a value of its own, or whose value came masked,
+   * is no choice.
+   */
+  const pressing = (row: TableRow) => {
+    const rowsName = text(inputs.rows);
+    if (
+      typeof inputs.filter !== "string" ||
+      typeof inputs.link === "string" ||
+      script !== undefined ||
+      print !== null ||
+      pdf ||
+      preview !== undefined ||
+      answer.data.masked?.includes(rowsName) === true ||
+      withheld(declared[0]) !== undefined
+    )
+      return undefined;
+    return filterRow(rowFilterValue(row[rowsName]));
+  };
+  /** A row's cell, its name in the first column pressable where the table filters. */
+  const rowCell = (row: TableRow, column: TableColumn, index: number) => {
+    const shownCell = cell(row, column, index);
+    const filtering = index === 0 ? pressing(row) : undefined;
+    return filtering === undefined ? (
+      shownCell
+    ) : (
+      <RowFilterButton filter={filtering}>{shownCell}</RowFilterButton>
+    );
+  };
   const rowLink = (path: string, value: ReactNode, card = false) => (
     <Link
       className={card ? `link ${LINK_CARD_TARGET}` : "link"}
@@ -2376,7 +2409,7 @@ function SplitTable({
                   index === 0 && page !== null ? (
                     rowLink(page, cell(row, column, index), true)
                   ) : page === null ? (
-                    cell(row, column, index)
+                    rowCell(row, column, index)
                   ) : (
                     <RowPage key={column.name} value={page}>
                       {cell(row, column, index)}

@@ -515,6 +515,9 @@ and add a line under Changes. Do not delete the row.
 | `pages.book_too_long` | current |
 | `pages.breakdown_not_offered` | current |
 | `pages.bridge_needs_sum` | current |
+| `pages.click_filter_dimension` | current |
+| `pages.click_filter_unknown` | current |
+| `pages.click_filter_with_link` | current |
 | `pages.drivers_needs_product` | current |
 | `pages.exists` | current |
 | `pages.figure_label` | current |
@@ -1219,6 +1222,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.click_filter_unknown`, `pages.click_filter_dimension` and
+  `pages.click_filter_with_link` added. A table's `filter: <name>` (also in an
+  entry of a list of `rows`) makes a press on a row's name set that page filter
+  to the row's value. `mb check` refuses a filter the page does not list, one
+  that is not a filter on the rows' dimension, and `filter` beside `link` on
+  the same table or entry. A table whose `rows` is a list takes `filter` only in
+  an entry (`pages.table_splits`).
 - 2026-12-22: `pages.hidden_dimension` added. A table's `rows` that name only a
   dimension marked `hidden: true` are refused: a page reads the catalog's shown
   dimensions, so such a table could not be read. Remove `hidden: true` or name

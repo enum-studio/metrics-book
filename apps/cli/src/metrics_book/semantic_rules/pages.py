@@ -1246,6 +1246,7 @@ def check_pages(
         inputs: dict[str, Any],
         scope: Sequence[str],
         period_listed: bool,
+        listed: Sequence[str],
     ) -> None:
         """A table at each of its splits, as a table of that split alone, and
         the rules of the list. One fault of every split is said once."""
@@ -1254,7 +1255,8 @@ def check_pages(
         before = len(found)
         for k, table in enumerate(split_tables(inputs)):
             at: dict[str, tuple[str | int, ...]] = {
-                key: (*where, key) for key in ("rows", "label", "link", "breakdown")
+                key: (*where, key)
+                for key in ("rows", "label", "link", "filter", "breakdown")
             }
             if splits:
                 entry = (*where, "rows", k)
@@ -1262,6 +1264,7 @@ def check_pages(
                 at = {key: (*entry, key) for key in at}
                 at["rows"] = (*entry, "dimension") if named else entry
             check_rows(document, where, table, at, scope, period_listed)
+            check_click_filter(document, table, at, listed)
             check_breakdown(document, where, table, at["breakdown"])
             # Older plain tables retain their format. A selectable split or a
             # cross-period change needs every metric to group on its key.
@@ -1507,6 +1510,7 @@ def check_pages(
         for key, hint in (
             ("label", "Move label into the entry of rows it names"),
             ("link", "Move link into the entry of rows it opens"),
+            ("filter", "Move filter into the entry of rows it narrows by"),
             ("breakdown", "Move breakdown into the entry of rows it opens"),
             ("segments", "Remove segments, or make each a page filter"),
             ("actions", "Remove actions, or give the table one dimension in rows"),
@@ -1539,6 +1543,65 @@ def check_pages(
                 "Remove this column, or give the table one dimension in rows",
             )
         return True
+
+    def check_click_filter(
+        document: Document,
+        inputs: dict[str, Any],
+        at: dict[str, tuple[str | int, ...]],
+        listed: Sequence[str],
+    ) -> None:
+        """A press on a row's name sets a filter the page lists, on the dimension
+        the rows are, so the page narrows by the value the row is."""
+        if "filter" not in inputs:
+            return
+        name: str = inputs["filter"]
+        rows: str = inputs["rows"]
+        if "link" in inputs:
+            refuse_at(
+                document,
+                at["filter"],
+                codes.PAGES_CLICK_FILTER_WITH_LINK,
+                name,
+                "A row's name opens a page or narrows this one, not both",
+                "Remove link, or remove filter",
+            )
+        if name not in listed:
+            nearest = get_close_matches(name, listed, n=1, cutoff=0)
+            refuse_at(
+                document,
+                at["filter"],
+                codes.PAGES_CLICK_FILTER_UNKNOWN,
+                name,
+                "A row narrows the page by a filter the page lists in its filters",
+                f"List {name} in the page's filters"
+                if name in filters
+                else f"Use {nearest[0]}"
+                if nearest
+                else "List a filter on the rows' dimension in the page's filters",
+            )
+            return
+
+        def same(field: str | None) -> bool:
+            if field is None:
+                return False
+            if "." in rows and "." in field:
+                return field == rows
+            return field.rpartition(".")[2] == rows.rpartition(".")[2]
+
+        if same(filter_dimensions.get(name)):
+            return
+        fitting = [each for each in listed if same(filter_dimensions.get(each))]
+        refuse_at(
+            document,
+            at["filter"],
+            codes.PAGES_CLICK_FILTER_DIMENSION,
+            name,
+            f"A row's name sets a filter to the row's own value, so {name} "
+            f"must be a filter on {rows}",
+            f"Use {fitting[0]}"
+            if fitting
+            else f"Declare a filter on {rows} in shell.yml and list it in the page",
+        )
 
     def check_changes(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, Any]
@@ -3111,6 +3174,7 @@ def check_pages(
                         inputs,
                         scope,
                         bool(period_filters.intersection(shown)),
+                        shown,
                     )
     if shell:
         found.extend(book_problems(root, shell, documents, blocks))

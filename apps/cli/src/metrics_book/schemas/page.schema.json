@@ -598,8 +598,8 @@
           "default": "full"
         },
         "rows": {
-          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link, breakdown}",
-          "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label and the page its rows open. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
+          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link, filter, breakdown}",
+          "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label, the page its rows open and the page filter a press on a row narrows. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
           "oneOf": [
             {
               "type": "string",
@@ -642,6 +642,12 @@
                         "minLength": 1,
                         "description": "The entity page a row of this dimension opens, as a table's link.",
                         "examples": ["partners/[partner]"]
+                      },
+                      "filter": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The page filter a press on a row of this dimension narrows the page by, as a table's filter.",
+                        "examples": ["market"]
                       },
                       "breakdown": {
                         "type": "string",
@@ -840,6 +846,12 @@
         "link": {
           "type": "string",
           "minLength": 1
+        },
+        "filter": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of a filter of shell.yml that the page lists, on the dimension of rows. A press on a row's name sets that filter to the row's value, so every block of the page narrows to it, and a second press takes it off. It is the filter bar's own value: the chip shows it, Back undoes it. A row without a value is not pressable. Not with link. A drawn table (draw) does not offer it yet. mb check refuses a filter the page does not list, one on another dimension, and one beside link.",
+          "examples": ["market"]
         },
         "actions": {
           "type": "array",

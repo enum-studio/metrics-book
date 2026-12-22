@@ -8,6 +8,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 ## Unreleased
 
 Nothing yet.
+**Added**
+
+- A press on a table row's name narrows the whole Page, through the filter bar. Give the table `filter:` with the name of a page filter on its rows (also in an entry of a list of `rows`): a press sets that filter to the row's value, a second press takes it off, the chip shows it and Back undoes it. A row with no value or a masked value has no button, and a drawn table does not offer it yet. `mb check` refuses a filter the Page does not list (`pages.click_filter_unknown`), one on another dimension (`pages.click_filter_dimension`) and one beside `link` (`pages.click_filter_with_link`).
+
+**Fixed**
 
 ## 0.5.32 (2026-12-22)
 
