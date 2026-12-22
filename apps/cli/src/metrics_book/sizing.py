@@ -1057,6 +1057,9 @@ def size(
                 "sized services leave of the budget"
             ),
         )
+    if total := os.environ.get("MEASURE_ANFRA_TOTAL_MIB"):
+        # Measurement branch only (issue 962): anfra's memory over all processes.
+        shares[ANFRA.name] = (int(total), "measured")
     for service in SIZED:
         if service.pin_memory in pins:
             memory[service.name] = Value(
@@ -1145,6 +1148,8 @@ def size(
     # A pin on anfra is one container's limit, as it always was.
     pinned = ANFRA.pin_memory in pins or ANFRA.pin_cpus in pins
     processes = 1 if pinned else anfra_processes(anfra_memory, anfra_cpus)
+    # Measurement branch only (issue 962).
+    processes = int(os.environ.get("MEASURE_ANFRA_PROCESSES") or processes)
     anfra_values = {
         "processes": Value(
             processes,

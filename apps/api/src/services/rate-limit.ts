@@ -47,7 +47,8 @@ export const QUESTION_VERIFY_RATE_LIMIT: RateLimit = {
  * query limit that a person's ad hoc queries, search and alerts draw on.
  */
 export const BROWSER_READ_RATE_LIMIT: RateLimit = {
-  limit: 240,
+  // Measurement branch only (issue 962): many reads in flight from one person.
+  limit: 1_000_000,
   windowSeconds: 60,
 };
 /**

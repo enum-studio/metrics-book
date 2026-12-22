@@ -102,7 +102,8 @@ def sized(memory: str) -> tuple[int, int]:
             )
         ) from error
     return (
-        min(max(LEAST_MIB, share), MOST_MIB),
+        # Measurement branch only (issue 962): a file's share stays at 428 MiB.
+        min(max(LEAST_MIB, share), 428),
         min((allowed // processes) >> 20, MOST_SCRATCH_MIB),
     )
 
