@@ -39,7 +39,7 @@ the numbers were compared instead.
 
 anfra compiles in one Node sidecar per process, one compile at a time: three
 compiles at once each take about twice as long (holistics/anfra#199). That
-still holds on 0.26.0. When this was decided, every `/core.query` compiled in
+still holds on 0.28.0, whose anfra-node runs one worker. When this was decided, every `/core.query` compiled in
 anfra, even when the api held its SQL. Since 14 December the api sends the SQL
 it compiled and proved
 ([the design](../specs/2026-12-13-run-compiled-sql.md)), so only first

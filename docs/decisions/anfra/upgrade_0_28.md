@@ -1,6 +1,7 @@
 # Upgrade anfra and its SDK to 0.28.0
 
-The image and the SDK move from 0.26.0 to 0.28.0, for core 0.5.31. Martin asked
+The image and the SDK move from 0.26.0 to 0.28.0, in the first core release
+after 0.5.31. Martin asked
 for it on 22 December 2026, the day 0.28.0 came out. It skips 0.27.0, so this
 record covers both releases. Each has one breaking change:
 
@@ -66,7 +67,10 @@ the core:
   reader. When a report asks for one the reader may not open, the SDK's error
   now also says to list it, which a reader cannot act on (see below).
 - **`mb check` says nothing new.** It reads `anfra validate`'s reports only when
-  validate fails, and the new warning does not fail it.
+  validate fails, and the new warning does not fail it. When something else
+  fails it, the answer also carries the warning for every report without the
+  list, so `mb check` leaves out reports of the `data_app` validator
+  (`anfra_check/check.py`).
 - **The eight sample reports list their datasets**
   (`stack/testkit/fixtures/reports/ecommerce`), so a report an agent copies from
   them is a Data App anfra's own hosts accept too.
@@ -116,7 +120,11 @@ measured first against today's replicas.
 - **anfra-canal and container hardening.** The probe starts 0.28.0 with the
   same user, read-only root, dropped capabilities, limits and tmpfs mounts.
 - **Query defaults and closed periods.** The compiler moved, so a number could
-  move. NUMBERS_RESULT
+  move. None did: `anfra_upgrade_duckdb` captured all 354 template metric and
+  golden answers on 0.26.0 and on 0.28.0 from the same code and sample data, and
+  the two files are identical, byte for byte.
+  `anfra_upgrade_grouped_duckdb`'s grouped answers on 0.28.0 equal the pinned
+  digest, and the pinned answers file did not change.
 - **Queries in UTC.** anfra still runs queries in UTC; 0.28.0's time zone fix
   is for Data Apps on Windows. DAYS_RESULT
 - **Hourly update check.** Unchanged: `ANFRA_NO_UPDATE_NOTIFIER=1`.
@@ -129,10 +137,9 @@ measured first against today's replicas.
 
 ## The SDK
 
-`@holistics/anfra-sdk` 0.28.0 was published on 22 December at 09:48 UTC. The
-release-age rule ([dependencies.md](../dependencies.md)) holds a package back
-for a day; `pnpm-workspace.yaml` lets this exact version in early, and the line
-goes once it is a day old. Before that we checked that npm's registry
+`@holistics/anfra-sdk` 0.28.0 was published on 22 December at 09:48 UTC, and
+the core takes it the same day: the one-day release-age wait is gone
+([dependencies.md](../dependencies.md)). We checked that npm's registry
 signatures and its provenance attestation verify, and that the attestation
 names anfra's release workflow at tag `v0.28.0`, commit `48041ac3`. It brings
 no other new package and no install script.
@@ -144,7 +151,10 @@ an unknown dataset's error now names the `<meta>` list.
 
 ## Image scan
 
-SCAN_RESULT
+0.28.0 still builds with `golang.org/x/net` v0.59.0 (`go.mod` at the tag), as
+0.26.0 did, so holistics/anfra#209 is still open and not solved
+([anfra.md](../anfra.md#the-pin-waits-on-an-upstream-golangorgxnet-fix-9-december-2026)).
+anfra-canal is a new build, v1.3.0, of the same module.
 
 ## Checks
 
