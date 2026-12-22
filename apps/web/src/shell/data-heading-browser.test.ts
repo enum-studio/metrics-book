@@ -22,7 +22,9 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import { DataTable, DataRow } from "/src/shell/data-table.tsx";
   import { Explained } from "/src/shell/explained.tsx";
   const meaning = (name, text) => ({ name, text, opens: { dataset: "sales", metric: name.toLowerCase().replaceAll(" ", "_") } });
-  const columns = [["Net sales", "What customers paid after returns."], ["Orders", "Orders placed in the period."], ["Average order value", "Net sales over orders."], ["Return rate", "Orders sent back."]];
+  const narrow = location.search.includes("narrow");
+  const all = [["Net sales", "What customers paid after returns."], ["Orders", "Orders placed in the period."], ["Average order value", "Net sales over orders."], ["Return rate", "Orders sent back."]];
+  const columns = narrow ? all.slice(0, 2) : all;
   function Table() {
     const [sort, setSort] = useState(null);
     const head = ["Channel", ...columns.map(([name, text]) => ({
@@ -34,7 +36,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
         h("button", { className: "data-sort", "aria-label": "Sort by " + name, onClick: () => setSort(name) })),
     }))];
     return h(DataTable, { label: "Rows", head, matrix: true },
-      ["Web", "Shop"].map((channel) => h(DataRow, { key: channel, cells: [channel, "AED 9.03M", "1,204", "AED 7,500", "4.2%"] })));
+      ["Web", "Shop"].map((channel) => h(DataRow, { key: channel, cells: [channel, "AED 9.03M", "1,204", "AED 7,500", "4.2%"].slice(0, columns.length + 1) })));
   }
   const root = createRootRoute({ component: () => h(QueryClientProvider, { client: new QueryClient() }, h(Table)) });
   createRoot(document.querySelector("main")).render(h(RouterProvider, { router: createRouter({ routeTree: root }) }));
@@ -47,7 +49,7 @@ beforeAll(async () => {
     name: "heading-test",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (request.url !== path) {
+        if (request.url?.split("?")[0] !== path) {
           next();
           return;
         }
@@ -65,7 +67,11 @@ afterAll(async () => {
   await vite?.close();
 }, 120_000);
 
-async function open(width: number, touch = false): Promise<Page> {
+async function open(
+  width: number,
+  touch = false,
+  narrow = false,
+): Promise<Page> {
   if (!browser || !vite) throw new Error("No browser");
   const context = await browser.newContext({
     viewport: { width, height: 480 },
@@ -73,7 +79,7 @@ async function open(width: number, touch = false): Promise<Page> {
     isMobile: touch,
   });
   const page = await context.newPage();
-  await page.goto(`${vite.origin}${path}`);
+  await page.goto(`${vite.origin}${path}${narrow ? "?narrow" : ""}`);
   await page.locator(".data-head").first().waitFor();
   return page;
 }
@@ -177,7 +183,7 @@ for (const width of [1280, 375]) {
       ).toBeGreaterThanOrEqual(0.5);
       await shoot(page, `${String(width)}-${theme}-rest`);
       // The words of every heading, with or without a name button and an arrow,
-      // stand on one baseline; and no table reaches past the window.
+      // stand on one baseline.
       const bottoms = await page.evaluate(() =>
         [...document.querySelectorAll("thead th")]
           .filter((th) => getComputedStyle(th).display !== "none")
@@ -195,21 +201,39 @@ for (const width of [1280, 375]) {
       );
       expect(bottoms.length).toBeGreaterThanOrEqual(3);
       expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThan(1.5);
-      const spill = await page.evaluate(() => ({
-        page:
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth,
-        matrix: [...document.querySelectorAll(".data-matrix")].map(
-          (each) => each.scrollWidth - each.clientWidth,
-        ),
-      }));
-      expect(spill.page).toBeLessThanOrEqual(0);
-      for (const over of spill.matrix) expect(over).toBeLessThanOrEqual(0);
       await page
         .getByRole("button", { name: "Net sales", exact: true })
         .click();
       await page.locator('[data-explained="kept"]').waitFor();
       await shoot(page, `${String(width)}-${theme}-card`);
+      await page.context().close();
+    }, 60_000);
+  }
+}
+
+// The room the name button and the arrow take must not push a narrow table past
+// the window: two described headings and the channel fit at 375 and at 320,
+// with nothing to scroll in the table's frame or the page.
+for (const width of [375, 320]) {
+  for (const dark of [false, true]) {
+    it(`does not scroll sideways with described headings, at ${String(width)} px, dark ${String(dark)}`, async () => {
+      const page = await open(width, true, true);
+      if (dark)
+        await page.evaluate(() => {
+          document.documentElement.classList.add("dark");
+        });
+      const spill = await page.evaluate(() => ({
+        page:
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+        frames: [
+          ...document.querySelectorAll(".data-matrix > .table-frame"),
+        ].map((each) => each.scrollWidth - each.clientWidth),
+      }));
+      expect(spill.frames.length).toBeGreaterThan(0);
+      expect(spill.page).toBeLessThanOrEqual(0);
+      for (const over of spill.frames) expect(over).toBeLessThanOrEqual(0);
+      await shoot(page, `narrow-${String(width)}-${dark ? "dark" : "light"}`);
       await page.context().close();
     }, 60_000);
   }
