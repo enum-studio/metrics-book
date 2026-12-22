@@ -1111,7 +1111,6 @@ def check_pages(
                 "Add dataset: <the dataset of the rows> to the table",
             )
             return
-        taken: dict[str, int] = {}
         for k, entry in enumerate(listed):
             name = str(entry)
             of, _, metric_name = name.partition(".")
@@ -1138,17 +1137,6 @@ def check_pages(
                         or [f"Name a metric of {dataset}"]
                     )[0],
                 )
-            elif name in taken:
-                refuse_at(
-                    document,
-                    (*where, "metrics", k),
-                    codes.PAGES_FIGURE_REPEATED,
-                    name,
-                    f"{name} is already named at metrics[{taken[name]}]",
-                    "Name each metric once",
-                )
-            else:
-                taken[name] = k
 
     def check_figures(
         document: Document,
@@ -2937,8 +2925,11 @@ def check_pages(
                     "records": (entity_records, codes.PAGES_UNKNOWN_RECORD_TYPE),
                 }
                 for key, (choices, code) in references.items():
-                    # A custom block's `metrics` were checked above, with their dataset.
-                    if key not in inputs or (name == "custom" and key == "metrics"):
+                    # A custom block's or a drawn table's `metrics` were checked
+                    # above, with their dataset.
+                    if key not in inputs or (
+                        name in ("custom", "table") and key == "metrics"
+                    ):
                         continue
                     raw = inputs[key]
                     values = raw if isinstance(raw, list) else [raw]

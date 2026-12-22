@@ -59,15 +59,28 @@ const el = (tag, className, text) => {
 const number = (value) =>
   value === null || value === undefined || value === "" ? NaN : Number(value);
 
-function draw(block) {
+// mb.metric answers later, so a drawing waits for every name it shows; of two
+// draws started close together only the newest one writes.
+let latest = 0;
+async function draw(block) {
+  const turn = ++latest;
   const { data } = block;
   const role = data.roles ?? {};
+  const infos = await Promise.all(
+    data.rows.map((row) => {
+      const given = String(row[role.metric] ?? "");
+      return given === ""
+        ? undefined
+        : Promise.resolve(mb.metric(given)).catch(() => undefined);
+    }),
+  );
+  if (turn !== latest) return;
   const heading = (name) =>
     (data.columns.find((column) => column.name === name) ?? {}).heading ?? "";
   const cell = (row, name) => (name === undefined ? undefined : row[name]);
-  const rows = data.rows.map((row) => {
+  const rows = data.rows.map((row, index) => {
     const name = String(cell(row, role.metric) ?? "");
-    const info = name === "" ? undefined : mb.metric(name);
+    const info = infos[index];
     const own = number(cell(row, role.own));
     const low = number(cell(row, role.low));
     const high = number(cell(row, role.high));

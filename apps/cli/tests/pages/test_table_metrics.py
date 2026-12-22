@@ -20,10 +20,10 @@ def project(page_project: Path) -> Path:
         "dimension row_id { type: 'text' primary_key: true } "
         "dimension figure { type: 'text' } }\n"
         "Dataset shop { models: [fct_figures] "
-        "metric number_of_rows { type: 'number' } "
-        "metric number_of_figures { type: 'number' } }\n"
+        "@tag('domain:shop.figures') metric number_of_rows { type: 'number' } "
+        "@tag('domain:shop.figures') metric number_of_figures { type: 'number' } }\n"
         "Dataset other { models: [fct_figures] "
-        "metric number_of_others { type: 'number' } }\n"
+        "@tag('domain:other.figures') metric number_of_others { type: 'number' } }\n"
     )
     return page_project
 
@@ -56,8 +56,7 @@ def findings(root: Path, block: dict[str, Any]) -> list[Problem]:
     return [
         found
         for found in check_pages(root / "semantic", read_repo(root / "semantic"))
-        if found.code.startswith(("pages.table_metrics", "pages.unknown_metric"))
-        or found.code == "pages.figure_repeated"
+        if found.code != "blocks.unused_script"
     ]
 
 
@@ -101,8 +100,9 @@ def test_a_metric_the_project_does_not_have_is_refused_with_the_nearest(
     assert "shop.number_of_rows" in found.suggestion
 
 
-def test_a_metric_named_twice_is_refused(project: Path) -> None:
+def test_a_metric_named_twice_is_refused_by_the_schema(project: Path) -> None:
     [found] = findings(
         project, table(metrics=["shop.number_of_rows", "shop.number_of_rows"])
     )
-    assert found.code == "pages.figure_repeated"
+    assert found.code == "semantic_document"
+    assert found.field == "sections.0.blocks.0.table.metrics"

@@ -430,15 +430,17 @@ it("draws a comparison as a chart on a wide window and as a table on a narrow on
   expect(
     rows.map((row) => /Above|Normal|Below|Not compared/.exec(row.text)?.[0]),
   ).toEqual([
-    "Above",
+    // As the table sorts its rows (by the figure's name), ranked ones first.
+    "Below",
     "Normal",
     "Above",
-    "Below",
+    "Above",
     "Not compared",
     "Not compared",
   ]);
-  expect(rows[0]?.text).toContain("Net sales");
-  expect(rows[0]?.text).toContain("€212,000");
+  const sales = rows.find((row) => row.text.includes("Net sales"));
+  expect(sales?.text).toContain("€212,000");
+  expect(sales?.text).toContain("Above");
   // The legend is one line and says the ring's meaning word for word.
   expect(await drawing(wide).locator(".legend").innerText()).toContain(
     "Few data: not compared",

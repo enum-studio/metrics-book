@@ -184,9 +184,9 @@ mb.onData(draw);
 const METRICS = `
 (async () => {
   const note = (name, value) => { document.body.dataset[name] = value; };
-  note("listed", String((mb.metric("shop.sales") ?? {}).name));
-  note("ghost", String(mb.metric("shop.ghost")));
-  note("unlisted", String(mb.metric("shop.orders")));
+  note("listed", String(((await mb.metric("shop.sales")) ?? {}).name));
+  note("ghost", String(await mb.metric("shop.ghost")));
+  note("unlisted", String(await mb.metric("shop.orders")));
   for (const [name, metric] of [["ghostrows", "shop.ghost"], ["unlistedrows", "shop.orders"]])
     note(name, String(await mb.rows(metric, []).catch(() => "refused")));
   note("rows", String(Anfra.block.data.rows.length));
