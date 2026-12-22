@@ -10,7 +10,8 @@ import {
   type Range,
 } from "@metrics-book/charts/page-filters";
 import type { Principal } from "../access/principal.js";
-import { isListedForWords, type PageAnswer } from "./pages.js";
+import { isListedForWords } from "./listed-for-words.js";
+import type { PageAnswer } from "./pages.js";
 import { ServiceError } from "./service-error.js";
 
 type DateCatalog = {
