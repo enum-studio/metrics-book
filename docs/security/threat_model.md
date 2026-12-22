@@ -420,13 +420,17 @@ file and grants no read or write operation.
   included. It is not told how such a run ended otherwise, nor of any other
   run, and never gets live delivery receipts.
 
-- Metrics, datasets and lineage can return refresh evidence for the current
-  serving generation. Reading timestamps requires describe and query on every
+- Metrics, datasets and lineage can return refresh evidence for the serving
+  generation, or the last recorded before it. Reading timestamps requires describe and query on every
   dataset reached by a node and an explicit unscoped dataset in the baked and
   published catalogs. A walk stops at withheld nodes and omits their labels
   and timestamps. No refresh facts are included with delegated export or
-  preview credentials. A stale catalog cannot supply timestamps for another
-  serving generation after publishing or rollback.
+  preview credentials. After a newer publish that no catalog job has recorded,
+  the last recorded dates are still answered; they can only be older than what
+  is served. After a rollback to a run older than the recorded one, with any
+  rollback between the recorded run's publish and the served one's, or with no
+  recorded date, no timestamp is answered: the inputs the caller may see are
+  listed with a null `loaded_at`. The access checks are the same in every case.
 
 - `GET /api/v1/shell` and `GET /api/v1/pages/{path}` authenticate for the API
   resource before validating input, send `Cache-Control: no-store`, and are

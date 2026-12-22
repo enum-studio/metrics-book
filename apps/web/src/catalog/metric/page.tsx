@@ -491,12 +491,14 @@ function MetricContent({
         sideLabel="Details"
         main={
           <>
-            {stale && through && (
+            {stale && (
               <p
                 role="status"
                 className="mb-4 rounded-card border border-warning bg-warning-soft px-4 py-2 text-ink"
               >
-                {knownLate ? (
+                {!through ? (
+                  "Data may be late. No input has a recorded load time."
+                ) : knownLate ? (
                   <>
                     Data is late. {partial ? "Known data runs" : "It runs"}{" "}
                     through <Timestamp value={through} short /> UTC, past the{" "}

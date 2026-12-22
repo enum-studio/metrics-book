@@ -75,12 +75,12 @@ export function freshnessSummary(freshness: DataFreshness, now = Date.now()) {
   const through = throughOf(inputs);
   const partial = !freshness.complete || unrecorded;
   const text =
-    behind.length === 1
-      ? `${behind[0]?.label ?? "An input"} is behind`
-      : behind.length > 1
-        ? `${String(behind.length)} inputs are behind`
-        : loaded === null
-          ? "Load time unknown"
+    loaded === null
+      ? "Load time unknown"
+      : behind.length === 1
+        ? `${behind[0]?.label ?? "An input"} is behind`
+        : behind.length > 1
+          ? `${String(behind.length)} inputs are behind`
           : `${partial ? "Known inputs updated" : "Updated"} ${ago(loaded, now)}`;
   return { behind, loaded, through, partial, unrecorded, text };
 }
