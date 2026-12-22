@@ -241,6 +241,9 @@ class StubWarehouse:
     def monitor_child(self, kind: str) -> None:
         return None
 
+    def step_memory_limit_mib(self) -> int | None:
+        return None
+
     def bind_run(self, connection: Connection, run_id: str) -> None:
         self.connection, self.run_id = connection, run_id
 

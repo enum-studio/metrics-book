@@ -526,6 +526,19 @@ Beside the limits, compose gives serving the right of way:
   last when the host is short.
 - **OOM order.** jobs has `oom_score_adj: 500`, so if the host itself runs out,
   the kernel kills a build before anything that serves.
+  Inside jobs, each step raises its own `/proc/self/oom_score_adj` to 1000
+  before it execs, which needs no privilege, so when the container's own limit
+  is reached the kernel takes the step and never the worker. A step that ends
+  by SIGKILL while the cgroup's `oom_kill` count (`memory.events`) rose fails
+  with `step.out_of_memory` instead of `exited with code -9`. The failure
+  carries the container limit, the step's peak and the container's
+  (`memory.peak`), and DuckDB's own limit on a duckdb warehouse. Its
+  suggestion names `mb sizing set MB_JOBS_MEMORY <value>`, where the value is
+  twice the current limit rounded up to a whole GiB, because jobs cannot see
+  the host's budget; when `mb sizing set` refuses that pin as
+  `sizing.pins_exceed_budget`, the suggestion says to raise `MB_STACK_MEMORY`
+  instead. The run fails as it did, with no retry: the same size would fail
+  the same way, and the worker takes the next run.
 - **No IO weight yet.** cgroup v2 `io.weight` needs the BFQ scheduler, which
   most cloud VMs do not run, and Docker ignores it there; `io.max` needs the
   device's numbers.
@@ -591,11 +604,9 @@ hands Compose an allowlisted environment and no env file, so anfra keeps its
 floor there while jobs, started with `dc`, is sized; the api, Postgres and
 Cerbos keep their floors and the api its 2 anfra query slots. Widening that allowlist is
 a change to the host launcher's security test, left for its own review.
-Four more pieces are open issues: Postgres's memory and settings, with the
+Three more pieces are open issues: Postgres's memory and settings, with the
 build share when it is the warehouse
-([#527](https://github.com/enum-studio/metrics-book/issues/527)), a step that
-runs out of memory saying so
-([#528](https://github.com/enum-studio/metrics-book/issues/528)), drift between
+([#527](https://github.com/enum-studio/metrics-book/issues/527)), drift between
 the host and the sizes in `mb sizing` and `mb verify`
 ([#529](https://github.com/enum-studio/metrics-book/issues/529)), and page
 latency measured under a build

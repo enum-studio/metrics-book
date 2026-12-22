@@ -1630,6 +1630,10 @@ class DuckdbWarehouse(PruningWarehouse):
             },
         )
 
+    def step_memory_limit_mib(self) -> int | None:
+        """DuckDB's own limit in a step: the jobs limit less the headroom."""
+        return int(duckdb_memory_limit(CGROUP_ROOT).removesuffix("MiB"))
+
     def dbt_memory_limit(self) -> str:
         """The dbt connection's memory limit, which the lake steps share."""
         options = self.dbt_target()["config_options"]

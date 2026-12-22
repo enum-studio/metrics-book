@@ -162,6 +162,28 @@ def child_command(argv: Sequence[str], *, maintenance: bool = False) -> list[str
     ]
 
 
+# A step raises its own oom_score_adj to this, the most the kernel takes: when
+# the jobs container runs out of memory it kills the step, never the worker.
+# Raising a process's own value needs no privilege (docs/decisions/runner.md).
+STEP_OOM_SCORE_ADJ = 1000
+
+
+def step_command(argv: Sequence[str]) -> list[str]:
+    """argv, started by a shell that raises its own oom_score_adj and then
+    execs it, so the step keeps the process id, the identity and the
+    descendants argv alone would have. Where /proc cannot be written the step
+    starts as before."""
+    if platform.system() != "Linux":
+        return list(argv)
+    return [
+        "/bin/sh",
+        "-c",
+        f'echo {STEP_OOM_SCORE_ADJ} 2>/dev/null >/proc/self/oom_score_adj; exec "$@"',
+        "sh",
+        *argv,
+    ]
+
+
 def render_command(argv: Sequence[str]) -> list[str]:
     if platform.system() != "Linux":
         return list(argv)
@@ -418,7 +440,7 @@ def launch_child(
     enable_subreaper()
     existing = descendant_ids(set())
     return subprocess.Popen(
-        child_command(argv),
+        step_command(child_command(argv)),
         stdin=stdin,
         env=environment,
         stdout=subprocess.PIPE,

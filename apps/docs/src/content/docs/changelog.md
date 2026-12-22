@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- A build step the kernel kills for memory now fails with `step.out_of_memory` and says so: the memory limit jobs runs under, how much the step used, DuckDB's own limit, and the `mb sizing set MB_JOBS_MEMORY` value that would fit. Where that value is past the host's budget, it says to raise `MB_STACK_MEMORY` instead. The worker stays up and takes the next run, because a step now asks the kernel to take it first.
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

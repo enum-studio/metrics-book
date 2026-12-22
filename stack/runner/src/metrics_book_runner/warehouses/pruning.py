@@ -188,6 +188,10 @@ class PruningWarehouse(ABC):
         """Local warehouse children do not use the cloud allowance."""
         return None
 
+    def step_memory_limit_mib(self) -> int | None:
+        """Only a warehouse that runs inside the jobs container has a limit."""
+        return None
+
     def create_unpublished_views(self, manifest_path: Path) -> None:
         """Cloud adapters leave unpublished views absent until their first publish."""
         return None

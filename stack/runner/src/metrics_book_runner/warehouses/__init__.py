@@ -231,6 +231,12 @@ class Warehouse(Protocol):
     def bind_run(self, connection: "Connection", run_id: str) -> None: ...
     def monitor_child(self, kind: str) -> WarehouseChildMonitor | None: ...
 
+    def step_memory_limit_mib(self) -> int | None:
+        """The memory, in MiB, this warehouse gives its own engine inside a
+        step, or None when the engine runs outside the jobs container. A step
+        the kernel kills for memory names it."""
+        ...
+
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
         """dlt's destination. A load passes held_bytes, the peak memory its
         process reached before the load step opens the warehouse, which a
