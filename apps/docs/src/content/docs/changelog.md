@@ -9,6 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- An empty cell of a table, a pivot and a statement reads – (an en dash), not the words "No value", which a screen reader still says. The first column's row name, a masked value and the CSV, Markdown and `get_page` are as before.
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.
 - A drawn table can list metrics of any dataset in `metrics:`, not only its own, so its script can show their governed name and open their definition. They are told of by name and meaning only: the table's rows are never joined to them. A reader who may not open a listed metric's dataset is not told of it, neither its name nor its definition, and the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and a table that lists metrics must name its own dataset.
 

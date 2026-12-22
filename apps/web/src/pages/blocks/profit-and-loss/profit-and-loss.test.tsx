@@ -165,7 +165,7 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
     [
       "Return costs",
       "−€20",
-      "-",
+      "–",
       "−€30",
       "−3.0%",
       expect.stringContaining("50.0%"),

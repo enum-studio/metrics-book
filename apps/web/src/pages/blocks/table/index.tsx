@@ -1,5 +1,6 @@
 import { PictureChoice } from "../block-image";
 import { DownloadCsv, DownloadText } from "../download-csv";
+import { NoValue } from "../no-value";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
@@ -1044,9 +1045,11 @@ function SplitTable({
           </svg>
           <span className="shrink-0 whitespace-nowrap">
             <StatusChip status={formatStatus(number, format)}>
-              {number === null
-                ? formatted
-                : opens(row, column, index, drawn, groups)}
+              {number === null ? (
+                <NoValue />
+              ) : (
+                opens(row, column, index, drawn, groups)
+              )}
             </StatusChip>
           </span>
         </div>
@@ -1063,9 +1066,11 @@ function SplitTable({
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
         <StatusChip status={formatStatus(number, format)}>
-          {number === null
-            ? formatted
-            : opens(row, column, index, drawn, groups)}
+          {number === null ? (
+            <NoValue />
+          ) : (
+            opens(row, column, index, drawn, groups)
+          )}
         </StatusChip>
       </span>
     ) : index === 0 && formatted === "" ? (

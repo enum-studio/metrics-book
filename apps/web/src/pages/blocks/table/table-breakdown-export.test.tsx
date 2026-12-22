@@ -332,7 +332,7 @@ it("reads an open row's missing count as 0 on a statement's page, in the order a
       [...row.children].map((cell) => cell.textContent),
     ),
   ).toEqual([
-    ["Wallets", "0", "2", "No value"],
+    ["Wallets", "0", "2", "–"],
     ["Totes", "8", "5", "4"],
   ]);
   close();
