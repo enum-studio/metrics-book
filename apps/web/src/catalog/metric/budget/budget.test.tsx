@@ -1530,7 +1530,8 @@ describe("a column pasted down the year", () => {
               DK: "2027-01-01",
               SE: "2027-01-01",
             });
-            await Promise.resolve();
+            // The query cache tells the page in a task of its own.
+            await new Promise((resolve) => setTimeout(resolve, 0));
           });
           expect(monthCell("Variance", 12)).toContain("100");
         } finally {
