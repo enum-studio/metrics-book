@@ -239,6 +239,7 @@ async function show(
     budget?: BudgetBlock;
     hasPlan?: boolean;
     planBreakdowns?: string[];
+    now?: Date;
   } = {},
   onSearch: (patch: BudgetState) => void = () => undefined,
 ) {
@@ -262,7 +263,7 @@ async function showFolded(
           onSearch={onSearch}
           hasPlan={props.hasPlan ?? false}
           planBreakdowns={props.planBreakdowns ?? []}
-          now={NOW}
+          now={props.now ?? NOW}
         />
       </QueryClientProvider>,
     );
@@ -1361,8 +1362,8 @@ describe("a column pasted down the year", () => {
     try {
       await show({ year: 2026 });
       expect(monthCell("Variance", 9)).toContain("100");
-      expect(monthCell("Variance", 10)).toBe("Not yet");
-      // A frozen copy that ends in the month leaves it a part, whatever else is new.
+      expect(monthCell("Variance", 10)).toBe("Through 10 Oct");
+      // A frozen copy never decides it: the live load is past the month.
       const later = "2026-11-30T04:00:00Z";
       Object.assign(metric, {
         data_freshness: {
@@ -1374,23 +1375,7 @@ describe("a column pasted down the year", () => {
         },
       });
       await show({ year: 2026 });
-      expect(monthCell("Variance", 10)).toBe("Not yet");
-      // A copy that ended before the year leaves its last month whole.
-      Object.assign(metric, {
-        data_freshness: {
-          complete: true,
-          inputs: [
-            { loaded_at: later, source_updated_at: later },
-            {
-              loaded_at: "2025-12-04T04:00:00Z",
-              source_updated_at: null,
-              frozen: true,
-            },
-          ],
-        },
-      });
-      await show({ year: 2026 });
-      expect(monthCell("Variance", 10)).not.toBe("Not yet");
+      expect(monthCell("Variance", 10)).toContain("-600");
       // One input that seldom changes is old while the metric goes on.
       const now = "2026-11-30T04:00:00Z";
       const old = "2026-03-10T04:00:00Z";
@@ -1420,6 +1405,70 @@ describe("a column pasted down the year", () => {
     } finally {
       Reflect.deleteProperty(metric, "data_freshness");
     }
+  });
+
+  describe("December, opened in January", () => {
+    const JANUARY = new Date("2027-01-05T08:00:00Z");
+    const input = (loaded_at: string | null, frozen?: true) => ({
+      node_id: `raw_table:shop.${loaded_at ?? "undated"}`,
+      label: "orders",
+      loaded_at,
+      source_updated_at: null,
+      ...(frozen && { frozen }),
+    });
+    const december = async (
+      inputs: ReturnType<typeof input>[],
+      { complete = true, later = [] as [string, number][] } = {},
+    ) => {
+      const total = actuals([
+        ["2026-11-01", 1000],
+        ["2026-12-01", 800],
+      ]);
+      seed(
+        2026,
+        [record("2026-11-01", "900"), record("2026-12-01", "900")],
+        total,
+        { trend: total },
+      );
+      client.setQueryData(actualsQuery(request(2027)).queryKey, actuals(later));
+      Object.assign(metric, { data_freshness: { complete, inputs } });
+      try {
+        await show({ year: 2026 }, { now: JANUARY });
+        expect(monthCell("Variance", 11)).toContain("100");
+        return monthCell("Variance", 12);
+      } finally {
+        Reflect.deleteProperty(metric, "data_freshness");
+      }
+    };
+    const recent = input("2027-01-05T03:00:00Z");
+    const stopped = input("2026-12-28T03:00:00Z");
+    const copy = input("2026-12-10T03:00:00Z", true);
+
+    // An input that is not traced, such as a dbt seed, leaves `complete` false.
+    it.each([true, false])(
+      "compares it once every live load is past it (complete: %s)",
+      async (complete) => {
+        expect(await december([recent, copy], { complete })).toContain("-100");
+      },
+    );
+
+    it.each([true, false])(
+      "says how far a load that stopped in it reaches (complete: %s)",
+      async (complete) => {
+        expect(await december([stopped, recent, copy], { complete })).toBe(
+          "Through 28 Dec",
+        );
+      },
+    );
+
+    it("compares it when a table is only quiet, since January has rows", async () => {
+      const later: [string, number][] = [["2027-01-01", 30]];
+      expect(await december([stopped, recent], { later })).toContain("-100");
+    });
+
+    it("compares nothing with a live input whose load is not on record", async () => {
+      expect(await december([input(null), recent])).toBe("Load time unknown");
+    });
   });
 
   it("names what it could not fill in", async () => {
