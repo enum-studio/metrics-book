@@ -401,12 +401,7 @@ export const parseStatusResult: Parser<StatusResult> = object({
       url: string,
       instance_id: string,
       version: string,
-      // Each sidecar is an object since anfra 0.28.0: its health is "ok" or
-      // why it is not. anfra-node's worker pool is left out: nothing reads it.
-      sidecars: object({
-        node: object({ health: string }),
-        "canal-query": object({ health: string }),
-      }),
+      sidecars: object({ node: string, "canal-query": string }),
     },
   ),
 });

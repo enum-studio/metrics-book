@@ -1,6 +1,5 @@
 """anfra entry points with recorded replies and retained real parser coverage."""
 
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,7 +20,6 @@ from anfra_check_support import (
 from cli_support import minimal_compose
 
 from metrics_book.anfra_check.__main__ import main
-from metrics_book.anfra_check.check import _complaints
 from metrics_book.dev.images import base_images
 
 LITERALS = "a report's queries must be literals, so mb check can validate them"
@@ -92,40 +90,6 @@ def test_a_dataset_in_a_subfolder_is_named_by_its_path_under_the_root(
 
     assert code == 1
     assert lines[0].startswith("semantic/datasets/a/b.dataset.aml:")
-
-
-def test_anfras_data_app_warning_is_left_out_of_a_failed_validate() -> None:
-    # anfra 0.28.0's answer to a model it cannot read, in a root whose report
-    # lists no datasets: only the model's error is the project's to fix.
-    answer = subprocess.CompletedProcess(
-        ["anfra", "validate"],
-        1,
-        stdout=yaml.safe_dump(
-            {
-                "valid": False,
-                "diagnostics": [
-                    {
-                        "filePath": MODEL_FILE,
-                        "message": "Unexpected '}'",
-                        "row": 24,
-                        "col": 1,
-                    }
-                ],
-                "reports": [
-                    {
-                        "validator": "data_app",
-                        "filePath": REPORT_FILE,
-                        "type": "data_app",
-                        "severity": "warning",
-                        "message": "It doesn't list the datasets it uses.",
-                    }
-                ],
-            }
-        ),
-        stderr="",
-    )
-
-    assert _complaints(answer) == [(MODEL_FILE, 24, "Unexpected '}'")]
 
 
 def test_a_report_names_each_broken_query_and_filter_with_its_line(

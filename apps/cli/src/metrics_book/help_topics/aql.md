@@ -82,7 +82,7 @@ break it down by a field it modifies.
 A metric that calls `unique()` averages over a list of rows. With no
 breakdown, `unique(dim_ecommerce_high_level__dates.calendar_date)` lists every
 day of the dates model. Broken down by a second dimension that several facts
-share, anfra 0.28 lists the (dimension, day) pairs of one model: the one with
+share, anfra 0.26 lists the (dimension, day) pairs of one model: the one with
 the fewest joins, then the first in the dataset's `models:`, whichever fact
 the metric sums. A one_to_one join counts both ways, whichever side it is
 written from, and the dimensions compete too. A path through a

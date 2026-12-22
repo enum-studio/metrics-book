@@ -269,7 +269,7 @@ aggregates and no decision note. None exists today.
 
 ### What holds today
 
-Add no aggregate mart. anfra 0.28.0 does not route queries to a `PreAggregate`;
+Add no aggregate mart. anfra 0.26.0 does not route queries to a `PreAggregate`;
 the maintainers asked for it in
 [holistics/anfra#185](https://github.com/holistics/anfra/issues/185). An
 aggregate nothing routes to is cost with no reader, and pointing a dataset at

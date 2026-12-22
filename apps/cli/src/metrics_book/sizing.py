@@ -24,7 +24,7 @@ host and bounds:
   the rest. Postgres's own memory settings follow its limit. anfra runs one
   process per core of its share, at most
   8, each with an even share of its memory (MB_HOST_ANFRA_PROCESSES), because
-  anfra 0.28 compiles one query at a time in each. The api, Postgres and
+  anfra 0.26 compiles one query at a time in each. The api, Postgres and
   Cerbos get more cores as the budget grows. Each keeps the floor that fits
   the smallest supported host, an 8 GiB VM.
 - Pins, such as MB_JOBS_MEMORY, MB_ANFRA_CPUS and MB_API_CPUS: an
@@ -131,8 +131,7 @@ API_HEAP_SHARE = 2
 API_BASE_HEAP_MIB = 139
 API_SLOT_HEAP_MIB = 60
 API_QUERY_SLOTS_MIN = 2
-# anfra 0.28 compiles one query at a time in each process (the anfra-node it
-# starts runs one worker): one page read at 15
+# anfra 0.26 compiles one query at a time in each process: one page read at 15
 # queries in flight to one process ran slower than at 3. So anfra runs as
 # several processes, one per core of its share up to ANFRA_PROCESSES_MAX, each
 # with at least ANFRA_PROCESS_MIN_MIB, and a page reads one query per process at
@@ -1151,7 +1150,7 @@ def size(
             CLAMPED if pinned else DEFAULT,
             "one per core of anfra's share, at most "
             f"{ANFRA_PROCESSES_MAX}, each with at least {ANFRA_PROCESS_MIN_MIB} MiB: "
-            "anfra 0.28 compiles one query at a time in each; one when anfra's "
+            "anfra 0.26 compiles one query at a time in each; one when anfra's "
             "memory or cores are pinned",
             1,
             ANFRA_PROCESSES_MAX,

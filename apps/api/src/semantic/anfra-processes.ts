@@ -1,6 +1,5 @@
 /**
- * anfra compiles one query at a time in each process: the anfra-node it
- * starts runs one worker (0.28.0, ANFRA_WORKERS=1). So a host runs
+ * anfra 0.26 compiles one query at a time in each process, so a host runs
  * several anfra processes: replicas of the one anfra service, which Docker's
  * DNS answers with one address each. The api sends each query to the process
  * with the fewest of its queries in flight. Only the address changes: the
