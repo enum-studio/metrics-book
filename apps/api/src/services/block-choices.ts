@@ -1,4 +1,9 @@
 import {
+  blockViewOf,
+  blockViewOffer,
+  offersView,
+} from "@metrics-book/charts/block-view";
+import {
   blockChoiceKeys,
   isBlockChoiceKey,
   isTableSplitKey,
@@ -103,6 +108,43 @@ export function refuseOpenRows(sections: Sections, search: FilterSearch) {
           : places.length > 0
             ? `Use ${places.map((each) => `${openRowsPrefix(each)}open`).join(", ")}.`
             : "Leave the key out: no table of this page has rows that fold out.",
+      },
+    );
+  }
+}
+
+/**
+ * Refuses a picture that names a choice its page's blocks do not offer: a
+ * metric, view, sort or unfolded part (`block-view.ts`). A picture alone takes
+ * them, since it alone shows a block as its reader has it. `sections` hold
+ * each block at the step and split asked for.
+ */
+export function refuseBlockViews(sections: Sections, search: FilterSearch) {
+  for (const [key, given] of Object.entries(search)) {
+    const asked = blockViewOf(key);
+    if (asked === undefined) continue;
+    const [section = -1, block = -1] = asked.place.split(".").map(Number);
+    const offer = blockViewOffer(sections[section]?.blocks[block], asked);
+    const values = [given].flat();
+    if (offer !== undefined && offersView(offer, values)) continue;
+    const offered =
+      offer === undefined || offer.values instanceof RegExp
+        ? offer?.words
+        : offer.values.join(", ");
+    throw new ServiceError(
+      400,
+      "pages.choice_not_offered",
+      offer === undefined
+        ? `Block ${asked.place} of this page has no choice named ${asked.view}.`
+        : `A picture of this block cannot show ${asked.view} "${values.join(", ").slice(0, 80)}".`,
+      undefined,
+      {
+        field: `filters.${key}`,
+        value: values.join(",").slice(0, 80),
+        rule: "A picture shows a block as its page lets a reader set it: each choice under the block's kind and place, with a value the block offers.",
+        suggestion: offered
+          ? `Use ${offered}, or leave the key out for the block as the page opens it.`
+          : "Leave the key out for the block as the page opens it.",
       },
     );
   }
@@ -225,6 +267,42 @@ function refuseTrendGrains(
   }
 }
 
+/** Whether the renderer draws a block, or the block as it draws it. */
+type Shown = (
+  block: PageAnswer["sections"][number]["blocks"][number],
+  key: string | undefined,
+  place: string,
+) => boolean | PageAnswer["sections"][number]["blocks"][number] | undefined;
+
+/** Each block as the renderer draws it, or undefined where it leaves it out. */
+function drawnSections(sections: PageAnswer["sections"], shown: Shown) {
+  const keys = blockChoiceKeys(sections);
+  // An empty block keeps the places, so one place names both keys.
+  return {
+    keys,
+    drawn: sections.map(({ blocks }, at) => ({
+      blocks: blocks.map((block, index) => {
+        const place = `${String(at)}.${String(index)}`;
+        const visible = shown(block, keys[place], place);
+        return visible === true ? block : visible || undefined;
+      }),
+    })),
+  };
+}
+
+/**
+ * Where the block at `place` stands on the page its renderer draws, which
+ * leaves out the blocks of datasets the export does not read; undefined
+ * where the renderer leaves that block out too.
+ */
+export function renderedPlace(
+  sections: PageAnswer["sections"],
+  place: string,
+  shown: Shown,
+) {
+  return renderedPlaces(drawnSections(sections, shown).drawn).get(place);
+}
+
 /**
  * The filters an export's renderer sends, with each trend's step and each
  * table's split under the name the renderer finds that block by. It sees only
@@ -235,26 +313,17 @@ function refuseTrendGrains(
 export function renderedBlockChoices(
   sections: PageAnswer["sections"],
   search: FilterSearch,
-  shown: (
-    block: PageAnswer["sections"][number]["blocks"][number],
-    key: string | undefined,
-    place: string,
-  ) => boolean | PageAnswer["sections"][number]["blocks"][number] | undefined,
+  shown: Shown,
 ) {
   const filters = Object.fromEntries(
     Object.entries(search).filter(
-      ([key]) => !isBlockChoiceKey(key) && openRowsPlace(key) === undefined,
+      ([key]) =>
+        !isBlockChoiceKey(key) &&
+        openRowsPlace(key) === undefined &&
+        blockViewOf(key) === undefined,
     ),
   );
-  const keys = blockChoiceKeys(sections);
-  // An empty block keeps the places, so one place names both keys.
-  const drawn = sections.map(({ blocks }, at) => ({
-    blocks: blocks.map((block, index) => {
-      const place = `${String(at)}.${String(index)}`;
-      const visible = shown(block, keys[place], place);
-      return visible === true ? block : visible || undefined;
-    }),
-  }));
+  const { keys, drawn } = drawnSections(sections, shown);
   const rendered = blockChoiceKeys(
     drawn.map(({ blocks }) => ({ blocks: blocks.map((block) => block ?? {}) })),
   );
@@ -269,6 +338,10 @@ export function renderedBlockChoices(
     if (place !== undefined && moved !== undefined)
       filters[key.replace(openRowsPrefix(place), openRowsPrefix(moved))] =
         value;
+    const view = blockViewOf(key);
+    const shown = view === undefined ? undefined : places.get(view.place);
+    if (view !== undefined && shown !== undefined)
+      filters[`${view.kind}.${shown}.${view.view}`] = value;
   }
   return filters;
 }

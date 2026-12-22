@@ -97,6 +97,27 @@
     block-size: 100% !important;
   }
 
+  /* A block with its download above the drawing: the drawing takes the rest. */
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]:has(> iframe):has(> [data-block-csv]:not(:empty)) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]:has(> [data-block-csv]:not(:empty))
+    > iframe {
+    block-size: auto !important;
+    flex: 1;
+    min-block-size: 0;
+  }
+
   /* A street map: from edge to edge, so without the border and the corners of
      a block. Its own full screen keeps the size it has there. */
   .fill-page

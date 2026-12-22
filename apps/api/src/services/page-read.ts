@@ -438,6 +438,7 @@ export function createPageRead(deps: Deps) {
         sections: withBlockChoices(page.sections, input.filters ?? {}),
       },
       principal.page_export?.format,
+      principal.page_export?.block,
     );
     // Which metrics no aggregate of may reach this reader: the read leaves
     // them out of its queries. The plan prover still checks every query.

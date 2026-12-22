@@ -10,10 +10,12 @@ import {
   answerRanges,
   currentGuideRanges,
   isHidden,
+  NOT_VISIBLE,
   NotVisible,
   PeriodCaption,
   useMetricFormat,
 } from "../guide/value";
+import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
 
@@ -62,6 +64,40 @@ function TermRow({ term, brand }: { term: Term; brand: NumberBrand }) {
 function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
   const label = shownName(data, data.metric);
   const collapsed = data.terms.some((term) => !term.visible);
+  useCsvLines(
+    ["metric", "value", "comparison", "points", "direction", "reason"],
+    [
+      // A hidden term hides the others, as on screen.
+      ...(collapsed
+        ? [[label, NOT_VISIBLE]]
+        : data.terms.flatMap((term) =>
+            term.visible
+              ? [
+                  [
+                    shownName(term, term.metric),
+                    term.current,
+                    term.prior,
+                    term.points,
+                  ],
+                ]
+              : [],
+          )),
+      ...data.influences.flatMap((influence) =>
+        influence.visible
+          ? [
+              [
+                shownName(influence, influence.metric),
+                null,
+                null,
+                null,
+                influence.direction,
+                influence.reason,
+              ],
+            ]
+          : [],
+      ),
+    ],
+  );
   return (
     <section data-drivers className="panel min-w-0 space-y-4 bg-surface">
       <h3 className="text-section font-semibold text-ink">Why {label} moved</h3>

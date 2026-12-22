@@ -57,7 +57,9 @@ callers(
 );
 
 const metric = z.object({ metric: z.string(), dataset: z.string() });
-const exportsAnswer = z.array(z.enum(["present", "markdown", "pdf", "pptx"]));
+const exportsAnswer = z.array(
+  z.enum(["present", "markdown", "pdf", "pptx", "png"]),
+);
 const shellAnswer = z.object({
   /** What a person reads for a stored value of a text dimension. Left out when nothing is named. */
   value_names: valueNamesAnswer.optional(),

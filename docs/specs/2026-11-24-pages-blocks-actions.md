@@ -112,7 +112,7 @@ filters:
   - {name: country, dimension: partners.country}
   - {name: partner_type, dimension: partners.partner_type}
   - {name: currency, kind: currency, default: EUR}
-exports: [present, markdown, pdf, pptx]   # the default; any subset, or none
+exports: [present, markdown, pdf, pptx, png]   # the default; any subset, or none
 csv: true                                  # the default for every table block
 ```
 
@@ -213,7 +213,7 @@ screens and the reading page:
 | `metrics` | an area's metrics, the first N shown, then "Show all" |
 | `metric_card` | one metric up close |
 | `naming`, `glossary`, `metric_list` | how to read a name, the terms by group, every metric searchable |
-| `statement` | a printable page for one entity, for PDF |
+| `statement` | a printable page for one entity, for PDF; its page leaves out sections with nothing to show |
 
 Ranked bars, heatmap and map follow. A block not in the list is a level 2 or
 3 block until enough projects need it.

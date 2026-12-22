@@ -1305,6 +1305,81 @@ describe("the filters behind one table row", () => {
   });
 });
 
+it("says which columns stand short by their kind and largest number, and keeps every number whole in the CSV", async () => {
+  const records = {
+    // A decimal the warehouse writes as text, beside a small one.
+    net_sales: ["9025535.40", "3286"],
+    // An amount for each visit is read for its own digits, however large.
+    cost_per_visit: ["12000", "14000"],
+    contract_days: ["20000", "365"],
+    // Under 10,000 throughout, so its larger total does not shorten it.
+    orders: ["9870", null],
+  };
+  const tags: Record<string, string[]> = {
+    net_sales: ["unit:money", "rollup:sum"],
+    cost_per_visit: ["unit:money", "rollup:ratio"],
+    contract_days: ["unit:duration", "rollup:sum"],
+    orders: ["unit:count", "rollup:sum"],
+  };
+  const names = Object.keys(records) as (keyof typeof records)[];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path.includes("/datasets/"))
+      return Response.json({
+        models: [
+          { name: "shops", fields: [{ name: "id", primary_key: true }] },
+        ],
+        dimensions: [],
+      });
+    const metric = names.find((name) => path.includes(name));
+    if (metric !== undefined)
+      return Response.json({ tags: tags[metric], format: "#,##0" });
+    const { aql } = (await request.json()) as { aql: string };
+    const total = !aql.includes("dimensions");
+    return Response.json({
+      result_id: "rows",
+      columns: [
+        ...(total ? [] : [{ name: "id", semantic_type: "text" }]),
+        ...names.map((name) => ({ name, semantic_type: "number" })),
+      ],
+      result: {
+        fields: [...(total ? [] : ["id"]), ...names],
+        records: total
+          ? [["9028821.40", "12100", "20365", "19870"]]
+          : ["a", "b"].map((id, row) => [
+              id,
+              ...names.map((name) => records[name][row] ?? null),
+            ]),
+      },
+      next_cursor: null,
+    });
+  });
+  const answer = await new QueryClient().query(
+    tableQuery(
+      {
+        dataset: "sales",
+        rows: "shops.id",
+        columns: names.map((metric) => ({ metric, dataset: "sales" })),
+        totals: true,
+      },
+      pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+      null,
+      undefined,
+      "person:p-1",
+    ),
+  );
+  expect(answer.short).toEqual(["net_sales"]);
+  expect(tableCsv(answer)).toBe(
+    [
+      "id,net_sales,cost_per_visit,contract_days,orders",
+      "a,9025535.40,12000,20000,9870",
+      "b,3286,14000,365,",
+      "Total,9028821.40,12100,20365,19870",
+      "",
+    ].join("\r\n"),
+  );
+});
+
 it("heads a change in the CSV after the metric it belongs to", () => {
   expect(
     tableCsv({

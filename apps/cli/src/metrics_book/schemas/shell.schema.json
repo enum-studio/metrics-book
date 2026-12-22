@@ -218,8 +218,8 @@
     "exports": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["present", "markdown", "pdf", "pptx"] },
-      "default": ["present", "markdown", "pdf", "pptx"]
+      "items": { "enum": ["present", "markdown", "pdf", "pptx", "png"] },
+      "default": ["present", "markdown", "pdf", "pptx", "png"]
     },
     "csv": { "type": "boolean", "default": true },
     "cache": {

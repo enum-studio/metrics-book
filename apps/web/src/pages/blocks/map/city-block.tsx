@@ -4,6 +4,7 @@ import {
   pointsText,
   relativeChange,
 } from "@metrics-book/charts";
+import { figureId } from "@metrics-book/charts/block-view";
 import {
   mapMetricPlanned,
   mapCountOf,
@@ -34,6 +35,7 @@ import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { useMeanings } from "../../meanings";
+import { useBlockView } from "../../block-choices";
 import { usePageNameOf } from "../../value-names";
 import { partSource, useBlockRead } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
@@ -138,7 +140,15 @@ export default function CityBlock({
     "tiles" | "views" | "onUnable" | "places" | "asked" | "onPlace"
   >) {
   const metrics = useMemo(() => metricRefs(inputs.metrics), [inputs.metrics]);
-  const [index, setIndex] = useState(0);
+  const [chosen, setChosen] = useBlockView("map", "metric");
+  const index = Math.max(
+    0,
+    metrics.findIndex((each) => figureId(each) === chosen),
+  );
+  const setIndex = (at: number) => {
+    const picked = metrics[at];
+    setChosen(picked && figureId(picked));
+  };
   const [filtering, setFiltering] = useState(false);
   const still = useContext(PreviewIdentity) !== undefined;
   const PointPage = useContext(PointPages);
@@ -561,9 +571,9 @@ export default function CityBlock({
       }
       actions={
         !still &&
-        csv &&
-        held.now.csv !== null &&
-        held.now.points.length > 0 && <DownloadCsv csv={held.now.csv} />
+        held.now.points.length > 0 && (
+          <DownloadCsv csv={csv ? (held.now.csv ?? undefined) : undefined} />
+        )
       }
       page={
         typeof link === "string" && PointPage !== null
