@@ -45,6 +45,10 @@ class FakeDocker:
         self.cache_records: list[dict[str, str]] = []
         self.calls: list[tuple[str, ...]] = []
         self.refuse: set[str] = set()
+        # Cache records' names: those a prune leaves although they are idle,
+        # and those an image's removal hands from the image to the cache.
+        self.stuck: set[str] = set()
+        self.layers: dict[str, set[str]] = {}
         # Listed by ls, gone by the time inspect asks, as a --rm container.
         self.vanished: set[str] = set()
 
@@ -76,6 +80,8 @@ class FakeDocker:
             "volume": self.volumes,
             "image": self.images,
         }[kind]
+        if verb == "ls" and "--filter=dangling=false" in rest:
+            return "\n".join(key for key, value in store.items() if value["RepoTags"])
         if verb == "ls" and "--filter=dangling=true" in rest:
             # As the classic image store: an image pulled by digest alone has
             # no tag and is listed too.
@@ -154,13 +160,42 @@ class FakeDocker:
             for key, value in list(self.images.items()):
                 if key == target or target in value["RepoTags"]:
                     del self.images[key]
-        elif kind != "builder":
+                    for record in self.cache_records:
+                        if record.get("ID") in self.layers.get(key, set()):
+                            record["Shared"] = "false"
+        elif kind == "builder":
+            self.prune(float(target.removeprefix("--filter=until=").rstrip("m")))
+        else:
             del {
                 "container": self.containers,
                 "network": self.networks,
                 "volume": self.volumes,
             }[kind][target]
         return ""
+
+    def prune(self, minutes: float) -> None:
+        """As builder prune without --all: in-use, shared and stuck stay."""
+        gone = [
+            record
+            for record in self.cache_records
+            if record["InUse"] == "false"
+            and record.get("Shared") != "true"
+            and record.get("ID") not in self.stuck
+            and clean._hours(clean._cache_time(record), NOW) * 60 >= minutes - 1
+        ]
+        self.cache_records = [r for r in self.cache_records if r not in gone]
+        left = clean._size(self.cache) - sum(clean._size(r["Size"]) for r in gone)
+        self.cache = f"{left / clean.GB:g}GB"
+
+    def built(self, tag: str, created: str = OLD, **label: str) -> None:
+        self.images[tag] = {
+            "Id": tag,
+            "RepoTags": [tag],
+            "RepoDigests": [tag.split(":")[0] + "@sha256:" + "b" * 64],
+            "Created": created,
+            "LastTagTime": created,
+            "Labels": label,
+        }
 
 
 @pytest.fixture
@@ -443,6 +478,134 @@ def test_build_cache_used_within_the_hour_stays_over_the_cap(
     assert [(i.kind, i.id, i.bytes) for i in outcome.items] == [
         ("build_cache", "until=90m", 10 * clean.GB)
     ]
+
+
+def test_over_the_cap_images_checkouts_built_go_only_on_a_test_host(
+    docker: FakeDocker,
+) -> None:
+    commit = "c" * 40
+    built = {f"shop-jobs:{commit}", "metrics-book-api:mb_1a2b3c4d-duckdb"}
+    for tag in built:
+        docker.built(tag)
+    docker.built(f"kept-api:{commit}", **{clean.KEEP: "true"})
+    docker.built(f"used-api:{commit}")
+    docker.container("stack", f"used-api:{commit}", OLD)
+    docker.built(f"young-api:{commit}", YOUNG)
+    # Pulled, or tagged by hand: never a checkout's build.
+    docker.built(f"ghcr.io/example/shop-api:{commit}")
+    docker.built("ghcr.io/example/metrics-book-jobs:0.5.15")
+    docker.built("shop-api:latest")
+    docker.built("node:24")
+    # One tag a build gives and one it does not.
+    docker.built(f"two-api:{commit}")
+    docker.images[f"two-api:{commit}"]["RepoTags"].append("mine:1")
+    docker.cache = "60GB"
+
+    assert planned(docker) == {}
+    docker.test_host = True
+    assert planned(docker) == dict.fromkeys(built, "over_cap")
+    assert planned(docker, build_cache_cap_bytes=60 * clean.GB) == {}
+
+
+def test_a_clean_prunes_the_layers_of_the_images_it_removed(
+    docker: FakeDocker,
+) -> None:
+    docker.test_host = True
+    tag = "shop-jobs:" + "c" * 40
+    docker.built(tag)
+    docker.layers[tag] = {"old-layer"}
+    docker.cache = "80GB"
+    docker.cache_records = [
+        {
+            "ID": "old-layer",
+            "InUse": "false",
+            "Shared": "true",
+            "Size": "45GB",
+            "LastUsedAt": idle_for(48),
+        },
+        {"InUse": "false", "Size": "35GB", "LastUsedAt": idle_for(2)},
+    ]
+
+    outcome = clean.clean(settings(), dry_run=False)
+
+    assert [(i.kind, i.bytes) for i in outcome.items] == [
+        ("image", 2 * clean.GB),
+        ("build_cache", 45 * clean.GB),
+    ]
+    assert outcome.build_cache_left is not None
+    assert outcome.build_cache_left.bytes == 35 * clean.GB
+    assert outcome.over_cap_bytes == 0
+
+
+def test_a_clean_reports_the_cache_that_went_and_prunes_on_until_it_fits(
+    docker: FakeDocker,
+) -> None:
+    docker.test_host = True
+    docker.cache = "90GB"
+    docker.stuck = {"parent"}
+    docker.cache_records = [
+        # Idle by its own time, but Docker keeps it for a record built on it.
+        {
+            "ID": "parent",
+            "InUse": "false",
+            "Size": "30GB",
+            "LastUsedAt": idle_for(30),
+        },
+        {"InUse": "false", "Size": "10GB", "LastUsedAt": idle_for(20)},
+        {"InUse": "false", "Size": "30GB", "LastUsedAt": idle_for(4)},
+        {"InUse": "false", "Size": "20GB", "LastUsedAt": idle_for(2)},
+    ]
+
+    outcome = clean.clean(settings(), dry_run=False)
+
+    # The first prune frees 10 of the 40 GB it aimed at, so a second one goes on.
+    assert [i.bytes // clean.GB for i in outcome.items] == [10, 30]
+    assert docker.cache == "50GB"
+    assert outcome.over_cap_bytes == 0
+
+
+def test_a_cache_that_stays_over_its_cap_is_said_with_what_holds_it(
+    docker: FakeDocker,
+) -> None:
+    docker.test_host = True
+    docker.cache = "100GB"
+    docker.stuck = {"parent"}
+    docker.cache_records = [
+        {
+            "InUse": "false",
+            "Shared": "true",
+            "Size": "60GB",
+            "LastUsedAt": idle_for(90),
+        },
+        {"InUse": "true", "Size": "5GB", "LastUsedAt": ""},
+        {"InUse": "false", "Size": "15GB", "LastUsedAt": idle_for(0.2)},
+        {
+            "ID": "parent",
+            "InUse": "false",
+            "Size": "20GB",
+            "LastUsedAt": idle_for(30),
+        },
+    ]
+
+    result = CliRunner().invoke(
+        app, ["dev", "clean", "--build-cache-cap", "50", "--json"]
+    )
+    document = json.loads(result.stdout)
+    # Nothing went, so nothing is listed as removed.
+    assert result.exit_code == 0, result.output
+    assert document["removed"] == []
+    assert document["build_cache_over_cap_bytes"] == 50 * clean.GB
+    assert document["build_cache_left"] == {
+        "bytes": 100 * clean.GB,
+        "held_by_images": 60 * clean.GB,
+        "in_use": 5 * clean.GB,
+        "recent": 15 * clean.GB,
+        "idle": 20 * clean.GB,
+    }
+
+    text = CliRunner().invoke(app, ["dev", "clean", "--build-cache-cap", "50"]).output
+    assert "still holds 100.0 GB, over its cap of 50.0 GB" in " ".join(text.split())
+    assert "60.0 GB in layers of images that stay" in " ".join(text.split())
 
 
 def test_untagged_images_go_only_on_a_test_host_and_never_kept_or_used(
