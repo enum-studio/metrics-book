@@ -992,10 +992,11 @@ function SplitTable({
     // A date's words or a value's name stand whole: only a stored value is cut
     // to its day.
     const words =
-      column.kind === "dimension" &&
-      (typeof value === "string" || typeof value === "boolean")
+      typeof value === "string" || typeof value === "boolean"
         ? (datesOf(column.name)?.(String(value)) ??
-          nameOf(String(value), fieldOf(column.name)))
+          (column.kind === "dimension"
+            ? nameOf(String(value), fieldOf(column.name))
+            : null))
         : null;
     const formatted =
       column.kind === "metric" && !asText
