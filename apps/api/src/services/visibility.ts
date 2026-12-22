@@ -196,3 +196,34 @@ export function queryableEntities(
       .map(({ entity }) => entity),
   );
 }
+
+/**
+ * Which of these pages the person may open, an entity page by its path as the
+ * page file has it. Every link to a page that an answer holds asks this one
+ * question first: a path a reader may not open is itself something they are not
+ * told. Cerbos failing answers 503 and never a page.
+ */
+export function openPages(
+  authorizer: Authorizer,
+  catalog: Pick<PageCatalog, "pages" | "shell">,
+) {
+  const resourcesOf = pageResourcesOf(catalog);
+  return async (
+    principal: Principal,
+    paths: readonly string[],
+  ): Promise<ReadonlySet<string>> => {
+    const asked = catalog.pages.filter(({ path }) => paths.includes(path));
+    if (asked.length === 0) return new Set();
+    const allowed = await authorizeEach(
+      authorizer,
+      principal,
+      "view",
+      asked.map(resourcesOf),
+    ).catch((cause: unknown) => {
+      throw unavailable(cause);
+    });
+    return new Set(
+      asked.filter((_, index) => allowed[index]).map(({ path }) => path),
+    );
+  };
+}

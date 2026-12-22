@@ -137,6 +137,25 @@ def pages_of(documents: Mapping[str, dict[str, Any]]) -> tuple[Page, ...]:
     )
 
 
+def link_keys(document: Mapping[str, Any]) -> Iterable[tuple[str, str]]:
+    """Each field of a page file whose value goes into the address of the page a
+    row, a column or a map's point opens, with that page. A script's own key, in
+    a custom block, is not in the file."""
+    for section in document.get("sections") or ():
+        for block in section.get("blocks") or ():
+            table, chart = block.get("table"), block.get("map")
+            if isinstance(table, dict):
+                for each in split_tables(table):
+                    if "link" in each and "rows" in each:
+                        yield str(each["rows"]), str(each["link"])
+                for column in table.get("columns") or ():
+                    if isinstance(column, dict) and "link" in column:
+                        key = column.get("key", column.get("dimension"))
+                        yield str(key), str(column["link"])
+            if isinstance(chart, dict) and "link" in chart and "points" in chart:
+                yield str(chart["points"]), str(chart["link"])
+
+
 def _blocks(pages: Iterable[Page], name: str) -> Iterable[dict[str, Any]]:
     for page in pages:
         for section in page.document["sections"]:

@@ -390,10 +390,11 @@ export interface QueryService {
    * Which of these fields, `model.field`, do not reach which of these metrics:
    * what `filter_not_applied` says of a query (`filterReaches`), for a page's
    * figures, whose own queries put a metric under `where` and cannot be
-   * checked. A pair it cannot decide is left out. `named` is false for a field
+   * checked. A field that only picks days (`picksDays`) does not reach either. A pair it cannot decide is left out. `named` is false for a field
    * this reader sees masked, and for every field when that cannot be decided:
-   * the caller then says that something is missed and not what. The caller has
-   * already decided which metrics the reader may see.
+   * the caller then says that something is missed and not what. `hidden` is
+   * AML's flag on the metric. The caller has already decided which metrics the
+   * reader may see.
    */
   fieldsMissed?(
     principal: Principal,
@@ -401,7 +402,9 @@ export interface QueryService {
     metrics: readonly string[],
     fields: readonly string[],
     signal: AbortSignal,
-  ): Promise<{ metric: string; field: string; named: boolean }[]>;
+  ): Promise<
+    { metric: string; field: string; named: boolean; hidden: boolean }[]
+  >;
   /**
    * Whether this reader may see a dataset metric's own value, decided as a
    * query of the metric is, without running one (`metricReading`). The caller
@@ -1630,6 +1633,35 @@ export function filterReaches(
 }
 
 /**
+ * Whether a filter that reaches `metric` does so only by picking days: its way
+ * there first crosses into a calendar, so the metric is everyone's total on the
+ * days that have a match. `mb check` reads the same from anfra's SQL
+ * (checks/picked_days.py). False for a filter on the calendar itself, and where
+ * the metric changes its own joins.
+ */
+export function picksDays(
+  definition: ShowDataset,
+  relationships: RelationshipAnswer[],
+  dimensions: Map<string, boolean | null>,
+  metric: string,
+  field: string,
+) {
+  const source = field.slice(0, field.indexOf("."));
+  const byDate = ({ to }: RelationshipAnswer) => {
+    const type = definition.models
+      ?.find(({ name }) => name === to.model)
+      ?.fields.find(({ name }) => name === to.field)?.type;
+    return type === "date" || type === "datetime";
+  };
+  if (relationships.some((each) => each.to.model === source && byDate(each)))
+    return false;
+  const scope = metricSources(definition, metric, dimensions);
+  if (scope.overrides) return false;
+  const crossed = fanOutOnPath(relationships, source, scope.models);
+  return crossed !== null && byDate(crossed);
+}
+
+/**
  * How long a query waits for another's read of the definitions before it
  * asks anfra itself, which another process may answer.
  */
@@ -2771,19 +2803,24 @@ export function createQueryService(deps: QueryDeps): QueryService {
         });
         return [];
       }
+      const dimensions = relationships.fields ?? new Map<string, null>();
       const missed = metrics.flatMap((metric) =>
         fields
-          .filter(
-            (field) =>
-              filterReaches(
-                definition,
-                joins,
-                relationships.fields ?? new Map(),
-                metric,
-                field,
-                relationships.uncatalogued,
-              ) === false,
-          )
+          .filter((field) => {
+            const reaches = filterReaches(
+              definition,
+              joins,
+              dimensions,
+              metric,
+              field,
+              relationships.uncatalogued,
+            );
+            return (
+              reaches === false ||
+              (reaches === true &&
+                picksDays(definition, joins, dimensions, metric, field))
+            );
+          })
           .map((field) => ({ metric, field })),
       );
       if (missed.length === 0) return [];
@@ -2801,9 +2838,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
         });
         return new Set(asked);
       });
+      const helpers = new Set(
+        definition.metrics
+          ?.filter((each) => each.hidden)
+          .map(({ name }) => name),
+      );
       return missed.map((each) => ({
         ...each,
         named: !hidden.has(each.field),
+        hidden: helpers.has(each.metric),
       }));
     },
     metricWithholding(principal) {

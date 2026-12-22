@@ -1,0 +1,76 @@
+page: Every key of a map and a script's block
+filters: [period, compare, channel]
+sections:
+  - blocks:
+      - map:
+          hint: The hint of a map.
+          width: full
+          points: dim_orders_base__shipping_cities.city
+          latitude: dim_orders_base__shipping_cities.latitude
+          longitude: dim_orders_base__shipping_cities.longitude
+          label: dim_orders_base__shipping_cities.shipping_city
+          category: dim_orders_base__shipping_cities.shipping_country_code
+          image: dim_orders_base__shipping_cities.shipping_city_id
+          dataset: ecommerce_sales
+          metrics: [number_of_orders]
+          views: [points, clusters]
+          compare: true
+          link: operations/city/[city]
+          csv: true
+          exports: [present]
+          heat:
+            points: dim_orders_base__shipping_cities.city
+            latitude: dim_orders_base__shipping_cities.latitude
+            longitude: dim_orders_base__shipping_cities.longitude
+            label: dim_orders_base__shipping_cities.shipping_city
+            metric: number_of_orders
+            dataset: ecommerce_sales
+      - map:
+          points: dim_orders_base__shipping_cities.city
+          latitude: dim_orders_base__shipping_cities.latitude
+          longitude: dim_orders_base__shipping_cities.longitude
+          dataset: ecommerce_sales
+          metrics: [number_of_orders]
+          mix:
+            {
+              by: dim_products_base__products.product_category,
+              label: Buys more of,
+              at_least: 5,
+            }
+          count: { metric: number_of_orders, label: orders, at_least: 30 }
+          opens: everywhere
+          places:
+            - name: Copenhagen
+              bounds: { west: 12.48, south: 55.61, east: 12.66, north: 55.73 }
+      - map:
+          draw: every_key
+          points: dim_orders_base__shipping_cities.city
+          latitude: dim_orders_base__shipping_cities.latitude
+          longitude: dim_orders_base__shipping_cities.longitude
+          dataset: ecommerce_sales
+          metrics: [number_of_orders]
+      - map:
+          points: dim_orders_base__shipping_cities.city
+          latitude: dim_orders_base__shipping_cities.latitude
+          longitude: dim_orders_base__shipping_cities.longitude
+          dataset: ecommerce_sales
+          metrics: [number_of_orders]
+          ignores: { number_of_orders: [channel] }
+      - custom:
+          hint: The hint of a script's block.
+          script: every_key
+          datasets: [ecommerce_sales, ecommerce_inventory]
+          height: 200
+          width: half
+          link: products/[product]
+          links: ["operations/city/[city]"]
+          metrics: [number_of_orders, latest_number_of_units_on_hand]
+          ignores: { latest_number_of_units_on_hand: [channel] }
+          settings: { count: 5, words: [a, b] }
+          actions: [add_order_note]
+          records: [order_note]
+          exports: [present]
+      - custom:
+          script: every_key
+          datasets: [ecommerce_sales]
+          period: false

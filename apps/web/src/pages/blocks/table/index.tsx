@@ -902,10 +902,12 @@ function SplitTable({
       },
     );
   };
-  /** A row that opens its own page keeps that link over its numbers. */
-  const linkedRow = (row: TableRow) =>
+  /** The page a row opens: none for a masked or missing key. */
+  const rowPage = (row: TableRow) =>
     typeof inputs.link === "string" &&
-    linkedPage(inputs.link, text(row[key])) !== null;
+    answer.data.masked?.includes(key) !== true
+      ? linkedPage(inputs.link, text(row[key]))
+      : null;
   const opens = (
     row: TableRow,
     column: TableColumn,
@@ -915,7 +917,8 @@ function SplitTable({
   ) => (
     <RowsNumber
       target={
-        column.kind === "metric" && !linkedRow(row)
+        // A row that opens its own page keeps that link over its numbers.
+        column.kind === "metric" && rowPage(row) === null
           ? behind(column, index, groups)
           : null
       }
@@ -1165,10 +1168,6 @@ function SplitTable({
       <span className="block text-right tabular-nums">{formatted}</span>
     );
   };
-  const rowPage = (row: TableRow) =>
-    typeof inputs.link === "string"
-      ? linkedPage(inputs.link, text(row[key]))
-      : null;
   /** The page a column's value opens in this row: none on paper, and none for a masked or missing key. */
   const columnPage = (row: TableRow, { opens }: TableColumn) =>
     opens === undefined ||

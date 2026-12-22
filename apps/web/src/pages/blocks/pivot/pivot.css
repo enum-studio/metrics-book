@@ -20,6 +20,9 @@
 .mb-pivot {
   --mb-pivot-low: var(--mb-seq-1);
   --mb-pivot-high: color-mix(in oklab, var(--mb-seq-4) 96%, var(--mb-surface));
+  /* Its hidden texts, such as a short number's full one, are placed in it, so
+     they scroll with their cells and never widen the page. */
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;

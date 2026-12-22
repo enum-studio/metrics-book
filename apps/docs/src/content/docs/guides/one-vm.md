@@ -49,6 +49,6 @@ Stopping keeps the database and data.
 
 Use the [VM guide](/docs/deploy/vm/) for Docker, TLS, the domain, credentials and backups. Expose only the API through the TLS proxy. Keep anfra, Cerbos and Postgres internal.
 
-Before building a deployment, run `mb check --all --json` in the project and commit the reviewed definitions. `mb build --core /absolute/path/to/metrics-book --json` builds the project's four images from that checkout and returns the image settings Compose needs. It builds uncommitted files too, so a commit tag alone does not prove the build was clean.
+Before building a deployment, run `mb check --all --json` in the project and commit the reviewed definitions. `mb build --core /absolute/path/to/metrics-book --json` builds the project's four images from that checkout and returns the image settings Compose needs. It refuses project files that are not as that commit has them (`build.uncommitted_files`) and names them.
 
 The release workflow builds signed images, SBOM attestations, a CLI wheel and versioned docs. See [Upgrading versions](/docs/guides/upgrading/) for the version pin and [CLI commands](/docs/reference/cli/commands/) for the current interface.

@@ -213,6 +213,71 @@ type FreshnessGraph = {
   inputs: ReadonlyMap<string, readonly string[]>;
 };
 
+/** What one node reads by the statement's `dependencies`, whoever may see it. */
+function readBy(graph: CatalogGraph, { id, kind }: GraphNode): string[] {
+  const inputs = new Set<string>();
+  for (const { type, level, parent } of graph.up.get(id) ?? [])
+    if (
+      (kind === "dbt_model" && type === "depends_on" && level === "table") ||
+      (kind === "model" && type === "reads" && level === "table") ||
+      (kind === "dataset" && type === "contains" && level === "table") ||
+      (["dimension", "dbt_column", "raw_column"].includes(kind) &&
+        type === "contains" &&
+        level === "column") ||
+      (kind === "metric" && ["uses", "built_from"].includes(type))
+    )
+      inputs.add(parent);
+  for (const { type, level, child } of graph.down.get(id) ?? [])
+    if (
+      level === "table" &&
+      ((kind === "source" && type === "contains") ||
+        (kind === "resource" && type === "loads"))
+    )
+      inputs.add(child);
+  return [...inputs].sort();
+}
+
+/**
+ * The raw tables that are not frozen behind one node, whoever may see them,
+ * found once per node for as long as the graph is kept.
+ */
+function liveTables(graph: CatalogGraph, start: string): ReadonlySet<string> {
+  const known = graph.kept(
+    "freshness-live-tables",
+    () => new Map<string, ReadonlySet<string>>(),
+  );
+  const found = known.get(start);
+  if (found !== undefined) return found;
+  const live = new Set<string>();
+  const visited = new Set([start]);
+  // A set hands out what is added while it is walked.
+  for (const id of visited) {
+    const node = graph.byId.get(id);
+    if (node === undefined) continue;
+    if (node.kind !== "raw_table")
+      for (const input of readBy(graph, node)) visited.add(input);
+    else if (node.evidence.frozen !== true) live.add(id);
+  }
+  known.set(start, live);
+  return live;
+}
+
+/**
+ * Whether a live raw table that is not in `shown` feeds any of `withheld`. It
+ * looks past what the reader may see, so only its yes or no may leave here:
+ * never an id, a count or a date.
+ */
+function readsLiveInput(
+  graph: CatalogGraph,
+  withheld: ReadonlySet<string>,
+  shown: ReadonlyMap<string, unknown>,
+): boolean {
+  for (const id of withheld)
+    for (const table of liveTables(graph, id))
+      if (!shown.has(table)) return true;
+  return false;
+}
+
 function freshnessGraph(
   graph: CatalogGraph,
   allowed: CatalogVisibility,
@@ -251,42 +316,12 @@ function freshnessGraph(
       if (cleared) eligible.set(node.id, node);
     }
   }
-  const inputs = new Map<string, Set<string>>();
-  const depend = (node: string, input: string) => {
-    const set = inputs.get(node) ?? new Set<string>();
-    set.add(input);
-    inputs.set(node, set);
-  };
+  const inputs = new Map<string, readonly string[]>();
   for (const node of eligible.values()) {
-    for (const edge of graph.up.get(node.id) ?? []) {
-      const kind = node.kind;
-      if (
-        (kind === "dbt_model" &&
-          edge.type === "depends_on" &&
-          edge.level === "table") ||
-        (kind === "model" && edge.type === "reads" && edge.level === "table") ||
-        (kind === "dataset" &&
-          edge.type === "contains" &&
-          edge.level === "table") ||
-        (["dimension", "dbt_column", "raw_column"].includes(kind) &&
-          edge.type === "contains" &&
-          edge.level === "column") ||
-        (kind === "metric" && ["uses", "built_from"].includes(edge.type))
-      )
-        depend(node.id, edge.parent);
-    }
-    for (const edge of graph.down.get(node.id) ?? [])
-      if (
-        edge.level === "table" &&
-        ((node.kind === "source" && edge.type === "contains") ||
-          (node.kind === "resource" && edge.type === "loads"))
-      )
-        depend(node.id, edge.child);
+    const read = readBy(graph, node);
+    if (read.length > 0) inputs.set(node.id, read);
   }
-  return {
-    eligible,
-    inputs: new Map([...inputs].map(([node, set]) => [node, [...set].sort()])),
-  };
+  return { eligible, inputs };
 }
 
 /**
@@ -357,8 +392,9 @@ export async function readDataFreshness(
 ): Promise<Map<string, DataFreshness>> {
   const result = new Map<string, DataFreshness>();
   if (!roots.length || !unrestricted.length) return result;
+  const graph = await catalogGraph(db);
   const rows = freshnessRows(
-    await catalogGraph(db),
+    graph,
     allowed,
     roots,
     unrestricted,
@@ -390,6 +426,7 @@ export async function readDataFreshness(
     const inputs = new Map<string, DataFreshness["inputs"][number]>();
     const transforms: string[] = [];
     const visited = new Set<string>();
+    const withheld = new Set<string>();
     let unknownInputs = false;
     let unknownTransform = false;
     const pending = [{ nodeId: id, seekTransform: true }];
@@ -415,9 +452,18 @@ export async function readDataFreshness(
           source_updated_at: null,
           ...(node.frozen && { frozen: true }),
         });
-      } else if (!node.parents.length || node.withheld || node.incomplete) {
+      } else if (
+        node.withheld ||
+        node.incomplete ||
+        // The catalog job marks a model whose inputs it could not find, so one
+        // with neither the mark nor a parent reads only seeds.
+        (!node.parents.length && node.kind !== "dbt_model")
+      ) {
         unknownInputs = true;
       }
+      if (node.withheld)
+        for (const input of readBy(graph, graph.byId.get(node.id) as GraphNode))
+          if (!nodes.has(input)) withheld.add(input);
       if (
         step.seekTransform &&
         !transform &&
@@ -435,15 +481,16 @@ export async function readDataFreshness(
     const transformedAt = unknownTransform
       ? null
       : (transforms.sort(oldestFirst)[0] ?? null);
-    if (transformedAt === null && ordered.length === 0) continue;
+    const live = readsLiveInput(graph, withheld, inputs);
+    if (transformedAt === null && ordered.length === 0 && !live) continue;
     result.set(id, {
       transformed_at: transformedAt,
       inputs: ordered.slice(0, INPUT_LIMIT),
       complete:
         !unknownInputs &&
-        ordered.length > 0 &&
         ordered.length <= INPUT_LIMIT &&
         ordered.every((input) => input.loaded_at !== null),
+      ...(live && { live_input_withheld: true }),
     });
   }
   return result;

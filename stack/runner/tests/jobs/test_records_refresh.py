@@ -4,6 +4,7 @@ save counts as answered once a publish served it, never before."""
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
@@ -91,6 +92,11 @@ def fresh(connection: Connection) -> None:
     connection.execute("delete from job_request where completed_at is null")
     connection.execute("delete from record_publish_change")
     connection.execute("delete from run_step where kind in ('publish', 'rollback')")
+    # A refresh another test just ran on this database is not within the gap.
+    connection.execute(
+        "update run set started_at = started_at - interval '1 hour' where job = %s",
+        (records_refresh.JOB,),
+    )
 
 
 def asked(connection: Connection) -> list[tuple[object, str, str]]:
@@ -261,6 +267,51 @@ def test_nothing_is_asked_over_a_rollback_or_other_code(
         step(connection, rollback, "rollback", "rollback")
         records.finish_run(connection, rollback, "passed", None)
         assert not due(connection)
+
+
+def test_nothing_is_asked_while_a_switch_waits_for_its_record(
+    testkit_postgres: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rollback writes its intent, switches and records it. A worker that died
+    before the record leaves the intent, and the publish as the last record."""
+    monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
+    budget = "budget_" + uuid4().hex[:8]
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        fresh(connection)
+        add_type(connection, budget, published=True)
+        older, _served = serve(connection), serve(connection)
+        save(connection, budget, 1)
+
+        def intend(run: str) -> None:
+            connection.execute("set local role migrator")
+            connection.execute(
+                "insert into publish_intent (run_id, requested_at) values (%s, %s)",
+                (run, datetime.now(UTC)),
+            )
+            connection.execute("set local role jobs_rw")
+
+        with connection.transaction(force_rollback=True):
+            assert due(connection)
+        # A benchmark's intent says nothing of what people are served.
+        with connection.transaction(force_rollback=True):
+            intend(
+                records.start_run(
+                    connection,
+                    job="bench",
+                    trigger="bench",
+                    git_sha=GIT_SHA,
+                    scale=Decimal("0.05"),
+                )
+            )
+            assert due(connection)
+        intend(older)
+        assert not due(connection)
+        # The next publish that is recorded ends the doubt.
+        serve(connection)
+        assert due(connection)
 
 
 def test_a_refresh_killed_in_its_load_leaves_the_last_load_incomplete(

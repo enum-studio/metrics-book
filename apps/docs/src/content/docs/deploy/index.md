@@ -147,6 +147,7 @@ mb build --core ../metrics_book_core --json
 Commit encrypted sops files and rules, never private keys or clear values.
 Expect four image names under `images`, tagged with the project's full commit SHA.
 `mb build` builds the core images locally because `--core` names the checkout.
+It refuses with `build.uncommitted_files` when a file that goes into an image is not as the commit has it: commit it, or remove it.
 It does not write Compose configuration or export variables into your shell.
 A `dev.refused` result means the images are not ready; fix its named cause before deploying.
 Continue with the guide for your target.

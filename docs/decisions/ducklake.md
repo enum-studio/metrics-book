@@ -315,3 +315,21 @@ which is a boundary change of its own.
   `scale.py` and `views.py scale`, and a run at a large project's size
   measures the daily refresh and the publish rewrite against the 30-minute
   budget.
+
+## Growing beyond one machine
+
+Not planned as of 22 December 2026. The core stays on one machine, and moving to
+[DuckDB 2](../specs/2026-10-25-open-data-stack.md#duckdb-2) does not change that.
+Which way to go depends on which limit a project reaches first:
+
+- **Pages are slow while a build runs.** Build on one machine and serve from
+  another, with the catalog in Postgres and the Parquet files in object storage.
+  Publish hardlinks unchanged files today, which only works on one disk, so it
+  would have to finish and check a whole generation before switching to it.
+- **Jobs wait for each other.** More workers do not help while there is one build
+  lock. Each job first needs working files of its own and a way to recover when a
+  worker dies.
+- **One query is too big for one machine.** That takes an engine that splits a
+  query. DuckDB Scales does, and its open-source release is
+  [planned for the first half of 2027](https://duckdb.org/overview/). Look at it
+  then.

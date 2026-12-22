@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
+import type { MapPoint } from "../../../charts/map-layout";
 import { placedPoints } from "./data";
+import { pointPage } from "./point";
 
 const fields = {
   key: "store",
@@ -35,15 +37,19 @@ it("draws a map's points from a masked answer as before, and says it was masked"
   expect(rounded.masked).toBe(true);
   expect(rounded.points).toEqual(plain.points);
   expect(rounded.missing).toBe(0);
-  // A field the map does not place or weigh is no concern of it.
-  expect(
-    placedPoints(
-      fields,
-      {
-        result,
-        masked_fields: [{ field: "store", mask: "sha256", tag: "pii" }],
-      },
-      result.records,
-    ).masked,
-  ).toBe(false);
+  // A field the map does not place or weigh is no concern of it, but a masked
+  // key names no page, or it would open another store's.
+  const hashed = placedPoints(
+    fields,
+    {
+      result,
+      masked_fields: [{ field: "store", mask: "sha256", tag: "pii" }],
+    },
+    result.records,
+  );
+  expect(hashed.masked).toBe(false);
+  const opened = (points: readonly MapPoint[]) =>
+    points.map((point) => pointPage("stores/[store]", point));
+  expect(opened(plain.points)).toEqual(["stores/S-1", "stores/S-2"]);
+  expect(opened(hashed.points)).toEqual([null, null]);
 });
