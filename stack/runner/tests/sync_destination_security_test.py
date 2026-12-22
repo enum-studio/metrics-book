@@ -38,7 +38,7 @@ from metrics_book.project.sync_adapters import AdapterDescriptor
 from metrics_book.project.syncs import SyncDefinition, SyncDestination, SyncLimits
 from metrics_book_runner import records, sync_destination, sync_sender
 from metrics_book_runner.lock import take_build_lock
-from metrics_book_runner.sync_control import RunFact, SyncControl
+from metrics_book_runner.sync_control import Operation, RunFact, SyncControl
 from metrics_book_runner.sync_destination import DeliveryResult, _Session
 from metrics_book_runner.sync_preview import (
     MAX_DEPLOYMENT_STORAGE_BYTES,
@@ -1921,8 +1921,22 @@ def test_publish_during_slow_or_failed_https_delivery(
     from warehouses.published_export_security_test import rotate
 
     release = threading.Event()
-    harness.receiver.hook = lambda: release.wait(15)
-    harness.receiver.mode = "partial" if failed else "ok"
+    # The first reply is slow but inside the sender's five seconds per request:
+    # held longer, it would be a timeout, and the test a race against the host.
+    harness.receiver.hook = lambda: release.wait(2)
+    harness.receiver.mode = "ok"
+    authorize, sends = harness.control.authorize, 0
+
+    def between_records(operation: Operation, *args: int) -> object:
+        nonlocal sends
+        sends += operation == "send"
+        if sends == 2 and operation == "send":
+            # The delivery holds its read of the source generation here, with a
+            # record sent and three to go, for as long as publish and prune take.
+            assert release.wait(300)
+        return authorize(operation, *args)
+
+    monkeypatch.setattr(harness.control, "authorize", between_records)
     with ThreadPoolExecutor(max_workers=1) as pool:
         delivery = pool.submit(
             lambda: harness.session().run(harness.warehouse, harness.facts())
@@ -1931,7 +1945,9 @@ def test_publish_during_slow_or_failed_https_delivery(
             assert harness.receiver.accepted.wait(15)
             rotate(harness.warehouse, harness.source)
             assert harness.warehouse.current_run() != harness.source.run_id
-            harness.warehouse.prune_published()
+            pruned = harness.warehouse.prune_published()
+            assert harness.source.run_id not in pruned.removed
+            harness.receiver.mode = "partial" if failed else "ok"
         finally:
             release.set()
         if failed:
