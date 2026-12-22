@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
 from metrics_book.output.refusal import Refusal
+from metrics_book.palettes.colour import oklch
 
 MODES = ("light", "dark")
 # The order of the roles table in the spec, which is the order of the CSS properties.
@@ -35,8 +36,41 @@ ROLES = (
 # no rule measures them, and a report's palette block leaves them out.
 GRADIENT_ROLES = ("gradient-start", "gradient-end")
 
+# The sidebar's own colours, which a palette may set in each mode as `sidebar`: every
+# role the sidebar draws with, so light and dark never borrow from each other, and
+# the current item's ground and text. A resolved palette holds them as
+# `sidebar-<role>`; without them the sidebar takes its mode's own roles, or the dark
+# mode's under a dark rail. Only the app draws them.
+SIDEBAR = "sidebar"
+SIDEBAR_ROLES = (
+    *("surface", "surface-raised", "sunken", "ink", "ink-secondary", "ink-muted"),
+    *("border", "input", "accent", "accent-ink", "accent-soft", "nav-highlight"),
+    *("badge", "badge-ink"),
+)
+SELECTED_ROLES = ("selected", "selected-ink")
+
 # A mode's colours by role, lower case.
 Palette = Mapping[str, Mapping[str, str]]
+
+
+def sidebar(colours: Mapping[str, str]) -> dict[str, str]:
+    """The sidebar's own colours in one mode by role, empty when it sets none."""
+    return {
+        role: colours[f"{SIDEBAR}-{role}"]
+        for role in (*SIDEBAR_ROLES, *SELECTED_ROLES)
+        if f"{SIDEBAR}-{role}" in colours
+    }
+
+
+def panel(palette: Palette) -> dict[str, str]:
+    """The roles the sign-in page's brand panel sets over the dark mode's: the light
+    mode's sidebar when that is a dark one, text lighter than its ground. The panel is
+    dark in both modes, so it keeps the sidebar's colour whatever dark mode's cards
+    are. Empty when the palette has no such sidebar."""
+    own = sidebar(palette.get("light", {}))
+    if not own or oklch(own["ink"])[0] <= oklch(own["surface"])[0]:
+        return {}
+    return {role: own[role] for role in SIDEBAR_ROLES}
 
 
 @dataclass(frozen=True)

@@ -7,8 +7,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- A palette can give the sidebar its own colours in each mode, under `sidebar`. A dark sidebar was drawn in dark mode's colours in light mode too, so a change to dark mode's cards also changed light mode. With its own colours neither mode borrows from the other. They may name the current item's ground and text (`selected`, `selected-ink`), and the sign-in page's brand panel follows a dark sidebar. A palette without `sidebar` looks as before.
+- `components.charts.tooltip: dark` draws a chart's tooltip dark in both modes. `inverse` turns it light in dark mode.
+
 **Changed**
 
+- Dark mode, on pages without an inset: the phone's top bar and the filters have the page's colour instead of the cards'. A pivot's lowest value has the card's colour, so it no longer looks like a hole. An open "Hide breakdowns" is an outline instead of a filled button. Light mode is unchanged.
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.

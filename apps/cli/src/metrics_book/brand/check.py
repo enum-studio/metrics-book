@@ -38,7 +38,7 @@ from metrics_book.brand.svg import MAX_BYTES as SVG_MAX_BYTES
 from metrics_book.brand.svg import check_svg, clean_svg, size_of
 from metrics_book.output import codes
 from metrics_book.output.result import Check
-from metrics_book.palettes import Palette
+from metrics_book.palettes import Palette, panel
 from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.suggest import nearest_passing
 
@@ -118,7 +118,8 @@ def _eyebrow(settings: Settings, palette: Palette, broken: set[str]) -> list[Che
     if field in broken or not sign_in.get("eyebrow"):
         return []
     mode = "dark" if "dark" in palette else next(iter(palette))
-    accent, surface = palette[mode]["accent"], palette[mode]["surface"]
+    colours = {**palette[mode], **panel(palette)}
+    accent, surface = colours["accent"], colours["surface"]
     ratio = contrast(accent, surface)
     return [
         verdict(
@@ -154,7 +155,8 @@ def _over_photo(settings: Settings, palette: Palette, broken: set[str]) -> list[
     if image in broken or not sign_in.get("image"):
         return []
     mode = "dark" if "dark" in palette else next(iter(palette))
-    surface = palette[mode]["surface"]
+    colours = {**palette[mode], **panel(palette)}
+    surface = colours["surface"]
     grounds = [
         over(surface, OVERLAY_DARKEST, under) for under in ("#ffffff", "#000000")
     ]
@@ -162,7 +164,7 @@ def _over_photo(settings: Settings, palette: Palette, broken: set[str]) -> list[
     for key, (role, least) in PHOTO_TEXTS.items():
         if not sign_in.get(key) or f"brand.components.sign_in.{key}" in broken:
             continue
-        colour = palette[mode][role]
+        colour = colours[role]
         ratio, ground = min((contrast(colour, g), g) for g in grounds)
         checks.append(
             verdict(
