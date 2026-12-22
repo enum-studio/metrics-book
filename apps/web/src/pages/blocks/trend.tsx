@@ -567,9 +567,7 @@ function TrendLine({
         <BlockEmpty
           filtered
           nothing={metricRefs(props.inputs.metrics).length === 1}
-        >
-          No values in this period.
-        </BlockEmpty>
+        />
       );
     return (
       <>

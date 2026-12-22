@@ -84,7 +84,10 @@ const trend = (metrics: Inputs[]): [Inputs, Seeds] => [
     ],
   ],
 ];
-const pivot = (metrics: Inputs[]): [Inputs, Seeds] => {
+const pivot = (
+  metrics: Inputs[],
+  date: string | null = "shop.day",
+): [Inputs, Seeds] => {
   const inputs = { rows: "shop.store", columns: "shop.kind", metrics };
   return [
     inputs,
@@ -99,7 +102,7 @@ const pivot = (metrics: Inputs[]): [Inputs, Seeds] => {
           truncated: false,
           limit: 100,
           format: null,
-          date: null,
+          date,
           csv: null,
         },
       ],
@@ -146,6 +149,19 @@ it.each([
     expectKept();
   },
 );
+
+it("keeps a pivot and a map without dates, and does not blame the period", async () => {
+  await show("pivot", ...pivot([SALES], null));
+  expectKept();
+  expect(passes()?.textContent).toContain("Nothing to show");
+  close();
+  const [inputs, [seed]] = map([SALES]);
+  if (seed === undefined) throw new Error("No seed");
+  await show("map", inputs, [[seed[0], { ...POINTS, dated: false }]]);
+  expectKept();
+  expect(passes()?.textContent).toContain("Nothing to show");
+  expect(document.body.textContent).not.toContain("in this period");
+});
 
 it("keeps a map whose rows have no usable place, which its note counts", async () => {
   const [inputs, [seed]] = map([SALES]);

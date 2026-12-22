@@ -318,6 +318,11 @@ def test_a_project_builds_its_four_images_on_the_release_it_pins(
     assert [argv[argv.index("--tag") + 1] for argv in runs] == [
         f"acme-{service}:{COMMIT}" for service in ("jobs", "api", "anfra", "cerbos")
     ]
+    # mb dev clean takes only an image that says it is this one.
+    assert [argv[argv.index("--label") + 1] for argv in runs] == [
+        f"org.metrics-book.built-image=acme-{service}"
+        for service in ("jobs", "api", "anfra", "cerbos")
+    ]
     assert Path(runs[1][runs[1].index("--file") + 1]).parent == SHIPPED / "project"
     manifest = load_manifest(acme).applying_to(workspace.project.stack)
     names = {
