@@ -353,7 +353,12 @@ function SplitTable({
     if (column.change !== undefined)
       return `${heading(column.change.of, index)} ${against(filters.compare)}`;
     if (column.label !== undefined) return column.label;
-    if (column.kind !== "metric") return label(sortName(column, index));
+    if (column.kind !== "metric") {
+      // The dimension's own label, as the governed model gives it, then the
+      // field's name in words.
+      const shown = sortName(column, index);
+      return meanings.label(fieldOf(shown)) ?? label(shown);
+    }
     const metric = figureMetric(column.name);
     const governed = descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label;
     return shownName({ label: governed ?? null }, metric);

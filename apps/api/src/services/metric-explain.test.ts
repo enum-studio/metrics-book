@@ -9,6 +9,8 @@ import {
   splitChange,
 } from "./metric-explain.js";
 import { ServiceError } from "./service-error.js";
+import type { Principal } from "../access/principal.js";
+import { withinExport } from "./metric-explain.js";
 
 const term = (
   metric: string,
@@ -604,4 +606,31 @@ it("reads a value the query service masked as null, never its masked form", () =
     "87041.0275",
   );
   expect(readValue({ result: { fields: ["value"], records: [] } })).toBeNull();
+});
+
+it("hides a term outside a page export's datasets, and no other reader's", () => {
+  const person: Principal = {
+    kind: "person",
+    id: "reader",
+    client_id: "cli",
+    via: "api",
+    roles: ["viewer"],
+    attributes: {},
+  };
+  const far = { ...term("fees"), dataset: "cost" } as MetricEdgeTerm;
+  const root = node("profit", [
+    { operator: "sum", children: [term("sales"), far] },
+  ]);
+  const own = root.dataset;
+  const scoped = (query_datasets: string[]) =>
+    withinExport(
+      {
+        ...person,
+        page_export: { query_datasets } as Principal["page_export"],
+      },
+      root,
+    ).edges[0]?.children.map(({ visible }) => visible);
+  expect(withinExport(person, root)).toBe(root);
+  expect(scoped([own, "cost"])).toEqual([true, true]);
+  expect(scoped([own])).toEqual([true, false]);
 });

@@ -7,6 +7,8 @@ export const exportCatalogScope = z.object({
   row_scopes: z.record(z.string(), z.string().nullable()).default({}),
   query_datasets: z.array(z.string()),
   owner_metrics: z.array(z.string()).default([]),
+  /** The bridge and drivers its blocks draw, as `dataset.metric/bridge`. */
+  explained_metrics: z.array(z.string()).default([]),
   alert_receipts: z
     .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/u))
     .optional(),
