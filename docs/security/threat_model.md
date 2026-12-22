@@ -1381,11 +1381,18 @@ file and grants no read or write operation.
   control character and a
   key of one or two dots are refused. So a script chooses no other folder, host
   or query, but a key that spells the name of a page in that folder opens it.
-  It requires the same transient activation, and a block refuses a second call
-  while a page opens. It does not use the click up, so a script can open pages
-  under its declared link for some seconds after any click in the app. Those
-  pages are the project's own, write nothing by opening and make their own
-  access decision. The key, which a script may take from a row it read, then
+  A block takes it, as `block.choose` below, only from the reader's own press in
+  that drawing, once the click that brought them to the page has lapsed; one
+  press opens one page, and a second call while a page opens is refused. An HTML
+  app asks for the transient activation alone and does not use the click up, so
+  its script can open pages under its declared link for some seconds after any
+  click in the app. The pages are the project's own, write nothing by opening
+  and make their own access decision. The api also leaves a link out of what it
+  sends a reader who may not open the page it names, on a tile, a table with its
+  splits and columns, a map, a script's block and an HTML app alike, so an open
+  page never names a closed one that way
+  (`services/page-links_security_test.ts`). The words of a page file or a script
+  are the project's own and are sent as written. The key, which a script may take from a row it read, then
   stands in the reader's browser history and in the page request
   (`pages/blocks/custom/open_security_test.ts`).
   `block.choose` and, once a drawing has settled, `block.fit` need more than the

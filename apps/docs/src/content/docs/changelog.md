@@ -25,6 +25,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A metric that reads a dbt seed no longer says "Known data through" for that alone. A seed changes with a commit and is never behind, so it counts as a known input. The next catalog job after the upgrade corrects it.
 - A list of metrics in a PDF, a PowerPoint or a picture says how much of it is shown, such as 3 of 13 metrics. It no longer draws a "Show all" button nobody can press.
 - A drawing that asks for its height too late keeps standing. A tall one below the fold could be replaced by "Not available right now" as the reader scrolled to it.
+- A page no longer names another page to a reader who may not open it. A `link` on a table, its splits or a column, on a map, on a custom block or on an HTML app is left out for them, as a tile's already was. The block and its numbers stay.
+- A `link` on a table column, and a `filter` on one of a table's splits, no longer stop the api from starting. `mb check` allowed both, and the api refused the page: the column since 0.5.34, the split since 0.5.32.
+- `mb check` refuses a link whose key carries a policy tag wherever the key is written, not only under `entity_keys` (`policy_tags.entity_key_tagged`). A masked key opens no page from a table's row or a map's point, as from a column. A project that links by a tagged key uses a key without a tag, or removes the link.
 
 ## 0.5.34 (2026-12-22)
 
@@ -36,7 +39,7 @@ and guides that export with their lists.
 **To upgrade**
 
 **Do not put `link` or `key` on a table column in 0.5.34.** `mb check` accepts them, but the api does
-not start with them. The fix is planned for 0.5.35. A project without them is not affected.
+not start with them. Fixed in 0.5.35. A project without them is not affected.
 
 1. Run `mb upgrade 0.5.34` in the project. It rewrites the topic files on pages and page tables.
    There is no database migration and `compose.yml` does not change.
@@ -50,7 +53,7 @@ not start with them. The fix is planned for 0.5.35. A project without them is no
 
 **Added**
 
-- **Do not use this one in 0.5.34: the api does not start with it. The fix is planned for 0.5.35.**
+- **Do not use this one in 0.5.34: the api does not start with it. Fixed in 0.5.35.**
   A table's column can open a page, for a row that names something it is not itself, such as a
   contract and its customer: `{dimension: dim_customers.customer_name, link: customers/[customer],
   key: dim_customers.customer}`. The column shows the name and opens the page by `key`. The key

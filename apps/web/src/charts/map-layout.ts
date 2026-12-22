@@ -7,6 +7,8 @@ export type MapPoint = {
   /** Its own id, where the category is not the point's but says what stands out in it. */
   id?: string;
   key: string;
+  /** The key came masked for this reader, so it names no page. */
+  keyMasked?: true;
   label: string;
   latitude: number;
   longitude: number;
