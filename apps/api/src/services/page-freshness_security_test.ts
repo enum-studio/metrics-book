@@ -267,7 +267,15 @@ it("warns with no load record, never with a newer build's dates, after a rollbac
 it("warns when the catalog recorded no load date at all", async () => {
   await publish(hours(1));
   await fixture.db.query(
-    "update catalog_node set attrs = attrs - 'freshness_run_id' - 'ingested_at' - 'transformed_at'",
+    "update catalog_node set attrs = attrs - 'freshness_run_id' - 'ingested_at' - 'transformed_at' where id = any($1::text[])",
+    [
+      [
+        fixture.id.martSales,
+        fixture.id.martFinance,
+        fixture.id.stg,
+        fixture.id.table,
+      ],
+    ],
   );
   const { pageService } = services();
   const viewer = caller(["viewer"]);
