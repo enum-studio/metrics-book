@@ -1659,6 +1659,54 @@ describe("Key numbers", () => {
     expect(document.querySelector("[role=alert]")).toBeNull();
   });
 
+  it("keeps the reader on the tile when a second try is refused", async () => {
+    let calls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      if (!new URL(request.url).pathname.endsWith("/values"))
+        return new Promise<Response>(() => undefined);
+      calls += 1;
+      return Promise.resolve(
+        calls === 1
+          ? Response.json(
+              { error: "unavailable", message: "anfra is down." },
+              { status: 503 },
+            )
+          : Response.json(
+              { error: "access.denied", message: "Refused." },
+              { status: 403 },
+            ),
+      );
+    });
+    await open(
+      (cache) => {
+        asPerson({ pins: [metricPin("m0", 0)] })(cache);
+        cache.setQueryData(metricQuery("shop.m0").queryKey, definition("m0"));
+      },
+      "/",
+      true,
+    );
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    await settle();
+    const card = document.querySelector("[data-pin=metric]");
+    const again = card?.querySelector<HTMLButtonElement>(
+      "[data-home-value=failed] button",
+    );
+    again?.focus();
+    act(() => {
+      again?.click();
+    });
+    await settle();
+    expect(calls).toBe(2);
+    expect(card?.textContent).toContain("Refused.");
+    expect(card?.textContent).not.toContain("anfra is down.");
+    expect(card?.querySelector("[data-home-value=failed] button")).toBeNull();
+    expect(document.activeElement).toBe(tile("m0"));
+  });
+
   it("keeps saying so while a second try waits for a connection", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
     await open(

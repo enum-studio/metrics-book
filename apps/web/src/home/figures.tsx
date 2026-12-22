@@ -125,15 +125,17 @@ export function useFigure(target: string, place: number | null) {
   const [last, setLast] = useState<Error | null>(null);
   if (failed !== undefined && failed.error !== null && failed.error !== last)
     setLast(failed.error);
+  // Null while the tile comes back and first reads again: it then loads as any.
+  const error = failed?.error ?? last;
   return {
     answer: values.data,
     // The catalog's format, as the values page formats its headline.
     format: metric.data?.format ?? values.data?.format ?? null,
     failure:
-      failed === undefined
+      failed === undefined || error === null
         ? null
         : {
-            error: failed.error ?? last,
+            error,
             asking: failed.fetchStatus !== "idle",
             again: () => void failed.refetch(),
           },
@@ -176,13 +178,11 @@ export function FailedFigure({
       data-home-value="failed"
     >
       <span>This number could not be read.</span>
-      {error !== null && (
-        <span className="text-ink-muted">
-          {error instanceof ApiError
-            ? error.message
-            : "The answer was not one this page can read."}
-        </span>
-      )}
+      <span className="[overflow-wrap:anywhere] text-ink-muted">
+        {error instanceof ApiError
+          ? error.message
+          : "The answer was not one this page can read."}
+      </span>
       {mayPass(error) && (
         <button
           type="button"
