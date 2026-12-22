@@ -10,20 +10,22 @@
 // healthy), group and count (who it is compared with), small (the data says the
 // row rests on too few data points) and small_reason (why, in words).
 const WIDE = 640;
-const BAND = [35, 65];
+const BAND = [32, 68];
 const style = document.createElement("style");
 style.textContent = `
   body { margin: 0; color: var(--mb-ink); font: var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text); }
   .cmp { display: grid; gap: var(--mb-space-3); padding: var(--mb-space-3); }
-  .row { display: grid; grid-template-columns: minmax(7rem, 12rem) minmax(8rem, 1fr) minmax(9rem, 13rem); gap: var(--mb-space-3); align-items: center; }
-  .name { overflow-wrap: anywhere; font-weight: 600; }
-  .track { position: relative; height: var(--mb-space-4); }
-  .band { position: absolute; top: 0; bottom: 0; border-radius: var(--mb-radius-chip); background: color-mix(in srgb, var(--mb-ink-secondary) 22%, transparent); }
-  .mark { position: absolute; top: 50%; width: var(--mb-space-3); height: var(--mb-space-3); margin: calc(var(--mb-space-3) / -2) 0 0 calc(var(--mb-space-3) / -2); border-radius: 50%; background: var(--mb-ink); }
+  .row { display: grid; grid-template-columns: minmax(7rem, 12rem) minmax(8rem, 1fr) minmax(9rem, 13rem); gap: var(--mb-space-5); align-items: start; padding-block: var(--mb-space-2); }
+  .name { overflow-wrap: break-word; font-weight: 600; line-height: var(--mb-space-6); }
+  .track { position: relative; height: var(--mb-space-6); }
+  .track::before { content: ""; position: absolute; left: 0; right: 0; top: calc(var(--mb-space-6) / 2); border-top: 1px solid var(--mb-border); }
+  .band { position: absolute; top: calc(var(--mb-space-6) / 2 - var(--mb-space-2)); height: var(--mb-space-4); border-radius: var(--mb-radius-chip); background: color-mix(in srgb, var(--mb-ink-secondary) 24%, var(--mb-page)); }
+  .end { position: absolute; top: calc(var(--mb-space-6) / 2 + var(--mb-space-3)); transform: translateX(-50%); color: var(--mb-ink-muted); font-size: var(--mb-type-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mark { position: absolute; top: calc(var(--mb-space-6) / 2); width: var(--mb-space-4); height: var(--mb-space-4); margin: calc(var(--mb-space-4) / -2) 0 0 calc(var(--mb-space-4) / -2); box-sizing: border-box; border: 2px solid var(--mb-page); border-radius: 50%; background: var(--mb-ink); }
   .mark.better { background: var(--mb-better); }
   .mark.worse { background: var(--mb-worse); }
   .mark.few { background: var(--mb-ink-muted); }
-  .value { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--mb-space-2); }
+  .value { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--mb-space-2); line-height: var(--mb-space-6); }
   .number { appearance: none; border: 0; padding: 0; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .few-row .number, .few-row .name { color: var(--mb-ink-muted); }
   .word { color: var(--mb-ink-secondary); font-size: var(--mb-type-meta); }
@@ -37,7 +39,9 @@ style.textContent = `
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: var(--mb-space-2) var(--mb-space-3); text-align: left; vertical-align: baseline; border-bottom: 1px solid var(--mb-border); }
   th { font-size: var(--mb-type-meta); font-weight: 600; color: var(--mb-ink-secondary); }
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.compared .word { display: block; }
+  td.compared .sub { display: block; color: var(--mb-ink-muted); font-size: var(--mb-type-meta); font-variant-numeric: tabular-nums; }
 `;
 document.head.append(style);
 const root = document.createElement("div");
@@ -198,11 +202,12 @@ async function draw(block) {
             : 50;
         const mark = el("div", "mark " + row.tone);
         mark.style.left = Math.min(97, Math.max(3, place)) + "%";
-        track.append(band, mark);
-      } else if (Number.isFinite(row.own)) {
-        const mark = el("div", "mark few");
-        mark.style.left = "50%";
-        track.append(mark);
+        const end = (value, at) => {
+          const label = el("span", "end", mb.format(value, row.name));
+          label.style.left = at + "%";
+          return label;
+        };
+        track.append(band, end(row.low, BAND[0]), end(row.high, BAND[1]), mark);
       }
       const value = el("div", "value");
       value.append(numberButton(row));
@@ -222,7 +227,6 @@ async function draw(block) {
     for (const [text, right] of [
       [heading(role.metric), false],
       [heading(role.own), true],
-      [heading(role.low), true],
       [heading(role.group), false],
     ]) {
       head.append(el("th", right ? "num" : "", text));
@@ -236,15 +240,17 @@ async function draw(block) {
       own.append(numberButton(row));
       const dot = ring(row, own);
       if (dot) own.append(dot);
-      const range = el(
-        "td",
-        "num",
-        row.few
-          ? ""
-          : `${mb.format(row.low, row.name)} to ${mb.format(row.high, row.name)}`,
-      );
-      const word = el("td", "word " + row.tone, row.word);
-      line.append(first, own, range, word);
+      const compared = el("td", "compared");
+      compared.append(el("span", "word " + row.tone, row.word));
+      if (!row.few)
+        compared.append(
+          el(
+            "span",
+            "sub",
+            `${mb.format(row.low, row.name)} to ${mb.format(row.high, row.name)}`,
+          ),
+        );
+      line.append(first, own, compared);
       table.append(line);
     }
     root.replaceChildren(
