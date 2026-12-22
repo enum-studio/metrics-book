@@ -813,26 +813,36 @@ def test_a_saved_target_is_served_within_a_minute(
         assert stack.sql("jobs_rw", "metrics_book", REFRESHES) == []
         assert served_rows(stack, SAVED_TARGET) == []
         return
+    # Waits on Postgres, not on reads of the marts: a read is a uid 1000 process
+    # in the jobs container, and publish refuses to switch while one is alive.
     # Past the bound it waits on, so a slow run still says where its time went.
     deadline = saved_at + 3 * SAVED_TARGET_SECONDS
-    while (
-        not (rows := served_rows(stack, SAVED_TARGET)) and time.monotonic() < deadline
+    while time.monotonic() < deadline and not stack.sql(
+        "jobs_rw",
+        "metrics_book",
+        "select 1 from job_request where job = 'records_refresh' "
+        "and completed_at is not null",
     ):
         time.sleep(0.5)
-    seconds = round(time.monotonic() - saved_at, 1)
-    record_property("saved_target_served_seconds", seconds)
-    print(f"a saved target was served after {seconds} s")
-    print(
-        stack.sql(
-            "migrator",
-            "metrics_book",
-            "select q.requested_at, q.taken_at, q.completed_at, r.started_at, "
-            "r.finished_at, r.status, r.error, c.changed_at, c.version, "
-            "c.requested_version from record_publish_change c "
-            "left join job_request q on q.job = 'records_refresh' "
-            "left join run r on r.id = q.run_id where c.type = 'budget'",
-        )
+    rows = served_rows(stack, SAVED_TARGET)
+    print(f"a saved target's run ended {time.monotonic() - saved_at:.1f} s after it")
+    # From the save's commit to the end of the switch, by the database's clock.
+    (timeline,) = stack.sql(
+        "migrator",
+        "metrics_book",
+        "select extract(epoch from q.requested_at - c.changed_at)::float as asked, "
+        "extract(epoch from r.started_at - c.changed_at)::float as started, "
+        "extract(epoch from p.started_at + p.wall_ms * interval '1 ms' "
+        "- c.changed_at)::float as served, r.status, r.error "
+        "from record_publish_change c "
+        "join job_request q on q.job = 'records_refresh' "
+        "join run r on r.id = q.run_id "
+        "left join run_step p on p.run_id = r.id and p.kind = 'publish' "
+        "where c.type = 'budget' order by q.requested_at limit 1",
     )
+    print(f"a saved target: {timeline}")
+    seconds = round(timeline["served"] or 3 * SAVED_TARGET_SECONDS, 1)
+    record_property("saved_target_served_seconds", seconds)
     refreshes = stack.sql("jobs_rw", "metrics_book", REFRESHES)
     for refresh in refreshes:
         for step in stack.steps(refresh["id"]) if refresh["id"] else ():
