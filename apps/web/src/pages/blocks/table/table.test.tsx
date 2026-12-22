@@ -3,6 +3,7 @@ import { partNames } from "@metrics-book/charts/page-queries";
 import { notifyManager, QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { api } from "../../../api/client";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import {
@@ -946,9 +947,22 @@ it.each<[string, Inputs]>([
       ),
     );
     vi.stubGlobal("fetch", answers);
+    // A relative address has no page to resolve against here.
+    const { GET, POST } = api;
+    const absolute = (call: unknown) =>
+      ((path: string, init?: object) =>
+        (call as (path: string, init: object) => unknown)(path, {
+          baseUrl: location.origin,
+          ...init,
+        })) as never;
+    const calls = [
+      vi.spyOn(api, "GET").mockImplementation(absolute(GET)),
+      vi.spyOn(api, "POST").mockImplementation(absolute(POST)),
+    ];
     const read = await new QueryClient().query(
       tableQuery(table, FILTERS, null, undefined, "person:viewer"),
     );
+    for (const call of calls) call.mockRestore();
     vi.unstubAllGlobals();
     await showTables([table], () => ({
       ...answerOf(read.rows),
