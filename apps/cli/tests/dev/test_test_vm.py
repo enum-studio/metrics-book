@@ -1005,10 +1005,11 @@ def test_a_run_killed_by_its_name_leaves_no_slot_held(
 ) -> None:
     """`pkill -f` meets the shell that waits for the limit too, as it has the
     script's own command line. Its sleep lives on, and must hold nothing."""
-    limit = "sleep 1234"
+    # Its own number, so that it never takes another test's timer for this one.
+    limit = f"sleep {100_000 + os.getpid()}"
     vm = Runs(repo_root, tmp_path, "2", {"MB_TEST_LIMIT_SECONDS": limit.split()[1]})
 
-    def sleeps() -> dict[int, int]:
+    def timer() -> dict[int, int]:
         listed = subprocess.run(
             ["ps", "-A", "-o", "pid=,ppid=,args="],
             capture_output=True,
@@ -1017,11 +1018,6 @@ def test_a_run_killed_by_its_name_leaves_no_slot_held(
         ).stdout
         rows = [line.split(None, 2) for line in listed.splitlines()]
         return {int(pid): int(parent) for pid, parent, args in rows if args == limit}
-
-    before = sleeps()
-
-    def timer() -> dict[int, int]:
-        return {pid: at for pid, at in sleeps().items() if pid not in before}
 
     try:
         vm.proof("A", *options)
