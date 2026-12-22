@@ -23,6 +23,7 @@ groups:
         for: 2m
       - alert: metrics_book_container_oom_killed
         expr: metrics_book_container_oom_kills > min_over_time(metrics_book_container_oom_kills[10m])
+        for: 2m
       - alert: metrics_book_host_sizing_drift
         expr: (abs(metrics_book_host_memory_bytes - metrics_book_host_sized_from_memory_bytes) > 268435456) or (metrics_book_host_cpus != metrics_book_host_sized_from_cpus)
         for: 2m

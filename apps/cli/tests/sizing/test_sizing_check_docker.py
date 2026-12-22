@@ -102,11 +102,11 @@ def test_check_follows_apply_and_recreate(
     assert all(each["running"] for each in document["values"] if each["wanted"])
 
     # A setting changed without apply: the file is behind.
-    stack.write_text("MB_STACK_CPU_MODE=share\nMB_API_MEMORY=768m\n")
+    stack.write_text("MB_STACK_CPU_MODE=share\nMB_CERBOS_CPUS=1\n")
     code, document = check(project, *flags)
     assert code == 1
     refusals = {each["field"]: each for each in document["refusals"]}
-    assert "MB_HOST_API_MEMORY" in refusals
+    assert "MB_HOST_CERBOS_CPUS" in refusals
     assert {each["code"] for each in refusals.values()} == {codes.SIZING_DRIFT}
     assert all(
         each["suggestion"].startswith("mb sizing apply") for each in refusals.values()
@@ -118,9 +118,9 @@ def test_check_follows_apply_and_recreate(
     code, document = check(project, *flags)
     assert code == 1
     refusals = {each["field"]: each for each in document["refusals"]}
-    assert refusals["MB_HOST_API_MEMORY"]["value"] == "512m"
-    assert "--force-recreate" in refusals["MB_HOST_API_MEMORY"]["suggestion"]
-    assert " api" in refusals["MB_HOST_API_MEMORY"]["suggestion"]
+    assert refusals["MB_HOST_CERBOS_CPUS"]["value"] == "0.5"
+    assert "--force-recreate" in refusals["MB_HOST_CERBOS_CPUS"]["suggestion"]
+    assert " cerbos" in refusals["MB_HOST_CERBOS_CPUS"]["suggestion"]
     assert not any(e["file_behind"] for e in document["values"])
 
     recreate(docker, project, sized)
