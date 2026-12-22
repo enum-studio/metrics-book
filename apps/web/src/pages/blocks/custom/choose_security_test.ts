@@ -30,6 +30,8 @@ const SCRIPT = `
   setTimeout(() => {
     for (const payload of ["pending", "passed"])
       parent.postMessage({ type: "anfra:event", name: "preview-settled.state", payload }, "*");
+    // Nobody hears the first one's refusal, which is no fault of the drawing.
+    mb.fit(410);
     void call("late", () => mb.fit(400));
   }, 2500);
   // Asked after a click elsewhere on the page.
@@ -86,6 +88,8 @@ it("takes a drawing's choice only from a click and only one the block offers, an
     page.on("console", (message) => {
       if (message.text().startsWith("drawn ")) said.push(message.text());
     });
+    const faults: string[] = [];
+    page.on("pageerror", (error) => faults.push(error.message));
     const settled = page.waitForEvent("console", {
       predicate: (message) => message.text().startsWith("drawn fit: "),
     });
@@ -189,6 +193,8 @@ it("takes a drawing's choice only from a click and only one the block offers, an
     expect((await outsideFit).text()).toBe(
       "drawn outside fit: A drawing fits its height as it draws an answer, or after a click",
     );
+    // The late height nobody waited for (410) took nothing off the page.
+    expect(faults).toEqual([]);
   } finally {
     await browser?.close();
     await vite.close();
