@@ -677,7 +677,9 @@ def test_removing_template_key_numbers_keeps_the_teams_lists(tmp_path: Path) -> 
     at = text.index("guides:")
     shell.write_text(text[:at] + teams + text[at:])
     removed = run_templates("remove", project)
-    assert removed.exit_code == 0, removed.output
+    # The list stays for the person to fix: the template's group declared its team.
+    assert removed.exit_code == 1, removed.output
+    assert "shell.yml.home.teams[0].team" in removed.output
     assert yaml.safe_load(shell.read_text())["home"] == {
         "teams": [{"team": "marketing", "metrics": ["shop.orders"]}]
     }
