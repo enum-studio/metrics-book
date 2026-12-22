@@ -7,10 +7,43 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.34 (2026-12-22)
+
+Project format 4. To upgrade: `mb upgrade 0.5.34`.
+
+A table column that opens the page of what it names, a mark on every figure the page's filters do not
+reach, sub pages that start folded in the sidebar, and guides that export with their lists.
+
+**To upgrade**
+
+1. Run `mb upgrade 0.5.34` in the project. It rewrites the topic files on pages and page tables.
+   There is no database migration and `compose.yml` does not change.
+2. Its `mb check` can refuse a Page that passed before, with `pages.filter_unreached` or
+   `pages.rows_unreached`: the Page shows a number its own filters do not narrow. Move the metric, add
+   the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole.
+3. Commit the result and deploy.
+4. An export of a guide is refused with `metric_values.not_offered` when its `areas` or `metrics` list
+   holds metrics of one dataset with different dates. Give them one date in
+   `semantic/metric_values.yml`.
+
+**Added**
+
+- A table's column can open a page, for a row that names something it is not itself, such as a contract and its customer: `{dimension: dim_customers.customer_name, link: customers/[customer], key: dim_customers.customer}`. The column shows the name and opens the page by `key`. The key follows the rules of a row's `link`, `entity_keys` included, and the page decides who may open it. A masked or missing key opens nothing. The key is a column of the CSV, as a row's key is ([#992](https://github.com/enum-studio/metrics-book/pull/992)).
+- `mb check` refuses a Page that shows a number its own filters do not narrow. A metric that a dimension filter of the Page, an entity Page's parameter or the rows of a table, pivot or map do not reach showed the total of everything, and nothing said so. The refusal names the Page, the block, the metric and the filter (`pages.filter_unreached`, `pages.rows_unreached`). Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores: {<metric>: [<filter>]}` on the block when it is meant to stay whole ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
+- A Page marks a figure that a filter, the entity, the period or its own rows do not reach. A small mark beside it gives the reason on hover, focus or tap, print and the exports write it under the block, and `get_page` says it too. `POST /api/v1/pages/{path}/read` names these figures in `unapplied` on its last line ([#994](https://github.com/enum-studio/metrics-book/pull/994)).
+
+**Changed**
+
+- A page's sub pages in the sidebar start folded under it. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it ([#997](https://github.com/enum-studio/metrics-book/pull/997)).
+
 **Fixed**
 
-- The bars of a `bridge` share one scale on a wide window. A row with a longer amount drew a shorter bar.
-- A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file.
+- The bars of a `bridge` share one scale on a wide window. A row with a longer amount drew a shorter bar ([#1003](https://github.com/enum-studio/metrics-book/pull/1003)).
+- A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file ([#1003](https://github.com/enum-studio/metrics-book/pull/1003)).
+- A guide whose `areas` or `metrics` list reads a dataset no other block of the Page reads exports to PDF and PowerPoint. The export failed. One is refused with `metric_values.not_offered` where the list holds metrics of one dataset with different dates in `semantic/metric_values.yml` ([#1001](https://github.com/enum-studio/metrics-book/pull/1001)).
+- A `bridge` or `drivers` on a Page narrowed by a filter, or on an entity's Page, says "Page filters not applied" beside its period, on screen as in a file. It reads the whole metric, which nothing said ([#1001](https://github.com/enum-studio/metrics-book/pull/1001)).
 
 ## 0.5.33 (2026-12-22)
 

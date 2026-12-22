@@ -736,7 +736,17 @@ file and grants no read or write operation.
   and runs each planned query through the query service. The public demo's
   anonymous caller reaches it through `isPageReadRequest` on the door list
   (`apps/api/src/access/anonymous.ts`). "The page read, 2 December 2026"
-  below holds the rest. Test: `page-read_security_test.ts`.
+  below holds the rest. Test: `page-read_security_test.ts`. Its last line names
+  the figures that a filter, the entity, the period or their own rows do not
+  reach (`unapplied`), each by block, dataset, metric and field. It reads the
+  metric definitions the api holds and no data. A metric the catalog refuses
+  this reader, or whose figure is withheld from them, is neither asked about nor
+  named. A field the reader sees masked is not named, nor is the filter on it:
+  the figure is then only said to miss a filter or to repeat one total. When the
+  tags cannot be decided no field is named. The mark, `get_page`, Markdown and
+  the notes in a PDF, a picture and a PowerPoint all say this one answer. Test:
+  `page-read_security_test.ts` (a restricted dataset, a masked field, a withheld
+  metric).
 - `GET /api/v1/metrics/{name}/values`, including CSV, SVG and PNG, checks
   its own API-resource token, API key or browser session before validation.
   An MCP-audience token gets 401; a removed person's session gets 403.
@@ -5553,6 +5563,10 @@ the route in `apps/api/src/rest/pages.ts`.
   row rules and masks apply. The page's filters and entity do not, on screen
   either, so a file of these figures alone names none and says
   "Page filters not applied".
+  An `areas` and a `metrics` block draw figures of metrics they do not name
+  either. The export pins those the page's own read would draw
+  (`listedFigures`), under the same two rules. It refuses a list whose metrics
+  of one dataset differ in date field: the pins would drop rows from both.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and

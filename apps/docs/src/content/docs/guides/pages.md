@@ -279,6 +279,30 @@ A dimension filter can open on one value: `{name: country, dimension: customers.
 
 One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
+### Figures a filter does not reach
+
+A metric that counts a model with no join to a filter's model is not narrowed by that filter. Its figure is still the total of everything. In a table, a pivot or a map whose rows do not reach a metric, every row repeats that total.
+
+`mb check` refuses both. It asks anfra, for every metric of every block, whether each dimension filter the Page lists and an entity Page's parameter reach it (`pages.filter_unreached`), and whether the block's rows split it (`pages.rows_unreached`). The refusal names the Page, the block, the metric and the filter. Move the metric to a Page without the filter, or join the models in the dataset.
+
+When a figure is meant to stay whole, such as all partners beside the partners of one market, say so on that block:
+
+```yaml
+- kpi_tiles:
+    metrics: [number_of_orders, number_of_partners]
+    ignores:
+      number_of_partners: [market]
+```
+
+- `ignores` names a metric of the block and what it does not follow: a filter's name, the entity's parameter, or the field the rows are, as `model.field`. An entity Page's `header` takes it too.
+- It covers that block, that metric and that name alone. `mb check` refuses a name that does reach the metric (`pages.ignores_unused`), so it goes away when the join arrives.
+- A `custom` block lists the metrics its script may ask about, and the script chooses how. There `ignores` also covers a filter that anfra refuses for the metric. In any other block that figure cannot be drawn, so move it or add the join.
+- A sub page of an entity Page shows its parent's `header`. When only the sub page lists the filter, `mb check` still refuses the header, and `ignores` goes there.
+- The check does not see a filter that reaches a metric only through the calendar, such as a market that only picks the days it was active. Open such a Page with the filter on, and compare the figure with what you expect.
+- For the period, write `period: false` on a table, `kpi_tiles` or a `custom` block, as before.
+
+The Page still marks such a figure, meant or not: a small mark beside it gives the reason on hover, focus or tap, such as "Not filtered by Market." Print, the PDF and the PowerPoint write the reason under the block, and so do Markdown and `get_page`. A filter with no value marks nothing. The CSV holds the numbers alone. A figure the api cannot decide for itself, such as one defined with `keep_grains`, is not marked, and `mb check` still decides it.
+
 ### Filters narrow each other's lists
 
 Once a reader chooses a category, the subcategory filter lists that category's subcategories. A list is narrowed by the chosen filters whose fields describe the same rows: a field on its own model, or on a model reached by many-to-one joins. A choice never travels from the many side to the one side, and the period narrows nothing. It is worked out from the dataset's relationships, with nothing to set.
@@ -336,7 +360,7 @@ A block's Download icon opens a menu. Download CSV saves its numbers or rows. A 
 
 ## Add tabs with sub pages
 
-A page's sub pages are the files in the folder named after it, shown as tabs under its title. `pages/sales/overview.yml` lists them in tab order with `subpages: [by-country]`, and `pages/sales/overview/by-country.yml` is one. A tab reads the sub page's `tab:` label, or its `page:` title; the parent's tab reads Overview. `mb page add sales/overview/by-country --title "By country"` writes the file and lists it in the parent.
+A page's sub pages are the files in the folder named after it, shown as tabs under its title. `pages/sales/overview.yml` lists them in tab order with `subpages: [by-country]`, and `pages/sales/overview/by-country.yml` is one. A tab reads the sub page's `tab:` label, or its `page:` title; the parent's tab reads Overview. In the sidebar the sub pages fold under their page. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it. `mb page add sales/overview/by-country --title "By country"` writes the file and lists it in the parent.
 
 An entity page has tabs the same way. `pages/partners/[partner].yml` lists `subpages: [usage, agreement]`, and `pages/partners/[partner]/usage.yml` is the Usage tab. A tab is read for the same entity: `/pages/partners/P-1/usage` scopes every block to partner `P-1`, exactly as `/pages/partners/P-1` does, and its tab links keep the key. Export one with `mb page export partners/[partner]/usage --markdown --parameter P-1`.
 
@@ -388,6 +412,20 @@ entity_keys:
 ```
 
 `mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`), because the key is written in the page's address.
+
+A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key:
+
+```yaml
+- table:
+    rows: fct_contracts.contract_number
+    columns:
+      - dimension: dim_customers.customer_name
+        link: customers/[customer]
+        key: dim_customers.customer
+      - contract_value
+```
+
+The column shows the name and opens the customer. Leave `key` out when the column is the key itself. The key follows the rules above, and the row can have a `link` of its own beside it. A masked or missing key opens nothing. A drawn table shows its own names, so it takes no column link (`pages.link_draw`).
 
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 

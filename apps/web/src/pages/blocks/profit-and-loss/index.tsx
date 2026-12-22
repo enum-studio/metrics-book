@@ -24,6 +24,7 @@ import { useBlockView } from "../../block-choices";
 import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { BlockToolsHint } from "../../hint";
+import { BlockReach } from "../../reach";
 import { statementCsv } from "../csv";
 import { DownloadText, useCsvOffered } from "../download-csv";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
@@ -108,6 +109,7 @@ export default function ProfitAndLoss(props: BlockProps) {
         tools={
           offersCsv || (!whole && large.offered) ? (
             <>
+              <BlockReach />
               <DownloadText
                 name="Profit and loss.csv"
                 text={offersCsv ? () => statementCsv(data) : undefined}

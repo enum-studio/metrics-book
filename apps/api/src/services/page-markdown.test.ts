@@ -551,6 +551,59 @@ it.each([
   },
 );
 
+it.each([true, false])(
+  "says under a block which figures its filters and rows miss, naming the fields: %s",
+  async (named) => {
+    const { dependencies } = reader();
+    const fieldsMissed = (
+      _reader: unknown,
+      _dataset: string,
+      metrics: readonly string[],
+      fields: readonly string[],
+    ) =>
+      Promise.resolve(
+        metrics.flatMap((metric) =>
+          fields
+            .filter((field) => field !== "partners.partner_id")
+            .map((field) => ({ metric, field, named })),
+        ),
+      );
+    const text = await createPageMarkdown({
+      ...dependencies,
+      queries: { ...dependencies.queries, fieldsMissed },
+    })(
+      principal,
+      {
+        ...page,
+        sections: [
+          {
+            blocks: [
+              { kpi_tiles: { metrics: [ref] } },
+              { prose: { text: "Nothing to say here." } },
+              {
+                table: { rows: "orders.date", columns: [ref], period: false },
+              },
+            ],
+          },
+        ],
+      },
+      { country: ["DK"] },
+    );
+    const [tiles = "", rest = ""] = text.split("Nothing to say here.");
+    const filter = named ? "country" : "one of the page's filters";
+    const rows = named
+      ? "does not split by orders.date: every row repeats one total."
+      : "repeats one total in every row.";
+    expect(tiles).toContain(`is not filtered by ${filter}._`);
+    expect(tiles).not.toContain("one total");
+    expect(rest).toContain(`is not filtered by ${filter}.`);
+    expect(rest).toContain(rows);
+    expect(text).not.toContain("filtered by partner.");
+    if (!named)
+      expect(text).not.toMatch(/filtered by country|split by orders/u);
+  },
+);
+
 it("lists a repeated metric only once across blocks", async () => {
   const { markdown } = reader();
   const text = await markdown(principal, {

@@ -20,7 +20,10 @@ const key = {
 };
 
 /** A query service whose page query answers `answer`, and what it was asked. */
-function queries(answer: () => Promise<Partial<QueryAnswer<string | null>>>) {
+function queries(
+  answer: () => Promise<Partial<QueryAnswer<string | null>>>,
+  allowed = true,
+) {
   const asked: { principal: Principal; input: QueryInput; options: object }[] =
     [];
   const service = {
@@ -38,7 +41,9 @@ function queries(answer: () => Promise<Partial<QueryAnswer<string | null>>>) {
   const limiter = {
     take: (...asked: unknown[]) => {
       taken.push(asked.slice(1));
-      return Promise.resolve({ allowed: true });
+      return Promise.resolve(
+        allowed ? { allowed } : { allowed, retryAfter: 30 },
+      );
     },
   } as unknown as RateLimiter;
   return { lookup: createEntityLookup(() => service, limiter), asked, taken };
@@ -96,6 +101,24 @@ it("pays a browser session's lookup, a hover prefetch's too, from the browser bu
     const { lookup, taken } = queries(rows([["SKU-1"]]));
     expect(await lookup(principal, key)).toBe(true);
     expect(taken).toEqual([bucket]);
+  }
+});
+
+// Its place on the list of files that pay ahead (goals_security_test.ts) rests
+// on this: it holds no receipt before a token is paid.
+it("refuses a reader with no tokens left, before any query", async () => {
+  const session = {
+    ...reader,
+    connection: { kind: "session", id: "s1" },
+  } as const;
+  for (const principal of [reader, session]) {
+    const { lookup, asked, taken } = queries(rows([["SKU-1"]]), false);
+    await expect(lookup(principal, key)).rejects.toMatchObject({
+      status: 429,
+      code: "rate_limited",
+    });
+    expect(taken).toHaveLength(1);
+    expect(asked).toEqual([]);
   }
 });
 

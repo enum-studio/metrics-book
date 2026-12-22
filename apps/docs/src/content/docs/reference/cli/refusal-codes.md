@@ -888,6 +888,9 @@ and add a line under Changes. Do not delete the row.
 | `brand.media_metadata` | current |
 | `pages.filter_conflict` | current |
 | `pages.filter_repeated` | current |
+| `pages.filter_unreached` | current |
+| `pages.ignores_unused` | current |
+| `pages.rows_unreached` | current |
 | `pages.header` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
@@ -1240,6 +1243,16 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.link_parameter`, `pages.hidden_dimension` and `pages.link_draw`
+  also cover a table column's `link`: its key is named like the linked page's
+  parameter or declared under `entity_keys`, is not hidden, and the table is not
+  drawn.
+- 2026-12-22: `pages.filter_unreached`, `pages.rows_unreached` and
+  `pages.ignores_unused` added. `mb check` refuses a page with a metric that one
+  of its dimension filters, its entity or the block's rows do not reach, since
+  the figure is then the total of everything. `ignores: {<metric>: [<name>]}` on
+  the block says it is meant to, and is refused where the name does reach the
+  metric or the block does not have it.
 - 2026-12-22: `pages.link_self`, `pages.link_draw`,
   `pages.link_period_missing`, `pages.link_period_differs`,
   `pages.link_filter_missing`,

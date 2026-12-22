@@ -84,6 +84,13 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
 import { BlockToolsHint } from "../../hint";
+import {
+  BlockReach,
+  reachLine,
+  ReachMark,
+  useReach,
+  useReachClaim,
+} from "../../reach";
 import { gridValue } from "../../../charts/compact-value";
 import { Figure, RowPage } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
@@ -187,6 +194,8 @@ const UNSEEN = "invisible h-0 overflow-hidden";
  * that stood when it started; one chosen later is read by the table alone.
  */
 export default function Table(given: BlockProps) {
+  // Each column has its own mark; a drawn table's stands in its row of controls.
+  useReachClaim();
   const split = useTableSplit(given.inputs, given.place);
   const read = useChosenRead(split.at, text(split.inputs.rows), (asked) =>
     text(withTableSplit(given.inputs, asked).rows),
@@ -333,6 +342,7 @@ function SplitTable({
   const shownLabel = tableLabel(inputs);
   const nameOf = usePageNameOf();
   const labelOf = usePageLabelOf();
+  const reach = useReach();
   const valueNames = usePageValueNames();
   const filterRow = useRowFilter(inputs.filter, filters);
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
@@ -1159,6 +1169,13 @@ function SplitTable({
     typeof inputs.link === "string"
       ? linkedPage(inputs.link, text(row[key]))
       : null;
+  /** The page a column's value opens in this row: none on paper, and none for a masked or missing key. */
+  const columnPage = (row: TableRow, { opens }: TableColumn) =>
+    opens === undefined ||
+    print !== null ||
+    answer.data.masked?.includes(opens.key) === true
+      ? null
+      : linkedPage(opens.link, text(row[opens.key]));
   /**
    * What a press on a row's name does where the table narrows the page by it.
    * A row that opens a page keeps its link, a drawing and a file offer no
@@ -1180,9 +1197,17 @@ function SplitTable({
       return undefined;
     return filterRow(rowFilterValue(row[rowsName]));
   };
+  /** A cell whose column opens a page is a link to it; one with no text would be a link nobody can see. */
+  const linkedCell = (row: TableRow, column: TableColumn, index: number) => {
+    const path = columnPage(row, column);
+    const shownCell = cell(row, column, index);
+    return path === null || text(row[column.name]) === ""
+      ? shownCell
+      : rowLink(path, shownCell);
+  };
   /** A row's cell, its name in the first column pressable where the table filters. */
   const rowCell = (row: TableRow, column: TableColumn, index: number) => {
-    const shownCell = cell(row, column, index);
+    const shownCell = linkedCell(row, column, index);
     const filtering = index === 0 ? pressing(row) : undefined;
     return filtering === undefined ? (
       shownCell
@@ -2077,6 +2102,25 @@ function SplitTable({
       const name = sortName(column, index);
       const meaning =
         withheld(column) === undefined ? meaningOf(column, index) : undefined;
+      // A drawn table's one mark names its metrics; it has no headings.
+      const unfollowed =
+        drawing === null &&
+        column.kind === "metric" &&
+        withheld(column) === undefined
+          ? reach(
+              column.dataset ?? answer.data.dataset,
+              figureMetric(column.name),
+            )
+          : [];
+      const mark = (side: "before" | "after") => (
+        <ReachMark
+          name={heading(column, index)}
+          entries={unfollowed}
+          side={side}
+          // A card repeats the heading, out of a screen reader's way.
+          repeated={side === "after"}
+        />
+      );
       const sortOn = () => {
         set({
           sort: name,
@@ -2086,11 +2130,19 @@ function SplitTable({
       };
       return {
         label: heading(column, index),
-        card: meaning && (
-          <Explained alone meaning={meaning} note={limit(column)}>
-            {heading(column, index)}
-          </Explained>
-        ),
+        said:
+          unfollowed.length === 0
+            ? undefined
+            : reachLine(heading(column, index), unfollowed),
+        card:
+          meaning === undefined && unfollowed.length === 0 ? undefined : (
+            <>
+              <Explained alone meaning={meaning} note={limit(column)}>
+                {heading(column, index)}
+              </Explained>
+              {mark("after")}
+            </>
+          ),
         className: column.bar
           ? "whitespace-nowrap"
           : column.kind === "metric" ||
@@ -2102,50 +2154,56 @@ function SplitTable({
               : undefined,
         sort:
           sort === name ? (descending ? "descending" : "ascending") : undefined,
-        heading:
-          withheld(column) !== undefined ? (
-            <span title={withheldTitle(withheld(column))}>
-              {heading(column, index)}
-            </span>
-          ) : meaning === undefined ? (
-            <button
-              className="data-sort-plain"
-              // A change column stands beside its own metric: it reads
-              // only the comparison, and says the whole name to a screen
-              // reader and on hover.
-              aria-label={
-                column.change === undefined ? undefined : heading(column, index)
-              }
-              title={
-                column.change !== undefined
-                  ? [heading(column, index), about(column)]
-                      .filter((line) => line !== undefined)
-                      .join(". ")
-                  : about(column)
-              }
-              onClick={sortOn}
-            >
-              {column.change === undefined
-                ? heading(column, index)
-                : against(filters.compare)}
-            </button>
-          ) : (
-            // The name and the sort are two controls side by side: a press
-            // on the name opens what it means (a card with the metric's page),
-            // a press on the arrow or the room beside the name sorts.
-            <span className="data-head">
-              <Explained alone meaning={meaning} note={limit(column)}>
+        heading: (
+          <>
+            {mark("before")}
+            {withheld(column) !== undefined ? (
+              <span title={withheldTitle(withheld(column))}>
+                {heading(column, index)}
+              </span>
+            ) : meaning === undefined ? (
+              <button
+                className="data-sort-plain"
+                // A change column stands beside its own metric: it reads
+                // only the comparison, and says the whole name to a screen
+                // reader and on hover.
+                aria-label={
+                  column.change === undefined
+                    ? undefined
+                    : heading(column, index)
+                }
+                title={
+                  column.change !== undefined
+                    ? [heading(column, index), about(column)]
+                        .filter((line) => line !== undefined)
+                        .join(". ")
+                    : about(column)
+                }
+                onClick={sortOn}
+              >
                 {column.change === undefined
                   ? heading(column, index)
                   : against(filters.compare)}
-              </Explained>
-              <button
-                className="data-sort"
-                aria-label={`Sort by ${heading(column, index)}`}
-                onClick={sortOn}
-              />
-            </span>
-          ),
+              </button>
+            ) : (
+              // The name and the sort are two controls side by side: a press
+              // on the name opens what it means (a card with the metric's page),
+              // a press on the arrow or the room beside the name sorts.
+              <span className="data-head">
+                <Explained alone meaning={meaning} note={limit(column)}>
+                  {column.change === undefined
+                    ? heading(column, index)
+                    : against(filters.compare)}
+                </Explained>
+                <button
+                  className="data-sort"
+                  aria-label={`Sort by ${heading(column, index)}`}
+                  onClick={sortOn}
+                />
+              </span>
+            )}
+          </>
+        ),
       };
     }),
     ...(actions.length ? ["Actions"] : []),
@@ -2289,6 +2347,7 @@ function SplitTable({
             </>,
           )}
           <div className="ml-auto flex items-center gap-2 empty:hidden">
+            {drawing !== null && <BlockReach />}
             {refusal !== false ? null : !csv ? (
               <DownloadCsv />
             ) : answer.data.csv === null ||
@@ -2428,7 +2487,7 @@ function SplitTable({
                     rowCell(row, column, index)
                   ) : (
                     <RowPage key={column.name} value={page}>
-                      {cell(row, column, index)}
+                      {linkedCell(row, column, index)}
                     </RowPage>
                   ),
                 )}

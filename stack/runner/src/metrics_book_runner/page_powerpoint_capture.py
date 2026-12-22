@@ -35,6 +35,8 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
     opacityProperty: true, visibilityProperty: true,
   });
   const text = element => element?.textContent?.trim() ?? '';
+  // Which figures the page's filters miss, a line each (pages/reach.tsx).
+  const note = lines => Array.from(lines).map(text).join('\\n');
   const box = element => {
     const rect = element.getBoundingClientRect();
     return [rect.x, rect.y, rect.width, rect.height];
@@ -77,6 +79,9 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
         ...Array.from(document.querySelectorAll('[data-page-facts] > div'))
           .map(fact => Array.from(fact.children).map(text).join(': ')),
       ].filter(Boolean).join('; '),
+      // The header's own, which stands beside no block.
+      note(Array.from(document.querySelectorAll('main [data-reach-note] > p'))
+        .filter(line => !line.closest('[data-block]'))),
     ].filter(Boolean).join('\\n'),
     filter_summary: text(document.querySelector('[data-export-filters]')),
     scale: window.devicePixelRatio,
@@ -97,6 +102,7 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             closing: closing(block),
             title: text(block.querySelector(
               '[data-kpi-title], [data-table-dates]')),
+            note: note(block.querySelectorAll('[data-reach-note] > p')),
             more_rows: Array.from(block.querySelectorAll('button'))
               .some(button => text(button) === 'Next' && !button.disabled),
             csv: block.querySelector('a[download]')?.getAttribute('href') ?? '',
@@ -129,6 +135,8 @@ class Block:
     cells: tuple[tuple[str, ...], ...] = ()
     tiles: tuple[Tile, ...] = ()
     title: str = ""
+    # What stands under the block: the figures the page's filters do not reach.
+    note: str = ""
     png: bytes = b""
     more_rows: bool = False
     csv: str = ""
@@ -197,6 +205,7 @@ def capture_page(page: Page) -> RenderedPage:
                     cells=tuple(tuple(row) for row in block["cells"]),
                     tiles=tuple(Tile(**tile) for tile in block["tiles"]),
                     title=block["title"],
+                    note=block["note"],
                     png=png,
                     more_rows=block["more_rows"],
                     csv=block["csv"],

@@ -51,12 +51,13 @@ import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
-import { guidePeriodWords } from "./blocks/guide/value";
+import { guidePeriodWords, wholeWords } from "./blocks/guide/value";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
 import { PictureEntity } from "./page-head";
 import { placement } from "./layout/placement";
+import { BlockReachScope } from "./reach";
 import { useLayoutWidth } from "./layout/width";
 import { TitlePart } from "./layout/title-part";
 import { PreviewIdentity } from "./preview-context";
@@ -414,7 +415,9 @@ function PageBlock({
                 <ToolsHint.Provider
                   value={inTools ? { about, hint } : undefined}
                 >
-                  <Block {...shared} inputs={blockInputs} width={width} />
+                  <BlockReachScope inputs={inputs}>
+                    <Block {...shared} inputs={blockInputs} width={width} />
+                  </BlockReachScope>
                 </ToolsHint.Provider>
               </BlockCsv>
             </ReportRenderer>
@@ -806,11 +809,7 @@ function PageBody({
         ? "No comparison"
         : `${sentence(filters.compare)}: ${dateWords(filters.comparison.start, filters.comparison.end)}`,
     ]),
-    ...(whole
-      ? narrowed.length > 0 || parameter !== null
-        ? ["Page filters not applied"]
-        : []
-      : narrowed),
+    ...(whole ? wholeWords(filters, parameter) : narrowed),
     ...(filters.currency === null ? [] : [`Currency: ${filters.currency}`]),
   ];
   const picture =

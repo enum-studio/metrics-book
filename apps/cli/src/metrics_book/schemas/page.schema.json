@@ -79,6 +79,7 @@
       "minProperties": 1,
       "description": "What an entity page says of the open entity on one line under its name, in place of a table with one row: its status as a chip and up to six facts. The page's tabs show it too. A dimension shows the entity's own value, with no period; a metric shows its value for the page's period and filters. A masked field shows masked.",
       "properties": {
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "dataset": {
           "type": "string",
           "minLength": 1,
@@ -430,6 +431,18 @@
           "const": false,
           "description": "Read the tiles without the page's period, such as figures that sum up a list of how things stand now: each figure and breakdown covers every date, so a snapshot metric reads its latest loaded day and a count or amount its total, as the Total row of a table with period: false does. Every other filter still narrows them. The tiles say Latest and show no change. Not with sparkline, which draws the period's weeks."
         },
+        "ignores": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "What a metric of this block does not follow, and is meant not to: each metric with the names it ignores, a page filter's name, the entity page's parameter or, on a table, pivot or map, the field its rows are, as model.field. mb check refuses a figure that a filter or the rows do not reach unless it is named here, and a name here that does reach it. The page still marks the figure.",
+          "examples": [{ "number_of_partners": ["market"] }],
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          }
+        },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -562,6 +575,7 @@
           "type": "boolean",
           "default": true
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -703,7 +717,7 @@
         "columns": {
           "type": "array",
           "items": {
-            "errorMessage": "a column is a name, or {metric}, {dimension} or {record, show}; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
+            "errorMessage": "a column is a name, or {metric}, {dimension} or {record, show}; a dimension takes link, and key only beside it; a metric takes label and where, a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -814,9 +828,22 @@
                       "small_reason"
                     ],
                     "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words), count (how many are in that group) and small (true where the row rests on too few data points to be compared: the data decides the limit, never the script) and small_reason (why, in a few words, as the data words it). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
+                  },
+                  "link": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The entity page this column's value opens, for a row that names something it is not itself, such as a contract's customer. Its key is this dimension, or the one in key, by the rules a table's own link has. Not in a drawn table (draw).",
+                    "examples": ["customers/[customer]"]
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The dimension that holds the linked page's key, when this column shows a name instead. It is read with the row, never shown, and is a column of the CSV.",
+                    "examples": ["dim_customers.customer"]
                   }
                 },
-                "required": ["dimension"]
+                "required": ["dimension"],
+                "dependentRequired": { "key": ["link"] }
               },
               {
                 "type": "object",
@@ -898,6 +925,7 @@
           "default": false,
           "description": "Add a Total row, each metric its own query per dataset and never a sum of the rows. true: over everything the page's filters select, rows or not. rows: over the rows the table shows, at most 1,000, headed Total of N rows. Search does not change either, and a text or date metric has none. Not with segments."
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -965,6 +993,7 @@
           "type": "string",
           "minLength": 1
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -1233,6 +1262,7 @@
         "empty_start": {
           "const": "zero"
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -1804,6 +1834,7 @@
           "type": "boolean",
           "default": true
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -1900,6 +1931,7 @@
           "type": "boolean",
           "default": true
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -2173,6 +2205,7 @@
           "default": true,
           "description": "Open with every group unfolded; false opens with groups folded to their totals."
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }
@@ -2330,6 +2363,7 @@
             "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
           }
         },
+        "ignores": { "$ref": "#/$defs/kpi_tiles/properties/ignores" },
         "exports": {
           "$ref": "#/properties/exports"
         }

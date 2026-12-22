@@ -228,6 +228,48 @@ async function openableLinks(
 }
 
 /**
+ * The fields of these this reader sees masked, or that nobody may read: by the
+ * tags the catalog puts on them, none at all when `tags` is null. A field the
+ * catalog cannot place is hidden, and Cerbos failing refuses.
+ */
+export async function hiddenFields(
+  authorizer: Authorizer,
+  principal: Principal,
+  fields: readonly string[],
+  tags: Evidence["tags"],
+) {
+  const found =
+    tags === null
+      ? []
+      : fields.map((field) => ({ field, carried: tags.get(field) }));
+  const decision = await decideTags(
+    authorizer,
+    principal,
+    found.flatMap(({ carried }) =>
+      carried === undefined || carried.lineage
+        ? []
+        : [...carried.tags, ...carried.unfit],
+    ),
+  ).catch((error: unknown) => {
+    throw error instanceof InvalidPolicyTag
+      ? invalidPolicyTagRefusal(error)
+      : unavailable(error);
+  });
+  const hidden = new Set(
+    found.flatMap(({ field, carried }) =>
+      carried === undefined ||
+      carried.lineage ||
+      [...carried.tags, ...carried.unfit].some((tag) =>
+        decision.masked.has(tag),
+      )
+        ? [field]
+        : [],
+    ),
+  );
+  return { hidden, decision };
+}
+
+/**
  * Each page's sections without the limited figures this reader may not have:
  * one whose field they see masked, and one over a dataset a row rule protects.
  * The page names the field and its values, as git wrote them, which the mask or
@@ -290,34 +332,11 @@ export async function readableFigures(
       limited.map((entry) => [metricOf(entry), (entry as Metric).dataset]),
     ),
   );
-  // No tags at all: no field is masked.
-  const found =
-    tags === null
-      ? []
-      : fields.map((field) => ({ field, carried: tags.get(field) }));
-  const decision = await decideTags(
+  const { hidden, decision } = await hiddenFields(
     deps.authorizer,
     principal,
-    found.flatMap(({ carried }) =>
-      carried === undefined || carried.lineage
-        ? []
-        : [...carried.tags, ...carried.unfit],
-    ),
-  ).catch((error: unknown) => {
-    throw error instanceof InvalidPolicyTag
-      ? invalidPolicyTagRefusal(error)
-      : unavailable(error);
-  });
-  const hidden = new Set(
-    found.flatMap(({ field, carried }) =>
-      carried === undefined ||
-      carried.lineage ||
-      [...carried.tags, ...carried.unfit].some((tag) =>
-        decision.masked.has(tag),
-      )
-        ? [field]
-        : [],
-    ),
+    fields,
+    tags,
   );
   const masking = tags === null ? {} : { masking: maskingAudit(decision) };
   if (!invalid && hidden.size === 0 && ruled.size === 0)

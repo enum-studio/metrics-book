@@ -16,6 +16,7 @@ import type { RateLimiter } from "./rate-limit.js";
 // and a stored answer only for the parts it links as a CSV.
 
 const DATE = "orders.date";
+const MARKET = "markets.market";
 const SALES = { dataset: "sales", metric: "net_sales" };
 const ORDERS = { dataset: "sales", metric: "orders" };
 const reader = {
@@ -55,6 +56,7 @@ function read(
     semanticSourceDigest?: string;
     fixedCalendarSource?: boolean;
   } = {},
+  more: Pick<QueryService, "fieldsMissed"> = {},
 ) {
   const sent: {
     stored: boolean;
@@ -77,8 +79,9 @@ function read(
   } as unknown as RateLimiter;
   const queries: Pick<
     QueryService,
-    "queryDataset" | "queryPageDataset" | "weekStarts"
+    "queryDataset" | "queryPageDataset" | "weekStarts" | "fieldsMissed"
   > = {
+    ...more,
     weekStarts: "monday",
     queryDataset: (_principal, input, options) => {
       sent.push({
@@ -102,8 +105,9 @@ function read(
           filter_definitions: [
             { name: "period", kind: "period", default: "last_month" },
             { name: "compare", kind: "compare", default: "prior_period" },
+            { name: "market", kind: "dimension", dimension: MARKET },
           ],
-          filters: ["period", "compare"],
+          filters: ["period", "compare", "market"],
           parameter: null,
           areas: [],
         }),
@@ -133,7 +137,7 @@ function read(
       const started = await pageRead.start(
         principal,
         "sales/overview",
-        {},
+        { filters: { market: ["DK"] } },
         "request-1",
         options,
       );
@@ -180,6 +184,50 @@ describe("figuresOnly", () => {
         .filter((aql) => !sparkAql.has(aql))
         .sort(),
     );
+  });
+});
+
+describe("unapplied", () => {
+  const missing = {
+    fieldsMissed: (
+      _reader: unknown,
+      _dataset: string,
+      metrics: readonly string[],
+    ) =>
+      Promise.resolve(
+        metrics.map((metric) => ({ metric, field: MARKET, named: true })),
+      ),
+  };
+
+  it("ends the read with the figures a filter misses", async () => {
+    const { lines } = await read(reader, {}, missing).run();
+    expect(lines.at(-1)).toMatchObject({
+      done: true,
+      unapplied: [
+        ["0.0", "net_sales"],
+        ["0.0", "orders"],
+        ["0.1", "net_sales"],
+        ["0.2", "net_sales"],
+      ].map(([block, metric]) => ({
+        block,
+        metric,
+        dataset: "sales",
+        field: MARKET,
+        kind: "filter",
+        filter: "market",
+      })),
+    });
+  });
+
+  it("says nothing when every figure follows, or when the check fails", async () => {
+    for (const fieldsMissed of [
+      () => Promise.resolve([]),
+      () => Promise.reject(new Error("anfra is away")),
+    ]) {
+      const { lines } = await read(reader, {}, { fieldsMissed }).run();
+      expect(lines.at(-1)).toMatchObject({ done: true });
+      expect(lines.at(-1)).not.toHaveProperty("unapplied");
+    }
   });
 });
 

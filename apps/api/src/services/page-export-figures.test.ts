@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
 import type { MetricEdges, MetricEdgeTerm } from "./catalog.js";
+import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { guideFigureReads } from "./page-export-figures.js";
+import type { PageAnswer } from "./pages.js";
 import { notFound } from "./service-error.js";
 
 const principal: Principal = {
@@ -39,7 +41,45 @@ const tree: Record<string, MetricEdges["edges"]> = {
     { operator: "sum", children: [term("cost", "fees"), { visible: false }] },
   ],
 };
+const listed = (
+  dataset: string,
+  name: string,
+  tier = "driver",
+  tags: string[] = [],
+) => ({ dataset, name, tier, tags });
+const domains = [
+  {
+    name: "shop.orders",
+    metrics: [
+      listed("sales", "net", "north_star", ["importance:critical"]),
+      listed("sales", "orders", "north_star", ["importance:high"]),
+      listed("web", "visits"),
+      listed("web", "raw", "driver", ["role:building_block"]),
+      listed("sales", "plan_net"),
+    ],
+  },
+  {
+    name: "stock",
+    metrics: [
+      listed("stock", "on_hand", "north_star", ["importance:critical"]),
+      listed("stock", "received"),
+      listed("web", "stock_views"),
+    ],
+  },
+] as unknown as CatalogTreeWithDates["domains"];
 const catalog = {
+  catalogTree: () =>
+    Promise.resolve({
+      domains,
+      value_dates: {
+        "sales.net": "orders.date",
+        "sales.orders": "orders.date",
+        "web.visits": "web.date",
+        "web.stock_views": "web.date",
+        "stock.on_hand": "stock.day",
+        "stock.received": "stock.received_on",
+      },
+    }),
   metricEdges: (_: Principal, { name }: { name: string }) => {
     const [dataset = "", metric = ""] = name.split(".");
     if (dataset === "gone") return Promise.reject(notFound("metric_not_found"));
@@ -109,6 +149,52 @@ it("leaves out a term the person may not query, and every term of a sum that hid
   ]);
   expect((await read("equation", "sales.secret")).terms).toEqual([]);
   expect((await read("equation", "gone.metric")).terms).toEqual([]);
+});
+
+const list = (
+  block: PageAnswer["sections"][number]["blocks"][number],
+  { filtered = false, allowed = ["sales", "web", "stock"] } = {},
+) =>
+  guideFigureReads(principal, catalog, [{ blocks: [block] }], {
+    filtered,
+    today: "2026-12-22",
+    allowed: new Set(allowed),
+  });
+
+it("reads what an areas and a metrics block draw", async () => {
+  // A card draws its area's critical north stars; a list, all but the plans
+  // and the building blocks.
+  const areas = await list({ areas: {} });
+  expect(names(areas.terms)).toEqual(["sales.net", "stock.on_hand"]);
+  expect(areas.periods.map(({ ranges }) => ranges)).toEqual([guide]);
+  expect(names((await list({ areas: { areas: ["stock"] } })).terms)).toEqual([
+    "stock.on_hand",
+  ]);
+  const shop = { metrics: { area: "shop" } };
+  expect(names((await list(shop)).terms)).toEqual([
+    "sales.net",
+    "sales.orders",
+    "web.visits",
+  ]);
+  expect(names((await list(shop, { allowed: ["web"] })).terms)).toEqual([
+    "web.visits",
+  ]);
+  expect((await list(shop, { filtered: true })).periods).toEqual([]);
+  // A script draws the names alone, so it reads no figure.
+  expect((await list({ areas: { draw: "cards" } })).terms).toEqual([]);
+});
+
+it("refuses a list whose metrics of one dataset differ in date field", async () => {
+  await expect(list({ metrics: { area: "stock" } })).rejects.toMatchObject({
+    status: 400,
+    code: "metric_values.not_offered",
+    field: "metrics",
+    value: "stock",
+  });
+  const some = { allowed: ["web"] };
+  expect(
+    names((await list({ metrics: { area: "stock" } }, some)).terms),
+  ).toEqual(["web.stock_views"]);
 });
 
 it("pins the guide's period where the figure reads it", async () => {
