@@ -11,8 +11,9 @@ Neither `pnpm-workspace.yaml` nor `.npmrc` overrides that default.
 pnpm checks the age of every locked package on `pnpm install --frozen-lockfile`
 too, so CI and the image builds refuse a young one even when the lock holds it.
 A local `pnpm install` that meets one adds it to `minimumReleaseAgeExclude` by
-itself: look for that line before you commit. The one version the maintainer let
-in early is recorded in [anfra/upgrade_0_26.md](anfra/upgrade_0_26.md).
+itself: look for that line before you commit. The versions let in early are
+recorded in [anfra/upgrade_0_26.md](anfra/upgrade_0_26.md) and
+[anfra/upgrade_0_28.md](anfra/upgrade_0_28.md).
 
 The workspace requires uv `>=0.12.8`, the version verified to accept relative
 durations here.

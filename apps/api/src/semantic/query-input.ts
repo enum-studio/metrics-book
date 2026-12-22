@@ -14,7 +14,7 @@ const fieldFilter = z.strictObject({
   aggregation: text(64).optional(),
 });
 /**
- * Groups of filters, any of which a row may match, as anfra 0.26.0 takes them.
+ * Groups of filters, any of which a row may match, as anfra takes them since 0.26.0.
  * A report's cross-filter is one: a group per picked row. An empty `or` or
  * group is refused, as anfra refuses it.
  */

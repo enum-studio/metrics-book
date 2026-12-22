@@ -1,9 +1,9 @@
-# anfra 0.26.0 on the Parquet hand-off
+# anfra 0.28.0 on the Parquet hand-off
 
-The core pins anfra 0.26.0. The image's multi-platform digest is
-`sha256:cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5`.
-Why 0.26.0, and what it changes: [upgrade_0_26.md](anfra/upgrade_0_26.md).
-The SDK is at 0.26.0 too.
+The core pins anfra 0.28.0. The image's multi-platform digest is
+`sha256:88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160`.
+Why 0.28.0, and what it and 0.27.0 change: [upgrade_0_28.md](anfra/upgrade_0_28.md).
+The SDK is at 0.28.0 too.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
 ## Comparing the numbers across a pin change, 16 December 2026
@@ -96,8 +96,12 @@ sized by anfra itself, is simpler.
 ### What goes when the worker pool ships
 
 On 15 December 2026 anfra's maintainers advised against running the compiler
-processes ourselves and asked us to wait for the pool. We add nothing to the
-replicas until then. With the pool, these go:
+processes ourselves and asked us to wait for the pool. It shipped in 0.28.0,
+with one worker for the anfra-node that anfra starts
+([upgrade_0_28.md](anfra/upgrade_0_28.md#the-worker-pool-one-worker-as-anfra-sets-it)),
+so each process still compiles one query at a time and the replicas stay. More
+workers take `ANFRA_NODE_ENV_ANFRA_WORKERS`, and each keeps its own copy of the
+program. With more workers, these go:
 - the replicas in `stack/compose.yml`, `MB_HOST_ANFRA_PROCESSES`, and the split
   of anfra's memory and cores between them in `mb sizing`;
 - `apps/api/src/semantic/anfra-processes.ts` and `anfra-process-count.ts`:

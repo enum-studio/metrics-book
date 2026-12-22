@@ -1,6 +1,6 @@
 """unique() broken down by a dimension several facts share lists another fact's rows.
 
-anfra 0.26.0 lists the rows of `unique(<model>.<field>)` broken down by a second
+anfra 0.28.0 lists the rows of `unique(<model>.<field>)` broken down by a second
 one-side model through the model of the dataset that reaches both: the fewest
 joins, then the first in the dataset's `models:`. A one_to_one join counts both
 ways, whichever side it is written from, and the two models themselves compete.

@@ -7,7 +7,21 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**What changes without a choice**
+
+- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. NUMBERS_LINE The engine
+  now answers its health in a new shape, which the api reads; an api of 0.5.30 or older
+  would report anfra as down on this image, so upgrade the core and the image together.
+  Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
+
+**After you upgrade**
+
+- Run `mb upgrade` and commit the result: it brings the new image, and the next build pulls
+  it. Nothing else is required.
+- anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">`
+  when anfra serves the report itself. Metrics Book serves reports through its api, so no report
+  stops working. Add the line to a report's `<head>`, naming the datasets it queries, if you also
+  open it in anfra's own console; the sample reports do.
 
 ## 0.5.30 (2026-12-22)
 

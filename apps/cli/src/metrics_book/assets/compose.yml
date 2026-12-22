@@ -327,8 +327,8 @@ services:
     # (docs/decisions/runner.md, "The stack's limits follow the host").
     cpu_shares: 2048
     deploy:
-      # anfra 0.26 compiles one query at a time in each process, so mb sizing
-      # runs one per core of anfra's share (docs/decisions/anfra.md, "One anfra
+      # anfra compiles one query at a time in each process (its anfra-node runs
+      # one worker, 0.28.0), so mb sizing runs one per core of anfra's share (docs/decisions/anfra.md, "One anfra
       # process per core"). Each replica has the same image, hardening,
       # networks and mounts, and only the api reaches them.
       replicas: ${MB_HOST_ANFRA_PROCESSES:-1}
