@@ -322,14 +322,20 @@ def test_a_step_starts_with_the_highest_oom_score_adj_and_no_new_names() -> None
 # Runs as the worker, uid 1001, which the image's entrypoint reaches from root
 # with the jobs service's capabilities, as in stack/compose.yml: Docker clears a
 # non-root --user's capabilities, so --user 1001:1000 could not switch a step to
-# uid 1000. The worker holds more than the step will, so the kernel picks the
-# worker unless the step raised its own oom_score_adj after setpriv.
+# uid 1000. The kernel takes the process with the most resident pages, mapped
+# files included, plus oom_score_adj thousandths of the limit. The container
+# runs at jobs' 500 and its smallest MB_JOBS_MEMORY pin, 512 MiB, so a step at
+# 1000 leads the worker by 256 MiB. The worker holds 224 MiB on top of its own
+# imports, about 300 MiB resident in all, so a step can reach about 200 MiB
+# before the limit: the worker holds more than the step will, and the kernel
+# picks the worker unless the step raised its own oom_score_adj after setpriv.
+# At 128 MiB the imports alone outscored the step's lead and the worker died.
 PROBE = """
 import json, os, subprocess, sys
 from metrics_book_runner import step_memory
 from metrics_book_runner.identity import launch_child
 assert (os.getuid(), os.getgid()) == (1001, 1000), (os.getuid(), os.getgid())
-held = b"x" * (48 * 2**20)
+held = b"x" * (224 * 2**20)
 
 def step(code):
     before = step_memory.memory_events(step_memory.CGROUP_ROOT)
@@ -363,9 +369,14 @@ print(json.dumps({
     "next": step(who),
     "worker": open("/proc/self/oom_score_adj").read().strip(),
     "held": len(held),
+    "resident": next(
+        int(line.split()[1]) * 1024
+        for line in open("/proc/self/status")
+        if line.startswith("VmRSS:")
+    ),
 }))
 """
-# The jobs service's user and capabilities (stack/compose.yml).
+# The jobs service's user, capabilities and oom_score_adj (stack/compose.yml).
 JOBS_OPTIONS = (
     "--user=0:0",
     "--cap-drop=ALL",
@@ -378,6 +389,7 @@ JOBS_OPTIONS = (
     "--ulimit=core=1",
     "--pids-limit=256",
     "--init",
+    "--oom-score-adj=500",
 )
 
 
@@ -394,8 +406,8 @@ def test_a_step_over_a_small_limit_fails_out_of_memory_and_the_worker_goes_on(
                 "--rm",
                 f"--name={name}",
                 *JOBS_OPTIONS,
-                "--memory=128m",
-                "--memory-swap=128m",
+                f"--memory={sizing.JOBS.min_pin_mib}m",
+                f"--memory-swap={sizing.JOBS.min_pin_mib}m",
                 "--env=MB_SECRETS_PROVIDER=env",
                 runner_image,
                 "python",
@@ -414,12 +426,12 @@ def test_a_step_over_a_small_limit_fails_out_of_memory_and_the_worker_goes_on(
             check=False,
         )
 
-    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.returncode == 0, (result.stdout[-2000:], result.stderr[-2000:])
     report = json.loads(result.stdout.splitlines()[-1])
     assert report["over"]["returncode"] == -9
     refused = report["over"]["refusal"]
     assert refused["code"] == "step.out_of_memory"
-    assert refused["value"] == 128
+    assert refused["value"] == sizing.JOBS.min_pin_mib == 512
     assert "MB_JOBS_MEMORY 1g" in refused["suggestion"]
     # The step ran as uid 1000 and kept 1000 across the uid change; the
     # worker's own value is untouched.
@@ -428,5 +440,7 @@ def test_a_step_over_a_small_limit_fails_out_of_memory_and_the_worker_goes_on(
         "output": "1000 1000 1000",
         "refusal": None,
     }
-    assert report["worker"] != "1000"
-    assert report["held"] == 48 * MIB
+    assert report["worker"] == "500"
+    assert report["held"] == 224 * MIB
+    # More than half the limit: the step, which had the rest, held less.
+    assert report["resident"] > sizing.JOBS.min_pin_mib * MIB // 2
