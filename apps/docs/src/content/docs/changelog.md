@@ -13,6 +13,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.

@@ -18,6 +18,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode } from "react";
 import { api, read } from "../api/client";
 import { brandQuery } from "../shell/brand";
+import { dateWords } from "../shell/dates";
 import { MASKED_VALUE, maskedValueTitle } from "../shell/policy-tags";
 import { readable, sentence } from "../shell/text";
 import { PageTitle } from "./about";
@@ -169,7 +170,10 @@ const written = ({ value, type, several }: Cell): string => {
     value,
     type === null ? undefined : { semantic_type: type },
   );
-  return typeof shown === "string" ? shown : JSON.stringify(shown);
+  if (typeof shown !== "string") return JSON.stringify(shown);
+  // A date reads as in the page's tables. A mask can leave a part of one.
+  const words = type === "date" ? dateWords([shown], { groups: false }) : null;
+  return words?.(shown) ?? shown;
 };
 
 function Masked({ cell, children }: { cell: Cell; children: ReactNode }) {

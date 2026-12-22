@@ -262,6 +262,73 @@ it("draws a header without the metric the reader may not see, and no query fails
   expect(sent).toEqual([]);
 });
 
+it("writes a header's dates in words, and what a mask leaves of one as it is", async () => {
+  const header = {
+    dataset: "shop",
+    status: "shops.checked_date",
+    facts: ["opened_date", "born_date", "code"].map((name) => ({
+      dimension: `shops.${name}`,
+      label: name,
+    })),
+  };
+  const names = headerDimensions(header).map((_, i) => `value_${String(i)}`);
+  const row = headerDimensions(header).map(
+    (dimension) =>
+      ({
+        "shops.checked_date": "2026-12-31T00:00:00.000Z",
+        "shops.opened_date": "2027-04-22",
+        "shops.born_date": "1984",
+        "shops.code": "2027-04-22",
+      })[dimension],
+  );
+  const { client } = landed([
+    {
+      block: HEADER_BLOCK,
+      part: partNames.entity,
+      answer: {
+        ...answer(names, [row]),
+        columns: names.map((name, i) => ({
+          name,
+          semantic_type: headerDimensions(header)[i]?.endsWith("_date")
+            ? "date"
+            : "text",
+        })),
+      },
+    },
+  ]);
+  await draw(
+    client,
+    <EntityHead
+      page={
+        {
+          path: "shops/[shop]",
+          title: "Shop",
+          family: null,
+          parameter: { name: "shop", dimension: "shops.id", value: "7" },
+          header,
+        } as unknown as Page
+      }
+      filters={FILTERS}
+      entity={null}
+      lead={undefined}
+      live={false}
+      exported
+      waiting={false}
+      tabbed={false}
+      named
+    />,
+    "[data-page-status]",
+  );
+  expect(document.querySelector("[data-page-status]")?.textContent).toBe(
+    "31 Dec 2026",
+  );
+  expect(
+    [...document.querySelectorAll("[data-page-facts] dd")].map(
+      ({ textContent }) => textContent,
+    ),
+  ).toEqual(["22 Apr 2027", "1984", "2027-04-22"]);
+});
+
 /** A pivot of cost (withheld), sales (the read's) and orders, with one picked. */
 async function picked(name: string) {
   const { client } = landed([
