@@ -1596,6 +1596,19 @@ def check_pages(
         """A table of one dimension; `at` is where the page writes it."""
         rows = inputs["rows"]
         dimension(document, at["rows"], rows)
+        # A page reads the catalog's shown dimensions, and it shows no hidden one.
+        named = [f for f in dimensions if rows in (f.name, f"{f.owner}.{f.name}")]
+        if named and all(f.hidden for f in named):
+            field = f"{named[0].owner}.{named[0].name}"
+            refuse_at(
+                document,
+                at["rows"],
+                codes.PAGES_HIDDEN_DIMENSION,
+                rows,
+                "A table's rows name a dimension a page can read, and a page "
+                "reads no dimension marked hidden: true",
+                f"Remove hidden: true from {field}, or name another dimension in rows",
+            )
         owners = {
             f.owner for f in dimensions if rows in (f.name, f"{f.owner}.{f.name}")
         }
