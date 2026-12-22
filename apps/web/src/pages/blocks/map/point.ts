@@ -13,9 +13,11 @@ export function valueText(
   return numeric(value) ? formatValue(value, format, brand) : value;
 }
 
-/** The entity page a point opens, when the map links its points. */
+/** The entity page a point opens, when the map links its points; none for a masked key. */
 export const pointPage = (link: unknown, point: MapPoint) =>
-  typeof link === "string" ? linkedPage(link, point.key) : null;
+  typeof link === "string" && point.keyMasked !== true
+    ? linkedPage(link, point.key)
+    : null;
 
 /** What the map leaves out, in one line; empty when it shows everything. */
 export const mapNotes = (

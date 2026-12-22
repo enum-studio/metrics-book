@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -663,7 +669,7 @@ it("carries the Metrics Book group, reading minutes and the bridge and drivers b
     undefined,
   );
 });
-it("loads a table column's printed heading and a statement's facts, and refuses a heading `mb check` would", () => {
+it("loads a table column's printed heading, the page it opens and a statement's facts, and refuses a heading `mb check` would", () => {
   const withColumns = (columns: unknown[]) =>
     load({
       ...empty,
@@ -694,11 +700,16 @@ it("loads a table column's printed heading and a statement's facts, and refuses 
   const loaded = withColumns([
     { metric: "sales", dataset: "shop", label: "Net sales" },
     { dimension: "country", label: "Country" },
+    // A column that opens the page of what it names, by its key or its own value.
+    { dimension: "partner_name", link: "partners/[partner]", key: "partner" },
+    { dimension: "partner", link: "partners/[partner]" },
   ]);
   const blocks = loaded.pages[0]?.sections[0]?.blocks;
   expect(blocks?.[1]?.table?.columns).toEqual([
     { metric: "sales", dataset: "shop", label: "Net sales" },
     { dimension: "country", label: "Country" },
+    { dimension: "partner_name", link: "partners/[partner]", key: "partner" },
+    { dimension: "partner", link: "partners/[partner]" },
   ]);
   expect(blocks?.[0]?.statement?.facts).toEqual(["shop.country"]);
   expect(() =>
@@ -768,6 +779,91 @@ it("refuses a guide job's anchor outside what the compiler makes", () => {
   ]);
   for (const bad of ["Follow", "a b", "a--b", "-a", 'a"onclick', "a#b", "a/b"])
     expect(() => shellGuides(bad)).toThrow("rebuild the api image");
+});
+
+// mb check allows what page.schema.json names, and mb build passes it on: a key
+// this schema lacks would stop the api from starting.
+it("loads every key a page file may write on a table's column or split", () => {
+  const { table } = (
+    JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../cli/src/metrics_book/schemas/page.schema.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as {
+      $defs: {
+        table: {
+          properties: Record<
+            "columns" | "rows",
+            { items?: Written; oneOf?: { items?: Written }[] }
+          >;
+        };
+      };
+    }
+  ).$defs;
+  type Written = { oneOf: { properties?: Record<string, unknown> }[] };
+  const keys = (items: Written | undefined) =>
+    items?.oneOf.flatMap(({ properties }) =>
+      properties === undefined ? [] : [Object.keys(properties).sort()],
+    );
+  const where = [
+    { field: "orders.channel", label: "Channel", values: ["web"] },
+  ];
+  const columns = [
+    {
+      metric: "sales",
+      bar: true,
+      change: "percent",
+      change_min: 5,
+      label: "Web",
+      role: "own",
+      hide_when_all_zero: true,
+      where,
+    },
+    {
+      dimension: "shop.partner_name",
+      label: "Partner",
+      role: "group",
+      link: "partners/[partner]",
+      key: "shop.partner",
+    },
+    { record: "note", show: "latest" },
+  ];
+  const split = {
+    dimension: "shop.partner",
+    button: "Partner",
+    label: "shop.partner_name",
+    link: "partners/[partner]",
+    filter: "partner",
+    breakdown: { by: "shop.country", kind: "one" },
+  };
+  const written = (entry: object) => Object.keys(entry).sort();
+  expect(keys(table.properties.columns.items)).toEqual(columns.map(written));
+  expect(
+    table.properties.rows.oneOf?.flatMap(({ items }) => keys(items) ?? []),
+  ).toEqual([written(split)]);
+  // As mb build writes them: a metric with its dataset, a split by its rows.
+  const { dimension: rows, ...rest } = split;
+  const built = {
+    rows,
+    columns: columns.map((column) =>
+      "metric" in column ? { ...column, dataset: "shop" } : column,
+    ),
+    splits: [{ rows, ...rest }, { rows: "shop.country" }],
+  };
+  expect(
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+      },
+      pages: [{ ...guide, sections: [{ blocks: [{ table: built }] }] }],
+    }).pages[0]?.sections[0]?.blocks[0]?.table,
+  ).toEqual(built);
 });
 
 it("loads a figure limited by where on tiles, trends and table columns, and refuses one a reader could take for the whole metric", () => {

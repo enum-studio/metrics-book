@@ -51,6 +51,7 @@
   "src/services/page-export-figures.test.ts",
   "src/services/page-unapplied.test.ts",
   "src/services/page-export-scope.test.ts",
+  "src/services/page-links_security_test.ts",
   "src/services/page-markdown.test.ts",
   "src/services/page-metric-names.test.ts",
   "src/services/page-plan.test.ts",

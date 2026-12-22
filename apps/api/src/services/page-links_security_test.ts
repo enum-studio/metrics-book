@@ -1,0 +1,224 @@
+import { expect, it } from "vitest";
+import type { Authorizer } from "../access/authorize.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
+import { createPageService } from "./pages.js";
+
+// A page open to everyone may hold a link to one that is not. Its path says that
+// the closed page exists, so a reader outside its audience gets the block without
+// the link, whatever kind of block it stands in.
+
+const reader = (...roles: string[]) =>
+  ({
+    kind: "person",
+    id: "u1",
+    roles,
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  }) satisfies Principal;
+
+const page = (path: string, extra: object = {}) => ({
+  path,
+  title: path,
+  kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
+  filters: [],
+  parameter: null,
+  parent: null,
+  subpages: [],
+  audience: "everyone",
+  sections: [],
+  about: [],
+  ...extra,
+});
+const entity = {
+  parameter: "store",
+  dimension: "stores.store",
+  entity_datasets: ["sales"],
+};
+const CLOSED = "closed/[store]";
+const OPEN = "stores/[store]";
+const sales = { metric: "net_sales", dataset: "sales" };
+const limited = {
+  ...sales,
+  label: "Web",
+  where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
+};
+
+function service(blocks: object[]) {
+  // Cerbos' page policy: an audience names the roles that open the page.
+  const authorizer = {
+    authorize: (
+      who: Principal,
+      _action: string,
+      resources: { kind: string; attr: { audience?: string | string[] } }[],
+    ) =>
+      Promise.resolve(
+        resources.map(
+          ({ kind, attr }) =>
+            kind !== "page" ||
+            attr.audience === "everyone" ||
+            (Array.isArray(attr.audience) &&
+              attr.audience.some((role) => who.roles.includes(role))),
+        ),
+      ),
+  } as unknown as Authorizer;
+  const audit: AuditLog = { record: () => Promise.resolve() };
+  const audience = ["finance"];
+  return createPageService({
+    pages: {
+      shell: { groups: [], filters: [], exports: [], csv: true },
+      pages: [
+        page("overview", { sections: [{ blocks }] }),
+        page(OPEN, entity),
+        page("closed/list", { audience }),
+        page(CLOSED, {
+          ...entity,
+          audience,
+          subpages: ["closed/[store]/usage"],
+        }),
+        // Open to everyone on its own, and only with its parent.
+        page("closed/[store]/usage", { ...entity, parent: CLOSED }),
+      ],
+      actions: [],
+      record_types: [],
+      goals: [],
+    } as unknown as PageCatalog,
+    // It gives no snapshot, so a limited figure cannot be decided.
+    pool: { query: () => Promise.resolve({ rows: [{ dataset: "sales" }] }) },
+    authorizer,
+    catalog: {
+      names: () => ["sales"],
+      attributes: () => Promise.resolve({}),
+      rowRules: () => [],
+    },
+    catalogService: {
+      catalogTree: () => Promise.resolve({ domains: [] }),
+      pageMetricDescriptors: () => Promise.resolve({}),
+      drawnMetrics: () => Promise.resolve({}),
+      pageDescriptions: () => Promise.resolve({ metrics: {}, dimensions: {} }),
+      pageDataFreshness: () => Promise.resolve({}),
+    },
+    audit,
+    logger: { warn: () => undefined },
+  } as unknown as Parameters<typeof createPageService>[0]);
+}
+
+const rows = "stores.store";
+const custom = { script: "/custom/list.js", datasets: ["sales"] };
+/** A block with the link, and the same block as its page file has it without. */
+const KINDS: [string, object, object][] = [
+  [
+    "a tile's number",
+    {
+      kpi_tiles: {
+        metrics: [
+          {
+            ...sales,
+            link: { page: "closed/list", title: "closed", filters: {} },
+          },
+        ],
+      },
+    },
+    { kpi_tiles: { metrics: [sales] } },
+  ],
+  [
+    "a table's rows",
+    { table: { rows, columns: [sales], link: CLOSED } },
+    { table: { rows, columns: [sales] } },
+  ],
+  [
+    "one of a table's splits",
+    {
+      table: {
+        rows,
+        columns: [sales],
+        splits: [
+          { rows, link: CLOSED },
+          { rows: "stores.id", link: OPEN },
+        ],
+      },
+    },
+    {
+      table: {
+        rows,
+        columns: [sales],
+        splits: [{ rows }, { rows: "stores.id", link: OPEN }],
+      },
+    },
+  ],
+  [
+    "a table's column, with the key it is opened by",
+    {
+      table: {
+        rows: "orders.id",
+        columns: [{ dimension: "stores.name", link: CLOSED, key: rows }, sales],
+      },
+    },
+    {
+      table: {
+        rows: "orders.id",
+        columns: [{ dimension: "stores.name" }, sales],
+      },
+    },
+  ],
+  [
+    "a map's points",
+    { map: { points: rows, metric: sales, link: CLOSED } },
+    { map: { points: rows, metric: sales } },
+  ],
+  ["a script's page", { custom: { ...custom, link: CLOSED } }, { custom }],
+  [
+    "one of a script's pages",
+    { custom: { ...custom, links: [CLOSED, OPEN] } },
+    { custom: { ...custom, links: [OPEN] } },
+  ],
+  [
+    "all of a script's pages",
+    { custom: { ...custom, link: OPEN, links: [CLOSED] } },
+    { custom: { ...custom, link: OPEN } },
+  ],
+  [
+    "a sub page whose parent is closed",
+    { table: { rows, columns: [sales], link: "closed/[store]/usage" } },
+    { table: { rows, columns: [sales] } },
+  ],
+];
+
+it.each(KINDS)(
+  "leaves out the link of %s to a page the reader may not open, and keeps the block",
+  async (_kind, linked, plain) => {
+    const pages = service([linked]);
+    const read = async (who: Principal) => [
+      (await pages.getPage(who, "overview")).sections,
+      (await pages.linkPages(who)).find(({ path }) => path === "overview")
+        ?.sections,
+    ];
+    const without = [{ blocks: [plain] }];
+    expect(await read(reader("viewer"))).toEqual([without, without]);
+    const whole = [{ blocks: [linked] }];
+    expect(await read(reader("finance"))).toEqual([whole, whole]);
+  },
+);
+
+it("names no linked page at all when what the reader may have cannot be decided", async () => {
+  const pages = service([
+    { trend: { metrics: [limited] } },
+    ...KINDS.map(([, linked]) => linked),
+  ]);
+  const links = await pages.linkPages(reader("viewer"));
+  const shown = links.find(({ path }) => path === "overview")?.sections;
+  expect(shown).toEqual([
+    {
+      blocks: KINDS.map(
+        ([, , plain]): unknown =>
+          JSON.parse(JSON.stringify(plain), (key, value: unknown) =>
+            key === "link" || key === "links" ? undefined : value,
+          ) as unknown,
+      ),
+    },
+  ]);
+});

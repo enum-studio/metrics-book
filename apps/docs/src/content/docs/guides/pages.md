@@ -411,7 +411,9 @@ entity_keys:
   fct_late_orders.customer_id: customer
 ```
 
-`mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`), because the key is written in the page's address.
+`mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A key with a policy tag is refused (`policy_tags.entity_key_tagged`), because it is written in the page's address. That holds for the key of every table, column and map with a `link`, declared here or not.
+
+A reader who may not open the linked page gets the block without the link: the page's path is not sent to them. The same holds for a tile's link, the `link` and `links` of a custom block and those of an HTML app: `mb.open` is then refused, as for a page that is not declared.
 
 A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key:
 
