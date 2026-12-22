@@ -1475,6 +1475,23 @@ it(`identifies ignored filters and breakdowns with real metric scopes ${rotation
         ),
       ).toBe(warned);
     }
+    // A page's figures, asked without a query, get the same answers.
+    for (const dataset of new Set(scopes.map(([name]) => name))) {
+      const own = scopes.filter(([name]) => name === dataset);
+      const missed = await queries.fieldsMissed?.(
+        dataset,
+        [...new Set(own.map(([, metric]) => metric))],
+        [...new Set(own.map(([, , field]) => field))],
+        AbortSignal.timeout(30_000),
+      );
+      for (const [, metric, field, , warned] of own)
+        expect(
+          missed?.some(
+            (each) => each.metric === metric && each.field === field,
+          ),
+          `${dataset}.${metric}:${field}`,
+        ).toBe(warned);
+    }
     const transformed = await completedQuery(queries, {
       dataset: "ecommerce_profit",
       aql: "explore { measures { aliased: total_gross_profit_excl_vat } }",

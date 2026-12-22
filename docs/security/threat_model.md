@@ -732,7 +732,12 @@ file and grants no read or write operation.
   and runs each planned query through the query service. The public demo's
   anonymous caller reaches it through `isPageReadRequest` on the door list
   (`apps/api/src/access/anonymous.ts`). "The page read, 2 December 2026"
-  below holds the rest. Test: `page-read_security_test.ts`.
+  below holds the rest. Test: `page-read_security_test.ts`. Its last line names
+  the figures that a filter, the entity, the period or their own rows do not
+  reach (`unapplied`), each by block, dataset, metric and field. It reads the
+  metric definitions the api holds and no data. A metric the catalog refuses
+  this reader, or whose figure is withheld from them, is neither asked about nor
+  named. Markdown says the same under each block. Test: `page-unapplied.test.ts`.
 - `GET /api/v1/metrics/{name}/values`, including CSV, SVG and PNG, checks
   its own API-resource token, API key or browser session before validation.
   An MCP-audience token gets 401; a removed person's session gets 403.

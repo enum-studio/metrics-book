@@ -551,6 +551,51 @@ it.each([
   },
 );
 
+it("says under a block which figures its filters and rows miss", async () => {
+  const { dependencies } = reader();
+  const fieldsMissed = (
+    _dataset: string,
+    metrics: readonly string[],
+    fields: readonly string[],
+  ) =>
+    Promise.resolve(
+      metrics.flatMap((metric) =>
+        fields
+          .filter((field) => field !== "partners.partner_id")
+          .map((field) => ({ metric, field })),
+      ),
+    );
+  const text = await createPageMarkdown({
+    ...dependencies,
+    queries: { ...dependencies.queries, fieldsMissed },
+  })(
+    principal,
+    {
+      ...page,
+      sections: [
+        {
+          blocks: [
+            { kpi_tiles: { metrics: [ref] } },
+            { prose: { text: "Nothing to say here." } },
+            {
+              table: { rows: "orders.channel", columns: [ref], period: false },
+            },
+          ],
+        },
+      ],
+    },
+    { country: ["DK"] },
+  );
+  const [tiles = "", rest = ""] = text.split("Nothing to say here.");
+  expect(tiles).toMatch(/_[^_]+ is not filtered by country\._/u);
+  expect(tiles).not.toContain("does not split by");
+  expect(rest).toContain("is not filtered by country.");
+  expect(rest).toContain(
+    "does not split by orders.channel: every row repeats one total.",
+  );
+  expect(text).not.toContain("filtered by partner.");
+});
+
 it("lists a repeated metric only once across blocks", async () => {
   const { markdown } = reader();
   const text = await markdown(principal, {

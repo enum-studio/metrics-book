@@ -384,6 +384,19 @@ export interface QueryService {
     adopt(prepaid: PrepaidRead): void;
   };
   /**
+   * Which of these fields, `model.field`, do not reach which of these metrics:
+   * what `filter_not_applied` says of a query (`filterReaches`), for a page's
+   * figures, whose own queries put a metric under `where` and cannot be
+   * checked. A pair it cannot decide is left out. It reads definitions alone:
+   * the caller has already decided what the reader may see.
+   */
+  fieldsMissed?(
+    dataset: string,
+    metrics: readonly string[],
+    fields: readonly string[],
+    signal: AbortSignal,
+  ): Promise<{ metric: string; field: string }[]>;
+  /**
    * Whether this reader may see a dataset metric's own value, decided as a
    * query of the metric is, without running one (`metricReading`). The caller
    * has already decided that the reader may query the dataset.
@@ -2737,6 +2750,36 @@ export function createQueryService(deps: QueryDeps): QueryService {
       governedReads.clear();
       definitionsSeen += 1;
       definitionSql.clear();
+    },
+    async fieldsMissed(dataset, metrics, fields, signal) {
+      if (metrics.length === 0 || fields.length === 0) return [];
+      const relationships = datasetRelationships(dataset);
+      const [{ definition }] = await Promise.all([
+        governedMetricNames(dataset, signal),
+        untilAborted(relationships.done, signal),
+      ]);
+      const joins = relationships.value;
+      if (definition === undefined || joins === undefined) {
+        logger.warn("Could not check which filters reach a page's figures", {
+          dataset,
+        });
+        return [];
+      }
+      return metrics.flatMap((metric) =>
+        fields
+          .filter(
+            (field) =>
+              filterReaches(
+                definition,
+                joins,
+                relationships.fields ?? new Map(),
+                metric,
+                field,
+                relationships.uncatalogued,
+              ) === false,
+          )
+          .map((field) => ({ metric, field })),
+      );
     },
     metricWithholding(principal) {
       const tags = readTagDecisions(authorizer, principal, tagPolicies);

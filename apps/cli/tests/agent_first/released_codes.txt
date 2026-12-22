@@ -418,10 +418,12 @@ pages.figure_repeated
 pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
+pages.filter_unreached
 pages.header
 pages.hidden_dimension
 pages.hint_needs_title
 pages.hint_too_long
+pages.ignores_unused
 pages.link_parameter
 pages.map_count
 pages.map_dataset
@@ -434,6 +436,7 @@ pages.pivot_dataset
 pages.pivot_same_dimension
 pages.prose_block
 pages.reserved_path
+pages.rows_unreached
 pages.statement_base
 pages.statement_does_not_add_up
 pages.statement_fact

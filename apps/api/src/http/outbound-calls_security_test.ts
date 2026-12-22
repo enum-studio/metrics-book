@@ -358,6 +358,11 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerDimensions"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerLabel"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "figureMetric"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "pivotDataset"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "pivotOf"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "tableDataset"],
+    ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "tableParts"],
     // Compares an entity page's value with its own placeholder.
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "noEntity"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],

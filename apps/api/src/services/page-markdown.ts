@@ -152,6 +152,7 @@ import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import { MAP_CREDITS } from "./map-tiles.js";
+import { unappliedFigures } from "./page-unapplied.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
@@ -487,7 +488,11 @@ export function renderPageMarkdown(
 type Deps = {
   queries: Pick<
     QueryService,
-    "queryDataset" | "queryPageDataset" | "readQueryPage" | "weekStarts"
+    | "queryDataset"
+    | "queryPageDataset"
+    | "readQueryPage"
+    | "weekStarts"
+    | "fieldsMissed"
   >;
   catalog: Pick<
     CatalogService,
@@ -657,6 +662,9 @@ function lanes(size: number) {
     }
   };
 }
+/** How long the Markdown waits to learn which figures its filters miss. */
+const UNAPPLIED_WAIT_MS = 2_000;
+
 /** How many of a map's points its Markdown lists: the top ones by its first metric. */
 const MAP_MARKDOWN_POINTS = 50;
 
@@ -3189,6 +3197,43 @@ export function createPageMarkdown(deps: Deps) {
       keep(await readHint(hint), kept);
       return kept[0];
     }
+    /**
+     * What the screen marks beside a figure, in words: by block, one sentence
+     * for each filter, period or row field that does not reach a metric. A
+     * check that fails or is slow says nothing, as on the screen.
+     */
+    async function unappliedNotes() {
+      const { fieldsMissed } = deps.queries;
+      const notes = new Map<string, string[]>();
+      if (fieldsMissed === undefined) return notes;
+      const signal = AbortSignal.timeout(UNAPPLIED_WAIT_MS);
+      const missed = await unappliedFigures(
+        {
+          sections: page.sections,
+          header: page.header,
+          filters: applied.input.filters,
+          definitions: page.filter_definitions ?? [],
+          entity,
+        },
+        {
+          date: async (ref) => (await metric(ref)).values?.date ?? null,
+          missed: (dataset, metrics, fields) =>
+            fieldsMissed(dataset, metrics, fields, signal),
+        },
+      ).catch(() => []);
+      for (const { block, kind, field, filter, ...ref } of missed) {
+        const detail = await metric(ref);
+        const name = cell(detail.label ?? detail.name);
+        const said =
+          kind === "rows"
+            ? `${name} does not split by ${cell(field)}: every row repeats one total.`
+            : kind === "period"
+              ? `${name} is not limited to the period.`
+              : `${name} is not filtered by ${cell(filter ?? field)}.`;
+        notes.set(block, [...(notes.get(block) ?? []), said]);
+      }
+      return notes;
+    }
     const shown: CatalogBlock[] = [];
     /** Definitions join only after the whole block succeeds. A refused block says only that it is missing. */
     function keep(rendered: Rendered, blocks: string[]) {
@@ -3339,17 +3384,30 @@ export function createPageMarkdown(deps: Deps) {
     // Every block has its answers: what the read still runs, nothing reads.
     shared?.stop();
     if ("error" in top) throw top.error;
+    const notes = await unappliedNotes();
+    /** A block's text with what does not reach its figures said under it. */
+    const noted = (rendered: Rendered, at: string): Rendered => {
+      const said = notes.get(at);
+      return rendered === null ||
+        rendered.block === undefined ||
+        rendered.text === "" ||
+        said === undefined
+        ? rendered
+        : { ...rendered, text: `${rendered.text}\n\n_${said.join(" ")}_` };
+    };
     const pageHint = await keptHint(page.hint);
     const sections = [];
     for (const [at, section] of page.sections.entries()) {
       const blocks: string[] = [];
       for (const [index, block] of section.blocks.entries()) {
         const outcome = settled?.[at]?.[index];
-        if (outcome === undefined) keep(await readBlock(block), blocks);
+        const place = `${String(at)}.${String(index)}`;
+        if (outcome === undefined)
+          keep(noted(await readBlock(block), place), blocks);
         else {
           const result = await outcome;
           if ("error" in result) throw result.error;
-          keep(result.rendered, blocks);
+          keep(noted(result.rendered, place), blocks);
         }
       }
       if (blocks.length)
@@ -3384,7 +3442,9 @@ export function createPageMarkdown(deps: Deps) {
           top.text.name === undefined
             ? page.title
             : `${page.title}: ${top.text.name}`,
-        ...(top.text.facts !== undefined && { facts: top.text.facts }),
+        ...(top.text.facts !== undefined && {
+          facts: [top.text.facts, ...(notes.get("header") ?? [])].join(" "),
+        }),
         subtitle: page.subtitle,
         hint: pageHint,
       },

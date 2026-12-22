@@ -1,0 +1,242 @@
+"""A page whose filter, entity or rows miss a figure is refused, by asking anfra."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from metrics_book.checks import page_reach
+from metrics_book.checks.page_reach import Pair, check_root, needs_of
+from metrics_book.checks.registry import checks_for
+from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project.metric_values import read_metric_values
+
+MARKET = "markets.market"
+ORDERS = "number_of_orders"
+PARTNERS = "number_of_partners"
+
+
+def model(name: str, *columns: str) -> str:
+    fields = "\n".join(
+        f"  dimension {column} {{ label: '{column}' type: 'text' "
+        f"{'primary_key: true ' if column == f'{name}_id' else ''}"
+        f"definition: @sql {{{{ #SOURCE.{column} }}}} ;; }}"
+        for column in columns
+    )
+    return (
+        f"Model {name} {{\n  type: 'table'\n  data_source_name: 'serve'\n"
+        f"  table_name: '{name}'\n{fields}\n"
+        f"  measure count {{ label: 'Count' type: 'number' "
+        f"definition: @aql count({name}.{columns[0]}) ;; }}\n}}\n"
+    )
+
+
+@pytest.fixture
+def project(tmp_path: Path, repo_root: Path) -> Path:
+    """Orders join to their market; partners join to nothing."""
+    semantic = tmp_path / "semantic"
+    (semantic / "models").mkdir(parents=True)
+    (semantic / "datasets").mkdir()
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "stack.yml").write_text("format: 4\n")
+    (tmp_path / "compose.yml").write_bytes(
+        (repo_root / "stack/compose.yml").read_bytes()
+    )
+    (semantic / "models/all.model.aml").write_text(
+        model("orders", "orders_id", "market_id")
+        + model("markets", "markets_id", "market")
+        + model("partners", "partners_id", "tier")
+    )
+    metrics = "\n".join(
+        f"  metric {name} {{ label: '{name}' type: 'number' "
+        f"definition: @aql {source}.count ;; }}"
+        for name, source in ((ORDERS, "orders"), (PARTNERS, "partners"))
+    )
+    (semantic / "datasets/sales.dataset.aml").write_text(
+        "Dataset sales {\n  data_source_name: 'serve'\n"
+        "  models: [orders, markets, partners]\n"
+        "  relationships: [relationship(orders.market_id > markets.markets_id, true)]\n"
+        f"{metrics}\n}}\n"
+    )
+    (tmp_path / "shell.yml").write_text(
+        yaml.safe_dump({"filters": [{"name": "area", "dimension": MARKET}]})
+    )
+    return tmp_path
+
+
+def write(
+    project: Path,
+    *blocks: dict[str, Any],
+    name: str = "overview",
+    filters: tuple[str, ...] = ("area",),
+    **page: Any,
+) -> Path:
+    path = project / f"pages/{name}.yml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "page": "Overview",
+                "filters": list(filters),
+                **page,
+                "sections": [{"blocks": list(blocks)}],
+            }
+        )
+    )
+    return path
+
+
+def tiles(**inputs: Any) -> dict[str, Any]:
+    return {"kpi_tiles": {"metrics": [ORDERS, PARTNERS], **inputs}}
+
+
+def table(**inputs: Any) -> dict[str, Any]:
+    return {
+        "table": {
+            "rows": MARKET,
+            "columns": [ORDERS, PARTNERS],
+            "period": False,
+            **inputs,
+        }
+    }
+
+
+def found(project: Path) -> list[tuple[str, str, object]]:
+    return [
+        (each.code, each.field, each.value) for each in check_root(project / "semantic")
+    ]
+
+
+def answered(
+    project: Path, monkeypatch: pytest.MonkeyPatch, *missed: Pair
+) -> list[tuple[str, str, object]]:
+    """The findings where anfra would say that these pairs alone miss."""
+
+    def reaches(_root: Path, pairs: list[Pair]) -> dict[Pair, str]:
+        return {pair: "misses" if pair in missed else "reaches" for pair in pairs}
+
+    monkeypatch.setattr(page_reach, "reaches", reaches)
+    return found(project)
+
+
+def test_anfra_decides_what_a_filter_the_entity_and_the_rows_reach(
+    project: Path, docker_engine: None
+) -> None:
+    path = write(project, tiles(), table())
+    write(project, tiles(), name="[market]", filters=())
+    problems = check_root(project / "semantic")
+    tile, both = "sections.0.blocks.0.kpi_tiles", "sections.0.blocks.1.table"
+    # The entity page, the overview's tiles, its table by filter and by rows.
+    # Orders join to their market, so no finding names them.
+    assert [(p.path.stem, p.code, p.field, p.value) for p in problems] == [
+        ("[market]", "pages.filter_unreached", tile, PARTNERS),
+        ("overview", "pages.filter_unreached", tile, PARTNERS),
+        ("overview", "pages.filter_unreached", both, PARTNERS),
+        ("overview", "pages.rows_unreached", both, PARTNERS),
+    ]
+    entity, shown, _, rows = problems
+    assert f"filtered by market ({MARKET})" in entity.rule
+    assert f"filtered by area ({MARKET})" in shown.rule
+    assert f"ignores: {{{PARTNERS}: [area]}} on the kpi_tiles" in shown.suggestion
+    assert f"ignores: {{{PARTNERS}: [{MARKET}]}} on the table" in rows.suggestion
+    assert "kpi_tiles" in path.read_text().splitlines()[shown.line - 1]
+
+
+def test_a_field_anfra_refuses_is_named_and_cannot_be_ignored(
+    project: Path, docker_engine: None
+) -> None:
+    (project / "semantic/models/stores.model.aml").write_text(
+        model("stores", "stores_id", "store")
+    )
+    (project / "shell.yml").write_text(
+        yaml.safe_dump({"filters": [{"name": "shop", "dimension": "stores.store"}]})
+    )
+    meant = {ORDERS: ["shop"], PARTNERS: ["shop"]}
+    write(project, tiles(ignores=meant), filters=("shop",))
+    problems = check_root(project / "semantic")
+    assert [(p.code, p.value) for p in problems] == [
+        ("pages.filter_unreached", ORDERS),
+        ("pages.filter_unreached", PARTNERS),
+    ]
+    assert problems[0].suggestion.endswith("add stores and its join to sales")
+
+
+MISSED = Pair("sales", PARTNERS, MARKET)
+
+
+def test_ignores_covers_only_the_metric_and_the_filter_it_names(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(project, table(ignores={PARTNERS: ["area", MARKET]}))
+    assert answered(project, monkeypatch, MISSED) == []
+    # The filter alone: the rows still repeat the total.
+    write(project, table(ignores={PARTNERS: ["area"]}))
+    assert answered(project, monkeypatch, MISSED) == [
+        ("pages.rows_unreached", "sections.0.blocks.0.table", PARTNERS)
+    ]
+    # One block's word is not another's.
+    write(project, tiles(ignores={PARTNERS: ["area"]}), tiles())
+    assert answered(project, monkeypatch, MISSED) == [
+        ("pages.filter_unreached", "sections.0.blocks.1.kpi_tiles", PARTNERS)
+    ]
+
+
+def test_an_ignored_name_that_reaches_or_is_not_there_is_refused(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(project, tiles(ignores={ORDERS: ["area"], PARTNERS: ["aera"]}))
+    at = "sections.0.blocks.0.kpi_tiles"
+    assert answered(project, monkeypatch, MISSED) == [
+        ("pages.filter_unreached", at, PARTNERS),
+        ("pages.ignores_unused", f"{at}.ignores.{ORDERS}", "area"),
+        ("pages.ignores_unused", f"{at}.ignores.{PARTNERS}", "aera"),
+    ]
+
+
+def test_a_page_without_the_filter_asks_nothing(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(project, tiles(), filters=())
+    assert answered(project, monkeypatch, MISSED) == []
+
+
+def test_ignores_never_reaches_the_served_page(project: Path) -> None:
+    write(project, tiles(ignores={PARTNERS: ["area"]}))
+    assert "ignores" not in page_catalog_json(project)
+
+
+def test_every_split_of_a_table_is_asked(project: Path) -> None:
+    split = {
+        "rows": [
+            {"dimension": MARKET, "button": "Market"},
+            {"dimension": "partners.tier", "button": "Tier"},
+        ]
+    }
+    write(project, table(**split), filters=())
+    needs = needs_of(json.loads(page_catalog_json(project)), {})
+    assert {(need.pair.metric, need.name) for need in needs} == {
+        (metric, field)
+        for metric in (ORDERS, PARTNERS)
+        for field in (MARKET, "partners.tier")
+    }
+
+
+def test_the_ecommerce_template_follows_its_filters(
+    repo_root: Path, docker_engine: None
+) -> None:
+    home = repo_root / "templates/ecommerce"
+    values = read_metric_values(home / "semantic")
+    assert needs_of(json.loads(page_catalog_json(home)), values)
+    assert found(home) == []
+
+
+def test_page_reach_is_registered(repo_root: Path) -> None:
+    home = repo_root / "templates/ecommerce"
+    for path in (
+        home / "shell.yml",
+        home / "pages/management/areas.yml",
+        home / "semantic/metric_values.yml",
+        home / "semantic/datasets/ecommerce_sales.dataset.aml",
+    ):
+        assert "page_reach" in {c.name for c in checks_for([path], all=False)}

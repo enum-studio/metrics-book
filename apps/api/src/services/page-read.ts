@@ -61,6 +61,7 @@ import {
 } from "./query.js";
 import { unstoredQuery } from "./query-unstored.js";
 import type { RateLimiter } from "./rate-limit.js";
+import { unappliedFigures, type UnappliedFigure } from "./page-unapplied.js";
 import { ServiceError } from "./service-error.js";
 import {
   PAGE_READ_ANFRA_LANES,
@@ -230,6 +231,11 @@ export type PageReadLine =
         priority: number;
         timings: QueryTimings;
       }[];
+      /**
+       * The figures a filter, the entity, the period or their own rows do not
+       * reach (page-unapplied.ts); absent when every figure follows.
+       */
+      unapplied?: UnappliedFigure[];
     };
 
 type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
@@ -338,6 +344,7 @@ type Deps = {
     | "readAuditFailure"
     | "weekStarts"
     | "metricWithholding"
+    | "fieldsMissed"
   >;
   datasets: Pick<
     DatasetCatalog,
@@ -399,6 +406,9 @@ export type PageReadOptions = {
   /** Which alerts blocks the read answers, for a reader that shows some. */
   alerts?: (block: string) => boolean;
 };
+
+/** How long a read waits to learn which figures its filters miss. */
+const UNAPPLIED_WAIT_MS = 2_000;
 
 /** A KPI tile's weekly points, drawn and never written. */
 const SPARK_PART = /:(?:spark|previous_spark)$/u;
@@ -490,6 +500,26 @@ export function createPageRead(deps: Deps) {
         : alertsBlocks(sections, input.blocks).filter(
             ({ block }) => options.alerts?.(block) ?? true,
           );
+    // Asked once the read runs, beside its queries. Markdown asks on its own.
+    const unapplied = async (signal: AbortSignal) => {
+      const { fieldsMissed } = deps.queries;
+      if (fieldsMissed === undefined || options.figuresOnly) return [];
+      return unappliedFigures(
+        {
+          sections,
+          header: options.skipHeader ? undefined : page.header,
+          filters: filters.input.filters,
+          definitions: page.filter_definitions ?? [],
+          entity,
+        },
+        {
+          ...lookups,
+          missed: (dataset, metrics, fields) =>
+            fieldsMissed(dataset, metrics, fields, signal),
+        },
+        input.blocks === undefined ? undefined : new Set(input.blocks),
+      );
+    };
     // A spark is dropped as an ask, never as a planned query, so a query it
     // shares with a drawn part still reads for that part.
     const asks = options.figuresOnly
@@ -533,6 +563,7 @@ export function createPageRead(deps: Deps) {
         closedTrends,
         opens,
         withholding,
+        unapplied,
       };
     }
     const { planned, outside } = exportScoped(scope, plan);
@@ -547,6 +578,7 @@ export function createPageRead(deps: Deps) {
       // An export prints a page and opens no row.
       opens: [],
       withholding,
+      unapplied,
     };
   }
 
@@ -657,6 +689,7 @@ export function createPageRead(deps: Deps) {
         closedTrends,
         opens,
         withholding,
+        unapplied,
       } = await prepare(principal, path, raw, requestId, options);
       const plan: PagePlanAnswer = {
         queries: planned.map((query) => ({
@@ -729,6 +762,7 @@ export function createPageRead(deps: Deps) {
             prepaid,
             input.inline_complete === true,
             options.stores,
+            unapplied,
             emit,
             responseSignal,
           );
@@ -747,6 +781,7 @@ export function createPageRead(deps: Deps) {
     prepaid: PrepaidRead,
     inlineComplete: boolean,
     stores: PageReadOptions["stores"],
+    unapplied: (signal: AbortSignal) => Promise<UnappliedFigure[]>,
     emit: (line: PageReadLine) => Promise<void> | void,
     responseSignal?: AbortSignal,
   ) {
@@ -793,6 +828,12 @@ export function createPageRead(deps: Deps) {
       await emit(line);
     };
     const timings: Extract<PageReadLine, { done: true }>["timings"] = [];
+    // Which figures nothing narrows, asked beside the queries and never in
+    // their way: a check that fails or is slow leaves them unmarked, as a
+    // query's own warnings are left out past their budget.
+    const unreached = unapplied(
+      AbortSignal.any([stopped.signal, AbortSignal.timeout(UNAPPLIED_WAIT_MS)]),
+    ).catch(() => []);
     // An answer is stored unless nothing will link to it: a browser render
     // that takes it whole, or an api reader keeping none of its parts. An
     // export's answers are always stored.
@@ -1062,7 +1103,13 @@ export function createPageRead(deps: Deps) {
     }
     if (!sent.overflow) {
       timings.sort((left, right) => left.query - right.query);
-      await send({ done: true, queries: planned.length, timings });
+      const missed = await unreached;
+      await send({
+        done: true,
+        queries: planned.length,
+        timings,
+        ...(missed.length > 0 && { unapplied: missed }),
+      });
     }
     // A part passed the cap, or the done line itself would have.
     if (sent.overflow) await emit(stopLine(sent.past));

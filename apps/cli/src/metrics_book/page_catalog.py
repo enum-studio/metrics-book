@@ -369,6 +369,10 @@ def page_catalog_json(project_root: Path) -> str:
                 resolved[key] = [
                     {"name": name, "value": setting} for name, setting in item.items()
                 ]
+            elif key == "ignores" and isinstance(item, dict):
+                # For the page_reach check alone. What misses a figure is asked
+                # again for each reader, who may not see every metric named here.
+                continue
             elif key in ("metric", "badge") and isinstance(item, str):
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):

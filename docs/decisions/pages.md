@@ -1505,3 +1505,33 @@ What a drawing reads only grows (`contract` names its version), so a script
 written today keeps drawing as the core changes. The other blocks follow in
 stages; until then they are drawn as before.
 
+## A figure its filters miss is refused, and marked
+
+Decided 22 December 2026.
+
+A filter with no path to a metric compiles without an error and changes nothing.
+A page then showed the total of everything under a filter chip, and only a
+caller of `POST /api/v1/query` was told (`filter_not_applied`).
+
+`mb check` refuses such a page (`page_reach`). It asks the pinned anfra the
+question the api's own rule is proved against: the metric compiles to the same
+SQL with `field == null` and `field != null`. A Python copy of `filterReaches`
+would be a second rule to keep in step, and it would leave out what that rule
+cannot decide. Each question is one metric and one field, asked once however many
+blocks need it: the ecommerce template has 94.
+
+Every filter the page lists counts, not only a `needed` one. An optional filter
+can rightly miss a figure, so a block says so with `ignores`, by metric and by
+name. There is no way to say it for a whole page or a whole block: that would
+also cover the next metric someone adds. `ignores` is left out of the page
+catalog, as it names metrics a reader may not see.
+
+The page marks the figure too, also one under `ignores`: the reader has to know
+either way, and a project can deploy without the check. The page read decides it
+with `filterReaches` over definitions it already holds, and sends it on its last
+line (`unapplied`), so it holds up no figure. It cannot use its queries' own
+warnings: a page's scalars put each metric under `where`, which those leave
+unchecked. A check that fails or passes two seconds leaves the figures unmarked.
+
+Stops being right when anfra answers which filters a metric ignores itself: both
+then read that answer.
