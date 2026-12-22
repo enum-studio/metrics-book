@@ -167,9 +167,14 @@ it("offers no button for a filter the page does not list", async () => {
   ).not.toHaveLength(0);
 });
 
-it("offers no button where the rows' value came masked", async () => {
-  await show({ answer: { ...ANSWER, masked: ["partners.country"] } });
+it("offers no button where the rows' value came masked, and the address stays as it was", async () => {
+  const { router } = await show({
+    search: { period: "last_month" },
+    answer: { ...ANSWER, masked: ["partners.country"] },
+  });
   expect(buttons()).toEqual([]);
+  // Nothing in the table can write the masked value to the address.
+  expect(router.state.location.search).toEqual({ period: "last_month" });
 });
 
 it("leaves a row that opens a page its link", async () => {

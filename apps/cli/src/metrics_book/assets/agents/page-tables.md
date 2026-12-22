@@ -140,8 +140,9 @@ page must list the filter (`pages.click_filter_unknown`) and `rows` must be its
 dimension (`pages.click_filter_dimension`). With a list of `rows`, write it in
 the entry it belongs to. It does not go beside `link`, which opens a page
 instead (`pages.click_filter_with_link`). A press only narrows to a row the
-reader already sees; a row with no value or a masked one has no button, and the
-rows behind its numbers still open. A drawn table (`draw`) does not offer it
+reader already sees; a row with no value or a masked one has no button, so a
+hash or a withheld value never reaches the address or another page's filter, and
+the rows behind its numbers still open. A drawn table (`draw`) does not offer it
 yet. One that listens and has `link` opens a row's page with `mb.open(key)`
 (`Anfra.block.open(key)` in the SDK) on the reader's own press.
 
