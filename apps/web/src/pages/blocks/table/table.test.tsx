@@ -618,6 +618,45 @@ it("writes a date that is a fact about the row as a whole date, a month's first 
   expect(cells(2)).toEqual(["West", "26 Oct 2023", "5"]);
 });
 
+it("writes a metric that is a date as it writes a field that is one, a month's first day too", async () => {
+  await showTables(
+    [
+      {
+        rows: "shop.store",
+        columns: [
+          { dimension: "shop.opened_on", dataset: "shop" },
+          { metric: "latest_order_date", dataset: "shop" },
+        ],
+      },
+    ],
+    () => ({
+      ...answerOf(
+        [
+          {
+            "shop.store": "North",
+            "shop.opened_on": "2026-05-22",
+            latest_order_date: "2026-12-01",
+          },
+          {
+            "shop.store": "South",
+            "shop.opened_on": "2026-05-09",
+            latest_order_date: "2026-11-01",
+          },
+        ],
+        {
+          "shop.store": "text",
+          "shop.opened_on": "date",
+          latest_order_date: "date",
+        },
+      ),
+      key: "shop.store",
+    }),
+  );
+  const rows = [cells(0), cells(1)];
+  expect(rows).toContainEqual(["North", "22 May 2026", "1 Dec 2026"]);
+  expect(rows).toContainEqual(["South", "9 May 2026", "1 Nov 2026"]);
+});
+
 it("starts the bars and their amounts on one line, the total's amount included", async () => {
   await showTables(
     [
