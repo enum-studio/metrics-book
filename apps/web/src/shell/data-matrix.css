@@ -136,14 +136,52 @@
 
   /* The sorted column says which way, as the select over a card list does.
      It is drawn, not read: the header announces its own `aria-sort`. */
-  .data-matrix thead th[aria-sort] button::after {
+  .data-matrix thead th[aria-sort] .data-sort-plain::after,
+  .data-matrix thead th[aria-sort] .data-sort::after {
     content: "\a0\2193";
     content: "\a0\2193" / "";
   }
 
-  .data-matrix thead th[aria-sort="ascending"] button::after {
+  .data-matrix thead th[aria-sort="ascending"] .data-sort-plain::after,
+  .data-matrix thead th[aria-sort="ascending"] .data-sort::after {
     content: "\a0\2191";
     content: "\a0\2191" / "";
+  }
+
+  /* A heading that explains itself: the name is one control, the arrow and
+     the room beside it the other, so a press on the words opens what they
+     mean and one on the arrow sorts. The arrow is always drawn, so a reader
+     sees at once that the column sorts; the sorted column's is full. */
+  .data-matrix thead .data-head {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+  }
+
+  .data-matrix thead .mb-table-num .data-head {
+    justify-content: flex-end;
+  }
+
+  .data-matrix thead .data-sort {
+    min-width: 1.5rem;
+    align-self: stretch;
+    cursor: pointer;
+    text-align: inherit;
+  }
+
+  .data-matrix thead .data-sort::after {
+    content: "\a0\2195";
+    content: "\a0\2195" / "";
+    opacity: 0.55;
+  }
+
+  .data-matrix thead th:hover .data-sort::after,
+  .data-matrix thead .data-sort:focus-visible::after {
+    opacity: 0.9;
+  }
+
+  .data-matrix thead th[aria-sort] .data-sort::after {
+    opacity: 1;
   }
 
   /* The first column stays in view as the rest scrolls, over its row's ground. */
@@ -193,6 +231,10 @@
   @media (pointer: coarse), (width < 640px) {
     .data-matrix thead th button {
       min-height: var(--tap);
+      /* The words stand at the foot of the cell, where a plain heading's do,
+         not centred in the room a finger needs. */
+      display: inline-flex;
+      align-items: flex-end;
     }
 
     .data-matrix tbody tr {

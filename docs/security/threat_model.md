@@ -1405,11 +1405,53 @@ file and grants no read or write operation.
   `textContent`, and they may leave through the frame's known channels like any
   other text it holds. `mb.change` is computed by the host from the same
   descriptors with the table's one judgement (`judgeChange`), and needs no press.
+  `mb.metricName` shows words and a card the host draws: the words are the
+  metric's descriptor (never script text), only for a metric the block was told of, and
+  the place is clamped to the drawing's own frame. Two states never mix. Pointing, or
+  the keyboard's focus, shows the words alone, with no link and no click: that state
+  needs no press and holds nothing a script could use. The card, with its link and the
+  focus moved into it, opens only after a real press in that drawing: the frame's
+  plugin code counts the browser's own trusted events (a script's `click()` or
+  dispatched events are untrusted and ignored there), the host waits for the press to be
+  heard, and then asks for the same transient user activation, in the same drawing, that
+  a choice needs; one press opens one thing, so a handler that also opens rows or makes
+  a choice gets the first. The host refuses to show the words or the card, and closes
+  them, while a modal dialog the drawing is not in is open (a save to confirm is the
+  reader's to answer first). That is decided when the box is about to be shown, in the
+  same commit, and again when a dialog opens: a dialog opened in the same turn as the
+  card is no gap, because the top layer stands in the order things were shown. The
+  large view is a modal dialog that holds the drawing, so a name there is drawn inside
+  it, and is not refused. The box is also closed when the drawing is scrolled out of
+  view, and in an export, a printed page, a slide or a preview it is never drawn. The
+  redraw or restart of the drawing closes it from the frame's own code, which the
+  script runs beside, so a script that stops that code leaves the box until the reader
+  presses elsewhere or presses Escape. A name made again binds nothing twice. The card
+  stands outside any control the name is near, so its link cannot sort a heading, and
+  its link ignores a click in the half second after the card opens, as a dialog's
+  Confirm does, so a script cannot put it under the second click of a double click;
+  Escape, Tab from it or a press outside closes it. A script can make the words appear
+  at any time, anywhere in its own frame, with no press: it can focus its own element
+  (focus from a script is trusted) or have the pointer land there. The words are host
+  text, they carry no link and take no click, and what a script gains is that a reader
+  sees the metric's own sentence in a place the script chose; the place is clamped to the
+  frame, though the words' box may stand past the frame's edge. It cannot take the
+  card, or the rows, to a place or a number its frame does not hold.
+  `mb.rows` opens the rows panel, a page's own surface, on the reader's press as a
+  choice does (`block.choose`), not as `mb.open` does; one per press. The host opens it
+  only for a number it can name exactly: the page's own filters and period, or the
+  days the script gives, and never for a figure the block limits with its own `where`
+  or a drawing that sets its own days without naming them. A field is held to 256
+  and a value to 300 characters, and a number must be finite, because the panel prints
+  them. The api decides what the reader may see of the rows, so naming a group gives
+  nothing a click on the table's number would not.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
   visibility, masking with and without the role, a lineage lock that changes
   nothing, a dataset with row rules, a metric over a dataset the reader may not
   query, the exact fields), `page-metric-names.test.ts`,
-  `pages/blocks/custom/metric_security_test.ts`, `metric-figures.test.ts`.
+  `pages/blocks/custom/metric-name.test.tsx`,
+  `pages/blocks/custom/metric_security_test.ts`,
+  `pages/blocks/custom/metric_name_security_test.ts` (the press gate, the card over
+  a dialog, the keyboard, the rows), `metric-figures.test.ts`.
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

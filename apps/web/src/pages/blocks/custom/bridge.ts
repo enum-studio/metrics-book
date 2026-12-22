@@ -21,6 +21,9 @@ import {
   type DrawnChoices,
   type FrameFigures,
   type MetricChange,
+  type MetricFigure,
+  type NameBox,
+  type NameShown,
 } from "../drawn-marks";
 import { resolveMetricSource } from "./metric-figures";
 
@@ -258,6 +261,91 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
   return { stops, deaf };
 }
 
+/** The days a number covers, when it is not the page's period: both ends included. */
+export type RowsDays = { start: string; end: string };
+
+/** The longest field and value a group may carry: the panel prints them. */
+const GROUP_FIELD_MOST = 256;
+const GROUP_VALUE_MOST = 300;
+
+/** A group a number is read for: a field of the metric's model and the value. */
+export type RowsGroup = {
+  field: string;
+  value: string | number | boolean | null;
+};
+
+const figureOf = (
+  metrics: Readonly<Record<string, MetricFigure>> | undefined,
+  key: unknown,
+) =>
+  typeof key === "string" &&
+  metrics !== undefined &&
+  Object.hasOwn(metrics, key)
+    ? metrics[key]
+    : undefined;
+
+/** A place inside a frame: four finite, modest numbers. */
+function boxOf(value: unknown): NameBox | undefined {
+  if (!record(value)) return undefined;
+  const box = {
+    left: value.left,
+    top: value.top,
+    width: value.width,
+    height: value.height,
+  };
+  return Object.values(box).every(
+    (each) =>
+      typeof each === "number" &&
+      Number.isFinite(each) &&
+      Math.abs(each) < 100_000,
+  )
+    ? (box as NameBox)
+    : undefined;
+}
+
+/** At most three `{field, value}` groups; anything else is refused whole. */
+function groupsOf(value: unknown): RowsGroup[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 3) return undefined;
+  const groups: RowsGroup[] = [];
+  for (const each of value as unknown[]) {
+    if (
+      !record(each) ||
+      typeof each.field !== "string" ||
+      each.field.length > GROUP_FIELD_MOST ||
+      !(
+        each.value === null ||
+        (typeof each.value === "string" &&
+          each.value.length <= GROUP_VALUE_MOST) ||
+        (typeof each.value === "number" && Number.isFinite(each.value)) ||
+        typeof each.value === "boolean"
+      )
+    )
+      return undefined;
+    groups.push({ field: each.field, value: each.value });
+  }
+  return groups;
+}
+
+/** The days a script names for a number: `{from, to}` as dates, the first not after the last; null for none, undefined for a bad one. */
+function daysOf(value: unknown): RowsDays | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (!record(value)) return undefined;
+  const { from, to } = value;
+  const day = /^\d{4}-\d{2}-\d{2}$/u;
+  if (
+    typeof from !== "string" ||
+    typeof to !== "string" ||
+    !day.test(from) ||
+    !day.test(to) ||
+    from > to ||
+    Number.isNaN(Date.parse(from)) ||
+    Number.isNaN(Date.parse(to))
+  )
+    return undefined;
+  return { start: from, end: to };
+}
+
 export function blockPlugin(
   props: Pick<BlockProps, "filters" | "parameter" | "width"> & {
     inputs?: BlockProps["inputs"];
@@ -297,6 +385,21 @@ export function blockPlugin(
       base: unknown,
       as: "percent" | "number",
     ) => MetricChange | undefined;
+    /**
+     * Shows a metric's name explained, or closes the box (null). False where
+     * it may not show now: a dialog is open, the drawing is out of view.
+     * Absent where a page cannot (an export, a preview).
+     */
+    showName?: (shown: NameShown | null) => boolean;
+    /** Lets the host tell the frame its card closed, and whether the focus goes back to the name. */
+    nameBus?: { closed?: (back: boolean) => void };
+    /**
+     * Opens the rows behind a number: the metric (`dataset.metric`), the
+     * groups it is read for and the days it covers, when the script says. False
+     * where the host cannot name exactly that number, or where no rows can open
+     * (an export, a preview); absent, `mb.rows` answers false.
+     */
+    showRows?: (key: string, groups: RowsGroup[], days?: RowsDays) => boolean;
   } = {},
 ): Plugin {
   const { records = [], offered = [], csv } = reads;
@@ -310,7 +413,12 @@ export function blockPlugin(
     pending = false,
     figures,
     change,
+    showName,
+    showRows,
+    nameBus,
   } = drawn;
+  // What the drawing is told of now: a newer answer may carry newer figures.
+  const metricsNow = () => stream?.current.figures?.metrics ?? figures?.metrics;
   // A press that counts is the reader's latest, in this drawing.
   const drawing = {};
   const pressed = () =>
@@ -344,18 +452,21 @@ export function blockPlugin(
         failure: (value: unknown) => (value === true ? true : undefined),
         listening: (value: unknown) => (value === true ? true : undefined),
         undrawn: (value: unknown) => (value === true ? true : undefined),
+        interactive: (value: unknown) => (value === true ? true : undefined),
       },
       mount(context) {
         const { stops, deaf } = hearPresses(drawing, context.frame);
         // Not in a file, which nobody Tabs through, nor beside a script that
         // has not said it listens, which stands as it did before it could.
         let listening = false;
+        let interactive = false;
         const offer = () => {
           if (
-            listening &&
             props.snapshot !== true &&
-            choose !== undefined &&
-            Object.keys(offeredNow()).length > 0
+            (interactive ||
+              (listening &&
+                choose !== undefined &&
+                Object.keys(offeredNow()).length > 0))
           )
             stops();
         };
@@ -375,9 +486,25 @@ export function blockPlugin(
         const stopUndrawn = context.on("block.undrawn", () => {
           if (stream !== undefined) stream.undrawn = true;
         });
+        // A drawing that names a metric or opens rows is used by the keyboard
+        // too: the reader may Tab into it, as with a choice.
+        const stopInteractive = context.on("block.interactive", () => {
+          interactive = true;
+          offer();
+        });
+        if (nameBus !== undefined)
+          nameBus.closed = (back) => {
+            // The reader's own Escape, or Tab out of the card, gives the focus
+            // back to the drawing: they are in it again, as after a Tab onto its
+            // stop (the card's focus took that away).
+            if (back) entered = drawing;
+            context.emit("block.nameclosed", { back });
+          };
         return () => {
           stop();
           stopUndrawn();
+          stopInteractive();
+          if (nameBus !== undefined) nameBus.closed = undefined;
           detach?.();
           deaf();
         };
@@ -454,6 +581,86 @@ export function blockPlugin(
                 failure instanceof Error ? failure.message : "Not a metric",
               );
             }
+          },
+        },
+        // A metric's name explained where the drawing says it stands: the
+        // words are the metric's own, never the script's, and the place is held
+        // to the frame. Pointing shows the words and nothing else. A card with
+        // the link to the metric's page opens only on the reader's own press in
+        // this drawing, one press for one thing, as a choice does.
+        name: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (!record(request)) throw forbidden("Say which name to explain");
+            if (request.key === null) {
+              showName?.(null);
+              return true;
+            }
+            const figure = figureOf(metricsNow(), request.key);
+            const box = boxOf(request.box);
+            if (
+              figure === undefined ||
+              box === undefined ||
+              typeof request.key !== "string"
+            )
+              throw forbidden("Not a metric of this block, or no place for it");
+            if (showName === undefined) return false;
+            const kept = request.state === "kept";
+            if (kept) {
+              if (!arrived() || !pressed() || latest === undefined)
+                throw forbidden(
+                  "A name's card opens only on the reader's own press",
+                );
+              if (latest.used) throw forbidden("One press opens one thing");
+            }
+            const shown = showName({
+              meaning: {
+                name: figure.name,
+                text: figure.text,
+                // Only a metric this block was told of, so only a page the
+                // reader may open (the card checks the project serves it).
+                opens: {
+                  dataset: figure.dataset,
+                  metric: request.key.slice(request.key.indexOf(".") + 1),
+                },
+              },
+              box,
+              state: kept ? "kept" : "pointed",
+            });
+            if (shown && kept && latest !== undefined) latest.used = true;
+            return shown;
+          },
+        },
+        // The rows behind a number: the reader's own press on the drawing, as
+        // a click opens a page, and what opens is the rows panel of the metric
+        // with the page's filters and the groups named. The api decides what
+        // this reader may see of them. The host opens them only for a number
+        // it can name exactly (showRows); anything else answers false.
+        rows: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (!record(request)) throw forbidden("Say which number to open");
+            const figure = figureOf(metricsNow(), request.key);
+            if (figure === undefined || typeof request.key !== "string")
+              throw forbidden("Not a metric of this block");
+            const groups = groupsOf(request.groups);
+            if (groups === undefined)
+              throw forbidden(
+                "Name at most three groups, each a field and a value",
+              );
+            const days = daysOf(request.days);
+            if (days === undefined)
+              throw forbidden("Name the days as { from, to }, as dates");
+            if (showRows === undefined) return false;
+            if (!arrived() || !pressed() || latest === undefined)
+              throw forbidden(
+                "Opening rows requires transient user activation on the page",
+              );
+            // The calls of one handler, or of a loop, make one press.
+            if (latest.used) throw forbidden("One press opens one thing");
+            const opened = showRows(request.key, groups, days ?? undefined);
+            if (opened) latest.used = true;
+            return opened;
           },
         },
         fit: {
@@ -605,6 +812,95 @@ export function blockPlugin(
         const found = await context.call("block.change", { name: key, value, base, as });
         return found === null ? undefined : found;
       };
+      // A metric's name that opens what it means. Nothing marks it until the
+      // pointer is on it. Pointing rests 150 ms and, like the keyboard's focus,
+      // shows the metric's words and nothing else. A press, a tap or Enter asks
+      // the host for its card, which holds the link to the metric's page; the
+      // host opens it only on the reader's own press, and tells when it closed.
+      // The words are the metric's own, drawn by the host. True when the name
+      // is a metric of this block. Only the reader's own events count: a
+      // script's are not trusted.
+      const doc = context.window.document;
+      let shown;
+      let resting;
+      let interacting = false;
+      const interactive = () => { if (!interacting) { interacting = true; context.emit("interactive", true); } };
+      const place = element => { const at = element.getBoundingClientRect(); return { left: at.left, top: at.top, width: at.width, height: at.height }; };
+      const say = async (key, element, state) => {
+        if (key !== null && state === "kept") await heard;
+        try {
+          const done = await context.call("block.name", key === null ? { key: null } : { key, box: place(element), state });
+          if (done !== true && key !== null && shown?.element === element) shown = undefined;
+        } catch { if (key !== null && shown?.element === element) shown = undefined; }
+      };
+      const hideName = () => { clearTimeout(resting); if (shown === undefined) return; shown = undefined; say(null); };
+      const showName = (key, element, state) => { clearTimeout(resting); shown = { element, state }; say(key, element, state); };
+      doc.addEventListener("pointerdown", event => { if (shown !== undefined && !(event.target instanceof context.window.Node && shown.element.contains(event.target))) hideName(); }, true);
+      doc.addEventListener("keydown", event => { if (event.key === "Escape") hideName(); }, true);
+      context.window.addEventListener("scroll", hideName, true);
+      context.window.addEventListener("resize", hideName);
+      // The host closed its card: the focus goes back to the name it opened from.
+      context.on("nameclosed", info => {
+        const was = shown;
+        shown = undefined;
+        clearTimeout(resting);
+        if (info?.back === true && was?.element.isConnected) was.element.focus({ preventScroll: true });
+      });
+      // A screen reader hears the metric's own words with the name, as for a heading.
+      const describe = (element, key) => { const found = figures.metrics[key]; if (found !== undefined) element.setAttribute("aria-description", found.name + ": " + found.text); };
+      // One set of listeners for an element, however often it is named again.
+      const named = new WeakMap();
+      const metricName = (element, name) => {
+        if (!(element instanceof context.window.Element)) throw new TypeError("mb.metricName takes the element that holds the name");
+        // A bare name two datasets share leaves the element plain, not the whole drawing broken.
+        let key;
+        try { key = keyOf(name); } catch { return false; }
+        if (key === undefined) return false;
+        // A cell, a heading or a list item has a role of its own, which a button's
+        // would take from a screen reader's table or list: name a span inside it.
+        if (element.matches("th, td, tr, li, h1, h2, h3, h4, h5, h6, summary, table, ul, ol, img, [role]:not([role=button])") && !element.matches("a[href], button")) throw new TypeError("mb.metricName takes an element with no role of its own: name a span inside the " + element.localName);
+        const had = named.get(element);
+        if (had !== undefined) { had.key = key; describe(element, key); return true; }
+        const mine = { key };
+        named.set(element, mine);
+        interactive();
+        element.classList.add("mb-metric-name");
+        const native = element.matches("a[href], button, input, select, textarea");
+        if (!native && !element.matches("[tabindex]")) element.tabIndex = 0;
+        if (!native && !element.hasAttribute("role")) element.setAttribute("role", "button");
+        describe(element, key);
+        element.addEventListener("pointerenter", event => {
+          if (event.isTrusted !== true || event.pointerType !== "mouse" || shown !== undefined) return;
+          clearTimeout(resting);
+          resting = setTimeout(() => showName(mine.key, element, "pointed"), 150);
+        });
+        element.addEventListener("pointerleave", event => {
+          if (event.pointerType !== "mouse") return;
+          clearTimeout(resting);
+          if (shown?.element === element && shown.state === "pointed") hideName();
+        });
+        element.addEventListener("click", event => { if (event.isTrusted === true) showName(mine.key, element, "kept"); });
+        element.addEventListener("keydown", event => {
+          if (event.isTrusted !== true || event.target !== element || native || (event.key !== "Enter" && event.key !== " ")) return;
+          event.preventDefault();
+          showName(mine.key, element, "kept");
+        });
+        element.addEventListener("focus", () => { if (shown === undefined && element.matches(":focus-visible")) showName(mine.key, element, "pointed"); });
+        element.addEventListener("blur", () => { if (shown?.element === element && shown.state === "pointed") hideName(); });
+        return true;
+      };
+      // The rows behind a number, on the reader's press: the metric of this
+      // block and, for a number of one group, that group as {field, value}.
+      // Give the days as { from, to } when the number is not the page's period
+      // (a comparison, one point of a series): the host opens rows only for a
+      // number it can name exactly, and answers false for any other.
+      const rows = async (name, groups, days) => {
+        const key = keyOf(name);
+        if (key === undefined) return false;
+        interactive();
+        await heard;
+        return context.call("block.rows", { key, groups, days });
+      };
       const block = { ...data, action, open };
       // A drawing that listens draws each later answer in place, in the same
       // document, so nothing reloads and the page does not move.
@@ -628,9 +924,10 @@ export function blockPlugin(
         }
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
+        hideName();
         for (const draw of [...listeners]) void run(draw);
       });
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, csv, choose, fit, onData, format, meaning, metric, change, contract: data.contract });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, csv, choose, fit, onData, format, meaning, metric, change, metricName, rows, contract: data.contract });
       context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;

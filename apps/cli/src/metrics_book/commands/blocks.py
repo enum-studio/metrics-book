@@ -12,7 +12,7 @@ from metrics_book.project.pages import block_catalog
 # The version of what a drawing reads and may ask for. It only grows. The web
 # app's `DRAWING_CONTRACT` (blocks/drawn-marks.ts) is the same string, which a
 # test holds equal.
-DRAWING_CONTRACT = "1.3"
+DRAWING_CONTRACT = "1.4"
 
 # What every drawing, whatever its block, may read of the metrics it uses. It
 # is the semantic layer's own definition, in the words a table column reads,
@@ -34,7 +34,25 @@ METRIC_FIGURES = {
     "base) work for the same names. mb.change writes a change as the table "
     "does, in a share of the comparison, or in points for a rate (`as: "
     '"number"` gives the difference), and says better, worse or neither from '
-    "the metric's direction tag; a change that rounds to zero is flat",
+    "the metric's direction tag; a change that rounds to zero is flat. "
+    "mb.metricName(element, name) makes an element the metric's name as every "
+    "name in the app is: pointing or the keyboard's focus shows the metric's "
+    "governed name and first sentence in the page's own box under the name; "
+    "a press, a tap or Enter opens the page's card "
+    "with the way to the metric's page and the focus in it, only on the "
+    "reader's own press in that drawing, so a script's own events open "
+    "nothing. Name an element with no role of its own (a span inside a th or "
+    "td, not the cell): on a th, td or another element with a role of its own it "
+    "throws a TypeError, so a script that is not sure wraps the call in "
+    "try/catch or its whole drawing stops. It answers true for a metric of the "
+    "block and false for any other name or one that is not clear. "
+    "await mb.rows(name, groups, days) opens the rows behind a "
+    "number on the reader's own press, for the page's filters and, for a "
+    "number of one group, `groups` as up to three `{field, value}`, and "
+    "`days` as `{from, to}` for a number that is not the page's period; "
+    "it answers false where the page cannot name exactly that number "
+    "(a figure the block limits with its own `where`, a `period: false` "
+    "drawing with no `days`) or cannot open rows (an export, a preview)",
     "fields": {
         "name": "the governed name, in full, as a table column words it",
         "short_name": "its short name, or null; use `short_name ?? name` where "
@@ -119,6 +137,8 @@ TABLE_DRAWING = {
         "mb.meaning(name)",
         "mb.metric(name)",
         "mb.change(name, value, base)",
+        "mb.metricName(element, name)",
+        "mb.rows(name, groups, days)",
         "mb.valueName(value, field)",
         "mb.action(name, body)",
         "mb.open(key, page)",

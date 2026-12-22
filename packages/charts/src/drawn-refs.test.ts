@@ -57,4 +57,26 @@ describe("drawnRefsOf", () => {
       sales("m29"),
     );
   });
+
+  it("marks a metric the block narrows itself, even when another entry does not", () => {
+    const limited = (metric: string) => ({
+      ...sales(metric),
+      where: { channel: ["web"] },
+    });
+    expect(
+      drawnRefsOf("kpi_tiles", {
+        metrics: [
+          limited("net_sales"),
+          sales("orders"),
+          { ...sales("orders"), where: [] },
+        ],
+      }),
+    ).toEqual([{ ...sales("net_sales"), limited: true }, sales("orders")]);
+    // Narrowed once is narrowed: the first entry does not stand for the rest.
+    expect(
+      drawnRefsOf("trend", {
+        metrics: [sales("net_sales"), limited("net_sales")],
+      }),
+    ).toEqual([{ ...sales("net_sales"), limited: true }]);
+  });
 });

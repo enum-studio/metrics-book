@@ -1,6 +1,9 @@
 import type { FormatSpec } from "@metrics-book/charts";
 import { lazy } from "react";
 import { ApiError } from "../../api/client";
+import type { Meaning, NameBox } from "../../shell/explained";
+
+export type { NameBox };
 import type { BlockProps } from "./types";
 
 /**
@@ -53,7 +56,7 @@ export const scriptWithheld = () =>
  * never renamed, removed or given another meaning, so a script written against
  * an older version keeps drawing (docs/specs/2026-12-20-drawn-blocks-keep-their-block.md).
  */
-export const DRAWING_CONTRACT = "1.3";
+export const DRAWING_CONTRACT = "1.4";
 
 /** The least and most height a drawing may fit itself to, in pixels. */
 export const FIT_LEAST = 160;
@@ -121,6 +124,13 @@ export type MetricFigure = {
   rollup: string | null;
   direction: string | null;
   adds_up: boolean;
+};
+
+/** A name a drawing asks to be explained: its words are the metric's own. */
+export type NameShown = {
+  meaning: Meaning;
+  box: NameBox;
+  state: "pointed" | "kept";
 };
 
 /** A change as the table writes it, from `mb.change`. */

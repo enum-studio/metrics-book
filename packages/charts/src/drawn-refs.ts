@@ -1,7 +1,17 @@
 import { statementLines } from "@metrics-book/charts/profit-and-loss";
 
-/** A metric a block names, as the page file wrote it. */
-export type DrawnRef = { dataset: string; metric: string };
+/**
+ * A metric a block names, as the page file wrote it. `limited` is set where
+ * the block narrows that figure itself (a `where` on its entry): the number it
+ * shows is then not the metric's own.
+ */
+export type DrawnRef = { dataset: string; metric: string; limited?: true };
+
+/** A `where` that limits a figure: a list or a map with something in it. */
+const limits = (where: unknown) =>
+  Array.isArray(where)
+    ? where.length > 0
+    : isRecord(where) && Object.keys(where).length > 0;
 
 /** The most metrics a custom block may name (the page schema says the same). */
 export const CUSTOM_METRICS_MOST = 30;
@@ -13,7 +23,13 @@ const refOf = (value: unknown): DrawnRef[] =>
   isRecord(value) &&
   typeof value.dataset === "string" &&
   typeof value.metric === "string"
-    ? [{ dataset: value.dataset, metric: value.metric }]
+    ? [
+        {
+          dataset: value.dataset,
+          metric: value.metric,
+          ...(limits(value.where) && { limited: true as const }),
+        },
+      ]
     : [];
 
 const listOf = (value: unknown): DrawnRef[] =>
@@ -31,7 +47,7 @@ export function drawnRefsOf(
   kind: string,
   inputs: Readonly<Record<string, unknown>>,
 ): DrawnRef[] {
-  const found = (() => {
+  const found: DrawnRef[] = (() => {
     switch (kind) {
       case "kpi_tiles":
       case "trend":
@@ -52,11 +68,15 @@ export function drawnRefsOf(
         return [];
     }
   })();
-  const seen = new Set<string>();
-  return found.flatMap(({ dataset, metric }) => {
+  // Once each, and limited if any of its entries is: the first is no proof
+  // that the number the drawing shows is the metric's own.
+  const once = new Map<string, DrawnRef>();
+  for (const { dataset, metric, limited } of found) {
     const key = `${dataset}.${metric}`;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [{ dataset, metric }];
-  });
+    const had = once.get(key);
+    if (had === undefined)
+      once.set(key, { dataset, metric, ...(limited === true && { limited }) });
+    else if (limited === true) had.limited = true;
+  }
+  return [...once.values()];
 }

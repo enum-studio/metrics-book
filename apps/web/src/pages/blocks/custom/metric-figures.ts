@@ -174,3 +174,23 @@ export function figuresOfBlock(
 ): ReturnType<typeof figuresOfDrawn> {
   return figuresOfDrawn(drawn, drawnRefsOf(kind, inputs));
 }
+
+/**
+ * Whether the host can name exactly the number a drawing shows for a metric,
+ * to open the rows behind it: the number of the page's own filters and period.
+ * Undefined when the block limits that figure itself (a `where` on its metric
+ * entry, as `drawnRefsOf` reads it), so the rows would be those of another
+ * number. `period: false` says the drawing sets its own days, so the number is
+ * only named by the days the script gives. Wrong rows are worse than none.
+ */
+export function rowsScopeOf(
+  kind: string,
+  inputs: Readonly<Record<string, unknown>>,
+  key: string,
+): { period: boolean } | undefined {
+  const ref = drawnRefsOf(kind, inputs).find(
+    ({ dataset, metric }) => `${dataset}.${metric}` === key,
+  );
+  if (ref?.limited === true) return undefined;
+  return { period: inputs.period !== false };
+}

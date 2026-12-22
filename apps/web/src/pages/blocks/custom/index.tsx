@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,7 +21,9 @@ import {
 import { useActionConfirm, useOpenPage } from "../../../reports/action-confirm";
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
+import { ExplainedAt } from "../../../shell/explained";
 import { Loading, NothingDrawn } from "../../../shell/states";
+import { groupFilter, pageTarget, useRowsOpener } from "../../../rows/open";
 import { BlockFailure } from "../state";
 import {
   usePageDrawnMetrics,
@@ -35,12 +38,24 @@ import { fileName } from "../block-image";
 import { DownloadMenu } from "../download-menu";
 import { drawnCsv } from "./csv";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
-import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
+import { HintsDrawn } from "../../hint";
+import {
+  blockPlugin,
+  scriptInputs,
+  type DrawnChoices,
+  type RowsDays,
+} from "./bridge";
 import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
-import { changeOf, figuresOfBlock, resolveMetricKey } from "./metric-figures";
+import {
+  changeOf,
+  figuresOfBlock,
+  resolveMetricKey,
+  rowsScopeOf,
+} from "./metric-figures";
 import {
   DrawingStream,
   type DrawnFigures,
+  type NameShown,
   FIRST_DRAW_MS,
   FIT_SETTLES_MS,
   LISTENS_WITHIN_MS,
@@ -172,6 +187,123 @@ export function CustomFrame({
   );
   const names = usePageValueNames();
   const open = useOpenPage();
+  // A metric's name explained under the drawing's own frame, and a number's
+  // rows opened on the reader's click, by the one card and panel the page has.
+  const [named, setNamed] = useState<NameShown | null>(null);
+  const rowsOpener = useRowsOpener();
+  // A card and a panel are for a screen with a reader: not an export, a
+  // printed page, a slide or a preview (as the rows' own opener).
+  const hintsDrawn = useContext(HintsDrawn);
+  const previewed = useContext(PreviewIdentity) !== undefined;
+  const withCards = hintsDrawn && !previewed;
+  const blockKind =
+    typeof props.inputs.block === "string" ? props.inputs.block : "custom";
+  const rowsFrom = useRef({ rowsOpener, props, figures, withCards, blockKind });
+  rowsFrom.current = { rowsOpener, props, figures, withCards, blockKind };
+  // The frame is told when the card closes, and whether the focus goes back.
+  const nameBus = useRef<{ closed?: (back: boolean) => void }>({}).current;
+  const closeName = useCallback(
+    (back = false) => {
+      setNamed(null);
+      nameBus.closed?.(back);
+      if (back) mounted.current?.frame.focus({ preventScroll: true });
+    },
+    [nameBus],
+  );
+  // A modal dialog the drawing is not in: a save to confirm, which is the
+  // reader's to answer first. The large view holds the drawing's own frame (the
+  // block's iframe, not the one the script runs in), so it is no such dialog,
+  // and a card there stands inside it.
+  const foreignDialog = useCallback(
+    () =>
+      [...document.querySelectorAll("dialog[open]")].some(
+        (each) => !each.contains(frame.current),
+      ),
+    [],
+  );
+  const showName = useCallback(
+    (shown: NameShown | null) => {
+      if (shown === null) {
+        setNamed(null);
+        return true;
+      }
+      // Nothing opens over a dialog to answer first, nor in a view that has no reader.
+      if (!rowsFrom.current.withCards || foreignDialog()) {
+        setNamed(null);
+        return false;
+      }
+      setNamed(shown);
+      return true;
+    },
+    [foreignDialog],
+  );
+  // A dialog that opens while a card stands closes it: watched before the card
+  // is shown, and looked at once, as a dialog opened in the same commit has no
+  // change left to tell of.
+  useLayoutEffect(() => {
+    if (named === null) return;
+    const check = () => {
+      if (foreignDialog()) closeName();
+    };
+    const watch = new MutationObserver(check);
+    watch.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["open"],
+      childList: true,
+    });
+    check();
+    return () => {
+      watch.disconnect();
+    };
+  }, [named, closeName, foreignDialog]);
+  const showRows = useCallback(
+    (
+      key: string,
+      groups: { field: string; value: unknown }[],
+      days?: RowsDays,
+    ) => {
+      const {
+        rowsOpener: opener,
+        props: now,
+        figures: given,
+        blockKind: kind,
+      } = rowsFrom.current;
+      const figure = given?.metrics?.[key];
+      const filters = groups.map(({ field, value }) =>
+        groupFilter(field, value),
+      );
+      // Only a number the host can name exactly: the page's own period, or the
+      // days the script gives. Any other opens nothing.
+      const scope = rowsScopeOf(kind, now.inputs, key);
+      if (
+        opener === undefined ||
+        figure === undefined ||
+        scope === undefined ||
+        (!scope.period && days === undefined) ||
+        filters.some((one) => one === null)
+      )
+        return false;
+      opener(
+        pageTarget(
+          {
+            dataset: figure.dataset,
+            metric: key.slice(figure.dataset.length + 1),
+          },
+          {
+            label: figure.short_name ?? figure.name,
+            filters: now.filters,
+            parameter: now.parameter,
+            range: days ?? now.filters.range,
+            groups: filters.filter((one) => one !== null),
+          },
+        ),
+        mounted.current?.frame ?? null,
+      );
+      return true;
+    },
+    [],
+  );
   const readable = useContext(PageDefinition)?.actions;
   const { confirm, dialog } = useActionConfirm(readable ?? NO_ACTIONS);
   // The page's answer holds only the actions this reader may run.
@@ -337,6 +469,9 @@ export function CustomFrame({
               listens: () => listened.current?.(true),
               figures: { ...now.figures, writer: formatterSource(brand) },
               change: askChange,
+              showName,
+              showRows,
+              nameBus,
             },
           ),
         ],
@@ -396,6 +531,8 @@ export function CustomFrame({
       window.clearTimeout(silent);
       window.clearTimeout(settling.current);
       settling.current = undefined;
+      // A card belongs to the drawing that opened it.
+      setNamed(null);
       mounted.current?.unmount();
       mounted.current = undefined;
       stream.current = undefined;
@@ -421,6 +558,9 @@ export function CustomFrame({
     settle,
     settleFitted,
     framePath,
+    showName,
+    showRows,
+    nameBus,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
@@ -429,6 +569,17 @@ export function CustomFrame({
     <>
       {error && <BlockFailure error={error} />}
       {dialog}
+      {named !== null && frame.current !== null && (
+        <ExplainedAt
+          meaning={named.meaning}
+          box={named.box}
+          state={named.state}
+          where={() => drawingRect(frame.current, mounted.current?.frame)}
+          close={closeName}
+          host={frame.current.closest("dialog[open]") ?? document.body}
+          allowed={() => !foreignDialog()}
+        />
+      )}
       {/* A drawing that is the whole block has no row of controls of its own. */}
       {!framed && (
         <div
@@ -470,6 +621,19 @@ export function CustomFrame({
       />
     </>
   );
+}
+
+/** Where the drawing stands on the page: its own frame inside the block's. */
+function drawingRect(
+  outer: HTMLElement | null,
+  inner: HTMLElement | undefined,
+): DOMRect | null {
+  if (outer === null || !outer.isConnected) return null;
+  const at = outer.getBoundingClientRect();
+  const own = inner?.getBoundingClientRect();
+  return own === undefined
+    ? at
+    : new DOMRect(at.left + own.left, at.top + own.top, own.width, own.height);
 }
 
 /** The brand, the kit's look and its fonts a frame draws with. */

@@ -34,7 +34,21 @@ may not see answers `undefined`, as does a name the block does not hold. `name`,
 (`{change, text, arrow, tone, flat}`: a share of the comparison, points for a rate,
 `"better"`, `"worse"` or `"neither"` by the metric's direction). Never write a metric's
 format, unit or direction into a page or a script: name the metric. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series.
-`mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
+`mb.metricName(element, name)` makes an element the metric's name. Pointing at it, or the
+keyboard's focus, shows its governed name and first sentence, and nothing else. A press, a
+tap or Enter opens the page's card: the same words, "Open the metric page" where the project
+serves it, and the focus moved into it; Escape or a press outside closes it and gives the
+focus back to the name. The card opens only on the reader's own press in that drawing, one
+press for one thing: a script's own events open nothing. Call it for every name the
+drawing shows, once per element, on an element with no role of its own (a `span` inside a
+`th`, `td` or `li`, not the cell): on a `th`, `td` or any element with a role it throws a `TypeError`, so wrap a call you are unsure of in `try`/`catch` or the whole drawing stops. It answers true for a metric of the block and false for any other name or one that is not clear. `await
+mb.rows(name, groups, days)` opens the rows behind a number on the reader's press
+(`groups`: up to three `{field, value}`, a field up to 256 and a value up to 300
+characters; `days`: `{from, to}` as dates, for a number that is not the page's period, such
+as one point of a series or a comparison). The host opens rows only for a number it can
+name exactly, and answers false for any other: a figure the block limits with its own
+`where`, a drawing with `period: false` that gives no `days`, and a page that cannot (an
+export, a preview). `mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`

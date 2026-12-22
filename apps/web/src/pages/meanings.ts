@@ -22,7 +22,11 @@ export type Meanings = {
  * a name the viewer may not see or that has no description, and for every
  * name where a (?) is not drawn either: an export, a print and a preview.
  */
-export function useMeanings(viewer: PageViewer | null | undefined): Meanings {
+export function useMeanings(
+  viewer: PageViewer | null | undefined,
+  /** A metric's meaning also names the page that holds its definition. */
+  opens = false,
+): Meanings {
   const found = useContext(PageDefinition)?.descriptions;
   const drawn = useContext(HintsDrawn);
   const previewed = useContext(PreviewIdentity) !== undefined;
@@ -34,9 +38,13 @@ export function useMeanings(viewer: PageViewer | null | undefined): Meanings {
       shown: string,
     ) => entry && { name: entry.label ?? shown, text: entry.text };
     return {
-      metric: (dataset, name, shown) =>
-        meaning(found.metrics[`${dataset ?? ""}.${name}`], shown),
+      metric: (dataset, name, shown) => {
+        const said = meaning(found.metrics[`${dataset ?? ""}.${name}`], shown);
+        return said && opens && dataset !== undefined
+          ? { ...said, opens: { dataset, metric: name } }
+          : said;
+      },
       dimension: (field, shown) => meaning(found.dimensions[field], shown),
     };
-  }, [found, open]);
+  }, [found, open, opens]);
 }
