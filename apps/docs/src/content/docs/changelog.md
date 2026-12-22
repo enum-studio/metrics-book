@@ -9,10 +9,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **What changes without a choice**
 
-- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. NUMBERS_LINE The engine
-  now answers its health in a new shape, which the api reads; an api of 0.5.30 or older
+- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. The engine
+  now answers its health in a new shape, which the api reads; an api of 0.5.31 or older
   would report anfra as down on this image, so upgrade the core and the image together.
   Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
+- `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a
+  day before it locks a new version, and it still never picks a pre-release a requirement does
+  not name ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 
 **After you upgrade**
 

@@ -1,64 +1,43 @@
-# Dependencies wait one day before resolution
+# A stable release is taken the day it comes out, 22 December 2026
 
-Python and JavaScript dependencies must be at least one day old when resolved.
-Direct dependencies stay pinned exactly, and lockfiles stay in git.
-The delay gives maintainers time to discover and remove a bad release.
+A dependency moves to a stable release as soon as it is published: there is no
+release-age wait. Direct dependencies stay pinned exactly, to a stable release,
+and lockfiles stay in git. Martin decided this on 22 December 2026, replacing
+the one-day wait of 2 December. The wait held back upgrades the core needed,
+such as anfra's SDK on the day of the engine it goes with, and each one then
+needed an exception by hand.
 
-The root `pyproject.toml` sets `[tool.uv] exclude-newer = "24 hours"` for
-the whole Python workspace, including transitive dependencies.
-This matches pnpm 11's default `minimumReleaseAge` of 1440 minutes.
-Neither `pnpm-workspace.yaml` nor `.npmrc` overrides that default.
-pnpm checks the age of every locked package on `pnpm install --frozen-lockfile`
-too, so CI and the image builds refuse a young one even when the lock holds it.
-A local `pnpm install` that meets one adds it to `minimumReleaseAgeExclude` by
-itself: look for that line before you commit. The versions let in early are
-recorded in [anfra/upgrade_0_26.md](anfra/upgrade_0_26.md) and
-[anfra/upgrade_0_28.md](anfra/upgrade_0_28.md).
+What keeps a bad release out instead: an exact pin, chosen in a reviewed pull
+request; the lockfile's hashes; pnpm's supply-chain check on every install,
+which runs whatever the age; npm signatures and provenance, checked by hand for
+a package that runs in the api or the report frame; and the image, OSV and
+licence scans.
 
-The workspace requires uv `>=0.12.8`, the version verified to accept relative
-durations here.
-The floor allows newer uv versions already installed by Homebrew.
-The pinned `astral-sh/setup-uv` action reads `required-version` to select
-a version meeting that floor.
-See [uv 0.12.8's dependency cooldown documentation](https://github.com/astral-sh/uv/blob/0.12.8/docs/concepts/resolution.md#dependency-cooldowns).
+- `pnpm-workspace.yaml` sets `minimumReleaseAge: 0`. pnpm 11 waits a day by
+  default, on `pnpm install --frozen-lockfile` too, so the setting must stay.
+- The root `pyproject.toml` sets no `exclude-newer`, so `uv.lock` records no
+  age span.
+- `mb python-packages-lock` passes no `--exclude-newer` either.
+- A stable release is one without a pre-release part (`2.0.0-beta.2` for npm,
+  `2.0b1`, `2.0rc1` or `2.0.dev1` for Python). uv takes a pre-release only
+  when a requirement names one, and pnpm resolves exact pins.
+  Transitive pre-releases that a stable package asks for stay.
+- `apps/cli/tests/dev/test_dependency_policy.py` checks both settings, that
+  every direct pin in a `package.json` or `pyproject.toml` is a stable
+  release, and the uv version CI selects.
 
-An older uv that cannot parse the span can ignore the whole `[tool.uv]` table,
-including `required-version`.
-The guard against a lock produced that way is `uv lock --check` on a current uv:
-it refuses a lock missing `exclude-newer-span`.
+The workspace requires uv `>=0.12.8`, and the pinned `astral-sh/setup-uv`
+action reads `required-version` to select a version meeting that floor.
 
-uv compares each distribution artifact's upload time against the cutoff.
-It records `exclude-newer-span = "PT24H"` in `uv.lock`.
-The generated year-one `exclude-newer` timestamp is a compatibility marker.
-A new resolution, such as `uv lock --upgrade` or `uv lock --refresh`, recalculates
-the cutoff from the current time.
-The age rule applies when a package is resolved, not to packages already in
-the lock.
-Ordinary `uv lock --check` leaves the lock unchanged as time passes.
-A fixed timestamp in `pyproject.toml` would freeze the allowed releases and
-would need someone to move it by hand.
-
-`apps/cli/tests/dev/test_dependency_policy.py` guards the age setting and
-the uv version selection.
-The initial policy lock changes only resolver options, with no package changes.
-
-`mb python-packages-lock` passes the same `--exclude-newer '24 hours'` span to
-both architecture resolutions. It requires uv 0.12.8 or newer; `--no-config`
-skips the workspace's `required-version` setting.
-Existing locks still pass the same checks. `mb upgrade` leaves project-owned
-Python locks untouched. Recompilation preserves eligible previous pins;
-review any changed lock through `--dry-run` before writing it.
-
-Stops being right when the agreed delay changes, the supported uv floor changes,
-or a uv upgrade changes duration or lockfile semantics.
-Review those semantics and the policy test when upgrading uv.
+Stops being right if a bad release reaches the core through a pin, or if a
+registry stops publishing signatures or provenance for the packages we check.
 
 ## PowerPoint page exports
 
 The jobs runner uses `python-pptx==1.0.2` under the MIT licence to write native
 tables and text plus renderer PNGs into PowerPoint files.
-[PyPI records its release on 7 August 2024](https://pypi.org/project/python-pptx/1.0.2/),
-which satisfies the one-day minimum. It receives already authorized rendered
+[PyPI records its release on 7 August 2024](https://pypi.org/project/python-pptx/1.0.2/).
+It receives already authorized rendered
 content and performs no network requests. Fonts are named, not embedded; each
 deck's title notes explain that the recipient must have the project fonts.
 The runner manifest, workspace lock and shipped jobs constraints pin the package.

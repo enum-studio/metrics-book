@@ -19,7 +19,7 @@ docs/specs/2026-10-25-open-data-stack.md and docs/decisions/anfra.md.
 Choose one component and explain why its compatibility evidence is sufficient.
 Keep coupled pins together: anfra's image and SDK move in one change.
 Keep the DuckDB constraint until the Versions section's blockers are resolved.
-A dependency must be at least a day old. Pin exact package versions, image
+Move to a stable release, never a pre-release. Pin exact package versions, image
 digests and Action or third-party skill SHAs.
 
 Change the manifest and its lockfile together. Find every shipped copy of the

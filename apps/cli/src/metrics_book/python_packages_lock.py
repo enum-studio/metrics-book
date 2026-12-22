@@ -17,7 +17,6 @@ from metrics_book.checks.python_packages import (
 )
 
 PLATFORMS = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu")
-MINIMUM_RELEASE_AGE = "24 hours"
 
 
 class CompileResult(TypedDict):
@@ -70,8 +69,6 @@ def compile_lock(root: Path, *, dry_run: bool) -> CompileResult:
                 "--no-config",
                 "pip",
                 "compile",
-                "--exclude-newer",
-                MINIMUM_RELEASE_AGE,
                 str(source.resolve()),
                 "--generate-hashes",
                 "--no-header",
@@ -100,8 +97,6 @@ def compile_lock(root: Path, *, dry_run: bool) -> CompileResult:
                     f"uv exited with code {result.returncode}",
                     "uv could not resolve pipelines/requirements.in "
                     f"with the core's constraints at {CONSTRAINTS.resolve()}; "
-                    f"a package released in the last {MINIMUM_RELEASE_AGE} or "
-                    "uv older than 0.12.8 may also cause this refusal. "
                     "--no-config skips required-version; "
                     "run the suggestion to see why",
                     suggestion=shlex.join(argv),
