@@ -7,8 +7,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**To upgrade**
+
+1. A deploy that runs `mb build` in a folder with changes that are not committed now stops with
+   `build.uncommitted_files`. Commit them first, or remove them. Files git ignores count when an image
+   would hold them.
+
 **Changed**
 
+- `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - When a live input of a metric is not shown to the reader, `data_freshness` says so with `live_input_withheld: true`, never which input or its date. The metric page, its dataset, lineage and the Page's freshness list say it in words. The Targets tab then compares a period that is over only once the metric has numbers from after it.

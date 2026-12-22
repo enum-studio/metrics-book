@@ -9024,6 +9024,19 @@ not in mb dev down, logs or reset. The jobs guard remains for its wildcard COPY.
 A raw docker build of a planted project may succeed. Full destinations confine
 its contents to the input's own name; mb refuses those inputs first.
 
+`mb build` stamps the images with the project's commit, and the worker takes a run at
+that commit for the same code: the served generation a records refresh builds on, the
+baseline of a `state:` selection and the kept dbt parse. So `mb build` refuses a
+project file that goes into an image and is not as the commit has it
+(`build.uncommitted_files`): what a `.dockerignore` lets into a build, and what mb
+itself reads for one (`READ_BY_MB` in `dev/build_inputs.py`). It compares through an
+index made from the commit, so staged files, `skip-worktree` marks and files git
+ignores do not hide a change. This guards against a mistake, not against the person
+who builds. They can run `docker build` themselves or change a file while a build
+runs, as the check comes once, before the first image. `mb dev up` stamps the same way
+and is not checked: its images are for a local stack and are not to be deployed. A
+`--core` checkout is not compared either.
+
 The api access loader refuses anything but regular assignments.yml and
 service_accounts.yml files before reading them, including FIFOs. It does not
 load stack.yml. A directory or FIFO there is not refused at api startup; the
