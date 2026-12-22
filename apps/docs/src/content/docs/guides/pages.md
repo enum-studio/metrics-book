@@ -321,7 +321,7 @@ A block's Download icon opens a menu. Download CSV saves its numbers or rows. A 
 
 ## Add tabs with sub pages
 
-A page's sub pages are the files in the folder named after it, shown as tabs under its title. `pages/sales/overview.yml` lists them in tab order with `subpages: [by-country]`, and `pages/sales/overview/by-country.yml` is one. A tab reads the sub page's `tab:` label, or its `page:` title; the parent's tab reads Overview. In the sidebar the sub pages fold under their page: they show while the reader is on the page or one of them, or opens them with the arrow beside it. `mb page add sales/overview/by-country --title "By country"` writes the file and lists it in the parent.
+A page's sub pages are the files in the folder named after it, shown as tabs under its title. `pages/sales/overview.yml` lists them in tab order with `subpages: [by-country]`, and `pages/sales/overview/by-country.yml` is one. A tab reads the sub page's `tab:` label, or its `page:` title; the parent's tab reads Overview. In the sidebar the sub pages fold under their page. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it. `mb page add sales/overview/by-country --title "By country"` writes the file and lists it in the parent.
 
 An entity page has tabs the same way. `pages/partners/[partner].yml` lists `subpages: [usage, agreement]`, and `pages/partners/[partner]/usage.yml` is the Usage tab. A tab is read for the same entity: `/pages/partners/P-1/usage` scopes every block to partner `P-1`, exactly as `/pages/partners/P-1` does, and its tab links keep the key. Export one with `mb page export partners/[partner]/usage --markdown --parameter P-1`.
 
