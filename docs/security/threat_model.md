@@ -12388,14 +12388,27 @@ attachment sources with the page read's 403 `forbidden` on `dataset`, before
 Cerbos or anfra. It adds the pinned current/comparison date conditions for the
 dataset (`exportScopedInput`) after public query validation; a condition the
 input already carries is not added twice, and the page read adds them with the
-same function. Two reads the export bounds another way run without the pinned
+same function. Three reads the export bounds another way run without the pinned
 periods, still inside the export's datasets. An alert's read under its pinned
 source receipt and reference date passes `boundByExport: "alert_receipt"`,
 honoured only with the alert's own source check. A row-scope check of which
 entity keys the requester may see passes a `RowScopeCheck` receipt that only
 `visibleEntityKeys` in `apps/api/src/services/row-scope.ts` mints, for one
 principal, dataset and entity-key query; the query service honours it once
-and ignores a forged one. Another opt-out needs a security review. SDK-only
+and ignores a forged one. What an entity page says of its entity, the name,
+status and facts at its top and in its printed statement, passes
+`boundByExport: "entity"`. The export records each of those queries whole when
+it is asked for (`entityReads`): its dataset, its AQL, built from the page's
+reviewed definition, and its filters, which always hold the entity's. The AQL
+holds no date range, and names dimensions only: `mb check` refuses a header or
+statement field that is not one, and the API does not check it again. The page read swaps the
+planned query for the recorded one and the query service compares dataset, AQL
+and every filter again, so a query that differs in any of them keeps the pinned
+periods. So a file names an entity that has no row in the page's period, as the
+screen does. A direct query of the renderer cannot ask for it, and the dataset
+list, row rules and masks apply as before. Tests: `page-read-export.test.ts`,
+`query-page-export_security_test.ts`. Another opt-out needs a security review.
+SDK-only
 custom datasets derive that date from authorized catalog metadata; truncated
 metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a

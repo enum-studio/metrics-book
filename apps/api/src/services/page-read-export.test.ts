@@ -1,4 +1,5 @@
 import { figureAql, scalarAql } from "@metrics-book/charts/page-queries";
+import { entityReads } from "./page-asks.js";
 import { exportScopedInput } from "./page-export-conditions.js";
 import { expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
@@ -186,6 +187,124 @@ it("grants a preceding day only to the approved opening query and its exact filt
       metrics: opening.exportWaterfall,
     })?.conditions,
   ).toEqual([{ expr: extra }]);
+});
+
+it("reads what a page says of its entity without the page's period or filters, and nothing else", () => {
+  const entity = { field: "orders.store", operator: "is", values: ["S-1"] };
+  const reads = entityReads(
+    {
+      parameter: { choices: { dataset: "sales", label: "stores.name" } },
+      header: {
+        dataset: "sales",
+        status: "stores.stage",
+        facts: [
+          { dimension: "stores.city", label: "City" },
+          { metric: "revenue", dataset: "sales" },
+        ],
+      },
+      sections: [
+        {
+          blocks: [
+            {
+              statement: {
+                label: "stores.name",
+                dataset: "sales",
+                facts: ["stores.city"],
+              },
+            },
+            { statement: {} },
+          ],
+        },
+      ],
+    },
+    entity,
+    scope.filters,
+  );
+  // The header holds no measure and drops the page's filters; a statement keeps them.
+  expect(reads).toEqual([
+    {
+      dataset: "sales",
+      aql: "explore { dimensions { entity_key: orders.store, entity_name: stores.name, value_0: stores.stage, value_1: stores.city } }",
+      filters: [entity],
+    },
+    {
+      dataset: "sales",
+      aql: "explore { dimensions { entity_name: stores.name, fact_0: stores.city } }",
+      filters: [...scope.filters, entity],
+    },
+  ]);
+  const [header] = reads;
+  if (!header) throw new Error("Expected the header's query");
+  const grant = {
+    ...scope,
+    filters: [...scope.filters, entity],
+    entity_reads: reads,
+  };
+  const pinned = "orders.ordered_at >= @date(2026-11-01)";
+  const asked: PlannedQuery = {
+    ...query("sales", grant.filters),
+    aql: header.aql,
+    entityRead: true,
+  };
+  const own = { filters: [entity], conditions: [], sorts: [], dateDrills: [] };
+  expect(exportScoped(grant, [asked]).planned).toMatchObject([
+    { entityRead: true, input: own },
+  ]);
+  // Without the mark, the grant or its exact text, a query keeps the export's period.
+  const held: [typeof grant | typeof scope, object][] = [
+    [grant, { ...asked, entityRead: undefined }],
+    [{ ...grant, entity_reads: [] }, asked],
+    [scope, asked],
+    [grant, { ...asked, aql: asked.aql.replace("stores.city", "stores.tax") }],
+    // The same text on another dataset the export may query.
+    [
+      {
+        ...grant,
+        query_datasets: [...grant.query_datasets, "stock"],
+        entity_reads: [{ ...header, dataset: "stock" }],
+      },
+      asked,
+    ],
+  ];
+  for (const [given, candidate] of held) {
+    const [planned] = exportScoped(given, [candidate as PlannedQuery]).planned;
+    expect(planned?.input?.conditions).toEqual([{ expr: pinned }]);
+    expect(planned).not.toHaveProperty("entityRead");
+  }
+  // A grant opens no dataset the export may not query.
+  const elsewhere = exportScoped(
+    { ...grant, entity_reads: [{ ...header, dataset: "finance" }] },
+    [{ ...asked, dataset: "finance" }],
+  );
+  expect(elsewhere.planned).toEqual([]);
+  expect(elsewhere.outside).toHaveLength(1);
+  // The query service checks the whole query once more.
+  const reader = { page_export: grant } as unknown as Principal;
+  const bound = { aql: header.aql, entity: true } as const;
+  expect(exportScopedInput(reader, "sales", own, bound)).toEqual(own);
+  for (const [input, exact] of [
+    [own, undefined],
+    [own, { ...bound, aql: `${header.aql} ` }],
+    [undefined, bound],
+    [{ ...own, filters: [] }, bound],
+    [{ ...own, filters: [{ ...entity, values: ["S-2"] }] }, bound],
+    [{ ...own, filters: [entity, ...scope.filters] }, bound],
+    [{ ...own, conditions: [{ expr: "true" }] }, bound],
+    [{ ...own, filters: [{ ...entity, operator: "is_not" }] }, bound],
+    [{ ...own, filters: [{ ...entity, modifier: "day" }] }, bound],
+    [{ ...own, sorts: [{ field: "entity_name" }] }, bound],
+    [{ ...own, dateDrills: [{ field: "orders.ordered_at" }] }, bound],
+  ] as const)
+    expect(
+      exportScopedInput(
+        reader,
+        "sales",
+        input as Parameters<typeof exportScopedInput>[2],
+        exact,
+      )?.conditions,
+    ).toContainEqual({ expr: pinned });
+  // Any other page has no entity to speak of.
+  expect(entityReads({ parameter: null, sections: [] }, null, [])).toEqual([]);
 });
 
 it.each([false, true])(

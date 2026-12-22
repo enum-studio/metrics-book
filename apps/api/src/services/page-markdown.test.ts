@@ -1012,22 +1012,17 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
     "# Sales: Acme Ltd\n\nStatus: active. Contact: ab12 (masked for you by the policy tag pii). Net sales: 123.4500.\n\nDaily",
   );
   expect(text).toContain("Period: 2026-10-01 to 2026-10-31.");
-  // The exported dimensions and measures carry the same selection.
+  // The entity's own name and facts, whatever the page's filters and period.
   expect(reads[0]?.input).toMatchObject({
     dataset: "sales",
     input: {
       filters: [
-        { field: "partners.country", values: ["DK"] },
-        { field: "partners.partner_id", values: ["P-1"] },
+        { field: "partners.partner_id", operator: "is", values: ["P-1"] },
       ],
+      conditions: [],
     },
   });
-  expect(reads[0]?.input).toHaveProperty(
-    "input.conditions.0.expr",
-    expect.stringContaining(
-      "(orders.date >= @2026-10-01 and orders.date <= @2026-10-31)",
-    ),
-  );
+  // Its metric follows both.
   expect(reads[1]?.input).toMatchObject({
     input: {
       filters: [

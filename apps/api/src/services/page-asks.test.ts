@@ -881,6 +881,7 @@ describe("a page's blocks as asks", () => {
     expect(asks).toEqual([
       {
         kind: "own",
+        entityRead: true,
         block: "0.0",
         part: "statement",
         priority: 0,

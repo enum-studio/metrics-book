@@ -886,6 +886,7 @@ export function createPageRead(deps: Deps) {
               ...(query.exportWaterfall && {
                 boundByExport: { waterfall: query.exportWaterfall },
               }),
+              ...(query.entityRead && { boundByExport: "entity" }),
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
               okWritten: (commit) => {
