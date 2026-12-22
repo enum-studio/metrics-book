@@ -19,6 +19,7 @@ export {
   valueMatches,
   valueName,
   valueNamerSource,
+  valueSettingsSource,
   valueTone,
   type ValueNames,
   type ValueTone,

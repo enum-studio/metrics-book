@@ -9,7 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
-- `value_tones` in `semantic/metric_values.yml` says which values of a field are a bad state, one to watch or a fine one. Tiles, tables, pivots and maps draw the same red, amber or green mark beside the value's name, in three colours measured to be told apart by colour-blind readers, in light and in dark. A `draw` script reads them as `--mb-tone-bad`, `--mb-tone-watch` and `--mb-tone-fine`. `mb check` refuses tones over a field with a policy tag (`policy_tags.value_tones_tagged`).
+- `value_tones` in `semantic/metric_values.yml` says which values of a field are a bad state, one to watch or a fine one. Tiles, tables, pivots and maps draw the same red, amber or green mark beside the value's name, in three colours measured to be told apart by colour-blind readers, in light and in dark. A `draw` script reads them as `--mb-tone-bad`, `--mb-tone-watch` and `--mb-tone-fine`, and `mb.valueTone(value, field)` and `mb.valueOrder(field)` say which value has which, so no script lists the values itself. `mb check` refuses tones over a field with a policy tag (`policy_tags.value_tones_tagged`).
 
 **Changed**
 

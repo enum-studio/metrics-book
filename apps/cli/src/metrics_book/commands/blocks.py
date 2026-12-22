@@ -153,6 +153,8 @@ TABLE_DRAWING = {
         "mb.metricName(element, name)",
         "mb.rows(name, groups, days)",
         "mb.valueName(value, field)",
+        "mb.valueOrder(field)",
+        "mb.valueTone(value, field)",
         "mb.action(name, body)",
         "mb.open(key, page)",
         "mb.records(type, keys)",

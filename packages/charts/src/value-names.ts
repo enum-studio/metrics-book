@@ -86,6 +86,16 @@ export const valueName = (
 export const valueNamerSource = (fields: ValueNames): string =>
   `(${valueNamer.toString()})(${JSON.stringify(fields).replaceAll("<", "\\u003c")}, ${JSON.stringify(ACRONYM_WORDS)})`;
 
+/** Each field's order and tones as the source of an object, for a frame's own script. */
+export const valueSettingsSource = (fields: ValueNames): string =>
+  JSON.stringify(
+    Object.fromEntries(
+      Object.entries(fields).flatMap(([field, { order, tones }]) =>
+        order || tones ? [[field, { order, tones }]] : [],
+      ),
+    ),
+  ).replaceAll("<", "\\u003c");
+
 /** Whether a search finds a stored value: by the name it is shown by, or by the value itself. */
 export function valueMatches(
   query: string,
