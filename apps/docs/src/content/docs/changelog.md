@@ -9,12 +9,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
 - An admin viewing as someone else can read that person's pages and goals. The view refused every page's data and the goals screen, so a page showed its frame and no blocks. A page's definition, its read and the goals now pass, each query still decided by Cerbos as the person viewed and audited with both people. A page's export, its stored preview and the count of a page read ahead stay refused, and none of them answers once the view ends ([#513](https://github.com/enum-studio/metrics-book/issues/513)).
 
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.
 - A drawn table can list metrics of any dataset in `metrics:`, not only its own, so its script can show their governed name and open their definition. They are told of by name and meaning only: the table's rows are never joined to them. A reader who may not open a listed metric's dataset is not told of it, neither its name nor its definition, and the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and a table that lists metrics must name its own dataset.
+
+**Fixed**
+
+- The raw lake's load sets dlt's JSON library to simplejson before it imports dlt, as every other module of the core does. 0.5.31 imported dlt there first. The JSON guard was already loaded through another import, so dlt still used simplejson, but the security test that requires the order failed.
 
 ## 0.5.31 (2026-12-22)
 
