@@ -9,6 +9,14 @@ packages:
   - packages/kit
   - packages/tokens
 
+# A stable release is taken the day it comes out: no release-age wait
+# (docs/decisions/dependencies.md). pnpm 11 waits a day unless told not to.
+minimumReleaseAge: 0
+# Refuse a version published with weaker trust (no provenance, or no trusted
+# publisher) than an earlier release of the same package: the usual sign of a
+# taken-over account. pnpm checks it on every install, the frozen one too.
+trustPolicy: no-downgrade
+
 allowBuilds:
   esbuild: true
   # Its postinstall would write a hook into the shared .git/hooks; lefthook is installed on purpose with `pnpm exec lefthook install`.
