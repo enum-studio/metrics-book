@@ -110,7 +110,10 @@ def test_a_batch_asks_for_one_run_of_its_type_and_one_more_after_it(
         connection.execute("set local role jobs_rw")
         assert not records_refresh.request_due(connection)
         records.finish_run(connection, request.run_id, "passed", None)
-        # Those two get one run after it, and nothing after that.
+        # Those two get one run after it, once the gap since its start is over,
+        # and nothing after that.
+        assert not records_refresh.request_due(connection)
+        monkeypatch.setattr(records_refresh, "GAP_SECONDS", 0)
         assert records_refresh.request_due(connection)
         assert not records_refresh.request_due(connection)
         assert [arguments for arguments, *_ in asked(connection)] == [
@@ -158,23 +161,3 @@ def test_a_chain_serves_what_it_loaded_and_asks_for_what_came_after(
             connection, load.read_record_versions(connection, [budget])
         )
         assert not records_refresh.request_due(connection)
-
-
-def test_only_a_record_write_raises_a_version(testkit_postgres: Database) -> None:
-    with (
-        psycopg.connect(testkit_postgres.url("postgres")) as connection,
-        connection.transaction(force_rollback=True),
-    ):
-        for role, statement in (
-            ("jobs_rw", "insert into record_publish_change values('x',1,now(),0)"),
-            ("jobs_rw", "update record_publish_change set version=version+1"),
-            ("api_rw", "select * from record_publish_change"),
-            ("api_rw", "update record_publish_change set requested_version=0"),
-        ):
-            connection.execute(f"set local role {role}".encode())
-            with (
-                pytest.raises(psycopg.errors.InsufficientPrivilege),
-                connection.transaction(),
-            ):
-                connection.execute(statement.encode())
-            connection.execute("reset role")

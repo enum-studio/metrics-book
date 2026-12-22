@@ -913,12 +913,13 @@ def worker(
                 map_tiles_due = due_check(project.root)
                 upkeep_due = due_upkeep(project.stack)
                 upkeep_due(connection)
+                refresh_records = records_refresh.builds_part(store)
                 while True:
                     if not take_and_run(connection, project, git_sha):
-                        # A saved target first: someone is waiting to see it.
-                        if records_refresh.request_due(connection):
-                            continue
                         upkeep_due(connection)
+                        # A saved target next: someone is waiting to see it.
+                        if refresh_records and records_refresh.request_due(connection):
+                            continue
                         # A manifest this cannot read is the observer's to report.
                         with suppress(
                             WarehouseError, ArtifactError, OSError, ValueError

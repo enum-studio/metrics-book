@@ -13,11 +13,14 @@ save the chain served asks for no run after it.
 
 The job loads that type alone into `raw_records.<type>`, builds
 `source:records.<type>+` from it, checks the build's policy tag lineage and
-publishes, the way a chain does. A warehouse that serves only marts its run
-built, the postgres warehouse, builds the whole project from the rows the last
-load left instead. It loads no pipeline, sends no alert, starts no sync, and
-runs no catalog or prune: it is no chain, so the day's manual runs and the
-chain's schedule do not count it.
+publishes, the way a chain does. Only a warehouse that keeps the marts a build
+skips can build part of a project; on any other the worker asks for no run, and
+the next chain serves the save, since a whole build for each save could cost
+more than the chain's own daily limit allows. Runs start at most every
+GAP_SECONDS, so a writer saving in a loop cannot keep the lane building. It
+loads no pipeline, checks no alert rule, and runs no catalog or prune: it is no
+chain, so the day's manual runs and the chain's schedule do not count it. A sync
+follows its publish as it follows any, within the sync's own minimum interval.
 """
 
 from collections.abc import Mapping
@@ -32,13 +35,16 @@ from metrics_book_runner.jobs import (
     serving_tables,
     transform,
 )
-from metrics_book_runner.warehouses import WarehouseRefusal
+from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
 
 JOB = "records_refresh"
 TYPE_ARGUMENT = "type"
 # How long a type's writes must have stopped before its run is asked for, so a
 # person setting targets one by one gets one run, not one per click.
 QUIET_SECONDS = 2
+# The least time between the starts of two runs. A save waits at most this and
+# a run, so it is served within a minute.
+GAP_SECONDS = 20
 # The oldest quiet change first, one request at a time. A type whose run is
 # waiting or working gets no second request: the change it misses raises its
 # version past requested_version, and the next idle pass asks again. The
@@ -53,6 +59,8 @@ with due as (
     and change.changed_at <= clock_timestamp() - make_interval(secs => %(quiet)s)
     and not exists (select 1 from job_request q
       where q.job in (%(job)s, 'chain') and q.completed_at is null)
+    and not exists (select 1 from run r where r.job = %(job)s
+      and r.started_at > clock_timestamp() - make_interval(secs => %(gap)s))
     and exists (select 1 from run_step s
       where s.kind = 'publish' and s.status = 'passed')
   order by change.changed_at, change.type
@@ -74,7 +82,9 @@ def request_due(connection: records.Connection) -> bool:
     """Asks for one run of the type whose saved records waited longest, once it
     has been quiet, and says whether it did."""
     with connection.transaction():
-        asked = connection.execute(ASK, {"job": JOB, "quiet": QUIET_SECONDS}).fetchone()
+        asked = connection.execute(
+            ASK, {"job": JOB, "quiet": QUIET_SECONDS, "gap": GAP_SECONDS}
+        ).fetchone()
     return asked is not None
 
 
@@ -92,20 +102,24 @@ def record_type(context: JobContext, arguments: Mapping[str, object]) -> str:
     return name
 
 
-def selection(context: JobContext, name: str) -> dict[str, object]:
-    """The part of the project this run builds: the type's source and what
-    reads it, where the warehouse serves the marts a build skips."""
+def builds_part(warehouse: Warehouse | None) -> bool:
+    """Whether the warehouse keeps the marts a build skips, so a run can build
+    only what reads one record type. The worker asks for runs only then."""
+    if warehouse is None:
+        return False
     try:
-        context.warehouse.refuse_partial_build()
+        warehouse.refuse_partial_build()
     except WarehouseRefusal:
-        return {}
-    return {"select": f"source:records.{name}+"}
+        return False
+    return True
 
 
 def run(context: JobContext) -> None:
     arguments = context.args
     name = record_type(context, arguments)
-    building = selection(context, name)
+    # The worker asks only where this passes; a warehouse changed since refuses.
+    context.warehouse.refuse_partial_build()
+    building: dict[str, object] = {"select": f"source:records.{name}+"}
     # As the chain asks before it loads: a refusal here costs seconds.
     context.warehouse.refuse_unreadable_served_generation()
     # What reads the type may read other sources too, as the last load left

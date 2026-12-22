@@ -1,8 +1,8 @@
 # template: ecommerce@1
 # A budget for a metric and month, quarter or year, total or per split value.
 # The team its budget: tag names sets it, through the role <team>_budget_owner;
-# admin sets every budget. It is published as raw_records.budget within a
-# minute of a save (a records_refresh run) and by each chain run.
+# admin sets every budget. Each chain run publishes it as raw_records.budget,
+# and on duckdb a records_refresh run does within a minute of a save.
 attach:
   metrics:
     [

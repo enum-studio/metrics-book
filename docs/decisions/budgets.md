@@ -294,41 +294,47 @@ record type.
 
 **A save of a `publish: true` record starts one small run, `records_refresh`,
 that serves that type.** Anyone who sets a target expects to see it in the plan
-right away, and a chain run can be a day away.
+right away, and a chain run can be a day away. Martin set the bound: under a
+minute.
 
 A trigger on `record_version`, in the writer's transaction, raises the type's
 version in `record_publish_change`. A batch of 400 targets is one transaction,
-so the worker sees it only once it commits, as one change. A chain's records
-load marks the versions it read, so a save the chain served asks for no run.
-Nothing is asked for while a chain waits or works, or before the first publish. The
-idle worker asks for a run of the type that waited longest, once it has had no
-write for two seconds, and only while no other `records_refresh` waits or runs.
-A save during a run raises the version again, which asks for exactly one run
-after it. A failed run is not asked for again until the next save.
+so the worker sees it only once it commits, as one change. The idle worker asks
+for a run of the type that waited longest once it has had no write for two
+seconds. It asks only while no other `records_refresh` and no chain waits or
+works, after the first publish, and at most once every 20 seconds, so a save
+waits at most that and one run. A chain's records load marks the versions it
+read, so a save the chain served asks for no run, and a save during a run asks
+for exactly one after it. A failed run is not asked for again until the next
+save.
 
 The run loads only that type's `raw_records` table, builds what reads it
 (`source:records.<type>+`, which takes in every synced mart too) without loading
 a pipeline, and publishes as a chain does. It asks, as a chain's `skip_load`
 does, that the last load ended. It is not a `chain`: `manual_runs_per_day` does
-not count it, and it checks no alert rule and starts no sync; the next chain
-does both. It reports to monitoring like any job, without a heartbeat, since
-nothing schedules it, so operators see a failed run.
+not count it, and it checks no alert rule; the next chain does. A sync follows
+its publish as it follows any, within the sync's own minimum interval: a sync
+may send only the newest publish, so holding syncs back would hold back the
+chain's own. It reports to monitoring like any job, without a heartbeat, since
+nothing schedules it.
+
+Only a warehouse that keeps the marts a build skips (`duckdb`) builds part of a
+project. On the others (`postgres`, BigQuery, Snowflake) each save would be a
+whole build outside the chain's daily limits, so the worker asks for none there
+and the next chain serves the save, as before.
 
 The worker inserts the request with `jobs_rw`, which may only read
-`record_publish_change` and set `requested_version`; the trigger owns every
-other column. The api inserts nothing new and gets no grant.
-
-A warehouse that serves only marts a run built (`postgres`, BigQuery,
-Snowflake) refuses a partial build, so there the run builds the whole project
-from loaded rows, and takes as long as a build.
+`record_publish_change` and set `requested_version` up to `version`; the
+trigger owns every other column. The api inserts nothing new and gets no grant.
 
 We chose this over letting anfra read the app database live, which would give
 it a Postgres login and functions, and over writing rows into the served
-generation from the jobs lane, which would serve marts no build made.
+generation from the jobs lane, which would serve marts no build made and skip
+their dbt tests and policy tag lineage.
 
-Stops being right when saving must show in the plan in under a second, or when
-a project's whole build takes minutes on a warehouse that cannot build part of
-it. Then the plan's targets need a served table the app database writes to.
+Stops being right when saving must show in the plan in under a second, when a
+project on another warehouse needs targets before its next chain, or when
+saves come so often that the 20-second gap keeps the lane building all day.
 
 ## The template budgets five metrics
 

@@ -131,8 +131,6 @@ def due_deadline(
             from run_step s join run r on r.id=s.run_id
             where s.kind='publish' and s.status='passed'
                 and r.trigger<>'bench'
-                -- No sync follows a records_refresh (sync_worker.py).
-                and r.job<>'records_refresh'
             order by s.started_at desc, s.id desc limit 1
         ), deadlines as (select greatest(live.at, (
             select last_started_at + make_interval(secs => %s)

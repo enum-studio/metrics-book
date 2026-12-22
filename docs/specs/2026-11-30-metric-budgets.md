@@ -165,7 +165,8 @@ so. `plan_<metric>` for a closed month is such a number.
   as a dotted line with the variance in its tooltip.
 - Entries show at once in the grid, read live from the records endpoint. The
   chart's plan line comes from anfra, which has it within a minute of the save
-  (`docs/decisions/budgets.md`, A saved target is served within a minute).
+  on `duckdb` and after the next chain elsewhere (`docs/decisions/budgets.md`,
+  A saved target is served within a minute).
 - **`mb budgets`**:
   - `set <metric> --grain month --from 2027-01 --values 120000,118000,...` and
     `set --file budget.csv` write through the existing action route.

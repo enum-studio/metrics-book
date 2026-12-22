@@ -25,9 +25,6 @@ def enqueue_publish(
             from run_step inner join run on run.id=run_step.run_id
             where run_step.kind='publish' and run_step.status='passed'
                 and run.trigger!='bench'
-                -- A records_refresh serves saved targets and starts no sync:
-                -- the chain's generation stays the one a sync reads.
-                and run.job!='records_refresh'
             order by run_step.started_at desc,run_step.id desc limit 1
         ) insert into job_request(job,args,trigger,requested_by)
         select 'sync', jsonb_build_object('sync_name',%s::text,

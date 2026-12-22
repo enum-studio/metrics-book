@@ -776,13 +776,18 @@ def test_every_metric_of_every_dataset_answers_by_month_with_a_value(
 
 
 # Martin, 22 December 2026: a saved target is in the plan in under a minute.
-# Postgres serves only marts a run built, so its refresh builds every model:
-# its time is recorded, and bounded only against a stuck run.
-SAVED_TARGET_SECONDS = {"duckdb": 60, "postgres": 300}
+SAVED_TARGET_SECONDS = 60
+# On a warehouse that builds the whole project the save waits for the chain:
+# longer than the worker's quiet time, gap and idle sleep, nothing is asked.
+UNASKED_SECONDS = 15
 SAVED_TARGET = (
     "select target_value from marts.fct_planning_base__targets "
     "where metric_name = 'total_net_sales_excl_vat' "
     "and period_start_date = '2027-03-01' and dimension_name is null"
+)
+REFRESHES = (
+    "select r.id::text as id, r.status, r.trigger, q.args from job_request q "
+    "left join run r on r.id = q.run_id where q.job = 'records_refresh'"
 )
 
 
@@ -803,29 +808,29 @@ def test_a_saved_target_is_served_within_a_minute(
         json={"items": [item]},
     )
     assert saved.status_code == 200, saved.text
-    deadline = saved_at + SAVED_TARGET_SECONDS[stack.warehouse]
+    if stack.warehouse != "duckdb":
+        time.sleep(UNASKED_SECONDS)
+        assert stack.sql("jobs_rw", "metrics_book", REFRESHES) == []
+        assert served_rows(stack, SAVED_TARGET) == []
+        return
+    deadline = saved_at + SAVED_TARGET_SECONDS
     while (
         not (rows := served_rows(stack, SAVED_TARGET)) and time.monotonic() < deadline
     ):
         time.sleep(0.5)
     seconds = round(time.monotonic() - saved_at, 1)
     record_property("saved_target_served_seconds", seconds)
-    print(f"{stack.warehouse}: a saved target was served after {seconds} s")
+    print(f"a saved target was served after {seconds} s")
     assert [[Decimal(str(value)) for value in row] for row in rows] == [
         [Decimal("123456.78")]
     ], seconds
-    (refresh,) = stack.sql(
-        "jobs_rw",
-        "metrics_book",
-        "select r.id::text as id, r.status, r.trigger, q.args from run r "
-        "join job_request q on q.run_id = r.id where r.job = 'records_refresh'",
-    )
+    (refresh,) = stack.sql("jobs_rw", "metrics_book", REFRESHES)
     assert (refresh["status"], refresh["trigger"], refresh["args"]) == (
         "passed",
         "schedule",
         {"type": "budget"},
     )
-    # It is no chain: no alert rule is checked and no sync follows it.
+    # It is no chain: no alert rule is checked against its generation.
     assert stack.sql(
         "migrator",
         "metrics_book",
