@@ -753,6 +753,28 @@ describe("a value filtered on a field declared text", () => {
     expect(sqlKept(catalog(), aql, both)).toBe("undated_only");
   });
 
+  it("refuses a word the warehouse reads as the clock, beside no letter", () => {
+    for (const value of [
+      "now",
+      " Today ",
+      "TOMORROW",
+      "yesterday",
+      "today10:00",
+      "_now",
+      "gym now",
+    ])
+      expect(
+        sqlKept(catalog(), aql, on("dim_partners.partner", value)),
+        value,
+      ).toBe("undated_only");
+    // Beside a letter it is a name, not a clock word.
+    for (const value of ["Nowhere Gym", "Sunnow", "Todays", "F45 Dubai"])
+      expect(
+        sqlKept(catalog(), aql, on("dim_partners.partner", value)),
+        value,
+      ).toBe("every_day");
+  });
+
   it("refuses an @ value even on a text field", () => {
     expect(
       sqlKept(catalog(), aql, on("dim_partners.partner", "@(last 2 hours)")),

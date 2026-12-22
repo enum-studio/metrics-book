@@ -421,10 +421,15 @@ const SUB_DAY_WORD =
 const DAY_WORD =
   /\b(?:today|yesterday|tomorrow|last|next|this|past|ago|previous|days?|weeks?|weekend|months?|quarters?|years?|fortnight|[wmqy]td|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu;
 
-// On a text field a value is the text the field is compared with. Only `@`,
-// which AQL writes a date literal with, stays refused beside it.
+// On a text field a value is the text the field is compared with. Two things
+// stay refused beside it: `@`, which AQL writes a date literal with, and a
+// word Postgres reads as the clock when the warehouse casts the literal to a
+// time: 'now', 'today', 'tomorrow' or 'yesterday' not beside a letter, as
+// calendar_replay_version refuses them in the source (semantic_source.py).
+const CLOCK_WORD = /(?<!\p{L})(?:now|today|tomorrow|yesterday)(?!\p{L})/iu;
 const fixedTextValue = (value: string | boolean) =>
-  typeof value === "boolean" || !value.includes("@");
+  typeof value === "boolean" ||
+  (!value.includes("@") && !CLOCK_WORD.test(value));
 
 const fixedValue = (value: string | boolean, horizon: DateHorizon) =>
   typeof value === "boolean" ||

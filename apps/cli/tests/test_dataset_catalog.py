@@ -156,6 +156,25 @@ def test_the_catalog_lists_the_dimensions_declared_text(tmp_path: Path) -> None:
         "}\n"
     )
     assert json.loads(catalog_json(project))["text_fields"] == ["partners.partner"]
+    # A property written twice is not read plainly, and a dataset that
+    # declares the dimension again through `model:` may say another type.
+    (project / "semantic/partners.aml").write_text(
+        "Model partners {\n"
+        "  dimension partner { type: 'text' definition: @sql {{ #SOURCE.id }};; }\n"
+        "  dimension twice {\n"
+        "    type: 'text' type: 'date' definition: @sql {{ #SOURCE.t }};;\n"
+        "  }\n"
+        "  dimension again { type: 'text' definition: @sql {{ #SOURCE.a }};; }\n"
+        "  measure n { definition: @aql count(partners.partner) ;; }\n"
+        "}\n"
+        "Dataset sales {\n  label: 'sales'\n  models: [partners]\n"
+        "  dimension again {\n"
+        "    model: partners type: 'date' definition: @aql partners.again ;;\n"
+        "  }\n"
+        "}\n"
+    )
+    (project / "semantic/sales.aml").unlink()
+    assert json.loads(catalog_json(project))["text_fields"] == ["partners.partner"]
     (project / "semantic/partners.aml").unlink()
     assert "text_fields" not in json.loads(catalog_json(project))
 

@@ -294,7 +294,9 @@ So a kept answer replays without a compile when its query holds for one day:
   because anfra reads text as a time only on a date field: on a text field
   the value is what the field is compared with, and a partner's key
   (`d0f1cd02-dfdc-...`) or a name such as "F45 Dubai" is held across days.
-  Only `@`, which AQL writes a date literal with, stays refused. The value
+  Only `@`, which AQL writes a date literal with, and the clock words
+  Postgres reads in a cast (`now`, `today`, `tomorrow`, `yesterday` beside no
+  letter) stay refused. The value
   is in the key (`compiledSqlKey` hashes the whole input, row rules' filters
   included), so another value is another request with its own SQL, and the
   probe (`compile-once-probe.test.ts`, case d) compiles a time-like value on
