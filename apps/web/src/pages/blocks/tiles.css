@@ -166,6 +166,66 @@
   display: block;
 }
 
+/* A number that opens a page reads as a table row's link does (.link), and the
+   hint box says where it goes. Pointing at the change still says the change. */
+[data-kpi-opens]:is(:hover, :focus-visible) [data-kpi-value] {
+  color: var(--mb-accent);
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+[data-kpi-opens]:hover [data-kpi-hint] {
+  display: block;
+}
+
+/* The page's name alone is as wide as it is long: the line stays in view. */
+[data-kpi-opens]:hover:not(:focus-visible, :has([data-kpi-change]:hover))
+  [data-kpi-hint] {
+  inset-inline-end: auto;
+  max-inline-size: 100%;
+}
+
+[data-kpi-opens]:hover:not(:focus-visible, :has([data-kpi-change]:hover))
+  [data-kpi-said],
+[data-kpi-opens]:has([data-kpi-change]:hover):not(:focus-visible)
+  [data-kpi-goes] {
+  display: none;
+}
+
+[data-kpi-goes] {
+  display: block;
+  color: var(--mb-tooltip-ink, var(--mb-ink));
+  font-weight: 600;
+}
+
+/* A finger points at nothing, so there the number wears a table row's
+   chevron, at the tile's edge, where it takes no room from the row below. */
+.kpi-opens-mark {
+  display: none;
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--mb-ink-secondary);
+}
+
+@media (pointer: coarse), (width < 640px) {
+  .kpi-opens-mark {
+    display: block;
+  }
+
+  [data-kpi-opens] {
+    padding-inline-end: var(--space-5);
+  }
+}
+
+@media print {
+  .kpi-opens-mark {
+    display: none;
+  }
+}
+
 /* A status change line wraps between its figure and its words. The figure
    stays whole; the words wrap, and a long word breaks, so the line never
    spills past a narrow tile. */

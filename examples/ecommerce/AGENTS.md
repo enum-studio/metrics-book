@@ -76,7 +76,7 @@ The rest of what mb knows is in `.metrics_book/agents/`, one file per topic. The
 | add or change a report, a brand, a theme or any screen people see | `.metrics_book/agents/reports.md` |
 | tag a column, choose a mask, declassify a value or decide who may see a column | `.metrics_book/agents/policy-tags.md` |
 | add or change a page, a sub page, a filter, a trend, the sidebar, the home or a hint | `.metrics_book/agents/pages.md` |
-| add or change a `kpi_tiles` block, a table, a row split, a row's click filter, an opened row or a figure limited with `where` | `.metrics_book/agents/page-tables.md` |
+| add or change a `kpi_tiles` block, a tile's `link`, a table, a row split, a row's click filter, an opened row or a figure limited with `where` | `.metrics_book/agents/page-tables.md` |
 | add or change a `map`, `pivot`, `waterfall` or `profit_and_loss` block | `.metrics_book/agents/page-maps-and-charts.md` |
 | write a `draw` script or a `custom` block, add a page `header`, or link to an entity page | `.metrics_book/agents/page-scripts.md` |
 | add a record type, an action, a connection, an alert rule or a budget, or run an action | `.metrics_book/agents/actions-and-records.md` |
