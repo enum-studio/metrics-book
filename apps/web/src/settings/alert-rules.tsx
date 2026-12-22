@@ -9,7 +9,7 @@ import { Building2, Plus, Settings2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, read } from "../api/client";
 import { EmptyState, Loading } from "../shell/states";
-import { sentence } from "../shell/text";
+import { initials, sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { AlertEditor, type EditorSubject } from "./alert-editor";
 import {
@@ -90,13 +90,7 @@ export const projectPreviewInput = (rule: ProjectRule) => {
     : null;
 };
 
-const initialsOf = (name: string) =>
-  name
-    .split(/\s+/u)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word.slice(0, 1).toUpperCase())
-    .join("") || "You";
+const initialsOf = (name: string) => initials(name) || "You";
 
 function PersonalAlerts({
   alerts,
@@ -371,7 +365,7 @@ export default function AlertRules() {
     personalAlerts.length === 0 &&
     teamAlerts.length === 0;
   const myName = me?.kind === "person" ? me.name : "";
-  const initials = initialsOf(myName);
+  const mine = initialsOf(myName);
   const edit = (subject: EditorSubject, opener: HTMLElement | null) => {
     setNotice(undefined);
     setSheet({ kind: "edit", subject, opener });
@@ -503,7 +497,7 @@ export default function AlertRules() {
           <>
             <PersonalAlerts
               alerts={personalAlerts}
-              owner={initials}
+              owner={mine}
               notify={notify}
               onOpen={openPersonal}
             />
@@ -575,7 +569,7 @@ export default function AlertRules() {
           )}
           subject={shown.subject}
           teams={teams}
-          me={{ name: myName, initials }}
+          me={{ name: myName, initials: mine }}
           delivery={{
             available: settings.data.available_channels,
             defaults: settings.data.channels,

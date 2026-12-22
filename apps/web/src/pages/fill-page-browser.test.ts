@@ -583,6 +583,90 @@ it.each([
   60_000,
 );
 
+/** A 4 by 3 picture, as the warehouse holds one. */
+const PHOTO =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAK0lEQVR4nA3HMQEAMAwCwciJnMhBxM/MiEBge9vNihMSEbPmjEz8U66opDxPmhJJ0ijQUwAAAABJRU5ErkJggg==";
+const picture = (body: object) =>
+  `${JSON.stringify({ block: "header", part: "image", ...body })}\n${READ}`;
+
+// The first block's place on the page without a picture, and with one.
+it.each([
+  [1280, 800, 24],
+  [375, 812, 14],
+] as const)(
+  "holds an entity's picture in one place at %i by %i, whatever is read of it",
+  async (width, height, most) => {
+    const tops: number[] = [];
+    const cases = [
+      ["", READ, null],
+      [
+        "&image",
+        picture({
+          answer: answered(["entity_key", "value_0"], ["fjord-coat", PHOTO]),
+        }),
+        "photo",
+      ],
+      [
+        "&image",
+        picture({ answer: answered(["entity_key", "value_0"], ["x", ""]) }),
+        "initials",
+      ],
+      [
+        "&image",
+        picture({
+          error: { status: 403, code: "masked_field_denied", message: "No" },
+        }),
+        "initials",
+      ],
+    ] as const;
+    for (const [asked, body, drawn] of cases) {
+      const { promise: held, resolve: land } = Promise.withResolvers<null>();
+      const { page } = await open([width, height], `head${asked}`, (each) =>
+        each.route(/\/read(\?|$)/u, async (route) => {
+          await held;
+          await route.fulfill({ contentType: "application/x-ndjson", body });
+        }),
+      );
+      const top = () =>
+        page
+          .locator("[data-block]")
+          .first()
+          .evaluate((each) => Math.round(each.getBoundingClientRect().top));
+      const place = page.locator("[data-page-picture]");
+      const before = drawn === null ? null : await place.boundingBox();
+      if (drawn !== null)
+        expect(await place.getAttribute("data-page-picture")).toBe("");
+      land(null);
+      await page.locator("[data-page-facts]").getByText("48,200").waitFor();
+      if (drawn !== null) {
+        await page.locator(`[data-page-picture="${drawn}"]`).waitFor();
+        expect(await place.boundingBox()).toEqual(before);
+        expect(await place.textContent()).toBe(drawn === "photo" ? "" : "FC");
+        // The name keeps the line it has without a picture.
+        const [name, box] = [
+          await page.locator("h1").boundingBox(),
+          await place.boundingBox(),
+        ];
+        if (!name || !box) throw new Error("Not drawn");
+        if (width === 375)
+          expect(name.y).toBeGreaterThanOrEqual(box.y + box.height - 1);
+        else expect(name.x).toBeGreaterThan(box.x + box.width);
+      }
+      tops.push(await top());
+      const dir = process.env["MB_SHOTS_DIR"];
+      if (dir !== undefined)
+        await page.screenshot({
+          path: `${dir}/picture-${String(width)}-${String(tops.length)}.png`,
+        });
+      await page.close();
+    }
+    const [without = 0, ...withOne] = tops;
+    expect(new Set(withOne).size).toBe(1);
+    expect((withOne[0] ?? 0) - without).toBeLessThanOrEqual(most);
+  },
+  90_000,
+);
+
 it("leaves a dialog beside the app where it places itself", async () => {
   const { page } = await open([1280, 800]);
   // A confirm step stands next to the frame it asks for (action-confirm.tsx).

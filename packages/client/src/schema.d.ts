@@ -24844,6 +24844,7 @@ export interface operations {
                     metric: string;
                   }
               )[];
+              image?: string;
               status?: string;
             };
             hint?: string;

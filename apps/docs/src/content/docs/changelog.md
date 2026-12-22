@@ -29,6 +29,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
+- An entity Page can show a small picture beside the name: set `image` in its `header:` to a dimension that holds one as text, such as `data:image/webp;base64,...`. The Page reads it last, and shows the name's initials where there is none ([Pages](/docs/guides/pages/)).
 - A palette can give the sidebar its own colours in each mode, under `sidebar`. A dark sidebar was drawn in dark mode's colours in light mode too, so a change to dark mode's cards also changed light mode. With its own colours neither mode borrows from the other. They may name the current item's ground and text (`selected`, `selected-ink`), and the sign-in page's brand panel follows a dark sidebar. A palette without `sidebar` looks as before.
 - `components.charts.tooltip: dark` draws a chart's tooltip dark in both modes. `inverse` turns it light in dark mode.
 - A guide's text can link to a page: `[Which products sell?](/pages/products/overview)`. `mb check` refuses a path that is not a page of the project and suggests the nearest one. A reader who may not open the page reads the words without the link.
@@ -36,6 +37,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
 - A partial build that leaves out a view whose SQL changed stops before dbt builds anything (`partial_build_view_skipped`) and names the views to add. The warehouse kept the view's old SQL while the policy tag check read the new, so the check could clear a tag that the old view still showed ([#952](https://github.com/enum-studio/metrics-book/issues/952)).
 - The categories of a map follow `value_order`, as tiles, tables and pivots do: the same order in the legend and the same colour as in a tile. **A map whose category has a `value_order` changes its colours.** A map without one keeps its colours, from A to Z. The list of what stands out at a place still reads from A to Z.

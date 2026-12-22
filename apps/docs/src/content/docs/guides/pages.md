@@ -397,6 +397,7 @@ An entity page is titled with the entity's own name. The Page's name stands abov
 page: Order details
 header:
   status: orders.fulfillment_status        # drawn as a chip beside the name
+  image: order_photos.photo                # optional: a small picture beside the name
   facts:                                   # one to six, in this order
     - orders.sales_channel
     - {dimension: orders.order_created_date, label: Ordered}
@@ -405,6 +406,7 @@ header:
 
 - A dimension shows the entity's own value, whatever the period and filters. A metric, written `{metric: total_net_sales_excl_vat, label: Net sales}`, shows its value for the Page's period and filters.
 - Something that happens once, such as an order, takes its amount from a dimension. A metric there says "No value" when the order falls outside the period.
+- `image` names a dimension that holds a small picture as text, such as `data:image/webp;base64,...` (WebP, PNG or JPEG, at most 200,000 characters). 400 by 300 pixels is sharp on every screen. The Page reads it last, so no number waits for it, and holds its place from the start. An entity without a picture, or one the reader may not see, shows the initials of its name. Keep pictures in a model of their own with one row per entity, joined to the dataset of the other fields. A Page with `layout: fill` shows none.
 - `label` is at most 24 characters. Without one, the field's own label stands there.
 - The tabs of an entity page show its header, so write it once, on the Page the tabs belong to.
 - Metrics Book finds the dataset that holds the dimensions. Name it with `dataset:` when several do.
