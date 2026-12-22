@@ -508,6 +508,7 @@ palette.report.missing
 palette.report.stale
 palette.role.missing
 palette.sequential.order
+palette.sidebar.rail
 palette.unknown
 partial_build_mart_unserved
 partial_build_synced_mart_skipped

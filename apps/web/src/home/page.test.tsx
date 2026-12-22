@@ -1511,6 +1511,24 @@ describe("Key numbers", () => {
     expect(document.querySelector("button")).toBeNull();
   });
 
+  it("says that a metric has no values yet, instead of a tile that stays blank", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      withLeads(cache);
+      cache.setQueryData(metricQuery("shop.n0").queryKey, {
+        ...definition("n0"),
+        values: null,
+      });
+    });
+    const value = (name: string) =>
+      document.querySelector(
+        `[data-key-number='shop.${name}'] [data-home-value]`,
+      );
+    expect(value("n0")?.textContent).toBe("No values available yet");
+    // One still on its way says nothing.
+    expect(value("n1")?.textContent).toBe("");
+  });
+
   const named =
     (...targets: string[]) =>
     (cache: QueryClient) => {

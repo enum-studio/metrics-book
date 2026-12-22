@@ -39,6 +39,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- `mb check` and `mb brand check` warn with `palette.sidebar.rail` when a palette's light mode has a dark `sidebar` and `components.rail.style` is not `dark`. A mark on the sidebar that the palette does not name was then dark on dark.
 - A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.
@@ -60,6 +61,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- A key number on the home whose metric has no values says "No values available yet". It stayed blank.
+- A Page whose every input is kept from the reader keeps its freshness mark, which says that a live input is not shown. The mark was missing.
+- Dark mode: "Hide breakdowns" is written in the text colour and shows hover and press, and the phone's Settings page picker has the page's colour on a Page without an inset.
 - Present and an exported file say "No data for these filters" when a filter left a block empty. They blamed the period. A map whose rows have no usable latitude and longitude says "No points to show".
 - "Show all" is back on a list of metrics in Present.
 - After Try again on a block the keyboard stays at that block, and the notice above the Page names the button the block has.

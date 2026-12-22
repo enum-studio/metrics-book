@@ -147,6 +147,7 @@ def check(json_output: JsonOption = False) -> None:
         finding.to_json()
         for finding in [
             *rules.warnings(colours),
+            *rules.rail_warnings(colours, brand.settings),
             # Glass in the offered modes only: a dark rail draws no glass.
             *glass.warnings(brand.settings, brand.colours),
         ]
