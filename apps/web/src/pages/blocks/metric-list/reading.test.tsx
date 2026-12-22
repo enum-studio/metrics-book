@@ -131,7 +131,7 @@ it("orders area metrics by importance in tier rows, leaves out building blocks a
     "Medium sales",
   ]);
   const button = block("metrics")?.querySelector<HTMLButtonElement>(
-    "button:not(.space-add)",
+    "button:not(.space-add):not([data-download])",
   );
   expect(button?.textContent).toBe("Show all 4");
   act(() => {
@@ -386,7 +386,7 @@ it("limits the full metric list and expands then collapses it", async () => {
   await show("metric_list", { show: 2 });
   expect(names()).toHaveLength(2);
   const button = block("metric_list")?.querySelector<HTMLButtonElement>(
-    "button:not(.space-add)",
+    "button:not(.space-add):not([data-download])",
   );
   expect(button?.textContent).toBe("Show all 5");
   act(() => button?.click());
@@ -399,7 +399,7 @@ it("shows three metrics by default", async () => {
   expect(names()).toHaveLength(3);
   expect(
     block("metric_list")?.querySelector<HTMLButtonElement>(
-      "button:not(.space-add)",
+      "button:not(.space-add):not([data-download])",
     )?.textContent,
   ).toBe("Show all 5");
 });
@@ -445,7 +445,7 @@ it("sorts related metric links and expands the five-link preview", async () => {
     ].map((node) => node.textContent);
   expect(links()).toEqual(["Alpha", "Bravo", "Charlie", "Delta", "Echo"]);
   const button = block("glossary")?.querySelector<HTMLButtonElement>(
-    "button:not(.space-add)",
+    "button:not(.space-add):not([data-download])",
   );
   expect(button?.textContent).toBe("and 2 more");
   act(() => button?.click());

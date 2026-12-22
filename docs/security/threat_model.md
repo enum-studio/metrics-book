@@ -482,7 +482,7 @@ file and grants no read or write operation.
   (`open`, `closed`), as the api gave them to that reader: a masked key as
   masked. They travel with a shared link and stay in the browser's history,
   as a filter's values do, and go in no query. An export is asked with them in
-  its `filters`: a PDF or PowerPoint keeps them in its `page_export` row until
+  its `filters`: a PDF, PowerPoint or picture keeps them in its `page_export` row until
   that expires, and the render's URL holds them, as both do for a filter's
   values. The export reads the parts of every row by the same queries as the
   screen, each decided, masked and audited, and the open keys only choose what
@@ -1279,7 +1279,11 @@ file and grants no read or write operation.
   The click on Confirm does not free a second save. The api does not ask for
   the step, so it guards against a script, not against a caller of the api.
   The host posts to the existing authenticated actions endpoint, which decides
-  and audits as usual. A script also reads: `mb.records(type, keys)` asks the
+  and audits as usual. `mb.csv(rows)` hands the host rows the script already
+  holds: the host takes only scalar cells, at most a million, quotes text a
+  spreadsheet would run as a formula, names the file after the block, and saves
+  it only when the person presses the block's own button. A CSV the browser writes, that one or a
+  built-in block's, holds only rows the open tab already read. A script also reads: `mb.records(type, keys)` asks the
   host for the current records of a type named under `records` in the block's
   page file or the app's `_meta.yaml` entry, with at most 200 keys. The host
   refuses any other type and calls `GET /api/v1/records/{type}` with the
@@ -1339,6 +1343,115 @@ file and grants no read or write operation.
   access decision. The key, which a script may take from a row it read, then
   stands in the reader's browser history and in the page request
   (`pages/blocks/custom/open_security_test.ts`).
+  `block.choose` and, once a drawing has settled, `block.fit` need more than the
+  activation: the reader's latest press must be in that drawing. The plugin's own
+  code in the frame, which runs before the script, tells the host each trusted
+  press on a port the script never holds. The host sends nothing on that port: a
+  message makes its port the target of an event, which a script can read while
+  the plugin's code runs in it. The host's answers come on a second port, which a
+  script can take that way, and the host hears nothing said on that one. Each
+  press is told with the time it happened, and one older than the reader's latest
+  press, or than the last time the focus moved on the page, counts for nothing: a
+  script can hold its frame up until the reader has gone elsewhere. The focus
+  coming back to the element that had it, as the reader returns from another
+  window or the browser's own bars, is no such move: the browser tells of it later
+  than the click that brought them back. A key counts
+  only after a pointer press in the drawing or a Tab the host heard on its own
+  stop beside the frame, and only until the reader presses or focuses anything
+  else on the page. A script can put the focus on the document around its drawing,
+  from where a Tab meant for the page reaches a stop: a stop reached that way lets
+  nobody in. So taking the focus is not enough to get a choice or a height from a
+  key the reader types on the page. The script does see those keys, as any frame
+  that holds the focus does
+  (`pages/blocks/custom/choose_security_test.ts`,
+  `pages/blocks/custom/stops_security_test.ts`).
+  Known limit, accepted 21 December 2026: two Tabs typed on the page in certain
+  orders can still let the reader into the drawing without their meaning it, so
+  that the next key the script hears counts. One order is Tab and then Shift+Tab
+  after the script focused its own frame, another goes through a neighbouring
+  drawing's frame. No event tells the page where such a Tab came from. The script
+  gains one sort, split or open row in its own block, or a height: no data, no
+  write and no access.
+  A drawing is told the semantic layer's own words for the metrics its block
+  names: name, short name, first sentence, format, unit, rollup and direction
+  tags, and whether groups add up (`pages/blocks/custom/metric-figures.ts`). They
+  come with the page read (`drawn_metrics`, made by `catalog.drawnMetrics`),
+  which describes a page's drawn metrics for the screen, an export and a stored
+  preview, in display and never in a plan, so `mb.metric` makes no request and a
+  frame can neither probe the catalog nor leave audit rows in the reader's name.
+  What a block names is chosen by one function (`drawnRefsOf`, shared by the
+  server and the browser): a built-in block's own metrics, and for a `custom`
+  block its `metrics` key (at most 30, checked by `mb check`); a block that
+  names none is told of none, and no setting, dataset list or other block's
+  metrics widen it. The read is for exactly those ids and decides them as a
+  page's own descriptors are decided: the dataset must be one the principal may
+  query (so a dataset with a row rule gives the same answer as for the page
+  itself), every dataset a metric reads must be one they may query, and a metric
+  that a policy tag masks for them has no entry, so a script cannot tell it from
+  a name that does not exist. A metric whose column the catalog locks by lineage
+  is still described, as in the catalog: only its numbers stay refused. A named
+  metric the reader may not see is not an error: naming it grants nothing. A
+  `custom` block may name only metrics of the datasets it lists (`mb check`
+  refuses another), so a block that lists a dataset the reader may not open is
+  not shown to them, as before, and no dataset outside the list is described to
+  them through it. The policy-tag decision is made inside the snapshot, before
+  anything is answered, and the decision comes with its audit row (action
+  `describe`, resource `drawn-metrics`); a failure of that decision gives
+  the page without these words, never metrics nobody has ruled on. A name is
+  checked against a plain-identifier pattern, and a bare name two datasets share
+  is an error that asks for `dataset.metric`. The formula, the AQL, the owners,
+  the labels and the policy tags are never given. The words are text a project's
+  own authors wrote in the semantic layer; a script must write them with
+  `textContent`, and they may leave through the frame's known channels like any
+  other text it holds. `mb.change` is computed by the host from the same
+  descriptors with the table's one judgement (`judgeChange`), and needs no press.
+  `mb.metricName` shows words and a card the host draws: the words are the
+  metric's descriptor (never script text), only for a metric the block was told of, and
+  the place is clamped to the drawing's own frame. Two states never mix. Pointing, or
+  the keyboard's focus, shows the words alone, with no link and no click: that state
+  needs no press and holds nothing a script could use. The card, with its link and the
+  focus moved into it, opens only after a real press in that drawing: the frame's
+  plugin code counts the browser's own trusted events (a script's `click()` or
+  dispatched events are untrusted and ignored there), the host waits for the press to be
+  heard, and then asks for the same transient user activation, in the same drawing, that
+  a choice needs; one press opens one thing, so a handler that also opens rows or makes
+  a choice gets the first. The host refuses to show the words or the card, and closes
+  them, while a modal dialog the drawing is not in is open (a save to confirm is the
+  reader's to answer first). That is decided when the box is about to be shown, in the
+  same commit, and again when a dialog opens: a dialog opened in the same turn as the
+  card is no gap, because the top layer stands in the order things were shown. The
+  large view is a modal dialog that holds the drawing, so a name there is drawn inside
+  it, and is not refused. The box is also closed when the drawing is scrolled out of
+  view, and in an export, a printed page, a slide or a preview it is never drawn. The
+  redraw or restart of the drawing closes it from the frame's own code, which the
+  script runs beside, so a script that stops that code leaves the box until the reader
+  presses elsewhere or presses Escape. A name made again binds nothing twice. The card
+  stands outside any control the name is near, so its link cannot sort a heading, and
+  its link ignores a click in the half second after the card opens, as a dialog's
+  Confirm does, so a script cannot put it under the second click of a double click;
+  Escape, Tab from it or a press outside closes it. A script can make the words appear
+  at any time, anywhere in its own frame, with no press: it can focus its own element
+  (focus from a script is trusted) or have the pointer land there. The words are host
+  text, they carry no link and take no click, and what a script gains is that a reader
+  sees the metric's own sentence in a place the script chose; the place is clamped to the
+  frame, though the words' box may stand past the frame's edge. It cannot take the
+  card, or the rows, to a place or a number its frame does not hold.
+  `mb.rows` opens the rows panel, a page's own surface, on the reader's press as a
+  choice does (`block.choose`), not as `mb.open` does; one per press. The host opens it
+  only for a number it can name exactly: the page's own filters and period, or the
+  days the script gives, and never for a figure the block limits with its own `where`
+  or a drawing that sets its own days without naming them. A field is held to 256
+  and a value to 300 characters, and a number must be finite, because the panel prints
+  them. The api decides what the reader may see of the rows, so naming a group gives
+  nothing a click on the table's number would not.
+  Tests: `services/catalog_security_test.ts` (the statement against Postgres:
+  visibility, masking with and without the role, a lineage lock that changes
+  nothing, a dataset with row rules, a metric over a dataset the reader may not
+  query, the exact fields), `page-metric-names.test.ts`,
+  `pages/blocks/custom/metric-name.test.tsx`,
+  `pages/blocks/custom/metric_security_test.ts`,
+  `pages/blocks/custom/metric_name_security_test.ts` (the press gate, the card over
+  a dialog, the keyboard, the rows), `metric-figures.test.ts`.
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a
@@ -5370,6 +5483,9 @@ the route in `apps/api/src/rest/pages.ts`.
   and its queries keep the bounds of its block queries: its datasets, its
   filters and the periods pinned for that dataset, if any ("Page PDF and PowerPoint export render
   credentials"). A query outside them is refused for its parts before it runs.
+  A picture's bearer reads its one block alone: the page read leaves every other
+  block of the page out, so it plans and runs the queries of that block, and of
+  an entity page's own header, only.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and
@@ -10204,7 +10320,7 @@ at most four items so a batch cannot multiply admission without a bound.
 Anonymous Present and Markdown can enter through POST `/api/v1/pages/<path>/export`.
 The existing page view and export decisions and audit apply. Present resolves the
 page and returns a receipt without querying the warehouse. The route refuses
-anonymous PDF and PowerPoint before creating a job, and file status, download and
+anonymous PDF, PowerPoint and PNG before creating a job, and file status, download and
 render credentials remain protected. Markdown omits private alert and record
 blocks, record columns and CSV links. Both the export attempt and every Markdown
 query spend the address query allowance. Anonymous MCP page exports share that
@@ -11974,6 +12090,77 @@ export row and job. Only the requester can poll or download; download rechecks
 Cerbos page export and every rendered dataset before reading the file. Expired
 exports read as missing. The file constraint caps a PDF at 20 MiB and PowerPoint at 50 MiB and checks
 their headers. Backup excludes the page_export table's data.
+
+A person may have three file exports queued or running at once. The insert
+transaction takes a per-requester advisory lock, counts that person's pending
+and running `page_export` rows and refuses a fourth with 429
+`pages.export_too_many`, so a script cannot fill the renderer's queue, each row
+of which holds a render under the reader's access, with requests that all pass
+the page's checks. Other people's rows are not counted, nor is a row whose
+render grant has run out (`grant_expires_at`), since it can no longer be drawn.
+The refusal is written to the audit as a denial with its code, after the queue's
+transaction has rolled back.
+
+A PNG is one block's picture (`format: png`), made by the same exchange and
+renderer as a PDF, and everything above holds for it. What it adds:
+
+- **The caller chooses the width.** `width` is a whole number of pixels from 160
+  to 2000, required with `png` and refused with any other format
+  (`pages.export_width_*`). `window_width`, 320 to 4000 and under the same
+  refusals, is the window the page is laid out in. The API, a check of the
+  `page_export` table and the runner each hold both bounds. They size the
+  browser's window and the block in it, and nothing else: the caller already
+  reads the page, and the renderer draws the block at twice its width.
+  A width the caller invents shows no data they may not read, only a layout.
+  The theme is required too (`pages.export_theme_needed`).
+- **The block is part of the exact address.** `block` is the block's place,
+  `<section>.<block>`, stored in the `page_export` row and carried to the
+  renderer in the preview address after the filters. The bearer checks it with
+  the page, theme, export format and filters: the address must name the row's
+  block, a PNG's bearer is refused for another block or for none, and a PDF's
+  bearer is refused for any block. The API renumbers the place before queuing:
+  the renderer's page leaves out the blocks of datasets it does not read, so
+  the block stands at another place there, and the stored place is the
+  renderer's. A place the reader may not draw is refused 403
+  `pages.export_block_left_out` (its exports, or else its page's, leave out
+  `png`, or it reads a dataset the reader may not query) or 400
+  `pages.export_block_unknown`, before any file is queued; both are recorded in
+  the audit as a denial with the refusal's code. A caller learns no more than
+  the page's own read shows them: the refusal names the places that pass, and
+  a hidden dataset's block is one of the places left out.
+- **The caller's choices are checked against the page.** How a reader has the
+  block, such as a trend's metric or a table's sort, travels in `filters` as
+  `<kind>.<section>.<block>.<choice>`. The API refuses, with 400
+  `pages.choice_not_offered` and before any file is queued, a place without such
+  a block, a choice the block does not have and a value it does not offer
+  (`services/block-choices.ts`). Only a table's search and the categories a map
+  shows are free text, since only the data knows them: at most 200 characters
+  each, no control characters, and used by the page to pick among the rows the
+  caller may read. No choice adds a query the page would refuse: each runs
+  under the bearer's pinned datasets and filters. The whole address keeps its
+  2,048 character limit.
+- **The page read plans that block only.** Under a picture's bearer the page
+  read (`exportedSections`) empties every other block of the page, so it
+  plans, authorizes, queries and audits that block's parts and an entity page's
+  header alone. The export
+  pins only the datasets, dates, record types and alert sources that block
+  reads.
+- **The file is bounded and checked.** Before the screenshot the runner reads
+  the element's box and refuses one whose doubled size passes 4096 by 16384
+  pixels (twice the largest width with its margin), so the browser never draws
+  it. It refuses a finished file over 20 MiB or past the same size, and the file
+  must begin with the PNG signature; the database constraint repeats the size
+  (8 bytes to 20 MiB) and the eight header bytes before the row can finish.
+  A larger picture fails the export as `too_large`.
+- **Anonymous callers get none.** A demo visitor's export of a PNG is refused
+  with 403 `forbidden` before a row is queued, as a PDF is; the web app offers
+  no Download image without a signed-in person on the page on screen.
+- **The page offers it by default.** `png` is in the default `exports`
+  (`apps/cli/src/metrics_book/page_catalog.py`), so a page that sets none offers
+  a picture of each block, and a block's own `exports` can leave it out. A
+  project or page that sets `exports` itself lists `png` to offer one. The
+  server still draws only a block whose exports list `png` and whose data the
+  reader may query.
 
 The jobs role claims one pending row through page_export_claim, generating a
 random single-use grant whose digest is the only stored credential. The grant

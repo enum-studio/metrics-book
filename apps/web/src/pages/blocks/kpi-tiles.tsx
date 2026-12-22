@@ -4,7 +4,6 @@ import {
   changeText,
   differenceRoundsToZero,
   percentFormat,
-  pointsRoundToZero,
   pointsText,
   formatDifference,
   formatStatus,
@@ -30,7 +29,7 @@ import {
   useHoveredPoint,
   type SeriesScope,
 } from "../../charts/hover-sync";
-import { changeArrow, verdict } from "../../charts/change";
+import { changeArrow, judgeChange } from "../../charts/change";
 import { compactValue } from "../../charts/compact-value";
 import { lastToDate, withToDate, type ToDate } from "../../charts/to-date";
 import { ReportLine } from "./deferred";
@@ -53,6 +52,7 @@ import { usePageNameOf } from "../value-names";
 import { sparkRanges, type PageFilters } from "../filters";
 import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
+import { useBlockViews, usePicturedViews } from "../block-choices";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { PreviewIdentity } from "../preview-context";
 import {
@@ -81,6 +81,7 @@ import {
 } from "./breakdown";
 import { BlockEmpty, BlockFailure, FilteredNoData } from "./state";
 import "./tiles.css";
+import { CsvInPlace, useCsvLines } from "./block-csv";
 import { SeeRowsButton } from "../../rows/number";
 import { pageTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
@@ -175,11 +176,14 @@ function Tile({
   source,
   waiting = false,
   unfold,
+  order,
 }: {
   metric: MetricRef;
   props: BlockProps;
   brand: TileBrand;
   viewer: PageViewer | null | undefined;
+  /** The tile's place in its block. */
+  order: number;
   /** The tile's parts in the page read, when the page has one. */
   source?: PartSource;
   /** The page read has not started: nothing to read yet. */
@@ -214,6 +218,7 @@ function Tile({
       error={descriptor === null ? null : error}
       brand={brand}
       unfold={unfold}
+      order={order}
     />
   );
 }
@@ -245,7 +250,9 @@ function TileView({
   brand,
   comparisonRead,
   unfold: { breakdown, shown },
+  order,
 }: {
+  order: number;
   metric: MetricRef;
   filters: PageFilters;
   parameter: Parameter;
@@ -256,6 +263,23 @@ function TileView({
   unfold: Unfold;
 }) {
   const nameOf = usePageNameOf();
+  // The file keeps the stored value, as a table's does.
+  useCsvLines(
+    ["metric", "value", "comparison"],
+    data === undefined || error !== null
+      ? null
+      : [
+          [data.label, data.value, data.comparison],
+          ...(shown && breakdown?.state === "parts"
+            ? breakdown.parts.map((part) => [
+                `${data.label}: ${part.category}`,
+                part.value,
+                null,
+              ])
+            : []),
+        ],
+    order,
+  );
   const key = morphKey(metric.dataset, metric.metric);
   // Nobody points at a week of an export or a preview.
   const previewed = useContext(PreviewIdentity) !== undefined;
@@ -525,6 +549,9 @@ function TileView({
           target={pageTarget(metric, { label, filters, parameter })}
         />
       )}
+      <span className="tile-csv">
+        <CsvInPlace />
+      </span>
       {limited && about !== undefined && drawn && (
         <div className="tile-hint">
           <Hint about={label} description={about}>
@@ -579,14 +606,14 @@ function Figures({
   const result =
     delta === null
       ? null
-      : points
-        ? verdict(delta, direction, null, pointsRoundToZero(delta, format))
-        : verdict(
-            delta,
-            direction,
-            percent,
-            changeRoundsToZero(delta, percent, format, brand),
-          );
+      : judgeChange({
+          change: delta,
+          relative: percent,
+          points,
+          format,
+          direction,
+          brand,
+        });
   // The kit colours a change by its outcome; flat or no direction stays secondary.
   const outcome =
     result === "better" || result === "worse" ? result : undefined;
@@ -767,6 +794,7 @@ function GroupedTiles({
       error={tiles.data?.[index]?.error ?? tiles.error}
       brand={brand}
       unfold={unfold(index)}
+      order={index}
     />
   ));
 }
@@ -783,7 +811,12 @@ export default function KpiTiles(props: BlockProps) {
   // such as one in a person's space, draws its own.
   const section = useContext(SectionBreakdowns);
   const [own, setOwn] = useState(false);
-  const shown = section ?? own;
+  const pictured = usePicturedViews("kpi_tiles");
+  const shown =
+    pictured === undefined ? (section ?? own) : pictured.unfolded === "1";
+  useBlockViews("kpi_tiles", {
+    unfolded: shown && tilesBreakDown(props.inputs) ? "1" : undefined,
+  });
   const breakdowns = useTileBreakdowns(props, viewer, shown);
   const unfold = (index: number): Unfold => ({
     breakdown: breakdowns[index],
@@ -796,15 +829,11 @@ export default function KpiTiles(props: BlockProps) {
     return <BlockFailure error={viewerFailure} />;
   if (brand === undefined) return <Loading what="the tiles" />;
   const title = props.inputs.title;
-  return (
-    <div className="mb-kpi-row" data-layout={brand.components.kpi_tiles.layout}>
-      {typeof title === "string" && (
-        <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
-          <h3 data-kpi-title>{title}</h3>
-        </Hinted>
-      )}
+  const layout = brand.components.kpi_tiles.layout;
+  const row = (
+    <div className="mb-kpi-row" data-layout={layout}>
       {section === undefined && tilesBreakDown(props.inputs) && (
-        <div data-own-toggle>
+        <div data-tools data-own-toggle>
           <BreakdownToggle
             shown={own}
             toggle={() => {
@@ -825,6 +854,7 @@ export default function KpiTiles(props: BlockProps) {
             source={partSource(read ?? undefined, partNames.tile(index))}
             waiting={read === null}
             unfold={unfold(index)}
+            order={index}
           />
         ))
       ) : previewIdentity === undefined &&
@@ -846,9 +876,22 @@ export default function KpiTiles(props: BlockProps) {
             brand={brand}
             viewer={viewer}
             unfold={unfold(index)}
+            order={index}
           />
         ))
       )}
+    </div>
+  );
+  // The heading stands above the row of tiles, not in it, so that a row made
+  // taller by its neighbour gives the room to the tiles; a joined look draws
+  // its frame round both (breakdown.css).
+  if (typeof title !== "string") return row;
+  return (
+    <div className="kpi-titled" data-layout={layout}>
+      <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
+        <h3 data-kpi-title>{title}</h3>
+      </Hinted>
+      {row}
     </div>
   );
 }

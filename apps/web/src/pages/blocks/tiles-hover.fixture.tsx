@@ -89,7 +89,8 @@ const PAGE: Page = {
       ],
     },
   ],
-  exports: [],
+  // Png, so each block offers its picture; the picture-width test reads it.
+  exports: ["png"],
   csv: true,
 };
 const weeks = (from: string, scale: number) =>

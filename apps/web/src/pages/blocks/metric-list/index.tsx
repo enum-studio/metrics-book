@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Tree } from "../../../api/catalog";
 import { DataRow, DataTable } from "../../../shell/data-table";
 import { sentence } from "../../../shell/text";
+import { useCsvLines } from "../block-csv";
 import type { BlockProps } from "../types";
 import { BlockEmpty } from "../state";
 import {
@@ -40,6 +41,32 @@ function MetricList({
     .sort((left, right) => metricLabel(left).localeCompare(metricLabel(right)));
   const words = (value: string | undefined) =>
     value === undefined ? "Not specified" : sentence(value);
+  const HEAD = [
+    "Metric",
+    "Definition",
+    "Area",
+    "Tier",
+    "Importance",
+    "Owning team",
+  ];
+  const cells = (metric: (typeof metrics)[number]) => [
+    areas?.find((area) => area.name === metric.area)?.label ??
+      sentence(metric.area),
+    metric.tier === null
+      ? "Not specified"
+      : (TIERS[metric.tier] ?? words(metric.tier)),
+    words(tag(metric, "importance")),
+    words(tag(metric, "owner")),
+  ];
+  // The file has every match, not only the rows shown first.
+  useCsvLines(
+    HEAD,
+    metrics.map((metric) => [
+      metricLabel(metric),
+      metric.summary,
+      ...cells(metric),
+    ]),
+  );
   return (
     <>
       {search && (
@@ -61,17 +88,7 @@ function MetricList({
       {metrics.length === 0 ? (
         <BlockEmpty>No metrics match your search.</BlockEmpty>
       ) : (
-        <DataTable
-          label="All metrics"
-          head={[
-            "Metric",
-            "Definition",
-            "Area",
-            "Tier",
-            "Importance",
-            "Owning team",
-          ]}
-        >
+        <DataTable label="All metrics" head={HEAD}>
           {(expanded ? metrics : metrics.slice(0, show)).map((metric) => (
             <DataRow
               key={metric.name}
@@ -91,13 +108,7 @@ function MetricList({
                   )}
                 </>,
                 <ShortText text={metric.summary ?? ""} />,
-                areas?.find((area) => area.name === metric.area)?.label ??
-                  sentence(metric.area),
-                metric.tier === null
-                  ? "Not specified"
-                  : (TIERS[metric.tier] ?? words(metric.tier)),
-                words(tag(metric, "importance")),
-                words(tag(metric, "owner")),
+                ...cells(metric),
               ]}
             />
           ))}

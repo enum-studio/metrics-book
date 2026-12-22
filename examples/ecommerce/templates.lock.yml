@@ -21,6 +21,8 @@ templates:
       pages/guides/how-we-work-here.yml: e37ae62af142c32a20261d3d17f594e9d43fa7b3e4967e0b60e8c8a2624f849a
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
       pages/management/acquisition.yml: 2fe1e7ae4296b0700d4be812660d7676151772b9fb5d152dcff24393eb3c9668
+      pages/management/area/[city].yml: 60bf9d08a3f4aae490b544c3a6845da176298dee28101e0c4259f4987d636ae9
+      pages/management/areas.yml: 8602b4ab92cad9e2c04be1eb902b011849e69762d6fab1a96061c20f4d4242fb
       pages/management/funnel.yml: ebd85c818468f3c46ab177f07a50e975199b5b05def085236fb20bfacd2633db
       pages/management/overview.yml: c37ff131ca41b258c916c1282fbb9e303d079af5af965c714b595d3c15f38f52
       pages/management/profit.yml: 44008da85026faeca2a4ff907e94b8ab80bf74d46a2fc041f0767baa72182c66
@@ -29,7 +31,7 @@ templates:
       pages/operations/[order].yml: fd87ea78b17a7423847aa44b2a35408ae1f1862d547a7bae211175c98c7fcfda
       pages/operations/city/[city].yml: a28b2c8abae80611c8948eb8ba4b4a8475a306f6fcf458043f22218919b84fa5
       pages/operations/city/[city]/orders.yml: 44b2d21503b556aae3b554f3434567142ffbac51bf4a548ece7f6065c702d145
-      pages/operations/deliveries.yml: ccceb95b419a1cf3179cc0bbeebfef77989a36508d1ae4720c53ccb155c4b575
+      pages/operations/deliveries.yml: 182133fb35cdb057295019bd7cf615a60bc624bd628a70335e28a2d28a9bb71a
       pages/operations/follow-ups.yml: 986c7177dc05ae90a1886e46124a1e774e5b1ead86e1bef5a639371fd6c67e40
       pages/operations/orders.yml: 78371afa899d38c324a994f36231be3fef1b2d1c1dda3afd1b3960a2efb81737
       pages/operations/performance.yml: e1e6aa1b245d4d069c26743dba94e0be6a5348a8beb7e8c98018fe58464a76d5
@@ -43,7 +45,7 @@ templates:
       pipelines/sample_ecommerce/after_sale.py: 41f990043188684234555e5f556da09d7b52131b358830db56003ddabb3246fd
       pipelines/sample_ecommerce/catalog.json: 2115d0608dffe82deeaf81ff17d90ccb5569ea14b3f7c037d4717ebcb2b6d0e0
       pipelines/sample_ecommerce/catalog.py: 2e0f2c6fae6d1e962708be091d8a08ed7c8560fab0b39b4c46bb8d4defc18091
-      pipelines/sample_ecommerce/cities.py: 036cbb1d348ef30932cfed7bfc9e7f49f689c0a60341466af485544f9c4341f1
+      pipelines/sample_ecommerce/cities.py: 7f846d12ad91137f1e114e1b897c5479e32891ab1e987ee49f3c68a2e2cb0c97
       pipelines/sample_ecommerce/exchange_rates.py: 1fc58bcb56df585a98e038c6101b4f0afb85865d387c50216a504d4d2304a1d1
       pipelines/sample_ecommerce/history.py: a4c1880872028b04eafabb40c5354b7c17b8eec2c4c89d047c8e8f1cb279f4be
       pipelines/sample_ecommerce/inventory.py: d3468e354cdede1408d91c3daa027d775003964b871808d8b86a05620d3630e6
@@ -73,7 +75,7 @@ templates:
       semantic/datasets/templates/ecommerce/ecommerce_operations.dataset.aml: e49ec8df461b182290eee51bc36f2e9569dd48b63674c37311767f231639c90c
       semantic/datasets/templates/ecommerce/ecommerce_profit.dataset.aml: 7b145b8cc8e1e9309d5f2d827e6303279499174643ee64e6b08df70a7aca050c
       semantic/datasets/templates/ecommerce/ecommerce_returns.dataset.aml: 9136d91a9c284c5c9d263302ee1898f875f612b5ba11ca2b96722a7439016cf6
-      semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml: 5bef514bcff318334914c7c5102e47e60da2f1f524704db2873c0d66fcbbb967
+      semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml: e5db25c33dc667a6a74ae03bbc69a135a5ae5fc3e47798c67cb8206e53f95192
       semantic/datasets/templates/ecommerce/ecommerce_site.dataset.aml: 32f65eab11f8befb893844e89b9d02d46cd3b73f084c210d7e010c17de9232ab
       semantic/metric_tree/templates/ecommerce/metric_tree.yml: 11fc797d4f9e612154ee441106ec341f72161c70d038a5b3dbc709915254bd99
       semantic/metric_values.yml: 38c94417f6758145f3b4ff5da7e4d332a460e796b9b88564c7da78c45d502520
@@ -346,7 +348,7 @@ templates:
     - labels:ecommerce:470ec4c302a4f351f598f55a0d3f7aaf4e6a90f7bed5ac1bde1e48c4c9ea93af
     - policy_tags:ecommerce:5f0ba965f74ddc7b2ccab3087525293ce70f62f15b073a147b0f5caa9e09ffa3
     - service_accounts:ecommerce:96813f2bb9d6f2bfb74eedd9c95d25bb87b6476e9a9bf5f7b6c646e412f965a1
-    - shell:ecommerce:484790f96f5d036ad7212b578d904d8a4dfd2c9c6bc946042dce11eef5e44d07
+    - shell:ecommerce:3f71cedb2d4987d578c63f823b415af8708a15888acf8935b7f1541f0f0cee73
     - shell_filters:ecommerce:channel
     - shell_filters:ecommerce:delivery
     - shell_groups:ecommerce:Finance

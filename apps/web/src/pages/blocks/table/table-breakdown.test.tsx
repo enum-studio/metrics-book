@@ -86,6 +86,35 @@ it("says which parts overlap and which do not add up, never of a rate", async ()
   expect(router.state.location.search).not.toHaveProperty(["table.0.0.closed"]);
 });
 
+it("writes an opened row's parts as its column is written", async () => {
+  served.table = answer(
+    ["category", "net_sales", "customers", "rating"],
+    [["Footwear", 1_234_567, 12, 4.5]],
+  );
+  served.answer = () => ({
+    status: 200,
+    body: answer(PARTS, [
+      ["Footwear", "Sneakers", 1_224_600, 6, 4.1],
+      ["Footwear", "Boots", 9_867, 6, 4.8],
+      ["Footwear", "Socks", 100, 1, 4.8],
+    ]),
+  });
+  await open("?table.0.0.open=Footwear");
+  const sales = [...document.querySelectorAll("tbody tr")].flatMap((row) => {
+    const cell = row.querySelectorAll("th, td")[1];
+    if (cell === undefined) return [];
+    const full = cell.querySelector(".sr-only")?.textContent;
+    const seen = cell.querySelector("[aria-hidden=true]") ?? cell;
+    return [[seen.textContent.toLowerCase(), full]];
+  });
+  expect(sales).toEqual([
+    ["1.23m", "1,234,567"],
+    ["1.22m", "1,224,600"],
+    ["9.87k", "9,867"],
+    ["100", undefined],
+  ]);
+});
+
 it("writes a difference the format would hide in whole digits", async () => {
   served.table = answer(
     ["category", "net_sales", "customers", "rating"],

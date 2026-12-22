@@ -961,6 +961,8 @@ PAGES_MAP_DATASET: Final = "pages.map_dataset"
 PAGES_MAP_PLACES: Final = "pages.map_places"
 PAGES_MAP_HEAT_DATASET: Final = "pages.map_heat_dataset"
 PAGES_MAP_HEAT_VIEWS: Final = "pages.map_heat_views"
+PAGES_MAP_COUNT: Final = "pages.map_count"
+PAGES_MAP_MIX: Final = "pages.map_mix"
 PAGES_PIVOT_DATASET: Final = "pages.pivot_dataset"
 PAGES_PIVOT_SAME_DIMENSION: Final = "pages.pivot_same_dimension"
 PAGES_TABLE_BREAKDOWN_DATASET: Final = "pages.table_breakdown_dataset"
@@ -1135,6 +1137,13 @@ AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
 
 PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
 PAGES_EXPORT_OFF: Final = "pages.export_off"
+PAGES_EXPORT_TOO_MANY: Final = "pages.export_too_many"
+# What the api refuses of a page's export: `mb page export` answers with its code.
+PAGES_EXPORT_CODES: Final = (
+    PAGES_EXPORT_NOT_YET,
+    PAGES_EXPORT_OFF,
+    PAGES_EXPORT_TOO_MANY,
+)
 PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
 PAGE_MANY_QUERIES: Final = "page.many_queries"
 

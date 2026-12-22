@@ -86,6 +86,56 @@
   padding-inline-end: 3.5rem;
 }
 
+/* The block's download, in its first tile's corner, before the rows control
+   and after the (?), so tiles keep their height and take no row above. */
+.tile-csv {
+  position: absolute;
+  inset-block-start: calc(var(--mb-density-pad) * 0.75 - 2px);
+  inset-inline-end: calc(var(--mb-density-pad) * 0.5);
+  z-index: 1;
+}
+
+.tile-csv:empty {
+  display: none;
+}
+
+[data-kpi-tile]:has(> .rows-button) > .tile-csv {
+  inset-inline-end: calc(var(--mb-density-pad) * 0.5 + 1.75rem);
+}
+
+[data-kpi-tile]:has(> .tile-csv:not(:empty)) > .tile-hint {
+  inset-inline-end: calc(var(--mb-density-pad) * 0.5 + 1.75rem);
+}
+
+[data-kpi-tile]:has(> .rows-button):has(> .tile-csv:not(:empty)) > .tile-hint {
+  inset-inline-end: calc(var(--mb-density-pad) * 0.5 + 3.5rem);
+}
+
+@media (pointer: coarse) {
+  [data-kpi-tile]:has(> .rows-button) > .tile-csv {
+    inset-block-start: calc((var(--tap) - var(--space-6)) / 2);
+    inset-inline-end: calc((var(--tap) - var(--space-6)) / 2 + 1.75rem);
+  }
+}
+
+[data-kpi-tile]:has(> .tile-csv:not(:empty)) [data-kpi-label] {
+  padding-inline-end: 1.75rem;
+}
+
+[data-kpi-tile]:has(> .rows-button):has(> .tile-csv:not(:empty))
+  [data-kpi-label],
+[data-kpi-tile]:has(> .tile-hint):has(> .tile-csv:not(:empty))
+  [data-kpi-label] {
+  padding-inline-end: 3.5rem;
+}
+
+[data-kpi-tile]:has(> .rows-button):has(> .tile-hint):has(
+    > .tile-csv:not(:empty)
+  )
+  [data-kpi-label] {
+  padding-inline-end: 5.25rem;
+}
+
 /* On a card a long column name wraps, so a key or a date beside it, which
    never breaks, keeps its room. */
 [data-rows-panel] .data-table tr.data-row {

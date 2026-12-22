@@ -1410,6 +1410,18 @@ it.each(
       const text = JSON.stringify(projected);
       for (const hidden of [refs.revenue, refs.eu, refs.margin])
         expect(text).not.toContain(hidden.metric);
+      // A drawing is told of the same metrics and no more: the one in an
+      // ordinary dataset. The metric of a row-ruled dataset, and one that also
+      // reads a dataset the reader may not query, have no entry.
+      if (kind === "kpi_tiles" || kind === "trend") {
+        expect(answer.drawn_metrics?.viewer).toBe(projected?.viewer);
+        expect(Object.keys(answer.drawn_metrics?.items ?? {})).toEqual([
+          name(refs.net),
+        ]);
+        const told = JSON.stringify(answer.drawn_metrics);
+        for (const hidden of [refs.revenue, refs.eu, refs.margin])
+          expect(told).not.toContain(hidden.metric);
+      }
       // The order names values from git. A row-scoped reader may not be allowed
       // to see one of them, so only the ordinary metric keeps its order.
       if (kind === "kpi_tiles") {

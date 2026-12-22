@@ -117,6 +117,13 @@ def test_the_release_checks_are_callable_and_manual_with_no_default_permission()
         assert 1 <= job["timeout-minutes"] <= 30
 
 
+def test_a_hand_run_of_the_release_checks_takes_no_ref():
+    """checks-run matches the run's headSha, the tip of the branch it started on.
+    A dispatch with a ref would check one commit and be filed under another."""
+    assert not (CHECKS[ON]["workflow_dispatch"] or {}).get("inputs")
+    assert "ref" in CHECKS[ON]["workflow_call"]["inputs"]
+
+
 def test_the_release_checks_run_what_ci_used_to():
     runs = " ".join(step.get("run", "") for step in steps(CHECKS))
     for heavy in ("mypy", "pytest", "pnpm lint", "typecheck", "test:unit"):

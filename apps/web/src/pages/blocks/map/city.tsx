@@ -30,8 +30,6 @@ import {
 } from "react";
 import { changeArrow, verdict, type Direction } from "../../../charts/change";
 import type { CityMapHandle, Padding } from "../../../charts/city/map";
-import { ICON_PATHS } from "../../../charts/city/icons";
-import { categoryIcon } from "../../../charts/city/kinds";
 import type { MapTiles } from "../../../charts/city/tiles";
 import {
   fitBounds,
@@ -44,10 +42,12 @@ import {
   shownCategory,
 } from "../../../charts/map-layout";
 import { Hint } from "../../../shell/hint";
-import type { Meaning } from "../../../shell/explained";
+import { Explained, type Meaning } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
+import { useBlockView } from "../../block-choices";
 import { Presenting } from "../../preview-context";
 import { MetricSelect } from "../metric-select";
+import { CategoryIcon, tint } from "./category";
 import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
@@ -82,38 +82,6 @@ const LISTED = 40;
 /** A print holds this many, each on two lines. */
 const PRINTED = 7;
 
-/** A category's pictogram in the line style of the app's icons. */
-export function CategoryIcon({
-  category,
-  size = 16,
-}: {
-  category: string | null;
-  size?: number;
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {ICON_PATHS[categoryIcon(category)].map((path) => (
-        <path key={path} d={path} />
-      ))}
-    </svg>
-  );
-}
-
-/** Gives an element its category's colour; a `style` attribute would need the CSP's leave. */
-const tint = (colour: string | undefined) => (element: HTMLElement | null) => {
-  element?.style.setProperty("--kind", colour ?? "var(--mb-accent)");
-};
-
 /** A point's change on the comparison period, coloured by whether that is better. */
 export type PointChange = {
   text: string;
@@ -132,6 +100,13 @@ function Change({ text, change, direction }: PointChange) {
   );
 }
 
+/** What a point rests on, such as 536 orders, and what that metric is. */
+export type PointCount = {
+  text: string;
+  label: string;
+  meaning?: Meaning | undefined;
+};
+
 /** One metric the reader can sort and filter the places by. */
 export type CityMetric = {
   value: string;
@@ -139,6 +114,8 @@ export type CityMetric = {
   /** What the metric is, where this reader may see it. */
   meaning?: Meaning;
   text: (value: MapPoint["value"]) => string;
+  /** The value as short as a mark on the map writes it; `text` when it has no form of its own. */
+  short?: (value: MapPoint["value"]) => string;
   /** Each point's value by its id; undefined until it is read. */
   values: ReadonlyMap<string, MapPoint["value"]> | undefined;
   /** Only its highest values were read, so a point without one has a lower one. */
@@ -170,6 +147,8 @@ export type CityProps = {
   capped: boolean;
   categories: ReadonlyMap<string, string>;
   metrics: readonly CityMetric[];
+  /** The metric that only counts what each point rests on: the list and the filters show it, so it is no choice. */
+  counted?: string | undefined;
   /** The metric asked for, and the one whose numbers `points` hold until that arrives. */
   chosen: string;
   drawn: string;
@@ -178,7 +157,17 @@ export type CityProps = {
   /** The reader opened the filters, so every metric's values are needed. */
   onFilters: () => void;
   changeOf: (point: MapPoint) => PointChange | null;
+  /** What a point rests on, such as its orders. */
+  countOf?: (point: MapPoint) => PointCount | null;
+  /** Why a point shows no value, such as too few orders; null when it shows one. */
+  quietOf?: (point: MapPoint) => string | null;
+  /** The values are amounts: the larger one has the larger mark. */
+  sized?: boolean;
+  /** The points are coloured by what each has more of, so that is named before how much. */
+  leads?: boolean;
   views: readonly View[];
+  /** The places have photos, so the list keeps their room while they load. */
+  pictured?: boolean;
   photos: Photos;
   /** The points the list shows, so their photos can be read. */
   onListed: (points: readonly MapPoint[]) => void;
@@ -187,6 +176,10 @@ export type CityProps = {
   /** Places drawn as heat under the points, and its switch; null when the map has none. */
   heat?: CityHeat | null;
   actions: ReactNode;
+  /** The metrics stand as buttons on the map, not only under Sort by. */
+  switches?: boolean;
+  /** What a point is made of, drawn above its page; null when the map has no mix. */
+  mix?: ((point: MapPoint) => ReactNode) | null;
   /** The page a point opens, drawn in the panel; null when points open nothing. */
   page: ((point: MapPoint) => ReactNode) | null;
   /** Drawn for a print or a preview, where nothing can be pressed. */
@@ -209,18 +202,26 @@ export function City({
   capped,
   categories,
   metrics,
+  counted,
   chosen,
   drawn,
   busy,
   onMetric,
   onFilters,
   changeOf,
+  countOf,
+  quietOf,
+  sized = false,
+  leads = false,
   views,
+  pictured = false,
   photos,
   onListed,
   notes,
   heat = null,
   actions,
+  switches = false,
+  mix = null,
   page,
   still,
   onUnable,
@@ -233,12 +234,17 @@ export function City({
   const [wide, setWide] = useState<boolean>();
   const beside = wide ?? true;
   const [height, setHeight] = useState(0);
+  // How far down the choices reach over the map: a narrow one has them on two lines.
+  // With the types and without them, which leave the map for a risen list.
+  const [covered, setCovered] = useState({ all: 0, bare: 0 });
   const [folded, setFolded] = useState(false);
   // A phone's map opens with the list lowered to its search, the map in sight:
   // a drag, a tap on the grip or a point raises it.
   const [stand, setStand] = useState<Stand>("peek");
-  const [view, setView] = useState<View>(views[0] ?? "points");
-  const [only, setOnly] = useState<readonly string[]>([]);
+  const [viewed, setView] = useBlockView("map", "view");
+  const view = views.find((each) => each === viewed) ?? views[0] ?? "points";
+  const [types, setOnly] = useBlockView("map", "types");
+  const only = useMemo(() => [types ?? []].flat(), [types]);
   const [search, setSearch] = useState("");
   const [lowest, setLowest] = useState(false);
   const [filtering, setFiltering] = useState(false);
@@ -258,10 +264,26 @@ export function City({
     const measure = () => {
       setWide(element.clientWidth >= BESIDE);
       setHeight(element.clientHeight);
+      // Whatever floats over the top of the map: the metric's choice and the
+      // types, which wrap to a second row on a phone.
+      const over = [...element.querySelectorAll<HTMLElement>("[data-choices]")];
+      const reach = (each: HTMLElement) =>
+        each.getBoundingClientRect().bottom -
+        element.getBoundingClientRect().top;
+      const all = Math.max(0, ...over.map(reach));
+      const bare = Math.max(
+        0,
+        ...over.filter((each) => !each.matches(".city-chips")).map(reach),
+      );
+      setCovered((was) =>
+        was.all === all && was.bare === bare ? was : { all, bare },
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    const bar = element.querySelector(".city-bar");
+    if (bar !== null) observer.observe(bar);
     return () => {
       observer.disconnect();
     };
@@ -330,8 +352,11 @@ export function City({
     [categories, points],
   );
   const metric = metrics.find(({ value }) => value === drawn) ?? metrics[0];
+  const others = metrics.filter(({ value }) => value !== counted);
+  const choices = others.length > 0 ? others : metrics;
   const metricName = metric?.name ?? "";
   const text = useMemo(() => metric?.text ?? String, [metric]);
+  const short = metric?.short ?? text;
   const words = search.trim().toLowerCase();
   const shown = useMemo(() => {
     const wanted = only.filter((name) => kinds.includes(name));
@@ -383,12 +408,19 @@ export function City({
     .map(({ name }) => `${name} did not load.`)
     .join(" ");
 
+  const listsTypes = sheet && stand !== "peek" && kinds.length > 1;
   const padding = useMemo<Padding>(
     () =>
       beside
-        ? { top: 68, right: 28, bottom: 36, left: folded ? 40 : 424 }
+        ? {
+            top: Math.max(68, covered.all + 14),
+            right: 28,
+            bottom: 36,
+            left: folded ? 40 : 424,
+          }
         : {
-            top: 60,
+            // A risen list holds the types, and the room comes with it.
+            top: Math.max(60, (listsTypes ? covered.bare : covered.all) + 14),
             // Clear of the view and zoom buttons.
             right: still ? 20 : 64,
             // A full sheet hides the map, so the map stays as it was.
@@ -397,7 +429,7 @@ export function City({
               : 40,
             left: 20,
           },
-    [beside, folded, sheet, stand, height, still],
+    [beside, folded, sheet, stand, height, still, covered, listsTypes],
   );
   // Back from a point, the list stands where the reader left it.
   const left = useRef<{ top: number; id: string } | null>(null);
@@ -433,6 +465,8 @@ export function City({
   }, [openId]);
   const close = () => {
     setOpened(null);
+    // The list holds what the map shows, so the map goes back with it.
+    map.current?.leave();
   };
   const onHover = useCallback((point: MapPoint | null) => {
     setHot(point === null ? null : pointId(point));
@@ -447,6 +481,42 @@ export function City({
       chip
     />
   );
+  // The types, over the map; on a phone with its list risen, at the head of
+  // the list, so the map keeps the room between its choices and the list.
+  const typeChips = (over: boolean) => (
+    <div
+      className="city-chips"
+      role="group"
+      aria-label="Type"
+      data-choices={over ? "" : undefined}
+      // Kept in its place, unseen, so the room it takes is known at once.
+      data-away={over && listsTypes ? "" : undefined}
+      inert={over && listsTypes}
+    >
+      {kinds.map((name) => {
+        const on = only.includes(name);
+        return (
+          <button
+            key={name}
+            type="button"
+            className="city-chip"
+            aria-pressed={on}
+            onClick={() => {
+              setOnly(
+                on ? only.filter((each) => each !== name) : [...only, name],
+              );
+            }}
+          >
+            <span className="city-chip-icon" ref={tint(categories.get(name))}>
+              <CategoryIcon category={name} size={15} />
+            </span>
+            {shownCategory(name, points)}
+            {on && <X size={14} aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </div>
+  );
   // Paper shows no button or select, so a print says the same in plain text.
   const bar = still ? (
     <div className="city-bar">
@@ -455,9 +525,19 @@ export function City({
         {everywhere ? "Everywhere" : standing}
       </p>
       {heatSwitch}
+      {only
+        .filter((name) => kinds.includes(name))
+        .map((name) => (
+          <span key={name} className="city-chip">
+            <span className="city-chip-icon" ref={tint(categories.get(name))}>
+              <CategoryIcon category={name} size={15} />
+            </span>
+            {shownCategory(name, points)}
+          </span>
+        ))}
     </div>
   ) : (
-    <div className="city-bar">
+    <div className="city-bar" data-wraps={switches ? "" : undefined}>
       <label className="city-place">
         <MapPin size={17} aria-hidden="true" />
         <PlacePicker
@@ -473,37 +553,52 @@ export function City({
           }}
         />
       </label>
-      {/* The heat's switch comes before the types, so a narrow bar shows it. */}
-      {heatSwitch}
-      {kinds.length > 1 && (
-        <div className="city-chips" role="group" aria-label="Type">
-          {kinds.map((name) => {
-            const on = only.includes(name);
-            return (
-              <button
-                key={name}
-                type="button"
-                className="city-chip"
-                aria-pressed={on}
-                onClick={() => {
-                  setOnly(
-                    on ? only.filter((each) => each !== name) : [...only, name],
-                  );
-                }}
-              >
-                <span
-                  className="city-chip-icon"
-                  ref={tint(categories.get(name))}
-                >
-                  <CategoryIcon category={name} size={15} />
-                </span>
-                {shownCategory(name, points)}
-                {on && <X size={14} aria-hidden="true" />}
-              </button>
-            );
-          })}
+      {/* Buttons where the names fit whole; a phone has a menu, which cuts none. */}
+      {switches && !beside && (
+        <div className="city-pick" data-choices>
+          <MetricSelect
+            label="Show"
+            meaning={metrics.find(({ value }) => value === chosen)?.meaning}
+            labelClass="city-metric"
+            value={chosen}
+            onChange={(event) => {
+              onMetric(event.target.value);
+            }}
+          >
+            {choices.map(({ value, name }) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </MetricSelect>
         </div>
       )}
+      {switches && beside && (
+        <div
+          className="city-switch"
+          role="group"
+          aria-label="Show"
+          data-choices
+        >
+          {choices.map(({ value, name, meaning }) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={value === chosen}
+              onClick={() => {
+                onMetric(value);
+              }}
+            >
+              <Explained meaning={meaning} opens={value === chosen}>
+                {name}
+              </Explained>
+            </button>
+          ))}
+        </div>
+      )}
+      {/* The heat's switch comes before the types, so a narrow bar shows it. */}
+      {heatSwitch}
+      {kinds.length > 1 && typeChips(true)}
     </div>
   );
   const count =
@@ -542,7 +637,8 @@ export function City({
               view={view}
               lowest={lowest}
               categories={categories}
-              text={text}
+              text={short}
+              sized={sized}
               start={start}
               padding={padding}
               open={open}
@@ -697,6 +793,7 @@ export function City({
                   </button>
                 )}
               </label>
+              {listsTypes && typeChips(false)}
               <div className="city-sort">
                 <MetricSelect
                   label="Sort by"
@@ -709,7 +806,7 @@ export function City({
                     onMetric(event.target.value);
                   }}
                 >
-                  {metrics.map(({ value, name }) => (
+                  {choices.map(({ value, name }) => (
                     <option key={value} value={value}>
                       {name}
                     </option>
@@ -810,30 +907,54 @@ export function City({
               {listed.map((point) => {
                 const id = pointId(point);
                 const change = changeOf(point);
+                const count = countOf?.(point) ?? null;
+                const quiet = quietOf?.(point) ?? null;
                 const card = (
                   <>
                     <span className="city-card-text">
                       <span className="city-card-name">{point.label}</span>
                       <span className="city-card-value">
-                        <strong>{text(point.value)}</strong>
+                        {quiet === null ? (
+                          <strong>
+                            {leads && point.category !== null
+                              ? `${point.categoryName ?? point.category} `
+                              : ""}
+                            {text(point.value)}
+                          </strong>
+                        ) : (
+                          <span className="city-card-quiet">{quiet}</span>
+                        )}
                         {change !== null && <Change {...change} />}
                       </span>
-                      {point.category !== null && (
+                      {count !== null && (
+                        <span className="city-card-kind">
+                          {count.text}{" "}
+                          {/* The card opens the place; the keyboard on it says that, not this. */}
+                          <Explained meaning={count.meaning} focus={false}>
+                            {count.label}
+                          </Explained>
+                        </span>
+                      )}
+                      {point.category !== null && !leads && (
                         <span className="city-card-kind">
                           {point.categoryName ?? point.category}
                         </span>
                       )}
                     </span>
-                    <Photo
-                      source={photos.get(point.key)}
-                      colour={
-                        point.category === null
-                          ? undefined
-                          : categories.get(point.category)
-                      }
-                    >
-                      <CategoryIcon category={point.category} size={20} />
-                    </Photo>
+                    {/* A place with neither a photo nor a type has nothing to picture. */}
+                    {(pictured || point.category !== null) && (
+                      <Photo
+                        source={photos.get(point.key)}
+                        small={!pictured}
+                        colour={
+                          point.category === null
+                            ? undefined
+                            : categories.get(point.category)
+                        }
+                      >
+                        <CategoryIcon category={point.category} size={20} />
+                      </Photo>
+                    )}
                   </>
                 );
                 return (
@@ -909,12 +1030,29 @@ export function City({
               <h3>{open.label}</h3>
             </div>
             <div className="city-scroll" data-open>
-              <p className="city-open-value">
-                <strong>{text(open.value)}</strong> {metricName}
-                {((change) => change !== null && <Change {...change} />)(
-                  changeOf(open),
-                )}
-              </p>
+              {/* What a place has more of is said by the parts below, each with its number. */}
+              {open.id === undefined && (
+                <p className="city-open-value">
+                  <Explained
+                    alone
+                    meaning={
+                      metrics.find(({ value }) => value === drawn)?.meaning
+                    }
+                  >
+                    {metricName}
+                  </Explained>
+                  {((quiet) =>
+                    quiet === null ? (
+                      <strong>{text(open.value)}</strong>
+                    ) : (
+                      <span className="city-card-quiet">{quiet}</span>
+                    ))(quietOf?.(open) ?? null)}
+                  {((change) => change !== null && <Change {...change} />)(
+                    changeOf(open),
+                  )}
+                </p>
+              )}
+              {mix?.(open)}
               {page?.(open)}
             </div>
           </>

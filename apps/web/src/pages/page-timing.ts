@@ -110,7 +110,7 @@ export function watchPageTiming(
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["data-custom-settled"],
+    attributeFilter: ["data-custom-settled", "data-loading"],
   });
   const timeout = setTimeout(() => {
     stop();

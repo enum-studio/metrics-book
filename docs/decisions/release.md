@@ -2,11 +2,12 @@
 
 These are the Phase 10 release decisions. The release workflow and packaging are implemented; the first public release has not shipped.
 
-Before tagging the merge commit, three things pass on that commit:
+Before tagging the merge commit, four things pass on that commit:
 
 1. `uv run python apps/cli/scripts/release.py verify <version>`, which checks that every version source names the version.
 2. `release_dry_run.py --version <version>`, which builds the release and starts its api image, with `--native-only` on a test server (A light dry run, below).
 3. The targeted VM runs, through `stack/dev/test-vm.sh proof`: every `*_security_test` file of the areas the release changed since the previous tag (`git diff --name-only v<previous>..HEAD`), with pytest or Vitest as the file is, and `stack/runner/tests/jobs/incremental_chain_security_test.py` (The incremental sequence before each release, below).
+4. `release.py checks-run <version>`, a step you run before tagging (nothing in `release.yml` calls it): it fails unless the newest `release-checks` run on this commit has finished green (Run the release checks before the tag, below). Start that run by hand when the merge lands; it needs no test server.
 
 Once the release workflow has published the wheel, the public demo moves to it: `stack/dev/demo.sh deploy <version>` on the demo host (Public demo, below).
 
@@ -18,6 +19,14 @@ stack, api, web and e2e suites inherit that environment. JSON reports
 `release_proof_environment` has one caller, `release.py`'s `verify_heavy_proofs`.
 GitHub Actions runs the release check set first (`release-checks.yml`: ruff, mypy and the fast suite for Python, then ESLint, the type checks and the API unit tests), then `check-tag`, builds and publishes. Every job that builds or publishes needs it, so a red check set publishes nothing. A maintainer can run it by hand before tagging. The full suite stays on the test VM. Pull requests and pushes to main get only the light gate in `ci.yml`, which finishes in under a minute because the owner pays for Actions minutes.
 E2e runs outside `mb check` because the full release proof can exceed its deliberate 1,800 second deadline. The ordinary check deadline stays unchanged.
+
+## Run the release checks before the tag
+
+**`release.py checks-run <version>` passes on the commit to be tagged before the tag is pushed.** It asks GitHub (`gh run list --repo enum-studio/metrics-book --workflow release-checks.yml --commit <HEAD>`), keeps the runs whose `headSha` is HEAD, and passes only when the newest of them has finished with conclusion `success`; an older green run does not save a newer red or unfinished one. Otherwise it fails with `release.checks_not_green`, naming the runs it found, or the reason when `gh` answered with something it cannot read. The `--repo` flag keeps a fork's run, picked up through `GH_REPO`, from counting. Start the run by hand when the merge lands (Actions, release-checks, Run workflow on `main` while HEAD is its tip, or `gh workflow run release-checks.yml`). It takes 3 to 4 minutes on GitHub's runners and uses no test slot.
+
+The check set also runs as the first job of `release.yml`, but after the tag, where a red result can no longer save it: a published tag is never moved or deleted, so a lint or type error found there costs the version. Of the eight tags from 0.5.20 to 0.5.27, 0.5.22 (lint) and 0.5.27 (mypy) were lost this way. `check-tag` stays as it is, because the workflow runs it after its own check job, with a token that cannot list runs. A run counts only for the commit it ran on, so a merge to `main` after the run needs a new one. A hand run of the workflow takes no `ref` input, only the call from `release.yml` does: with a `ref`, a run could check one commit while GitHub filed it under the tip of the branch it was started on, and count as green for a commit it never checked. Nothing in the security runs or the release rule is loosened: this adds a requirement.
+
+Stops being right when `main` gets the whole check set before every merge.
 
 ## A light dry run
 

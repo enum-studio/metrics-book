@@ -129,6 +129,8 @@ def test_example_pages_keep_their_paths_and_documents(tmp_path: Path) -> None:
         "guides/how-we-work-here",
         "guides/reading-a-metric-name",
         "management/acquisition",
+        "management/area/[city]",
+        "management/areas",
         "management/funnel",
         "management/overview",
         "management/profit",
@@ -849,6 +851,96 @@ def test_a_custom_blocks_links_name_entity_pages(page_project: Path) -> None:
         assert problem.suggestion == "partners/[partner]"
 
 
+def metrics_page(root: Path, names: list[str]) -> None:
+    (root / "blocks").mkdir(exist_ok=True)
+    (root / "blocks/step_chart.js").write_text("document.body.textContent = 1;")
+    write_page(
+        root,
+        [{"custom": {"script": "step_chart", "datasets": ["sales"], "metrics": names}}],
+    )
+
+
+def test_a_custom_block_names_the_metrics_its_script_is_told_of(
+    page_project: Path,
+) -> None:
+    for names in (
+        ["sales.number_of_partners"],
+        # A bare name works where one dataset holds it.
+        ["number_of_partners"],
+    ):
+        metrics_page(page_project, names)
+        assert findings(page_project) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "nearest"),
+    [
+        ("sales.number_of_partner", "sales.number_of_partners"),
+        ("number_of_partnerz", "sales.number_of_partners"),
+        # A metric in a dataset that does not hold it.
+        ("members.number_of_partners", "sales.number_of_partners"),
+    ],
+)
+def test_a_custom_blocks_metrics_must_exist_with_the_nearest_name(
+    page_project: Path, name: str, nearest: str
+) -> None:
+    metrics_page(page_project, [name])
+    [problem] = findings(page_project)
+    assert problem.code == "pages.unknown_metric"
+    assert problem.field.endswith(".custom.metrics.0") and problem.value == name
+    assert problem.suggestion == nearest
+
+
+def second_dataset(root: Path) -> None:
+    models = root / "semantic/models/partners.aml"
+    models.write_text(
+        models.read_text() + "\nDataset ops { models: [partners] "
+        "@tag('domain:sales.partners') metric number_of_visits { type: 'number' } }"
+    )
+
+
+def test_a_custom_blocks_metric_must_be_of_a_dataset_it_lists(
+    page_project: Path,
+) -> None:
+    """A reader who may not open a listed dataset is not shown the block, so a
+    metric of a dataset it does not list would reach a reader who may not open
+    that one."""
+    second_dataset(page_project)
+    metrics_page(page_project, ["ops.number_of_visits"])
+    [problem] = findings(page_project)
+    assert problem.code == "pages.unknown_metric"
+    assert problem.field.endswith(".custom.metrics.0")
+    assert problem.value == "ops.number_of_visits"
+    assert "ops is not listed" in problem.rule
+    assert problem.suggestion.startswith("Add ops to the block's datasets")
+    # A bare name is judged by the dataset that holds it.
+    metrics_page(page_project, ["number_of_visits"])
+    [bare] = findings(page_project)
+    assert bare.code == "pages.unknown_metric" and "ops" in bare.suggestion
+    # Listing the dataset is all it takes.
+    (page_project / "pages/partners/overview.yml").write_text(
+        "page: Partners overview\nfilters: [period]\nsections:\n  - blocks:\n"
+        "      - custom:\n          script: step_chart\n"
+        "          datasets: [sales, ops]\n"
+        "          metrics: [sales.number_of_partners, ops.number_of_visits]\n"
+    )
+    assert findings(page_project) == []
+
+
+def test_a_custom_blocks_metric_is_named_once(page_project: Path) -> None:
+    metrics_page(page_project, ["number_of_partners", "sales.number_of_partners"])
+    [problem] = findings(page_project)
+    assert problem.code == "pages.figure_repeated"
+    assert problem.field.endswith(".custom.metrics.1")
+    assert "metrics[0]" in problem.rule
+
+
+def test_a_custom_block_names_at_most_thirty_metrics(page_project: Path) -> None:
+    metrics_page(page_project, [f"sales.metric_{n}" for n in range(31)])
+    with pytest.raises(ProjectError, match="metrics"):
+        load_pages(page_project)
+
+
 def write_settings(root: Path, settings: str) -> None:
     (root / "blocks").mkdir(exist_ok=True)
     (root / "blocks/split_change.js").write_text("document.body.textContent = 1;")
@@ -1033,7 +1125,7 @@ def test_page_list_reports_resolved_exports_without_reading_metrics(
     assert result.exit_code == 0, result.output
     pages = {page["path"]: page for page in json.loads(result.output)["pages"]}
     assert pages["partners/overview"]["exports"] == (
-        ["present", "markdown", "pdf", "pptx"]
+        ["present", "markdown", "pdf", "pptx", "png"]
         if shell_exports is None
         else shell_exports
     )
@@ -1469,3 +1561,19 @@ def test_home_metrics_reach_the_page_catalog_and_a_bad_one_refuses_the_build(
     with pytest.raises(RefusalError) as refused:
         page_catalog_json(page_project)
     assert [r.code for r in refused.value.refusals] == ["shell.home_metric_repeated"]
+
+
+def test_a_tile_heading_is_a_few_words(page_project: Path) -> None:
+    # A heading reads on one line; what the tiles mean goes in hint.
+    def tiles(title: str) -> list[dict[str, object]]:
+        return [{"kpi_tiles": {"metrics": ["number_of_partners"], "title": title}}]
+
+    write_page(page_project, tiles("x" * 32))
+    load_pages(page_project)
+    write_page(page_project, tiles("x" * 33))
+    with pytest.raises(ProjectError, match=r"overview\.yml: .*title") as refused:
+        load_pages(page_project)
+    assert refused.value.suggestion == (
+        "Shorten the title to a few words, at most 32 characters; "
+        "put the rest in the block's hint."
+    )

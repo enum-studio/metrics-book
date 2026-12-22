@@ -875,6 +875,27 @@ describe("a masked value is never told", () => {
     });
   });
 
+  it("gives no list picked by a field of another model or dataset, whoever names it", async () => {
+    // A drawing's number opens these rows with the groups its script names
+    // (mb.rows): the one service decides them as it decides a table's click,
+    // so a field the dataset does not show the reader picks nothing.
+    for (const field of [
+      "not_this_dataset.country",
+      `${LINES}.no_such_field`,
+    ]) {
+      const { read } = service();
+      // Refused as a query that is no query: one outcome, so a change that
+      // answers something else fails here.
+      const outcome: unknown = await read(viewer(), ORDER_COUNT, {
+        ...AUGUST,
+        filters: [{ field, operator: "is", values: ["DK"] }],
+      }).catch((error: unknown) => ({ refused: error }));
+      expect(outcome, field).toMatchObject({
+        refused: { code: "invalid_query" },
+      });
+      expect(JSON.stringify(outcome), field).not.toContain('"records":[');
+    }
+  });
   it("gives no list picked by a masked value, and keeps that value out of the audit", async () => {
     const filters = [{ field: COUNTRY, operator: "is", values: ["DK"] }];
     const open = reader();

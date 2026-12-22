@@ -42,6 +42,37 @@ class Look:
             stack.get("palette") == self.palette
         )
 
+    def differs_only_in_tile_label(self, stack: dict[str, object]) -> bool:
+        """Whether a stack.yml wears this look except for the tile label style,
+        which is what a project that took the look in 0.5.28 or before has."""
+        brand = stack.get("brand")
+        mine = self.brand.get("components")
+        if not isinstance(brand, dict) or not isinstance(mine, dict):
+            return False
+        components = brand.get("components")
+        if not isinstance(components, dict):
+            return False
+        tiles, look_tiles = components.get("kpi_tiles"), mine.get("kpi_tiles")
+        if not isinstance(tiles, dict) or not isinstance(look_tiles, dict):
+            return False
+        if "label" not in look_tiles:
+            return False
+        # Only the label is swapped: a tile layout of the project's own is
+        # another difference, which this fix would not mend.
+        relabelled = {**tiles, "label": look_tiles["label"]}
+        wanted = {**components, "kpi_tiles": relabelled}
+        return (
+            not self.worn_by(stack)
+            and stack.get("palette") == self.palette
+            and _exact({**brand, "components": wanted}) == _exact(self.brand)
+        )
+
+
+TILE_LABEL_FIX = (
+    "Set label: plain under components.kpi_tiles in the brand of stack.yml, "
+    "or run mb brand reset and then mb templates look {template}."
+)
+
 
 def load_look(template: Template) -> Look | None:
     """The look a template ships, or None for a template without one."""
@@ -103,7 +134,16 @@ def put_on(root: Path, template: Template) -> None:
     text = stack.read_text()
     # The look already on needs no reading of the brand, so a run puts back a file
     # of it that is missing, the palette stack.yml names included.
-    worn = look.worn_by(parse_yaml(STACK_FILE, text))
+    current = parse_yaml(STACK_FILE, text)
+    worn = look.worn_by(current)
+    if not worn and look.differs_only_in_tile_label(current):
+        raise refuse(
+            codes.TEMPLATE_REFUSED,
+            "the project wears the sample look except for its tile label style",
+            field="brand",
+            value="label: dotted",
+            suggestion=TILE_LABEL_FIX.format(template=template.id),
+        )
     if not worn and _own_brand(root, look):
         raise refuse(
             codes.TEMPLATE_REFUSED,

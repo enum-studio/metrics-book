@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import type { PageAnswer } from "./pages.js";
 import {
   refuseBlockChoices,
+  refuseBlockViews,
   refuseOpenRows,
   renderedBlockChoices,
 } from "./block-choices.js";
@@ -224,4 +225,113 @@ it("names open rows by the place their table has on an export's page", () => {
     "table.0.0.closed": ["DK"],
   });
   expect(renderedBlockChoices(page, search, () => true)).toEqual(search);
+});
+
+const viewed: PageAnswer["sections"] = [
+  {
+    blocks: [
+      {
+        trend: {
+          metrics: [...metrics, { dataset: "sales", metric: "orders" }],
+        },
+      },
+      {
+        table: {
+          rows: "country",
+          columns: [{ dataset: "sales", metric: "net_sales" }],
+          search: true,
+          segments: { channel: ["web", "shop"], mine: "owner" },
+        },
+      },
+      { kpi_tiles: { metrics } },
+      { waterfall: {} },
+      {
+        map: {
+          metrics,
+          mix: { by: "products.category", label: "Buys more of" },
+        },
+      },
+      { map: { metrics } },
+      { map: { metrics, mix: { by: "products.category; drop" } } },
+    ],
+  },
+];
+const viewRefusal = (search: Record<string, string | string[]>): unknown => {
+  try {
+    refuseBlockViews(viewed, search);
+    return null;
+  } catch (error) {
+    return error;
+  }
+};
+
+it.each<Record<string, string | string[]>>([
+  { "trend.0.0.metric": "sales.orders" },
+  { "trend.0.0.view": ["table"] },
+  {
+    "table.0.1.sort": "net_sales",
+    "table.0.1.direction": "asc",
+    "table.0.1.page": "2",
+    "table.0.1.segment": "channel:web",
+    "table.0.1.search": "den",
+  },
+  { "waterfall.0.3.scale": "zero" },
+  // What each place has more of, on a map that compares its parts.
+  { "map.0.4.metric": "mix" },
+  // Other choices have their own refusals.
+  { "trend.net_sales.grain": "nope", "table.0.1.open": "DK", period: "x" },
+])("lets a picture show its block as %j", (search) => {
+  expect(viewRefusal(search)).toBeNull();
+});
+
+it.each<[string, string | string[]]>([
+  ["trend.0.0.metric", "sales.margin"],
+  ["trend.0.0.metric", ["sales.net_sales", "sales.orders"]],
+  ["trend.0.0.step", "week"],
+  // No trend stands there.
+  ["trend.0.1.metric", "sales.net_sales"],
+  ["trend.7.0.metric", "sales.net_sales"],
+  ["table.0.1.sort", "margin"],
+  ["table.0.1.direction", "down"],
+  ["table.0.1.page", "-1"],
+  ["table.0.1.search", "x".repeat(201)],
+  ["table.0.1.search", "a\nb"],
+  ["table.0.1.search", "a\u0000b"],
+  // A reader's own rows: the renderer is no reader.
+  ["table.0.1.segment", "mine"],
+  // Tiles without a breakdown unfold nothing.
+  ["kpi_tiles.0.2.unfolded", "1"],
+  // A map that compares no parts has no mix to show.
+  ["map.0.5.metric", "mix"],
+  // Nor one whose mix the map could not read.
+  ["map.0.6.metric", "mix"],
+  ["constructor.0.0.name", "x"],
+  ["trend.0.0.constructor", "x"],
+])("refuses a picture %s as %j", (key, value) => {
+  expect(viewRefusal({ [key]: value })).toMatchObject({
+    status: 400,
+    code: "pages.choice_not_offered",
+    field: `filters.${key}`,
+  });
+});
+
+it("says what a block offers a picture", () => {
+  expect(viewRefusal({ "trend.0.0.metric": "sales.margin" })).toMatchObject({
+    suggestion:
+      "Use sales.net_sales, sales.orders, or leave the key out for the block as the page opens it.",
+  });
+});
+
+it("names a picture's choices by the place its renderer finds the block at", () => {
+  expect(
+    renderedBlockChoices(
+      viewed,
+      {
+        channel: "web",
+        "trend.0.0.metric": "sales.orders",
+        "table.0.1.sort": "net_sales",
+      },
+      (block) => "table" in block,
+    ),
+  ).toEqual({ channel: "web", "table.0.0.sort": "net_sales" });
 });

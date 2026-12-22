@@ -5221,6 +5221,16 @@
               "ops_write_uncertain",
               "pages.export_off",
               "pages.export_not_yet",
+              "pages.export_block_needed",
+              "pages.export_block_unused",
+              "pages.export_block_unknown",
+              "pages.export_block_left_out",
+              "pages.export_width_needed",
+              "pages.export_width_unused",
+              "pages.export_width_invalid",
+              "pages.export_theme_needed",
+              "pages.export_too_many",
+              "pages.choice_not_offered",
               "pages.filter_needed",
               "pages.filters_too_long",
               "pages.grain_not_offered",
@@ -6840,7 +6850,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.28"
+    "version": "0.5.29"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -46180,6 +46190,12 @@
                   "format": "binary",
                   "type": "string"
                 }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "The completed export. Every download rechecks authorization."
@@ -46674,9 +46690,50 @@
                       "required": ["metrics", "dimensions", "viewer"],
                       "type": "object"
                     },
+                    "drawn_metrics": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "items": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "format": {
+                                "type": ["string", "null"]
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "short_name": {
+                                "type": "string"
+                              },
+                              "tags": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["label", "text", "format", "tags"],
+                            "type": "object"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "viewer": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["viewer", "items"],
+                      "type": "object"
+                    },
                     "exports": {
                       "items": {
-                        "enum": ["present", "markdown", "pdf", "pptx"],
+                        "enum": ["present", "markdown", "pdf", "pptx", "png"],
                         "type": "string"
                       },
                       "type": "array"
@@ -48042,6 +48099,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "block": {
+                    "description": "A PNG's one block, by its place on the page: `<section>.<block>`, both counted from 0. Sent with format png only.",
+                    "pattern": "^(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})$",
+                    "type": "string"
+                  },
                   "filters": {
                     "additionalProperties": {
                       "anyOf": [
@@ -48066,7 +48128,7 @@
                     "type": "object"
                   },
                   "format": {
-                    "enum": ["present", "markdown", "pdf", "pptx"],
+                    "enum": ["present", "markdown", "pdf", "pptx", "png"],
                     "type": "string"
                   },
                   "parameter": {
@@ -48077,6 +48139,14 @@
                   "theme": {
                     "enum": ["light", "dark"],
                     "type": "string"
+                  },
+                  "width": {
+                    "description": "A PNG's width in pixels, the block's own on the reader's screen, a whole number from 160 to 2000. Sent with format png only.",
+                    "type": "number"
+                  },
+                  "window_width": {
+                    "description": "The width in pixels of the window the reader has the block in, a whole number from 320 to 4000: a PNG is laid out for it, as a phone's or a desktop's page. Without it, a window that suits `width`. Sent with format png only.",
+                    "type": "number"
                   }
                 },
                 "required": ["format"],
@@ -48305,7 +48375,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Export a page as a document",
+        "summary": "Export a page as a document, or one block as a picture",
         "tags": ["Pages and reports"]
       }
     },
@@ -56411,7 +56481,7 @@
                     },
                     "exports": {
                       "items": {
-                        "enum": ["present", "markdown", "pdf", "pptx"],
+                        "enum": ["present", "markdown", "pdf", "pptx", "png"],
                         "type": "string"
                       },
                       "type": "array"

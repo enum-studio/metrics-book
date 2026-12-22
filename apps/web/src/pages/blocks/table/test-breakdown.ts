@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
 import { close, openAt, PAGE } from "../../test-open";
 import { METRICS, served } from "./test-breakdown-client";
@@ -14,6 +14,7 @@ afterEach(() => {
   served.again = undefined;
   served.answer = undefined;
   served.table = undefined;
+  served.total = undefined;
   served.comparison = undefined;
 });
 
@@ -72,6 +73,14 @@ export const button = (name: string) => {
 export const press = async (name: string) => {
   act(() => {
     button(name).click();
+  });
+  await settle();
+};
+/** Opens or closes the block's download menu; a desktop width draws it as a panel. */
+export const downloads = async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-download]")?.click();
   });
   await settle();
 };

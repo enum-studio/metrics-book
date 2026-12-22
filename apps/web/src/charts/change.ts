@@ -1,6 +1,8 @@
 import {
+  changeRoundsToZero,
   changeText,
   formatValue,
+  pointsRoundToZero,
   relativeChange,
   roundsToZero,
   type NumberBrand,
@@ -26,6 +28,38 @@ export function verdict(
     return "flat";
   if (direction === null) return null;
   return change > 0 === (direction === "higher") ? "better" : "worse";
+}
+
+/**
+ * The one judgement of a change a table, a tile and a drawing share: better,
+ * worse or flat by the metric's direction. A rate (`points`) moves in points
+ * and is flat when they round to zero; any other change is flat when its
+ * share (`relative`, when there is one) or its amount rounds to zero at the
+ * shown precision.
+ */
+export function judgeChange({
+  change,
+  relative,
+  points,
+  format,
+  direction,
+  brand,
+}: {
+  change: number;
+  relative: number | null;
+  points: boolean;
+  format: string | null;
+  direction: Direction;
+  brand: NumberBrand;
+}) {
+  return points
+    ? verdict(change, direction, null, pointsRoundToZero(change, format))
+    : verdict(
+        change,
+        direction,
+        relative,
+        changeRoundsToZero(change, relative, format, brand),
+      );
 }
 
 /**

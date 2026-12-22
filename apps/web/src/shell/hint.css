@@ -122,3 +122,16 @@ button:has(> .explained) {
   display: block;
   margin-block-start: var(--space-1);
 }
+
+/* A drawing's name: where its frame says it stands, and nothing in the way. */
+.explained-anchor {
+  position: fixed;
+  pointer-events: none;
+}
+
+/* The way from a kept explanation to the metric's page. */
+.explained-open {
+  display: block;
+  margin-block-start: var(--space-2);
+  font-weight: 600;
+}

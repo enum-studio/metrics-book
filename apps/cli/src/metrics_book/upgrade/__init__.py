@@ -321,7 +321,12 @@ def plan_upgrade(
             suggestion="this mb build has no changelog for the version; replace it",
         )
     tracked = _git(
-        root, "ls-files", "-z", ".metrics_book/standards", ".metrics_book/stack"
+        root,
+        "ls-files",
+        "-z",
+        ".metrics_book/standards",
+        ".metrics_book/agents",
+        ".metrics_book/stack",
     )
     shallow = _git(root, "rev-parse", "--is-shallow-repository").strip() != "false"
     # --full-history: without it git skips a merged side that added and deleted one.

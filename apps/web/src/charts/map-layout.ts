@@ -4,6 +4,8 @@
 
 /** One place on the map, with the chosen metric's value. */
 export type MapPoint = {
+  /** Its own id, where the category is not the point's but says what stands out in it. */
+  id?: string;
   key: string;
   label: string;
   latitude: number;
@@ -31,8 +33,8 @@ export type Bounds = {
 };
 
 /** A point's id: two points can share a key where a row splits by place or category. */
-export const pointId = ({ key, latitude, longitude, category }: MapPoint) =>
-  JSON.stringify([key, latitude, longitude, category]);
+export const pointId = ({ id, key, latitude, longitude, category }: MapPoint) =>
+  id ?? JSON.stringify([key, latitude, longitude, category]);
 
 export const numeric = (value: MapPoint["value"]): value is number =>
   typeof value === "number" && Number.isFinite(value);
@@ -101,7 +103,20 @@ export function fitBounds(points: readonly MapPoint[]): Bounds | null {
 }
 
 /** The smallest and largest radius a point is drawn with, in px. */
-export const RADIUS = { min: 3, max: 22 } as const;
+export const RADIUS = { min: 4, max: 14 } as const;
+
+/** The radius every point takes when the metric is no amount, such as a rate. */
+export const EVEN_RADIUS = 7;
+
+/**
+ * How wide a degree of longitude is drawn beside one of latitude, so the land
+ * around the points keeps its shape: narrower the nearer a pole they lie.
+ */
+export function aspectAt(fit: Bounds | null): number {
+  if (fit === null) return 0.75;
+  const middle = (((fit.north + fit.south) / 2) * Math.PI) / 180;
+  return Math.max(0.2, Math.cos(middle));
+}
 
 /**
  * A point's radius: its circle's area follows the value, so a place with

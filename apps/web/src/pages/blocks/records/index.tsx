@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { usePageViewer, type SignedInPageViewer } from "../../viewer";
+import { NothingDrawn } from "../../../shell/states";
 import { BlockEmpty } from "../state";
 import { RecordList } from "./list";
 import type { BlockProps } from "../types";
@@ -20,7 +21,7 @@ export default function Records({ inputs, parameter }: BlockProps) {
     page?.actions?.filter(
       (entry) => "records" in entry.target && entry.target.records === type,
     ) ?? [];
-  if (viewer == null || viewer === "anonymous") return null;
+  if (viewer == null || viewer === "anonymous") return <NothingDrawn />;
   if (parameter === null || type === "")
     return <BlockEmpty>Choose an entity to read its records.</BlockEmpty>;
   return (
