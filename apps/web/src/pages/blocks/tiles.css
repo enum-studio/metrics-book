@@ -179,6 +179,13 @@
   display: block;
 }
 
+/* The page's name alone is as wide as it is long: the line stays in view. */
+[data-kpi-opens]:hover:not(:focus-visible, :has([data-kpi-change]:hover))
+  [data-kpi-hint] {
+  inset-inline-end: auto;
+  max-inline-size: 100%;
+}
+
 [data-kpi-opens]:hover:not(:focus-visible, :has([data-kpi-change]:hover))
   [data-kpi-said],
 [data-kpi-opens]:has([data-kpi-change]:hover):not(:focus-visible)
