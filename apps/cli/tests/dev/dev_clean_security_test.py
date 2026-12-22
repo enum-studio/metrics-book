@@ -597,7 +597,9 @@ def test_a_clean_prunes_the_layers_of_the_images_it_removed(
     docker.test_host = True
     tag = "shop-jobs:" + "c" * 40
     docker.built(tag)
-    docker.layers[tag] = {"old-layer"}
+    # A real image's id is never its tag.
+    docker.images["image-id"] = docker.images.pop(tag) | {"Id": "image-id"}
+    docker.layers["image-id"] = {"old-layer"}
     docker.cache = "80GB"
     docker.cache_records = [
         {
@@ -755,7 +757,7 @@ def test_finished_clones_go_with_every_object_labelled_with_them(
     held_while_removed: list[bool] = []
     remove = clean._remove
 
-    def remove_checking_the_lock(item: clean.Item) -> None:
+    def remove_checking_the_lock(item: clean.Item) -> bool:
         if item.kind == "checkout":
             with (root / f"{done}.lock").open() as probe:
                 try:
@@ -764,7 +766,7 @@ def test_finished_clones_go_with_every_object_labelled_with_them(
                     held_while_removed.append(True)
                 else:
                     held_while_removed.append(False)
-        remove(item)
+        return remove(item)
 
     monkeypatch.setattr(clean, "_remove", remove_checking_the_lock)
     lock = (root / f"{running}.lock").open("w")
