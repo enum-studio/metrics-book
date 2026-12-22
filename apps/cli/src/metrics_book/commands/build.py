@@ -44,6 +44,7 @@ executor: Executor = SubprocessExecutor()
         codes.BUILD_TARGET_REQUIRES_POSTGRES,
         codes.BUILD_TARGET_REQUIRES_ENV,
         codes.BUILD_DBT_PATH_OUTSIDE,
+        codes.BUILD_UNCOMMITTED_FILES,
         *(code for code in codes.SYNC_DELIVERY_REFUSALS if code not in codes.BRAND),
         codes.SYNC_REVIEW_REQUIRED,
         codes.SYNC_REVIEW_UNVERIFIED,
@@ -63,10 +64,11 @@ def command(
 
     Each is the core's image (or, for anfra and Cerbos, the pinned upstream one)
     with this project's files added, tagged <name>-<service>:<git commit>, so
-    every container of a deployment runs the same commit. Files not yet committed
-    are built into that tag too. In the core's checkout it builds the core's api and
-    jobs images first and builds examples/ecommerce. Prints the four MB_*_IMAGE
-    values compose reads. A warehouse needing outbound queries also prints
+    every container of a deployment runs the same commit. Commit first: a project
+    file that goes into an image and is not as that commit has it is refused. In the
+    core's checkout it builds the core's api and jobs images first and builds
+    examples/ecommerce. Prints the four MB_*_IMAGE values compose reads. A warehouse
+    needing outbound queries also prints
     COMPOSE_FILE=compose.yml:compose.warehouse_gateway.yml for deployment.
     The api image also carries the brand: brand.json,
     palette.css, the logo, the mark and every icon made from the mark. A brand
@@ -85,6 +87,10 @@ def command(
     build.dbt_path_outside means a path in transform/dbt_project.yml could lead dbt
     out of transform/. mb check refuses it too.
 
+    build.uncommitted_files names each changed, deleted, new or git-ignored file that
+    an image would hold and the commit does not. The core checkout of --core is not
+    compared. mb dev up builds the files as they are, for a local stack.
+
     When access/anonymous.yml exists, the required sample check runs before
     any image build. Only checked anonymous configuration is baked into the api
     image. The runtime still needs ALLOW_ANONYMOUS_ACCESS=1.
@@ -101,7 +107,9 @@ def command(
     workspace = workspace_here(core)
     try:
         validate_project_build(workspace.project)
-        images = build_images(workspace, executor, target=target, platform=platform)
+        images = build_images(
+            workspace, executor, target=target, platform=platform, committed=True
+        )
     except ProjectError as error:
         raise as_refusal(error, exit_code=1) from error
     except SecretsError as error:

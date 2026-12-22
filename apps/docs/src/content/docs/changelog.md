@@ -7,7 +7,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**To upgrade**
+
+1. A deploy that runs `mb build` in a folder with changes that are not committed now stops with
+   `build.uncommitted_files`. Commit them first, or remove them. Files git ignores count when an image
+   would hold them.
+
+**Changed**
+
+- `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
 
 ## 0.5.34 (2026-12-22)
 

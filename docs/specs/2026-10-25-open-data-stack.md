@@ -303,7 +303,8 @@ development of the core run against.
   `mb templates install ecommerce` to start from the template.
 - `mb build` builds the project's images from the core's images at the
   pinned version plus the project's files, tagged with the project's commit,
-  so every container of a deployment runs the same commit.
+  so every container of a deployment runs the same commit. It refuses a file
+  that goes into an image and is not as that commit has it.
 - A project deploys like any compose application: a VM with Docker,
   Dokploy or Coolify, or Railway with the trade-offs in Deployment targets.
 
