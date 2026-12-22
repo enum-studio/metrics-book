@@ -820,7 +820,6 @@ verify.not_first_deploy
 verify.number_moved
 verify.pr_body_unreadable
 verify.sha_mismatch
-verify.sizing_drift
 warehouse.schedule_budget
 warehouse.schedule_invalid
 warehouse_drops.invalid

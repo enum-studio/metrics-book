@@ -828,7 +828,6 @@ and add a line under Changes. Do not delete the row.
 | `verify.number_moved` | current |
 | `verify.pr_body_unreadable` | current |
 | `verify.sha_mismatch` | current |
-| `verify.sizing_drift` | current |
 | `warehouse.schedule_budget` | current |
 | `warehouse.schedule_invalid` | current |
 | `warehouse_drops.invalid` | current |

@@ -2590,7 +2590,7 @@ mb host-metrics install [OPTIONS]
 
 - `--project-name VALUE`: Compose project name. Required.
 - `--textfiles VALUE`: Must be /var/lib/metrics-book/textfiles/<project-name>. Required.
-- `--sized-file VALUE`: The stack's sized file from mb sizing apply, such as /etc/metrics-book/<project>.sizing.env. The collector then reports what the stack was sized from beside the host's memory and CPUs, for the sizing drift alert and mb verify.
+- `--sized-file VALUE`: The stack's sized file from mb sizing apply, such as /etc/metrics-book/<project>.sizing.env. The collector then reports what the stack was sized from beside the host's memory and CPUs, for the sizing drift alert.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 

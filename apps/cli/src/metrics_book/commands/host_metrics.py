@@ -37,7 +37,7 @@ def install(
                 "The stack's sized file from mb sizing apply, such as "
                 "/etc/metrics-book/<project>.sizing.env. The collector then "
                 "reports what the stack was sized from beside the host's memory "
-                "and CPUs, for the sizing drift alert and mb verify."
+                "and CPUs, for the sizing drift alert."
             )
         ),
     ] = None,
