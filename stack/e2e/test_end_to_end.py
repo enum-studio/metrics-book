@@ -53,7 +53,7 @@ TEST_WAREHOUSES = {
         "duckdb",
         "postgres",
     ),
-    "test_a_saved_target_is_served_within_a_minute": ("duckdb", "postgres"),
+    "test_a_saved_target_is_served_before_the_next_chain": ("duckdb", "postgres"),
 }
 
 CENT = Decimal("0.01")
