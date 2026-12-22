@@ -784,10 +784,15 @@ export function blockPlugin(
       }
       const choose = async (name, value) => { await heard; return context.call("block.choose", {name, value}); };
       // The drawing's own height, unless it names one: the body holds what it drew.
-      const fit = async height => {
+      // A frame out of view is held back by the browser, so a drawing may draw
+      // again, and ask, once the host takes no new height. The height it has
+      // stands: a script that waits for the answer hears the refusal, and one
+      // that does not has not failed.
+      const fit = height => {
         const asked = typeof height === "number" ? height : context.window.document.body.scrollHeight;
-        await heard;
-        return context.call("block.fit", {height: asked});
+        const answer = (async () => { await heard; return context.call("block.fit", {height: asked}); })();
+        void (async () => { try { await answer; } catch { /* the script's to hear */ } })();
+        return answer;
       };
       const data = ${settings};
       // Written in the frame, so hovering over marks costs no message to the host.

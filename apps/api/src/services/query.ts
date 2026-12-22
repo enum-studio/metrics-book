@@ -392,8 +392,9 @@ export interface QueryService {
    * figures, whose own queries put a metric under `where` and cannot be
    * checked. A field that only picks days (`picksDays`) does not reach either. A pair it cannot decide is left out. `named` is false for a field
    * this reader sees masked, and for every field when that cannot be decided:
-   * the caller then says that something is missed and not what. The caller has
-   * already decided which metrics the reader may see.
+   * the caller then says that something is missed and not what. `hidden` is
+   * AML's flag on the metric. The caller has already decided which metrics the
+   * reader may see.
    */
   fieldsMissed?(
     principal: Principal,
@@ -401,7 +402,9 @@ export interface QueryService {
     metrics: readonly string[],
     fields: readonly string[],
     signal: AbortSignal,
-  ): Promise<{ metric: string; field: string; named: boolean }[]>;
+  ): Promise<
+    { metric: string; field: string; named: boolean; hidden: boolean }[]
+  >;
   /**
    * Whether this reader may see a dataset metric's own value, decided as a
    * query of the metric is, without running one (`metricReading`). The caller
@@ -2835,9 +2838,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
         });
         return new Set(asked);
       });
+      const helpers = new Set(
+        definition.metrics
+          ?.filter((each) => each.hidden)
+          .map(({ name }) => name),
+      );
       return missed.map((each) => ({
         ...each,
         named: !hidden.has(each.field),
+        hidden: helpers.has(each.metric),
       }));
     },
     metricWithholding(principal) {
