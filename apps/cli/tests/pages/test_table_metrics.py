@@ -1,4 +1,4 @@
-"""The metrics a drawn table lists: figures its rows are, of its own dataset."""
+"""The metrics a drawn table lists: figures its rows are, told of by name only."""
 
 import json
 from pathlib import Path
@@ -86,10 +86,29 @@ def test_the_table_must_name_the_dataset_the_metrics_are_of(project: Path) -> No
     assert found.code == "pages.table_metrics_need_dataset"
 
 
-def test_a_metric_of_another_dataset_is_refused(project: Path) -> None:
-    [found] = findings(project, table(metrics=["other.number_of_others"]))
+def test_a_metric_of_another_dataset_may_be_listed_and_joins_nothing(
+    project: Path,
+) -> None:
+    block = table(metrics=["shop.number_of_rows", "other.number_of_others"])
+    assert findings(project, block) == []
+    catalog = json.loads(page_catalog_json(project))
+    inputs = next(p for p in catalog["pages"] if p["path"] == "sales/overview")[
+        "sections"
+    ][0]["blocks"][0]["table"]
+    assert [(m["dataset"], m["metric"]) for m in inputs["metrics"]] == [
+        ("shop", "number_of_rows"),
+        ("other", "number_of_others"),
+    ]
+    # The rows still come from the table's own dataset: nothing listed is a
+    # column, so no join is planned and the table names no other dataset.
+    assert inputs["dataset"] == "shop"
+    assert [c for c in inputs["columns"] if "metric" in c] == []
+
+
+def test_a_dataset_that_does_not_have_the_metric_is_refused(project: Path) -> None:
+    [found] = findings(project, table(metrics=["other.number_of_rows"]))
     assert found.code == "pages.unknown_metric"
-    assert found.value == "other.number_of_others"
+    assert found.value == "other.number_of_rows"
 
 
 def test_a_metric_the_project_does_not_have_is_refused_with_the_nearest(
@@ -106,3 +125,15 @@ def test_a_metric_named_twice_is_refused_by_the_schema(project: Path) -> None:
     )
     assert found.code == "semantic_document"
     assert found.field == "sections.0.blocks.0.table.metrics"
+
+
+def test_a_drawn_table_may_turn_the_sort_control_off(project: Path) -> None:
+    assert findings(project, table(sortable=False)) == []
+    catalog = json.loads(page_catalog_json(project))
+    inputs = next(p for p in catalog["pages"] if p["path"] == "sales/overview")[
+        "sections"
+    ][0]["blocks"][0]["table"]
+    assert inputs["sortable"] is False
+    [found] = findings(project, table(sortable=True))
+    assert found.code == "semantic_document"
+    assert found.field.endswith("table.sortable")

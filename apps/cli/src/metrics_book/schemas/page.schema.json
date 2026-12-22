@@ -590,7 +590,7 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
           },
-          "description": "The metrics a drawn table's script may ask about besides its metric columns, as dataset.metric of the dataset the table names (dataset is required with it): the figures its rows are, such as a row for each metric of a comparison. It is told, for each, the name the page shows for it, its first sentence, number format and what kind of number it is, and nothing else: it reads them with mb.metric, mb.meaning, mb.format and mb.change, and shows a name with mb.metricName. A table without draw takes none. mb check refuses another dataset, a name the project does not have and one named twice.",
+          "description": "The metrics a drawn table's script may ask about besides its metric columns, as dataset.metric of any dataset, told of by name and meaning only so no join is made (the table's own dataset is required with it): the figures its rows are, such as a row for each metric of a comparison. It is told, for each, the name the page shows for it, its first sentence, number format and what kind of number it is, and nothing else: it reads them with mb.metric, mb.meaning, mb.format and mb.change, and shows a name with mb.metricName. A table without draw takes none. A reader who may not open a listed metric's dataset is not told of it. mb check refuses a name the project does not have and one named twice.",
           "examples": [["sales.net_sales", "sales.number_of_orders"]]
         },
         "width": {
@@ -861,6 +861,10 @@
         "period": {
           "const": false,
           "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. The table says All dates, unless a script that does not listen with mb.onData draws it. Not with a column's change, which compares two periods."
+        },
+        "sortable": {
+          "const": false,
+          "description": "For a drawn table (draw): offer no Sort by control, and no sort on the Total row's headings. The rows come in the order of sort and direction, and the script may order them itself. A table without draw keeps its headings' sort."
         },
         "totals": {
           "enum": [false, true, "rows"],

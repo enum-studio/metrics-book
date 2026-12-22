@@ -10,6 +10,7 @@ import {
   type Range,
 } from "@metrics-book/charts/page-filters";
 import type { Principal } from "../access/principal.js";
+import { isListedForWords } from "./listed-for-words.js";
 import type { PageAnswer } from "./pages.js";
 import { ServiceError } from "./service-error.js";
 
@@ -34,7 +35,9 @@ const metricRefs = (value: unknown): { dataset: string; metric: string }[] => {
     typeof value.metric === "string"
   )
     return [{ dataset: value.dataset, metric: value.metric }];
-  return Object.values(value).flatMap(metricRefs);
+  return Object.entries(value)
+    .filter(([key]) => !isListedForWords(value, key))
+    .flatMap(([, entry]) => metricRefs(entry));
 };
 
 /** The ranges a trend reads (trendRanges) and the metrics it reads them for. */

@@ -847,6 +847,20 @@ it.each([false, true])(
   },
 );
 
+it.each([
+  [undefined, true],
+  [false, false],
+])(
+  "gives a drawn table one Sort by, and none with sortable: %s",
+  async (sortable, offered) => {
+    await open("", { ...TABLE, ...DRAW, totals: true, sortable });
+    const { controls } = surroundings();
+    expect(controls.includes("Sort rows")).toBe(offered);
+    // The Total row's headings name the columns and sort nothing.
+    expect(controls.filter((name) => name.startsWith("Sort by "))).toEqual([]);
+  },
+);
+
 it("reads its script's text for a guess alone: the controls wait for the frame, and keep their room", async () => {
   drawn.quiet = true;
   await open("", { ...TABLE, ...DRAW });

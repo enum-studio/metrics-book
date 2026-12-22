@@ -371,8 +371,10 @@ const block = z
     }
     const table = value.table;
     if (!table) return;
-    // A drawn table lists metrics of its own dataset, at most 30, as mb check
-    // holds it: the access decision runs per metric, but both sides agree.
+    // A drawn table lists at most 30 metrics, each of any dataset, as mb check
+    // holds it, and names its own dataset: what it lists is told of by name
+    // and meaning only, so the rows are never joined to it. The api leaves out
+    // a listed metric whose dataset the reader may not open (tableInView).
     const listed = table.metrics ?? [];
     if (listed.length > TABLE_METRICS_MOST)
       context.addIssue({
@@ -380,14 +382,12 @@ const block = z
         path: ["table", "metrics"],
         message: `A table lists at most ${String(TABLE_METRICS_MOST)} metrics.`,
       });
-    for (const [index, entry] of listed.entries())
-      if (table.dataset === undefined || entry.dataset !== table.dataset)
-        context.addIssue({
-          code: "custom",
-          path: ["table", "metrics", index, "dataset"],
-          message:
-            "A table lists metrics of its own dataset only, and names that dataset.",
-        });
+    if (listed.length > 0 && table.dataset === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["table", "metrics", 0, "dataset"],
+        message: "A table that lists metrics names its own dataset.",
+      });
     // mb build names the dataset that decides the rows. Without it, columns of
     // several datasets have no main one to join on; and a joined row holds one
     // value per metric name.
