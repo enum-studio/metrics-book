@@ -1168,7 +1168,10 @@ describe("an entity page's key", () => {
       },
       catalogService: fixture.catalog,
       audit: fixture.audit,
-      entities: createEntityLookup(() => queries),
+      entities: createEntityLookup(
+        () => queries,
+        createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+      ),
     });
   };
   /** The key a page opened for, or every field of its refusal. */

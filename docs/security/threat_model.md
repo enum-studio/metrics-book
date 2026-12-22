@@ -450,6 +450,9 @@ file and grants no read or write operation.
   send the same query, get no row and wait for the same reads, so neither the
   answer nor its timing tells them apart
   (`apps/api/src/rest/page-read_security_test.ts`, "an entity page's key").
+  The lookup pays as a page read does: a browser session's, the hover
+  prefetch's included, draws on the `browser_read` bucket, and any other
+  reader pays one `query` token.
   The page at its own path (`customers/[customer]`) opens to choose a key; a
   plan of the page and a print ask nothing of their own, and a read for a key
   the reader does not see answers no rows, as for a key no row has. The page

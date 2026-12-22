@@ -1,5 +1,6 @@
 import type { Principal } from "../access/principal.js";
-import type { QueryService } from "./query.js";
+import { openPrepaidRead, type QueryService } from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError } from "./service-error.js";
 
 /** The open entity of an entity page, where the reader would read it. */
@@ -33,10 +34,16 @@ export type EntityLookup = (
  * value for the field, a dataset or tag refused) is the reader's answer too,
  * so it is not found; a temporary failure (429, 5xx) is passed on, since it
  * says nothing about the key.
+ *
+ * It pays as a page read does: a browser session's lookup, the hover prefetch
+ * of an entity page included, draws on the browser bucket, so opening pages
+ * does not spend the reader's query tokens. Any other reader pays one query
+ * token, as for any query.
  */
 export function createEntityLookup(
   /** Asked for on each lookup: the query service is built after the page service. */
   queries: () => Pick<QueryService, "queryDataset" | "queryPageDataset">,
+  limiter: RateLimiter,
 ): EntityLookup {
   return async (principal, { dataset, dimension, value }, requestId) => {
     const service = queries();
@@ -53,8 +60,12 @@ export function createEntityLookup(
         dateDrills: [],
       },
     };
-    const options = requestId === undefined ? {} : { requestId };
     try {
+      const prepaid = await openPrepaidRead(limiter, principal);
+      const options = {
+        prepaid,
+        ...(requestId !== undefined && { requestId }),
+      };
       // A complete answer of one row is never stored.
       const answer = await (service.queryPageDataset === undefined
         ? service.queryDataset(principal, input, options)

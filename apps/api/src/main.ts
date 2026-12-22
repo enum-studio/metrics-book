@@ -504,7 +504,7 @@ const pageService = createPageService({
   logger,
   hidden: hiddenNumbers,
   // An entity page for a key its reader does not see answers as a missing page.
-  entities: createEntityLookup(() => queries),
+  entities: createEntityLookup(() => queries, limiter),
 });
 const usageVisibility = createUsageVisibility({
   pool: limiterPool,

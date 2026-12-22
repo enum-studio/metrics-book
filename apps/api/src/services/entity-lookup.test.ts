@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import type { Principal } from "../access/principal.js";
 import { createEntityLookup } from "./entity-lookup.js";
 import type { QueryAnswer, QueryInput, QueryService } from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
 import { notFound, ServiceError } from "./service-error.js";
 
 const reader = {
@@ -33,7 +34,14 @@ function queries(answer: () => Promise<Partial<QueryAnswer<string | null>>>) {
       return answer();
     },
   } as unknown as Pick<QueryService, "queryDataset" | "queryPageDataset">;
-  return { lookup: createEntityLookup(() => service), asked };
+  const taken: unknown[][] = [];
+  const limiter = {
+    take: (...asked: unknown[]) => {
+      taken.push(asked.slice(1));
+      return Promise.resolve({ allowed: true });
+    },
+  } as unknown as RateLimiter;
+  return { lookup: createEntityLookup(() => service, limiter), asked, taken };
 }
 const rows =
   (records: unknown[][], masked: string[] = []) =>
@@ -65,9 +73,30 @@ it("looks the key up as the reader, alone: no period and no other filter, one ro
           dateDrills: [],
         },
       },
-      options: { requestId: "request-1" },
+      options: {
+        prepaid: expect.anything() as unknown,
+        requestId: "request-1",
+      },
     },
   ]);
+});
+
+// The lookup pays as a page read does, never a token of its own per query.
+it("pays a browser session's lookup, a hover prefetch's too, from the browser bucket, and anyone else's from the query bucket", async () => {
+  const session = {
+    ...reader,
+    connection: { kind: "session", id: "s1" },
+  } as const;
+  const prefetch = { ...session, prefetch: { id: "p1" } };
+  for (const [principal, bucket] of [
+    [reader, ["query", "dataset_query"]],
+    [session, ["browser_read", undefined]],
+    [prefetch, ["browser_read", "prefetch"]],
+  ] as const) {
+    const { lookup, taken } = queries(rows([["SKU-1"]]));
+    expect(await lookup(principal, key)).toBe(true);
+    expect(taken).toEqual([bucket]);
+  }
 });
 
 it("finds no entity where no row comes back, as a key no row has and a key a row rule hides both do", async () => {
