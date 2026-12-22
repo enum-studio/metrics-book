@@ -222,15 +222,20 @@ def test_a_heat_is_asked_by_its_own_places() -> None:
 def test_only_a_script_may_ignore_what_anfra_refuses(
     project: Path, monkeypatch: pytest.MonkeyPatch, kind: str, waived: bool
 ) -> None:
-    (project / "blocks").mkdir()
-    (project / "blocks/drawing.js").write_text("mb.ready();\n")
-    script = {"script": "drawing", "datasets": ["sales"]} if kind == "custom" else {}
-    block = {"metrics": [PARTNERS], "ignores": {PARTNERS: ["area"]}, **script}
-    write(project, {kind: block})
+    block: dict[str, Any] = {"metrics": [PARTNERS]}
+    if kind == "custom":
+        # A script no page uses is refused, so only the drawn block has one.
+        (project / "blocks").mkdir()
+        (project / "blocks/drawing.js").write_text("mb.ready();\n")
+        block |= {"script": "drawing", "datasets": ["sales"]}
     monkeypatch.setattr(
         page_reach, "reaches", lambda _root, pairs: dict.fromkeys(pairs, "refused")
     )
-    assert (found(project) == []) is waived
+    refused = [("pages.filter_unreached", f"sections.0.blocks.0.{kind}", PARTNERS)]
+    write(project, {kind: block})
+    assert found(project) == refused
+    write(project, {kind: {**block, "ignores": {PARTNERS: ["area"]}}})
+    assert found(project) == ([] if waived else refused)
 
 
 def test_a_page_without_the_filter_asks_nothing(
