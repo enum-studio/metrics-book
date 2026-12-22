@@ -3,6 +3,7 @@ import { partNames } from "@metrics-book/charts/page-queries";
 import { notifyManager, QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { api } from "../../../api/client";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import {
@@ -945,11 +946,25 @@ it.each<[string, Inputs]>([
         ),
       ),
     );
-    vi.stubGlobal("fetch", answers);
-    const read = await new QueryClient().query(
-      tableQuery(table, FILTERS, null, undefined, "person:viewer"),
-    );
-    vi.unstubAllGlobals();
+    // The client keeps the fetch and the address it was made with, so each call
+    // is given this test's.
+    const { GET, POST } = api;
+    const answered = (call: unknown) =>
+      ((path: string, init?: object) =>
+        (call as (path: string, init: object) => unknown)(path, {
+          baseUrl: location.origin,
+          ...init,
+          fetch: answers,
+        })) as never;
+    const calls = [
+      vi.spyOn(api, "GET").mockImplementation(answered(GET)),
+      vi.spyOn(api, "POST").mockImplementation(answered(POST)),
+    ];
+    const read = await new QueryClient()
+      .query(tableQuery(table, FILTERS, null, undefined, "person:viewer"))
+      .finally(() => {
+        for (const call of calls) call.mockRestore();
+      });
     await showTables([table], () => ({
       ...answerOf(read.rows),
       key: read.key,
