@@ -304,7 +304,7 @@ Use the wheel's actual path and version. The mb interpreter needs Python 3.13; t
 Return to the deployment shell for the steps below.
 The installer copies the wheel's collector, proof scripts and `prepare_store.py` into `/opt/metrics-book/host-metrics/`.
 Never run a project's copy of these scripts on the host.
-`--sized-file` hands the collector the sized file, which must be root's and written by `mb sizing apply`; the collector reads only its "Sized from" line, so `metrics_book_host_sizing_drift` alerts when the VM is resized and the stack is not.
+`--sized-file` hands the collector the sized file, which must be root's and written by `mb sizing apply`; the collector reads only its "Sized from" line, so `metrics_book_host_sizing_drift` alerts, and `mb verify` refuses with `verify.sizing_drift`, when the VM is resized and the stack is not.
 
 ```bash
 sudo /opt/metrics-book/bin/mb host-metrics install --project-name acme_metrics --textfiles /var/lib/metrics-book/textfiles/acme_metrics --sized-file /etc/metrics-book/acme.sizing.env --json

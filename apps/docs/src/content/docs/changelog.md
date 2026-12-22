@@ -10,7 +10,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Added**
 
 - `mb sizing check` says when the stack's sizing no longer matches its host: it compares what `mb sizing apply` would write now, the sized file and the limits of the running containers, and names each value that differs with the command that fixes it.
-- Alerts for a serving container near its memory limit, for any out-of-memory kill in the stack, and for a host resized since the stack was sized. The last needs the host collector installed again with `mb host-metrics install --sized-file`.
+- Alerts for a serving container near its memory limit, for any out-of-memory kill in the stack, and for a host resized since the stack was sized. `mb ops doctor` and `mb verify` fail on such a host too, with `verify.sizing_drift`. Both need the host collector installed again with `mb host-metrics install --sized-file`.
 
 **Changed**
 

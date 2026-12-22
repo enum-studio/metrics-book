@@ -62,6 +62,18 @@ let crashDumpSettings: { dumpable: number; handler: number } | null = {
   dumpable: 0,
   handler: 0,
 };
+const SIZED_HOST = {
+  memory: 32 * 2 ** 30,
+  cpus: 8,
+  sizedMemory: 32 * 2 ** 30 - 4 * 2 ** 20,
+  sizedCpus: 8,
+};
+let hostSizing: {
+  memory: number;
+  cpus: number;
+  sizedMemory: number | null;
+  sizedCpus: number | null;
+} | null = SIZED_HOST;
 let observedAge = 1;
 let deadlineOffset = 600;
 let extraSchedule: { name: string; value: number } | null = null;
@@ -162,6 +174,23 @@ const server = createServer((request, response) => {
                     crashDumpSettings.handler,
                   ),
                 ]
+              : []),
+            ...(hostSizing
+              ? [
+                  ["metrics_book_host_memory_bytes", hostSizing.memory],
+                  ["metrics_book_host_cpus", hostSizing.cpus],
+                  [
+                    "metrics_book_host_sized_from_memory_bytes",
+                    hostSizing.sizedMemory,
+                  ],
+                  ["metrics_book_host_sized_from_cpus", hostSizing.sizedCpus],
+                ]
+                  .filter(
+                    (entry): entry is [string, number] => entry[1] !== null,
+                  )
+                  .map(([name, value]) =>
+                    metric(name, value, { instance: "first" }),
+                  )
               : []),
             ...Object.entries(containerHealth)
               .filter(() =>
@@ -441,6 +470,7 @@ afterEach(async () => {
   malformedDeadlines = false;
   inventoryFailed = 0;
   crashDumpSettings = { dumpable: 0, handler: 0 };
+  hostSizing = SIZED_HOST;
   corePattern = null;
   observedAge = 1;
   deadlineOffset = 600;
@@ -1503,6 +1533,54 @@ it("crash dump settings missing from fresh inventory cannot pass", async () => {
   expect(check?.suggestion).toContain("mb host-metrics install");
   expect(imageQuery).toContain("host_suid_dumpable|host_core_handler");
 });
+it.each([
+  ["matching", SIZED_HOST, true, "measured"],
+  ["resized", { ...SIZED_HOST, memory: 64 * 2 ** 30 }, false, "measured"],
+  ["rescaled", { ...SIZED_HOST, cpus: 16 }, false, "measured"],
+  [
+    "unsized",
+    { ...SIZED_HOST, sizedMemory: null, sizedCpus: null },
+    true,
+    "no_evidence",
+  ],
+])(
+  "a %s host is checked against what it was sized from",
+  async (_, sizing, passed, evidence) => {
+    hostSizing = sizing;
+    const check = field(
+      await health().doctor(await person(["ops_reader"])),
+      "sizing",
+    );
+    expect(check).toMatchObject({ code: "sizing", passed, evidence });
+    expect(check?.suggestion).toContain(
+      evidence === "measured" ? "mb sizing apply" : "--sized-file",
+    );
+    if (evidence === "measured")
+      expect(check?.value).toContain("sized_from=32764MiB/8CPUs");
+    expect(imageQuery).toContain(
+      "host_memory_bytes|host_cpus|host_sized_from_memory_bytes|host_sized_from_cpus",
+    );
+  },
+);
+it("an older collector without the host's memory cannot pass sizing", async () => {
+  hostSizing = null;
+  const check = field(
+    await health().doctor(await person(["ops_reader"])),
+    "sizing",
+  );
+  expect(check).toMatchObject({ passed: false, evidence: "missing" });
+  expect(check?.suggestion).toContain("mb host-metrics install");
+});
+it.each(["stale", "failed"])(
+  "%s host inventory cannot pass sizing",
+  async (mode) => {
+    if (mode === "failed") inventoryFailed = 1;
+    else inventoryAge = 121;
+    expect(
+      field(await health().doctor(await person(["ops_reader"])), "sizing"),
+    ).toMatchObject({ passed: false, evidence: mode, value: null });
+  },
+);
 it("a second host without crash dump settings cannot pass", async () => {
   extraInventoryAge = 0;
   expect(

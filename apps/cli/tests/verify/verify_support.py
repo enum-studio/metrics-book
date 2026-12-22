@@ -18,6 +18,7 @@ OPS_CHECKS = (
     "anfra",
     "containers",
     "crash_dumps",
+    "sizing",
 )
 DETAIL = dict.fromkeys(
     (
@@ -217,7 +218,12 @@ class Api:
             {
                 "code": "ops_health",
                 "field": name,
-                "value": "bad" if name in self.failing_doctor else "ok",
+                # The wire contract has no value where nothing was measured.
+                "value": None
+                if self.doctor_evidence.get(name) == "no_evidence"
+                else "bad"
+                if name in self.failing_doctor
+                else "ok",
                 "rule": "healthy",
                 "passed": name not in self.failing_doctor,
                 "suggestion": "mb ops doctor",

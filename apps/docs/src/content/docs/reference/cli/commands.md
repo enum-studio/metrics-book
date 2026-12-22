@@ -6251,7 +6251,7 @@ mb verify --sha SHA --baseline baseline.json --pr-body pr.md --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`, `verify.sha_mismatch`, `verify.doctor`, `verify.host_crash_dumps`, `verify.budget`, `verify.metric_unanswered`, `verify.number_moved`, `verify.baseline_unreadable`, `verify.not_first_deploy`, `verify.pr_body_unreadable`, `sync.review_unverified`, `project.unusable`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`, `verify.sha_mismatch`, `verify.doctor`, `verify.host_crash_dumps`, `verify.sizing_drift`, `verify.budget`, `verify.metric_unanswered`, `verify.number_moved`, `verify.baseline_unreadable`, `verify.not_first_deploy`, `verify.pr_body_unreadable`, `sync.review_unverified`, `project.unusable`, `usage`.
 
 ## `mb verify-baseline`
 

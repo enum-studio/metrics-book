@@ -581,3 +581,30 @@ def test_a_publish_during_a_rollback_verify_is_refused(api: Api) -> None:
         f"{OLD_RUN} -> {RUN}",
     )
     assert refusal.suggestion == "Run mb verify again once no build is publishing."
+
+
+def test_a_host_resized_since_its_sizing_refuses_with_the_host_fix(api: Api) -> None:
+    api.diff = (409, "ops_no_evidence")
+    api.failing_doctor = {"sizing"}
+    [refusal] = run(api, None).refusals
+    assert (refusal.code, refusal.field) == ("verify.sizing_drift", "sizing")
+    # The doctor's own fix, mb sizing apply on the host, never a rollback.
+    assert refusal.suggestion == "mb ops doctor"
+
+
+def test_a_host_without_a_sized_file_passes_and_says_it_was_not_compared(
+    api: Api,
+) -> None:
+    api.diff = (409, "ops_no_evidence")
+    api.doctor_evidence = {"sizing": "no_evidence"}
+    result = run(api, None)
+    assert result.ok, result.refusals
+    assert any("--sized-file" in str(line) for line in detail(result, "limits"))
+
+
+def test_an_api_without_the_sizing_check_asks_for_its_upgrade(api: Api) -> None:
+    api.diff = (409, "ops_no_evidence")
+    api.missing_doctor = {"sizing"}
+    [refusal] = run(api, None).refusals
+    assert (refusal.code, refusal.field) == ("verify.sizing_drift", "sizing")
+    assert "api of this core version" in refusal.suggestion

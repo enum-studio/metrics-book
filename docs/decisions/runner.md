@@ -592,8 +592,11 @@ Why this shape:
   the sized file, which `mb host-metrics install --sized-file` hands it as a
   systemd credential; `metrics_book_host_sizing_drift` fires when the CPUs
   differ or the memory moved by more than 256 MiB. A kernel update moves the
-  memory by megabytes, a resize by a gigabyte or more. A file sized with
-  `--host-memory` says nothing about this host and is not compared.
+  memory by megabytes, a resize by a gigabyte or more. The api's doctor reads
+  the same four series in its `sizing` check, and `mb verify` refuses a
+  deployment it fails with `verify.sizing_drift`. Without a sized file the
+  check passes as not compared and `mb verify` names that limit. A file sized
+  with `--host-memory` says nothing about this host and is not compared.
 - **Alerts warn before a limit.** The collector reports each service's memory
   limit and the kernel's out-of-memory kills in its cgroup beside its use.
   `metrics_book_container_memory_near_limit` fires when the api, anfra,

@@ -45,9 +45,13 @@ DOCTOR_CHECKS = (
     "anfra",
     "containers",
     "crash_dumps",
+    "sizing",
 )
 # Host facts a person fixes on the host; a rollback cannot change them.
-HOST_CODES = {"crash_dumps": codes.VERIFY_HOST_CRASH_DUMPS}
+HOST_CODES = {
+    "crash_dumps": codes.VERIFY_HOST_CRASH_DUMPS,
+    "sizing": codes.VERIFY_SIZING_DRIFT,
+}
 # Float noise in a sum, not money: 1,000,000,000.00 to .90 is a change.
 FLOOR = Decimal("1e-9")
 RELATIVE = Decimal("1e-13")
@@ -102,7 +106,7 @@ def _deployment(
             if isinstance(item, dict) and item["field"] == field
         ]
         if (
-            field in {"containers", "crash_dumps"}
+            field in {"containers", "crash_dumps", "sizing"}
             and without_host_inventory
             and not any(
                 isinstance(item, dict) and item["evidence"] == "measured"
@@ -142,6 +146,7 @@ def _deployment(
                 subject = {
                     "containers": "Host container health and inventory",
                     "crash_dumps": "Crash dump settings",
+                    "sizing": "The host's memory and CPUs against its sizing",
                 }[field]
                 limits.append(f"{subject} were not checked (--without-host-inventory).")
                 found = [
@@ -155,6 +160,18 @@ def _deployment(
                         "evidence": "no_evidence",
                     }
                 ]
+        if field == "sizing" and any(
+            isinstance(item, dict) and item["evidence"] == "no_evidence"
+            for item in found
+        ):
+            limits = details.setdefault("limits", [LIMITS])
+            assert isinstance(limits, list)
+            if not without_host_inventory:
+                limits.append(
+                    "The host's memory and CPUs were not compared with its "
+                    "sizing: the host collector has no sized file "
+                    "(mb host-metrics install --sized-file)."
+                )
         code = HOST_CODES.get(field, codes.VERIFY_DOCTOR)
         if not found:
             checks.append(

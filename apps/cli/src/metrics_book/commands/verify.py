@@ -26,6 +26,7 @@ from metrics_book.verify.review import review_check
         codes.VERIFY_SHA_MISMATCH,
         codes.VERIFY_DOCTOR,
         codes.VERIFY_HOST_CRASH_DUMPS,
+        codes.VERIFY_SIZING_DRIFT,
         codes.VERIFY_BUDGET,
         codes.VERIFY_METRIC_UNANSWERED,
         codes.VERIFY_NUMBER_MOVED,

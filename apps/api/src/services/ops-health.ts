@@ -236,6 +236,85 @@ function crashDumps(
   };
 }
 
+const SIZING_FIX =
+  "On the server run `mb sizing apply` with the deploy guide's flags, recreate the sized services, then confirm with `mb sizing check`";
+/** A kernel update moves the memory by megabytes, a resize by a gigabyte. */
+const SIZING_MEMORY_SLACK = 256 * 2 ** 20;
+
+/**
+ * Whether each host still has the memory and CPUs `mb sizing apply` sized the
+ * stack from. The collector reads them from the sized file only when
+ * `mb host-metrics install --sized-file` named it; without one nothing is
+ * compared, which the check says rather than passing on a guess.
+ */
+function hostSizing(
+  items: readonly OpsItem[],
+  hostInventory: OpsCheck,
+): OpsCheck {
+  const hosts = metric(items, "metrics_book_host_inventory_timestamp_seconds");
+  const on = (name: string, host: OpsItem) =>
+    number(
+      metric(items, name).find(
+        (item) => item.values.instance === host.values.instance,
+      ),
+    );
+  const found = hosts.map((host) => ({
+    memory: on("metrics_book_host_memory_bytes", host),
+    cpus: on("metrics_book_host_cpus", host),
+    sizedMemory: on("metrics_book_host_sized_from_memory_bytes", host),
+    sizedCpus: on("metrics_book_host_sized_from_cpus", host),
+  }));
+  const rule =
+    "The host must have the memory and CPUs `mb sizing apply` sized the stack from.";
+  const base = { code: "sizing", field: "sizing", rule };
+  if (!hostInventory.passed)
+    return {
+      ...base,
+      value: null,
+      passed: false,
+      suggestion: hostInventory.suggestion,
+      evidence: hostInventory.evidence,
+    };
+  if (found.some((host) => host.memory === null || host.cpus === null))
+    return {
+      ...base,
+      value: null,
+      passed: false,
+      suggestion:
+        "Rerun `sudo /opt/metrics-book/bin/mb host-metrics install` from this core's wheel; an older collector does not report the host's memory and CPUs",
+      evidence: "missing",
+    };
+  if (
+    found.some((host) => host.sizedMemory === null || host.sizedCpus === null)
+  )
+    return {
+      ...base,
+      value: null,
+      passed: true,
+      suggestion:
+        "Rerun `sudo /opt/metrics-book/bin/mb host-metrics install` with `--sized-file` and the sized file from `mb sizing apply` to compare them",
+      evidence: "no_evidence",
+    };
+  const mib = (bytes: number | null) => Math.floor((bytes ?? 0) / 2 ** 20);
+  return {
+    ...base,
+    value: found
+      .map(
+        (host) =>
+          `host=${String(mib(host.memory))}MiB/${String(host.cpus)}CPUs,sized_from=${String(mib(host.sizedMemory))}MiB/${String(host.sizedCpus)}CPUs`,
+      )
+      .join(";"),
+    passed: found.every(
+      (host) =>
+        host.cpus === host.sizedCpus &&
+        Math.abs((host.memory ?? 0) - (host.sizedMemory ?? 0)) <=
+          SIZING_MEMORY_SLACK,
+    ),
+    suggestion: SIZING_FIX,
+    evidence: "measured",
+  };
+}
+
 function growth(points: readonly OpsItem[], now: number) {
   const recent = points.filter((point) => {
     const at = Date.parse(String(point.values.observed_at));
@@ -971,6 +1050,7 @@ export function createOpsHealth(deps: {
         });
         result.checks.push(
           crashDumps(host, hostInventory, (await deps.corePattern?.()) ?? null),
+          hostSizing(host, hostInventory),
         );
         for (const item of host.filter((entry) =>
           String(entry.values.metric).startsWith("metrics_book_container_"),

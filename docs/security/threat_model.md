@@ -9492,6 +9492,9 @@ install refuses a path that is not plain characters ending in `.sizing.env`,
 and a file that is not root's alone or that `mb sizing apply` did not write.
 The collector reads at most 4 KiB of it, refuses a file without apply's header,
 and takes only the numbers of its "Sized from" line; the file holds no secret.
+The api reads the four host sizing series through the images query it already
+makes to monitoring: four more names in its allowlist and in that query's
+selector, numbers only, compared in the doctor's `sizing` check.
 
 Test containers, networks and volumes require checkout, run and owner labels
 before cleanup. Startup requires a provably dead owner; teardown matches the run.
