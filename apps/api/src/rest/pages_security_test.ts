@@ -504,11 +504,23 @@ it("shows no badge or section that names a dataset the person may not describe",
   expect(JSON.stringify(shell)).toContain('"dataset":"orders"');
   const answer = await body(await get(app, "/pages/mixed", viewer));
   expect(JSON.stringify(answer)).not.toContain("margin");
+  // A table that lists metrics for their words keeps the ones this reader may
+  // open and loses the rest, as one with a hidden metric column keeps its
+  // others: the block names only the orders metric, never margins.
   expect(answer.sections).toEqual([
     {
-      blocks: [{ prose: { text: "Intro" } }, { chart: { metric } }],
+      blocks: [
+        { prose: { text: "Intro" } },
+        { chart: { metric } },
+        { table: { metrics: [metric] } },
+      ],
     },
   ]);
+  const listed = JSON.stringify(
+    (answer.sections as { blocks: object[] }[])[0]?.blocks[2],
+  );
+  expect(listed).toContain('"dataset":"orders"');
+  expect(listed).not.toContain("margin");
   const admin = await signIn(built, ["admin"]);
   expect(
     JSON.stringify(await body(await get(app, "/pages/mixed", admin))),
