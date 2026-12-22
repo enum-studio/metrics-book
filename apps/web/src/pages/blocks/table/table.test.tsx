@@ -1,5 +1,5 @@
 import type { ValueNames } from "@metrics-book/charts";
-import { notifyManager } from "@tanstack/react-query";
+import { notifyManager, QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
@@ -836,6 +836,147 @@ it("shows the declared label in the first column while the key links the row", a
     document.querySelector("a[href='/pages/sales/p-1']")?.textContent,
   ).toBe("Zest Foods");
   expect(document.querySelector("th button")?.textContent).toBe("Trading name");
+});
+
+const OPENS = {
+  dimension: "partners.trading_name",
+  link: "sales/[partner]",
+  key: "partners.partner",
+};
+const contracts = [
+  {
+    "shop.id": "c-1",
+    "partners.trading_name": "Zest Foods",
+    "partners.partner": "p-1",
+    sales: 5,
+  },
+  {
+    "shop.id": "c-2",
+    "partners.trading_name": "Nobody yet",
+    "partners.partner": null,
+    sales: 9,
+  },
+  {
+    "shop.id": "c-3",
+    "partners.trading_name": "",
+    "partners.partner": "p-3",
+    sales: 2,
+  },
+];
+const opened = () =>
+  [...document.querySelectorAll("[data-block=table] tbody a")].map((link) => [
+    link.textContent,
+    link.getAttribute("href"),
+  ]);
+
+it("opens the page of what a column names, by the key beside it", async () => {
+  await showTables(
+    [{ ...PLAIN, rows: "shop.id", columns: [OPENS, "sales"] }],
+    () => ({
+      ...answerOf(contracts),
+      key: "shop.id",
+    }),
+  );
+  // A row without a key, or without a name to press, opens nothing.
+  expect(opened()).toEqual([["Zest Foods", "/pages/sales/p-1"]]);
+  // The row itself opens nothing, so it is no card.
+  expect(document.querySelector("tr.link-card")).toBeNull();
+});
+
+it.each<[string, Inputs]>([
+  [
+    "row",
+    {
+      link: "customers/[customer]",
+      columns: [{ metric: "total", dataset: "shop" }],
+    },
+  ],
+  [
+    "column",
+    {
+      columns: [
+        { dimension: "late_orders.customer_id", link: "customers/[customer]" },
+        { metric: "total", dataset: "shop" },
+      ],
+    },
+  ],
+])(
+  "opens the customer a %s names, never the order that is the primary key",
+  async (_name, inputs) => {
+    const table: Inputs = { rows: "late_orders.customer_id", ...inputs };
+    // The answer comes through the table's own query, which picks the key.
+    const answers = vi.fn((request: Request) =>
+      Promise.resolve(
+        Response.json(
+          request.url.includes("/datasets/")
+            ? {
+                models: [
+                  {
+                    name: "late_orders",
+                    fields: [
+                      { name: "order_id", primary_key: true },
+                      { name: "customer_id" },
+                    ],
+                  },
+                ],
+                dimensions: [],
+                metrics: [],
+              }
+            : request.url.includes("/catalog/tree")
+              ? { datasets: [{ name: "shop" }] }
+              : {
+                  result_id: "late",
+                  columns: [],
+                  result: {
+                    fields: ["customer_id", "total"],
+                    records: [["c-7", 3]],
+                  },
+                  next_cursor: null,
+                },
+        ),
+      ),
+    );
+    vi.stubGlobal("fetch", answers);
+    const read = await new QueryClient().query(
+      tableQuery(table, FILTERS, null, undefined, "person:viewer"),
+    );
+    vi.unstubAllGlobals();
+    await showTables([table], () => ({
+      ...answerOf(read.rows),
+      key: read.key,
+    }));
+    expect(opened()).toEqual([["c-7", "/pages/customers/c-7"]]);
+  },
+);
+
+it("keeps a row's own link beside a column's", async () => {
+  await showTables(
+    [
+      {
+        ...PLAIN,
+        rows: "shop.id",
+        link: "contracts/[id]",
+        columns: [OPENS, "sales"],
+      },
+    ],
+    () => ({ ...answerOf(contracts.slice(0, 1)), key: "shop.id" }),
+  );
+  expect(opened()).toEqual([
+    ["c-1", "/pages/contracts/c-1"],
+    ["Zest Foods", "/pages/sales/p-1"],
+  ]);
+});
+
+it("opens nothing from a column whose key came masked", async () => {
+  await showTables(
+    [{ ...PLAIN, rows: "shop.id", columns: [OPENS, "sales"] }],
+    () => {
+      const answer = answerOf(contracts);
+      return { ...answer, key: "shop.id", masked: ["partners.partner"] };
+    },
+  );
+  expect(document.body.textContent).toContain("Zest Foods");
+  expect(opened()).toEqual([]);
 });
 
 it("names stored values, and sorts, counts, links and searches by the stored ones too", async () => {

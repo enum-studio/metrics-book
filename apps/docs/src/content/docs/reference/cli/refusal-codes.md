@@ -1240,6 +1240,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.link_parameter`, `pages.hidden_dimension` and `pages.link_draw`
+  also cover a table column's `link`: its key is named like the linked page's
+  parameter or declared under `entity_keys`, is not hidden, and the table is not
+  drawn.
 - 2026-12-22: `pages.link_self`, `pages.link_draw`,
   `pages.link_period_missing`, `pages.link_period_differs`,
   `pages.link_filter_missing`,

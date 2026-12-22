@@ -389,6 +389,20 @@ entity_keys:
 
 `mb check` asks for proof that it is the same key. The dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column, with severity error and no `where`, `limit` or `error_if` (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`), because the key is written in the page's address.
 
+A row can also name something it is not itself, such as a contract and its customer. Give that column the link, and the dimension that holds the page's key:
+
+```yaml
+- table:
+    rows: fct_contracts.contract_number
+    columns:
+      - dimension: dim_customers.customer_name
+        link: customers/[customer]
+        key: dim_customers.customer
+      - contract_value
+```
+
+The column shows the name and opens the customer. Leave `key` out when the column is the key itself. The key follows the rules above, and the row can have a `link` of its own beside it. A masked or missing key opens nothing. A drawn table shows its own names, so it takes no column link (`pages.link_draw`).
+
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 
 ```yaml

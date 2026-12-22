@@ -13,6 +13,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file.
 - A guide whose `areas` or `metrics` list reads a dataset no other block of the Page reads exports to PDF and PowerPoint. The export failed. One is refused with `metric_values.not_offered` where the list holds metrics of one dataset with different dates in `semantic/metric_values.yml`.
 - A `bridge` or `drivers` on a Page narrowed by a filter, or on an entity's Page, says "Page filters not applied" beside its period, on screen as in a file. It reads the whole metric, which nothing said.
+**Added**
+
+- A table's column can open a page, for a row that names something it is not itself, such as a contract and its customer: `{dimension: dim_customers.customer_name, link: customers/[customer], key: dim_customers.customer}`. The column shows the name and opens the page by `key`. The key follows the rules of a row's `link`, `entity_keys` included, and the page decides who may open it. A masked or missing key opens nothing. The key is a column of the CSV, as a row's key is ([#992](https://github.com/enum-studio/metrics-book/pull/992)).
 
 ## 0.5.33 (2026-12-22)
 

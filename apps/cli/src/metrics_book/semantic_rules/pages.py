@@ -235,14 +235,19 @@ def table_fields(
     inputs: Mapping[str, Any], metric_datasets: Mapping[str, Collection[str]]
 ) -> list[str]:
     """The `model.field` names a table reads from its main dataset beside its
-    rows: its label, dimension columns and segments. A bare name is a field of
-    the rows' own model."""
+    rows: its label, dimension columns, the keys their links open by, and segments.
+    A bare name is a field of the rows' own model."""
     columns = [
         column if isinstance(column, str) else column.get("dimension")
         for column in inputs.get("columns", [])
     ]
     names = [
         inputs.get("label"),
+        *(
+            column.get("key")
+            for column in inputs.get("columns", [])
+            if isinstance(column, dict)
+        ),
         *(name for name in columns if name not in metric_datasets),
         *(
             value if key == "mine" else key
@@ -1703,6 +1708,90 @@ def check_pages(
                 f"Give {metric.dataset}.{metric.metric} a date there, or remove change",
             )
 
+    def check_link_key(
+        document: Document,
+        at: tuple[str | int, ...],
+        link: str,
+        key: str,
+        rule: str,
+        choose: str,
+    ) -> None:
+        """An entity page opens by its key: the field that holds it is named like
+        the page's parameter, or metric_values.yml declares it one."""
+        linked = page_parameter(link, pages)
+        if (
+            link not in pages
+            or not linked
+            or names_entity(key, linked, planner_facts().values)
+        ):
+            return
+        nearest = sorted(f"{f.owner}.{f.name}" for f in dimensions if f.name == linked)
+        refuse_at(
+            document,
+            at,
+            codes.PAGES_LINK_PARAMETER,
+            key,
+            rule,
+            nearest[0] if nearest else choose,
+        )
+
+    def check_column_link(
+        document: Document,
+        at: tuple[str | int, ...],
+        column: Mapping[str, Any],
+        inputs: Mapping[str, Any],
+        model: str | None,
+    ) -> None:
+        """A column of what the row names, such as a contract's customer, opens
+        that entity's page, by the rules a row's own link has."""
+        if "link" not in column:
+            return
+        link = column["link"]
+        reference(document, (*at, "link"), link, pages, codes.PAGES_UNKNOWN_PAGE)
+        if "draw" in inputs:
+            refuse_at(
+                document,
+                (*at, "link"),
+                codes.PAGES_LINK_DRAW,
+                link,
+                "A drawing shows its own names, so a column of a drawn table "
+                "opens no page",
+                "Remove link, or remove draw",
+            )
+        place = (*at, "key" if "key" in column else "dimension")
+        key = str(column.get("key", column["dimension"]))
+        if "key" in column:
+            dimension(document, place, key, model)
+        full = key if "." in key or model is None else f"{model}.{key}"
+        if any(f.hidden for f in dimensions if f"{f.owner}.{f.name}" == full):
+            refuse_at(
+                document,
+                place,
+                codes.PAGES_HIDDEN_DIMENSION,
+                key,
+                "A column opens a page by a dimension a page can read, and a page "
+                "reads no dimension marked hidden: true",
+                f"Remove hidden: true from {full}, or name another dimension",
+            )
+        if link in pages and page_parameter(link, pages) is None:
+            refuse_at(
+                document,
+                (*at, "link"),
+                codes.PAGES_LINK_PARAMETER,
+                link,
+                "A column's link opens an entity page, one page for each value",
+                "Name an entity page, such as customers/[customer]",
+            )
+        check_link_key(
+            document,
+            place,
+            link,
+            full,
+            "A column's key must be named like the linked page's parameter, or be "
+            "declared its key under entity_keys in semantic/metric_values.yml",
+            "Choose a page whose key the table can read",
+        )
+
     def check_rows(
         document: Document,
         where: tuple[str | int, ...],
@@ -1757,6 +1846,7 @@ def check_pages(
                     column["dimension"],
                     model,
                 )
+                check_column_link(document, location, column, inputs, model)
             else:
                 reference(
                     document,
@@ -1816,25 +1906,16 @@ def check_pages(
                 pages,
                 codes.PAGES_UNKNOWN_PAGE,
             )
-            linked = page_parameter(link, pages)
-            if (
-                link in pages
-                and linked
-                and not names_entity(rows, linked, planner_facts().values)
-            ):
-                nearest = sorted(
-                    f"{f.owner}.{f.name}" for f in dimensions if f.name == linked
-                )
-                refuse_at(
-                    document,
-                    at["rows"],
-                    codes.PAGES_LINK_PARAMETER,
-                    rows,
-                    "A linked entity parameter must match table rows, or rows is "
-                    "declared its key under entity_keys in "
-                    "semantic/metric_values.yml",
-                    nearest[0] if nearest else "Choose a page with the rows parameter",
-                )
+            check_link_key(
+                document,
+                at["rows"],
+                link,
+                rows,
+                "A linked entity parameter must match table rows, or rows is "
+                "declared its key under entity_keys in "
+                "semantic/metric_values.yml",
+                "Choose a page with the rows parameter",
+            )
 
     def check_waterfall(
         document: Document, at: tuple[str | int, ...], inputs: dict[str, Any]

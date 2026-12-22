@@ -102,7 +102,13 @@ stored (`entity_keys.worked_out`), the column has a dbt `relationships` test to
 the page's column with severity error and no `where`, `limit` or `error_if`
 (`entity_keys.untested`), and it carries no policy tag
 (`policy_tags.entity_key_tagged`). It gives nobody access: the page decides who
-may open it.
+may open it. A row that names something it is not itself, such as a contract and its
+customer, opens that from a column: `{dimension: dim_customers.customer_name, link:
+customers/[customer], key: dim_customers.customer}`. The column shows the name and
+opens the page by `key`; leave `key` out when the column is the key. The key follows
+the same rules as a row's, a row's own `link` can stand beside it, a masked or
+missing key opens nothing, and a drawn table (`draw`) takes none
+(`pages.link_draw`).
 A dimension column is headed with the `label:` its model field has in the
 semantic model (a column's own `label:` on the page comes first), else with the
 field's name in words; the same words head it in `get_page`. The CSV keeps
