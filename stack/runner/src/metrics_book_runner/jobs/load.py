@@ -721,6 +721,10 @@ def configure_dlt(settings: PipelineSettings) -> None:
     """Sets the core's dlt settings and the package's own, before dlt reads
     its configuration. Environment variables are dlt's first provider."""
     os.environ.update(CORE_DLT_SETTINGS)
+    # Measurement branch only (issue 530): normalize workers for the sample.
+    measured = os.environ.get("SOURCES__SAMPLE_ECOMMERCE__MEASURE_NORMALIZE_WORKERS")
+    if measured:
+        os.environ["NORMALIZE__WORKERS"] = measured
     package = {
         "DATA_WRITER__BUFFER_MAX_ITEMS": settings.buffer_max_items,
         "DATA_WRITER__FILE_MAX_BYTES": settings.file_max_bytes,
