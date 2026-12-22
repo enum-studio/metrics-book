@@ -3093,7 +3093,14 @@ class DuckdbWarehouse(PruningWarehouse):
                     and error.field
                     and error.suggestion
                 ):
-                    raise WarehouseError(
+                    # An unknown outcome stays one: it keeps its intent pending
+                    # (jobs/publish.abandon_unless_switched).
+                    kind = (
+                        type(error)
+                        if isinstance(error, SwitchOutcomeUnknownError)
+                        else WarehouseError
+                    )
+                    raise kind(
                         f"{error}: {error.field}; {error.suggestion}",
                         field=error.field,
                         value=error.value,
