@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
 import { utcDateTime } from "../shell/dates";
-import { allFrozen, oldest, throughOf } from "../pages/freshness";
+import { allFrozen, FROZEN_NOTE, oldest, throughOf } from "../pages/freshness";
 import type { LineageNode } from "./lineage/graph";
 
 type DataFreshness = NonNullable<LineageNode["data_freshness"]>;
@@ -32,6 +32,19 @@ export function Timestamp({
 /** The time the data is known to run through; the rule the page pill uses. */
 export function dataThrough(freshness?: DataFreshness | null): string | null {
   return freshness ? throughOf(freshness.inputs) : null;
+}
+
+/**
+ * The time every input is known to run through, a frozen one's too: where a
+ * period is complete only once all of its data is in.
+ */
+export function wholeThrough(freshness: DataFreshness): string | null {
+  return throughOf(
+    freshness.inputs.map(({ loaded_at, source_updated_at }) => ({
+      loaded_at,
+      source_updated_at,
+    })),
+  );
 }
 
 /** True when an input has no recorded load time. */
@@ -174,6 +187,9 @@ export function DataFreshnessDetails({
             ? "Freshness could be traced for only part of the upstream data."
             : "Upstream freshness could not be traced."}
         </p>
+      )}
+      {freshness.inputs.some((input) => input.frozen) && (
+        <p className="mt-2 text-meta text-ink-muted">{FROZEN_NOTE}</p>
       )}
       {!updatesComplete && (
         <p className="mt-2 text-meta text-ink-muted">

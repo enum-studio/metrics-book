@@ -1,4 +1,4 @@
-import { dataThrough, isPartial as hasGaps } from "../../data-freshness";
+import { isPartial as hasGaps, wholeThrough } from "../../data-freshness";
 import {
   differenceRoundsToZero,
   formatDifference,
@@ -734,7 +734,7 @@ export function BudgetView({
   const notYet: Cell = { kind: "text", text: "Not yet", tone: "muted" };
   const loaded =
     metric.data_freshness && !hasGaps(metric.data_freshness)
-      ? dataThrough(metric.data_freshness)?.slice(0, 10)
+      ? wholeThrough(metric.data_freshness)?.slice(0, 10)
       : undefined;
   // A day without rows is one without sales only once the load is well past it.
   const isFuture = (period: Period) =>
@@ -742,7 +742,7 @@ export function BudgetView({
     (loaded === undefined || daysFrom(period.to, loaded) <= SOURCE_LAG);
   /**
    * The load stopped inside a period that is over, so its actual is a part.
-   * The date is the oldest input's: later rows show that the metric went on.
+   * The date is the oldest input's, a frozen one's too: later rows show that the metric went on.
    */
   const isCut = (period: Period) =>
     loaded !== undefined &&

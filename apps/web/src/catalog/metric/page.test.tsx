@@ -1020,6 +1020,12 @@ it("is not late when the only old input is frozen", async () => {
     expect(document.body.textContent).not.toContain("Data is late");
     expect(document.body.textContent).not.toContain("Data may be late");
     expect(document.body.textContent).toContain("Frozen, through");
+    // Only a load that is really recent is said to be within the target.
+    const text = document.body.textContent;
+    expect(text.includes("loaded within the 36 h target")).toBe(
+      inputs.length === 2,
+    );
+    expect(text.includes("every input is frozen")).toBe(inputs.length === 1);
   }
 });
 

@@ -1362,6 +1362,19 @@ describe("a column pasted down the year", () => {
       await show({ year: 2026 });
       expect(monthCell("Variance", 9)).toContain("100");
       expect(monthCell("Variance", 10)).toBe("Not yet");
+      // A frozen copy that ends in the month leaves it a part, whatever else is new.
+      const later = "2026-11-30T04:00:00Z";
+      Object.assign(metric, {
+        data_freshness: {
+          complete: true,
+          inputs: [
+            { loaded_at: later, source_updated_at: later },
+            { loaded_at: updated, source_updated_at: null, frozen: true },
+          ],
+        },
+      });
+      await show({ year: 2026 });
+      expect(monthCell("Variance", 10)).toBe("Not yet");
       // One input that seldom changes is old while the metric goes on.
       const now = "2026-11-30T04:00:00Z";
       const old = "2026-03-10T04:00:00Z";

@@ -38,6 +38,9 @@ function loading<T extends Input>(inputs: readonly T[]): readonly T[] {
   return live.length > 0 ? live : inputs;
 }
 
+export const FROZEN_NOTE =
+  "A frozen input is a copy that brings no new rows, so its age is not counted.";
+
 /** True when every input is frozen and its load is on record. */
 export function allFrozen(inputs: readonly Input[]): boolean {
   return (
@@ -101,7 +104,7 @@ export function freshnessSummary(freshness: DataFreshness, now = Date.now()) {
         : behind.length > 1
           ? `${String(behind.length)} inputs are behind`
           : allFrozen(inputs)
-            ? "Every input is frozen"
+            ? `Every ${partial ? "known " : ""}input is frozen`
             : `${partial ? "Known inputs updated" : "Updated"} ${ago(loaded, now)}`;
   return { behind, loaded, through, partial, unrecorded, text };
 }
@@ -314,10 +317,7 @@ export function FreshnessPill({
           </p>
         )}
         {freshness.inputs.some((input) => input.frozen === true) && (
-          <p className="pop-note">
-            A frozen input is a copy that brings no new rows, so its age is not
-            counted.
-          </p>
+          <p className="pop-note">{FROZEN_NOTE}</p>
         )}
         {summary.unrecorded && (
           <p className="pop-note">Some inputs have no load record.</p>

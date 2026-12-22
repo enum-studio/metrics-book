@@ -309,7 +309,9 @@ count as behind, and the Page's age is that of its other inputs.
   `frozen_source_loaded`. A new copy is fine; for a source that loads, remove
   `frozen`.
 - An input with no load date still warns, frozen or not: nothing says how far
-  its data goes.
+  its data goes. A failed load of the package takes its dates away, since it may
+  have written a part, and a later load of 0 rows does not bring them back. Load
+  the copy again to clear the warning; the log line above is then expected.
 
 ### Raw tables in a lake
 

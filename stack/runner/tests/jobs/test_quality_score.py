@@ -121,6 +121,20 @@ def test_the_36_hour_rule_applies_without_a_declared_target() -> None:
     assert by_check(fresh, "dataset:shop")["inputs_fresh"]["earned"] == 1.0
 
 
+def test_a_frozen_source_is_within_its_target_once_its_load_is_on_record() -> None:
+    frozen = frozenset({"raw_table:raw.orders"})
+    filled = quality.fill(document(), measures(frozen=frozen))
+
+    source = by_check(filled, "raw_table:raw.orders")["loaded_within_target"]
+    assert (source["earned"], source["detail"]) == (1.0, "frozen, loaded 52 hours ago")
+    assert by_check(filled, "metric:shop.total_sales")["inputs_fresh"]["earned"] == 1.0
+
+    undated = quality.fill(document(), measures(frozen=frozen, loaded={}))
+    source = by_check(undated, "raw_table:raw.orders")["loaded_within_target"]
+    assert source["earned"] == 0.0
+    assert by_check(undated, "metric:shop.total_sales")["inputs_fresh"]["earned"] == 0.0
+
+
 def test_inputs_fresh_earns_nothing_without_lineage() -> None:
     filled = quality.fill(document(), measures(upstream={}))
 
@@ -191,6 +205,16 @@ def scored_context(
 
 def rows(connection: psycopg.Connection[Any], sql: str) -> list[tuple[Any, ...]]:
     return connection.execute(sql).fetchall()
+
+
+def test_the_job_reads_which_tables_are_frozen(scored_context: JobContext) -> None:
+    connection = scored_context.connection
+    assert "raw_table:raw.orders" not in quality.frozen_tables(connection)
+    connection.execute(
+        "update catalog_node set attrs = attrs || '{\"frozen\": true}'::jsonb "
+        "where id = 'raw_table:raw.orders'"
+    )
+    assert "raw_table:raw.orders" in quality.frozen_tables(connection)
 
 
 def test_the_job_replaces_scores_and_keeps_400_days(

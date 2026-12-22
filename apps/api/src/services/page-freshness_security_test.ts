@@ -358,9 +358,9 @@ it("never counts a frozen input as behind, unless it has no load date", async ()
   ]);
 });
 
-it("keeps a late input in a cut list before frozen ones", () => {
+it("keeps late and undated inputs in a cut list, and puts dated frozen ones last", () => {
   const now = Date.parse("2026-11-30T12:00:00Z");
-  const input = (node_id: string, loaded_at: string, frozen?: true) => ({
+  const input = (node_id: string, loaded_at: string | null, frozen?: true) => ({
     node_id,
     label: node_id,
     loaded_at,
@@ -370,6 +370,9 @@ it("keeps a late input in a cut list before frozen ones", () => {
   const copies = Array.from({ length: 30 }, (_, index) =>
     input(`raw:old_${String(index)}`, "2025-01-01T00:00:00Z", true),
   );
+  const today = Array.from({ length: 30 }, (_, index) =>
+    input(`raw:new_${String(index)}`, "2026-11-30T06:00:00Z"),
+  );
   const merged = mergePageFreshness(
     ["metric:a.x"],
     new Map([
@@ -377,18 +380,24 @@ it("keeps a late input in a cut list before frozen ones", () => {
         "metric:a.x",
         {
           transformed_at: null,
-          inputs: [...copies, input("raw:late", "2026-11-20T00:00:00Z")],
+          inputs: [
+            ...copies,
+            ...today,
+            input("raw:late", "2026-11-20T00:00:00Z"),
+            input("raw:undated_copy", null, true),
+          ],
           complete: true,
         },
       ],
     ]),
     now,
   );
-  expect(merged?.inputs[0]).toMatchObject({
-    node_id: "raw:late",
-    behind: true,
-  });
-  expect(merged?.inputs.filter(({ behind }) => behind)).toHaveLength(1);
+  expect(
+    merged?.inputs.filter(({ behind }) => behind).map((each) => each.node_id),
+  ).toEqual(["raw:undated_copy", "raw:late"]);
+  expect(
+    merged?.inputs.some((each) => each.node_id.startsWith("raw:old")),
+  ).toBe(false);
 });
 
 it("names an owned metric behind for the home only when an input it reads is, and never one the viewer may not see", async () => {

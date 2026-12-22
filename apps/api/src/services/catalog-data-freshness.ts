@@ -122,6 +122,15 @@ const temporalKinds = new Set([
 ]);
 export const hasDataFreshness = (kind: string) => temporalKinds.has(kind);
 
+/**
+ * A frozen input whose load is on record: its age is no fault. Without a date
+ * nothing says how far its data goes, so it warns like any other.
+ */
+export const isSettled = (input: {
+  frozen?: true | undefined;
+  loaded_at: string | null;
+}): boolean => input.frozen === true && input.loaded_at !== null;
+
 /** An unknown time comes first, so a cut list never drops it for a known one. */
 function oldestFirst(left: string | null, right: string | null): number {
   return (
@@ -410,10 +419,10 @@ export async function readDataFreshness(
         });
       }
     }
-    // Frozen inputs come last, so a cut list never drops a late one for them.
+    // Settled inputs come last, so a cut list never drops a late one for them.
     const ordered = [...inputs.values()].sort(
       (left, right) =>
-        Number(left.frozen === true) - Number(right.frozen === true) ||
+        Number(isSettled(left)) - Number(isSettled(right)) ||
         oldestFirst(left.loaded_at, right.loaded_at) ||
         left.node_id.localeCompare(right.node_id),
     );

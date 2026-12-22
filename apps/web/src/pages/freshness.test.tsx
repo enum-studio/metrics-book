@@ -225,6 +225,15 @@ it("says so when every input is frozen", async () => {
   expect(pill()?.getAttribute("aria-label")).toBe(
     "Every input is frozen · through 22 Nov",
   );
+  close();
+  await openWith({
+    complete: false,
+    transformed_at: null,
+    inputs: [{ ...ADS, behind: false, frozen: true }],
+  });
+  expect(pill()?.getAttribute("aria-label")).toContain(
+    "Every known input is frozen",
+  );
 });
 
 it("warns, and never looks fresh, when no input has a load record", async () => {
