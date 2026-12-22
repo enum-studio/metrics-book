@@ -54,7 +54,11 @@ import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
 import { useBlockViews, usePicturedViews } from "../block-choices";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
-import { PreviewIdentity } from "../preview-context";
+import { Presenting, PreviewIdentity } from "../preview-context";
+import { usePdfLayout, usePrintMode } from "../print-mode";
+import { shellQuery } from "../data";
+import { otherPageSearch } from "../../url-state";
+import { tileLinkSearch, type TileLink } from "./tile-link";
 import {
   usePageMetricDescriptors,
   usePageMetricRead,
@@ -241,6 +245,32 @@ function LockedName({ metric }: { metric: MetricRef }) {
   );
 }
 
+/**
+ * Where a tile's number goes: the page its link names, with the same group as
+ * the number. None in a file, a preview, print or Present, and none until the
+ * shell's filters are known.
+ */
+function useNumberLink(
+  link: TileLink | undefined,
+  filters: PageFilters,
+  parameter: Parameter,
+) {
+  const file = useContext(PreviewIdentity) !== undefined;
+  const print = usePrintMode() !== null;
+  const pdf = usePdfLayout();
+  const presenting = useContext(Presenting);
+  const offered = link !== undefined && !file && !print && !pdf && !presenting;
+  const shell = useQuery({ ...shellQuery, enabled: offered }).data;
+  if (!offered || shell === undefined) return null;
+  const search = tileLinkSearch(
+    link,
+    shell.filters,
+    filters,
+    parameter?.value ?? null,
+  );
+  return search === null ? null : { link, search };
+}
+
 function TileView({
   metric,
   filters,
@@ -295,6 +325,7 @@ function TileView({
     name: metric.metric,
   });
   const link = useRef<HTMLAnchorElement>(null);
+  const opens = useNumberLink(metric.link, filters, parameter);
   const hintId = useId();
   const hover = useHoveredPoint();
   const { period, range, compare, weekStarts } = filters;
@@ -434,6 +465,98 @@ function TileView({
     renamed !== undefined ||
     meaning !== undefined;
   const describedBy = described ? hintId : undefined;
+  const name = (
+    <p data-kpi-label data-morph="name" className="mb-kpi-label">
+      <Explained meaning={meaning} alone={unlinked} focus={unlinked} over>
+        {label}
+      </Explained>
+    </p>
+  );
+  const figures = (
+    <div className="kpi-figures">
+      <Figures {...reading} value={value} comparison={comparison}>
+        {described && (
+          <span
+            id={hintId}
+            role="tooltip"
+            aria-hidden="true"
+            aria-busy={weekly?.isFetching || undefined}
+            data-kpi-hint
+          >
+            {/* The keyboard reads the name's text and the change's in one. */}
+            {meaning !== undefined && (
+              <span data-kpi-meaning>
+                <span className="explained-title">{meaning.name}</span>{" "}
+                {meaning.text}{" "}
+              </span>
+            )}
+            {renamed !== undefined && (
+              <>
+                <span className="block">{renamed}</span>{" "}
+              </>
+            )}
+            {changed && hint}
+          </span>
+        )}
+      </Figures>
+      {/* While a week is pointed at, the tile's own figures keep their
+          room unseen: a tile that changed its height would push the chart
+          that names the week from under the pointer. */}
+      {at !== null && (
+        <Figures
+          {...reading}
+          value={data.value}
+          comparison={data.comparison}
+          unseen
+        />
+      )}
+    </div>
+  );
+  const aboutLine = limited && about !== undefined && (
+    <span
+      data-figure-about
+      data-behind-hint={drawn ? "" : undefined}
+      className="text-meta text-ink-secondary wrap-anywhere"
+    >
+      {about}
+    </span>
+  );
+  // The metric's name opens its definition; a tile without a link opens it
+  // from all of the tile.
+  const definition = (inside: ReactNode) => (
+    <KindLink
+      kind="metric"
+      values={{ dataset: metric.dataset, name: metric.metric }}
+      className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
+      aria-describedby={describedBy}
+      render={(content) => (
+        <Link
+          ref={link}
+          to="/catalog/metrics/$dataset/$metric"
+          params={{ dataset: metric.dataset, metric: metric.metric }}
+          data-kpi-link
+          aria-describedby={describedBy}
+          className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
+          onClick={(event) => {
+            if (
+              event.defaultPrevented ||
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            startMorph(key, event.currentTarget);
+          }}
+        >
+          {content}
+        </Link>
+      )}
+    >
+      {inside}
+    </KindLink>
+  );
   return (
     <div
       data-kpi-tile
@@ -442,89 +565,36 @@ function TileView({
       className="mb-kpi relative"
       {...inspectionEvents}
     >
-      <KindLink
-        kind="metric"
-        values={{ dataset: metric.dataset, name: metric.metric }}
-        className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
-        aria-describedby={describedBy}
-        render={(content) => (
+      {opens === null ? (
+        definition(
+          <>
+            {name}
+            {figures}
+            {aboutLine}
+          </>,
+        )
+      ) : (
+        <>
+          {definition(name)}
+          {/* The number opens what it counts; the name still opens its
+              definition. A link holds no other link, so they are two. */}
           <Link
-            ref={link}
-            to="/catalog/metrics/$dataset/$metric"
-            params={{ dataset: metric.dataset, metric: metric.metric }}
-            data-kpi-link
+            to="/pages/$"
+            params={{ _splat: opens.link.page }}
+            search={(previous) => ({
+              ...otherPageSearch(previous),
+              ...opens.search,
+            })}
+            aria-label={`Open ${opens.link.title}: ${label}`}
             aria-describedby={describedBy}
+            data-kpi-opens
             className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
-            onClick={(event) => {
-              if (
-                event.defaultPrevented ||
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
-              startMorph(key, event.currentTarget);
-            }}
           >
-            {content}
+            {figures}
           </Link>
-        )}
-      >
-        <p data-kpi-label data-morph="name" className="mb-kpi-label">
-          <Explained meaning={meaning} alone={unlinked} focus={unlinked} over>
-            {label}
-          </Explained>
-        </p>
-        <div className="kpi-figures">
-          <Figures {...reading} value={value} comparison={comparison}>
-            {described && (
-              <span
-                id={hintId}
-                role="tooltip"
-                aria-hidden="true"
-                aria-busy={weekly?.isFetching || undefined}
-                data-kpi-hint
-              >
-                {/* The keyboard reads the name's text and the change's in one. */}
-                {meaning !== undefined && (
-                  <span data-kpi-meaning>
-                    <span className="explained-title">{meaning.name}</span>{" "}
-                    {meaning.text}{" "}
-                  </span>
-                )}
-                {renamed !== undefined && (
-                  <>
-                    <span className="block">{renamed}</span>{" "}
-                  </>
-                )}
-                {changed && hint}
-              </span>
-            )}
-          </Figures>
-          {/* While a week is pointed at, the tile's own figures keep their
-              room unseen: a tile that changed its height would push the chart
-              that names the week from under the pointer. */}
-          {at !== null && (
-            <Figures
-              {...reading}
-              value={data.value}
-              comparison={data.comparison}
-              unseen
-            />
-          )}
-        </div>
-        {limited && about !== undefined && (
-          <span
-            data-figure-about
-            data-behind-hint={drawn ? "" : undefined}
-            className="text-meta text-ink-secondary wrap-anywhere"
-          >
-            {about}
-          </span>
-        )}
-      </KindLink>
+          {aboutLine}
+        </>
+      )}
       {lastPoint !== undefined && drawn && (
         // Its room is kept while no week is pointed at: a tile that grew
         // would push the chart that names the week from under the pointer.
