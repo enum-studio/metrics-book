@@ -169,6 +169,9 @@ def python_tests(tree: Tree, path: str) -> dict[str, str]:
         if not candidate.endswith(".py"):
             continue
         text = tree.read(candidate)
+        # Both forms name the module's last part, so a test without it is out.
+        if leaf not in text:
+            continue
         if direct.search(text) or named.search(text):
             found[candidate] = f"imports {dotted}"
     mirror = f"{tests}/{'/'.join(folders)}/" if folders else f"{tests}/"
