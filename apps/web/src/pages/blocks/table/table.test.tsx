@@ -946,24 +946,25 @@ it.each<[string, Inputs]>([
         ),
       ),
     );
-    vi.stubGlobal("fetch", answers);
-    // A relative address has no page to resolve against here.
+    // The client keeps the fetch and the address it was made with, so each call
+    // is given this test's.
     const { GET, POST } = api;
-    const absolute = (call: unknown) =>
+    const answered = (call: unknown) =>
       ((path: string, init?: object) =>
         (call as (path: string, init: object) => unknown)(path, {
           baseUrl: location.origin,
           ...init,
+          fetch: answers,
         })) as never;
     const calls = [
-      vi.spyOn(api, "GET").mockImplementation(absolute(GET)),
-      vi.spyOn(api, "POST").mockImplementation(absolute(POST)),
+      vi.spyOn(api, "GET").mockImplementation(answered(GET)),
+      vi.spyOn(api, "POST").mockImplementation(answered(POST)),
     ];
-    const read = await new QueryClient().query(
-      tableQuery(table, FILTERS, null, undefined, "person:viewer"),
-    );
-    for (const call of calls) call.mockRestore();
-    vi.unstubAllGlobals();
+    const read = await new QueryClient()
+      .query(tableQuery(table, FILTERS, null, undefined, "person:viewer"))
+      .finally(() => {
+        for (const call of calls) call.mockRestore();
+      });
     await showTables([table], () => ({
       ...answerOf(read.rows),
       key: read.key,
