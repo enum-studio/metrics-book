@@ -14,6 +14,17 @@ const name = z.string().min(1);
 /** A definition's labels: they organize and never decide access. */
 const labels = z.array(z.string().regex(LABEL_NAME)).max(20);
 const metric = z.strictObject({ metric: name, dataset: name });
+/** What a column is to a drawing of its table; `mb check` holds the rest (one each, in pairs). */
+const columnRole = z.enum([
+  "metric",
+  "own",
+  "low",
+  "high",
+  "healthy_low",
+  "healthy_high",
+  "group",
+  "count",
+]);
 /** A column's printed heading: 1 to 60 characters, as `mb check` holds it. */
 const heading = z
   .string()
@@ -264,10 +275,15 @@ const inputs = z
               label: heading.optional(),
               where: where.optional(),
               hide_when_all_zero: z.boolean().optional(),
+              role: columnRole.optional(),
               change: z.enum(["percent", "number"]).optional(),
               change_min: z.number().positive().optional(),
             }),
-            z.strictObject({ dimension: name, label: heading.optional() }),
+            z.strictObject({
+              dimension: name,
+              label: heading.optional(),
+              role: columnRole.optional(),
+            }),
             z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),
           ]),
         ),

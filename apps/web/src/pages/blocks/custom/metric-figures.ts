@@ -9,7 +9,11 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { changeArrow, judgeChange } from "../../../charts/change";
+import {
+  changeArrow,
+  judgeChange,
+  type Direction,
+} from "../../../charts/change";
 import { readable } from "../../../shell/text";
 import type { PageDrawnMetrics } from "../../data";
 import { directionOfTag } from "../data";
@@ -138,13 +142,34 @@ export function changeOf(
   const change =
     points || as === "number" ? now - before : relativeChange(now, before);
   if (change === null) return undefined;
+  return describeChange(
+    { format: figure.format, direction: directionOfTag(figure.direction) },
+    change,
+    as,
+    brand,
+  );
+}
+
+/**
+ * A change already worked out, as the table writes it: what `changeOf` ends
+ * with, and what a table gives each row so a drawing never judges one cell by
+ * cell. `change` is a share of the comparison, a difference, or points of a
+ * rate, as the table's change column holds it.
+ */
+export function describeChange(
+  figure: { format: string | null; direction: Direction },
+  change: number,
+  as: "percent" | "number",
+  brand: NumberBrand,
+): MetricChange {
+  const points = percentFormat(figure.format);
   const relative = !points && as === "percent" ? change : null;
   const result = judgeChange({
     change,
     relative,
     points,
     format: figure.format,
-    direction: directionOfTag(figure.direction),
+    direction: figure.direction,
     brand,
   });
   const signed = { ...brand, signDisplay: "exceptZero" } as const;

@@ -284,6 +284,8 @@ export type TableAnswer = {
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
   withheld?: TableLayout["withheld"];
+  /** The columns whose values the reader gets masked (a hash, a rounded figure), by column name. */
+  masked?: readonly string[];
   /**
    * What a number's rows are read by: the dataset of a column without its own,
    * the field each dataset's period is on, and the keys a Total of the shown
@@ -675,6 +677,17 @@ export const tableQuery = (
             ),
           ]);
         const answers = [main, ...joined, ...compared];
+        // A column whose values came masked, named so a drawing says so.
+        const masked = [
+          ...new Set(
+            answers.flatMap(({ answer, fields }) =>
+              (answer.masked_fields ?? []).flatMap(
+                ({ field }) =>
+                  fields.find(({ alias }) => alias === field)?.name ?? [],
+              ),
+            ),
+          ),
+        ];
         for (const { answer } of answers) {
           const problem = unappliedTableSplit(inputs, answer.warnings);
           if (problem !== undefined) throw new TableJoinError(problem);
@@ -832,6 +845,7 @@ export const tableQuery = (
             ...(rowsFilter !== undefined && { narrow: rowsFilter }),
           },
           ...(withheld.length > 0 && { withheld, dataset: layout.dataset }),
+          ...(masked.length > 0 && { masked }),
           ...(over === "rows" && { totalsOf: main.rows.length }),
           ...(totalsMissing !== undefined && { totalsMissing }),
           ...((over === "all" ||

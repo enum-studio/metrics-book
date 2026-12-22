@@ -220,7 +220,7 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   writes a change as the table does: `{change, text, arrow, tone, flat}`, a share of the
   comparison (`as: "number"` gives the difference), points for a rate, and `tone` is
   `better`, `worse` or `neither` from the metric's direction; colour a change with it,
-  never with a guess from the sign. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series. Each metric a `custom` block names must belong to a dataset it lists in `datasets`. `mb.metricName(element, name)` makes an element the
+  never with a guess from the sign. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series: a drawn table gives each row's change ready, as `data.changes[row][column]` with the same fields, and `data.roles` names the column that plays each role (`own`, `low`, `high`, `healthy_low`, `healthy_high`, `group`, `count`, `metric`), so a drawing reads a row by role and never judges a cell itself; `data.masked` names the columns whose values came masked, and a masked column of a query answer says `masked: true`. Each metric a `custom` block names must belong to a dataset it lists in `datasets`. `mb.metricName(element, name)` makes an element the
   metric's name: pointing at it, or the keyboard's focus, shows its governed name and first
   sentence in the page's own box, under the name. A press, a tap or
   Enter opens the page's card with "Open the metric page", where the project serves it, and

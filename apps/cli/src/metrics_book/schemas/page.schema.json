@@ -707,6 +707,19 @@
                     "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV. Required with where.",
                     "examples": ["Excess charges"]
                   },
+                  "role": {
+                    "enum": [
+                      "metric",
+                      "own",
+                      "low",
+                      "high",
+                      "healthy_low",
+                      "healthy_high",
+                      "group",
+                      "count"
+                    ],
+                    "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words) and count (how many are in that group). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
+                  },
                   "hide_when_all_zero": {
                     "type": "boolean",
                     "description": "A printed statement leaves this column out when every row is zero or has no value. Default false: a real zero is a value and stays."
@@ -756,6 +769,19 @@
                     "type": "string",
                     "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV.",
                     "examples": ["Day"]
+                  },
+                  "role": {
+                    "enum": [
+                      "metric",
+                      "own",
+                      "low",
+                      "high",
+                      "healthy_low",
+                      "healthy_high",
+                      "group",
+                      "count"
+                    ],
+                    "description": "What this column is to a drawing of the table (draw), so the script reads it by role, not by name: metric (the row's governed metric name), own (the row's own value), low and high (the ends of the range it is compared with), healthy_low and healthy_high (the limits the metric itself calls healthy), group (who it is compared with, in words) and count (how many are in that group). One column per role; low and high, and healthy_low and healthy_high, come as pairs."
                   }
                 },
                 "required": ["dimension"]

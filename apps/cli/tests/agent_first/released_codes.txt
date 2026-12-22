@@ -400,6 +400,9 @@ pages.breakdown_not_offered
 pages.bridge_needs_sum
 pages.column_label_empty
 pages.column_label_long
+pages.column_role_needs_draw
+pages.column_role_pair
+pages.column_role_repeated
 pages.drivers_needs_product
 pages.entity_parameter
 pages.exists
