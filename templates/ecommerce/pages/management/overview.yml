@@ -38,9 +38,9 @@ sections:
   - title: What moved net sales
     hint: From net sales in the comparison period to this one, through the number of orders, what an order was worth and refunds. The two total bars are cut short at the left, so the steps between them can be seen.
     blocks:
-      - trend:
-          grain: month
-          annotations: false
+      - kpi_tiles:
+          query_together: true
+          sparkline: false
           draw: net_sales_walk
           metrics:
             - total_net_sales_excl_vat

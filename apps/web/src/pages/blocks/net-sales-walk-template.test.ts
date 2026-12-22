@@ -15,16 +15,12 @@ const script = readFileSync(
   "utf8",
 );
 
-const points = (values: number[]) =>
-  values.map((value, index) => ({
-    date: `2026-${String(index + 1).padStart(2, "0")}-01`,
-    value,
-  }));
-const entry = (label: string, current: number[], previous: number[]) => ({
+/** A metric as `kpi_tiles` hands it to a drawing: the period's total and the comparison's. */
+const entry = (label: string, value: number, comparison: number | null) => ({
   label,
   format: "[$€]#,##0",
-  current: points(current),
-  previous: points(previous),
+  value,
+  comparison,
 });
 
 afterEach(() => {
@@ -38,36 +34,24 @@ function draw(
   filters = { period: "year_to_date", compare: "prior_year" },
 ) {
   vi.stubGlobal("Anfra", {
-    block: { data: entries, filters, inputs: { grain: "month" } },
+    block: { data: entries, filters, inputs: {} },
   });
   runInThisContext(`(() => {\n${script}\n})();`);
 }
 
 const gross = () => [
-  entry("Gross", [100, 100], [90, 90]),
-  entry("Markdowns", [10, 10], [9, 9]),
-  entry("Discount codes", [5, 5], [4, 4]),
-  entry("Before refunds", [85, 85], [77, 77]),
-  entry("Refunds", [5, 5], [4, 4]),
-  entry("Net", [80, 80], [73, 73]),
+  entry("Gross", 200, 180),
+  entry("Markdowns", 20, 18),
+  entry("Discount codes", 10, 8),
+  entry("Before refunds", 170, 154),
+  entry("Refunds", 10, 8),
+  entry("Net", 160, 146),
 ];
-const moved = (previous = [70, 70]) => [
-  entry("Net", [80, 80], previous),
-  entry(
-    "Orders",
-    [20, 20],
-    previous.map(() => 18),
-  ),
-  entry(
-    "Before refunds",
-    [85, 85],
-    previous.map((value) => value + 5),
-  ),
-  entry(
-    "Refunds",
-    [5, 5],
-    previous.map(() => 5),
-  ),
+const moved = (before = 140) => [
+  entry("Net", 160, before),
+  entry("Orders", 40, 36),
+  entry("Before refunds", 170, before + 10),
+  entry("Refunds", 10, 10),
 ];
 const rows = () =>
   [...document.querySelectorAll<HTMLElement>("[role='row']")].map((row) => {
@@ -147,7 +131,7 @@ it("walks from last year's net sales to this year's, better and worse only on a 
 });
 
 it("cuts the totals short when the steps would be slivers beside them", () => {
-  draw(moved([79, 79]));
+  draw(moved(158));
   expect(rows().map(({ cut }) => cut)).toEqual([
     true,
     false,
@@ -164,14 +148,32 @@ it("cuts the totals short when the steps would be slivers beside them", () => {
 
 it("names the two periods as the page's trends do", () => {
   draw(moved(), { period: "last_30_days", compare: "prior_period" });
-  expect(rows()[0]?.name).toBe("Previous period");
-  expect(rows()[4]?.name).toBe("This period");
+  expect(rows()[0]).toMatchObject({ name: "Previous period", number: "€140" });
+  expect(rows()[4]).toMatchObject({ name: "This period", number: "€160" });
 });
 
 it("asks for a comparison when none is chosen", () => {
-  draw(
-    moved().map((each) => ({ ...each, previous: [] as typeof each.previous })),
-  );
+  draw(moved().map((each) => ({ ...each, comparison: null })));
   expect(rows()).toHaveLength(0);
   expect(document.querySelector("p")?.textContent).toMatch(/comparison/u);
+});
+
+// A trend by month compares with a year earlier whatever the page's comparison
+// is, so a walk over one stood under the wrong name. Tiles follow the page.
+it("is drawn from the page's tiles, whose comparison is the page's own", () => {
+  for (const page of ["overview", "profit"]) {
+    const file = readFileSync(
+      fileURLToPath(import.meta.url).replace(
+        /apps\/web\/src\/pages\/blocks\/[^/]+$/u,
+        `templates/ecommerce/pages/management/${page}.yml`,
+      ),
+      "utf8",
+    );
+    const blocks = file.split(/^ {6}- /mu);
+    const walks = blocks.filter((each) =>
+      each.includes("draw: net_sales_walk"),
+    );
+    expect(walks, page).toHaveLength(1);
+    expect(walks[0], page).toMatch(/^kpi_tiles:/u);
+  }
 });

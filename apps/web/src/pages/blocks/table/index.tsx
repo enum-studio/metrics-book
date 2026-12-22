@@ -2272,7 +2272,7 @@ function SplitTable({
               )}
               {drawing !== null &&
                 !staticGrouped &&
-                inputs.sortable !== false &&
+                inputs.sortable === true &&
                 sortBy}
               {inputs.search === true && (
                 <input
@@ -2374,12 +2374,15 @@ function SplitTable({
                 </p>
               )}
               {loadingRecords && <Loading what="row records" />}
-              {stale === undefined ? (
-                <p className="text-meta text-ink-muted tabular-nums">
-                  {rowCount}
-                </p>
-              ) : (
+              {/* The drawing shows its own rows; only a search says how many match. */}
+              {stale !== undefined ? (
                 <Loading what="the table" />
+              ) : (
+                term !== "" && (
+                  <p className="text-meta text-ink-muted tabular-nums">
+                    {rowCount}
+                  </p>
+                )
               )}
             </>,
           )}

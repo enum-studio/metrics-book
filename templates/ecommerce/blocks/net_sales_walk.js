@@ -1,16 +1,18 @@
 // template: ecommerce@1
 /* global Anfra, document */
 // Walk from one sales figure to another, a step to a row: its name, its bar
-// and its number on one line. The page lists its trend's metrics in the order
-// its walk reads them:
+// and its number on one line. The page draws `kpi_tiles` with it, so each
+// figure is the tile's own: the metric over the page's whole period and over
+// the comparison the reader chose. The metrics stand in the order the walk
+// reads them:
 //   six metrics, "from gross to net": gross sales, markdowns, promotional
 //   discounts, net sales before refunds, refunds, net sales;
 //   four metrics, "what moved net sales": net sales, orders, net sales
 //   before refunds, refunds. The walk goes from the comparison period's net
 //   sales to the period's, through what orders and order value did and what
 //   refunds took.
-// A step is the period's total of its metric. Hovering a row gives the full
-// number, and on the gross to net walk its change on the comparison period.
+// Hovering a row gives the full number, and on the gross to net walk its
+// change on the comparison period.
 const { data: entries, filters } = Anfra.block;
 const locale = new Intl.NumberFormat().resolvedOptions().locale;
 
@@ -48,13 +50,10 @@ function element(name, attributes = {}, ...children) {
   return made;
 }
 
-const sum = (points) =>
-  (points ?? []).reduce(
-    (total, { value }) => total + (Number.isFinite(value) ? value : 0),
-    0,
-  );
-const has = (points) =>
-  (points ?? []).some(({ value }) => Number.isFinite(value));
+const totals = entries.map(({ value, comparison }) => ({
+  now: Number.isFinite(value) ? value : 0,
+  then: Number.isFinite(comparison) ? comparison : null,
+}));
 
 function formatter(format) {
   const marker = format?.match(/\[\$([^\]]*)\]/u)?.[1];
@@ -71,10 +70,6 @@ function formatter(format) {
 // Each row: its name, whether it is a total or a step, where the step starts
 // and ends on the running scale, and the comparison period's total of it.
 function grossToNet() {
-  const totals = entries.map((entry) => ({
-    now: sum(entry.current),
-    then: has(entry.previous) ? sum(entry.previous) : null,
-  }));
   const [gross, markdowns, promotions, before, refunds, net] = totals;
   const row = (index, kind, from, to) => ({
     name: entries[index].label,
@@ -95,12 +90,8 @@ function grossToNet() {
 }
 
 function whatMoved() {
-  const [net, orders, before, refunds] = entries.map((entry) => ({
-    now: sum(entry.current),
-    then: sum(entry.previous),
-    seen: has(entry.previous),
-  }));
-  if (![net, orders, before, refunds].every(({ seen }) => seen)) return null;
+  const [net, orders, before] = totals;
+  if (totals.some(({ then }) => then === null)) return null;
   // Orders move sales at last period's value of an order; the rest of the
   // move in sales before refunds is what each order was worth.
   const perOrder = orders.then === 0 ? 0 : before.then / orders.then;
@@ -109,7 +100,7 @@ function whatMoved() {
   const byValue = net.then + before.now - before.then;
   const row = (name, kind, from, to) => ({ name, kind, from, to });
   return [
-    // The names the page's trends and filters use for the two periods.
+    // The names the page's filters use for the two periods.
     row(
       filters?.compare === "prior_year" ? "Last year" : "Previous period",
       "total",

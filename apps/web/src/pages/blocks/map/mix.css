@@ -62,17 +62,17 @@
   width: var(--reach);
   height: 12px;
   background: var(--kind);
-  border-start-end-radius: 3px;
-  border-end-end-radius: 3px;
+  border-start-end-radius: var(--radius-mark);
+  border-end-end-radius: var(--radius-mark);
   content: "";
   translate: 0 -50%;
 }
 .city-mix li[data-less] .city-mix-bar::after {
   right: 50%;
   left: auto;
-  border-radius: 0;
-  border-start-start-radius: 3px;
-  border-end-start-radius: 3px;
+  border-radius: var(--radius-none);
+  border-start-start-radius: var(--radius-mark);
+  border-end-start-radius: var(--radius-mark);
   opacity: 0.4;
 }
 .city-mix-by {
