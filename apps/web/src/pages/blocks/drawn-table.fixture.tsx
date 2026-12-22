@@ -176,6 +176,23 @@ function draw(block) {
 draw(Anfra.block);
 mb.onData(draw);
 `;
+/**
+ * What a table's script is told of the metrics it lists: a listed one the page
+ * describes is answered; a listed one it does not describe, and one it
+ * describes but the table does not list, are not, and mb.rows opens nothing.
+ */
+const METRICS = `
+(async () => {
+  const note = (name, value) => { document.body.dataset[name] = value; };
+  note("listed", String((mb.metric("shop.sales") ?? {}).name));
+  note("ghost", String(mb.metric("shop.ghost")));
+  note("unlisted", String(mb.metric("shop.orders")));
+  for (const [name, metric] of [["ghostrows", "shop.ghost"], ["unlistedrows", "shop.orders"]])
+    note(name, String(await mb.rows(metric, []).catch(() => "refused")));
+  note("rows", String(Anfra.block.data.rows.length));
+})();
+mb.onData(() => {});
+`;
 const SCRIPTS: Readonly<Record<string, string>> = {
   deaf: DEAF,
   late: LATE,
@@ -191,7 +208,9 @@ const [WHICH = "", TOTALS, HALF] = location.hash.slice(1).split("+");
 /** The roles variant: columns that say what they are, one with a change. */
 const ROLED = WHICH === "roles";
 /** The comparison variant: rows are figures, each with its normal range. */
-const COMPARED = WHICH === "comparison";
+const COMPARED = WHICH === "comparison" || WHICH === "metrics";
+/** The metrics variant lists one the page describes, and one it does not. */
+const LISTED_ONLY = WHICH === "metrics";
 const COMPARED_COLUMNS = [
   { dimension: "shop.figure", role: "metric" },
   { dimension: "shop.own", role: "own" },
@@ -223,18 +242,26 @@ const TABLE = {
   draw: COMPARED ? "comparison" : "ranked_bars",
   ...(COMPARED && {
     dataset: "shop",
-    metrics: [
-      "shop.sales",
-      "shop.orders",
-      "shop.return_rate",
-      "shop.average_order_value",
-      "shop.rating",
-      "shop.visits",
-    ],
+    metrics: LISTED_ONLY
+      ? ["shop.sales", "shop.ghost"]
+      : [
+          "shop.sales",
+          "shop.orders",
+          "shop.return_rate",
+          "shop.average_order_value",
+          "shop.rating",
+          "shop.visits",
+        ],
   }),
   search: true,
   ...(TOTALS !== undefined && { totals: true }),
-  code: { text: COMPARED ? comparison : (SCRIPTS[WHICH] ?? SCRIPT) },
+  code: {
+    text: LISTED_ONLY
+      ? METRICS
+      : COMPARED
+        ? comparison
+        : (SCRIPTS[WHICH] ?? SCRIPT),
+  },
   width: HALF === undefined ? "full" : "half",
 };
 const TALL = {

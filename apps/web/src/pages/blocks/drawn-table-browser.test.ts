@@ -374,6 +374,23 @@ it("hears that a script listens from its own frame alone, and takes no choice fo
   await own.close();
 }, 120_000);
 
+it("tells a table's script of the metrics it lists and of no other, and opens no rows for either", async () => {
+  const page = await open(1280, "#metrics");
+  await expect
+    .poll(() => noted(page, "unlistedrows"), { timeout: 90_000 })
+    .not.toBeNull();
+  // A listed metric the page describes is answered with its governed name.
+  expect(await noted(page, "listed")).toBe("Net sales");
+  // One it lists that the page did not describe, and one it described for
+  // nobody to read, are not: the script cannot tell them from a missing name.
+  expect(await noted(page, "ghost")).toBe("undefined");
+  expect(await noted(page, "unlisted")).toBe("undefined");
+  for (const name of ["ghostrows", "unlistedrows"])
+    expect(["false", "refused"]).toContain(await noted(page, name));
+  expect(await noted(page, "rows")).toBe("6");
+  await page.close();
+}, 120_000);
+
 /** What the comparison drawing shows: its rows (a chart) or table cells. */
 async function compared(page: Page, wide: boolean) {
   await expect
