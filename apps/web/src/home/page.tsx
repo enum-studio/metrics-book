@@ -49,7 +49,7 @@ import {
   useAttentionChoice,
   useReorderPins,
 } from "./data";
-import { PinnedFigure, VALUE_TILES } from "./figures";
+import { FailedFigure, PinnedFigure, useFigure, VALUE_TILES } from "./figures";
 import {
   CARD,
   HomeSection,
@@ -544,7 +544,7 @@ function OwnTeamPages() {
  * a value, its change on last year and a trend. It gives a home with no pinned
  * metric numbers at a glance: the demo's visitor, a service account, an admin
  * viewing as someone, and a person who has pinned no metric. Each number is
- * the values read a pinned tile makes; a refused read leaves its tile empty.
+ * the values read a pinned tile makes; a tile whose read failed says so.
  * Absent when there is no key number to show.
  */
 function KeyNumbers() {
@@ -714,6 +714,12 @@ function Pinned({ onUnpinned }: { onUnpinned: OnUnpinned }) {
   );
 }
 
+const TileIcon = () => (
+  <span className="grid size-8 place-items-center rounded-nav-item bg-accent-soft text-accent">
+    <ChartLine size={17} strokeWidth={1.75} aria-hidden="true" />
+  </span>
+);
+
 /**
  * A metric tile: its name, area and summary, and on the first tiles its
  * value, change on last year and trend. With a number, the summary shows
@@ -739,26 +745,36 @@ function MetricTile({
   menu?: boolean;
 }) {
   const shown = metric?.short_name ?? label;
+  const figure = useFigure(target, value);
+  const card = `${CARD} flex-col items-start gap-1 py-3.5 ${menu ? "pr-11" : ""}`;
+  const title = metric?.short_name === undefined ? undefined : label;
+  // A button cannot sit inside a link, so here the name is the link and covers
+  // the tile, with the button above it.
+  if (figure.failure !== null)
+    return (
+      <div className={`${card} relative`}>
+        <TileIcon />
+        <span className="font-medium" title={title}>
+          <HrefLink href={href} className="after:absolute after:inset-0">
+            {shown}
+          </HrefLink>
+        </span>
+        {metric !== undefined && (
+          <span className="text-meta text-ink-muted">{metric.area}</span>
+        )}
+        <FailedFigure failure={figure.failure} label={shown} />
+      </div>
+    );
   return (
-    <HrefLink
-      href={href}
-      className={`${CARD} flex-col items-start gap-1 py-3.5 ${menu ? "pr-11" : ""}`}
-    >
-      <span className="grid size-8 place-items-center rounded-nav-item bg-accent-soft text-accent">
-        <ChartLine size={17} strokeWidth={1.75} aria-hidden="true" />
-      </span>
-      <span
-        className="font-medium"
-        title={metric?.short_name === undefined ? undefined : label}
-      >
+    <HrefLink href={href} className={card}>
+      <TileIcon />
+      <span className="font-medium" title={title}>
         {shown}
       </span>
       {metric !== undefined && (
         <span className="text-meta text-ink-muted">{metric.area}</span>
       )}
-      {value !== null && (
-        <PinnedFigure target={target} label={shown} place={value} />
-      )}
+      {value !== null && <PinnedFigure figure={figure} label={shown} />}
       {metric?.summary != null && metric.summary !== "" && (
         <span
           className={`line-clamp-2 text-meta text-ink-secondary ${value !== null ? "max-md:hidden" : ""}`}
