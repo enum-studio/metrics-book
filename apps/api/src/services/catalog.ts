@@ -383,10 +383,16 @@ export async function pageFigureNames(
   const text = await metricText(reader, allowed);
   const labels = new Map<string, string>();
   for (const row of rows) {
-    const attrs = nodeAttrs.parse(row.attrs);
-    const label = shortName(attrs, row.id, text).short_name;
-    if (!attrs.hidden && label !== undefined)
-      labels.set(row.id.slice("metric:".length), label);
+    // AML's `hidden` keeps a metric out of the catalog's lists and search, not
+    // off a page that draws it: a hidden metric's figure gets its short name
+    // as a listed one's does, under this same visibility. A metric the reader
+    // may not see has no row here, or a short name its words do not allow.
+    const label = shortName(
+      nodeAttrs.parse(row.attrs),
+      row.id,
+      text,
+    ).short_name;
+    if (label !== undefined) labels.set(row.id.slice("metric:".length), label);
   }
   return labels;
 }

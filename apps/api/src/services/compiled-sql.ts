@@ -159,13 +159,26 @@ export const nextUtcDayOf = (at: number) => {
   );
 };
 
+/** What the api reads of the catalog to tell whether SQL holds across days. */
+export type FixedCalendarCatalog = {
+  semanticSourceDigest?: string;
+  fixedCalendarSource?: boolean;
+  /**
+   * Whether a field is declared `type: 'text'`. A value filtered on it is
+   * data to compare, never a date or a time, so what it says cannot move
+   * with the clock. Unknown fields answer false: the value is judged as one
+   * on a date field is. Absent on a catalog built before the list existed.
+   */
+  textField?(field: string): boolean;
+};
+
 /**
  * The horizons a request's SQL holds through, read as a run reads them
  * (query.ts): on every day, or through one UTC day. Both false without the
  * served AML's digest or a source with a fixed calendar.
  */
 export function compiledSqlHorizon(
-  catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean },
+  catalog: FixedCalendarCatalog,
   aql: string,
   input: QueryTransforms | undefined,
 ): { anyDay: boolean; oneDay: boolean } {
@@ -173,17 +186,25 @@ export function compiledSqlHorizon(
     catalog.semanticSourceDigest !== undefined &&
     catalog.fixedCalendarSource === true;
   if (!fixed) return { anyDay: false, oneDay: false };
-  // Read from the AQL and its input alone, so a page's queries are read once.
+  // Read from the AQL, its input and the served source's digest (which says
+  // what a text field is), so a page's queries are read once per publish.
   // Kept by digest: a caller's long AQL costs the cache 64 characters.
   const key = createHash("sha256")
-    .update(JSON.stringify([input ?? null, aql]))
+    .update(
+      JSON.stringify([
+        input ?? null,
+        aql,
+        catalog.semanticSourceDigest ?? null,
+      ]),
+    )
     .digest("hex");
   const kept = horizons.get(key);
   if (kept) return { ...kept };
-  const anyDay = fixedPageDates(aql, input);
+  const textField: TextField = (field) => catalog.textField?.(field) === true;
+  const anyDay = fixedPageDates(aql, input, "any_day", textField);
   const horizon = {
     anyDay,
-    oneDay: anyDay || fixedPageDates(aql, input, "one_day"),
+    oneDay: anyDay || fixedPageDates(aql, input, "one_day", textField),
   };
   if (horizons.size >= HORIZONS_KEPT)
     horizons.delete(horizons.keys().next().value ?? "");
@@ -205,7 +226,7 @@ const horizons = new Map<string, { anyDay: boolean; oneDay: boolean }>();
 export type SqlKept = "every_day" | "utc_day" | "undated_only";
 
 export function sqlKept(
-  catalog: { semanticSourceDigest?: string; fixedCalendarSource?: boolean },
+  catalog: FixedCalendarCatalog,
   aql: string,
   input: QueryTransforms | undefined,
 ): SqlKept {
@@ -253,6 +274,9 @@ export const hasCalendarBound = (sql: string): boolean =>
 // same dates until midnight UTC. A window of hours or minutes, or anything not
 // classified here, never counts as either.
 export type DateHorizon = "any_day" | "one_day";
+
+/** Whether a qualified field is declared `type: 'text'` (FixedCalendarCatalog). */
+export type TextField = (field: string) => boolean;
 
 const SORT =
   /^([a-z_]\w*(?:\.[a-z_]\w*)?)\s+(?:asc|desc)(?:\s+nulls\s+(?:first|last))?$/iu;
@@ -397,6 +421,16 @@ const SUB_DAY_WORD =
 const DAY_WORD =
   /\b(?:today|yesterday|tomorrow|last|next|this|past|ago|previous|days?|weeks?|weekend|months?|quarters?|years?|fortnight|[wmqy]td|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu;
 
+// On a text field a value is the text the field is compared with. Two things
+// stay refused beside it: `@`, which AQL writes a date literal with, and a
+// word Postgres reads as the clock when the warehouse casts the literal to a
+// time: 'now', 'today', 'tomorrow' or 'yesterday' not beside a letter, as
+// calendar_replay_version refuses them in the source (semantic_source.py).
+const CLOCK_WORD = /(?<!\p{L})(?:now|today|tomorrow|yesterday)(?!\p{L})/iu;
+const fixedTextValue = (value: string | boolean) =>
+  typeof value === "boolean" ||
+  (!value.includes("@") && !CLOCK_WORD.test(value));
+
 const fixedValue = (value: string | boolean, horizon: DateHorizon) =>
   typeof value === "boolean" ||
   (!MIXED.test(value) &&
@@ -454,8 +488,19 @@ function wholeMeasures(text: string, horizon: DateHorizon): string {
   });
 }
 
-/** Whether a query's structured input adds no period the horizon cannot hold. */
-function fixedInput(input: QueryTransforms, horizon: DateHorizon): boolean {
+/**
+ * Whether a query's structured input adds no period the horizon cannot hold.
+ * A value filtered on a field declared `type: 'text'` is held whatever its
+ * letters and digits: anfra reads text on a date field as a time, never on a
+ * text field, where the value is the one the field is compared with. It
+ * stays in the key (compiledSqlKey hashes the whole input), so another value
+ * is another request with its own SQL.
+ */
+function fixedInput(
+  input: QueryTransforms,
+  horizon: DateHorizon,
+  textField?: TextField,
+): boolean {
   return (
     input.conditions.length === 0 &&
     input.filters.every(
@@ -465,7 +510,11 @@ function fixedInput(input: QueryTransforms, horizon: DateHorizon): boolean {
         filter.modifier === undefined &&
         filter.aggregation === undefined &&
         plainField(filter.field) &&
-        filter.values.every((value) => fixedValue(value, horizon)),
+        filter.values.every((value) =>
+          textField?.(filter.field) === true
+            ? fixedTextValue(value)
+            : fixedValue(value, horizon),
+        ),
     ) &&
     input.sorts.every((sort) => plainField(sort.field)) &&
     input.dateDrills.every(
@@ -482,8 +531,9 @@ export function fixedPageDates(
   aql: string,
   input: QueryTransforms | undefined,
   horizon: DateHorizon = "any_day",
+  textField?: TextField,
 ): boolean {
-  if (input && !fixedInput(input, horizon)) return false;
+  if (input && !fixedInput(input, horizon, textField)) return false;
   const lines = aql.trimStart().split("\n");
   // A table's segment column: a declaration line per segment ahead of the
   // explore, exactly as page-queries.ts segmentDimension writes it.

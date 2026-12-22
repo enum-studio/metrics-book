@@ -316,7 +316,7 @@ it("opens on the first split with each column's change beside it", async () => {
     // Under change_min in the comparison period: no percent to show.
     ["Malta", "30", "-", "10.0%", "0.0 pp"],
     // Nothing this period, so its sales are 0 and its rate has no value.
-    ["Norway", "0", "↓ 100.0%", "No value", "-"],
+    ["Norway", "0", "↓ 100.0%", "–", "-"],
     ["Total", "2,130", "↓ 11.4%", "14.0%", "0.0 pp"],
   ]);
   const outcomes = [

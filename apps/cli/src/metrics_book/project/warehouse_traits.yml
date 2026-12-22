@@ -3,6 +3,8 @@
 # it needs a database role of its own for them.
 # railway_target: the Railway build target can deploy it; Railway services share
 # no volume, so the warehouse must be a database every service reaches.
+# builds_in_stack: dbt builds and anfra queries run in the stack's own
+# Postgres, so mb sizing gives Postgres the build's share of the host's memory.
 # local_file (optional, false by default): the warehouse is a file on the build
 # volume, with no server, so it has no dbt secret, and only it keeps raw tables
 # in a lake beside its build file (pipeline.yml store: lake).
@@ -10,6 +12,7 @@ duckdb:
   gateway: false
   sync_reader_role: false
   railway_target: false
+  builds_in_stack: false
   local_file: true
   fixed_environment_names: []
   dbt_secret_names: []
@@ -17,18 +20,21 @@ postgres:
   gateway: false
   sync_reader_role: true
   railway_target: true
+  builds_in_stack: true
   fixed_environment_names: []
   dbt_secret_names: [DBT_ENV_SECRET_WAREHOUSE_PASSWORD]
 snowflake:
   gateway: true
   sync_reader_role: false
   railway_target: false
+  builds_in_stack: false
   fixed_environment_names: [SNOWFLAKE_DISABLE_PLATFORM_DETECTION]
   dbt_secret_names: [DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY]
 bigquery:
   gateway: true
   sync_reader_role: false
   railway_target: false
+  builds_in_stack: false
   fixed_environment_names: []
   dbt_secret_names:
     - DBT_ENV_SECRET_BIGQUERY_PRIVATE_KEY

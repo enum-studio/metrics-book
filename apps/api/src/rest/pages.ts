@@ -158,6 +158,23 @@ const shellAnswer = z.object({
    * first eight. Left out when there is none.
    */
   home_hidden: z.array(metric).optional(),
+  /**
+   * Each team's own key numbers from shell.yml, for the teams of the groups
+   * listed here, each number one the reader may see. They lead the home of
+   * whoever picks the team, and with no team picked, of a member of the first
+   * team listed, unless an admin curated the team's home. Left out when no
+   * such team has a number to show.
+   */
+  home_teams: z
+    .array(
+      z.object({
+        team: z.string(),
+        metrics: z.array(metric).min(1),
+        /** True when the reader is a person who holds the team's role. */
+        member: z.boolean(),
+      }),
+    )
+    .optional(),
   exports: exportsAnswer,
   csv: z.boolean(),
   /**

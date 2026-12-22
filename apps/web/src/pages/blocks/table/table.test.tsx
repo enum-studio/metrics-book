@@ -48,16 +48,17 @@ const show = (
   csv = true,
   records = true,
   descriptions?: Page["descriptions"],
+  inputs: Inputs = INPUTS,
 ) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       csv,
       ...(descriptions && { descriptions }),
-      sections: [{ blocks: [{ table: INPUTS }] }],
+      sections: [{ blocks: [{ table: inputs }] }],
     });
     client.setQueryData(
-      tableQuery(INPUTS, FILTERS, null, undefined, "person:viewer").queryKey,
+      tableQuery(inputs, FILTERS, null, undefined, "person:viewer").queryKey,
       {
         rows: ROWS,
         key: "shop.id",
@@ -1269,4 +1270,32 @@ it("draws a row's name as something to read when its value has a description", a
   );
   const described = [...document.querySelectorAll(".data-title .explained")];
   expect(described.map((each) => each.textContent)).toEqual(["Amber"]);
+});
+
+it("keeps a collapsed table behind View table on screen and in full in print", async () => {
+  await show(true, true, undefined, { ...INPUTS, screen: "collapsed" });
+  const toggle = button("View table");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.className).toContain("print:hidden");
+  // Named by the block's heading, beginning with the words it shows.
+  expect(toggle.getAttribute("aria-label")).toMatch(/^View table: ./u);
+  const panel = document.getElementById(
+    toggle.getAttribute("aria-controls") ?? "",
+  );
+  // Closed on screen, but still in the document and shown by the browser's print.
+  expect(panel?.className).toContain("hidden");
+  expect(panel?.className).toContain("print:block");
+  expect(panel?.querySelector("table")).not.toBeNull();
+  await click("View table");
+  expect(button("Hide table").getAttribute("aria-expanded")).toBe("true");
+  expect(panel?.className ?? "").not.toMatch(/(^| )hidden( |$)/u);
+});
+
+it("shows a table without screen: collapsed as it always did", async () => {
+  await show();
+  expect(
+    [...document.querySelectorAll("button")].some(
+      (each) => each.textContent === "View table",
+    ),
+  ).toBe(false);
 });

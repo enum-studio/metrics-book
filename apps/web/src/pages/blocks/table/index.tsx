@@ -1,5 +1,6 @@
 import { PictureChoice } from "../block-image";
 import { DownloadCsv, DownloadText } from "../download-csv";
+import { NoValue } from "../no-value";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
@@ -132,6 +133,7 @@ import {
   type Offered,
 } from "../drawn-marks";
 import { DrawnTable } from "./drawn";
+import { RowFilterButton, rowFilterValue, useRowFilter } from "./row-filter";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -243,6 +245,9 @@ function SplitTable({
   // A page drawn as a printed document: the table prints as a table, whole and in order.
   const print = usePrintMode();
   const preview = useContext(PreviewIdentity);
+  // `screen: collapsed` keeps the table behind a button on screen only.
+  const [viewing, setViewing] = useState(false);
+  const panel = useId();
   const staticGrouped = preview !== undefined && splits.length > 0;
   const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
@@ -329,6 +334,7 @@ function SplitTable({
   const nameOf = usePageNameOf();
   const labelOf = usePageLabelOf();
   const valueNames = usePageValueNames();
+  const filterRow = useRowFilter(inputs.filter, filters);
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
@@ -931,7 +937,7 @@ function SplitTable({
       const name = text(row[shownLabel]);
       // A row that opens a page has a link around it, which holds the keyboard
       // and a held finger; any other row's name is a button of its own.
-      const alone = rowPage(row) === null;
+      const alone = rowPage(row) === null && pressing(row) === undefined;
       return name === ""
         ? labelOf(text(row[column.name]), fieldOf(column.name), { alone })
         : labelOf(name, fieldOf(shownLabel), { alone });
@@ -1007,7 +1013,7 @@ function SplitTable({
         undefined
     )
       return labelOf(String(value), fieldOf(column.name), {
-        alone: rowPage(row) === null,
+        alone: rowPage(row) === null && pressing(row) === undefined,
       });
     if (column.bar && !asText) {
       const maximum = Math.max(
@@ -1044,9 +1050,11 @@ function SplitTable({
           </svg>
           <span className="shrink-0 whitespace-nowrap">
             <StatusChip status={formatStatus(number, format)}>
-              {number === null
-                ? formatted
-                : opens(row, column, index, drawn, groups)}
+              {number === null ? (
+                <NoValue />
+              ) : (
+                opens(row, column, index, drawn, groups)
+              )}
             </StatusChip>
           </span>
         </div>
@@ -1063,9 +1071,11 @@ function SplitTable({
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
         <StatusChip status={formatStatus(number, format)}>
-          {number === null
-            ? formatted
-            : opens(row, column, index, drawn, groups)}
+          {number === null ? (
+            <NoValue />
+          ) : (
+            opens(row, column, index, drawn, groups)
+          )}
         </StatusChip>
       </span>
     ) : index === 0 && formatted === "" ? (
@@ -1144,6 +1154,37 @@ function SplitTable({
     typeof inputs.link === "string"
       ? linkedPage(inputs.link, text(row[key]))
       : null;
+  /**
+   * What a press on a row's name does where the table narrows the page by it.
+   * A row that opens a page keeps its link, a drawing and a file offer no
+   * button, and a row without a value of its own, or whose value came masked,
+   * is no choice.
+   */
+  const pressing = (row: TableRow) => {
+    const rowsName = text(inputs.rows);
+    if (
+      typeof inputs.filter !== "string" ||
+      typeof inputs.link === "string" ||
+      script !== undefined ||
+      print !== null ||
+      pdf ||
+      preview !== undefined ||
+      answer.data.masked?.includes(rowsName) === true ||
+      withheld(declared[0]) !== undefined
+    )
+      return undefined;
+    return filterRow(rowFilterValue(row[rowsName]));
+  };
+  /** A row's cell, its name in the first column pressable where the table filters. */
+  const rowCell = (row: TableRow, column: TableColumn, index: number) => {
+    const shownCell = cell(row, column, index);
+    const filtering = index === 0 ? pressing(row) : undefined;
+    return filtering === undefined ? (
+      shownCell
+    ) : (
+      <RowFilterButton filter={filtering}>{shownCell}</RowFilterButton>
+    );
+  };
   const rowLink = (path: string, value: ReactNode, card = false) => (
     <Link
       className={card ? `link ${LINK_CARD_TARGET}` : "link"}
@@ -2376,7 +2417,7 @@ function SplitTable({
                   index === 0 && page !== null ? (
                     rowLink(page, cell(row, column, index), true)
                   ) : page === null ? (
-                    cell(row, column, index)
+                    rowCell(row, column, index)
                   ) : (
                     <RowPage key={column.name} value={page}>
                       {cell(row, column, index)}
@@ -2464,11 +2505,39 @@ function SplitTable({
       )}
     </div>
   );
+  // A page drawn as a printed document returned above, so this is the screen;
+  // a picture of the page (`preview`) shows the table whole.
+  const collapsed = inputs.screen === "collapsed" && preview === undefined;
   return (
     <LargeBlock {...frame}>
       {(whole) => (
         <>
-          {view(whole)}
+          {collapsed && !whole ? (
+            <div className="space-y-3">
+              <button
+                type="button"
+                className="mb-button print:hidden"
+                aria-expanded={viewing}
+                aria-controls={panel}
+                // Named by the block's own heading, which starts with the words
+                // the button shows.
+                aria-label={`${viewing ? "Hide" : "View"} table: ${frame.title}`}
+                onClick={() => {
+                  setViewing(!viewing);
+                }}
+              >
+                {viewing ? "Hide table" : "View table"}
+              </button>
+              <div
+                id={panel}
+                className={viewing ? undefined : "hidden print:block"}
+              >
+                {view(whole)}
+              </div>
+            </div>
+          ) : (
+            view(whole)
+          )}
           {!whole && action !== null && action.viewer === privateViewer && (
             <ActionDrawer
               viewer={action.viewer}

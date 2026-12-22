@@ -11,7 +11,11 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { partNames, tilesBreakDown } from "@metrics-book/charts/page-queries";
+import {
+  partNames,
+  tilesBreakDown,
+  tilesUndated,
+} from "@metrics-book/charts/page-queries";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -101,6 +105,7 @@ export const tileData = (
     descriptor,
     source,
     deferComparisonSpark,
+    tilesUndated(props.inputs),
   );
 
 /**
@@ -214,6 +219,7 @@ function Tile({
           ? comparisonSparkQuery(source)
           : undefined
       }
+      latest={tilesUndated(props.inputs)}
       data={descriptor === null ? undefined : data}
       error={descriptor === null ? null : error}
       brand={brand}
@@ -251,8 +257,11 @@ function TileView({
   comparisonRead,
   unfold: { breakdown, shown },
   order,
+  latest = false,
 }: {
   order: number;
+  /** The block reads without the page's period: the figure is the latest. */
+  latest?: boolean;
   metric: MetricRef;
   filters: PageFilters;
   parameter: Parameter;
@@ -515,6 +524,11 @@ function TileView({
             />
           )}
         </div>
+        {latest && (
+          <span data-kpi-latest className="text-meta text-ink-secondary">
+            Latest
+          </span>
+        )}
         {limited && about !== undefined && (
           <span
             data-figure-about
@@ -544,7 +558,9 @@ function TileView({
           toDate={toDate}
         />
       )}
-      {data.value !== null && (
+      {/* The rows behind a number are the period's: a figure of every date
+          has none the page can name exactly. */}
+      {data.value !== null && !latest && (
         <SeeRowsButton
           target={pageTarget(metric, { label, filters, parameter })}
         />
@@ -780,6 +796,7 @@ function GroupedTiles({
             ({ dataset, metric }) =>
               descriptors[`${dataset}.${metric}`] ?? null,
           ),
+      tilesUndated(props.inputs),
     ),
     enabled: viewer != null,
   });
@@ -795,6 +812,7 @@ function GroupedTiles({
       brand={brand}
       unfold={unfold(index)}
       order={index}
+      latest={tilesUndated(props.inputs)}
     />
   ));
 }

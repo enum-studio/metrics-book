@@ -58,6 +58,7 @@ from metrics_book_runner.warehouses import (
     QueryPlan,
     StoragePart,
     StorageReport,
+    SwitchOutcomeUnknownError,
     WarehouseChildMonitor,
     WarehouseError,
     WarehouseRefusal,
@@ -957,25 +958,33 @@ class BigQueryWarehouse(PruningWarehouse):
         for name in (*names, *dropped):
             cloud_sql.refuse_name(name)
         self._locks()
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            list(
-                pool.map(
-                    lambda name: driver.query(
-                        cloud_sql.bigquery_view(run_schema(run_id), name, SERVED_SCHEMA)
-                    ),
-                    names,
+        # From the first view on, the views can point at the new run while the
+        # marker still names the old one, so a failure leaves it unknown which
+        # run is served, whatever its kind: a lost lock, a timed out view.
+        try:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(
+                    pool.map(
+                        lambda name: driver.query(
+                            cloud_sql.bigquery_view(
+                                run_schema(run_id), name, SERVED_SCHEMA
+                            )
+                        ),
+                        names,
+                    )
                 )
-            )
-        for name in dropped:
+            for name in dropped:
+                self._locks()
+                driver.query(cloud_sql.bigquery_drop_view(SERVED_SCHEMA, name))
             self._locks()
-            driver.query(cloud_sql.bigquery_drop_view(SERVED_SCHEMA, name))
-        self._locks()
-        driver.query(
-            cloud_sql.bigquery_save_marker()
-            if any(table.name == "_MB_SERVED_RUN" for table in tables)
-            else cloud_sql.bigquery_create_marker(),
-            [bigquery.ScalarQueryParameter("run_id", "STRING", run_id)],
-        )
+            driver.query(
+                cloud_sql.bigquery_save_marker()
+                if any(table.name == "_MB_SERVED_RUN" for table in tables)
+                else cloud_sql.bigquery_create_marker(),
+                [bigquery.ScalarQueryParameter("run_id", "STRING", run_id)],
+            )
+        except Exception as error:
+            raise SwitchOutcomeUnknownError.after(error) from error
 
     def rollback_target(self) -> tuple[str, str]:
         driver = self._driver(OWNER_VARIABLE)

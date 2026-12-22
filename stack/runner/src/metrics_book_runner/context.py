@@ -25,7 +25,7 @@ from metrics_book.project import Project
 from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book.secrets import load_manifest, redact
 from metrics_book.secrets.manifest import SYNC_DESTINATION_NAME
-from metrics_book_runner import records
+from metrics_book_runner import records, step_memory
 from metrics_book_runner.descendants import (
     DescendantsSurvived,
     refuse_after_failure,
@@ -37,6 +37,7 @@ from metrics_book_runner.identity import (
     child_command,
     launch_child,
     run_child,
+    step_command,
 )
 from metrics_book_runner.lock import holds_run_locks
 from metrics_book_runner.refusals import StepRefusal
@@ -437,6 +438,7 @@ class JobContext:
         )
         started_at = datetime.now(UTC)
         start = time.monotonic()
+        memory_before = step_memory.memory_events(step_memory.CGROUP_ROOT)
         tail: deque[str] = deque(maxlen=TAIL_LINES)
         expires = None if timeout_seconds is None else start + timeout_seconds
         pending = ""
@@ -564,6 +566,15 @@ class JobContext:
             output_tail=self.redact("".join(tail)),
         )
         detail: dict[str, object] = {"exit_code": result.exit_code}
+        if caught is None and result.exit_code == step_memory.SIGKILL_EXIT_CODE:
+            caught = step_memory.out_of_memory(
+                name,
+                result.exit_code,
+                events_before=memory_before,
+                cgroup=step_memory.CGROUP_ROOT,
+                step_peak_bytes=result.peak_rss_bytes,
+                engine_limit=lambda: self.warehouse.engine_limit_mib(kind),
+            )
         if isinstance(caught, TimeoutError):
             detail["error"] = "step_timeout"
         elif isinstance(caught, (WarehouseRefusal, StepRefusal)):
@@ -689,7 +700,7 @@ class JobContext:
                 for index in reversed(range(len(commands))):
                     command, environment = commands[index], environments[index]
                     process = subprocess.Popen(
-                        child_command(command, maintenance=True),
+                        step_command(child_command(command, maintenance=True)),
                         stdin=pipes[index - 1][0] if index else subprocess.DEVNULL,
                         stdout=pipes[index][1]
                         if index < len(pipes)

@@ -139,6 +139,7 @@ import { createPins, createTargetResolver } from "./services/pins.js";
 import { createSavedPrune } from "./services/saved-prune.js";
 import { createHome } from "./services/home.js";
 import { createHiddenNumbers } from "./services/hidden-numbers.js";
+import { createEntityLookup } from "./services/entity-lookup.js";
 import { createTeamNumbers } from "./services/team-numbers.js";
 import { createRecents } from "./services/recents.js";
 import { createSaved } from "./services/saved.js";
@@ -502,6 +503,8 @@ const pageService = createPageService({
   catalogService,
   logger,
   hidden: hiddenNumbers,
+  // An entity page for a key its reader does not see answers as a missing page.
+  entities: createEntityLookup(() => queries, limiter),
 });
 const usageVisibility = createUsageVisibility({
   pool: limiterPool,

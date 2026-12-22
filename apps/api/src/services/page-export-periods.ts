@@ -58,7 +58,7 @@ export function sparkPeriods(
   const ranges = [weeks.range, ...(weeks.comparison ? [weeks.comparison] : [])];
   return sections.flatMap(({ blocks }) =>
     blocks.flatMap(({ kpi_tiles }) =>
-      kpi_tiles?.sparkline === true
+      kpi_tiles?.sparkline === true && kpi_tiles.period !== false
         ? [{ metrics: kpi_tiles.metrics ?? [], ranges }]
         : [],
     ),
@@ -77,7 +77,8 @@ const uniqueRanges = (ranges: readonly Range[]) => [
  * datasets of the metrics it draws. A custom block with `period: false` sets
  * its own days, so its datasets are pinned to no dates: the dataset, the page's
  * other filters, row rules and masks bound the export there as they do a
- * dataset with no date. So are the datasets of a table with `period: false`.
+ * dataset with no date. So are the datasets of a table or tiles with
+ * `period: false`.
  */
 export async function pageExportPeriods(
   principal: Principal,
@@ -117,6 +118,10 @@ export async function pageExportPeriods(
     if (table?.period === false)
       for (const { dataset } of [table, ...metricRefs(table)])
         if (typeof dataset === "string") undated.add(dataset);
+  // So do tiles with `period: false`: each figure and breakdown of every date.
+  for (const { kpi_tiles } of sections.flatMap(({ blocks }) => blocks))
+    if (kpi_tiles?.period === false)
+      for (const { dataset } of metricRefs(kpi_tiles)) undated.add(dataset);
   for (const { custom } of sections.flatMap(({ blocks }) => blocks))
     for (const dataset of custom?.datasets ?? [])
       (custom?.period === false ? ownDays : customDatasets).add(dataset);
