@@ -725,8 +725,10 @@ describe("a value filtered on a field declared text", () => {
     );
     // Without the list, or on a field it does not name, the key is judged as
     // a value on a date field is: a digit beside a letter could be a time.
+    // A catalog's list is part of its served source, so another list is
+    // another digest: the horizon is read per digest.
     const before = {
-      semanticSourceDigest: "a".repeat(64),
+      semanticSourceDigest: "d".repeat(64),
       fixedCalendarSource: true,
     };
     for (const [each, field] of [

@@ -315,11 +315,13 @@ test.each([
         .sql;
     const sql = await sqlFor(value);
     // The value stands in the SQL as the text it is, and the rest of the SQL
-    // is the other values' SQL, so nothing the value says reaches a date.
+    // is the other values' SQL, so nothing the value says reaches a date. A
+    // value of several words is written as a parenthesised literal,
+    // `= ('in 2 hrs')`: still one string, so the brackets are not compared.
+    const shape = (text: string, each: string) =>
+      text.replaceAll(each, "<value>").replaceAll("('<value>')", "'<value>'");
     expect(sql).toContain(value);
-    expect(sql.replaceAll(value, "<value>")).toBe(
-      (await sqlFor("DK")).replaceAll("DK", "<value>"),
-    );
+    expect(shape(sql, value)).toBe(shape(await sqlFor("DK"), "DK"));
     for (const day of recentDays(31))
       expect(sql, `the SQL holds ${day}`).not.toContain(day);
     await new Promise((resolve) => setTimeout(resolve, 1100));
