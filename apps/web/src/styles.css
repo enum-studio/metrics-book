@@ -662,6 +662,12 @@
     color: var(--mb-ink);
   }
 
+  /* A row lights up only where all of it opens something (link-card.css).
+     The kit's own table lights every row. */
+  .mb-table tbody tr:hover {
+    background: none;
+  }
+
   /* A table's Total row: bold over a rule, as a statement's subtotal. */
   .table tbody tr.table-total > * {
     @apply border-t border-t-ink-muted font-semibold text-ink;
@@ -674,10 +680,6 @@
 
   .table tbody:first-of-type th.table-group {
     @apply border-t-0 pt-3;
-  }
-
-  .table tbody tr:has(> th.table-group):hover {
-    background: none;
   }
 
   /* Groups that fold are rows of one list, so the last row of one is divided
@@ -743,10 +745,6 @@
 
     .data-table .table tbody > tr {
       @apply h-auto border-0 p-0;
-    }
-
-    .data-table .table tbody > tr:hover {
-      background: none;
     }
 
     .data-table .table tbody > tr.data-row {

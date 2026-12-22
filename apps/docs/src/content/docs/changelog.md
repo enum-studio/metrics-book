@@ -31,6 +31,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- A row lights up under the pointer only where a click anywhere on it opens something. Every row did, in tables, lists and the profit and loss.
 - A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.
