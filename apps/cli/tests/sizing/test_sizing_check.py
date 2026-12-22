@@ -291,19 +291,23 @@ def test_memory_drift_beyond_the_slack_is_reported() -> None:
     assert sizing.Compared(sizing.API_QUERY_SLOTS, "8", "9").file_behind
 
 
-def derived(memory_mib: int, cpus: int, usage_mib: int) -> dict[str, str]:
+def derived(
+    memory_mib: int, cpus: int, usage_mib: int, mode: str = "cap"
+) -> dict[str, str]:
     host = sizing.Host(memory_mib=memory_mib, cpus=cpus, source="docker info")
     result = sizing.size(
-        host, neighbours=[sizing.Neighbour("other", usage_mib, 0, "usage")]
+        host,
+        {"MB_STACK_CPU_MODE": mode},
+        neighbours=[sizing.Neighbour("other", usage_mib, 0, "usage")],
     )
     return result.variables()
 
 
 def compared_slots(
-    sized: dict[str, str], now: dict[str, str]
+    sized: dict[str, str], now: dict[str, str], mode: str = "cap"
 ) -> dict[str, sizing.Compared]:
     text = "".join(f"{name}={value}\n" for name, value in sized.items())
-    found = sizing.compare(now, sizing.HEADER + "\n" + text, {}, (), {}, None, "cap")
+    found = sizing.compare(now, sizing.HEADER + "\n" + text, {}, (), {}, None, mode)
     return {each.name: each for each in found}
 
 
@@ -320,22 +324,31 @@ def test_derived_slots_follow_the_sized_files_memory(
     assert not any(each.file_behind for each in found.values())
 
 
+@pytest.mark.parametrize("mode", ["cap", "share"])
 @pytest.mark.parametrize(
     ("memory", "cpus", "before", "after"),
     [
         (32768, 8, 1320, 1340),
-        (32768, 8, 1333, 1337),
-        (20000, 8, 2470, 2476),
-        (49152, 12, 3110, 3116),
+        (32768, 8, 1330, 1334),
+        (20000, 8, 2466, 2470),
+        (48000, 12, 3111, 3115),
     ],
 )
 def test_anfra_values_follow_the_sized_totals_across_a_process_boundary(
-    memory: int, cpus: int, before: int, after: int
+    memory: int, cpus: int, before: int, after: int, mode: str
 ) -> None:
-    sized = derived(memory, cpus, before)
-    now = derived(memory, cpus, after)
-    found = compared_slots(sized, now)
+    sized = derived(memory, cpus, before, mode)
+    now = derived(memory, cpus, after, mode)
+    found = compared_slots(sized, now, mode)
     assert not any(each.file_behind for each in found.values())
+
+
+@pytest.mark.parametrize("bad", ["x", "", "2.5"])
+def test_a_non_integer_sized_process_count_is_behind_not_a_crash(bad: str) -> None:
+    now = derived(32768, 8, 1300)
+    sized = {**now, sizing.ANFRA_PROCESSES: bad}
+    found = compared_slots(sized, now)
+    assert found[sizing.ANFRA_PROCESSES].file_behind
 
 
 def test_a_cpu_change_still_reports_the_derived_values() -> None:

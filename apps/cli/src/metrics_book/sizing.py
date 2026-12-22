@@ -471,6 +471,17 @@ def api_query_slots_max(processes: int) -> int:
     return API_QUERY_SLOTS_PER_LANE * max(PAGE_READ_LANES_MIN, processes)
 
 
+def anfra_process_cpus(cpus: float, processes: int, mode: str) -> float:
+    """One anfra process's cores: every core in share mode, where CPU weights
+    keep serving ahead; the cores split evenly and rounded down in cap mode."""
+    return cpus if mode == "share" else math.floor(cpus / processes * 100) / 100
+
+
+def anfra_process_memory(memory_mib: float, processes: int) -> int:
+    """One anfra process's memory: the total split evenly."""
+    return int(memory_mib) // processes
+
+
 def anfra_processes(memory_mib: float, cpus: float) -> int:
     """anfra processes for this memory and these cores: one per whole core, at
     most ANFRA_PROCESSES_MAX, each with at least ANFRA_PROCESS_MIN_MIB."""
@@ -964,7 +975,7 @@ def size(
             None,
         ),
         "process_memory_mib": Value(
-            int(anfra_memory) // processes,
+            anfra_process_memory(anfra_memory, processes),
             DEFAULT,
             "anfra's memory split evenly between its processes",
             ANFRA_PROCESS_MIN_MIB if processes > 1 else ANFRA.min_pin_mib,
@@ -972,11 +983,7 @@ def size(
             ANFRA.pin_memory,
         ),
         "process_cpus": Value(
-            (
-                anfra_cpus
-                if mode == "share"
-                else math.floor(anfra_cpus / processes * 100) / 100
-            ),
+            anfra_process_cpus(anfra_cpus, processes, mode),
             DEFAULT,
             "every one of anfra's cores in share mode, where CPU weights keep "
             "serving ahead; anfra's cores split evenly between its processes in "
@@ -1491,7 +1498,10 @@ def anfra_basis(
     cpus = cpus_number(expected[ANFRA.host_cpus], field=ANFRA.host_cpus)
     # Cap mode's per-process cores are the total split and rounded down.
     cores = cpus if cpu_mode == "share" else round(cpus * processes_now)
-    sized_processes = int(sized[ANFRA_PROCESSES])
+    try:
+        sized_processes = int(sized[ANFRA_PROCESSES])
+    except ValueError:
+        return None
     sized_each = memory_mib(sized[ANFRA.host_memory], field=ANFRA.host_memory)
     total = sized_each * sized_processes
     if abs(total - per_process * processes_now) > SIZING_MEMORY_SLACK_MIB:
@@ -1499,10 +1509,8 @@ def anfra_basis(
     processes = anfra_processes(total, cores)
     return {
         ANFRA_PROCESSES: str(processes),
-        ANFRA.host_memory: f"{total // processes}m",
-        ANFRA.host_cpus: cpus_text(
-            cores if cpu_mode == "share" else math.floor(cores / processes * 100) / 100
-        ),
+        ANFRA.host_memory: f"{anfra_process_memory(total, processes)}m",
+        ANFRA.host_cpus: cpus_text(anfra_process_cpus(cores, processes, cpu_mode)),
     }
 
 
@@ -1511,7 +1519,7 @@ def derived_basis(
     expected: Mapping[str, str],
     sized: Mapping[str, str],
     settings: Mapping[str, str],
-    cpu_mode: str = "share",
+    cpu_mode: str,
 ) -> str | None:
     """The value of a name derived from memory, worked out from the sized file's
     own memory when that memory is within the slack of what apply would write.
@@ -1610,8 +1618,8 @@ def compare(
     settings: Mapping[str, str],
     running: Iterable[Running],
     limits: Mapping[str, tuple[Limit, ...]],
-    environment: Mapping[str, tuple[str, ...]] | None = None,
-    cpu_mode: str = "share",
+    environment: Mapping[str, tuple[str, ...]] | None,
+    cpu_mode: str,
 ) -> tuple[Compared, ...]:
     """Every sized name, compared three ways. A container limit is what compose
     gives it: an operator's pin first, then the sized file, then the floor."""
