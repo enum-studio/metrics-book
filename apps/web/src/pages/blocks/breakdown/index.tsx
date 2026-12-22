@@ -164,9 +164,15 @@ export function useTileBreakdowns(
   });
 }
 
+/** A palette.css written before the tones existed has the palette's own colours. */
+const TONE_FILL = {
+  bad: "var(--mb-tone-bad, var(--mb-worse))",
+  watch: "var(--mb-tone-watch, var(--mb-cat-4))",
+  fine: "var(--mb-tone-fine, var(--mb-better))",
+};
 const colourOf = ({ colour, tone }: Part) =>
   tone !== undefined
-    ? `var(--mb-tone-${tone})`
+    ? TONE_FILL[tone]
     : colour < BREAKDOWN_SHOWN
       ? `var(--mb-cat-${String(colour + 1)})`
       : "var(--mb-ink-muted)";

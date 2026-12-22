@@ -1785,7 +1785,11 @@ it("draws a breakdown part's description to read and a state in its tone", async
       [...(sales?.querySelectorAll<HTMLElement>(".kpi-part-swatch") ?? [])].map(
         (each) => each.style.background,
       ),
-    ).toEqual(["var(--mb-cat-1)", "var(--mb-tone-watch)", "var(--mb-cat-3)"]);
+    ).toEqual([
+      "var(--mb-cat-1)",
+      "var(--mb-tone-watch, var(--mb-cat-4))",
+      "var(--mb-cat-3)",
+    ]);
     expect(sales?.querySelector(".value-tone")).toBeNull();
   } finally {
     // The choice is kept for the page: fold it again for the next test.

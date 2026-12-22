@@ -514,6 +514,12 @@ export default function CityBlock({
     if (!searching) setSearching(true);
     if (single.some(({ isPending }) => isPending))
       return <Loading what="the map" />;
+    // One that did not load may have places: that is a failure, not an empty map.
+    const unread = single.find(
+      ({ data, error }, at) =>
+        error !== null && data === undefined && refused[at] !== true,
+    );
+    if (unread !== undefined) return <BlockFailure error={unread.error} />;
     return (
       <BlockEmpty
         filtered

@@ -397,6 +397,26 @@ it("draws no world when no metric has a place to show", async () => {
   expect(document.querySelector("[data-streets], [data-plain]")).toBeNull();
 });
 
+it("says a metric did not load, not that there is nothing to show", async () => {
+  const failed = (client: QueryClient) => {
+    const { queryKey } = mapQuery(RATING, INPUTS, FILTERS, null, "current");
+    client.removeQueries({ queryKey });
+    client.setQueryDefaults(queryKey, { retry: false, retryOnMount: false });
+    client
+      .getQueryCache()
+      .build(client, { queryKey })
+      .setState({
+        status: "error",
+        error: new ApiError(500, "internal", "It broke."),
+        errorUpdatedAt: Date.now(),
+        errorUpdateCount: 1,
+        fetchStatus: "idle",
+      });
+  };
+  await show([], { seed: failed, drawn: "[data-block-unavailable]" });
+  expect(document.querySelector("[data-empty-state]")).toBeNull();
+});
+
 it("keeps the map while another of its metrics has a place", async () => {
   const none = (client: QueryClient) => {
     client.setQueryData(

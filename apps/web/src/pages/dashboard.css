@@ -268,13 +268,13 @@
   print-color-adjust: exact;
 }
 .value-tone[data-tone="bad"]::before {
-  background: var(--mb-tone-bad);
+  background: var(--mb-tone-bad, var(--mb-worse));
 }
 .value-tone[data-tone="watch"]::before {
-  background: var(--mb-tone-watch);
+  background: var(--mb-tone-watch, var(--mb-cat-4));
 }
 .value-tone[data-tone="fine"]::before {
-  background: var(--mb-tone-fine);
+  background: var(--mb-tone-fine, var(--mb-better));
 }
 
 .dashboard-section [data-block="prose"] {

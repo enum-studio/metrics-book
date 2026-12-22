@@ -501,6 +501,33 @@ it("orders a table by its first column in the project's order, unless it sorts b
   expect([4, 5, 6, 7].map(first)).toEqual(["Birch", "Cedar", "Aspen", "Alder"]);
 });
 
+it("marks a state in a column after the first, and no value that is none", async () => {
+  await showTables(
+    [
+      {
+        rows: "shop.name",
+        columns: [
+          { dimension: "shop.status" },
+          { metric: "sales", dataset: "shop" },
+        ],
+      },
+    ],
+    () =>
+      answerOf([
+        { "shop.name": "Aspen", "shop.status": "at_risk", sales: 3 },
+        { "shop.name": "Birch", "shop.status": "new", sales: 2 },
+      ]),
+    { "shop.status": { tones: { at_risk: "bad" } } },
+  );
+  expect(cells(0)[1]).toBe("At Risk");
+  expect(
+    [...document.querySelectorAll(".value-tone")].map((each) => [
+      each.textContent,
+      each.getAttribute("data-tone"),
+    ]),
+  ).toEqual([["At Risk", "bad"]]);
+});
+
 it("draws text and date metrics as text instead of failing the page", async () => {
   const inputs: Inputs = {
     rows: "shop.name",

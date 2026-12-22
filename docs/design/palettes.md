@@ -193,7 +193,8 @@ a card, and a reader who does not tell red from green sees one colour. The tones
 take the hues of the palette's `worse` and `better` around one amber, each at a
 lightness of its own (`status.tones`). Every pair keeps the distance the rules ask
 of neighbouring categories, 15 in full sight and 8 under protan and deutan, and
-each reads at 3:1 on `surface`. A brand whose two hues cannot keep that distance
+each reads at 3:1 on `surface` in every palette the core ships; a brand's own
+`surface` is not measured. A brand whose two hues cannot keep that distance
 gets the core's red and green. The value's name always stands beside the mark.
 `palette.css` and a `draw` script's frame carry them; a report's palette block
 leaves them out.
