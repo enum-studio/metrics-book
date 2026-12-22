@@ -15,17 +15,22 @@ Each release gets an entry here, newest first, with what it adds, what it change
 2. Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
 3. Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
 4. To go back, go back to the earlier core version whole, never the anfra image alone.
+5. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
+   `partial_build_view_skipped`. Add the views it names, or build everything once if it gives that
+   command. Nightly runs of the whole project and `state:modified+` are not affected.
 
 **Added**
 
 - An entity Page can show a small picture beside the name: set `image` in its `header:` to a dimension that holds one as text, such as `data:image/webp;base64,...`. The Page reads it last, and shows the name's initials where there is none ([Pages](/docs/guides/pages/)).
 - A palette can give the sidebar its own colours in each mode, under `sidebar`. A dark sidebar was drawn in dark mode's colours in light mode too, so a change to dark mode's cards also changed light mode. With its own colours neither mode borrows from the other. They may name the current item's ground and text (`selected`, `selected-ink`), and the sign-in page's brand panel follows a dark sidebar. A palette without `sidebar` looks as before.
 - `components.charts.tooltip: dark` draws a chart's tooltip dark in both modes. `inverse` turns it light in dark mode.
+- A guide's text can link to a page: `[Which products sell?](/pages/products/overview)`. `mb check` refuses a path that is not a page of the project and suggests the nearest one. A reader who may not open the page reads the words without the link.
 
 **Changed**
 
 - A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
+- A partial build that leaves out a view whose SQL changed stops before dbt builds anything (`partial_build_view_skipped`) and names the views to add. The warehouse kept the view's old SQL while the policy tag check read the new, so the check could clear a tag that the old view still showed ([#952](https://github.com/enum-studio/metrics-book/issues/952)).
 - After the upgrade, a block with nothing to show is one quiet line in place of a large box. It reads "Nothing in this period", or "Nothing to show" where the block does not follow the period, such as a table with `period: false` or figures without a date. While a filter is set it still reads "No data for these filters" and offers to clear them. On a Page with a `statement`, a section that holds only a `map` or a `pivot` without dates now stays, since the closing line says "in this period". You change nothing.
 - Dark mode, on pages without an inset: the phone's top bar and the filters have the page's colour instead of the cards'. A pivot's lowest value has the card's colour, so it no longer looks like a hole. An open "Hide breakdowns" is an outline instead of a filled button. Light mode is unchanged.
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.

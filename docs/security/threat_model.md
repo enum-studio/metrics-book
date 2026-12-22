@@ -1389,10 +1389,12 @@ file and grants no read or write operation.
   click in the app. The pages are the project's own, write nothing by opening
   and make their own access decision. The api also leaves a link out of what it
   sends a reader who may not open the page it names, on a tile, a table with its
-  splits and columns, a map, a script's block and an HTML app alike, so an open
-  page never names a closed one that way
-  (`services/page-links_security_test.ts`). The words of a page file or a script
-  are the project's own and are sent as written. The key, which a script may take from a row it read, then
+  splits and columns, a map, a prose text, a script's block and an HTML app alike,
+  so an open page never names a closed one that way
+  (`services/page-links_security_test.ts`). In a text the words of the link stay.
+  The api finds it by one spelling, `[words](/pages/<path>)`, and `mb check`
+  refuses every other (`pages.link_spelling`). The words of a page file or a script
+  are the project's own and are sent as written, a full web address among them. The key, which a script may take from a row it read, then
   stands in the reader's browser history and in the page request
   (`pages/blocks/custom/open_security_test.ts`).
   `block.choose` and, once a drawing has settled, `block.fit` need more than the
@@ -8027,6 +8029,21 @@ guard in Phase 7.
   A selected run builds the marts a sync sends, and one whose `exclude` names
   such a mart is refused (`partial_build_synced_mart_skipped`), so a sync's
   evidence is always its mart's own build and tests.
+  A selected run that leaves out a view whose compiled SQL changed is refused
+  before dbt builds (`partial_build_view_skipped`). The warehouse would run the
+  view's old SQL over the parents the run builds, while the policy tag check
+  traces the SQL this commit compiles, so it could clear a tag the old view still
+  carries. The worker takes dbt's comparison and adds the nodes that inline a
+  changed ephemeral model or read a parent under another name
+  (`baseline.with_changed_sql`). A view with no record of the SQL it was made with
+  is refused too, and so is a run whose select step got no answer from dbt. The
+  saved manifests say what the project made, not what the warehouse has, so the
+  policy tag check looks there: a model left out that is a table in the project and
+  still a view in the warehouse may hold every tag (`earlier_tags`). As for every
+  other answer of the select step, a project that lies there can hide its own view.
+  SQL that depends on an environment variable, on when or how dbt runs or on what a
+  macro reads from the warehouse at compile, and a source's `external_location`,
+  are not compared.
 Selectors reach dbt only from `mbr run --args`inside the jobs container, as
 one argv element each in dbt's selector syntax.
 The worker still opens catalogs it authored in protected config. It never

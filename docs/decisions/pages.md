@@ -890,6 +890,12 @@ PDF, PowerPoint, previews and Present draw neither the (?) nor the text. A (?)
 nobody can open is noise, and a list of footnotes would bring back the
 paragraphs the page was freed of.
 
+A `prose` text may also link a page, as `[words](/pages/<path>)`; a hint may not.
+The API takes the link out for a reader who may not open the page and leaves the
+words, since a question is worth reading without its answer. It finds the link by
+that one spelling, which `mb check` enforces, so it needs no Markdown parser and
+the page catalog no list. Stops being right when a second spelling is wanted.
+
 A hint takes links to metrics as `prose` does, and a link names a metric. The
 page catalog resolves those links at build (`hint_metrics`), and the API leaves
 out a hint whose linked metric belongs to a dataset the reader may not describe.

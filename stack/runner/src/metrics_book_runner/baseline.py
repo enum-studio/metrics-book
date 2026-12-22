@@ -16,6 +16,9 @@ A bundle holds its run's own manifest, and beside it `baseline`:
   last build failed or was cut off. They are left out of the manifest dbt
   compares with, so dbt sees them as new. The value says whether their table may
   hold rows.
+- `views`: the stale views that still hold the SQL that manifest gives them. Only
+  something upstream changed, so a later run may leave them out again
+  (left_out_views).
 - `versions`: for every other node a later one can read, the run that last built
   it from changed code or on changed upstream code. A node whose upstream has
   another version in the other bundle was built from other code, so it is stale:
@@ -39,6 +42,7 @@ import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import yaml
@@ -236,6 +240,8 @@ class Saved:
     versions: Mapping[str, str]
     settings: Mapping[str, str]
     earlier: Mapping[str, Any] | None = None
+    # The stale views whose SQL is still the manifest's.
+    views: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -250,6 +256,8 @@ class Baseline:
     versions: Mapping[str, str]
     # The digest of the vars this run reads.
     variables: str
+    # The stale views that still hold the SQL a bundle gives them.
+    views: Mapping[str, Saved] = MappingProxyType({})
 
     @property
     def served(self) -> str:
@@ -374,6 +382,10 @@ def saved(context: JobContext, run_id: str) -> Saved | None:
     earlier = held.get("earlier")
     if earlier is not None:
         settings_in(fields(earlier, {"run_id": str, "settings": dict})["settings"])
+    # A core before this field says nothing of them.
+    views = held.get("views", [])
+    if not isinstance(views, list) or not all(isinstance(id, str) for id in views):
+        raise ArtifactError("baseline views is incomplete")
     return Saved(
         run_id,
         manifest,
@@ -381,6 +393,7 @@ def saved(context: JobContext, run_id: str) -> Saved | None:
         held["versions"],
         settings_in(held["settings"]),
         earlier,
+        frozenset(views),
     )
 
 
@@ -482,6 +495,7 @@ def compose(
     latest_mart_ids = frozenset(manifest_mart_nodes(latest.manifest))
     kept: dict[str, Saved] = {}
     stale: dict[str, bool] = {}
+    views: dict[str, Saved] = {}
     nodes: dict[str, Mapping[str, Any]] = {}
 
     def drop(unique_id: str) -> None:
@@ -500,14 +514,22 @@ def compose(
                 continue
             if unique_id in half.stale or unique_id in moved:
                 stale[unique_id] = half.stale.get(unique_id, True)
+                # Everything a view that is no mart inlines is in its own half too.
+                if (
+                    unique_id in half.views
+                    and unique_id not in moved
+                    and (marts is latest or not is_mart)
+                ):
+                    views[unique_id] = half
             else:
                 kept[unique_id], nodes[unique_id] = half, node
     for building in cut_off:
         # The next build restores a mart, and nothing else. A node neither half
         # knows may have been built before the run died.
-        for unique_id in set(kept) if building is None else building:
+        for unique_id in kept.keys() | views if building is None else building:
             if unique_id in mart_ids:
                 continue
+            views.pop(unique_id, None)
             if unique_id in kept:
                 drop(unique_id)
             else:
@@ -535,6 +557,7 @@ def compose(
             if unique_id in half.versions
         },
         variables=variables,
+        views=views,
     )
 
 
@@ -561,6 +584,11 @@ def state_request(start: Baseline, folder: Path) -> dict[str, object]:
                     for unique_id, of in start.kept.items()
                     if of is half
                 },
+                "views": {
+                    unique_id: half.manifest[section_of(unique_id)][unique_id]
+                    for unique_id, of in start.views.items()
+                    if of is half
+                },
                 "macros": half.manifest["macros"],
                 "sources": half.manifest["sources"],
                 "columns": columns_of(half.manifest),
@@ -572,6 +600,80 @@ def state_request(start: Baseline, folder: Path) -> dict[str, object]:
     }
 
 
+def with_changed_sql(
+    start: Baseline, manifest: Mapping[str, Any], changed: Collection[str]
+) -> set[str]:
+    """The nodes whose compiled SQL changed. dbt says which changed themselves. A
+    node's SQL also holds the name of each parent's table, and the whole SQL of an
+    ephemeral parent, which has no table."""
+    nodes = dict(built_nodes(manifest))
+    found = set(changed)
+    readers: dict[str, list[str]] = {}
+    for unique_id, node in nodes.items():
+        parents = depends_on(node, "nodes") & nodes.keys()
+        for parent in parents:
+            readers.setdefault(parent, []).append(unique_id)
+        # A node of neither is new to dbt, so it is in changed.
+        half = start.kept.get(unique_id) or start.views.get(unique_id)
+        if half is not None and any(
+            table_of((half.manifest.get(section_of(parent)) or {}).get(parent, {}))
+            != table_of(nodes[parent])
+            for parent in parents
+        ):
+            found.add(unique_id)
+    pending = list(found)
+    while pending:
+        unique_id = pending.pop()
+        if materialized(nodes.get(unique_id, {})) == "ephemeral":
+            inlined = set(readers.get(unique_id, ())) - found
+            found |= inlined
+            pending += inlined
+    return found
+
+
+def table_of(node: Mapping[str, Any]) -> object:
+    return None if materialized(node) == "ephemeral" else node.get("relation_name")
+
+
+def left_out_views(
+    start: Baseline | None,
+    manifest: Mapping[str, Any],
+    building: Collection[str],
+    changed_sql: Collection[str] | None,
+) -> list[str]:
+    """The models, seeds and snapshots this build leaves out that are, or may
+    still be, a view with other SQL than this manifest gives them. The warehouse
+    runs a view's old SQL over the parents this build makes, while the policy tag
+    check traces the new SQL. What was a view and is a table now is still that view
+    until it is built, and so is what takes a view's name. changed_sql None is no
+    answer, which leaves every view in doubt.
+
+    A bundle says what the project made, not what the warehouse has. A view no
+    bundle names any more is for earlier_tags (jobs/policy_tag_lineage.py)."""
+    manifests = [manifest]
+    if start is not None:
+        manifests += [start.marts.manifest, start.latest.manifest]
+    stored = {
+        name
+        for each in manifests
+        for unique_id, node in built_nodes(each)
+        if materialized(node) == "view"
+        for name in (unique_id, node.get("relation_name"))
+        if name
+    }
+    return sorted(
+        unique_id
+        for unique_id, node in built_nodes(manifest)
+        # A unit test's name is free text, and it leaves no view.
+        if unique_id.split(".", 1)[0] in ("model", "seed", "snapshot")
+        and (unique_id in stored or node.get("relation_name") in stored)
+        and unique_id not in building
+        # Nothing reads its relation any more.
+        and materialized(node) != "ephemeral"
+        and (changed_sql is None or unique_id in changed_sql)
+    )
+
+
 def after_build(
     run_id: str,
     manifest: Mapping[str, Any],
@@ -581,14 +683,17 @@ def after_build(
     start: Baseline | None,
     building: Collection[str] | None,
     changed: Collection[str] | None,
+    changed_sql: Collection[str] | None = None,
 ) -> dict[str, object]:
     """What the run's bundle says about its own manifest, as if it is served.
 
     results is each node's status in run_results.json. building is what dbt was
     asked to build and changed what differed from start, with everything
-    downstream; None is every node."""
+    downstream; None is every node. changed_sql is what differed itself, None
+    where dbt was not asked."""
     validate(manifest)
     stale: dict[str, bool] = {}
+    views: list[str] = []
     versions: dict[str, str] = {}
     for unique_id, node in built_nodes(manifest):
         differed = start is None or changed is None or unique_id in changed
@@ -607,6 +712,15 @@ def after_build(
             stale[unique_id] = cut_off or (
                 start is not None and start.has_rows(unique_id)
             )
+            if (
+                materialized(node) == "view"
+                and (status is None or status in UNRUN_STATUSES)
+                and not cut_off
+                and start is not None
+                and changed_sql is not None
+                and unique_id not in changed_sql
+            ):
+                views.append(unique_id)
         elif unique_id.split(".", 1)[0] in READ_TYPES:
             carried = (
                 None if differed or start is None else start.versions.get(unique_id)
@@ -614,6 +728,7 @@ def after_build(
             versions[unique_id] = carried or run_id
     return {
         "stale": stale,
+        "views": views,
         "versions": versions,
         "settings": dict(settings),
         "earlier": None if start is None else start.latest.earlier,

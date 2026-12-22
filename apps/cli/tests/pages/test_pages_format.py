@@ -707,6 +707,33 @@ def test_prose_checks_term_links_and_ignores_code(page_project: Path) -> None:
     assert "cohort" in problem.suggestion
 
 
+def test_prose_links_a_page_of_the_project(page_project: Path) -> None:
+    def problems(text: str) -> list[tuple[str | None, str | None]]:
+        write_page(page_project, [{"prose": {"text": text}}])
+        return [(p.code, p.suggestion) for p in findings(page_project)]
+
+    assert problems("Read [the\n  guide](/pages/partners/overview).") == []
+    assert problems("Read [the guide](/pages/partners/overvew).") == [
+        ("pages.unknown_page", "partners/overview")
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[a](/pages/x 'title')",
+        "[a][x]\n\n[x]: /pages/x",
+        "[a [b]](/pages/x)",
+        "[a](</pages/x>)",
+        "`[a](/pages/x)`",
+        "\\[a](/pages/x)",
+    ],
+)
+def test_prose_links_a_page_in_one_spelling(page_project: Path, text: str) -> None:
+    write_page(page_project, [{"prose": {"text": text}}])
+    assert [p.code for p in findings(page_project)] == ["pages.link_spelling"]
+
+
 def test_deleted_and_dependent_definitions_select_semantic_check(
     page_project: Path,
 ) -> None:

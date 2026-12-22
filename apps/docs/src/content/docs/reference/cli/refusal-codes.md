@@ -112,6 +112,7 @@ and add a line under Changes. Do not delete the row.
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
+| `partial_build_view_skipped` | current |
 | `quality.documentation_missing` | current |
 | `quality.freshness_missing` | current |
 | `quality.manifest_unavailable` | current |
@@ -530,6 +531,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.hidden_dimension` | current |
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
+| `pages.link_spelling` | current |
 | `pages.link_self` | current |
 | `pages.link_draw` | current |
 | `pages.link_period_differs` | current |
@@ -1250,6 +1252,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.link_spelling` added. A `prose` text may link to a page as
+  `[words](/pages/<path>)`, and no other spelling passes. `pages.unknown_page`
+  also covers this link: a page of the project that opens without a key.
 - 2026-12-22: `build.uncommitted_files` added. `mb build` built uncommitted files into
   images stamped with the commit, and the worker takes that stamp for the same code.
   It now refuses them before any image is built.
