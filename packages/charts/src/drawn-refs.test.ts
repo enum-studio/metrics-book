@@ -26,6 +26,20 @@ describe("drawnRefsOf", () => {
     ).toEqual([sales("net_sales")]);
   });
 
+  it("takes the metrics a table lists as well, once each and at most 30 of them", () => {
+    expect(
+      drawnRefsOf("table", {
+        columns: [sales("net_sales")],
+        metrics: [sales("orders"), sales("net_sales")],
+      }),
+    ).toEqual([sales("net_sales"), sales("orders")]);
+    const many = Array.from({ length: 31 }, (_, index) => sales(`m${index}`));
+    expect(drawnRefsOf("table", { columns: [], metrics: many })).toHaveLength(
+      30,
+    );
+    expect(drawnRefsOf("table", { columns: [] })).toEqual([]);
+  });
+
   it("takes the lines of a statement, and nothing for a kind a drawing never reads", () => {
     expect(
       drawnRefsOf("profit_and_loss", {

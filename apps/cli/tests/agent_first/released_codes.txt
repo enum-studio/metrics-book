@@ -446,6 +446,8 @@ pages.table_breakdown_same
 pages.table_breakdown_unsupported
 pages.table_change
 pages.table_dataset
+pages.table_metrics_need_dataset
+pages.table_metrics_need_draw
 pages.table_period
 pages.table_sort
 pages.table_splits

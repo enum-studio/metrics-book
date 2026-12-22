@@ -1077,6 +1077,79 @@ def check_pages(
                     f"Add a column with the role {missing}, or remove this one",
                 )
 
+    def check_table_metrics(
+        document: Document, where: tuple[str | int, ...], inputs: dict[str, Any]
+    ) -> None:
+        """The metrics a drawn table lists besides its columns: the figures its
+        rows are, such as a row for each metric of a comparison. Each is a
+        metric of the dataset the table names, so a reader who may read the
+        table may be told of it, and no other."""
+        listed = inputs.get("metrics")
+        if not isinstance(listed, list):
+            return
+        if "draw" not in inputs:
+            refuse_at(
+                document,
+                (*where, "metrics"),
+                codes.PAGES_TABLE_METRICS_NEED_DRAW,
+                "metrics",
+                "The metrics a table lists are for a drawing to tell of: "
+                "the built-in table shows its metric columns",
+                "Add draw: <script> to the table, or remove metrics",
+            )
+            return
+        dataset = inputs.get("dataset")
+        if not isinstance(dataset, str):
+            refuse_at(
+                document,
+                (*where, "metrics"),
+                codes.PAGES_TABLE_METRICS_NEED_DATASET,
+                "metrics",
+                "A listed metric is one of the table's own dataset, which the "
+                "page file must say: a table without it takes the dataset of "
+                "its columns",
+                "Add dataset: <the dataset of the rows> to the table",
+            )
+            return
+        taken: dict[str, int] = {}
+        for k, entry in enumerate(listed):
+            name = str(entry)
+            of, _, metric_name = name.partition(".")
+            if of != dataset or dataset not in metric_datasets.get(metric_name, set()):
+                refuse_at(
+                    document,
+                    (*where, "metrics", k),
+                    codes.PAGES_UNKNOWN_METRIC,
+                    name,
+                    f"A table's listed metrics are metrics of its dataset, "
+                    f"written {dataset}.<metric>",
+                    (
+                        get_close_matches(
+                            name,
+                            sorted(
+                                f"{each}.{metric}"
+                                for metric, datasets in metric_datasets.items()
+                                for each in datasets
+                                if each == dataset
+                            ),
+                            n=1,
+                            cutoff=0,
+                        )
+                        or [f"Name a metric of {dataset}"]
+                    )[0],
+                )
+            elif name in taken:
+                refuse_at(
+                    document,
+                    (*where, "metrics", k),
+                    codes.PAGES_FIGURE_REPEATED,
+                    name,
+                    f"{name} is already named at metrics[{taken[name]}]",
+                    "Name each metric once",
+                )
+            else:
+                taken[name] = k
+
     def check_figures(
         document: Document,
         where: tuple[str | int, ...],
@@ -3018,6 +3091,7 @@ def check_pages(
                     check_figures(document, where, name, inputs)
                 if name == "table":
                     check_roles(document, where, inputs)
+                    check_table_metrics(document, where, inputs)
                 if name == "waterfall":
                     check_waterfall(document, where, inputs)
                 if name == "map":
