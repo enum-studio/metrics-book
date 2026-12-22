@@ -11,7 +11,7 @@ What it measures, from the app database and the runner's own artefacts only:
 - tests passing and models built, from the latest dbt build's recorded results;
 - inputs and sources loaded within their freshness target, from the load times
   the catalog records and the 36-hour rule of page freshness, or a source's own
-  declared `warn_after`;
+  declared `warn_after`; a frozen source's recorded load is always within it;
 - a metric's business owner, from `metric_owner`.
 
 A measured check's `detail` is fixed phrasing with counts and hours only. No
@@ -90,6 +90,8 @@ class Measures:
     built: frozenset[str] | None = None
     # raw_table id -> when it last loaded, as the catalog recorded it.
     loaded: Mapping[str, datetime] = field(default_factory=dict)
+    # raw_table ids whose source says it is frozen (pipeline.yml).
+    frozen: frozenset[str] = frozenset()
     # raw_table id -> its declared freshness target in hours.
     targets: Mapping[str, float] = field(default_factory=dict)
     # node id -> the node ids it reads, transitively.
@@ -154,7 +156,7 @@ def _within(node: str, measures: Measures) -> tuple[bool, float, float | None]:
     if loaded is None:
         return False, target, None
     age = max((measures.now - loaded).total_seconds() / 3600, 0.0)
-    return age <= target, target, age
+    return age <= target or node in measures.frozen, target, age
 
 
 def measure(kind: str, node: str, check: str, measures: Measures) -> tuple[float, str]:
@@ -179,6 +181,8 @@ def measure(kind: str, node: str, check: str, measures: Measures) -> tuple[float
         fresh, target, age = _within(node, measures)
         if age is None:
             return 0.0, f"no load recorded, target {_target(target)} hours"
+        if node in measures.frozen:
+            return 1.0, f"frozen, loaded {_hours(age)} hours ago"
         return (
             1.0 if fresh else 0.0,
             f"loaded {_hours(age)} hours ago, target {_target(target)}",
@@ -400,6 +404,14 @@ def loaded_at(connection: psycopg.Connection[Any]) -> dict[str, datetime]:
     return loaded
 
 
+def frozen_tables(connection: psycopg.Connection[Any]) -> frozenset[str]:
+    rows = connection.execute(
+        "select id from catalog_node where kind = 'raw_table' "
+        "and attrs @> '{\"frozen\": true}'::jsonb"
+    ).fetchall()
+    return frozenset(str(row[0]) for row in rows)
+
+
 def metric_owners(connection: psycopg.Connection[Any]) -> frozenset[str]:
     """The metric keys with a business owner, never who it is: jobs_rw may read
     that column and no other of metric_owner."""
@@ -422,6 +434,7 @@ def gather(context: JobContext, document: Mapping[str, Any]) -> Measures:
         tests=tests,
         built=built,
         loaded=loaded_at(connection),
+        frozen=frozen_tables(connection),
         targets=targets,
         upstream=upstream_of(
             connection,

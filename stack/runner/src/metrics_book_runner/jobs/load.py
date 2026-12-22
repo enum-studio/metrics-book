@@ -52,6 +52,7 @@ from dlt.extract import DltSource
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import load_project
+from metrics_book.project.pipelines import FILE as PIPELINE_SETTINGS
 from metrics_book.project.pipelines import (
     LAKE_STORE,
     PSEUDONYMIZE_KEY,
@@ -323,8 +324,13 @@ def load_packages(
                 }
                 if report.before_load:
                     detail["before_load"] = report.before_load
+                step = f"{package}.{report.name}"
+                if package_settings.frozen and warn_if_frozen_loads(
+                    context, package, step, report.tables
+                ):
+                    detail["frozen_source_loaded"] = True
                 context.record_step(
-                    f"{package}.{report.name}",
+                    step,
                     "dlt_resource",
                     started_at=datetime.fromisoformat(report.started_at),
                     wall_ms=report.wall_ms,
@@ -332,6 +338,34 @@ def load_packages(
                     rows=report.rows,
                     detail=detail,
                 )
+
+
+def warn_if_frozen_loads(
+    context: JobContext, package: str, step: str, tables: Mapping[str, int]
+) -> bool:
+    """Whether a resource of a source that says it is frozen brought rows again,
+    which the run's log then says: a page counts its inputs as never behind, so a
+    source that still loads must not carry the mark. Its first rows are the copy."""
+    if not any(tables.values()):
+        return False
+    before = context.connection.execute(
+        "select 1 from run_step s join run r on r.id = s.run_id "
+        "where s.kind = 'dlt_resource' and s.name = %s and s.status = 'passed' "
+        "and r.trigger <> 'bench' and exists (select 1 from jsonb_each("
+        "case when jsonb_typeof(s.detail->'tables') = 'object' "
+        "then s.detail->'tables' else '{}'::jsonb end) as t(name, rows) "
+        "where t.rows > '0'::jsonb) limit 1",
+        (step,),
+    ).fetchone()
+    if before is None:
+        return False
+    print(
+        f"mbr: pipelines.frozen_source_loaded: {step} brought new rows, and "
+        f"{PIPELINES_FOLDER}/{package}/{PIPELINE_SETTINGS} says it is frozen. "
+        "Remove frozen if the source still loads.",
+        file=sys.stderr,
+    )
+    return True
 
 
 def read_record_versions(
