@@ -69,6 +69,23 @@ describe("the address a tile's number opens", () => {
     );
   });
 
+  it("opens nothing while a filter is set that the opened page does not have", () => {
+    const without = { ...link, filters: { country: ["DK", "SE"], gift: [] } };
+    expect(
+      tileLinkSearch(without, shell, read({ channel: ["web"] }), null),
+    ).toBe(null);
+    // Listed but not set, it narrows nothing; set on a field the page takes
+    // under another name, it goes along.
+    expect(
+      tileLinkSearch(
+        without,
+        shell,
+        read({ channel: [], market: ["SE"] }),
+        null,
+      ),
+    ).toMatchObject({ country: "SE" });
+  });
+
   it("carries an entity page's key into the filter that takes it, and this page's currency", () => {
     const keyed = { ...link, filters: { customer: [] }, entity: "customer" };
     expect(

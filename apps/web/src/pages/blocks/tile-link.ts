@@ -66,7 +66,9 @@ const common = (lists: readonly (readonly string[] | undefined)[]) =>
  * - The period, the comparison and the currency get this page's own.
  *
  * Null where the number's group has no address: a promised value this page's
- * own filters leave out, or an entity page's key that is not there.
+ * own filters leave out, an entity page's key that is not there, or a filter
+ * set here on a field the opened page has no filter on. That page would show
+ * more than the number counts.
  */
 export function tileLinkSearch(
   link: TileLink,
@@ -86,6 +88,21 @@ export function tileLinkSearch(
         return values.length === 0 ? undefined : values;
       }),
     );
+  const taken = shell.flatMap((filter) =>
+    filter.kind === "dimension" &&
+    filter.dimension !== undefined &&
+    link.filters[filter.name] !== undefined
+      ? [filter.dimension]
+      : [],
+  );
+  const dropped = shell.some(
+    ({ name, kind, dimension }) =>
+      kind === "dimension" &&
+      dimension !== undefined &&
+      (filters.dimensions[name] ?? []).length > 0 &&
+      !taken.some((field) => sameField(field, dimension)),
+  );
+  if (dropped) return null;
   const search: Record<string, string | string[]> = {};
   for (const [name, promised] of Object.entries(link.filters)) {
     const filter = shell.find((each) => each.name === name);
