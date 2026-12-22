@@ -14,10 +14,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- dbt starts from the last build's parse. The worker keeps what the last passed build's dbt parsed and gives it to the next run of the same commit, so a run's dbt calls parse only what changed. On the example project such a parse took 5.9 s, not 16.5 s. The first run of a new commit, and of a new worker, parses the whole project, as before.
+- The phone's top bar has the side navigation's colour, `surface`, and no longer the page's. Beside a light rail it goes from `page` to `surface`; with a dark rail it matches the menu it opens.
+- With `components.page.inset: none`, Goals, the guides, the catalog and every other screen sit on the page colour, as dashboards and the home already did. In dark they no longer run together with the side navigation.
 - A page's sub pages in the sidebar start folded under it. They show while the reader is on the page or one of its sub pages, and the arrow beside the page shows them without opening it.
 
 **Fixed**
 
+- A Page keeps its freshness warning until new rows arrive. After a deploy of a new commit, between a chain's publish and its catalog job, after a `records_refresh` or after a rollback, the Page showed no freshness icon at all, so old data looked fine. A deploy now keeps every load date, and a newer publish keeps the last recorded dates until the catalog catches up. When no load date is on record, the Page shows the warning icon with "Load time unknown" and lists each input as "No load record". The same holds for `data_freshness` in `get_metric`, `get_dataset` and lineage: it lists the inputs with a null `loaded_at`, where it was left out before. A load of 0 rows still does not count as new data, and a load does not count for a model that a chain with a selection skipped, since the Page still shows its old rows.
 - When a large export runs anfra out of memory, exports and new questions work again in about 30 seconds in our test, not the 65 to 86 seconds measured before. The next large export can still do the same, and questions that need anfra fail while it restarts. A busy anfra that is slow to answer its health check still gets about a minute before it is restarted ([#962](https://github.com/enum-studio/metrics-book/issues/962)).
 
 ## 0.5.32 (2026-12-22)
