@@ -813,7 +813,8 @@ def test_a_saved_target_is_served_within_a_minute(
         assert stack.sql("jobs_rw", "metrics_book", REFRESHES) == []
         assert served_rows(stack, SAVED_TARGET) == []
         return
-    deadline = saved_at + SAVED_TARGET_SECONDS
+    # Past the bound it waits on, so a slow run still says where its time went.
+    deadline = saved_at + 3 * SAVED_TARGET_SECONDS
     while (
         not (rows := served_rows(stack, SAVED_TARGET)) and time.monotonic() < deadline
     ):
@@ -821,24 +822,29 @@ def test_a_saved_target_is_served_within_a_minute(
     seconds = round(time.monotonic() - saved_at, 1)
     record_property("saved_target_served_seconds", seconds)
     print(f"a saved target was served after {seconds} s")
+    print(
+        stack.sql(
+            "migrator",
+            "metrics_book",
+            "select q.requested_at, q.taken_at, q.completed_at, r.started_at, "
+            "r.finished_at, r.status, r.error, c.changed_at, c.version, "
+            "c.requested_version from record_publish_change c "
+            "left join job_request q on q.job = 'records_refresh' "
+            "left join run r on r.id = q.run_id where c.type = 'budget'",
+        )
+    )
+    refreshes = stack.sql("jobs_rw", "metrics_book", REFRESHES)
+    for refresh in refreshes:
+        for step in stack.steps(refresh["id"]) if refresh["id"] else ():
+            print(
+                f"  {step['kind']:<12} {step['name']:<40} {step['wall_ms']:>7} ms "
+                f"{step['status']}"
+            )
     assert [[Decimal(str(value)) for value in row] for row in rows] == [
         [Decimal("123456.78")]
     ], seconds
-    (refresh,) = stack.sql("jobs_rw", "metrics_book", REFRESHES)
-    # Where the time went, for the pull request: the wait before the run, then
-    # each of its steps.
-    (timeline,) = stack.sql(
-        "migrator",
-        "metrics_book",
-        "select extract(epoch from q.requested_at - c.changed_at) as asked_s, "
-        "extract(epoch from r.started_at - q.requested_at) as started_s, "
-        "extract(epoch from r.finished_at - r.started_at) as ran_s "
-        "from record_publish_change c, job_request q join run r on r.id = q.run_id "
-        "where c.type = 'budget' and q.job = 'records_refresh'",
-    )
-    print(f"a saved target: {timeline}")
-    for step in stack.steps(refresh["id"]):
-        print(f"  {step['kind']:<12} {step['name']:<40} {step['wall_ms']:>7} ms")
+    assert seconds < SAVED_TARGET_SECONDS
+    (refresh,) = refreshes
     assert (refresh["status"], refresh["trigger"], refresh["args"]) == (
         "passed",
         "schedule",
