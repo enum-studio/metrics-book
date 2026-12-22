@@ -64,6 +64,12 @@ export function periodWords(range: Range, comparison: Range | null) {
     : `${span(range)} against ${span(comparison)}`;
 }
 
+/** The guide period, as every guide figure's caption words it. */
+export function guidePeriodWords() {
+  const { range, comparison } = currentGuideRanges();
+  return periodWords(range, comparison);
+}
+
 /** One caption under a guide block with values, naming the period they cover. */
 export function PeriodCaption({
   range,

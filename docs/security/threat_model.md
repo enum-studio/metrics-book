@@ -5538,6 +5538,14 @@ the route in `apps/api/src/rest/pages.ts`.
   A picture's bearer reads its one block alone: the page read leaves every other
   block of the page out, so it plans and runs the queries of that block, and of
   an entity page's own header, only.
+  A guide's `equation`, `bridge` and `drivers` read terms their block does not
+  name, which may sit in other datasets. The export finds them as the person,
+  through the catalog's own visibility, and pins only the datasets that person
+  may query, each to its dates (`page-export-figures.ts`). A term outside them
+  is hidden from the renderer as from any reader who may not see it. Its bearer
+  reaches the bridge and drivers routes only for the exact metric and route a
+  block of the export draws (`explained_metrics`), and those routes read
+  through the catalog and query services with the export's own bounds.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and

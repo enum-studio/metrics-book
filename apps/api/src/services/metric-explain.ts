@@ -421,12 +421,37 @@ export function driverSentence(
   return `${flat} ${clauses.length ? `${clauses.join(", ")} and ${String(last)}` : String(last)}.`;
 }
 
+/**
+ * What a drivers answer reads beside its metric: the product's terms, or null
+ * when the caller may not see one of them, and the metrics that influence it.
+ */
+export function driverTerms(root: MetricEdges) {
+  const product = root.edges.find((edge) => edge.operator === "product");
+  return {
+    product,
+    visible: product === undefined ? null : visibleTerms(product),
+    influences: root.edges
+      .filter((edge) => edge.operator === "influences")
+      .flatMap((edge) => edge.children)
+      .slice(0, MAX_INFLUENCES),
+  };
+}
+
+/** The terms of a metric's sum an equation shows; none when the caller may not see one of them. */
+export const sumTerms = (root: MetricEdges): Visible[] => {
+  const edge = sumEdge(root);
+  return edge === undefined ? [] : (visibleTerms(edge) ?? []);
+};
+
 export async function explainDrivers(
   readers: ExplainReaders,
   root: MetricEdges,
   ranges: ExplainRanges,
 ): Promise<DriversAnswer> {
-  const product = root.edges.find((edge) => edge.operator === "product");
+  // A product with a term the caller may not see answers like the catalog:
+  // one hidden term and no split, since the result over the visible terms
+  // is the hidden one.
+  const { product, visible, influences: influenceTerms } = driverTerms(root);
   if (product === undefined)
     throw new ServiceError(
       400,
@@ -440,14 +465,6 @@ export async function explainDrivers(
           "Ask for a metric that is the parent of a product edge, such as net sales before refunds.",
       },
     );
-  // A product with a term the caller may not see answers like the catalog:
-  // one hidden term and no split, since the result over the visible terms
-  // is the hidden one.
-  const visible = visibleTerms(product);
-  const influenceTerms = root.edges
-    .filter((edge) => edge.operator === "influences")
-    .flatMap((edge) => edge.children)
-    .slice(0, MAX_INFLUENCES);
   const value = await valueReader(
     readers,
     [

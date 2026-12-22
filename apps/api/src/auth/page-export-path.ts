@@ -14,6 +14,7 @@ export function exportReadPath(
   page: string,
   datasets: readonly string[],
   ownerMetrics: readonly string[] = [],
+  explained: readonly string[] = [],
 ) {
   if (
     path.includes("..") ||
@@ -42,6 +43,19 @@ export function exportReadPath(
       path,
     )?.[1];
   if (dataset !== undefined) return datasets.includes(dataset);
+  // A guide's bridge or drivers: only of a metric one of the export's own
+  // blocks explains, never of any other metric of its datasets.
+  const explain =
+    /^\/api\/v1\/metrics\/([a-z][a-z0-9_]*)\/([a-z][a-z0-9_]*)\/(bridge|drivers)$/u.exec(
+      path,
+    );
+  if (explain !== null) {
+    const [, dataset = "", metric = "", kind = ""] = explain;
+    return (
+      datasets.includes(dataset) &&
+      explained.includes(`${dataset}.${metric}/${kind}`)
+    );
+  }
   const ownerMetric = parseOwnerReadPath(path);
   if (ownerMetric !== undefined) {
     const dataset = ownerMetric.split(".", 1)[0];

@@ -196,3 +196,37 @@ it.each([true, false])(
     ).toEqual(["Download image"]);
   },
 );
+
+it.each([
+  ["a guide's own period on a page without filters", "equation", [], true],
+  [
+    "the page's period where it has a filter bar",
+    "equation",
+    ["period"],
+    false,
+  ],
+  ["a bridge's own period on any page", "bridge", ["period"], true],
+])("names %s in an export", async (_, kind, filters, own) => {
+  await openAt("/pages/sales/overview?export=pptx", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      kind: "guide",
+      filters,
+      filter_definitions: filters.map((name) => ({
+        name,
+        kind: "period" as const,
+      })),
+      exports: ["pdf", "pptx"],
+      sections: [
+        {
+          blocks: [
+            { prose: { text: "How it adds up" } },
+            { [kind]: { metric: { dataset: "shop", metric: "sales" } } },
+          ],
+        },
+      ],
+    });
+  });
+  const dates = document.querySelector("[data-export-filters]")?.textContent;
+  expect(dates?.startsWith("Last 90 days against last year")).toBe(own);
+});
