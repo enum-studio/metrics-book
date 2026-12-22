@@ -1,6 +1,12 @@
 # Agent evals
 
 Compare coding agents on fresh standalone e-commerce projects with AGENTS.md alone and with skills installed by `mb skills sync`.
+
+**Before a paid Claude run, check the key's data retention.** The pinned model, Claude Opus 5.6, needs
+[30-day data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention). Under
+zero data retention its requests return a 400 error, unless Anthropic has cleared the key's organization
+or the key's workspace keeps data for 30 days.
+
 Run from a core checkout with Python, Node 24, uv, pnpm and Docker available:
 
 ```sh

@@ -1240,7 +1240,7 @@ assert common.strip() == b'.git'
 tools = pathlib.Path('/opt/eval-tools')
 locked = json.loads((tools / 'package-lock.json').read_text())
 assert locked['lockfileVersion'] == 3
-for package, version in {'@anthropic-ai/claude-code': '2.1.312',
+for package, version in {'@anthropic-ai/claude-code': '2.1.354',
         '@openai/codex': '0.160.0', 'pnpm': '11.17.0'}.items():
     installed = tools / 'node_modules' / package / 'package.json'
     assert json.loads(installed.read_text())['version'] == version

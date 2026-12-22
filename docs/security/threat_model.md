@@ -9478,10 +9478,18 @@ Unknown keys, including an own `__proto__`, are refused. Every other shape or ty
 is refused as `eval_request_refused` on `context_management` before forwarding.
 Server compaction could bill a second context window in one request.
 The pinned Codex sends no such key in the tool test. Watch the first real eval
-near auto-compaction for this refusal and record it. No allowed beta enables compaction by itself:
+near auto-compaction for this refusal and record it. The pinned Claude model
+is a Covered Model: Anthropic keeps its prompts and answers for 30 days, so the
+developer key's organization must allow that. The prompts carry
+the standalone sample project, whose data is synthetic. No allowed beta enables compaction by itself:
 [threshold compaction](https://platform.claude.com/docs/en/build-with-claude/compaction-threshold)
 requires an explicit edit and `compact-2026-01-12`, which is refused.
-On-demand `compact-2026-09-04` is refused too. The allowed
+On-demand `compact-2026-09-04` is refused too. The pinned Claude Code adds one
+beta outside its usual six, `fallback-credit-2026-06-01`, in two requests: the
+retry after a safety refusal, and its own compaction near the context limit.
+The proxy refuses it. After a safety refusal the run then ends with an error
+and counts as failed. A refused compaction is skipped and the run goes on.
+A stub run of 2.1.354 with no paid request showed both. The allowed
 `context-management-2025-06-27` beta supports
 [context clearing](https://platform.claude.com/docs/en/build-with-claude/context-editing).
 A body it cannot parse or re-encode gets a 400 on `body`.
