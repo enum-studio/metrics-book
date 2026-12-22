@@ -34,7 +34,12 @@ import { statementQuery } from "../statement/data";
 import { pivotPartQuery } from "../pivot/data";
 import { statementQuery as profitAndLossQuery } from "../profit-and-loss/data";
 import { trendAnnotations } from "../data";
-import { noteDays, trendRanges } from "../../filters";
+import {
+  noteDays,
+  trendComparisonName,
+  trendGrain,
+  trendRanges,
+} from "../../filters";
 import type { PreviewViewer } from "../../preview-context";
 import {
   partSource,
@@ -312,11 +317,28 @@ export const customDataQuery = (
         case "trend": {
           requireViewer(viewer);
           const ranges = trendRanges(inputs, props.filters);
+          // A trend by month compares a year earlier whatever the page's
+          // comparison, so a script cannot tell from `filters`: it is told.
+          const drawnOver = {
+            grain: ranges.grain,
+            range: ranges.range,
+            comparison:
+              inputs.compare === false || ranges.comparison === null
+                ? null
+                : {
+                    ...ranges.comparison,
+                    name: trendComparisonName(
+                      ranges.grain,
+                      props.filters.compare,
+                      trendGrain(inputs.grain, props.filters.range),
+                    ),
+                  },
+          };
           return {
             datasets: {},
             data: await Promise.all(
               metricRefs(inputs.metrics).map(async (ref, index) => {
-                const trend = await queryPart(
+                const answer = await queryPart(
                   client,
                   trendData(
                     ref,
@@ -328,6 +350,7 @@ export const customDataQuery = (
                   read,
                   signal,
                 );
+                const trend = { ...answer, ...drawnOver };
                 if (
                   viewer === null ||
                   viewer === "anonymous" ||

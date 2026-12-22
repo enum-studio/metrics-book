@@ -353,7 +353,12 @@ function SplitTable({
     if (column.change !== undefined)
       return `${heading(column.change.of, index)} ${against(filters.compare)}`;
     if (column.label !== undefined) return column.label;
-    if (column.kind !== "metric") return label(sortName(column, index));
+    if (column.kind !== "metric") {
+      // The dimension's own label, as the governed model gives it, then the
+      // field's name in words.
+      const shown = sortName(column, index);
+      return meanings.label(fieldOf(shown)) ?? label(shown);
+    }
     const metric = figureMetric(column.name);
     const governed = descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label;
     return shownName({ label: governed ?? null }, metric);
@@ -2267,7 +2272,7 @@ function SplitTable({
               )}
               {drawing !== null &&
                 !staticGrouped &&
-                inputs.sortable !== false &&
+                inputs.sortable === true &&
                 sortBy}
               {inputs.search === true && (
                 <input
@@ -2369,12 +2374,15 @@ function SplitTable({
                 </p>
               )}
               {loadingRecords && <Loading what="row records" />}
-              {stale === undefined ? (
-                <p className="text-meta text-ink-muted tabular-nums">
-                  {rowCount}
-                </p>
-              ) : (
+              {/* The drawing shows its own rows; only a search says how many match. */}
+              {stale !== undefined ? (
                 <Loading what="the table" />
+              ) : (
+                term !== "" && (
+                  <p className="text-meta text-ink-muted tabular-nums">
+                    {rowCount}
+                  </p>
+                )
               )}
             </>,
           )}

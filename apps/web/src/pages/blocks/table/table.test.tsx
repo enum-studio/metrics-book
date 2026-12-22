@@ -1152,7 +1152,7 @@ it("says what a heading means without reading anything, and the heading still so
         heading(index)?.querySelector(".data-heading .explained-name")
           ?.textContent,
     ),
-  ).toEqual(["Name", undefined, "Sales"]);
+  ).toEqual(["Shop", undefined, "Sales"]);
   const asked = vi.spyOn(globalThis, "fetch");
   const sort = heading(2)?.querySelector("button");
   expect(sort?.getAttribute("aria-description")).toBe(
@@ -1165,6 +1165,47 @@ it("says what a heading means without reading anything, and the heading still so
   expect(heading(2)?.getAttribute("aria-sort")).not.toBeNull();
   expect(asked).not.toHaveBeenCalled();
   asked.mockRestore();
+});
+
+it("heads the first column with the dimension's governed label, else the field's name in words", async () => {
+  const inputs: Inputs = {
+    ...PLAIN,
+    rows: "shop.id",
+    label: "shop.market_name",
+    columns: [{ dimension: "channel" }, { dimension: "status" }],
+  };
+  const show = (
+    dimensions: Record<string, { label: string | null; text: string }>,
+  ) =>
+    showTables(
+      [inputs],
+      () => ({
+        ...answerOf([
+          {
+            "shop.id": "p-1",
+            "shop.market_name": "UAE",
+            "shop.channel": "Web",
+            "shop.status": "Open",
+          },
+        ]),
+        key: "shop.id",
+      }),
+      {},
+      { viewer: "person:viewer", metrics: {}, dimensions },
+    );
+  const heads = () =>
+    [...document.querySelectorAll("thead th")].map((each) =>
+      each.textContent.trim(),
+    );
+  await show({
+    "shop.market_name": { label: "Heard from", text: "Where it began." },
+    "shop.channel": { label: "Sold through", text: "The channel." },
+  });
+  // The label where the model gives one; the name in words where it does not.
+  expect(heads()).toEqual(["Heard from", "Sold through", "Status"]);
+  document.body.replaceChildren();
+  await show({});
+  expect(heads()).toEqual(["Market name", "Channel", "Status"]);
 });
 
 it("explains the field the first column shows, and names a field as the catalog does, not as the page", async () => {

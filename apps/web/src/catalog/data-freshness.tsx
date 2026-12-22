@@ -1,7 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
 import { utcDateTime } from "../shell/dates";
-import { oldest, throughOf } from "../pages/freshness";
+import {
+  allFrozen,
+  FROZEN_NOTE,
+  loading,
+  oldest,
+  throughOf,
+} from "../pages/freshness";
 import type { LineageNode } from "./lineage/graph";
 
 type DataFreshness = NonNullable<LineageNode["data_freshness"]>;
@@ -34,6 +40,23 @@ export function dataThrough(freshness?: DataFreshness | null): string | null {
   return freshness ? throughOf(freshness.inputs) : null;
 }
 
+/**
+ * The day a metric's rows are whole up to, given the first day of its latest
+ * period with rows. A frozen copy counts only when no later period has any:
+ * rows after its end show that the metric went on without it.
+ */
+export function wholeThrough(
+  freshness: DataFreshness,
+  latest: string,
+): string | undefined {
+  const through = throughOf(freshness.inputs)?.slice(0, 10);
+  if (through === undefined) return undefined;
+  const copies = freshness.inputs.flatMap(({ frozen, loaded_at }) =>
+    frozen === true && loaded_at !== null ? [loaded_at.slice(0, 10)] : [],
+  );
+  return [through, ...copies.filter((day) => day >= latest)].sort()[0];
+}
+
 /** True when an input has no recorded load time. */
 export function hasUnrecordedLoad(freshness: DataFreshness) {
   return freshness.inputs.some((input) => input.loaded_at === null);
@@ -51,6 +74,7 @@ export function isKnownLate(
   now: number = Date.now(),
 ) {
   if (!freshness || targetHours === undefined) return false;
+  if (allFrozen(freshness.inputs)) return false;
   const loaded = oldest(freshness.inputs, "loaded_at");
   if (!loaded) return false;
   return now - Date.parse(loaded) > targetHours * 3_600_000;
@@ -64,9 +88,9 @@ export function FreshnessCardFacts({
   if (!freshness) return null;
   // The same rule as the page pill: source updates only when every input has one.
   const asOf = throughOf(freshness.inputs);
-  const byUpdate = freshness.inputs.every(
-    (input) => input.source_updated_at !== null,
-  );
+  const live = loading(freshness.inputs);
+  const byUpdate = live.every((input) => input.source_updated_at !== null);
+  const kind = live.length < freshness.inputs.length ? "live input" : "input";
   const whole =
     freshness.complete &&
     (byUpdate || freshness.inputs.every((input) => input.loaded_at !== null));
@@ -84,8 +108,8 @@ export function FreshnessCardFacts({
               ? "Oldest source update"
               : "Known source update"
             : whole
-              ? "Oldest input load"
-              : "Known input load"}{" "}
+              ? `Oldest ${kind} load`
+              : `Known ${kind} load`}{" "}
           <Timestamp value={asOf} short />
         </div>
       ) : (
@@ -174,6 +198,9 @@ export function DataFreshnessDetails({
             : "Upstream freshness could not be traced."}
         </p>
       )}
+      {freshness.inputs.some((input) => input.frozen) && (
+        <p className="mt-2 text-meta text-ink-muted">{FROZEN_NOTE}</p>
+      )}
       {!updatesComplete && (
         <p className="mt-2 text-meta text-ink-muted">
           Some inputs report when they were loaded. Their source update time is
@@ -199,7 +226,9 @@ export function DataFreshnessDetails({
                   {input.label}
                 </Link>
                 <span className="text-meta text-ink-secondary">
-                  Loaded{" "}
+                  {input.frozen && input.loaded_at
+                    ? "Frozen, through"
+                    : "Loaded"}{" "}
                   {input.loaded_at ? (
                     <Timestamp value={input.loaded_at} />
                   ) : (

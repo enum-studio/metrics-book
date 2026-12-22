@@ -56,10 +56,13 @@ export const scriptWithheld = () =>
  * never renamed, removed or given another meaning, so a script written against
  * an older version keeps drawing (docs/specs/2026-12-20-drawn-blocks-keep-their-block.md).
  */
-export const DRAWING_CONTRACT = "1.5";
+export const DRAWING_CONTRACT = "1.6";
 
-/** The least and most height a drawing may fit itself to, in pixels. */
-export const FIT_LEAST = 160;
+/**
+ * The least and most height a drawing may fit itself to, in pixels. The least
+ * is one line of text, so a single bar keeps no empty space below it.
+ */
+export const FIT_LEAST = 24;
 export const FIT_MOST = 2000;
 /**
  * How long after it starts, or after a new answer reaches it, a drawing may

@@ -102,7 +102,11 @@ stored (`entity_keys.worked_out`), the column has a dbt `relationships` test to
 the page's column with severity error and no `where`, `limit` or `error_if`
 (`entity_keys.untested`), and it carries no policy tag
 (`policy_tags.entity_key_tagged`). It gives nobody access: the page decides who
-may open it. `sort: net_sales` with `direction: asc` or `desc` sets the order the
+may open it.
+A dimension column is headed with the `label:` its model field has in the
+semantic model (a column's own `label:` on the page comes first), else with the
+field's name in words; the same words head it in `get_page`. The CSV keeps
+names. `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
 dimension A to Z. A text or date metric, such as a status or latest order date,
 shows as text. A table or pivot column that reaches 10,000 shows its amounts
@@ -149,10 +153,11 @@ A drawn table's script text and its `metrics` list go to every reader of the
 block, so name no metric there that only some readers may see; write no secret in
 either, as for a `custom` block's `settings`.
 
-A drawn table has one Sort by control, above the drawing; the Total row's
-headings below it name the columns and sort nothing. `sortable: false` takes the
-control away, for a table whose rows are few or in one meaningful order: they
-come in the order of `sort` and `direction`. A metric with no total reads `–` in
+A drawn table shows no Sort by control and no row count: its rows come in the
+order of `sort` and `direction`, and the Total row's headings sort nothing.
+`sortable: true` puts one Sort by control above the drawing of a script that
+listens, for a long list a reader reorders; `sortable: false` also refuses a sort
+the script asks for with `mb.choose`. A search says how many rows match. A metric with no total reads `–` in
 that row.
 
 `screen: collapsed` keeps a table out of the way on screen: it sits behind a

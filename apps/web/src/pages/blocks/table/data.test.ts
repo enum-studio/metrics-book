@@ -1036,7 +1036,7 @@ it("breaks ties on every other dimension when an anonymous table is cut", async 
       {
         rows: "orders.channel",
         columns: ["orders.channel"],
-        link: "orders/[id]",
+        link: "orders/[channel]",
       },
       pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
       null,

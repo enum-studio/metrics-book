@@ -127,13 +127,14 @@ def test_a_metric_named_twice_is_refused_by_the_schema(project: Path) -> None:
     assert found.field == "sections.0.blocks.0.table.metrics"
 
 
-def test_a_drawn_table_may_turn_the_sort_control_off(project: Path) -> None:
+def test_a_drawn_table_says_whether_it_has_a_sort_control(project: Path) -> None:
     assert findings(project, table(sortable=False)) == []
     catalog = json.loads(page_catalog_json(project))
     inputs = next(p for p in catalog["pages"] if p["path"] == "sales/overview")[
         "sections"
     ][0]["blocks"][0]["table"]
     assert inputs["sortable"] is False
-    [found] = findings(project, table(sortable=True))
+    assert findings(project, table(sortable=True)) == []
+    [found] = findings(project, table(sortable="yes"))
     assert found.code == "semantic_document"
     assert found.field.endswith("table.sortable")
