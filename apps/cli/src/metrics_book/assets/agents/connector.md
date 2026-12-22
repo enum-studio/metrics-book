@@ -10,7 +10,10 @@ definitions and data. Start with `search` (`query`, optional `kinds`,
 `include_templates`, `limit`: 10 by default, at most 50). It returns small
 anchors with ids. Read `mode` and `notice`: words-only search may miss a
 match by meaning. Include templates when looking for something to reuse.
-The kind `page` finds reports by title and by the question they answer.
+The kind `page` finds reports by title and by the question they answer. The kind
+`entity` finds one partner, store or client by name: `get_page` opens it by its id
+without `entity:`. `unsearched` lists what could not be searched by name, so a name
+missing there may still exist.
 
 Read details with `get_metric` and `get_term` by search name, alias or id,
 and `get_dataset` by dataset name. Use dataset-qualified metric names to

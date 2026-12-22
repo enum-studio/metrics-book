@@ -106,6 +106,7 @@ const PAGE: Page = {
     header: {
       dataset: "shop",
       status: "shop.season",
+      ...(ASKED.has("image") && { image: "shop.photo" }),
       facts: [
         { dimension: "shop.brand" },
         { dimension: "shop.supplier_email", label: "Supplier" },

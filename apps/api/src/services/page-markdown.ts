@@ -1417,11 +1417,11 @@ export function createPageMarkdown(deps: Deps) {
         value === null ? "" : pivotText(value, "0.0%", deps.brand);
       const nameOf = (line: (typeof lines)[number]) =>
         line.label ?? details[line.index]?.label ?? line.ref?.metric ?? "";
-      // A rate's change is in points of the rate: 0.012 reads +1.2 pt.
+      // A rate's change is in points of the rate: 0.012 reads +1.2 pp, as on the tiles.
       const points = (value: number | null) =>
         value === null
           ? ""
-          : `${value > 0 ? "+" : ""}${pivotText(value * 100, "0.0", deps.brand)} pt`;
+          : `${value > 0 ? "+" : ""}${pivotText(value * 100, "0.0", deps.brand)} pp`;
       const width =
         1 +
         columns.length +

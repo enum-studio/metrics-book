@@ -326,6 +326,14 @@ Tests: `apps/api/src/auth/anonymous_security_test.ts` and
 
 Crossing: people's browsers, MCP clients, the CLI and service accounts.
 
+Search also finds the entities of entity pages by name. It holds no names: each
+search reads every list through the query service as the reader, so Cerbos, row
+rules, masking and the audit apply, and `keepRows` then drops the rows that do
+not match before any is stored. A list that touches a policy tag is never
+searched, for any reader. A page, dataset, row or tagged list the reader may not
+see answers exactly as a name nobody has
+(`apps/api/src/services/search-names_security_test.ts`).
+
 Catalog, tree, lineage, search, dataset-describe and report metadata text share
 one tokeniser and per-snapshot Set lookups. A report's `answers` is its
 description's first sentence, redacted as the description is, for both REST
@@ -1391,7 +1399,9 @@ file and grants no read or write operation.
   sends a reader who may not open the page it names, on a tile, a table with its
   splits and columns, a map, a prose text, a script's block and an HTML app alike,
   so an open page never names a closed one that way
-  (`services/page-links_security_test.ts`). In a text the words of the link stay.
+  (`services/page-links_security_test.ts`). A table whose rows depended on such a
+  link keeps `keyed`, which shows the reader that a link was left out, and not
+  which page it opened. In a text the words of the link stay.
   The api finds it by one spelling, `[words](/pages/<path>)`, and `mb check`
   refuses every other (`pages.link_spelling`). The words of a page file or a script
   are the project's own and are sent as written, a full web address among them. The key, which a script may take from a row it read, then
@@ -12437,7 +12447,7 @@ entity keys the requester may see passes a `RowScopeCheck` receipt that only
 `visibleEntityKeys` in `apps/api/src/services/row-scope.ts` mints, for one
 principal, dataset and entity-key query; the query service honours it once
 and ignores a forged one. What an entity page says of its entity, the name,
-status and facts at its top and in its printed statement, passes
+status, facts and picture at its top and in its printed statement, passes
 `boundByExport: "entity"`. The export records each of those queries whole when
 it is asked for (`entityReads`): its dataset, its AQL, built from the page's
 reviewed definition, and its filters, which always hold the entity's. The AQL

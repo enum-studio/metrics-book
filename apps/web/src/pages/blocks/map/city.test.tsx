@@ -395,6 +395,9 @@ it("shows all remaining points when a filter empties every named place", async (
 it("draws no world when no metric has a place to show", async () => {
   await show([], { drawn: "[data-empty-state]" });
   expect(document.querySelector("[data-streets], [data-plain]")).toBeNull();
+  expect(document.querySelector("[data-empty-state]")?.textContent).toBe(
+    "Nothing in this period",
+  );
 });
 
 it("says a metric did not load, not that there is nothing to show", async () => {

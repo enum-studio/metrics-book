@@ -950,6 +950,24 @@ describe("a page's blocks as asks", () => {
       range,
       input: scoped,
     });
+    // Its picture is the page's last read, by the entity alone.
+    const pictured = await pageAsks(
+      context(blocks, {
+        parameter,
+        header: { ...header, image: "photos.photo" },
+      }),
+      lookups,
+    );
+    expect(pictured.asks.filter(({ part }) => part !== "image")).toEqual(asks);
+    expect(pictured.asks.find(({ part }) => part === "image")).toMatchObject({
+      block: "header",
+      priority: 2,
+      dataset: "sales",
+      aql: "explore { dimensions { entity_key: orders.id, value_0: photos.photo } }",
+      limit: 2,
+      input: { ...scoped, filters: scoped.filters.slice(1) },
+      entityRead: true,
+    });
     // An export's queries all carry its filters.
     const exported = await pageAsks(
       context(blocks, { parameter, header, exported: true }),

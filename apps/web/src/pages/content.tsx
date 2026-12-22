@@ -62,6 +62,7 @@ import { BlockReachScope } from "./reach";
 import { useLayoutWidth } from "./layout/width";
 import { TitlePart } from "./layout/title-part";
 import { PreviewIdentity } from "./preview-context";
+import { Narrowed } from "./use-filters";
 import {
   PrintMode,
   PdfLayout,
@@ -885,204 +886,216 @@ function PageBody({
     <CsvScope>
       <PageDefinition.Provider value={page}>
         <PictureSheet.Provider value={picture}>
-          <HintsDrawn.Provider
-            value={
-              exportFormat === undefined && print === null && only === undefined
-            }
-          >
-            <div
-              className={guide ? "guide-reading" : "contents"}
-              data-pdf={exportFormat === "pdf" ? "" : undefined}
-              data-picture={picture === undefined ? undefined : ""}
-              data-print={print === null ? undefined : ""}
+          <Narrowed.Provider value={filters.input.filters.length > 0}>
+            <HintsDrawn.Provider
+              value={
+                exportFormat === undefined &&
+                print === null &&
+                only === undefined
+              }
             >
-              {guide && <OnThisPage entries={contents} folded={false} />}
               <div
-                className={
-                  guide ? "guide-main" : fill ? "fill-page" : "contents"
-                }
+                className={guide ? "guide-reading" : "contents"}
+                data-pdf={exportFormat === "pdf" ? "" : undefined}
+                data-picture={picture === undefined ? undefined : ""}
+                data-print={print === null ? undefined : ""}
               >
-                <span hidden data-export-filters>
-                  {filterWords.join("; ")}
-                </span>
-                {order.map((piece) => (
-                  <Fragment key={piece}>
-                    {piece === "filters" && !filtersInHead && controls}
-                    {piece === "tabs" && !tabsInHead && tabs}
-                    {piece === "head" && (
-                      <header
-                        data-dashboard-heading={
-                          dashboard && !bar ? "" : undefined
-                        }
-                        data-tabs-beside={
-                          tabsInHead && !bar && placed.tabs === "beside"
-                            ? ""
-                            : undefined
-                        }
-                        className={[
-                          bar
-                            ? "fill-bar"
-                            : controls === undefined
-                              ? "mb-(--density-gap)"
-                              : guide
-                                ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-                                : "page-head",
-                          headRow?.classes,
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                        data-mb-row={headRow?.name}
-                        data-title-size={headTitle?.size}
-                        data-crumb={headTitle?.crumb}
-                      >
+                {guide && <OnThisPage entries={contents} folded={false} />}
+                <div
+                  className={
+                    guide ? "guide-main" : fill ? "fill-page" : "contents"
+                  }
+                >
+                  <span hidden data-export-filters>
+                    {filterWords.join("; ")}
+                  </span>
+                  {order.map((piece) => (
+                    <Fragment key={piece}>
+                      {piece === "filters" && !filtersInHead && controls}
+                      {piece === "tabs" && !tabsInHead && tabs}
+                      {piece === "head" && (
+                        <header
+                          data-dashboard-heading={
+                            dashboard && !bar ? "" : undefined
+                          }
+                          data-tabs-beside={
+                            tabsInHead && !bar && placed.tabs === "beside"
+                              ? ""
+                              : undefined
+                          }
+                          className={[
+                            bar
+                              ? "fill-bar"
+                              : controls === undefined
+                                ? "mb-(--density-gap)"
+                                : guide
+                                  ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                                  : "page-head",
+                            headRow?.classes,
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                          data-mb-row={headRow?.name}
+                          data-title-size={headTitle?.size}
+                          data-crumb={headTitle?.crumb}
+                        >
+                          <div
+                            className={
+                              bar
+                                ? "fill-title"
+                                : guide
+                                  ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                                  : "page-head-title"
+                            }
+                          >
+                            {title}
+                          </div>
+                          {headerActions}
+                          {tabsInHead && tabs}
+                          {filtersInHead && controls}
+                        </header>
+                      )}
+                    </Fragment>
+                  ))}
+                  {waiting}
+                  {waiting === undefined && selectedSections.length === 0 && (
+                    <EmptyState title="This page has no sections">
+                      Add a section to the page's file to show something here.
+                    </EmptyState>
+                  )}
+                  {waiting === undefined && sections.length > 0 && (
+                    <EntityApplies
+                      page={page}
+                      filters={filters}
+                      exported={
+                        exportFormat === "pdf" || exportFormat === "pptx"
+                      }
+                    >
+                      <PageFailureNotices>
                         <div
                           className={
-                            bar
-                              ? "fill-title"
-                              : guide
-                                ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
-                                : "page-head-title"
+                            guide
+                              ? "block-stack prose flex flex-col"
+                              : `block-stack flex flex-col ${reports === null ? "" : "relative"}`
                           }
                         >
-                          {title}
+                          <Say.Provider value={reports?.say}>
+                            {sections.map((section) => (
+                              <PictureSection.Provider
+                                key={JSON.stringify([
+                                  page.path,
+                                  section.title,
+                                  section.index,
+                                ])}
+                                value={section.title}
+                              >
+                                <ReportSection
+                                  id={`${page.path} ${String(section.index)}`}
+                                  breakdowns={section.blocks.some(({ block }) =>
+                                    tilesBreakDown(inputsOf(block.kpi_tiles)),
+                                  )}
+                                  title={section.title}
+                                  hint={section.hint}
+                                  anchor={anchors.get(section.index)}
+                                  left={left.empty.has(section.index)}
+                                  held={left.held.has(section.index)}
+                                  dashboard={dashboard}
+                                  guide={guide}
+                                  interactive={
+                                    !guide &&
+                                    controls !== undefined &&
+                                    exportFormat === undefined
+                                  }
+                                >
+                                  {sectionRows(section, dashboard).map(
+                                    (row) => {
+                                      const rendered = row.blocks.map(
+                                        ({ name, inputs, index }) => (
+                                          <PageBlock
+                                            key={`${name}${String(index)}`}
+                                            blocks={blocks}
+                                            name={name}
+                                            inputs={inputs}
+                                            place={{
+                                              section: section.index,
+                                              block: index,
+                                            }}
+                                            metricSearch={metricSearch}
+                                            areas={page.areas}
+                                            recordTypes={page.record_types}
+                                            hasNaming={hasNaming}
+                                            filters={filters}
+                                            filtered={page.filters.length > 0}
+                                            parameter={parameter}
+                                            theme={theme}
+                                            actions={actions}
+                                          />
+                                        ),
+                                      );
+                                      // A grid of one block's tiles is that block's
+                                      // picture; tiles of several blocks are no one block.
+                                      const [alone, ...others] = row.blocks;
+                                      const gridPicture =
+                                        alone !== undefined &&
+                                        others.length === 0 &&
+                                        picturable(
+                                          page,
+                                          alone.name,
+                                          alone.inputs,
+                                        )
+                                          ? {
+                                              place: `${String(section.index)}.${String(alone.index)}`,
+                                              name: section.title ?? "Numbers",
+                                            }
+                                          : undefined;
+                                      return row.metrics > 0 ? (
+                                        // Tiles that share a grid share one download.
+                                        <BlockCsv
+                                          key={row.key}
+                                          name={section.title ?? "Numbers"}
+                                          inputs={NO_INPUTS}
+                                          picture={gridPicture}
+                                          className="col-span-full -mb-2"
+                                        >
+                                          <DashboardRow metrics={row.metrics}>
+                                            {rendered}
+                                          </DashboardRow>
+                                        </BlockCsv>
+                                      ) : (
+                                        rendered
+                                      );
+                                    },
+                                  )}
+                                </ReportSection>
+                              </PictureSection.Provider>
+                            ))}
+                            {/* One line in one place: that sections are still read, then which had nothing. The PDF names none. */}
+                            {left.reading &&
+                            (left.held.size > 0 || leftTitles.length > 0) ? (
+                              <Loading what="the rest of the report" />
+                            ) : (
+                              leftTitles.length > 0 &&
+                              print === null && (
+                                <p
+                                  data-sections-empty
+                                  className="border-t border-border pt-4 text-ink-secondary"
+                                >
+                                  <strong className="font-semibold">
+                                    Nothing in this period:
+                                  </strong>{" "}
+                                  {leftTitles.join(", ")}
+                                </p>
+                              )
+                            )}
+                          </Say.Provider>
                         </div>
-                        {headerActions}
-                        {tabsInHead && tabs}
-                        {filtersInHead && controls}
-                      </header>
-                    )}
-                  </Fragment>
-                ))}
-                {waiting}
-                {waiting === undefined && selectedSections.length === 0 && (
-                  <EmptyState title="This page has no sections">
-                    Add a section to the page's file to show something here.
-                  </EmptyState>
-                )}
-                {waiting === undefined && sections.length > 0 && (
-                  <EntityApplies
-                    page={page}
-                    filters={filters}
-                    exported={exportFormat === "pdf" || exportFormat === "pptx"}
-                  >
-                    <PageFailureNotices>
-                      <div
-                        className={
-                          guide
-                            ? "block-stack prose flex flex-col"
-                            : `block-stack flex flex-col ${reports === null ? "" : "relative"}`
-                        }
-                      >
-                        <Say.Provider value={reports?.say}>
-                          {sections.map((section) => (
-                            <PictureSection.Provider
-                              key={JSON.stringify([
-                                page.path,
-                                section.title,
-                                section.index,
-                              ])}
-                              value={section.title}
-                            >
-                              <ReportSection
-                                id={`${page.path} ${String(section.index)}`}
-                                breakdowns={section.blocks.some(({ block }) =>
-                                  tilesBreakDown(inputsOf(block.kpi_tiles)),
-                                )}
-                                title={section.title}
-                                hint={section.hint}
-                                anchor={anchors.get(section.index)}
-                                left={left.empty.has(section.index)}
-                                held={left.held.has(section.index)}
-                                dashboard={dashboard}
-                                guide={guide}
-                                interactive={
-                                  !guide &&
-                                  controls !== undefined &&
-                                  exportFormat === undefined
-                                }
-                              >
-                                {sectionRows(section, dashboard).map((row) => {
-                                  const rendered = row.blocks.map(
-                                    ({ name, inputs, index }) => (
-                                      <PageBlock
-                                        key={`${name}${String(index)}`}
-                                        blocks={blocks}
-                                        name={name}
-                                        inputs={inputs}
-                                        place={{
-                                          section: section.index,
-                                          block: index,
-                                        }}
-                                        metricSearch={metricSearch}
-                                        areas={page.areas}
-                                        recordTypes={page.record_types}
-                                        hasNaming={hasNaming}
-                                        filters={filters}
-                                        filtered={page.filters.length > 0}
-                                        parameter={parameter}
-                                        theme={theme}
-                                        actions={actions}
-                                      />
-                                    ),
-                                  );
-                                  // A grid of one block's tiles is that block's
-                                  // picture; tiles of several blocks are no one block.
-                                  const [alone, ...others] = row.blocks;
-                                  const gridPicture =
-                                    alone !== undefined &&
-                                    others.length === 0 &&
-                                    picturable(page, alone.name, alone.inputs)
-                                      ? {
-                                          place: `${String(section.index)}.${String(alone.index)}`,
-                                          name: section.title ?? "Numbers",
-                                        }
-                                      : undefined;
-                                  return row.metrics > 0 ? (
-                                    // Tiles that share a grid share one download.
-                                    <BlockCsv
-                                      key={row.key}
-                                      name={section.title ?? "Numbers"}
-                                      inputs={NO_INPUTS}
-                                      picture={gridPicture}
-                                      className="col-span-full -mb-2"
-                                    >
-                                      <DashboardRow metrics={row.metrics}>
-                                        {rendered}
-                                      </DashboardRow>
-                                    </BlockCsv>
-                                  ) : (
-                                    rendered
-                                  );
-                                })}
-                              </ReportSection>
-                            </PictureSection.Provider>
-                          ))}
-                          {/* One line in one place: that sections are still read, then which had nothing. The PDF names none. */}
-                          {left.reading &&
-                          (left.held.size > 0 || leftTitles.length > 0) ? (
-                            <Loading what="the rest of the report" />
-                          ) : (
-                            leftTitles.length > 0 &&
-                            print === null && (
-                              <p
-                                data-sections-empty
-                                className="border-t border-border pt-4 text-ink-secondary"
-                              >
-                                <strong className="font-semibold">
-                                  Nothing in this period:
-                                </strong>{" "}
-                                {leftTitles.join(", ")}
-                              </p>
-                            )
-                          )}
-                        </Say.Provider>
-                      </div>
-                    </PageFailureNotices>
-                  </EntityApplies>
-                )}
+                      </PageFailureNotices>
+                    </EntityApplies>
+                  )}
+                </div>
               </div>
-            </div>
-          </HintsDrawn.Provider>
+            </HintsDrawn.Provider>
+          </Narrowed.Provider>
         </PictureSheet.Provider>
       </PageDefinition.Provider>
     </CsvScope>

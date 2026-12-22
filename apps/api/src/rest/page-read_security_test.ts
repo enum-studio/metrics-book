@@ -4476,9 +4476,9 @@ describe("a metric no aggregate of may reach the reader", () => {
     });
   });
 
-  /** Lists the two fields the applying tiles read with the columns behind them. */
+  /** Lists the fields of the applying page's queries with the columns behind them. */
   async function withPlacedFields(run: () => Promise<void>) {
-    const placed = [COUNTRY_FIELD, `${ORDERS}.channel`];
+    const placed = FIELDS;
     const nodes = await migrator.query<{ id: string }>(
       `insert into catalog_node(id,kind,layer,name,attrs,datasets)
        select kind || ':' || field, kind, case kind when 'dimension' then 'semantic' else 'mart' end,
@@ -4573,8 +4573,12 @@ describe("a metric no aggregate of may reach the reader", () => {
       expect(JSON.stringify(masked.answer)).not.toContain(channel);
       // The tile stays, with no word of why.
       expect(masked.text).toContain("| Web income");
-      const { plan } = await readLines(viewer, "applies/DK");
+      const { plan, lines } = await readLines(viewer, "applies/DK");
       expect(JSON.stringify(plan.queries)).not.toContain(channel);
+      expect(outcomes(lines)).toMatchObject({
+        "header entity": "answer",
+        "0.2 tile:0:current": "answer",
+      });
       const open = await appliesMarkdown(person(["viewer", "pii_reader"]));
       expect(rules(open)).toEqual({
         header: [COUNTRY_FIELD, channel],

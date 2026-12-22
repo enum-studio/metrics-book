@@ -18,9 +18,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 5. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
    `partial_build_view_skipped`. Add the views it names, or build everything once if it gives that
    command. Nightly runs of the whole project and `state:modified+` are not affected.
+6. Upgrade `mb` together with the deployment: an older `mb search` refuses the new kind `entity`.
 
 **Added**
 
+- Search finds things by their name: a partner, a store or a client, whatever a project has an entity Page for. ⌘K and the Search screen list them first, and MCP's `search` and `mb search` return them as the kind `entity`. A reader finds only what they may open. A list whose key or name carries a policy tag is never searched by name, and `search: false` keeps any other Page out. An installed `mb` from before this release does not know the kind `entity`, so upgrade `mb` together with the deployment.
+- An entity Page can show a small picture beside the name: set `image` in its `header:` to a dimension that holds one as text, such as `data:image/webp;base64,...`. The Page reads it last, and shows the name's initials where there is none ([Pages](/docs/guides/pages/)).
 - A palette can give the sidebar its own colours in each mode, under `sidebar`. A dark sidebar was drawn in dark mode's colours in light mode too, so a change to dark mode's cards also changed light mode. With its own colours neither mode borrows from the other. They may name the current item's ground and text (`selected`, `selected-ink`), and the sign-in page's brand panel follows a dark sidebar. A palette without `sidebar` looks as before.
 - `components.charts.tooltip: dark` draws a chart's tooltip dark in both modes. `inverse` turns it light in dark mode.
 - A guide's text can link to a page: `[Which products sell?](/pages/products/overview)`. `mb check` refuses a path that is not a page of the project and suggests the nearest one. A reader who may not open the page reads the words without the link.
@@ -29,6 +32,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- A profit and loss statement writes a change in points as `pp`, as tiles and tables do. It wrote `pt`.
+- A date at the top of an entity Page reads as it does in the Page's tables, such as 22 Apr 2027 instead of 2027-04-22, also in a PDF and a PowerPoint file.
+- The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).
 - A partial build that leaves out a view whose SQL changed stops before dbt builds anything (`partial_build_view_skipped`) and names the views to add. The warehouse kept the view's old SQL while the policy tag check read the new, so the check could clear a tag that the old view still showed ([#952](https://github.com/enum-studio/metrics-book/issues/952)).
 - The categories of a map follow `value_order`, as tiles, tables and pivots do: the same order in the legend and the same colour as in a tile. **A map whose category has a `value_order` changes its colours.** A map without one keeps its colours, from A to Z. The list of what stands out at a place still reads from A to Z.
@@ -45,6 +51,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- Present and an exported file say "No data for these filters" when a filter left a block empty. They blamed the period. A map whose rows have no usable latitude and longitude says "No points to show".
+- "Show all" is back on a list of metrics in Present.
+- After Try again on a block the keyboard stays at that block, and the notice above the Page names the button the block has.
 - One chart that crashes no longer replaces the whole Page with an error. Its block says "Not available right now" with a Try again button, and the other blocks, the filters and the tabs stay. Another filter value draws it again too. If the chart's code did not load, as in a tab left open over an upgrade, the button reloads the Page. An export of such a Page fails at once with `preview_script_failed` instead of leaving the chart out.
 - A `custom` block no longer carries the mark for a hidden metric its script only lists, such as the last day with data. The drawing's own figures follow the filter, so the mark warned of nothing. A hidden metric in any other block is still marked, and `mb check` still asks for `ignores`.
 - A wide pivot no longer makes the whole page scroll sideways. A pivot or statement that writes its numbers short keeps each full number as a hidden text for a screen reader, and those of the columns out of sight lay outside the card's own scroll box.
@@ -59,7 +68,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A drawing that asks for its height too late keeps standing. A tall one below the fold could be replaced by "Not available right now" as the reader scrolled to it.
 - A page no longer names another page to a reader who may not open it. A `link` on a table, its splits or a column, on a map, on a custom block or on an HTML app is left out for them, as a tile's already was. The block and its numbers stay, and a table has the same rows for everyone.
 - A `link` on a table column, and a `filter` on one of a table's splits, no longer stop the api from starting. `mb check` allowed both, and the api refused the page: the column since 0.5.34, the split since 0.5.32.
-- `mb check` refuses a link on a table, a column or a map whose key carries a policy tag wherever the key is written, not only under `entity_keys` (`policy_tags.entity_key_tagged`). A key written without its model counts, and so does one that is worked out from a field with a tag. A masked key opens no page from a table's row or a map's point, as from a column. A project that links by a tagged key uses a key without a tag, or removes the link.
+- `mb check` refuses a link on a table, a column or a map whose key carries a policy tag wherever the key is written, not only under `entity_keys` (`policy_tags.entity_key_tagged`). A key written without its model counts, and so does one that is worked out from a field with a tag. `value_order`, `value_names`, value descriptions, `narrow_by` and channel alerts read tags in the same way, so a dimension worked out from a field with a tag can be refused there too. A masked key opens no page from a table's row or a map's point, as from a column. A project that links by a tagged key uses a key without a tag, or removes the link.
 - The agent evals no longer run Python that an agent puts in a dbt macro while the grader compiles its project. The grader locked DuckDB for that step, and dbt ran the Python beside it, where it could read the grader's files. Only scores were at risk: the grader has no network and no key. A project's own dbt runs do not change.
 
 ## 0.5.34 (2026-12-22)

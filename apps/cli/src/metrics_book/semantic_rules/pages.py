@@ -180,9 +180,9 @@ def header_dimensions(
     header: Mapping[str, Any],
 ) -> list[tuple[tuple[str | int, ...], str]]:
     """The dimensions a page's `header` shows, each with its place in it."""
-    found: list[tuple[tuple[str | int, ...], str]] = []
-    if "status" in header:
-        found.append((("status",), header["status"]))
+    found: list[tuple[tuple[str | int, ...], str]] = [
+        ((key,), header[key]) for key in ("status", "image") if key in header
+    ]
     for at, fact in enumerate(header.get("facts", [])):
         if isinstance(fact, str):
             found.append((("facts", at), fact))
@@ -1065,7 +1065,7 @@ def check_pages(
                 continue
             name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
             dataset = header_dataset(
-                header_of(name) or {}, entity, label_of(name), blocks
+                header_of(document) or {}, entity, label_of(name), blocks
             )
             if dataset is None:
                 continue  # pages.header already refuses the header.
@@ -2525,8 +2525,9 @@ def check_pages(
         )
         return entity_label(next(page for page in read if page.path == name), read)
 
-    def header_of(name: str) -> Any:
-        """The header a page shows: its own, its parent's for a tab, or None."""
+    def header_of(document: Document) -> dict[str, Any] | None:
+        """The header the page shows: its own, or for a tab its parent's."""
+        name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
         head = home / "pages" / f"{parent_page(name, pages) or name}.yml"
         return next((d.value.get("header") for d in documents if d.path == head), None)
 
@@ -2539,7 +2540,7 @@ def check_pages(
         if parameter is None or document.value.get("kind") == "guide":
             return None
         name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
-        header = header_of(name)
+        header = header_of(document)
         if header is not None:
             return [
                 fact
@@ -3168,6 +3169,9 @@ def check_pages(
                 parameter is not None,
                 planner_facts(),
                 top_metrics(document, parameter),
+                # A page that fills the window shows no picture.
+                image="image" in (header_of(document) or {})
+                and document.value.get("layout") != "fill",
             )
         )
         if "hint" in document.value:
@@ -3664,6 +3668,7 @@ def plan_problems(
     entity: bool,
     facts: PlannerFacts,
     header: Sequence[object] | None,
+    image: bool,
 ) -> list[Problem]:
     """page.too_many_queries when the queries the API's read is sure to plan
     pass its bound (`metrics_book.page_plan`), and page.many_queries, a
@@ -3677,6 +3682,7 @@ def plan_problems(
         compare=facts.compare,
         entity=entity,
         header=header,
+        image=image,
         ruled=facts.ruled,
         period=facts.period,
     )

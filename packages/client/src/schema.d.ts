@@ -24845,6 +24845,7 @@ export interface operations {
                     metric: string;
                   }
               )[];
+              image?: string;
               status?: string;
             };
             hint?: string;
@@ -29307,7 +29308,8 @@ export interface operations {
                 | "relationship"
                 | "term"
                 | "report"
-                | "page";
+                | "page"
+                | "entity";
               labels?: string[];
               name: string;
               not_the_same_as?: string;
@@ -29320,6 +29322,8 @@ export interface operations {
             mode: "hybrid" | "words";
             notice?: string;
             truncated: boolean;
+            /** @description What this search could not look for by name, such as Customer: there are too many, or the list could not be read just now. A name missing from the answer may still exist. */
+            unsearched?: string[];
           };
         };
       };

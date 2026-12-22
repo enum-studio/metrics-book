@@ -387,6 +387,8 @@ export const partNames = {
   statement: "statement",
   /** The dimensions an entity page's header shows of the open entity. */
   entity: "entity",
+  /** The picture an entity page's header shows of the open entity. */
+  entityImage: "image",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
   /** A map block's heat layer (`heat`), read over the page's period alone: `map_heat:current`. */
@@ -420,6 +422,8 @@ export type PageHeader = {
   /** The dataset that holds every dimension below; `mb build` names it. */
   dataset: string;
   status?: string;
+  /** A dimension that holds a small picture of the entity as a `data:` text. */
+  image?: string;
   facts: HeaderFact[];
   /**
    * The fields the page's tiles name in `applies_when`, read in the same query
@@ -522,7 +526,9 @@ export const headerLabel = (
  * The header's dimensions of the open entity, `value_0` onwards in the order of
  * `headerDimensions`, with its name. It states no period: a fact of the entity
  * is true on a day it sold nothing. More than one row says that some field has
- * more than one value for it, and enough of them are read to see which.
+ * more than one value for it, and enough of them are read to see which. Its
+ * picture is asked for with this too, alone: it weighs more than the facts,
+ * which must not wait for it.
  */
 export const headerQuery = (
   key: string,

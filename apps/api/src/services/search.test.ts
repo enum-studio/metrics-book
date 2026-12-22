@@ -178,6 +178,7 @@ describe("search over the reports", () => {
       pages: {
         shell: { groups: [], filters: [], exports: [], csv: true },
         pages: PAGES,
+        record_types: [],
       },
     }).search(principal(), { query, kinds: ["page"], ...input });
   const ids = async (...asked: Parameters<typeof find>) =>

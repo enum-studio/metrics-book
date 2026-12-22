@@ -8,7 +8,7 @@ import {
 } from "../../shell/states";
 import { PageFailures } from "../failures";
 import { usePrintMode } from "../print-mode";
-import { useClearFilters } from "../use-filters";
+import { Narrowed, useClearFilters } from "../use-filters";
 
 /**
  * A block that could not draw. On a page, the page says what went wrong once
@@ -29,13 +29,14 @@ export function BlockFailure({
   const block = useId();
   const refused = error instanceof ApiError && error.status === 403;
   const collected = report !== undefined && !refused;
+  const again = typeof retry === "function";
   useEffect(() => {
     if (!collected) return;
-    report(block, error);
+    report(block, error, again);
     return () => {
       report(block, undefined);
     };
-  }, [collected, report, block, error]);
+  }, [collected, report, block, error, again]);
   if (collected) {
     const line = (
       <p data-block-unavailable className="py-2 text-meta text-ink-muted">
@@ -50,9 +51,16 @@ export function BlockFailure({
         <button
           type="button"
           className="mb-button"
-          onClick={() => {
-            if (retry === "reload") window.location.reload();
-            else retry();
+          onClick={(event) => {
+            if (retry === "reload") {
+              window.location.reload();
+              return;
+            }
+            // The button goes with the failure, so the block takes the focus.
+            event.currentTarget
+              .closest<HTMLElement>("[data-block]")
+              ?.focus({ preventScroll: true });
+            retry();
           }}
         >
           {retry === "reload" ? "Reload the page" : "Try again"}
@@ -81,9 +89,9 @@ function ClearFiltersAction({ clear }: { clear: () => void }) {
  * Without it the line is about the data: "Nothing in this period", or, where
  * the page's period leaves the block alone (`dated` false), "Nothing to show".
  *
- * `filtered` says the filters may be why, so while one of the open page's
- * filters is set the line says "No data for these filters" and offers Clear
- * filters (spec P3).
+ * `filtered` says the filters may be why, so while one of the page's filters is
+ * set the line says "No data for these filters", and offers Clear filters where
+ * they can be cleared (spec P3).
  *
  * `nothing` says the whole block read nothing for the page's dates, so a page
  * with a statement may leave its section out (pages/empty-sections.ts), whose
@@ -106,22 +114,25 @@ export function BlockEmpty({
   const paper = usePrintMode() !== null;
   useSays(nothing && (dated || paper) ? "empty" : undefined);
   const clear = useClearFilters();
-  const offer = filtered && clear !== undefined;
+  const narrowed = useContext(Narrowed) || clear !== undefined;
   return (
     <div
       data-empty-state
       className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-meta text-ink-muted"
     >
       <p>
-        {offer
+        {filtered && narrowed
           ? "No data for these filters"
           : (children ??
             (dated ? "Nothing in this period" : "Nothing to show"))}
       </p>
-      {offer && <ClearFiltersAction clear={clear} />}
+      {filtered && clear !== undefined && <ClearFiltersAction clear={clear} />}
     </div>
   );
 }
+
+/** A map whose answer has rows and none with a place: neither the period nor the filters are why. */
+export const NO_PLACES = "No points to show";
 
 /**
  * Under a value that came back empty, such as a KPI tile with no value: while

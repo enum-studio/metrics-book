@@ -3222,7 +3222,7 @@ it("writes a statement's section band, its bold bottom line and a rate in points
   ]);
   // A rate has no share and its change is in points: 37.5% to 40.0%.
   expect(rows.at(-1)).toMatch(
-    /\| \*Margin\* \|.*\| 40\.0% \| {2}\| \+2\.5 pt \|$/,
+    /\| \*Margin\* \|.*\| 40\.0% \| {2}\| \+2\.5 pp \|$/,
   );
   expect(rows.find((row) => row.startsWith("| **Profit**"))).toMatch(
     /\| 40\.00 \| 40\.0% \| 33\.3% \|$/,

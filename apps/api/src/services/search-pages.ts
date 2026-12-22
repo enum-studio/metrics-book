@@ -68,6 +68,7 @@ export async function searchPages(
   const searched = visible.filter(
     (page) =>
       page.kind !== "guide" &&
+      page.search !== false &&
       (labels === undefined ||
         labels.some((label) => page.labels?.includes(label) === true)),
   );

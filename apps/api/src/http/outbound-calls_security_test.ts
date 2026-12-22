@@ -372,6 +372,10 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "pivotOf"],
     ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/page-unapplied.ts", "tableParts"],
+    // Search by name: the switcher's AQL text, and a key as one segment of a
+    // page's path. Both only build a string.
+    ["@metrics-book/charts/page-queries", "services/search-names.ts", "entitiesAql"],
+    ["@metrics-book/charts/page-filters", "services/search-names.ts", "keySegment"],
     // Compares an entity page's value with its own placeholder.
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "noEntity"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],

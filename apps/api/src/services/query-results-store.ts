@@ -188,6 +188,22 @@ export function stageInlinePage(pageSize: number, maxBytes: number) {
   };
 }
 
+/**
+ * For a caller that takes its rows as they arrive (`keepRows`): they are
+ * counted for the audit, and neither held nor stored. So such a read takes no
+ * slot of the pages above and no result connection.
+ */
+export function countedPage(): NonNullable<ReturnType<typeof stageInlinePage>> {
+  let totalRows = 0;
+  return {
+    append(rows) {
+      totalRows += rows.length;
+      return true;
+    },
+    take: () => ({ id: null, totalRows, bytes: 0, completePage: [] }),
+  };
+}
+
 const CSV_CHUNK_BYTES = 4 * 1024 * 1024;
 // Finished answers remain available for the database-enforced retention period.
 const TTL = 24 * 60 * 60;

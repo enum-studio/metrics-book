@@ -348,7 +348,7 @@ def page_catalog_json(project_root: Path) -> str:
                 facts.append({"label": field_labels[name], **named})
         return {
             "dataset": dataset,
-            **({"status": value["status"]} if "status" in value else {}),
+            **{key: value[key] for key in ("status", "image") if key in value},
             "facts": facts,
         }
 
@@ -675,6 +675,9 @@ def page_catalog_json(project_root: Path) -> str:
         if resolved_header is not None:
             for rule in applied:
                 rule["source"] = resolved_header["dataset"]
+            if document.get("layout") == "fill":
+                # Its slim bar has no room for a picture, so none is read.
+                resolved_header.pop("image", None)
             for fact in resolved_header["facts"]:
                 if "metric" in fact:
                     date = metric_date(values, fact["dataset"], fact["metric"])
@@ -731,6 +734,7 @@ def page_catalog_json(project_root: Path) -> str:
                 "exports": exports,
                 "csv": csv,
                 "audience": document.get("audience", "everyone"),
+                **({"search": False} if document.get("search") is False else {}),
                 "labels": document.get("labels", []),
                 **({"screens": screens[page.path]} if page.path in screens else {}),
                 "sections": sections,

@@ -42,6 +42,7 @@ import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { EntityLookup } from "./entity-lookup.js";
+import { entityParameter, type EntityParameter } from "./entity-parameter.js";
 import type { HiddenNumbers, NumberRef } from "./hidden-numbers.js";
 import { isListedForWords } from "./listed-for-words.js";
 import { served } from "./ui.js";
@@ -199,14 +200,6 @@ export type PageAnswer = Omit<
         value: string;
       })
     | null;
-};
-
-/** What an entity page is read for, and where its entities are listed. */
-export type EntityParameter = {
-  name: string;
-  dimension: string;
-  /** Left out when no dataset that holds the entities is the reader's to query. */
-  choices?: { dataset: string; label: string | null };
 };
 
 const datasetOf = (entry: unknown) =>
@@ -876,42 +869,6 @@ export function createPageService({
   }
 
   /**
-   * The dataset the page's header reads where it holds the label, so one query
-   * names the entity and reads its facts, else the dataset whose label names
-   * the entities, else another that holds them, whichever the reader may query.
-   * The label is named only with a dataset that holds it, so it never names a
-   * field of one the reader may not query.
-   */
-  function entityParameter(
-    page: CatalogPage,
-    queryable: ReadonlySet<string>,
-  ): EntityParameter | null {
-    if (page.parameter === null || page.dimension === null) return null;
-    const { dimension = null, dataset: named = null } = page.entity_label ?? {};
-    const labelled = page.entity_label?.datasets ?? [];
-    const holding = page.entity_datasets ?? [];
-    const headed = page.header?.dataset;
-    const dataset = [
-      ...(headed !== undefined && labelled.includes(headed) ? [headed] : []),
-      ...(named === null ? [] : [named]),
-      ...holding.filter((name) => labelled.includes(name)),
-      ...holding,
-    ].find((name) => queryable.has(name));
-    return {
-      name: page.parameter,
-      dimension:
-        pages.record_types.find((type) => type.entity === page.dimension)
-          ?.key ?? page.dimension,
-      ...(dataset !== undefined && {
-        choices: {
-          dataset,
-          label: labelled.includes(dataset) ? dimension : null,
-        },
-      }),
-    };
-  }
-
-  /**
    * Whether the reader sees the entity an entity page is opened for (issue
    * #904). A key no row has and a key the reader may not see take the same
    * path and the same query, and both answer as a missing page. The page at
@@ -932,7 +889,7 @@ export function createPageService({
       value === `[${page.parameter}]`
     )
       return true;
-    const entity = entityParameter(page, queryable);
+    const entity = entityParameter(page, pages.record_types, queryable);
     if (entity === null) return true;
     const holding = [
       ...(page.entity_datasets ?? []),
@@ -1003,7 +960,9 @@ export function createPageService({
     /** What an entity page at this path is read for, or null for any other page. */
     entityOf: (path: string, queryable: ReadonlySet<string>) => {
       const page = byPath.get(path);
-      return page === undefined ? null : entityParameter(page, queryable);
+      return page === undefined
+        ? null
+        : entityParameter(page, pages.record_types, queryable);
     },
     /**
      * The questions a page answers, for a list of pages the caller was already
@@ -1632,7 +1591,7 @@ export function createPageService({
               ),
             ),
           );
-          const entity = entityParameter(page, queryable);
+          const entity = entityParameter(page, pages.record_types, queryable);
           const value_names = readableValueNames(pages, catalog, queryable);
           const answer: PageAnswer = {
             ...(Object.keys(value_names).length > 0 && { value_names }),
