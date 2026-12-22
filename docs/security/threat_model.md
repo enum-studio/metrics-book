@@ -9478,6 +9478,23 @@ sizes test stacks to half the Docker host each, so several stacks on one test
 VM can promise more than it has; that is test capacity, not a production
 boundary.
 
+Since 22 December 2026 Postgres is sized too (#527): its memory limit, its
+`/dev/shm` and four startup settings (`shared_buffers`, `effective_cache_size`,
+`maintenance_work_mem`, `work_mem`) come from the same sized file, and on a
+`postgres` warehouse it takes the build's share. Compose passes each setting as
+one `-c name=value` argument with Postgres's own default after `:-`, so a value
+is never split into more arguments; a value Postgres does not accept stops it
+from starting, which fails closed. `apply` writes only whole numbers it
+computed. `work_mem` is pgtune's rule, `(L - L / 4) / 1200`, so 100 connections
+each running sorts and hashes with their parallel workers fit inside the limit
+beside `shared_buffers`, `/dev/shm` and autovacuum: a larger one would let a
+build's join or a reader's wide group-by get a Postgres backend killed, which
+restarts every session on the server, the audit included. A
+`MB_POSTGRES_MEMORY` pin in the host env file is read by compose directly while
+the settings come from `apply`, so `mb sizing set` says to run `apply` before
+Postgres is recreated. Every name `mb sizing` writes is reserved, so a
+project's `secrets.yml` cannot claim one (`sizing_security_test.py`).
+
 Test containers, networks and volumes require checkout, run and owner labels
 before cleanup. Startup requires a provably dead owner; teardown matches the run.
 Cleanup reads only ownership labels and image IDs.
@@ -11586,8 +11603,8 @@ their Gatus endpoint. Enabled previews without a key record `preview_key_missing
 Pages without a declared `report_preview` account record `preview_account_missing`
 with the file to change and a suggestion; nothing renders and no token is asked for.
 
-PostgreSQL has a 256 MiB shared-memory ceiling within its existing 1 GiB
-container memory limit. The template's parallel Profit queries exhausted
+PostgreSQL's shared-memory ceiling is a quarter of its sized memory limit, at
+least 256 MiB, within that limit (B10). The template's parallel Profit queries exhausted
 Docker's default 64 MiB shared-memory filesystem even with serialized reads.
 
 The preview step has a 360-second total budget, below backup's 600-second

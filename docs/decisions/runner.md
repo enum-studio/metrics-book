@@ -489,14 +489,18 @@ The rule, in `metrics_book/sizing.py`:
 | budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold, refused when that is under the minimum; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
 | budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits, clamped to the minimum when that is under it, since CPU limits make processes wait rather than fail; `mb dev up`: half | 2 to the host's cores |
 | CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
-| fixed services | none | their compose memory limits, 2,976 MiB with the gateway overlay | |
-| API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs and anfra leave | at least 512 MiB |
+| warehouse | none | stack.yml's `warehouse.type`, read from the project `mb sizing` runs in, and its `builds_in_stack` trait in `warehouse_traits.yml`; outside a project, sized as a warehouse that builds elsewhere | |
+| fixed services | none | their compose memory limits, 1,952 MiB with the gateway overlay | |
+| API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs, anfra and Postgres leave | at least 512 MiB |
 | API anfra query slots | follows the API's memory and anfra's processes, as `MB_HOST_API_QUERY_SLOTS` | two page reads' lanes (one per anfra process, at least 3), within what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 16; the API refuses to start with more than its heap holds |
 | anfra processes | follows anfra's cores and memory, as `MB_HOST_ANFRA_PROCESSES` | one per core of anfra's share, each with at least 1,536 MiB; one when anfra's memory or cores are pinned | 1 to 8; each replica gets an even share of anfra's memory, and of its cores in cap mode |
+| Postgres memory, builds in the stack's Postgres | `MB_POSTGRES_MEMORY` pins it | what anfra's and jobs' eighths leave of what the fixed services and the API leave | at least 1,024 MiB |
+| Postgres memory, other warehouses | the same | a sixteenth of the budget, out of jobs' rest, within what the others leave | 1,024 MiB to 16 GiB |
+| Postgres settings | follow Postgres's memory `L` | `shared_buffers` `L / 4`, `effective_cache_size` `L * 3 / 4`, `maintenance_work_mem` `L / 16` (64 MiB to 2 GiB), `work_mem` `(L - L / 4) / 300 / 2 / 2` (4 MiB to 2 GiB), `/dev/shm` `L / 4` (at least 256 MiB) | unsized, Postgres's defaults and 256 MiB |
 | Postgres CPUs | `MB_POSTGRES_CPUS` pins it | a quarter of the budget's cores | 1 to 4 |
 | Cerbos CPUs | `MB_CERBOS_CPUS` pins it | a quarter of the budget's cores | 0.5 to 2 |
-| anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services and the API leave of the budget | at least 2,048 MiB |
-| jobs memory | `MB_JOBS_MEMORY` pins it | the rest | at least 2,560 MiB |
+| anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services, the API and Postgres's 1,024 MiB floor leave of the budget, as beside the old fixed Postgres; where builds run in the stack's Postgres an eighth of what the fixed services and the API leave | at least 2,048 MiB |
+| jobs memory | `MB_JOBS_MEMORY` pins it | the rest, less Postgres's sixteenth; where builds run in the stack's Postgres an eighth, like anfra | at least 2,560 MiB |
 | API CPUs | `MB_API_CPUS` pins it | a quarter of the budget's cores | 1 to 4; a pin may use up to the stack budget |
 | CPUs, share mode | `MB_JOBS_CPUS`, `MB_ANFRA_CPUS` | every budget core each; jobs leaves one at 4 cores or fewer | at most the budget |
 | CPUs, cap mode | the same | jobs the budget less 2, anfra half | at least 2, at most the budget |
@@ -507,13 +511,15 @@ largest pin that fits). A budget above the host less its reserve refuses with
 `sizing.stack_budget_exceeds_host`, one below an 8 GiB host's with
 `sizing.budget_below_minimum`, both naming a value that passes.
 
-| host | jobs | anfra | API | Postgres, Cerbos CPUs |
-|---|---|---|---|---|
-| 8 GiB VM, about 7,900 MiB, 2 CPUs | 2,560 MiB, 1 | 2,048 MiB, 2 | 512 MiB, 1 CPU, 2 slots | 1, 0.5 |
-| 32 GB test VM, about 32,100 MiB, 8 CPUs | 18,929 MiB, 8 | 6,309 MiB, 8 | 1,880 MiB, 2 CPUs, 6 slots | 2, 2 |
-| 64 GiB, 16 CPUs | 42,312 MiB, 16 | 14,104 MiB, 16 | 2,048 MiB, 4 CPUs, 6 slots | 4, 2 |
-| 64 GB, 16 CPUs, beside an app | 14 CPUs | 8 CPUs | 4 CPUs, 6 slots | 4, 2 |
-| 800 GiB, 96 CPUs | 572,232 MiB, 96 | 190,744 MiB, 96 | 2,048 MiB, 4 CPUs, 6 slots | 4, 2 |
+| host | jobs | anfra | API | Postgres memory | Postgres, Cerbos CPUs |
+|---|---|---|---|---|---|
+| 8 GiB VM, about 7,900 MiB, 2 CPUs, any warehouse | 2,560 MiB, 1 | 2,048 MiB, 2 | 512 MiB, 1 CPU, 2 slots | 1,024 MiB | 1, 0.5 |
+| 32 GB test VM, about 32,100 MiB, 8 CPUs | 18,073 MiB, 8 | 6,309 MiB, 8 | 1,880 MiB, 2 CPUs, 6 slots | 1,880 MiB | 2, 2 |
+| the same, postgres warehouse | 3,282 MiB, 8 | 3,282 MiB, 8 | 1,880 MiB, 2 CPUs, 6 slots | 19,698 MiB | 2, 2 |
+| 64 GiB, 16 CPUs | 39,496 MiB, 16 | 14,104 MiB, 16 | 2,048 MiB, 4 CPUs, 6 slots | 3,840 MiB | 4, 2 |
+| 64 GB, 16 CPUs, beside an app | 14 CPUs | 8 CPUs | 4 CPUs, 6 slots | | 4, 2 |
+| 800 GiB, 96 CPUs | 556,872 MiB, 96 | 190,744 MiB, 96 | 2,048 MiB, 4 CPUs, 6 slots | 16,384 MiB | 4, 2 |
+| the same, postgres warehouse | 95,500 MiB, 96 | 95,500 MiB, 96 | 2,048 MiB, 4 CPUs, 6 slots | 573,000 MiB | 4, 2 |
 
 Beside the limits, compose gives serving the right of way:
 
@@ -567,7 +573,8 @@ Why this shape:
 - **Pins win in compose itself.** The limit is
   `${MB_JOBS_MEMORY:-${MB_HOST_JOBS_MEMORY:-2560m}}`, and the same for
   `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`,
-  `MB_API_CPUS`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS`. Settings live in the
+  `MB_API_CPUS`, `MB_POSTGRES_MEMORY`, `MB_POSTGRES_CPUS` and
+  `MB_CERBOS_CPUS`. Settings live in the
   stack env file; `mb sizing set` changes one line there and leaves every other
   line, and its diff shows sizing lines alone. `mb sizing apply` writes only the
   `MB_HOST_*` names, to a file of its own that holds no secret, and refuses a
@@ -578,7 +585,7 @@ Why this shape:
 - **Measured at deploy and upgrade, not at container start.** Compose cannot
   compute a limit, and a container cannot raise its own. The host changes
   rarely; when it is resized, the operator runs `mb sizing apply` again and
-  recreates `jobs` and `anfra`.
+  recreates `jobs`, `anfra` and `postgres`.
 - **Inside the containers nothing reads the host.** DuckDB's budget and
   threads in `jobs` follow the container's own cgroup (`memory.max`,
   `cpu.max`), as `duckdb_memory_limit` already did. dbt's own thread count
@@ -589,11 +596,10 @@ Why this shape:
 Not covered: under Infisical, anfra starts through `mb secrets start`, which
 hands Compose an allowlisted environment and no env file, so anfra keeps its
 floor there while jobs, started with `dc`, is sized; the api, Postgres and
-Cerbos keep their floors and the api its 2 anfra query slots. Widening that allowlist is
+Cerbos keep their floors, Postgres its default settings, and the api its 2
+anfra query slots. Widening that allowlist is
 a change to the host launcher's security test, left for its own review.
-Four more pieces are open issues: Postgres's memory and settings, with the
-build share when it is the warehouse
-([#527](https://github.com/enum-studio/metrics-book/issues/527)), a step that
+Three more pieces are open issues: a step that
 runs out of memory saying so
 ([#528](https://github.com/enum-studio/metrics-book/issues/528)), drift between
 the host and the sizes in `mb sizing` and `mb verify`
@@ -691,6 +697,84 @@ This rule stops being right when the api runs more than one process or worker
 thread (then cores and memory scale together), when anfra compiles queries in
 parallel (its compile runs on one thread in 0.25), or when a measurement shows
 Postgres or Cerbos need more than their caps.
+
+### Postgres's memory follows the host, and the warehouse
+
+**Postgres's memory is sized like jobs' and anfra's, with a pin,
+`MB_POSTGRES_MEMORY`, and its old 1 GiB as the floor. The split follows the
+warehouse stack.yml names: on `postgres`, where every build and query runs in
+Postgres, anfra and jobs each get an eighth of what the fixed services and the
+API leave and Postgres the rest; on any other warehouse Postgres gets a
+sixteenth of the budget, from 1 to 16 GiB, out of jobs' share, so anfra keeps
+the quarter it had beside the old fixed 1 GiB. Its memory settings follow its
+limit.** Decided 22 December 2026, from issue
+[#527](https://github.com/enum-studio/metrics-book/issues/527). Before this, an
+800 GiB host on a postgres warehouse gave jobs 572,232 MiB and Postgres 1 GiB
+with Postgres's default settings (`shared_buffers` 128 MB, `work_mem` 4 MB),
+while the build ran in Postgres.
+
+The settings follow Postgres's limit `L`, in `postgres_settings` in
+`metrics_book/sizing.py`. `work_mem` is pgtune's data warehouse rule
+([github.com/le0pard/pgtune](https://github.com/le0pard/pgtune)); the others
+are the usual quarters, and `maintenance_work_mem` is a sixteenth rather than
+pgtune's eighth, so autovacuum's 3 workers fit beside `shared_buffers`:
+
+| setting | rule | at the 1 GiB floor, 1 core |
+|---|---|---|
+| `shared_buffers` | `L / 4` | 256 MB |
+| `effective_cache_size` | `L * 3 / 4` | 768 MB |
+| `maintenance_work_mem` | `L / 16`, 64 MB to 2 GB | 64 MB |
+| `work_mem` | what `shared_buffers` leaves, over 3 for each of the 100 connections, over 2 parallel workers per gather, halved: `(L - L / 4) / 1200`, 4 MB to 2 GB | 4 MB |
+| `/dev/shm` (`shm_size`) | `L / 4`, at least 256 MiB | 256 MiB |
+
+Why this shape:
+
+- **The warehouse decides who builds.** On duckdb, dbt's DuckDB runs inside
+  jobs; on bigquery or snowflake the build runs at the provider. On postgres it
+  runs in the stack's Postgres, so the build share belongs there. anfra only
+  sends SQL to Postgres on that warehouse, and jobs only loads, so an eighth
+  each holds them; both keep their floors.
+- **`mb sizing` reads the warehouse through the project format.** It runs in
+  the project's checkout, as the deploy guides already say, and `mb dev up` in
+  the project's root. Outside a project it sizes for a warehouse other than
+  postgres and says so in `warehouse.source`; a stack.yml that does not parse
+  refuses with `project.unusable`.
+- **Each setting falls back to Postgres's own default.** The command line is
+  `-c shared_buffers=${MB_HOST_POSTGRES_SHARED_BUFFERS:-128MB}` and the same
+  for the others, so a stack nobody sized, or Postgres started through
+  `mb secrets start`, runs as before.
+- **Connections stay at 100.** The api's pools hold at most 72 (#415), beside
+  dbt's 4 threads, the load and anfra, inside Postgres's default. Parallel
+  workers stay at Postgres's defaults (8, 2 per gather): Postgres's cores stop
+  at 4.
+- **`work_mem` fits every connection at once.** It is pgtune's rule, so 100
+  connections each running a few sorts or hashes, with their parallel workers,
+  stay inside the limit beside `shared_buffers`, `/dev/shm` and autovacuum. A
+  larger `work_mem` would make a build's big join or a wide group-by run in
+  memory instead of spilling to disk, and the kernel would kill a Postgres
+  backend, which restarts every session on the server: the build, the api's
+  reads and the audit. It stays at Postgres's own 4 MB up to a 6 GiB limit and
+  reaches 12 MB at 19.7 GiB.
+- **The load stays at 4 statements at once.** A larger server could take
+  more, but each load job is a connection, and
+  `docs/decisions/postgres_connections.md` leaves 19 sessions beside the api
+  and the core paths for warehouse queries, transforms, project jobs and
+  monitoring. Letting the load follow the server waits until the connections
+  are sized with Postgres too.
+- **An external Postgres warehouse is sized as the stack's.** The trait says
+  where builds run for the warehouse type; a `WAREHOUSE_DATABASE_URL` that
+  names a server outside the stack still gives the stack's Postgres the build
+  share. Pin `MB_POSTGRES_MEMORY` there.
+- **scale_1 proves the floor.** The scale_1 end-to-end group pins
+  `MB_POSTGRES_MEMORY=1024m` beside `MB_JOBS_MEMORY=2560m`, so
+  `scale_1_postgres` builds at the 8 GiB host's size on any machine, and
+  `test_the_dbt_build_stays_under_its_memory_bound` checks that Postgres runs
+  with the limit and settings the sizing wrote and was not killed.
+
+These are starting points, not measurements. This stops being right when a
+measurement shows `work_mem` or the eighths need another share, when the
+stack's pools pass 100 connections, or when Postgres gets cores beyond 4 on a
+postgres warehouse, where its parallel workers should then follow them.
 
 ## The dbt child's memory
 

@@ -13,11 +13,16 @@ host and bounds:
   anfra share every core of the budget, their CPU weights keeping serving
   ahead of builds (share), or split them (cap); share unless other containers
   were found.
-- The split: every service but jobs, anfra and the api keeps its fixed compose
-  memory limit. The api takes a sixteenth of the budget, up to 2 GiB, and runs
-  as many anfra queries at once as its heap holds; anfra, which answers every
-  query, gets a quarter of what is left and jobs, where dlt and dbt build the
-  warehouse, the rest. anfra runs one process per core of its share, at most
+- The split: every service but jobs, anfra, Postgres and the api keeps its
+  fixed compose memory limit. The api takes a sixteenth of the budget, up to
+  2 GiB, and runs as many anfra queries at once as its heap holds. The rest
+  splits by the warehouse the project names in stack.yml. On postgres, where
+  every build and every query runs in Postgres, anfra and jobs each get an
+  eighth and Postgres the rest. On any other warehouse Postgres gets a
+  sixteenth of the budget, from 1 to 16 GiB; anfra, which answers every query,
+  a quarter of what is left; and jobs, where dlt and dbt build the warehouse,
+  the rest. Postgres's own memory settings follow its limit. anfra runs one
+  process per core of its share, at most
   8, each with an even share of its memory (MB_HOST_ANFRA_PROCESSES), because
   anfra 0.26 compiles one query at a time in each. The api, Postgres and
   Cerbos get more cores as the budget grows. Each keeps the floor that fits
@@ -62,6 +67,7 @@ from metrics_book.dbt_profile import (
     HEADROOM_RULE,
     MIN_DUCKDB_HEADROOM_BYTES,
 )
+from metrics_book.project.warehouse_traits import warehouse_builds_in_stack
 
 MIB = 2**20
 # The smallest supported host is an 8 GiB VM; its kernel reports a little less.
@@ -140,6 +146,30 @@ API_QUERY_SLOTS_PER_LANE = 2
 SERVING_SHARE = 4
 POSTGRES_MAX_CPUS = 4
 CERBOS_MAX_CPUS = 2
+# Postgres's memory. On a warehouse whose builds run in the stack's Postgres
+# (the builds_in_stack trait) anfra and jobs each take an eighth of
+# what the api and pins leave, Postgres the rest. On any other warehouse it
+# holds the app's state, the audit and the rate limits: a sixteenth of the
+# budget, from its old 1 GiB limit to 16 GiB, within what the other services'
+# floors leave.
+POSTGRES_BUILD_SHARE = 8
+POSTGRES_MEMORY_SHARE = 16
+POSTGRES_MEMORY_MAX_MIB = 16 * 1024
+# Postgres's settings from its limit. Its connections stay at Postgres's
+# default 100, which holds the api's pools (at most 72) beside jobs and anfra.
+# work_mem is pgtune's data warehouse rule (github.com/le0pard/pgtune): what
+# shared_buffers leaves, over three per connection, over the 2 parallel workers
+# per gather, halved, so every connection's sorts and hashes fit at once. Each
+# setting falls back in compose to Postgres's own default, so an unsized stack
+# keeps it.
+POSTGRES_MAX_CONNECTIONS = 100
+POSTGRES_WORK_MEM_PER_CONNECTION = 3
+POSTGRES_WORKERS_PER_GATHER = 2
+POSTGRES_SHARED_BUFFERS_SHARE = 4
+POSTGRES_MAINTENANCE_SHARE = 16
+POSTGRES_MAINTENANCE_MIB = (64, 2048)
+POSTGRES_WORK_MEM_MIB = (4, 2048)
+POSTGRES_SHM_MIN_MIB = 256
 # The smallest pin: below it jobs starts no build; anfra's is its compose
 # memory reservation, which Docker refuses a limit under.
 MIN_PIN_MIB = 512
@@ -202,23 +232,35 @@ class Service(CpuService):
 JOBS = Service("jobs", floor_memory_mib=2560, floor_cpus=2)
 ANFRA = Service("anfra", floor_memory_mib=2048, floor_cpus=2, min_pin_mib=1024)
 API = Service("api", floor_memory_mib=512, floor_cpus=1, min_pin_mib=512)
-POSTGRES = CpuService("postgres", floor_cpus=1)
+POSTGRES = Service("postgres", floor_memory_mib=1024, floor_cpus=1, min_pin_mib=1024)
 CERBOS = CpuService("cerbos", floor_cpus=0.5)
-# jobs and anfra split what the budget leaves after the api and the fixed services.
-SIZED = (JOBS, ANFRA)
-MEMORY_SIZED = (*SIZED, API)
-CPU_SIZED = (*SIZED, API, POSTGRES, CERBOS)
+# jobs, anfra and Postgres split what the budget leaves after the api and the
+# fixed services.
+SIZED = (JOBS, ANFRA, POSTGRES)
+MEMORY_SIZED = (JOBS, ANFRA, API, POSTGRES)
+CPU_SIZED = (JOBS, ANFRA, API, POSTGRES, CERBOS)
 PINS = (*(s.pin_memory for s in MEMORY_SIZED), *(s.pin_cpus for s in CPU_SIZED))
 SETTINGS = (STACK_MEMORY, STACK_CPUS, CPU_MODE, *PINS)
 # Read by the api as ANFRA_QUERIES_IN_FLIGHT; follows the api's memory.
 API_QUERY_SLOTS = "MB_HOST_API_QUERY_SLOTS"
 # anfra's replicas, and the api's ANFRA_PROCESSES; follows anfra's cores.
 ANFRA_PROCESSES = "MB_HOST_ANFRA_PROCESSES"
+# Postgres's /dev/shm and memory settings, each from its memory limit: the
+# variable compose reads, and Postgres's own default it falls back to.
+POSTGRES_SHM_SIZE = "MB_HOST_POSTGRES_SHM_SIZE"
+POSTGRES_SETTINGS = {
+    "shared_buffers": ("MB_HOST_POSTGRES_SHARED_BUFFERS", "128MB"),
+    "effective_cache_size": ("MB_HOST_POSTGRES_EFFECTIVE_CACHE_SIZE", "4GB"),
+    "maintenance_work_mem": ("MB_HOST_POSTGRES_MAINTENANCE_WORK_MEM", "64MB"),
+    "work_mem": ("MB_HOST_POSTGRES_WORK_MEM", "4MB"),
+}
 SIZED_VARIABLES = (
     *(s.host_memory for s in MEMORY_SIZED),
     *(s.host_cpus for s in CPU_SIZED),
     API_QUERY_SLOTS,
     ANFRA_PROCESSES,
+    POSTGRES_SHM_SIZE,
+    *(variable for variable, _ in POSTGRES_SETTINGS.values()),
 )
 # Every name the sizing owns: the stack's secrets manifest reserves them all.
 VARIABLES = (*SETTINGS, *SIZED_VARIABLES)
@@ -284,6 +326,9 @@ class Value:
         }
 
 
+NO_PROJECT = "no stack.yml found from here; sized for a warehouse that builds elsewhere"
+
+
 @dataclass(frozen=True)
 class Sizing:
     host: Host
@@ -297,6 +342,8 @@ class Sizing:
     cpu_mode: str
     cpu_mode_source: str
     services: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
+    warehouse: str | None = None
+    warehouse_source: str = NO_PROJECT
 
     def variables(self) -> dict[str, str]:
         """The sized values, by the names compose reads them under. anfra's
@@ -319,6 +366,10 @@ class Sizing:
             found[cpu_service.host_cpus] = cpus_text(limit)
         found[API_QUERY_SLOTS] = str(int(self.services[API.name]["query_slots"].value))
         found[ANFRA_PROCESSES] = str(int(anfra["processes"].value))
+        postgres = self.services[POSTGRES.name]
+        found[POSTGRES_SHM_SIZE] = f"{int(postgres['shm_size_mib'].value)}m"
+        for setting, (variable, _) in POSTGRES_SETTINGS.items():
+            found[variable] = f"{int(postgres[f'{setting}_mib'].value)}MB"
         return found
 
     def env_file(self) -> str:
@@ -344,6 +395,14 @@ class Sizing:
             },
             "deployment": self.deployment,
             "project": self.project,
+            "warehouse": {
+                "value": self.warehouse,
+                "source": self.warehouse_source,
+                "rule": (
+                    "stack.yml's warehouse.type: on postgres, Postgres takes the "
+                    "build's share of the memory"
+                ),
+            },
             "neighbours": [
                 {
                     "name": n.name,
@@ -478,15 +537,103 @@ def anfra_processes(memory_mib: float, cpus: float) -> int:
     )
 
 
+def postgres_settings(memory_mib: int) -> dict[str, Value]:
+    """Postgres's memory settings for a limit of memory_mib, in whole MiB."""
+    lowest, highest = POSTGRES_MAINTENANCE_MIB
+    work_lowest, work_highest = POSTGRES_WORK_MEM_MIB
+    shared = memory_mib // POSTGRES_SHARED_BUFFERS_SHARE
+    sharers = POSTGRES_MAX_CONNECTIONS * POSTGRES_WORK_MEM_PER_CONNECTION
+    work_mem = (memory_mib - shared) // sharers // POSTGRES_WORKERS_PER_GATHER // 2
+    return {
+        "shared_buffers_mib": Value(
+            shared,
+            DEFAULT,
+            "a quarter of Postgres's memory",
+            0,
+            memory_mib,
+            None,
+        ),
+        "effective_cache_size_mib": Value(
+            memory_mib * 3 // 4,
+            DEFAULT,
+            "three quarters of Postgres's memory",
+            0,
+            memory_mib,
+            None,
+        ),
+        "maintenance_work_mem_mib": Value(
+            min(highest, max(lowest, memory_mib // POSTGRES_MAINTENANCE_SHARE)),
+            DEFAULT,
+            f"a sixteenth of Postgres's memory, from {lowest} to {highest} MiB",
+            lowest,
+            highest,
+            None,
+        ),
+        "work_mem_mib": Value(
+            min(work_highest, max(work_lowest, work_mem)),
+            DEFAULT,
+            "what shared_buffers leaves of Postgres's memory, over "
+            f"{POSTGRES_WORK_MEM_PER_CONNECTION} for each of its "
+            f"{POSTGRES_MAX_CONNECTIONS} connections, over "
+            f"{POSTGRES_WORKERS_PER_GATHER} parallel workers, halved, from "
+            f"{work_lowest} to {work_highest} MiB",
+            work_lowest,
+            work_highest,
+            None,
+        ),
+        "shm_size_mib": Value(
+            max(POSTGRES_SHM_MIN_MIB, shared),
+            DEFAULT,
+            f"a quarter of Postgres's memory, at least {POSTGRES_SHM_MIN_MIB} MiB: "
+            "parallel queries share their work through /dev/shm",
+            POSTGRES_SHM_MIN_MIB,
+            memory_mib,
+            None,
+        ),
+    }
+
+
+def project_warehouse(start: Path | None = None) -> tuple[str | None, str]:
+    """The warehouse type the nearest project's stack.yml names, and where it
+    was read; None outside a project. A stack.yml that does not parse refuses,
+    as every command that reads the project does."""
+    from metrics_book.project import (
+        STACK_FILE,
+        ProjectError,
+        find_root,
+        parse_stack,
+    )
+
+    try:
+        root = find_root(start)
+    except ProjectError:
+        return None, NO_PROJECT
+    try:
+        stack = parse_stack(
+            (root / STACK_FILE).read_text(newline=""),
+            allow_missing_search=(root / "access/anonymous.yml").exists(),
+        )
+    except ProjectError as error:
+        raise SizingError(
+            str(error),
+            kind="project_unusable",
+            field=error.field or STACK_FILE,
+            value=None,
+            rule="mb sizing reads the warehouse from a stack.yml that mb check passes",
+            suggestion="Run mb check in the project and fix what it names",
+        ) from None
+    return stack.warehouse.type, f"{root / STACK_FILE}: warehouse.type"
+
+
 def fixed_services_mib(
     files: tuple[Path, ...] = (
         ASSETS / "compose.yml",
         ASSETS / "compose.warehouse_gateway.yml",
     ),
 ) -> int:
-    """The memory limits of every service but jobs, anfra and the api, summed over the
-    core's compose file and the warehouse gateway's overlay: a deployment that
-    leaves the overlay out keeps that much more for the host."""
+    """The memory limits of every service but jobs, anfra, Postgres and the api,
+    summed over the core's compose file and the warehouse gateway's overlay: a
+    deployment that leaves the overlay out keeps that much more for the host."""
     total = 0
     for path in files:
         services = yaml.safe_load(path.read_text()).get("services") or {}
@@ -729,8 +876,11 @@ def size(
     project: str | None = None,
     neighbours: Iterable[Neighbour] = (),
     fixed_mib: int | None = None,
+    warehouse: str | None = None,
+    warehouse_source: str = NO_PROJECT,
 ) -> Sizing:
-    """The budget and the jobs and anfra limits for this host and these settings.
+    """The budget and every sized limit for this host, these settings and the
+    project's warehouse.
 
     A server below the smallest supported host refuses; `mb dev up` keeps the
     floors on a smaller Docker VM instead, as before sizing.
@@ -802,7 +952,7 @@ def size(
             API.pin_memory,
         )
     else:
-        # A pin on jobs or anfra comes first: the api then takes what is left.
+        # A pin on jobs, anfra or Postgres comes first: the api then takes what is left.
         api_want = min(
             API_MEMORY_MAX_MIB,
             int(budget_memory.value) // API_MEMORY_SHARE,
@@ -813,7 +963,7 @@ def size(
             api_value,
             DEFAULT if api_value == api_want else CLAMPED,
             f"a sixteenth of the budget, at most {API_MEMORY_MAX_MIB} MiB, "
-            "within what pins on jobs and anfra leave",
+            "within what pins on jobs, anfra and Postgres leave",
             API.floor_memory_mib,
             API_MEMORY_MAX_MIB,
             API.pin_memory,
@@ -842,11 +992,74 @@ def size(
                     suggestion=f"{service.pin_memory}={most}m",
                 )
     free = pool - pinned_total
+    on_postgres = warehouse is not None and warehouse_builds_in_stack(warehouse)
+    # The first unpinned service of these takes what the others leave.
+    rest = next(
+        (
+            s
+            for s in (
+                (POSTGRES, JOBS, ANFRA) if on_postgres else (JOBS, ANFRA, POSTGRES)
+            )
+            if s in unpinned
+        ),
+        None,
+    )
+    shares: dict[str, tuple[int, str]] = {}
+    for service in (ANFRA, JOBS):
+        if service not in unpinned or service is rest:
+            continue
+        if on_postgres:
+            shares[service.name] = (
+                free // POSTGRES_BUILD_SHARE,
+                "an eighth of what the fixed services and the api leave of the "
+                "budget: the build runs in the stack's Postgres",
+            )
+        else:
+            # Serving's quarter is what it was beside a fixed 1 GiB Postgres:
+            # Postgres's sixteenth comes out of the build's rest.
+            shares[service.name] = (
+                (free - (POSTGRES.floor_memory_mib if POSTGRES in unpinned else 0))
+                // ANFRA_SHARE,
+                "a quarter of what the fixed services and Postgres's floor leave "
+                "of the budget",
+            )
+    if POSTGRES in unpinned and POSTGRES is not rest:
+        # The pin checks count Postgres at its floor: its sixteenth takes only
+        # what the others' shares and the rest's floor leave, so a pin that
+        # passed still fits.
+        held = sum(
+            max(share, next(s for s in SIZED if s.name == name).floor_memory_mib)
+            for name, (share, _) in shares.items()
+        ) + (rest.floor_memory_mib if rest is not None else 0)
+        shares[POSTGRES.name] = (
+            min(
+                POSTGRES_MEMORY_MAX_MIB,
+                int(budget_memory.value) // POSTGRES_MEMORY_SHARE,
+                free - held,
+            ),
+            f"a sixteenth of the budget, at most {POSTGRES_MEMORY_MAX_MIB} MiB, "
+            "within what the other services leave, on a warehouse whose builds "
+            "run elsewhere",
+        )
+    if rest is not None:
+        taken = sum(
+            max(share, next(s for s in SIZED if s.name == name).floor_memory_mib)
+            for name, (share, _) in shares.items()
+        )
+        shares[rest.name] = (
+            free - taken,
+            (
+                "the rest of the budget: every build and query runs in the "
+                "stack's Postgres"
+                if rest is POSTGRES and on_postgres
+                else "what the fixed services, the api, the pins and the other "
+                "sized services leave of the budget"
+            ),
+        )
     for service in SIZED:
         if service.pin_memory in pins:
-            value = pins[service.pin_memory]
             memory[service.name] = Value(
-                value,
+                pins[service.pin_memory],
                 OVERRIDE,
                 "the operator's pin",
                 service.min_pin_mib,
@@ -854,25 +1067,11 @@ def size(
                 service.pin_memory,
             )
             continue
-        if len(unpinned) == 1:
-            share, rule = (
-                free,
-                "what the budget leaves after the fixed services and the other pin",
-            )
-        elif service is ANFRA:
-            share, rule = (
-                free // ANFRA_SHARE,
-                "a quarter of what the fixed services leave of the budget",
-            )
-        else:
-            share, rule = (
-                free - free // ANFRA_SHARE,
-                "what the fixed services and anfra leave of the budget",
-            )
-        value = max(share, service.floor_memory_mib)
+        share, rule = shares[service.name]
+        limit = max(share, service.floor_memory_mib)
         memory[service.name] = Value(
-            value,
-            DEFAULT if value == share else CLAMPED,
+            limit,
+            DEFAULT if limit == share else CLAMPED,
             rule,
             service.floor_memory_mib,
             max(pool, service.floor_memory_mib),
@@ -980,6 +1179,7 @@ def size(
             ANFRA.pin_cpus,
         ),
     }
+    postgres_values = postgres_settings(int(memory[POSTGRES.name].value))
     slots = api_query_slots(int(memory[API.name].value), processes)
     query_slots = Value(
         slots,
@@ -1010,9 +1210,12 @@ def size(
                 "cpus": cpus[s.name],
                 **({"query_slots": query_slots} if s is API else {}),
                 **(anfra_values if s is ANFRA else {}),
+                **(postgres_values if s is POSTGRES else {}),
             }
             for s in CPU_SIZED
         },
+        warehouse=warehouse,
+        warehouse_source=warehouse_source,
     )
 
 
