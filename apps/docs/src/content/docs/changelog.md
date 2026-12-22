@@ -35,6 +35,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A page no longer names another page to a reader who may not open it. A `link` on a table, its splits or a column, on a map, on a custom block or on an HTML app is left out for them, as a tile's already was. The block and its numbers stay.
 - A `link` on a table column, and a `filter` on one of a table's splits, no longer stop the api from starting. `mb check` allowed both, and the api refused the page: the column since 0.5.34, the split since 0.5.32.
 - `mb check` refuses a link whose key carries a policy tag wherever the key is written, not only under `entity_keys` (`policy_tags.entity_key_tagged`). A masked key opens no page from a table's row or a map's point, as from a column. A project that links by a tagged key uses a key without a tag, or removes the link.
+- The agent evals no longer run Python that an agent puts in a dbt macro while the grader compiles its project. The grader locked DuckDB for that step, and dbt ran the Python beside it, where it could read the grader's files. Only scores were at risk: the grader has no network and no key. A project's own dbt runs do not change.
 
 ## 0.5.34 (2026-12-22)
 
