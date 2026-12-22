@@ -593,7 +593,11 @@ def measure_stack(
         http = client(url)
         try:
             while not stop.is_set():
-                exports.append(export_once(http, *export_shape))
+                exported = export_once(http, *export_shape)
+                exports.append(exported)
+                # A refused export must not turn into a tight loop of requests.
+                if not exported["ok"]:
+                    stop.wait(5)
         finally:
             http.close()
 
