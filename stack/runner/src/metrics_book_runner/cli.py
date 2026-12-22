@@ -900,7 +900,7 @@ def worker(
                 }
             }
             with scheduled_requests(path, database_url, jobs):
-                from metrics_book_runner.jobs import serving_tables
+                from metrics_book_runner.jobs import records_refresh, serving_tables
                 from metrics_book_runner.jobs.map_tiles import due_check
                 from metrics_book_runner.jobs.model_profiles import enqueue_due
                 from metrics_book_runner.manual_runs import due_upkeep
@@ -913,9 +913,17 @@ def worker(
                 map_tiles_due = due_check(project.root)
                 upkeep_due = due_upkeep(project.stack)
                 upkeep_due(connection)
+                refresh_records = records_refresh.builds_part(store)
+                if refresh_records:
+                    records_refresh.listen(connection)
                 while True:
                     if not take_and_run(connection, project, git_sha):
                         upkeep_due(connection)
+                        # A saved target next: someone is waiting to see it.
+                        if refresh_records and records_refresh.request_due(
+                            connection, git_sha
+                        ):
+                            continue
                         # A manifest this cannot read is the observer's to report.
                         with suppress(
                             WarehouseError, ArtifactError, OSError, ValueError
@@ -926,7 +934,10 @@ def worker(
                         if profile_enabled:
                             enqueue_due(connection, git_sha)
                         map_tiles_due(connection)
-                        time.sleep(IDLE_SECONDS)
+                        if refresh_records:
+                            records_refresh.wait_for_save(connection, IDLE_SECONDS)
+                        else:
+                            time.sleep(IDLE_SECONDS)
 
 
 @app.command("jobs")

@@ -250,6 +250,7 @@ const tags = [
   "0151_run_now",
   "0152_alert_limit_fixes",
   "0153_page_export_png",
+  "0154_record_publish_change",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

@@ -8,7 +8,8 @@ the shape of the running stack. Needs Docker; one warehouse takes many minutes.
 import json
 import os
 import subprocess
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 import httpx
 from e2e_selection import monthly_metric_sample
 from e2e_support import MB, E2eStack, JobRun, make_project, run, running_stack
+
+from metrics_book.commands.budgets import budget_item
 
 TEST_WAREHOUSES = {
     "test_records_publish_join_and_orphan_keys": ("duckdb", "postgres"),
@@ -50,6 +53,7 @@ TEST_WAREHOUSES = {
         "duckdb",
         "postgres",
     ),
+    "test_a_saved_target_is_served_within_a_minute": ("duckdb", "postgres"),
 }
 
 CENT = Decimal("0.01")
@@ -769,6 +773,102 @@ def test_every_metric_of_every_dataset_answers_by_month_with_a_value(
         f"of {count}, in {len(metrics)} datasets"
     )
     assert problems == []
+
+
+# Measured on the example on a shared test server, 22 December 2026: 133 s
+# from save to served, nearly all of it dbt. The bound catches a save that waits
+# for the next chain (over 400 s there); lower it as the build gets faster.
+SAVED_TARGET_SECONDS = 240
+# On a warehouse that builds the whole project the save waits for the chain:
+# longer than the worker's quiet time, gap and idle sleep, nothing is asked.
+UNASKED_SECONDS = 15
+SAVED_TARGET = (
+    "select target_value from marts.fct_planning_base__targets "
+    "where metric_name = 'total_net_sales_excl_vat' "
+    "and period_start_date = '2027-03-01' and dimension_name is null"
+)
+REFRESHES = (
+    "select r.id::text as id, r.status, r.trigger, q.args from job_request q "
+    "left join run r on r.id = q.run_id where q.job = 'records_refresh'"
+)
+
+
+def test_a_saved_target_is_served_before_the_next_chain(
+    stack: E2eStack,
+    first_run: JobRun,
+    record_property: Callable[[str, object], None],
+) -> None:
+    """Last of the shared stack's readers here: its run publishes a generation."""
+    assert first_run.status == "passed", first_run.error
+    assert served_rows(stack, SAVED_TARGET) == []
+    admin = stack.signed_in_client("dev@metrics-book.test")
+    item = budget_item("total_net_sales_excl_vat", "2027-03", "123456.78", None, None)
+    saved_at = time.monotonic()
+    saved = admin.post(
+        "/api/v1/actions/set_budget",
+        params={"dry_run": "false"},
+        json={"items": [item]},
+    )
+    assert saved.status_code == 200, saved.text
+    if stack.warehouse != "duckdb":
+        time.sleep(UNASKED_SECONDS)
+        assert stack.sql("jobs_rw", "metrics_book", REFRESHES) == []
+        assert served_rows(stack, SAVED_TARGET) == []
+        return
+    # Waits on Postgres, not on reads of the marts: a read is a uid 1000 process
+    # in the jobs container, and publish refuses to switch while one is alive.
+    # Past the bound it waits on, so a slow run still says where its time went.
+    deadline = saved_at + 3 * SAVED_TARGET_SECONDS
+    while time.monotonic() < deadline and not stack.sql(
+        "jobs_rw",
+        "metrics_book",
+        "select 1 from job_request where job = 'records_refresh' "
+        "and completed_at is not null",
+    ):
+        time.sleep(0.5)
+    rows = served_rows(stack, SAVED_TARGET)
+    print(f"a saved target's run ended {time.monotonic() - saved_at:.1f} s after it")
+    # From the save's commit to the end of the switch, by the database's clock.
+    (timeline,) = stack.sql(
+        "migrator",
+        "metrics_book",
+        "select extract(epoch from q.requested_at - c.changed_at)::float as asked, "
+        "extract(epoch from r.started_at - c.changed_at)::float as started, "
+        "extract(epoch from p.started_at + p.wall_ms * interval '1 ms' "
+        "- c.changed_at)::float as served, r.status, r.error "
+        "from record_publish_change c "
+        "join job_request q on q.job = 'records_refresh' "
+        "join run r on r.id = q.run_id "
+        "left join run_step p on p.run_id = r.id and p.kind = 'publish' "
+        "where c.type = 'budget' order by q.requested_at limit 1",
+    )
+    print(f"a saved target: {timeline}")
+    seconds = round(timeline["served"] or 3 * SAVED_TARGET_SECONDS, 1)
+    record_property("saved_target_served_seconds", seconds)
+    refreshes = stack.sql("jobs_rw", "metrics_book", REFRESHES)
+    for refresh in refreshes:
+        for step in stack.steps(refresh["id"]) if refresh["id"] else ():
+            print(
+                f"  {step['kind']:<12} {step['name']:<40} {step['wall_ms']:>7} ms "
+                f"{step['status']}"
+            )
+    assert [[Decimal(str(value)) for value in row] for row in rows] == [
+        [Decimal("123456.78")]
+    ], seconds
+    assert seconds < SAVED_TARGET_SECONDS
+    (refresh,) = refreshes
+    assert (refresh["status"], refresh["trigger"], refresh["args"]) == (
+        "passed",
+        "schedule",
+        {"type": "budget"},
+    )
+    # It is no chain: no alert rule is checked against its generation.
+    assert stack.sql(
+        "migrator",
+        "metrics_book",
+        "select count(*) as checks from alert_check where run_id = %s",
+        (refresh["id"],),
+    ) == [{"checks": 0}]
 
 
 def test_removing_the_template_leaves_a_project_that_passes_every_check(

@@ -2246,6 +2246,34 @@ export const recordVersion = pgTable(
   ],
 );
 
+/*
+ * One row per published record type that changed since the stack started
+ * counting. A trigger on record_version raises version in the writer's own
+ * transaction; the build worker reads it and asks for one records_refresh run
+ * once a type has been quiet for two seconds, then sets requested_version
+ * (docs/decisions/budgets.md, "A saved target is served in minutes").
+ */
+export const recordPublishChange = pgTable(
+  "record_publish_change",
+  {
+    type: text("type").primaryKey(),
+    version: bigint("version", { mode: "number" }).notNull(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
+    requestedVersion: bigint("requested_version", { mode: "number" })
+      .notNull()
+      .default(0),
+    servedVersion: bigint("served_version", { mode: "number" })
+      .notNull()
+      .default(0),
+  },
+  (table) => [
+    check(
+      "record_publish_change_version_check",
+      sql`${table.version} >= 1 and ${table.requestedVersion} >= 0 and ${table.requestedVersion} <= ${table.version} and ${table.servedVersion} >= 0 and ${table.servedVersion} <= ${table.version} and length(${table.type}) <= 256`,
+    ),
+  ],
+);
+
 // The grant migration owns the security barrier and the filtered projection.
 export const recordPublished = pgView("record_published", {
   id: uuid("id").notNull(),

@@ -32,6 +32,7 @@ JOB_NAMES = frozenset(
         "anonymous_prune",
         "quality_score",
         "serving_tables",
+        "records_refresh",
         "usage",
     )
 )

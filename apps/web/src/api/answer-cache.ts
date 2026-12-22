@@ -23,7 +23,16 @@ export const VERSION_EVERY_MS = 60_000;
  */
 export const VERSION_RETRY_MS = 5_000;
 
+/**
+ * After a save that a publish follows, a saved target, the tab asks every
+ * second for this long, so the new numbers show as soon as they are served, not
+ * at the next minute's check. A new version ends it early.
+ */
+export const EXPECT_EVERY_MS = 1_000;
+export const EXPECT_FOR_MS = 60_000;
+
 let freshMs = DEFAULT_FRESH_MS;
+let expectUntil = 0;
 
 /** The project's fresh window, in milliseconds. */
 export const freshWindow = () => freshMs;
@@ -40,7 +49,11 @@ export const cacheQuery = queryOptions({
   // The interval and a return to the tab ask again; a second covers one load.
   staleTime: 1000,
   refetchInterval: (query) =>
-    query.state.status === "error" ? VERSION_RETRY_MS : VERSION_EVERY_MS,
+    Date.now() < expectUntil
+      ? EXPECT_EVERY_MS
+      : query.state.status === "error"
+        ? VERSION_RETRY_MS
+        : VERSION_EVERY_MS,
   refetchOnWindowFocus: "always",
   retry: false,
 });
@@ -61,6 +74,15 @@ export function applyFreshWindow(client: QueryClient, seconds: number) {
     ...defaults,
     queries: { ...defaults.queries, staleTime: freshMs },
   });
+}
+
+/**
+ * A save just committed that a publish follows: ask for the version every
+ * second until it changes, for at most EXPECT_FOR_MS.
+ */
+export function expectPublish(client: QueryClient, now = Date.now()) {
+  expectUntil = now + EXPECT_FOR_MS;
+  return client.refetchQueries({ queryKey: cacheQuery.queryKey });
 }
 
 /**
@@ -87,8 +109,10 @@ export function watchVersion(client: QueryClient, known?: string | null) {
   const seen = (result: ReturnType<typeof observer.getCurrentResult>) => {
     if (result.data === undefined) return;
     applyFreshWindow(client, result.data.fresh_seconds);
-    if (version !== null && result.data.version !== version)
+    if (version !== null && result.data.version !== version) {
+      expectUntil = 0;
       void invalidateAnswers(client);
+    }
     version = result.data.version;
   };
   const stop = observer.subscribe(seen);

@@ -238,3 +238,38 @@ def test_period_publishes_only_declared_fields_and_period_metadata(
         "value": Decimal("1200.25"),
     }
     assert set(source.resources[name].compute_table_schema()["columns"]) == set(row)
+
+
+def test_only_a_record_write_raises_a_version(testkit_postgres: Database) -> None:
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        connection.execute("insert into record_publish_change values('x',1,now(),0,0)")
+        for role, statement in (
+            ("jobs_rw", "insert into record_publish_change values('y',1,now(),0,0)"),
+            ("jobs_rw", "update record_publish_change set version=version+1"),
+            ("jobs_rw", "delete from record_publish_change"),
+            ("api_rw", "select * from record_publish_change"),
+            ("api_rw", "update record_publish_change set requested_version=0"),
+        ):
+            connection.execute(f"set local role {role}".encode())
+            with (
+                pytest.raises(psycopg.errors.InsufficientPrivilege),
+                connection.transaction(),
+            ):
+                connection.execute(statement.encode())
+            connection.execute("reset role")
+        # jobs_rw may answer a version, never one that was not saved.
+        connection.execute("set local role jobs_rw")
+        for column in ("requested_version", "served_version"):
+            with (
+                pytest.raises(psycopg.errors.CheckViolation),
+                connection.transaction(),
+            ):
+                connection.execute(
+                    f"update record_publish_change set {column}=2 where type='x'"
+                )
+            connection.execute(
+                f"update record_publish_change set {column}=1 where type='x'"
+            )

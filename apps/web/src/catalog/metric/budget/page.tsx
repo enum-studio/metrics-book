@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { expectPublish } from "../../../api/answer-cache";
 import { ApiError } from "../../../api/client";
 import { treeQuery } from "../../../api/catalog";
 import { LineView, type Line } from "../../../charts/line";
@@ -141,7 +142,9 @@ const howTo = (budget: BudgetBlock, hasPlan: boolean, percent: boolean) =>
         ]
       : []),
     "A target for a closed period changes through a pull request that says the number will change.",
-    ...(hasPlan ? ["A saved target is in the plan after the next run."] : []),
+    ...(hasPlan
+      ? ["A saved target is in the plan about two minutes after saving."]
+      : []),
   ].join(" ");
 
 /** The most reasons listed at once, so a long list never covers the grid. */
@@ -668,7 +671,7 @@ export function BudgetView({
       text,
       changed: drafts.has(key),
       ...(hasPlan && model.stored.has(key) && !drafts.has(key)
-        ? { hint: "In the plan after the next run" }
+        ? { hint: "In the plan about two minutes after saving" }
         : {}),
       // A stored value reads like the locked cells until it is focused.
       // A percentage keeps its number, beside the field's own percent sign.
@@ -1268,6 +1271,8 @@ export function BudgetView({
         setDraft((now) => (now?.view === view ? null : now));
         if (viewNow.current === view) setReview(null);
         setSaved(true);
+        // The plan is served again minutes after the save: watch for it.
+        if (hasPlan) void expectPublish(client);
         await client.invalidateQueries({ queryKey: ["budget", "records"] });
       }
     } catch (error) {
@@ -1696,7 +1701,7 @@ export function BudgetView({
             {notice !== null && <p role="status">{notice}</p>}
             {saved && (
               <p role="status">
-                Saved.{hasPlan && " The plan updates after the next run."}
+                Saved.{hasPlan && " The plan updates in about two minutes."}
               </p>
             )}
             {review !== null && (
