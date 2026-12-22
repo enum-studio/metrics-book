@@ -1,13 +1,13 @@
 import { useContext, useEffect, useId } from "react";
 import { ApiError } from "../../api/client";
 import {
-  EmptyState,
   ErrorState,
   RefusalState,
   useVacant,
   useSays,
 } from "../../shell/states";
 import { PageFailures } from "../failures";
+import { usePrintMode } from "../print-mode";
 import { useClearFilters } from "../use-filters";
 
 /**
@@ -76,35 +76,50 @@ function ClearFiltersAction({ clear }: { clear: () => void }) {
 }
 
 /**
- * A block with nothing to draw. `filtered` says the filters may be why, so
- * while one of the open page's filters is set the title says "No data for
- * these filters", the line under it says what to change, and Clear filters is
- * offered (spec P3). Otherwise `children` says why there is nothing.
+ * A block with nothing to draw: one quiet line in its place, never a box, so
+ * the page's figures stay together. `children` says why there is nothing.
+ * Without it the line is about the data: "Nothing in this period", or, where
+ * the page's period leaves the block alone (`dated` false), "Nothing to show".
+ *
+ * `filtered` says the filters may be why, so while one of the open page's
+ * filters is set the line says "No data for these filters" and offers Clear
+ * filters (spec P3).
  *
  * `nothing` says the whole block read nothing for the page's dates, so a page
- * with a statement may leave its section out (pages/empty-sections.ts). Leave
- * it false where another tab or split may hold something, or where a value is
- * withheld from this reader.
+ * with a statement may leave its section out (pages/empty-sections.ts), whose
+ * closing line then says "in this period": on the screen a block without dates
+ * keeps its section. Leave it false where another tab or split may hold
+ * something, or where a value is withheld from this reader.
  */
 export function BlockEmpty({
   children,
   filtered = false,
   nothing = false,
+  dated = true,
 }: {
-  children: string;
+  children?: string;
   filtered?: boolean;
   nothing?: boolean;
+  dated?: boolean;
 }) {
-  useSays(nothing ? "empty" : undefined);
+  useVacant();
+  const paper = usePrintMode() !== null;
+  useSays(nothing && (dated || paper) ? "empty" : undefined);
   const clear = useClearFilters();
   const offer = filtered && clear !== undefined;
   return (
-    <EmptyState
-      title={offer ? "No data for these filters" : "Nothing to show"}
-      action={offer ? <ClearFiltersAction clear={clear} /> : undefined}
+    <div
+      data-empty-state
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-meta text-ink-muted"
     >
-      {offer ? "Try other filter values, or clear the filters." : children}
-    </EmptyState>
+      <p>
+        {offer
+          ? "No data for these filters"
+          : (children ??
+            (dated ? "Nothing in this period" : "Nothing to show"))}
+      </p>
+      {offer && <ClearFiltersAction clear={clear} />}
+    </div>
   );
 }
 

@@ -82,11 +82,7 @@ export default function ProfitAndLoss(props: BlockProps) {
       data.withheld.length === 0 &&
       data.current.every((value) => value === null)
     )
-      return (
-        <BlockEmpty filtered nothing>
-          No values in this period.
-        </BlockEmpty>
-      );
+      return <BlockEmpty filtered nothing />;
     return (
       <Statement
         data={data}

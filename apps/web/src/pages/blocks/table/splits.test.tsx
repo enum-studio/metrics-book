@@ -944,7 +944,7 @@ it("leaves an empty answer and its records to a script that does not listen", as
     drawn.given.length = 0;
     await open("", { ...TABLE, ...DRAW });
     expect(drawn.given).toEqual([]);
-    expect(document.body.textContent).toContain("No rows in this period.");
+    expect(document.body.textContent).toContain("Nothing in this period");
   } finally {
     DATA["orders.country"] = { now, before };
   }
