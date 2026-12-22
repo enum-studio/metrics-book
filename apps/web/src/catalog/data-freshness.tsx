@@ -6,6 +6,7 @@ import {
   FROZEN_NOTE,
   loading,
   oldest,
+  partNote,
   throughOf,
 } from "../pages/freshness";
 import type { LineageNode } from "./lineage/graph";
@@ -42,12 +43,13 @@ export function dataThrough(freshness?: DataFreshness | null): string | null {
 
 /**
  * The day every live input is loaded through: null when one has no load on
- * record, undefined when there is no live input to say. A frozen copy never
- * decides it, and neither does an input that is not traced, such as a dbt seed.
+ * record or is not shown, undefined when there is no live input. A frozen copy never
+ * decides it, and neither does a part of the upstream that is not traced.
  */
 export function liveThrough(
   freshness?: DataFreshness | null,
 ): string | null | undefined {
+  if (freshness?.live_input_withheld) return null;
   const live = freshness?.inputs.filter((input) => input.frozen !== true) ?? [];
   if (live.length === 0) return undefined;
   if (live.some((input) => input.loaded_at === null)) return null;
@@ -190,8 +192,8 @@ export function DataFreshnessDetails({
       </dl>
       {!freshness.complete && (
         <p className="mt-2 text-meta text-ink-muted">
-          {freshness.inputs.length
-            ? "Freshness could be traced for only part of the upstream data."
+          {freshness.inputs.length || freshness.live_input_withheld
+            ? partNote(freshness)
             : "Upstream freshness could not be traced."}
         </p>
       )}
