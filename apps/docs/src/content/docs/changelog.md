@@ -7,8 +7,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**To upgrade**
+
+- Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
+- Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
+- To go back, go back to the earlier core version whole, never the anfra image alone.
+
 **Changed**
 
+- The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
+- anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">` when anfra serves the report itself. Metrics Book serves reports through its api, so no report stops working. Add the line, naming the datasets the report queries, only if you also open it in anfra's own console.
+- `mb ops health` says when anfra may be down because its image is another core version's.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version, and it still never picks a pre-release a requirement does not name ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
 

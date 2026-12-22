@@ -925,7 +925,7 @@ export function createOpsHealth(deps: {
             null,
             false,
             "The query engine must answer.",
-            "On the server, the anfra container's `docker logs` say why.",
+            "On the server, the anfra container's `docker logs` say why. If they show no error, its image may be another core version's: deploy the api and anfra together.",
             "failed",
           );
         }

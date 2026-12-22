@@ -107,7 +107,7 @@ Newest set that works together on 25 October 2026:
 | dlt | `dlt[duckdb]==1.31.0` | Python `>=3.10,<3.15`; no DuckDB upper cap, so the constraint above holds it. |
 | dbt | `dbt-core==1.12.6`, `dbt-duckdb==1.11.0`, `dbt-postgres==1.11.0` (the second warehouse in tests) | dbt-duckdb master CI is green on 1.12; issue #801 tracks it. dbt v2 waits: its DuckDB adapter cannot publish marts as files, it has no Postgres adapter, and it downloads an unpinned driver. Decide by 1 March 2027 (`docs/decisions/dbt_version.md`). |
 | sqlglot | 30.24.0 | Column lineage. |
-| anfra | `ghcr.io/holistics/anfra:0.26.0@sha256:cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5`, `@holistics/anfra-sdk@0.26.0` | Bumped together, each bump its own PR with the probe re-run. |
+| anfra | `ghcr.io/holistics/anfra:0.28.0@sha256:88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160`, `@holistics/anfra-sdk@0.28.0` | Bumped together, each bump its own PR with the probe re-run. |
 | Node | 24 LTS | Node 26 enters LTS late October 2026; move then, in its own PR. |
 | API | `hono@4.13.14`, `@hono/node-server@2.1.5`, `hono-openapi@1.5.0` | |
 | Auth | `better-auth@1.7.12` | Pinned exact; advisories watched (Risks). |
