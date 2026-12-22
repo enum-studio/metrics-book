@@ -15,6 +15,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Changed**
 
 - dbt starts from the last build's parse. The worker keeps what the last passed build's dbt parsed and gives it to the next run of the same commit, so a run's dbt calls parse only what changed. On the example project such a parse took 5.9 s, not 16.5 s. The first run of a new commit, and of a new worker, parses the whole project, as before.
+- The phone's top bar has the side navigation's colour, `surface`, and no longer the page's. Beside a light rail it goes from `page` to `surface`; with a dark rail it matches the menu it opens.
+- With `components.page.inset: none`, Goals, the guides, the catalog and every other screen sit on the page colour, as dashboards and the home already did. In dark they no longer run together with the side navigation.
 
 **Fixed**
 
