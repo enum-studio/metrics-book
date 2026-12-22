@@ -1,5 +1,6 @@
 # The release check set: lint, types and the fast suite for Python, then lint,
-# type checks and the API unit tests for TypeScript. It costs 2.5 to 4 minutes,
+# type checks and the API unit tests for TypeScript, and the web's unit tests
+# that open no browser. It costs 2.5 to 4 minutes,
 # so it runs only before a release: `release.yml` calls it as its first job and
 # every job that builds or publishes needs it. A maintainer can also run it by
 # hand before tagging (Actions, "release-checks", Run workflow), and
@@ -80,3 +81,25 @@ jobs:
       - run: pnpm --dir apps/api typecheck
       - run: pnpm --dir apps/web typecheck
       - run: pnpm --dir apps/api test:unit
+
+  # The web's unit tests that open no browser. The files that open one run on a
+  # test server before the release (docs/decisions/release.md). A job of its
+  # own, so it adds nothing to the time the checks take side by side.
+  web:
+    name: Web unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Node 24 ships corepack, which installs the pnpm that package.json pins.
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/web test:unit

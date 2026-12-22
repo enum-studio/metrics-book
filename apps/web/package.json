@@ -11,6 +11,8 @@
     "build": "node scripts/check-env.ts && vite build && vite build --config vite.preview.config.ts && vite build --config vite.page-preview.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.ts",
+    "test:unit": "node scripts/unit-tests.ts plain",
+    "test:browser": "node scripts/unit-tests.ts browser",
     "check:ui": "node scripts/check-ui.ts",
     "gen:api": "pnpm --filter @metrics-book/client gen:api"
   },
