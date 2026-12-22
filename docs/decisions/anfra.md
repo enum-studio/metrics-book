@@ -1550,13 +1550,31 @@ What the core does:
    `format` is a legitimate date function; dollar-quoted strings and calls written without a parenthesis; and a table with so many rows that
    a short constant still adds up. A list of the functions a caller may use
    would close the first two, and is the better design if AQL grows one.
-2. The anfra health check restarts a worker nobody can repair. After anfra has
-   answered once, four failed `anfra status` checks in a row (about a minute)
-   send SIGTERM to PID 1, and `restart: unless-stopped` starts anfra again with
-   its workers. A failure before the first answer never does, so a slow start
-   is not cut short. A check that hangs past its 10 second timeout is not
-   counted, and the Railway target has no health check, so neither of those
-   recovers by itself.
+2. The anfra health check restarts a sidecar nobody can repair. It runs every
+   5 seconds. After anfra has answered once, four failed `anfra status` checks
+   in a row (about 20 seconds) send SIGTERM to PID 1, and `restart:
+   unless-stopped` starts anfra again with its sidecars. An anfra still running
+   5 seconds after TERM is killed with SIGKILL: anfra ends its answers in
+   flight on TERM, and under traffic that stop took 25 seconds and more, during
+   which no new query could compile. A failure before the first answer never
+   stops it, so a slow start is not cut short. A check that hangs past its 10
+   second timeout is not counted, and the Railway target has no health check, so
+   neither of those recovers by itself.
+
+   Until 22 December 2026 the check ran every 15 seconds and sent only TERM. In
+   a measurement that day at the 8 GiB host's size, an ordinary CSV export of
+   50,000 rows, during a full chain, ran anfra out of memory four times in 14
+   minutes. No wide literal and no abusive query was needed. Exports failed for
+   65 to 86 seconds until anfra was back (the fourth outage was still on when
+   the chain ended), and passed again in between (#962). With the current check,
+   anfra compiled again about 41 seconds after a sidecar was killed under
+   traffic, for `anfra-canal` and for `anfra-node`
+   (`semantic/engine-oversized.test.ts`). That is a test on a small fixture, not
+   a repeat of the 8 GiB run.
+
+   This shortens each outage and prevents none. The next large export can kill
+   anfra again, and while anfra restarts, reads that need it fail too.
+   Preventing the kill is open in #962.
 
    Measured on the Linux test host on 12 December 2026, with the host at load
    5 to 14: a busy or starved anfra still passes the check. At 0.25 CPU,
