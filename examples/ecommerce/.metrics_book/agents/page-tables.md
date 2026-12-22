@@ -1,7 +1,7 @@
 # Page tiles and tables
 
 mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
-Read it before you add or change a `kpi_tiles` block, a table, a row split, an opened row or a figure limited with `where`.
+Read it before you add or change a `kpi_tiles` block, a tile's `link`, a table, a row split, an opened row or a figure limited with `where`.
 
 A `kpi_tiles` block with `breakdown: country` unfolds every tile into its
 number per country, behind one Show breakdowns button for the section. Nothing
@@ -64,10 +64,45 @@ dataset has a row rule, gets the page without the figure. A browser tab opened
 before the upgrade does not know `where` and can show the whole metric's number
 in a limited table column: upgrade first, and add `where` in a later deploy,
 once open tabs were reloaded.
+A tile's number can open the page that lists what it counts: `link:
+retention/at-risk` on a `kpi_tiles` metric entry, beside `where` and `label`. A
+press on the number opens that page with the same group as the number, and the
+metric's name still opens its definition. The page gets every filter it lists:
+the tile's `where` values (only those the reader's own filter on that field
+keeps), this page's value for a filter on a field this page filters too, the
+period and comparison, and every other filter cleared, so no default narrows
+it. While the reader has set a filter the opened page does not have, the number
+is no link, so list the tile's page filters on the opened page too. On an entity
+page the key goes to the opened page's filter on the parameter's dimension. `mb check` matches each `where` to the opened page's
+filter by field, not by name, and refuses a link that cannot keep to the group:
+the tile's own page (`pages.link_self`), with `draw` (`pages.link_draw`), on a
+tile that unfolds by a breakdown (`pages.link_breakdown`), a dated metric into a
+page with no period filter (`pages.link_period_missing`), tiles with `period:
+false` into a page with no block that has `period: false`
+(`pages.link_period_differs`), a `where` field or an
+entity parameter the page has no filter on (`pages.link_filter_missing`) or two
+filters on (`pages.link_field_repeated`), a list into a filter marked `needed:
+one` (`pages.link_needed_one`), and a needed filter nothing gives a value
+(`pages.link_needed_open`). The link is a page of the project
+(`pages.unknown_page`), not one of the app's own (`pages.reserved_path`), with no
+entity parameter (`pages.link_parameter`). A link without `where` is allowed;
+only the `where` fields are promised to match. A reader who may not open the
+page gets the tile without the link, and print, PDF, preview and Present show
+the number alone.
 A `table` reads its rows from one main dataset. Set `dataset: sales` when
 several datasets hold them. `label: orders.order_number` shows a display dimension
 of the rows' model in the first column while the stable key still links the
-row. `sort: net_sales` with `direction: asc` or `desc` sets the order the
+row. Rows link to an entity page when their dimension is named like its parameter.
+When the key has another name, declare it in `semantic/metric_values.yml`:
+`entity_keys: {fct_late_orders.customer_id: customer}` lets a table by
+`fct_late_orders.customer_id`, or a map with those points, take `link:
+customers/[customer]`. Never rename a column for a link, and never give two
+dimensions the parameter's name. The dimension shows its dbt column as it is
+stored (`entity_keys.worked_out`), the column has a dbt `relationships` test to
+the page's column with severity error and no `where`, `limit` or `error_if`
+(`entity_keys.untested`), and it carries no policy tag
+(`policy_tags.entity_key_tagged`). It gives nobody access: the page decides who
+may open it. `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
 dimension A to Z. A text or date metric, such as a status or latest order date,
 shows as text. A table or pivot column that reaches 10,000 shows its amounts
@@ -110,12 +145,22 @@ them as a `custom` block is, by name and meaning only, so no join is made
 (`pages.table_metrics_need_draw`, `pages.table_metrics_need_dataset`). A reader
 who may not open a listed metric's dataset is not told of it: the drawing shows
 the plain text.
+A drawn table's script text and its `metrics` list go to every reader of the
+block, so name no metric there that only some readers may see; write no secret in
+either, as for a `custom` block's `settings`.
 
 A drawn table has one Sort by control, above the drawing; the Total row's
 headings below it name the columns and sort nothing. `sortable: false` takes the
 control away, for a table whose rows are few or in one meaningful order: they
 come in the order of `sort` and `direction`. A metric with no total reads `–` in
 that row.
+
+`screen: collapsed` keeps a table out of the way on screen: it sits behind a
+View table button, closed until pressed, for numbers a reader may want to check
+but a page does not need to show. Print, the PDF, PowerPoint, Present and the
+PNG show the table in full, and `get_page` and Markdown list it in full as
+before. The table's large view is always open. A table that is not collapsed
+(`screen: open`, the default) shows as it always did.
 
 Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
 a dimension name or `{dimension: orders.country, button: Country, label:
@@ -131,6 +176,20 @@ adds its change on the comparison period, and `sort: net_sales.change` opens on
 the biggest one: the largest group always leads on size alone. `change_min: 1000`
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
+
+`filter: market` on a table narrows the whole page from a row: a press on a row's
+name sets the page filter `market` to the row's value (the stored value, not its
+label), and a second press takes it off. It is the filter bar's own value, so the
+chip shows it, every block reads it, a link carries it and Back undoes it. The
+page must list the filter (`pages.click_filter_unknown`) and `rows` must be its
+dimension (`pages.click_filter_dimension`). With a list of `rows`, write it in
+the entry it belongs to. It does not go beside `link`, which opens a page
+instead (`pages.click_filter_with_link`). A press only narrows to a row the
+reader already sees; a row with no value or a masked one has no button, so a
+hash or a withheld value never reaches the address or another page's filter, and
+the rows behind its numbers still open. A drawn table (`draw`) does not offer it
+yet. One that listens and has `link` opens a row's page with `mb.open(key)`
+(`Anfra.block.open(key)` in the SDK) on the reader's own press.
 
 `breakdown: orders.city` lets a reader open a row and see its values of a finer
 dimension under it, with the same columns. In a list of `rows` it goes in the

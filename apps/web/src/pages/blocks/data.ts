@@ -5,6 +5,7 @@ import {
   figureFilter,
   partNames,
   type PartPeriod,
+  undatedScalarAql,
 } from "@metrics-book/charts/page-queries";
 import {
   queryOptions,
@@ -19,6 +20,7 @@ import {
   metricValueData,
   metricRows,
   numberCell,
+  runQuery,
   valueData,
   type MetricRef,
   type PageMetricDescriptor,
@@ -163,6 +165,8 @@ export const tileQuery = (
   descriptor?: PageMetricRead,
   source?: PartSource,
   deferComparisonSpark = false,
+  /** The block reads without the page's period (`period: false`). */
+  undated = false,
 ) =>
   queryOptions({
     ...readKeyed(
@@ -173,6 +177,7 @@ export const tileQuery = (
         scope(filters, parameter).key,
         sparkline,
         ...(deferComparisonSpark ? ["on-inspection"] : []),
+        ...(undated ? ["undated"] : []),
         ...(descriptor === undefined ? [] : [descriptor]),
       ],
       source,
@@ -184,6 +189,36 @@ export const tileQuery = (
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
       const display = tileDefinition(metric, ref);
+      if (undated) {
+        // Every date: no comparison and no sparkline.
+        const value = valueData(
+          source === undefined
+            ? await runQuery(
+                client,
+                signal,
+                ref.dataset,
+                undatedScalarAql(figureAql(ref)),
+                input,
+              )
+            : await pagePart(
+                client,
+                source,
+                partNames.period(source.name, "current"),
+                signal,
+              ),
+        );
+        const summary: TileSummary = {
+          ...display,
+          value: value.value,
+          comparison: null,
+          spark: [],
+          previousSpark: [],
+        };
+        return {
+          ...summary,
+          data: { current: value, comparison: null, spark: null },
+        };
+      }
       const date = metric.values?.date ?? null;
       const scalar = (range: Range, part: PartPeriod) =>
         source === undefined
@@ -323,6 +358,8 @@ export const tileGroupQuery = (
   sparkline: boolean,
   viewer: PageViewer,
   descriptors?: readonly (PageMetricDescriptor | null)[],
+  /** The block reads without the page's period (`period: false`). */
+  undated = false,
 ) =>
   queryOptions({
     queryKey: [
@@ -333,6 +370,7 @@ export const tileGroupQuery = (
       sparkline,
       viewer,
       ...(descriptors === undefined ? [] : [descriptors]),
+      ...(undated ? ["undated"] : []),
     ],
     retry: false,
     queryFn: async ({ client, signal }): Promise<TileRead[]> => {
@@ -348,6 +386,37 @@ export const tileGroupQuery = (
         ),
       );
       signal.throwIfAborted();
+      if (undated)
+        // Every date, one metric at a time: no comparison and no sparkline.
+        return Promise.all(
+          definitions.map(async (definition): Promise<TileRead> => {
+            if (definition.status === "rejected")
+              return { data: undefined, error: definition.error };
+            const { ref } = definition;
+            try {
+              const answer = await runQuery(
+                client,
+                signal,
+                ref.dataset,
+                undatedScalarAql(figureAql(ref)),
+                input,
+              );
+              return {
+                data: {
+                  ...tileDefinition(definition.value, ref),
+                  value: valueData(answer).value,
+                  comparison: null,
+                  spark: [],
+                  previousSpark: [],
+                },
+                error: null,
+              };
+            } catch (error) {
+              signal.throwIfAborted();
+              return { data: undefined, error };
+            }
+          }),
+        );
       const groups = new Map<string, DatedTile[]>();
       const cards = definitions.map((definition, index): TileRead => {
         if (definition.status === "rejected")

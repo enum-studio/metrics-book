@@ -119,7 +119,12 @@ def plan_page(
             priority += 1
             for kind, raw in entry.items():
                 inputs = raw if isinstance(raw, Mapping) else {}
-                if kind == "kpi_tiles":
+                if kind == "kpi_tiles" and inputs.get("period") is False:
+                    # Every date: one query a tile, with no date bound.
+                    own.extend(
+                        PlannedQuery(at, (block,)) for _ in refs(inputs.get("metrics"))
+                    )
+                elif kind == "kpi_tiles":
                     for metric in refs(inputs.get("metrics")):
                         field = date(metric)
                         if field is None:

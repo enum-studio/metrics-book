@@ -35,6 +35,7 @@ Each pattern shows the interaction working, and its "Copy magic" button copies a
 ## What works differently here
 
 - **Rows behind a number.** anfra's own "View underlying data" menu item needs a plugin that Metrics Book does not load. Your agent lists the rows with a second query, which keeps your row rules and masks. On a Page a reader opens them with a click, and `mb metric rows` or `get_metric_rows` writes the query for your agent to reuse.
+- **Narrowing the rest of the page.** On a Page, give a `table` `filter:` with the name of a page filter on its rows, and a press on a row's name sets that filter, so every block narrows and Back undoes it; see [Narrow the Page from a table row](/docs/guides/pages/#narrow-the-page-from-a-table-row). A drawn table does not offer it yet. In an HTML app, use `app.mapCrossFilter`.
 - **Images.** A report runs in a sandboxed frame and shows only images stored inside the report itself. It cannot load one from another site.
 - **Opening another page.** A link in an HTML app goes nowhere. To open an entity Page, declare it in the report's `_meta.yaml` entry and call `mb.open(key)`; see [Save and open from an HTML app](/docs/guides/pages/#save-and-open-from-an-html-app).
 

@@ -533,9 +533,24 @@ export function blockPlugin(
               forbidden("This record type is not declared on the block"),
             ),
         },
+        // A page opens on the reader's own press in this drawing, once they
+        // have arrived: never on the click that brought them to the page, and
+        // one press opens one thing, as a choice does.
         open: {
           frame: true,
-          handler: pageOpener(props.inputs?.link, open, props.inputs?.links),
+          handler: pageOpener(
+            props.inputs?.link,
+            open,
+            props.inputs?.links,
+            "block",
+            () => {
+              if (!arrived() || !pressed() || latest === undefined)
+                return false;
+              if (latest.used) throw forbidden("One press opens one thing");
+              latest.used = true;
+              return true;
+            },
+          ),
         },
         // A choice is the reader's: it takes their click on the drawing, as
         // opening a page does, and the block decides it as its own buttons.
@@ -721,7 +736,8 @@ export function blockPlugin(
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
       // mb is Metrics Book's own name in the frame; Anfra stays the SDK's.
       const action = (name, body) => context.call("block.action", {name, body});
-      const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
+      // As a choice: the host has heard the press before it is asked to open.
+      const open = async (key, page) => { await heard; return context.call("block.open", page === undefined ? key : {key, page}); };
       const records = (type, keys) => context.call("block.records", {type, keys});
       const recordList = (type, filter) => context.call("block.recordList", {type, filter});
       const csv = rows => context.call("block.csv", rows);

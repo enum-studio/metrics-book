@@ -172,6 +172,11 @@ BACKUP_OUT = frozenset(
         "password_link",
         "password_credential",
         "change_record",
+        # Which saves the worker asked for and the served generation holds:
+        # app backups leave the marts out, so restored counts would say that
+        # another warehouse serves a save. The next save starts the type again,
+        # and the next chain serves every save from before the restore.
+        "record_publish_change",
     }
 )
 

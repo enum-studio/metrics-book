@@ -73,6 +73,9 @@ class AmlField:
     # Whether the definition is written in @aql, where a bare word may name a
     # metric. In @sql, which is SQL on the model's table, it names a column.
     aql: bool = False
+    # Whether a property was written twice or a block inside it skipped: which
+    # of two reads anfra takes is unknown, so nothing is concluded from them.
+    skipped: bool = False
 
 
 # The type: values of a standalone Relationship block, and the `relationship` entry
@@ -527,6 +530,7 @@ class Parser:
             aql=any(
                 token.language == "aql" for token in properties.get("definition", [])
             ),
+            skipped=SKIPPED in properties,
         )
 
     def end(self, properties: dict[str, list[Token]], key: str) -> tuple[str, str]:

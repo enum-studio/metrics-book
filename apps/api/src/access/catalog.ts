@@ -149,16 +149,21 @@ export function loadDatasetCatalog(
       dataset_digests: z
         .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/u))
         .optional(),
+      // Every `model.dimension` declared `type: 'text'` (semantic_source
+      // text_fields): a value filtered on one is never read as a date.
+      text_fields: z.array(z.string()).optional(),
     })
     .parse(document);
   const datasetDigests = new Map(
     Object.entries(generated.dataset_digests ?? {}),
   );
+  const textFields = new Set(generated.text_fields ?? []);
   return {
     modelDomains,
     semanticSourceDigest: generated.semantic_source_digest,
     datasetDigest: (dataset) => datasetDigests.get(dataset),
     fixedCalendarSource: generated.calendar_replay_version === 1,
+    textField: (field) => textFields.has(field),
     syncExamples: generated.sync_examples,
     metricDocumentation: (dataset, metric) => {
       const found = Object.hasOwn(generated.metrics, metric)

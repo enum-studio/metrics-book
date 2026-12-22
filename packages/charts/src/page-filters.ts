@@ -606,6 +606,8 @@ export type TableSplit = {
   button?: string;
   label?: string;
   link?: string;
+  /** The page filter a press on a row of this split sets, as `filter` on a table. */
+  filter?: string;
   dataset?: string;
   dates?: "all" | "rows";
   /** The finer dimension this split's rows fold out into (`tableBreakdown`). */
@@ -629,8 +631,8 @@ const splitOf = (
 };
 
 /**
- * A table's inputs at the split a reader chose: its rows, label, link,
- * dataset, date notice and breakdown belong to the split. A value
+ * A table's inputs at the split a reader chose: its rows, label, link, click
+ * filter, dataset, date notice and breakdown belong to the split. A value
  * the table does not offer leaves it at its first split, which is how its
  * inputs arrive.
  */
@@ -640,8 +642,8 @@ export function withTableSplit<T extends Readonly<Record<string, unknown>>>(
 ): T {
   const split = splitOf(inputs, chosen);
   if (split === undefined || split.rows === inputs.rows) return inputs;
-  const { rows, label, link, dataset, dates, breakdown } = split;
-  const ofSplit = { rows, label, link, dataset, dates, breakdown };
+  const { rows, label, link, filter, dataset, dates, breakdown } = split;
+  const ofSplit = { rows, label, link, filter, dataset, dates, breakdown };
   const own = Object.fromEntries(
     Object.entries(ofSplit).filter(([, value]) => value !== undefined),
   );

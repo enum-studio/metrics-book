@@ -503,6 +503,11 @@ those fields and keep the same API meaning.
   have the flag, but is omitted from model `fields` and offered dimensions.
   A relationship to a model AML hides is left out, because the ERD has no
   table to draw it on.
+- A metric AML hides stays out of the catalog's lists, search and the home,
+  but a page that draws it is still told of it by the same access rules as a
+  listed metric: its short name on the figure and its inputs in the page's
+  freshness. Whether a metric is listed and how a page writes it are two
+  questions.
 
 ## Agents read the same documentation as people
 

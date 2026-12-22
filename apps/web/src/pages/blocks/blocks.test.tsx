@@ -1456,7 +1456,9 @@ it("explains a tile's change in one sentence, with the biggest gap only when bot
   expect(hint?.textContent).toBe("Up 200 on 1,000 in the previous period.");
   expect(hint?.getAttribute("role")).toBe("tooltip");
   expect(hint?.getAttribute("aria-hidden")).toBe("true");
-  expect(link?.getAttribute("aria-describedby")).toBe(hint?.id);
+  expect(link?.getAttribute("aria-describedby")).toBe(
+    hint?.querySelector("[data-kpi-said]")?.id,
+  );
 });
 
 const WEEKLY = {
