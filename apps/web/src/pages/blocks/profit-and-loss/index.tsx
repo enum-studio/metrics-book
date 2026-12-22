@@ -11,7 +11,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import { calendarDate } from "../../../shell/dates";
 import { Explained, type Meaning } from "../../../shell/explained";
 import { brandQuery } from "../../../shell/brand";
@@ -20,9 +20,12 @@ import { readable } from "../../../shell/text";
 import { KindLink, targetOf, useUi } from "../../../shell/ui";
 import type { PageFilters } from "../../filters";
 import { useMeanings, type Meanings } from "../../meanings";
+import { useBlockView } from "../../block-choices";
 import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { BlockToolsHint } from "../../hint";
+import { statementCsv } from "../csv";
+import { DownloadText, useCsvOffered } from "../download-csv";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
@@ -43,8 +46,9 @@ export default function ProfitAndLoss(props: BlockProps) {
   const read = useBlockRead();
   const large = useLargeView();
   // The lines the reader folded, the same in the block and its large view.
-  const [folded, setFolded] = useState<ReadonlySet<number> | null>(null);
+  const [folds, setFolds] = useBlockView("profit_and_loss", "folded");
   const brand = useQuery(brandQuery);
+  const offersCsv = useCsvOffered(inputs);
   const query = statementQuery(
     inputs,
     filters,
@@ -87,22 +91,33 @@ export default function ProfitAndLoss(props: BlockProps) {
         brand={numbers}
         filters={filters}
         folded={
-          folded ??
           new Set(
-            inputs.expanded === false
-              ? groupsOf(data).map((line) => line.index)
-              : [],
+            folds !== undefined
+              ? [folds].flat().map(Number)
+              : inputs.expanded === false
+                ? groupsOf(data).map((line) => line.index)
+                : [],
           )
         }
-        fold={setFolded}
+        fold={(lines) => {
+          setFolds([...lines].map(String));
+        }}
         meanings={meanings}
         tools={
-          whole || !large.offered ? undefined : (
+          offersCsv || (!whole && large.offered) ? (
             <>
-              <BlockToolsHint />
-              <LargeViewButton large={large} />
+              <DownloadText
+                name="Profit and loss.csv"
+                text={offersCsv ? () => statementCsv(data) : undefined}
+              />
+              {!whole && large.offered && (
+                <>
+                  <BlockToolsHint />
+                  <LargeViewButton large={large} />
+                </>
+              )}
             </>
-          )
+          ) : undefined
         }
       />
     );
@@ -224,7 +239,7 @@ export function Statement({
   return (
     <div className="mb-pl-block">
       {(groups.length > 0 || tools !== undefined) && (
-        <div className="mb-pl-tools">
+        <div data-tools className="mb-pl-tools">
           {groups.length > 0 && (
             <button
               type="button"

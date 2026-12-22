@@ -46,6 +46,7 @@ import {
 import { Hint } from "../../../shell/hint";
 import type { Meaning } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
+import { useBlockView } from "../../block-choices";
 import { Presenting } from "../../preview-context";
 import { MetricSelect } from "../metric-select";
 import { Photo, type Photos } from "./photo";
@@ -237,8 +238,10 @@ export function City({
   // A phone's map opens with the list lowered to its search, the map in sight:
   // a drag, a tap on the grip or a point raises it.
   const [stand, setStand] = useState<Stand>("peek");
-  const [view, setView] = useState<View>(views[0] ?? "points");
-  const [only, setOnly] = useState<readonly string[]>([]);
+  const [viewed, setView] = useBlockView("map", "view");
+  const view = views.find((each) => each === viewed) ?? views[0] ?? "points";
+  const [types, setOnly] = useBlockView("map", "types");
+  const only = useMemo(() => [types ?? []].flat(), [types]);
   const [search, setSearch] = useState("");
   const [lowest, setLowest] = useState(false);
   const [filtering, setFiltering] = useState(false);
@@ -455,6 +458,16 @@ export function City({
         {everywhere ? "Everywhere" : standing}
       </p>
       {heatSwitch}
+      {only
+        .filter((name) => kinds.includes(name))
+        .map((name) => (
+          <span key={name} className="city-chip">
+            <span className="city-chip-icon" ref={tint(categories.get(name))}>
+              <CategoryIcon category={name} size={15} />
+            </span>
+            {shownCategory(name, points)}
+          </span>
+        ))}
     </div>
   ) : (
     <div className="city-bar">

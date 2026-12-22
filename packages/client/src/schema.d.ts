@@ -2157,7 +2157,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Export a page as a document
+     * Export a page as a document, or one block as a picture
      * @description Answers 202 while the export renders; read it with get_page_export.
      */
     post: operations["export_page"];
@@ -4331,6 +4331,16 @@ export interface components {
         | "ops_write_uncertain"
         | "pages.export_off"
         | "pages.export_not_yet"
+        | "pages.export_block_needed"
+        | "pages.export_block_unused"
+        | "pages.export_block_unknown"
+        | "pages.export_block_left_out"
+        | "pages.export_width_needed"
+        | "pages.export_width_unused"
+        | "pages.export_width_invalid"
+        | "pages.export_theme_needed"
+        | "pages.export_too_many"
+        | "pages.choice_not_offered"
         | "pages.filter_needed"
         | "pages.filters_too_long"
         | "pages.grain_not_offered"
@@ -24559,6 +24569,7 @@ export interface operations {
         content: {
           "application/pdf": string;
           "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
+          "image/png": string;
         };
       };
       /** @description Still queued. Poll this resource again. */
@@ -24770,7 +24781,7 @@ export interface operations {
               };
               viewer: string;
             };
-            exports: ("present" | "markdown" | "pdf" | "pptx")[];
+            exports: ("present" | "markdown" | "pdf" | "pptx" | "png")[];
             family: {
               tabs: {
                 path: string;
@@ -25227,14 +25238,20 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
+          /** @description A PNG's one block, by its place on the page: `<section>.<block>`, both counted from 0. Sent with format png only. */
+          block?: string;
           filters?: {
             [key: string]: string | string[];
           };
           /** @enum {string} */
-          format: "present" | "markdown" | "pdf" | "pptx";
+          format: "present" | "markdown" | "pdf" | "pptx" | "png";
           parameter?: string;
           /** @enum {string} */
           theme?: "light" | "dark";
+          /** @description A PNG's width in pixels, the block's own on the reader's screen, a whole number from 160 to 2000. Sent with format png only. */
+          width?: number;
+          /** @description The width in pixels of the window the reader has the block in, a whole number from 320 to 4000: a PNG is laid out for it, as a phone's or a desktop's page. Without it, a window that suits `width`. Sent with format png only. */
+          window_width?: number;
         };
       };
     };
@@ -29736,7 +29753,7 @@ export interface operations {
         content: {
           "application/json": {
             csv: boolean;
-            exports: ("present" | "markdown" | "pdf" | "pptx")[];
+            exports: ("present" | "markdown" | "pdf" | "pptx" | "png")[];
             filters: {
               default?: components["schemas"]["__schema0"];
               dimension?: string;

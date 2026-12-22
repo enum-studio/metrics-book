@@ -482,7 +482,7 @@ file and grants no read or write operation.
   (`open`, `closed`), as the api gave them to that reader: a masked key as
   masked. They travel with a shared link and stay in the browser's history,
   as a filter's values do, and go in no query. An export is asked with them in
-  its `filters`: a PDF or PowerPoint keeps them in its `page_export` row until
+  its `filters`: a PDF, PowerPoint or picture keeps them in its `page_export` row until
   that expires, and the render's URL holds them, as both do for a filter's
   values. The export reads the parts of every row by the same queries as the
   screen, each decided, masked and audited, and the open keys only choose what
@@ -1279,7 +1279,11 @@ file and grants no read or write operation.
   The click on Confirm does not free a second save. The api does not ask for
   the step, so it guards against a script, not against a caller of the api.
   The host posts to the existing authenticated actions endpoint, which decides
-  and audits as usual. A script also reads: `mb.records(type, keys)` asks the
+  and audits as usual. `mb.csv(rows)` hands the host rows the script already
+  holds: the host takes only scalar cells, at most a million, quotes text a
+  spreadsheet would run as a formula, names the file after the block, and saves
+  it only when the person presses the block's own button. A CSV the browser writes, that one or a
+  built-in block's, holds only rows the open tab already read. A script also reads: `mb.records(type, keys)` asks the
   host for the current records of a type named under `records` in the block's
   page file or the app's `_meta.yaml` entry, with at most 200 keys. The host
   refuses any other type and calls `GET /api/v1/records/{type}` with the
@@ -5465,6 +5469,9 @@ the route in `apps/api/src/rest/pages.ts`.
   and its queries keep the bounds of its block queries: its datasets, its
   filters and the periods pinned for that dataset, if any ("Page PDF and PowerPoint export render
   credentials"). A query outside them is refused for its parts before it runs.
+  A picture's bearer reads its one block alone: the page read leaves every other
+  block of the page out, so it plans and runs the queries of that block, and of
+  an entity page's own header, only.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and
@@ -10237,7 +10244,7 @@ at most four items so a batch cannot multiply admission without a bound.
 Anonymous Present and Markdown can enter through POST `/api/v1/pages/<path>/export`.
 The existing page view and export decisions and audit apply. Present resolves the
 page and returns a receipt without querying the warehouse. The route refuses
-anonymous PDF and PowerPoint before creating a job, and file status, download and
+anonymous PDF, PowerPoint and PNG before creating a job, and file status, download and
 render credentials remain protected. Markdown omits private alert and record
 blocks, record columns and CSV links. Both the export attempt and every Markdown
 query spend the address query allowance. Anonymous MCP page exports share that
@@ -12007,6 +12014,77 @@ export row and job. Only the requester can poll or download; download rechecks
 Cerbos page export and every rendered dataset before reading the file. Expired
 exports read as missing. The file constraint caps a PDF at 20 MiB and PowerPoint at 50 MiB and checks
 their headers. Backup excludes the page_export table's data.
+
+A person may have three file exports queued or running at once. The insert
+transaction takes a per-requester advisory lock, counts that person's pending
+and running `page_export` rows and refuses a fourth with 429
+`pages.export_too_many`, so a script cannot fill the renderer's queue, each row
+of which holds a render under the reader's access, with requests that all pass
+the page's checks. Other people's rows are not counted, nor is a row whose
+render grant has run out (`grant_expires_at`), since it can no longer be drawn.
+The refusal is written to the audit as a denial with its code, after the queue's
+transaction has rolled back.
+
+A PNG is one block's picture (`format: png`), made by the same exchange and
+renderer as a PDF, and everything above holds for it. What it adds:
+
+- **The caller chooses the width.** `width` is a whole number of pixels from 160
+  to 2000, required with `png` and refused with any other format
+  (`pages.export_width_*`). `window_width`, 320 to 4000 and under the same
+  refusals, is the window the page is laid out in. The API, a check of the
+  `page_export` table and the runner each hold both bounds. They size the
+  browser's window and the block in it, and nothing else: the caller already
+  reads the page, and the renderer draws the block at twice its width.
+  A width the caller invents shows no data they may not read, only a layout.
+  The theme is required too (`pages.export_theme_needed`).
+- **The block is part of the exact address.** `block` is the block's place,
+  `<section>.<block>`, stored in the `page_export` row and carried to the
+  renderer in the preview address after the filters. The bearer checks it with
+  the page, theme, export format and filters: the address must name the row's
+  block, a PNG's bearer is refused for another block or for none, and a PDF's
+  bearer is refused for any block. The API renumbers the place before queuing:
+  the renderer's page leaves out the blocks of datasets it does not read, so
+  the block stands at another place there, and the stored place is the
+  renderer's. A place the reader may not draw is refused 403
+  `pages.export_block_left_out` (its exports, or else its page's, leave out
+  `png`, or it reads a dataset the reader may not query) or 400
+  `pages.export_block_unknown`, before any file is queued; both are recorded in
+  the audit as a denial with the refusal's code. A caller learns no more than
+  the page's own read shows them: the refusal names the places that pass, and
+  a hidden dataset's block is one of the places left out.
+- **The caller's choices are checked against the page.** How a reader has the
+  block, such as a trend's metric or a table's sort, travels in `filters` as
+  `<kind>.<section>.<block>.<choice>`. The API refuses, with 400
+  `pages.choice_not_offered` and before any file is queued, a place without such
+  a block, a choice the block does not have and a value it does not offer
+  (`services/block-choices.ts`). Only a table's search and the categories a map
+  shows are free text, since only the data knows them: at most 200 characters
+  each, no control characters, and used by the page to pick among the rows the
+  caller may read. No choice adds a query the page would refuse: each runs
+  under the bearer's pinned datasets and filters. The whole address keeps its
+  2,048 character limit.
+- **The page read plans that block only.** Under a picture's bearer the page
+  read (`exportedSections`) empties every other block of the page, so it
+  plans, authorizes, queries and audits that block's parts and an entity page's
+  header alone. The export
+  pins only the datasets, dates, record types and alert sources that block
+  reads.
+- **The file is bounded and checked.** Before the screenshot the runner reads
+  the element's box and refuses one whose doubled size passes 4096 by 16384
+  pixels (twice the largest width with its margin), so the browser never draws
+  it. It refuses a finished file over 20 MiB or past the same size, and the file
+  must begin with the PNG signature; the database constraint repeats the size
+  (8 bytes to 20 MiB) and the eight header bytes before the row can finish.
+  A larger picture fails the export as `too_large`.
+- **Anonymous callers get none.** A demo visitor's export of a PNG is refused
+  with 403 `forbidden` before a row is queued, as a PDF is; the web app offers
+  no Download image without a signed-in person on the page on screen.
+- **The page offers it by default.** `png` is in the default `exports`
+  (`apps/cli/src/metrics_book/page_catalog.py`), so a page that sets none offers
+  a picture of each block, and a block's own `exports` can leave it out. A
+  project or page that sets `exports` itself lists `png` to offer one. The
+  server still draws only a block whose exports list `png` and whose data the
+  reader may query.
 
 The jobs role claims one pending row through page_export_claim, generating a
 random single-use grant whose digest is the only stored credential. The grant

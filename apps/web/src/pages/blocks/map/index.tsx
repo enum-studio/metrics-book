@@ -1,4 +1,6 @@
+import { PictureChoice } from "../block-image";
 import { DownloadCsv } from "../download-csv";
+import { figureId } from "@metrics-book/charts/block-view";
 import {
   mapMetricPlanned,
   mapViews,
@@ -34,6 +36,7 @@ import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { trendComparisonName } from "../../filters";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
+import { useBlockView } from "../../block-choices";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   usePageMetricRead,
@@ -249,8 +252,9 @@ function PlainMap(
   const metrics = metricRefs(inputs.metrics);
   const views = mapViews(inputs);
   const category = typeof inputs.category === "string";
-  const [choice, setChoice] = useState<number | "category">(0);
-  const [view, setView] = useState<MapView>(views[0] ?? "points");
+  const [choice, setChoice] = useBlockView("map", "metric");
+  const [viewed, setView] = useBlockView("map", "view");
+  const view = views.find((each) => each === viewed) ?? views[0] ?? "points";
   const [bounds, setBounds] = useState<Bounds | null>(null);
   // Where the reader zoomed, for the fit it was zoomed from: a new view or
   // metric keeps it, and a split map's two halves share it.
@@ -258,8 +262,10 @@ function PlainMap(
     fit: string;
     roam: MapRoam;
   } | null>(null);
-  const index =
-    choice === "category" || metrics[choice] === undefined ? 0 : choice;
+  const index = Math.max(
+    0,
+    metrics.findIndex((each) => figureId(each) === choice),
+  );
   const metric = metrics[index];
   const scope = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
@@ -399,7 +405,8 @@ function PlainMap(
   ];
   const chosen = choice === "category" ? "category" : String(index);
   const pick = (value: string) => {
-    setChoice(value === "category" ? "category" : Number(value));
+    const picked = metrics[Number(value)];
+    setChoice(value === "category" ? value : picked && figureId(picked));
   };
   const comparisonName = trendComparisonName("day", filters.compare);
   const halves = [
@@ -510,10 +517,15 @@ function PlainMap(
             ))}
           </div>
         )}
-        {!still && csv && answer.csv !== null && answer.points.length > 0 && (
-          <DownloadCsv csv={answer.csv} />
+        {!still && answer.points.length > 0 && (
+          <DownloadCsv csv={csv ? (answer.csv ?? undefined) : undefined} />
         )}
       </div>
+      {choices.length > 1 && (
+        <PictureChoice>
+          {choices.find(({ value }) => value === chosen)?.name}
+        </PictureChoice>
+      )}
       {answer.points.length === 0 ? (
         <BlockEmpty
           filtered

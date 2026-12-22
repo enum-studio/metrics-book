@@ -10,7 +10,36 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Added**
 
 - A drawing can make any metric's name open what it means, as every name in the app does: `mb.metricName(element, name)`. Pointing at the name, or the keyboard's focus, shows the governed name and first sentence under it (at the foot of the screen on a phone). A press, a tap or Enter opens a card the page draws, outside any button the name sits in, with "Open the metric page" where the project serves the page or names a link for it, and the focus in it; Escape or a press outside closes it and gives the focus back. The card opens only on the reader's own press in that drawing and never over a dialog of the page's own. `await mb.rows(name, groups, days)` opens the rows behind a number on the reader's press, for a number the page can name exactly: the page's own period, or the `days` (`{from, to}`) the script gives; any other answers false. In a table's headings the name and the sort are two controls: a press on the words opens what they mean, a press on the arrow beside them sorts. The design kit is 0.8.0: it draws the name (`mb-metric-name`) so a drawing writes no style, and its budget is 16 KB minified. Run `mb fmt` to bring a report's kit block level.
-- A table drawn by a script (`draw:`) can keep everything its table has. When the script listens with the new `mb.onData(draw)`, the table's switches, a sort control, search, change columns, the Total row, the row count, open rows and notes stand around the drawing, and the script draws only the marks. A script written before this does not listen, and keeps what it had: the same rows in the same order, and none of these controls, on the screen and in a PDF, a PowerPoint or a preview. Download CSV and the large view are new around every drawn table. A script that listens reads every row the table lists, in its order, with the reader's choices. `mb.choose` makes one of the table's choices for each click in the drawing, or for each key once the reader moved into it with Tab, `mb.fit` sizes the drawing to its rows, so a short one leaves no empty space (as `height` does on a `custom` block), and `mb.onData` draws a new answer, choice or filter in place, without reloading; until it is read the last drawing stays, dimmed. An answer the script fails to draw shows an error instead of the older marks. What the table says of open rows' parts, that they overlap or do not add up, stands beside the drawing, with one line for all that overlap. `mb check` no longer refuses `draw` on a table with several `rows`, a `change` or a `breakdown`. A column the reader may not see is named beside the drawing. Each column of a drawn table now says what it is: its `heading` and `full_name`, and for a metric its `format`, `unit`, `rollup`, `direction` and `adds_up` (true for a count or amount whose groups add up, false for a rate, share or average), and a script that listens gets its rows in the order the table shows them, the reader's sort included. `mb.format(value, name)` writes a number in full and `mb.meaning(name)` gives a name's governed sentence. `mb blocks list --json` states the contract under each block's `drawing`.
+- A table drawn by a script (`draw:`) can keep everything its table has. When the script listens with the new `mb.onData(draw)`, the table's switches, a sort control, search, change columns, the Total row, the row count, open rows and notes stand around the drawing, and the script draws only the marks. A script written before this does not listen, and keeps what it had: the same rows in the same order, and none of these controls, on the screen and in a PDF, a PowerPoint or a preview. The download menu, the page's `hint` and the large view are new around every drawn table. A script that listens reads every row the table lists, in its order, with the reader's choices. `mb.choose` makes one of the table's choices for each click in the drawing, or for each key once the reader moved into it with Tab, `mb.fit` sizes the drawing to its rows, so a short one leaves no empty space (as `height` does on a `custom` block), and `mb.onData` draws a new answer, choice or filter in place, without reloading; until it is read the last drawing stays, dimmed. An answer the script fails to draw shows an error instead of the older marks. What the table says of open rows' parts, that they overlap or do not add up, stands beside the drawing, with one line for all that overlap. `mb check` no longer refuses `draw` on a table with several `rows`, a `change` or a `breakdown`. A column the reader may not see is named beside the drawing. Each column of a drawn table now says what it is: its `heading` and `full_name`, and for a metric its `format`, `unit`, `rollup`, `direction` and `adds_up` (true for a count or amount whose groups add up, false for a rate, share or average), and a script that listens gets its rows in the order the table shows them, the reader's sort included. `mb.format(value, name)` writes a number in full and `mb.meaning(name)` gives a name's governed sentence. `mb blocks list --json` states the contract under each block's `drawing`.
+- A block's Download icon opens a menu with **Download image** and **Download CSV**.
+  The image is a PNG of the block as you see it: in your theme, at the block's own
+  width on your screen with an even margin around it, twice as sharp, and without
+  the controls only a screen can press. A header above the block carries what a
+  reader needs to read it alone: the block's title (or its section's), the filters as
+  the filter chips say them, and the period with its comparison. It is drawn on the
+  server as you, as a PDF is, so a masked value stays masked in the picture.
+  It shows the block as you have it: the metric you chose, the chart or the table, a
+  table's sort, search and page, open breakdowns and closed groups. A table, pivot or
+  statement with more columns than fit is drawn as wide as its columns. A block without
+  numbers, such as a drawing without `mb.csv`, offers the image alone. A guide's blocks,
+  such as `equation` and `bridge`, have no picture.
+- The api takes `format: png` with `block`, `width` (160 to 2000),
+  `theme` and an optional `window_width` (320 to 4000), the window the block is laid
+  out in. How a reader has the block goes in `filters`, such as `trend.0.1.metric` or
+  `table.0.2.sort`; one the block does not offer is `pages.choice_not_offered`. It refuses a missing or misplaced one with `pages.export_block_needed`,
+  `pages.export_block_unused`, `pages.export_block_unknown`,
+  `pages.export_block_left_out`, `pages.export_width_needed`,
+  `pages.export_width_unused`, `pages.export_width_invalid` or
+  `pages.export_theme_needed`. One person may have 3 downloads queued or running
+  at once; a fourth is refused with `pages.export_too_many` until one finishes.
+  A picture too large to draw fails as `too_large` and says what to do.
+- The Download icon is on every block: tiles, trends, waterfalls, statements, alerts,
+  records and a guide's figures, as well as tables, pivots and maps. A drawn block
+  (`draw:` or `custom`) gets it too, from the numbers the host already holds.
+  Present shows no icon on any block.
+- `mb.csv(rows)` gives a drawn block that icon where the host holds no rows of its
+  own: an array of rows, the first the headings, up to a million cells and 50
+  million characters.
 
 **What changes without a choice**
 
@@ -22,6 +51,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- `mb page export` answers a refusal of the api with the api's own code, such as
+  `pages.export_too_many`, instead of a general one.
+- The line of filters under a PowerPoint slide's title writes dates as the filter bar
+  does, such as `1 – 24 Nov 2026`.
+- A project that sets `exports` explicitly in `shell.yml` or on a page gets no
+  picture until it adds `png` to the list. The default list now holds `png`.
+- A block or page with `csv: false` keeps Download image; the menu then offers the
+  image alone.
 - A page with a `statement` block shows only the sections that have something. The others take
   no room, the numbers have no gap, and one line at the end names them: "Nothing in this
   period: Day passes, Lane hire". A section that failed, that the reader may not see, or that
@@ -41,6 +78,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Fixed**
 
 - An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.
+- An export waits for a drawing whose code is still loading. A page with little else on it could fail with `preview_block_not_drawn`.
 
 ## 0.5.29 (2026-12-21)
 

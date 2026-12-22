@@ -117,7 +117,7 @@ test("seeds a current entity record with history and offers its action", async (
             records: {
               type,
               history: true,
-              exports: ["present", "markdown", "pdf", "pptx"],
+              exports: ["present", "markdown", "pdf", "pptx", "png"],
             },
           })),
         }),

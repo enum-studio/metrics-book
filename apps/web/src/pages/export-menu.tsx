@@ -15,7 +15,9 @@ import type { Page } from "./data";
 import type { FilterSearch } from "./filters";
 import type { ExportFormat } from "./export-formats";
 
-type DownloadFormat = Exclude<ExportFormat, "present">;
+/** What the page's Export menu offers: a picture is a block's, from its own download. */
+type PageFormat = Exclude<ExportFormat, "png">;
+type DownloadFormat = Exclude<PageFormat, "present">;
 type ExportResult =
   { kind: "file"; file: Blob } | { kind: "pending"; id: string };
 const LABELS = {
@@ -40,7 +42,11 @@ export async function exportResult(
   )
     throw new Error("The export returned an invalid status.");
   if (pending.status === "failed")
-    throw new Error("The export failed. Please try again.");
+    throw new Error(
+      "reason" in pending && pending.reason === "too_large"
+        ? "This is too large to draw. Narrow the filters, or download the CSV."
+        : "The export failed. Please try again.",
+    );
   if (pending.status !== "pending" && pending.status !== "running")
     throw new Error("The export returned an invalid status.");
   return { kind: "pending", id: pending.export_id };
@@ -154,7 +160,9 @@ function ContextExportMenu({
     },
   });
   const formats = page.exports.filter(
-    (chosen) => signedIn || chosen === "markdown" || chosen === "present",
+    (chosen): chosen is PageFormat =>
+      chosen !== "png" &&
+      (signedIn || chosen === "markdown" || chosen === "present"),
   );
   if (!formats.length) return null;
   const result = id === undefined ? request.data : poll.data;

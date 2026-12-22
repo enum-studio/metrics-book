@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { dateTime } from "../../../admin/ops/format";
 import type { SignedInPageViewer } from "../../viewer";
 import { Loading } from "../../../shell/states";
+import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
 import {
   historyQuery,
@@ -71,6 +72,24 @@ export function RecordList({
   viewer: SignedInPageViewer;
 }) {
   const records = useQuery(recordsQuery(type, [entityKey], viewer));
+  const found = records.data?.records ?? [];
+  const fields = [
+    ...new Set(found.flatMap((record) => Object.keys(record.fields))),
+  ];
+  useCsvLines(
+    [...fields, "by", "updated_at"],
+    found.length === 0
+      ? null
+      : [...found]
+          .sort((left, right) =>
+            right.updated_at.localeCompare(left.updated_at),
+          )
+          .map((record) => [
+            ...fields.map((field) => record.fields[field]),
+            authorName(record),
+            record.updated_at,
+          ]),
+  );
   if (records.error) return <BlockFailure error={records.error} />;
   if (!records.data) return <Loading what="records" />;
   if (!records.data.records.length)

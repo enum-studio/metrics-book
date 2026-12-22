@@ -150,8 +150,8 @@
 
   /* A heading that explains itself: the name is one control, the arrow and
      the room beside it the other, so a press on the words opens what they
-     mean and one on the arrow sorts. Nothing marks the arrow until the pointer
-     or the keyboard is on the heading, or the column is the sorted one. */
+     mean and one on the arrow sorts. The arrow is always drawn, so a reader
+     sees at once that the column sorts; the sorted column's is full. */
   .data-matrix thead .data-head {
     display: inline-flex;
     align-items: baseline;
@@ -172,22 +172,16 @@
   .data-matrix thead .data-sort::after {
     content: "\a0\2195";
     content: "\a0\2195" / "";
-    opacity: 0;
+    opacity: 0.55;
   }
 
   .data-matrix thead th:hover .data-sort::after,
   .data-matrix thead .data-sort:focus-visible::after {
-    opacity: 0.5;
+    opacity: 0.9;
   }
 
   .data-matrix thead th[aria-sort] .data-sort::after {
     opacity: 1;
-  }
-
-  @media (pointer: coarse) {
-    .data-matrix thead .data-sort::after {
-      opacity: 0.4;
-    }
   }
 
   /* The first column stays in view as the rest scrolls, over its row's ground. */

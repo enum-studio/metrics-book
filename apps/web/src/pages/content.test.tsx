@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "./data";
 import { close, openAt, PAGE } from "./test-open";
 
@@ -137,11 +138,61 @@ it.each([true, false])(
     });
     const dates = document.querySelector("[data-export-filters]")?.textContent;
     if (follows_period) {
-      expect(dates).toMatch(/\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/u);
+      // The period as the filter bar words it: "1 – 24 Nov 2026".
+      expect(dates).toMatch(/\d{1,2}\s–\s\d{1,2} \p{L}+ \d{4}/u);
       expect(dates).not.toContain("All dates");
     } else {
       expect(dates).toMatch(/^All dates\b/u);
       expect(dates).not.toMatch(/\d{4}-\d{2}-\d{2}/u);
     }
+  },
+);
+
+it.each([true, false])(
+  "offers a drawing without a file of its own its picture, and a guide's blocks none (CSV: %s)",
+  async (csv) => {
+    await openAt("/pages/sales/overview", (client) => {
+      // A drawing asks for its data itself; it names no dataset here.
+      client.setQueryDefaults(["pages", "custom-data"], { enabled: true });
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        csv,
+        exports: ["png"],
+        sections: [
+          {
+            blocks: [
+              { prose: { text: "Read it." } },
+              {
+                custom: {
+                  script: "drawn",
+                  code: { text: "document.body.textContent = 'Drawn'" },
+                  datasets: [],
+                },
+              },
+              { naming: {} },
+            ],
+          },
+        ],
+      });
+    });
+    const menus = (block: string) =>
+      document.querySelectorAll(`[data-block-id="${block}"] [data-download]`);
+    // The drawing's own code and data load after the page.
+    await vi.waitFor(() => {
+      expect(menus("0.1")).toHaveLength(1);
+    });
+    // A guide's blocks read as its text: none is a picture of its own.
+    expect(menus("0.0")).toHaveLength(0);
+    expect(menus("0.2")).toHaveLength(0);
+    act(() => {
+      menus("0.1").forEach((menu) => {
+        (menu as HTMLButtonElement).click();
+      });
+    });
+    expect(
+      [...document.querySelectorAll("[role=group] .opt-row")].map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(["Download image"]);
   },
 );

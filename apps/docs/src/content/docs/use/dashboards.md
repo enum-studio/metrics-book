@@ -36,7 +36,7 @@ Select a headline number to open its metric's full page: what it measures, how i
 ## Export the page, or download a table
 
 - **Export** presents the page on screen, or makes it into Markdown, a PDF or PowerPoint.
-- **Download CSV** on a table gives you its rows, with the same filters and the same access as the page.
+- The **Download** icon on a block opens a menu. **Download CSV** gives you its numbers or rows, with the same filters and the same access as the page. **Download image** gives you a picture of the block as you see it, in the theme you are using and at the block's width, with its title, the filters and the period above it. It keeps the metric, the view and the sorting you chose.
 
 A large number in a table is short, such as 9.03M. Point at it to read the full number, or press **View large** to see them all in full.
 

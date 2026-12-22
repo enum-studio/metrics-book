@@ -1,6 +1,6 @@
-import { isDecimal } from "@metrics-book/charts";
 import { shortColumn } from "../../../charts/compact-value";
 import { pageCsv, type PageCsv } from "../../page-csv";
+import { csvText } from "../csv";
 import {
   QueryObserver,
   queryOptions,
@@ -345,18 +345,6 @@ export function tableCsv(
       ? `${read.get(name.slice(CHANGE.length)) ?? ""}_change`
       : read.get(name),
   );
-  const cell = (value: unknown) => {
-    let written = tableText(value);
-    if (
-      typeof value === "string" &&
-      !isDecimal(value) &&
-      /^[=+\-@\t\r]/u.test(written)
-    )
-      written = `'${written}`;
-    return /[",\r\n]/u.test(written)
-      ? `"${written.replaceAll('"', '""')}"`
-      : written;
-  };
   const total = names.map((name, index) =>
     index === 0 ? tableTotalLabel(totalsOf) : totals?.[name],
   );
@@ -393,7 +381,7 @@ export function tableCsv(
           }),
           ...(totals === undefined ? [] : [withPart("total", total)]),
         ];
-  return lines.map((line) => `${line.map(cell).join(",")}\r\n`).join("");
+  return csvText(lines);
 }
 
 /** The dimensions a table's rows were grouped by, and which read no value as "". */

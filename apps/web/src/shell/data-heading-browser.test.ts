@@ -156,3 +156,32 @@ it("a finger taps the words for the card and the arrow to sort, on a phone", asy
   await shoot(page, "phone-card");
   await page.context().close();
 }, 60_000);
+
+for (const width of [1280, 375]) {
+  for (const dark of [false, true]) {
+    it(`always draws the sort arrow, and opens the card, at ${String(width)} px, dark ${String(dark)}`, async () => {
+      const page = await open(width, width < 640);
+      if (dark)
+        await page.evaluate(() => {
+          document.documentElement.classList.add("dark");
+        });
+      const theme = dark ? "dark" : "light";
+      const arrow = page.getByRole("button", { name: "Sort by Net sales" });
+      // At rest, with no pointer or focus on the heading.
+      expect(
+        Number(
+          await arrow.evaluate(
+            (each) => getComputedStyle(each, "::after").opacity,
+          ),
+        ),
+      ).toBeGreaterThanOrEqual(0.5);
+      await shoot(page, `${String(width)}-${theme}-rest`);
+      await page
+        .getByRole("button", { name: "Net sales", exact: true })
+        .click();
+      await page.locator('[data-explained="kept"]').waitFor();
+      await shoot(page, `${String(width)}-${theme}-card`);
+      await page.context().close();
+    }, 60_000);
+  }
+}

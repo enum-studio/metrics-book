@@ -4,6 +4,7 @@ import {
   EmptyState,
   ErrorState,
   RefusalState,
+  useVacant,
   useSays,
 } from "../../shell/states";
 import { PageFailures } from "../failures";
@@ -16,6 +17,7 @@ import { useClearFilters } from "../use-filters";
  * Elsewhere the block says what went wrong itself.
  */
 export function BlockFailure({ error }: { error: unknown }) {
+  useVacant();
   const report = useContext(PageFailures);
   const block = useId();
   const refused = error instanceof ApiError && error.status === 403;

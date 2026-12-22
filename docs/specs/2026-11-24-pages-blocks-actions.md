@@ -112,7 +112,7 @@ filters:
   - {name: country, dimension: partners.country}
   - {name: partner_type, dimension: partners.partner_type}
   - {name: currency, kind: currency, default: EUR}
-exports: [present, markdown, pdf, pptx]   # the default; any subset, or none
+exports: [present, markdown, pdf, pptx, png]   # the default; any subset, or none
 csv: true                                  # the default for every table block
 ```
 

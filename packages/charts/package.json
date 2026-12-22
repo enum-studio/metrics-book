@@ -15,6 +15,10 @@
       "types": "./src/drawn-refs.ts",
       "default": "./src/drawn-refs.ts"
     },
+    "./block-view": {
+      "types": "./src/block-view.ts",
+      "default": "./src/block-view.ts"
+    },
     "./page-filters": {
       "types": "./src/page-filters.ts",
       "default": "./src/page-filters.ts"

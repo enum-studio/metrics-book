@@ -88,6 +88,11 @@ Book's own. `Anfra` is the SDK's name; `mb` is ours.
   page can hold fewer than `pageSize` while it is set. A type attached to a
   metric period (a target, such as a budget) is not listed. The same read is
   `mb records list follow_up --where status=open --json`.
+- `await mb.csv(rows)`, in a `custom` block or a drawn pivot with several
+  metrics, gives the block a Download icon whose Download CSV holds the rows
+  you hand over: an array of rows, the first the headings, each cell
+  text, a number, true, false or null, up to a million cells and 50 million
+  characters. Nothing is saved until the reader presses it.
 - `mb.open(key)` opens the entity page declared in `link`, and
   `mb.open(key, "people/[member]")` one listed in `links`, from a click.
 
@@ -139,11 +144,11 @@ are the same and keep working.
 
 ## A drawn table keeps its table
 
-A `table` with `draw:` keeps Download CSV and the large view. What else stands
-around the drawing depends on its script.
+A `table` with `draw:` keeps its download menu, its (?) and the large view. What
+else stands around the drawing depends on its script.
 
 **A script that listens**, by calling `mb.onData(draw)`, keeps the whole table:
-its split buttons or segments, search, Open all, notes and (?), a "Sort by"
+its split buttons or segments, search, Open all and notes, a "Sort by"
 control above the drawing, and the table's Total row and row count under it, on
 a phone and in a file too. It draws the marks alone: never a title, a switch, a
 search box, a sort control, a Total or a CSV button. Write new scripts this way.

@@ -72,11 +72,11 @@ METRIC_FIGURES = {
 TABLE_DRAWING = {
     "keeps_block": True,
     "listens": "a script that calls mb.onData(draw) keeps the table's switches, "
-    "sort control, search, notes, Total row, row count and (?) around it, with "
-    "the rows, chosen and choices below. One that does not gets Download CSV and "
-    "the large view alone: its rows come in no set order, chosen and choices are "
-    "empty, mb.choose refuses, a withheld column refuses the drawing, and it is "
-    "started again for each new answer",
+    "sort control, search, notes, Total row and row count around it, with "
+    "the rows, chosen and choices below. One that does not gets the download, "
+    "the page's hint and the large view alone: its rows come in no set order, "
+    "chosen and choices are empty, mb.choose refuses, a withheld "
+    "column refuses the drawing, and it is started again for each new answer",
     "data": {
         "key": "the name the rows hold their own key under, which open takes",
         "rows": "every row the table lists, in the order it shows them",
@@ -140,6 +140,7 @@ TABLE_DRAWING = {
         "mb.open(key, page)",
         "mb.records(type, keys)",
         "mb.recordList(type, filter)",
+        "mb.csv(rows)",
     ],
 }
 

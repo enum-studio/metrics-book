@@ -6,7 +6,7 @@ import {
 } from "@metrics-book/charts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Download } from "lucide-react";
+import { CsvLink } from "../shell/csv-button";
 import { useState } from "react";
 import { api, read } from "../api/client";
 import { resultPage } from "../api/result-page";
@@ -522,10 +522,7 @@ export default function RowsPanel({
             )}
           </div>
           {data?.rows != null && data.rows.listed > 0 && !reading && (
-            <a className="mb-button" href={data.rows.csv_url} download>
-              <Download size={15} aria-hidden="true" />
-              Download CSV
-            </a>
+            <CsvLink href={data.rows.csv_url} />
           )}
         </div>
         {data !== undefined && apart && brand.data !== undefined && (
