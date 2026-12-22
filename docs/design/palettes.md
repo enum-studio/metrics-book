@@ -182,6 +182,22 @@ writes the file again.
 `palette.css` carries them; a report's palette block leaves them out, so adding
 them changes no report.
 
+Three roles are derived and no palette may name them:
+
+| Role | Used for |
+|---|---|
+| `tone-bad`, `tone-watch`, `tone-fine` | the fill of a mark beside a value that is a state, where the project says so (`value_tones` in `semantic/metric_values.yml`) |
+
+`better`, `warning` and `worse` share one lightness, so their text reads alike on
+a card, and a reader who does not tell red from green sees one colour. The tones
+take the hues of the palette's `worse` and `better` around one amber, each at a
+lightness of its own (`status.tones`). Every pair keeps the distance the rules ask
+of neighbouring categories, 15 in full sight and 8 under protan and deutan, and
+each reads at 3:1 on `surface`. A brand whose two hues cannot keep that distance
+gets the core's red and green. The value's name always stands beside the mark.
+`palette.css` and a `draw` script's frame carry them; a report's palette block
+leaves them out.
+
 `better` and `worse` always come with an arrow and a sign, never colour alone.
 A metric whose direction is `neutral` (docs/design/ecommerce_template.md) gets
 neither colour.
