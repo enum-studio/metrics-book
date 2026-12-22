@@ -9,6 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- A saved target no longer publishes over a rollback that landed without being recorded, as when the worker died in between. The save waits for the next chain, as it does after any rollback.
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
 
 ## 0.5.34 (2026-12-22)

@@ -6190,7 +6190,11 @@ run failed gets no new one until the next save. The worker asks for none on a
 warehouse that would build the whole project, so a save cannot spend billable
 builds outside the chain's daily limits. Nor does a save publish over a
 rollback a person chose, or over a generation another version of the code
-built: the worker checks that when it asks, and the run again when it starts. A
+built: the worker checks that when it asks, and the run again when it starts.
+Both also refuse while a `publish_intent` is later than the last recorded
+switch, and the run when the warehouse serves another run than that record
+names, so a rollback that landed without its record is not undone by a save.
+Tests: `rollback_test.py` and `test_records_refresh.py`. A
 refresh counts as a complete load for a later `skip_load` only once its
 `records` step passed; one killed during its load has no such step and counts
 as a load that stopped.
