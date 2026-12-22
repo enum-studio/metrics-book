@@ -27,7 +27,9 @@ const SCRIPT = `
   other.textContent = "Open admin";
   other.onclick = () => { void call("undeclared", "A", "admin"); };
   document.body.append(button, member, other);
-  void call("load", "A/B 50%");
+  // Marked once answered, so a test can tell this document's call from the
+  // same message of the drawing before it.
+  void call("load", "A/B 50%").then(() => { document.body.dataset.asked = "yes"; });
 `;
 
 it("opens the declared entity page at its own address from one click, keeping the filters, and Back returns", async () => {
@@ -117,16 +119,12 @@ it("opens the declared entity page at its own address from one click, keeping th
     expect(page.url()).toBe(list);
 
     // A second declared page opens the same way, from its own click.
-    const reloaded = page.waitForEvent("console", {
-      predicate: (message) => message.text().startsWith("open load: "),
-    });
+    // Back drew the list anew and may still say its load; only the reloaded
+    // drawing carries the mark.
     await page.goto(list);
-    await reloaded;
-    await page
-      .frameLocator("iframe")
-      .frameLocator("iframe")
-      .getByRole("button", { name: "Open member" })
-      .click();
+    const drawing = page.frameLocator("iframe").frameLocator("iframe");
+    await drawing.locator('body[data-asked="yes"]').waitFor();
+    await drawing.getByRole("button", { name: "Open member" }).click();
     await page.locator("main:not([data-page='stores/list'])").waitFor();
     expect(await page.locator("main").first().getAttribute("data-page")).toBe(
       "people/M 1",
