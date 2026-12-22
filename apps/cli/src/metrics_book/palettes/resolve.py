@@ -235,7 +235,7 @@ def _whole_sidebar(name: str, palette: Palette) -> None:
         return
     shown = f"{PALETTES_FOLDER}/{name}.yml"
     for mode, found in own.items():
-        needed = SIDEBAR_ROLES
+        needed: tuple[str, ...] = SIDEBAR_ROLES
         if any(role in found for role in SELECTED_ROLES):
             needed = (*SIDEBAR_ROLES, *SELECTED_ROLES)
         for role in needed:
