@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Fixed**
+
+- For the core's own development, the agent eval grader runs every dbt harness of its file phase sealed: DuckDB starts with external access off and its configuration locked, so a check misclassified into that phase could not rewrite another check's private copy of the project, which the phase's snapshot of the graded tree does not see. `MB_DBT_SEALED=1` seals every dbt harness of a process ([#312](https://github.com/enum-studio/metrics-book/issues/312)).
+
 **Changed**
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.

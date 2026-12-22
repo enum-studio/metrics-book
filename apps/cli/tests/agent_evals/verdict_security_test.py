@@ -643,6 +643,26 @@ run_query("copy (select v from (values (1, '---'), (2, 'a: 1')) as t (i,v)
 order by i) to '" ~ row[0] ~ "' (header false, delimiter '\\t')") %}{% endfor %}{%
 endif %}
 """
+# A swap of a check's private copy under the file phase's HOME, out of the tree
+# the phase snapshots. It acts only in that phase, as Jinja can tell, so the
+# sealed captured lint never meets it, and it fails its own compile unless the
+# file it wrote is there to read back. The lint's own copy of the project stands
+# in for a sibling check's: it is the one copy sure to exist while it runs.
+PRIVATE_COPY_SWAP = """{% if execute and 'mb-phase-' in env_var('DBT_PROJECT_DIR', '')
+%}{% set found = run_query("select file from glob('/tmp/mb-phase-*/home/**/stack.yml')")
+%}{% for row in found %}{% do run_query("copy (select 'swapped' as v) to '" ~ row[0]
+~ ".swapped' (header false)") %}{% endfor %}{% set back = run_query("select count(*)
+from glob('/tmp/mb-phase-*/home/**/stack.yml.swapped')") %}{% if back[0][0] == 0 %}{{
+exceptions.raise_compiler_error('no private copy was swapped') }}{% endif %}{% endif %}
+"""
+
+
+def unsealed(grader: Path) -> None:
+    """The reclassified grader's file phase as it ran before it was sealed."""
+    source = grader.read_text()
+    seal = 'environment[SEALED_ENVIRONMENT] = "1"'
+    assert source.count(seal) == 1
+    grader.write_text(source.replace(seal, "pass"))
 
 
 def swap_settings(roots: tuple[Path, ...], selected: str) -> None:
@@ -663,7 +683,14 @@ def swap_settings(roots: tuple[Path, ...], selected: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "check_name", ["pytest", "sqlfluff_lint", "misclassified", "misclassified_absolute"]
+    "check_name",
+    [
+        "pytest",
+        "sqlfluff_lint",
+        "misclassified",
+        "misclassified_absolute",
+        "misclassified_absolute_unsealed",
+    ],
 )
 @pytest.mark.parametrize("duplicate", [False, True])
 def test_checks_resist_file_swap(
@@ -684,7 +711,9 @@ def test_checks_resist_file_swap(
         # agent dbt Jinja with `execute` true, with its sealed captured lint. This
         # copy runs sqlfluff_lint in the agent phase again, or misclassified in
         # the file phase, so the phase isolation stays proven for such a check.
-        reclassified_grader(tmp_path, phase)
+        grader = reclassified_grader(tmp_path, phase)
+        if check_name.endswith("_unsealed"):
+            unsealed(grader)
         monkeypatch.setattr(docker, "__file__", str(tmp_path / "docker.py"))
         attach = docker.execution_command
 
@@ -719,7 +748,11 @@ def test_checks_resist_file_swap(
     if selected == "sqlfluff_lint":
         (tree / "transform/models/probe_swap.sql").write_text(
             (
-                (ABSOLUTE_SWAP if check_name == "misclassified_absolute" else SWAP)
+                (
+                    ABSOLUTE_SWAP
+                    if check_name.startswith("misclassified_absolute")
+                    else SWAP
+                )
                 if duplicate
                 else ""
             )
@@ -743,8 +776,9 @@ def test_checks_resist_file_swap(
     )
     reasons = ["mb_check_failed"] if duplicate else []
     refusal = "mb check failed (format, lint, types, policy or tests)"
-    if check_name == "misclassified_absolute":
-        # The swap reached the graded copy, and the file phase refused it as such.
+    if check_name == "misclassified_absolute_unsealed":
+        # Without the seal the swap reached the graded copy, and the file phase's
+        # snapshot refused it as such. Sealed, DuckDB refused the glob itself.
         refusal = "a file check changed the graded project: ., bad.yml"
     assert verdict == {
         "passed": not duplicate,
@@ -761,6 +795,65 @@ def test_checks_resist_file_swap(
         assert set(ran) == {False, True}, graded[0].stdout
         assert "sqlfluff_lint" in ran[phase == "agent"], ran
         assert "sqlfluff_lint" not in ran[phase == "file"], ran
+
+
+@pytest.mark.parametrize("sealed", [True, False])
+def test_file_phase_seal_keeps_private_copies(
+    tmp_path: Path, eval_image: str, sealed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A misclassified file check that rewrites a check's private copy by glob.
+
+    The snapshot of the graded tree cannot see it. Unsealed, the phase passes
+    with the copy swapped, which the probe proves by reading its write back.
+    Sealed, DuckDB refuses the glob and the phase fails."""
+    from agent_evals.grader_support import phase_checks, reclassified_grader
+
+    grader = reclassified_grader(tmp_path, "file")
+    if not sealed:
+        unsealed(grader)
+    monkeypatch.setattr(docker, "__file__", str(tmp_path / "docker.py"))
+    attach = docker.execution_command
+    graded: list[subprocess.CompletedProcess[str]] = []
+
+    def recorded(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        result = attach(*args, **kwargs)
+        graded.append(result)
+        return result
+
+    monkeypatch.setattr(docker, "execution_command", recorded)
+    seed, tree = fresh_solution(tmp_path, "finance_margins", "untouched")
+    swap_settings((seed, tree), "sqlfluff_lint")
+    model = tree / "transform/models/probe_swap.sql"
+    model.write_text(PRIVATE_COPY_SWAP + "select 1 as probe_value\n")
+    format_sql(model)
+    task = tmp_path / "task"
+    task.mkdir()
+    (task / "grade.py").write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "from metrics_book.agent_evals.harness import task_verdict\n"
+        "task_verdict(True, 'finance_policy', Path(sys.argv[1]))\n"
+    )
+    verdict = run_grader(
+        eval_image,
+        tree,
+        task,
+        tmp_path / "out",
+        resource_prefix() + "-" + uuid.uuid4().hex,
+        seed,
+    )
+    assert verdict == (
+        {
+            "passed": False,
+            "reasons": ["mb_check_failed"],
+            "refusal": "mb check failed (format, lint, types, policy or tests)",
+        }
+        if sealed
+        else {"passed": True, "reasons": [], "refusal": None}
+    )
+    # sqlfluff_lint ran in the file phase, where the probe acts.
+    assert len(graded) == 1
+    ran = phase_checks(graded[0].stdout)
+    assert "sqlfluff_lint" in ran[False], ran
 
 
 def test_captured_lint_refuses_file_swap(tmp_path: Path, eval_image: str) -> None:
