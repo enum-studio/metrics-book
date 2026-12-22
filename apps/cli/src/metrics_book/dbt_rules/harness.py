@@ -377,7 +377,7 @@ def dev_harness(
     """The project with a dev profile on a DuckDB file, its packages installed.
 
     Sealed, its DuckDB runs with external access off and its configuration
-    locked, as `SEALED_ENVIRONMENT` makes every harness."""
+    locked, and dbt runs no Python, as `SEALED_ENVIRONMENT` makes every harness."""
     sealed = sealed or os.environ.get(SEALED_ENVIRONMENT) == "1"
     project = dbt_project_of(project) or Path(os.path.abspath(project))
     managed_project = os.path.lexists(project.parent / STACK_FILE)
