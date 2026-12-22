@@ -238,24 +238,43 @@ function readBy(graph: CatalogGraph, { id, kind }: GraphNode): string[] {
 }
 
 /**
- * Whether a raw table that is not frozen, and not in `shown`, feeds any of
- * `withheld`. It walks past what the reader may see, so only its yes or no may
- * leave here: never an id, a count or a date.
+ * The raw tables that are not frozen behind one node, whoever may see them,
+ * found once per node for as long as the graph is kept.
  */
-function readsLiveInput(
-  graph: CatalogGraph,
-  withheld: Iterable<string>,
-  shown: ReadonlyMap<string, unknown>,
-): boolean {
-  const visited = new Set(withheld);
+function liveTables(graph: CatalogGraph, start: string): ReadonlySet<string> {
+  const known = graph.kept(
+    "freshness-live-tables",
+    () => new Map<string, ReadonlySet<string>>(),
+  );
+  const found = known.get(start);
+  if (found !== undefined) return found;
+  const live = new Set<string>();
+  const visited = new Set([start]);
   // A set hands out what is added while it is walked.
   for (const id of visited) {
     const node = graph.byId.get(id);
     if (node === undefined) continue;
-    if (node.kind === "raw_table") {
-      if (node.evidence.frozen !== true && !shown.has(id)) return true;
-    } else for (const input of readBy(graph, node)) visited.add(input);
+    if (node.kind !== "raw_table")
+      for (const input of readBy(graph, node)) visited.add(input);
+    else if (node.evidence.frozen !== true) live.add(id);
   }
+  known.set(start, live);
+  return live;
+}
+
+/**
+ * Whether a live raw table that is not in `shown` feeds any of `withheld`. It
+ * looks past what the reader may see, so only its yes or no may leave here:
+ * never an id, a count or a date.
+ */
+function readsLiveInput(
+  graph: CatalogGraph,
+  withheld: ReadonlySet<string>,
+  shown: ReadonlyMap<string, unknown>,
+): boolean {
+  for (const id of withheld)
+    for (const table of liveTables(graph, id))
+      if (!shown.has(table)) return true;
   return false;
 }
 
