@@ -1,7 +1,7 @@
 # Page tiles and tables
 
 mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
-Read it before you add or change a `kpi_tiles` block, a table, a row split, an opened row or a figure limited with `where`.
+Read it before you add or change a `kpi_tiles` block, a tile's `link`, a table, a row split, an opened row or a figure limited with `where`.
 
 A `kpi_tiles` block with `breakdown: country` unfolds every tile into its
 number per country, behind one Show breakdowns button for the section. Nothing
@@ -64,6 +64,31 @@ dataset has a row rule, gets the page without the figure. A browser tab opened
 before the upgrade does not know `where` and can show the whole metric's number
 in a limited table column: upgrade first, and add `where` in a later deploy,
 once open tabs were reloaded.
+A tile's number can open the page that lists what it counts: `link:
+retention/at-risk` on a `kpi_tiles` metric entry, beside `where` and `label`. A
+press on the number opens that page with the same group as the number, and the
+metric's name still opens its definition. The page gets every filter it lists:
+the tile's `where` values (only those the reader's own filter on that field
+keeps), this page's value for a filter on a field this page filters too, the
+period and comparison, and every other filter cleared, so no default narrows
+it. While the reader has set a filter the opened page does not have, the number
+is no link, so list the tile's page filters on the opened page too. On an entity
+page the key goes to the opened page's filter on the parameter's dimension. `mb check` matches each `where` to the opened page's
+filter by field, not by name, and refuses a link that cannot keep to the group:
+the tile's own page (`pages.link_self`), with `draw` (`pages.link_draw`), on a
+tile that unfolds by a breakdown (`pages.link_breakdown`), a dated metric into a
+page with no period filter (`pages.link_period_missing`), tiles with `period:
+false` into a page with no block that has `period: false`
+(`pages.link_period_differs`), a `where` field or an
+entity parameter the page has no filter on (`pages.link_filter_missing`) or two
+filters on (`pages.link_field_repeated`), a list into a filter marked `needed:
+one` (`pages.link_needed_one`), and a needed filter nothing gives a value
+(`pages.link_needed_open`). The link is a page of the project
+(`pages.unknown_page`), not one of the app's own (`pages.reserved_path`), with no
+entity parameter (`pages.link_parameter`). A link without `where` is allowed;
+only the `where` fields are promised to match. A reader who may not open the
+page gets the tile without the link, and print, PDF, preview and Present show
+the number alone.
 A `table` reads its rows from one main dataset. Set `dataset: sales` when
 several datasets hold them. `label: orders.order_number` shows a display dimension
 of the rows' model in the first column while the stable key still links the
