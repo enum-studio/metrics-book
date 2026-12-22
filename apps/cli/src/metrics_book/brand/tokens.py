@@ -26,7 +26,7 @@ from metrics_book.brand.look import (
 )
 from metrics_book.brand.rules import choice, verdict
 from metrics_book.output import codes
-from metrics_book.palettes import ROLES
+from metrics_book.palettes import ROLES, TONE_ROLES
 from metrics_book.palettes.render import LOOK_END, LOOK_START
 
 BLOCK_INDENT = "      "
@@ -486,11 +486,12 @@ def frame(
     return {
         "tokens": {
             mode: {
-                # A report's palette roles: the gradient's ends only the app draws.
+                # A report's palette roles and the tones of a value: the gradient's
+                # ends only the app draws.
                 **{
                     f"--mb-{role}": value
                     for role, value in palette[mode].items()
-                    if role in ROLES
+                    if role in ROLES or role in TONE_ROLES
                 },
                 **{f"--mb-{name}": value for name, value in looks[mode].items()},
                 "--mb-font": font,

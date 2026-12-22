@@ -4,7 +4,7 @@ mb fmt writes into each report, and the palette.css the web app reads."""
 import re
 
 from metrics_book.kit import block as kit
-from metrics_book.palettes import GRADIENT_ROLES, ROLES, Palette
+from metrics_book.palettes import GRADIENT_ROLES, ROLES, TONE_ROLES, Palette
 
 START = "/* palette "
 END = "/* palette end */"
@@ -230,13 +230,13 @@ def block(name: str, palette: Palette) -> str:
 
 
 def stylesheet(palette: Palette, offered: tuple[str, ...] | None = None) -> str:
-    """The same properties as palette.css, with no markers, and the gradient's
-    two ends, which only the app draws. offered are the modes the project offers,
-    every mode of palette unless given. Under light only, a palette that also has
-    dark (brand.look.drawn_modes: a dark rail or the sign-in brand panel) keeps
-    those roles, the gradient's included, under `.dark`, and nothing follows the
-    system into dark."""
-    roles = (*ROLES, *GRADIENT_ROLES)
+    """The same properties as palette.css, with no markers, the gradient's two
+    ends, which only the app draws, and the tones of a value. offered are the modes
+    the project offers, every mode of palette unless given. Under light only, a
+    palette that also has dark (brand.look.drawn_modes: a dark rail or the sign-in
+    brand panel) keeps those roles, the gradient's included, under `.dark`, and
+    nothing follows the system into dark."""
+    roles = (*ROLES, *GRADIENT_ROLES, *TONE_ROLES)
     lines = _rules(palette, "", roles)
     if len(palette) == 1 or len(offered or palette) == 1:
         return "\n".join(lines) + "\n"

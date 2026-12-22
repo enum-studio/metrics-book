@@ -484,8 +484,18 @@ it("orders a table by its first column in the project's order, unless it sorts b
         { "shop.name": "Cedar", sales: 2 },
         { "shop.name": "Alder", sales: 0 },
       ]),
-    { "shop.name": { order: ["Cedar", "Birch"] } },
+    { "shop.name": { order: ["Cedar", "Birch"], tones: { Birch: "bad" } } },
   );
+  // A state is marked wherever its row stands.
+  expect(
+    [...document.querySelectorAll(".value-tone")].map((each) => [
+      each.textContent,
+      each.getAttribute("data-tone"),
+    ]),
+  ).toEqual([
+    ["Birch", "bad"],
+    ["Birch", "bad"],
+  ]);
   const first = (row: number) => cells(row)[0];
   expect([0, 1, 2, 3].map(first)).toEqual(["Cedar", "Birch", "Alder", "Aspen"]);
   expect([4, 5, 6, 7].map(first)).toEqual(["Birch", "Cedar", "Aspen", "Alder"]);

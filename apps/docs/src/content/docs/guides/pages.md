@@ -80,6 +80,14 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
     fct_orders_base__orders.channel: [web, app, store]
   ```
 
+- `value_order` also sets the order and the colours of a map's categories. Where a field's values are states, `value_tones` in the same file says what each one means, `bad`, `watch` or `fine`. Tiles, tables, pivots and maps then draw the same red, amber or green mark beside the value's name. The tone decides the colour and `value_order` the place. Leave out a value that is neither, and use tones for states only, such as late, at risk or none left, never for things such as markets or plans: a colour that means nothing teaches readers to ignore it. The three colours come from your palette's own red and green, at lightnesses a colour-blind reader tells apart in light and in dark, and the name always stands beside the mark. `mb check` refuses tones over a field that carries a policy tag, and over a number or a date.
+
+  ```yaml
+  # semantic/metric_values.yml
+  value_tones:
+    dim_orders.payment_state: { overdue: bad, due: watch, paid: fine }
+  ```
+
 - A text value stored as a code shows as a name wherever a person reads it: `gift_card` reads Gift Card and `pay_per_use` reads Pay per Use, in tables, pivots, charts, filters, messages and exports. Sorting, colours, addresses, filters, queries and CSV files keep the stored value, and searching a list finds both. A value that is not a lower case code stays as it is, and so do an id, a masked value and a number. A date in a table or pivot reads as a whole date, "7 Sept 2026". Only what a table's rows or a pivot's rows and columns stand for can read as months, "Jan 2026": when they hold at least two different dates and each is the first of a month. Quarters and years read as months there too. True and false read Yes and No. To give a value any other name, up to 40 characters, add `value_names` to `semantic/metric_values.yml`. `mb check` refuses a field that does not exist or is neither text nor true/false, one name for two values of a field, and a field with a policy tag. Where a dataset has row rules its names are not sent, since they would list values a reader may not see, so the codes there read in title case. Everyone else who may query the field gets the whole list, also a value with no rows yet, so do not name a product or a campaign there before it is public.
 
   ```yaml

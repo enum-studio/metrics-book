@@ -4,8 +4,10 @@ from pathlib import Path
 import pytest
 from palette_support import STACK
 
-from metrics_book.palettes import GRADIENT_ROLES, ROLES
+from metrics_book.palettes import GRADIENT_ROLES, ROLES, TONE_ROLES
+from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.resolve import PaletteError, resolve, resolve_project
+from metrics_book.palettes.status import told_apart, tones
 from metrics_book.project import ProjectError, parse_stack
 
 
@@ -33,7 +35,7 @@ def test_stack_yml_refuses_a_palette_name_that_is_a_path() -> None:
 def test_every_role_is_set_in_both_modes_in_lower_case() -> None:
     for name in ("bottle", "harbor", "fjord", "graphite", "iris"):
         for colours in resolve(name).values():
-            assert set(colours) == {*ROLES, *GRADIENT_ROLES}
+            assert set(colours) == {*ROLES, *GRADIENT_ROLES, *TONE_ROLES}
             assert colours["gradient-start"] == colours["accent"]
             assert all(value == value.lower() for value in colours.values())
 
@@ -145,3 +147,24 @@ def test_a_refusal_carries_a_code_the_field_and_a_suggestion(tmp_path: Path) -> 
     assert bad.value.refusal.value == "#12345"
     assert missing.value.refusal.field == "light.page"
     assert missing.value.refusal.suggestion == "extends: bottle"
+
+
+@pytest.mark.parametrize("name", ["bottle", "harbor", "fjord", "graphite", "iris"])
+def test_a_palette_s_tones_are_told_apart_and_seen_on_a_card(name: str) -> None:
+    for mode, colours in resolve(name).items():
+        drawn = tuple(colours[role] for role in TONE_ROLES)
+
+        # Every pair, in full, protan and deutan sight.
+        assert told_apart(drawn), (mode, drawn)
+        assert min(contrast(each, colours["surface"]) for each in drawn) >= 3, mode
+
+
+def test_tones_keep_a_brand_s_hues_only_while_they_are_told_apart() -> None:
+    # Red and green of the brand's own, a little off the core's.
+    own = tones("light", better="#2f6b45", worse="#b13d18")
+    core = tones("light", better="#327c47", worse="#a14e46")
+    assert own["tone-bad"] != core["tone-bad"]
+
+    # A brand whose good and bad are one hue would draw them alike.
+    assert not told_apart(("#a14e46", "#a0504a"))
+    assert told_apart(tuple(tones("light", better="#a14e46", worse="#a14e46").values()))

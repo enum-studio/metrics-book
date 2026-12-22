@@ -7,8 +7,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- `value_tones` in `semantic/metric_values.yml` says which values of a field are a bad state, one to watch or a fine one. Tiles, tables, pivots and maps draw the same red, amber or green mark beside the value's name, in three colours measured to be told apart by colour-blind readers, in light and in dark. A `draw` script reads them as `--mb-tone-bad`, `--mb-tone-watch` and `--mb-tone-fine`. `mb check` refuses tones over a field with a policy tag (`policy_tags.value_tones_tagged`).
+
 **Changed**
 
+- The categories of a map follow `value_order`, as tiles, tables and pivots do: the same order in the legend and the same colour as in a tile. **A map whose category has a `value_order` changes its colours.** A map without one keeps its colours, from A to Z.
+- A street map without a single place says that there is nothing to show, as the plain map does. It drew an empty world.
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.

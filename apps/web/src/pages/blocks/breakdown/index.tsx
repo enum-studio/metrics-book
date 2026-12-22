@@ -1,7 +1,9 @@
 import {
   formatValue,
   numberFormat,
+  valueTone,
   type NumberBrand,
+  type ValueTone,
 } from "@metrics-book/charts";
 import {
   BREAKDOWN_SHOWN,
@@ -20,7 +22,7 @@ import { BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import { breakdownRead } from "./data";
 import { usePageLabelOf } from "../../value-label";
-import { usePageNameOf } from "../../value-names";
+import { usePageNameOf, usePageValueNames } from "../../value-names";
 import "./breakdown.css";
 
 /**
@@ -63,6 +65,8 @@ export type Part = {
   value: number | null;
   /** Its colour's place in the palette's categorical list. */
   colour: number;
+  /** What the category means where it is a state: its colour then, whatever its place. */
+  tone?: ValueTone | undefined;
 };
 
 export type TileBreakdownState =
@@ -84,6 +88,7 @@ export function useTileBreakdowns(
 ): (TileBreakdownState | undefined)[] {
   const { inputs, filters, parameter } = props;
   const descriptors = usePageMetricDescriptors(viewer);
+  const names = usePageValueNames();
   const refs = metricRefs(inputs.metrics);
   const declared = refs.map((_, index) => tileBreakdown(inputs, index));
   const reads = new Map<string, { dataset: string; by: string }>();
@@ -153,15 +158,18 @@ export function useTileBreakdowns(
         category,
         value: tile?.values.get(category) ?? null,
         colour: colours.get(category) ?? BREAKDOWN_SHOWN,
+        tone: valueTone(category, by, names),
       })),
     };
   });
 }
 
-const colourOf = (place: number) =>
-  place < BREAKDOWN_SHOWN
-    ? `var(--mb-cat-${String(place + 1)})`
-    : "var(--mb-ink-muted)";
+const colourOf = ({ colour, tone }: Part) =>
+  tone !== undefined
+    ? `var(--mb-tone-${tone})`
+    : colour < BREAKDOWN_SHOWN
+      ? `var(--mb-cat-${String(colour + 1)})`
+      : "var(--mb-ink-muted)";
 
 const sum = (parts: readonly Part[]) =>
   parts.reduce((total, part) => total + (part.value ?? 0), 0);
@@ -271,7 +279,7 @@ function Parts({
               title={nameOf(part.category, field)}
               style={{
                 flexGrow: part.value ?? 0,
-                background: colourOf(part.colour),
+                background: colourOf(part),
               }}
             />
           ))}
@@ -287,14 +295,14 @@ function Parts({
           <li key={part.category}>
             <span
               className="kpi-part-swatch"
-              style={{ background: colourOf(part.colour) }}
+              style={{ background: colourOf(part) }}
               aria-hidden="true"
             />
             <span
               className="kpi-part-name"
               title={nameOf(part.category, field)}
             >
-              {labelOf(part.category, field, { alone: true })}
+              {labelOf(part.category, field, { alone: true, marked: true })}
             </span>
             {form !== "stack" && (
               <span
@@ -302,7 +310,7 @@ function Parts({
                 aria-hidden="true"
                 style={
                   {
-                    "--part-colour": colourOf(part.colour),
+                    "--part-colour": colourOf(part),
                     ...(part.value !== null && {
                       "--part-at": along(part.value),
                     }),

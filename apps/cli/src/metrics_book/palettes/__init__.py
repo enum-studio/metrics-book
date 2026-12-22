@@ -11,6 +11,7 @@ What an agent that sets a palette calls, with no second copy of any of it:
 - colour.contrast and colour.oklch;
 - status.trio(mode, surface): better, warning and worse and their grounds, one
   family derived from the shared amber;
+- status.tones(mode, colours): the fills of a value's meaning (value_tones);
 - render.block and render.stylesheet.
 """
 
@@ -34,6 +35,11 @@ ROLES = (
 # ends of the brand gradient (strip, sign-in panel). Nothing draws text on them,
 # no rule measures them, and a report's palette block leaves them out.
 GRADIENT_ROLES = ("gradient-start", "gradient-end")
+# What a value of a field means where the project says so (value_tones in
+# metric_values.yml): a fill for a mark, always beside the value's name. Derived from
+# better and worse (status.tones), so no palette names them, and a report's palette
+# block leaves them out.
+TONE_ROLES = ("tone-bad", "tone-watch", "tone-fine")
 
 # A mode's colours by role, lower case.
 Palette = Mapping[str, Mapping[str, str]]

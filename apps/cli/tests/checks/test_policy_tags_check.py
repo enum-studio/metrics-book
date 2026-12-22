@@ -938,6 +938,24 @@ def test_names_over_a_tagged_dimension_are_refused(tmp_path: Path) -> None:
     assert "ada@example.com" not in str(refusal)
 
 
+def test_tones_over_a_tagged_dimension_are_refused(tmp_path: Path) -> None:
+    root = budget_project(tmp_path)
+    with (root / "semantic/metric_values.yml").open("a") as values:
+        values.write(
+            "value_tones:\n"
+            "  fct_notes.channel: {web: fine}\n"
+            "  fct_notes.customer_email: {ada@example.com: bad}\n"
+        )
+
+    (refusal,) = by_code(root)[codes.POLICY_TAGS_VALUE_TONES_TAGGED]
+
+    assert refusal["field"] == (
+        "semantic/metric_values.yml:value_tones.fct_notes.customer_email"
+    )
+    assert refusal.get("severity") != "warning"
+    assert "ada@example.com" not in str(refusal)
+
+
 def test_an_order_over_a_dataset_s_own_tagged_dimension_is_refused(
     tmp_path: Path,
 ) -> None:

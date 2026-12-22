@@ -25,7 +25,7 @@ from metrics_book.brand.check import check_brand
 from metrics_book.brand.icons import render_icons
 from metrics_book.brand.look import family_name, with_defaults
 from metrics_book.brand.raster import rasterise
-from metrics_book.palettes import GRADIENT_ROLES, Palette
+from metrics_book.palettes import GRADIENT_ROLES, TONE_ROLES, Palette
 from metrics_book.palettes.colour import contrast, over
 
 WIDTH = 1280
@@ -68,6 +68,7 @@ GROUPS = (
         "Outcomes",
         ("better", "better-soft", "worse", "worse-soft", "warning", "warning-soft"),
     ),
+    ("Meanings", TONE_ROLES),
     ("Gradient", GRADIENT_ROLES),
 )
 

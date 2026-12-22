@@ -13,7 +13,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.palettes import GRADIENT_ROLES, MODES, ROLES, Palette
 from metrics_book.palettes.colour import contrast
-from metrics_book.palettes.status import TRIO_ROLES, trio
+from metrics_book.palettes.status import TRIO_ROLES, tones, trio
 from metrics_book.palettes.suggest import nearest_passing
 from metrics_book.project import (
     DEFAULT_PALETTE,
@@ -111,11 +111,12 @@ def _with_defaults(mode: str, colours: Mapping[str, str]) -> dict[str, str]:
     roles keep the spec's order."""
     filled = {role: colours["accent"] for role in GRADIENT_ROLES} | dict(colours)
     derived = trio(mode, colours["surface"])
-    return filled | {
+    whole = filled | {
         role: derived[role]
         for role in ROLES
         if role in TRIO_ROLES and role not in filled
     }
+    return whole | tones(mode, whole["better"], whole["worse"])
 
 
 def _resolve(

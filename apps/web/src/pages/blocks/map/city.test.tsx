@@ -33,7 +33,11 @@ const map = vi.hoisted(
   } => ({
     shown: [],
     able: true,
-    theme: { categorical: ["#336699"], roles: { previous: "#999999" } },
+    theme: {
+      categorical: ["#336699"],
+      roles: { previous: "#999999" },
+      tones: { bad: "#993a33", watch: "#df911a", fine: "#438c56" },
+    },
   }),
 );
 vi.mock("../../../charts/city/map", () => ({
@@ -177,6 +181,8 @@ type Setting = {
   mix?: MixAnswer;
   count?: object;
   seed?: (client: QueryClient) => void;
+  names?: Page["value_names"];
+  drawn?: string;
 };
 const show = async (
   points: MapPoint[] = VISITED,
@@ -187,6 +193,8 @@ const show = async (
     mix,
     count,
     seed,
+    names,
+    drawn = "[data-streets], [data-plain]",
   }: Setting = {},
 ) => {
   const inputs = {
@@ -199,6 +207,7 @@ const show = async (
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       sections: [{ blocks: [{ map: inputs }] }] as Page["sections"],
+      ...(names && { value_names: names }),
     });
     client.setQueryData(streetsQuery.queryKey, { ...STREETS, version });
     const put = (
@@ -237,9 +246,7 @@ const show = async (
   await vi.waitFor(
     async () => {
       await settle();
-      expect(
-        document.querySelector("[data-streets], [data-plain]"),
-      ).not.toBeNull();
+      expect(document.querySelector(drawn)).not.toBeNull();
     },
     { timeout: 20_000 },
   );
@@ -383,6 +390,30 @@ it("shows all remaining points when a filter empties every named place", async (
   expect(map.last?.start).toEqual(fitBounds([away]));
   expect((named("City") as HTMLSelectElement).value).toBe("everywhere");
   expect(cards()).toHaveLength(1);
+});
+
+it("draws no world when no metric has a place to show", async () => {
+  await show([], { drawn: "[data-empty-state]" });
+  expect(document.querySelector("[data-streets], [data-plain]")).toBeNull();
+});
+
+it("keeps the map while another of its metrics has a place", async () => {
+  const none = (client: QueryClient) => {
+    client.setQueryData(
+      mapQuery(VISITS, INPUTS, FILTERS, null, "current").queryKey,
+      answer([]),
+    );
+  };
+  await show(VISITED, { seed: none });
+  expect(document.querySelector("[data-empty-state]")).toBeNull();
+});
+
+it("gives a type that is a state its tone's colour, on the point and in the legend", async () => {
+  await show(VISITED, {
+    names: { "stores.store_type": { tones: { hotel: "bad" } } },
+  });
+  expect(map.last?.categories.get("hotel")).toBe("#993a33");
+  expect(map.last?.categories.get("gym")).toBe("#336699");
 });
 
 it("narrows the map and the list to the chosen types", async () => {

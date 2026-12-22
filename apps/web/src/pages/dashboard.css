@@ -256,6 +256,27 @@
   background: var(--mb-surface);
 }
 
+/* What a value means where it is a state (value_tones): a mark before its name,
+   never without the name. */
+.value-tone::before {
+  content: "";
+  display: inline-block;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  margin-inline-end: var(--space-2);
+  border-radius: var(--radius-round);
+  print-color-adjust: exact;
+}
+.value-tone[data-tone="bad"]::before {
+  background: var(--mb-tone-bad);
+}
+.value-tone[data-tone="watch"]::before {
+  background: var(--mb-tone-watch);
+}
+.value-tone[data-tone="fine"]::before {
+  background: var(--mb-tone-fine);
+}
+
 .dashboard-section [data-block="prose"] {
   line-height: 1.5;
   color: var(--mb-ink-secondary);

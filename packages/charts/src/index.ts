@@ -19,7 +19,9 @@ export {
   valueMatches,
   valueName,
   valueNamerSource,
+  valueTone,
   type ValueNames,
+  type ValueTone,
 } from "./value-names.js";
 export {
   FORMAT_STATUSES,

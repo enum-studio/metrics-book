@@ -36,7 +36,7 @@ import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { useMeanings } from "../../meanings";
 import { useBlockView } from "../../block-choices";
-import { usePageNameOf } from "../../value-names";
+import { usePageNameOf, usePageValueNames } from "../../value-names";
 import { partSource, useBlockRead } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import {
@@ -46,7 +46,7 @@ import {
 } from "../../viewer";
 import { DownloadCsv } from "../download-csv";
 import { usePageDefinition } from "../records/data";
-import { BlockFailure } from "../state";
+import { BlockEmpty, BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import { City, type CityProps, type PointChange } from "./city";
 import { mapPhotos, mapQuery, type MapAnswer } from "./data";
@@ -161,6 +161,9 @@ export default function CityBlock({
     );
   };
   const [filtering, setFiltering] = useState(false);
+  // Set once the chosen metric has no place: the others are read too, to know
+  // whether there is a map at all.
+  const [searching, setSearching] = useState(false);
   const still = useContext(PreviewIdentity) !== undefined;
   const PointPage = useContext(PointPages);
   const scope = usePageViewer(true);
@@ -210,6 +213,7 @@ export default function CityBlock({
         ? at === index ||
           at === countAt ||
           filtering ||
+          searching ||
           (at === 0 && index === metrics.length)
         : at === index && compared);
     return on ? query : { ...query, enabled: false };
@@ -335,24 +339,26 @@ export default function CityBlock({
   );
   const points = useNamedPoints(trusted, named);
   const nameOf = usePageNameOf();
+  const valueNames = usePageValueNames();
   const kinds = useMemo(
     () =>
       categoryColours(
         mixRead.data?.parts ?? [],
-        theme.categorical,
-        theme.roles.previous,
+        theme,
+        mix === null ? undefined : valueNames[mix.by],
       ),
-    [mixRead.data, theme],
+    [mixRead.data, theme, mix, valueNames],
   );
-  const categories = useMemo(
-    () =>
-      categoryColours(
-        categoryNames(held?.now.points ?? []).filter((name) => name !== ""),
-        theme.categorical,
-        theme.roles.previous,
+  const categories = useMemo(() => {
+    const values = valueNames[String(inputs.category)];
+    return categoryColours(
+      categoryNames(held?.now.points ?? [], values).filter(
+        (name) => name !== "",
       ),
-    [held, theme],
-  );
+      theme,
+      values,
+    );
+  }, [held, theme, valueNames, inputs.category]);
   const changes = useMemo(() => {
     const found = new Map<string, PointChange>();
     if (held?.before === undefined || brand === undefined) return found;
@@ -496,6 +502,27 @@ export default function CityBlock({
     (heat?.pending === true && heat.answer === undefined)
   )
     return <Loading what="the map" />;
+  // Without one place there is no map to draw, only the world. Another metric
+  // may still have places, so each is heard first.
+  const heatless =
+    heat === null || (heat.answer?.points.length === 0 && heat.note === "");
+  if (
+    heatless &&
+    held.now.points.length === 0 &&
+    single.every(({ data }) => (data?.points.length ?? 0) === 0)
+  ) {
+    if (!searching) setSearching(true);
+    if (single.some(({ isPending }) => isPending))
+      return <Loading what="the map" />;
+    return (
+      <BlockEmpty
+        filtered
+        nothing={single.every(({ data }) => data?.data.rows.length === 0)}
+      >
+        No points in this period.
+      </BlockEmpty>
+    );
+  }
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const { link } = inputs;
