@@ -46,7 +46,7 @@ import {
 import { MetricSelect } from "../metric-select";
 import { usePageDefinition } from "../records/data";
 import { usePageValueNames } from "../../value-names";
-import { BlockEmpty, BlockFailure } from "../state";
+import { BlockEmpty, BlockFailure, NO_PLACES } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import type { CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
@@ -529,13 +529,15 @@ function PlainMap(
         </PictureChoice>
       )}
       {answer.points.length === 0 ? (
-        <BlockEmpty
-          filtered
-          dated={answer.dated}
-          nothing={
-            choices.length === 1 && answer.data.rows.length === 0 && noHeat
-          }
-        />
+        answer.data.rows.length > 0 ? (
+          <BlockEmpty>{NO_PLACES}</BlockEmpty>
+        ) : (
+          <BlockEmpty
+            filtered
+            dated={answer.dated}
+            nothing={choices.length === 1 && noHeat}
+          />
+        )
       ) : (
         <div
           className={
