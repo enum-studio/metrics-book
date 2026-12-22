@@ -102,10 +102,50 @@ def test_names_nobody_could_use_are_refused(
     assert said in finding.suggestion
 
 
+def tones(root: Path, declared: str) -> list[Finding]:
+    (root / "products.model.aml").write_text(AML)
+    (root / "metric_values.yml").write_text(f"value_tones:\n  {declared}\n")
+    return check_root(root)
+
+
+def test_tones_are_for_the_states_of_text_and_true_or_false(tmp_path: Path) -> None:
+    assert tones(tmp_path, "products.category: {tv: bad, gift_card: fine}") == []
+    assert tones(tmp_path, "products.is_gift: {true: fine, false: watch}") == []
+
+
+@pytest.mark.parametrize(
+    ("declared", "code", "field"),
+    [
+        (
+            "products.launched: {2026: bad}",
+            "value_tones_not_text",
+            "value_tones.products.launched",
+        ),
+        (
+            "products.is_gift: {maybe: watch}",
+            "value_tones_not_text",
+            "value_tones.products.is_gift.maybe",
+        ),
+        (
+            "products.category: {tv: red}",
+            "schema",
+            "value_tones.products.category.tv",
+        ),
+    ],
+)
+def test_a_tone_that_says_nothing_is_refused(
+    tmp_path: Path, declared: str, code: str, field: str
+) -> None:
+    (finding,) = tones(tmp_path, declared)
+
+    assert (finding.code, finding.field) == (f"metric_values.{code}", field)
+
+
 def test_an_order_travels_with_its_field_whatever_the_type(tmp_path: Path) -> None:
     (tmp_path / "products.model.aml").write_text(AML)
     values = {
-        "value_order": {"products.launched": ["2026"], "products.category": ["tv"]}
+        "value_order": {"products.launched": ["2026"], "products.category": ["tv"]},
+        "value_tones": {"products.category": {"tv": "bad"}},
     }
 
     fields = named_fields(values, read_repo(tmp_path))
@@ -114,6 +154,7 @@ def test_an_order_travels_with_its_field_whatever_the_type(tmp_path: Path) -> No
         ("products.category", ["tv"]),
         ("products.launched", ["2026"]),
     ]
+    assert [each.get("tones") for each in fields] == [{"tv": "bad"}, None]
 
 
 def test_a_dimension_over_the_keys_column_is_a_key_too(tmp_path: Path) -> None:

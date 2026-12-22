@@ -27,6 +27,7 @@ import {
   isDecimal,
   valueDescription,
   valueMatches,
+  valueTone,
 } from "@metrics-book/charts";
 import {
   figureMetric,
@@ -1020,17 +1021,24 @@ function SplitTable({
       ) : (
         formatted
       );
-    // A value the project described: its name, with its meaning on hover and tap.
+    // A state has its mark in every column. In the first one, a value the project
+    // described has its meaning on hover and tap as well.
     if (
-      index === 0 &&
       column.kind === "dimension" &&
       !column.bar &&
       (typeof value === "string" || typeof value === "boolean") &&
-      valueDescription(String(value), fieldOf(column.name), valueNames) !==
-        undefined
+      (valueTone(String(value), fieldOf(column.name), valueNames) !==
+        undefined ||
+        (index === 0 &&
+          valueDescription(String(value), fieldOf(column.name), valueNames) !==
+            undefined))
     )
       return labelOf(String(value), fieldOf(column.name), {
-        alone: rowPage(row) === null && pressing(row) === undefined,
+        // Inside a link or a button the words are no button of their own.
+        alone:
+          rowPage(row) === null &&
+          pressing(row) === undefined &&
+          columnPage(row, column) === null,
       });
     if (column.bar && !asText) {
       const maximum = Math.max(
@@ -1345,10 +1353,12 @@ function SplitTable({
           part,
           id: JSON.stringify(value ?? null),
           name: name === "" ? "No value" : name,
-          // A value the project described: its meaning on hover and tap.
+          // A state's mark, and the meaning of a value the project described.
           ...(name !== "" &&
             (typeof value === "string" || typeof value === "boolean") &&
-            valueDescription(String(value), by, valueNames) !== undefined && {
+            (valueTone(String(value), by, valueNames) !== undefined ||
+              valueDescription(String(value), by, valueNames) !==
+                undefined) && {
               label: labelOf(String(value), by, { alone: true }),
             }),
         };

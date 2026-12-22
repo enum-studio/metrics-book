@@ -42,6 +42,7 @@ def read_values(folder: Path, blocks: tuple[AmlBlock, ...]) -> Values:
             "metrics",
             "value_names",
             "value_order",
+            "value_tones",
             "value_descriptions",
         }
     )

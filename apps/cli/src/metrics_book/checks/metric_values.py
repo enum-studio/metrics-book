@@ -174,6 +174,35 @@ def check_root(root: Path) -> list[Finding]:
                     f"{' and '.join(values)} would read the same",
                     f"Give {' or '.join(values)} another name",
                 )
+    for field, tones in sorted(document.get("value_tones", {}).items()):
+        setting = f"value_tones.{field}"
+        if field not in described:
+            refuse(
+                "unknown_field",
+                setting,
+                field,
+                "Tones are for the values of an existing dimension, as model.field",
+                ", ".join(get_close_matches(field, sorted(described), n=3))
+                or f"Remove {setting}",
+            )
+        elif described[field].type not in ("text", "truefalse"):
+            refuse(
+                "value_tones_not_text",
+                setting,
+                field,
+                "Only the values of a text or true/false dimension have tones",
+                f"Remove {setting}; a number or a date has no states",
+            )
+        elif described[field].type == "truefalse" and (
+            unknown := sorted(tones.keys() - {"true", "false"})
+        ):
+            refuse(
+                "value_tones_not_text",
+                f"{setting}.{unknown[0]}",
+                unknown[0],
+                "A true/false dimension holds only the values true and false",
+                f"Give true and false a tone under {setting}",
+            )
     probes: list[tuple[str, str, list[tuple[str, str, str]]]] = []
     freshness_probes: set[tuple[str, str, str, str]] = set()
     for dataset in datasets:

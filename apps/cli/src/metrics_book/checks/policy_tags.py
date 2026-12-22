@@ -436,7 +436,7 @@ def tagged_fields(
 
 
 def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[Finding]:
-    """Refuses an order or names over the values of a dimension that carries a
+    """Refuses an order, tones or names over the values of a dimension that carries a
     policy tag. Both hold the values as written and reach readers with a page,
     where a query would mask them."""
     path = root / "semantic" / METRIC_VALUES
@@ -448,6 +448,12 @@ def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[F
             codes.POLICY_TAGS_VALUE_ORDER_TAGGED,
             "An order is",
             "its values sort on their own",
+        ),
+        (
+            "value_tones",
+            codes.POLICY_TAGS_VALUE_TONES_TAGGED,
+            "Tones are",
+            "its values need no colour",
         ),
         (
             "value_names",

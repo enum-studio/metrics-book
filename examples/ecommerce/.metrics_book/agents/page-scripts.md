@@ -59,7 +59,10 @@ records of a type on an entity that the block lists under `records:`, for up to
 200 keys, as the person looking. `mb.recordList(type, {where, metric, from, to,
 key, pageSize, cursor})` lists a listed type's records by filter, a page at a
 time, most recently updated first; read on with `next_cursor` until it is null. `mb.valueName(value, "orders.channel")` gives
-the name pages show for a stored value; query and filter by the stored one. Every
+the name pages show for a stored value; query and filter by the stored one.
+`mb.valueOrder("orders.channel")` is the field's `value_order`, and
+`mb.valueTone(value, "orders.channel")` says `bad`, `watch` or `fine` where
+`value_tones` does: read both there, and never write the values in the script. Every
 block with numbers or rows shows a Download icon, drawn or not. Its menu
 offers Download CSV, and Download image where `exports` holds `png`, and a page
 or project that sets `exports` itself lists `png` too. `csv: false` on the block
