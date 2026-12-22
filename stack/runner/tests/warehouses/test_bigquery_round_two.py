@@ -11,7 +11,11 @@ from warehouses_support import recorded_run
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.publish import publish_built
-from metrics_book_runner.warehouses import WarehouseError, cloud_sql
+from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
+    WarehouseError,
+    cloud_sql,
+)
 from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE, GoogleBigQueryDriver
 from metrics_book_runner.warehouses.run_schemas import run_schema
 
@@ -72,11 +76,15 @@ def test_complete_publish_recovers_a_crash_with_a_lost_old_mart(
     failure = FailingDriver(driver, "query", 2, "create or replace view")
     with monkeypatch.context() as patch:
         patch.setattr(warehouse, "_driver", lambda variable: failure)
-        with pytest.raises(RuntimeError, match="injected crash"):
+        # Past the first view the switch's outcome is unknown.
+        with pytest.raises(
+            SwitchOutcomeUnknownError, match=r"^switch_outcome_unknown: RuntimeError$"
+        ) as raised:
             if operation == "publish":
                 warehouse.publish(c, export_models=(), manifest=manifest("fct", "dim"))
             else:
                 warehouse.rollback(expected=(b, a))
+    assert str(raised.value.__cause__) == "injected crash"
     emulator.delete_table(f"test.{run_schema(a if operation == 'rollback' else b)}.fct")
     if operation == "rollback":
         with pytest.raises(WarehouseError, match=r"^rollback_empty_target$"):

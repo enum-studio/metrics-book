@@ -26,6 +26,7 @@ from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.lock import holds_run_locks
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
     WarehouseError,
     WarehouseRefusal,
     manifest_marts,
@@ -156,11 +157,12 @@ def publish_built(
             # as the default it ignores.
             **({"tables_later": True} if tables_later else {}),
         )
-    except (WarehouseError, StepRefusal):
+    except (WarehouseError, StepRefusal) as error:
         # A disk under the build floor refuses as a step does, and a failed copy
         # of the marts as a warehouse error, both before any switch. Whether the
-        # switch landed is read from the warehouse, never from the error's class.
-        abandon_unless_switched(context, run_id, started_at, served_before)
+        # switch landed is read from the warehouse, unless the error says the
+        # warehouse cannot tell.
+        abandon_unless_switched(context, run_id, started_at, served_before, error)
         raise
     try:
         context.record_step(
@@ -221,15 +223,25 @@ def record_intent(context: JobContext, run_id: str, at: datetime) -> None:
 
 
 def abandon_unless_switched(
-    context: JobContext, run_id: str, at: datetime, served_before: str | None
-) -> None:
+    context: JobContext,
+    run_id: str,
+    at: datetime,
+    served_before: str | None,
+    error: Exception,
+) -> bool:
     """Clears the intent `record_intent` wrote when the warehouse refused the
     switch and still serves what it served before, so data exits do not stay
-    refused or over-masked until the next run. Any doubt leaves the intent
-    pending, which fails closed."""
+    refused or over-masked until the next run, and says whether it did. Any
+    doubt leaves the intent pending, which fails closed: a switch that failed
+    part way (SwitchOutcomeUnknownError) is never cleared, as the run the
+    warehouse reports serving may not be what it serves."""
     try:
-        if context.warehouse.current_run() != served_before or served_before == run_id:
-            return
+        if (
+            isinstance(error, SwitchOutcomeUnknownError)
+            or context.warehouse.current_run() != served_before
+            or served_before == run_id
+        ):
+            return False
         context._confirm_locks("publish_intent")
         context.connection.execute(
             "select publish_intent_abandon(%s, %s, %s)", (context.run_id, run_id, at)
@@ -238,6 +250,8 @@ def abandon_unless_switched(
         logging.getLogger(__name__).warning(
             "Left the publish intent of run %s pending after a refused switch", run_id
         )
+        return False
+    return True
 
 
 def record_cleanup(

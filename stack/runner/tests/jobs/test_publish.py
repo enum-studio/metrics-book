@@ -26,7 +26,12 @@ from metrics_book_runner.disk_floor import floor_refusal
 from metrics_book_runner.jobs import publish, rollback, transform
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.refusals import StepRefusal
-from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseRefusal
+from metrics_book_runner.warehouses import (
+    SwitchOutcomeUnknownError,
+    Warehouse,
+    WarehouseError,
+    WarehouseRefusal,
+)
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse, copy_refusal
 
 
@@ -635,3 +640,41 @@ def test_a_publish_the_warehouse_refuses_without_switching_clears_its_intent(
         assert db.execute(
             "select count(*) from publish_intent where run_id=%s", (context.run_id,)
         ).fetchone() == (0,)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        SwitchOutcomeUnknownError("prune_locks"),
+        SwitchOutcomeUnknownError.after(
+            WarehouseRefusal(
+                "warehouse_query_timeout",
+                field="warehouse.settings.job_timeout_seconds",
+                value=300,
+                rule="The warehouse query exceeded its deadline.",
+                suggestion="Narrow the query or raise job_timeout_seconds.",
+            )
+        ),
+    ],
+    ids=["lock_between_views_and_marker", "view_timed_out"],
+)
+def test_a_publish_that_failed_part_way_through_its_switch_keeps_its_intent(
+    runs: Runs,
+    monkeypatch: pytest.MonkeyPatch,
+    database: "Database",
+    failure: SwitchOutcomeUnknownError,
+) -> None:
+    """A warehouse that switches view by view (BigQuery) can serve the new run
+    while it still reports the old one. Its intent stays pending."""
+    previous = build_and_publish(runs)
+    context = runs.start("chain")
+    transform.run(context)
+
+    def fail(self: Warehouse, *positional: object, **named: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(type(context.warehouse), "publish", fail)
+    with pytest.raises(SwitchOutcomeUnknownError):
+        publish.run(context)
+    assert served_run(runs.warehouse) == previous
+    assert pending_intents(database) == [context.run_id]
