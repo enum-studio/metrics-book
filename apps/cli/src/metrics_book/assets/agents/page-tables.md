@@ -110,6 +110,9 @@ them as a `custom` block is, by name and meaning only, so no join is made
 (`pages.table_metrics_need_draw`, `pages.table_metrics_need_dataset`). A reader
 who may not open a listed metric's dataset is not told of it: the drawing shows
 the plain text.
+A drawn table's script text and its `metrics` list go to every reader of the
+block, so name no metric there that only some readers may see; write no secret in
+either, as for a `custom` block's `settings`.
 
 A drawn table has one Sort by control, above the drawing; the Total row's
 headings below it name the columns and sort nothing. `sortable: false` takes the

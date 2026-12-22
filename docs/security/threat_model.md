@@ -1394,7 +1394,11 @@ file and grants no read or write operation.
   `custom` block may name only metrics of the datasets it lists (`mb check`
   refuses another), so a block that lists a dataset the reader may not open is
   not shown to them, as before, and no dataset outside the list is described to
-  them through it. The policy-tag decision is made inside the snapshot, before
+  them through it. A table that lists metrics for their words is cut instead of
+  dropped: `tableInView` leaves out each listed metric of a dataset the reader
+  may not open and keeps the rest, so the drawing learns neither a name nor a
+  definition it may not have (`table-in-view_security_test.ts`, and the `mixed`
+  page of `pages_security_test.ts`). The policy-tag decision is made inside the snapshot, before
   anything is answered, and the decision comes with its audit row (action
   `describe`, resource `drawn-metrics`); a failure of that decision gives
   the page without these words, never metrics nobody has ruled on. A name is
