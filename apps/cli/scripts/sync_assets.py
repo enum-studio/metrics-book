@@ -80,6 +80,9 @@ PROJECT_CLAUDE_LAUNCH = ASSETS / "project/claude_launch.json"
 PROJECT_WIDE_ASK = [
     "Bash(python* -m metrics_book *secrets *)",
     "Bash(uv run python* -m metrics_book *secrets *)",
+    # It runs a project's handler on this computer, without a server's wall.
+    "Bash(mb *actions *test*)",
+    "Bash(uv run mb *actions *test*)",
 ]
 PROJECT_ALLOW = ["Bash(mb *)"]
 

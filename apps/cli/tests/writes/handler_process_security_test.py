@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from handler_support import MODULES, NAME, handler_action, test_file
+from writes_support import write
 
 from metrics_book.handlers import confine, protocol
 from metrics_book.handlers.host import (
@@ -197,10 +199,11 @@ def test_a_handler_that_breaks_off_is_a_failure(
     if body.startswith(("raise", "return", "run", "print", "modules['sys']")):
         handler_action(declared, f"{MODULES}{body}")
     ended, calls = drive(declared)
+    # Nothing was written, so nobody is sent to look for it.
     assert (ended.status, ended.cause, ended.reason) == (
         "failed",
         cause,
-        "sender_failed",
+        "handler_failed",
     )
     assert calls == []
 
@@ -506,3 +509,118 @@ def test_the_test_file_reads_no_secret(
     [test] = run_action_tests(declared, NAME)
     assert test.refusals == ()
     assert "synthetic-token" not in repr(test)
+
+
+def held(
+    root: Path,
+    send: Any,
+    *,
+    clean: Any = str,
+    entity_key: str = "1001",
+) -> HandlerEnding:
+    """One run against a service that answers as `send` says."""
+    with handler_process() as channel:
+        return run_handler(
+            channel,
+            load_declared_action(root, NAME),
+            {**ACTION, "entity_key": entity_key},
+            send=send,
+            finish=lambda values: values,
+            deadline=time.monotonic() + 20,
+            clean=clean,
+        )
+
+
+def test_a_file_that_breaks_between_two_calls_reads_as_look_first(
+    declared: Path,
+) -> None:
+    handler_action(declared, "call('create_task')\ncall('find')\nreturn action.done()")
+    calls: list[HandlerCall] = []
+
+    def send(call: HandlerCall, _: float) -> Reply:
+        calls.append(call)
+        (declared / "connections/crm.yml").unlink()
+        return Reply(201, "{}")
+
+    ended = held(declared, send)
+    assert (ended.status, ended.reason) == ("unknown", "sender_failed")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("at", ["start", "answer"])
+def test_what_nobody_foresaw_after_a_call_reads_as_look_first(
+    declared: Path, monkeypatch: pytest.MonkeyPatch, at: str
+) -> None:
+    handler_action(declared, "call('find')\nreturn action.done()")
+    sent = protocol.Channel.send
+
+    def broken(self: protocol.Channel, message: Any, deadline: float) -> None:
+        if message["type"] == at:
+            raise OSError("synthetic")
+        sent(self, message, deadline)
+
+    monkeypatch.setattr(protocol.Channel, "send", broken)
+    if at == "start":
+        # Before any call, the caller says why it stopped.
+        with pytest.raises(OSError):
+            held(declared, lambda *_: Reply(200, "{}"))
+    else:
+        ended = held(declared, lambda *_: Reply(200, "{}"))
+        assert (ended.status, ended.reason) == ("unknown", "sender_failed")
+
+
+@pytest.mark.parametrize(
+    "status,reason",
+    [(422, "destination_refused"), (201, "sender_failed"), (302, "sender_failed")],
+)
+def test_after_a_write_only_a_refusal_reads_as_failed(
+    declared: Path, status: int, reason: str
+) -> None:
+    handler_action(declared, "call('create_task')\nreturn action.fail('No.')")
+    ended = held(declared, lambda *_: Reply(status, "{}"))
+    assert (ended.status, ended.reason, ended.message) == ("failed", reason, "No.")
+
+
+@pytest.mark.parametrize("key,passes", [("action.entity_key", True), ("'1002'", False)])
+def test_a_handler_cannot_put_another_rows_key_in_the_path(
+    declared: Path, key: str, passes: bool
+) -> None:
+    handler_action(
+        declared,
+        f"call('close', path={{'entity_key': {key}}})\nreturn action.done()",
+        uses=["crm.close"],
+    )
+    crm = yaml.safe_load((declared / "connections/crm.yml").read_text())
+    crm["allow"].append(
+        {"operation": "close", "method": "POST", "path": "/tasks/{entity_key}/close"}
+    )
+    write(declared, "connections/crm.yml", crm)
+    calls: list[HandlerCall] = []
+
+    def send(call: HandlerCall, _: float) -> Reply:
+        calls.append(call)
+        return Reply(200, "{}")
+
+    ended = held(declared, send)
+    assert (ended.status, len(calls)) == (("done", 1) if passes else ("failed", 0))
+    assert passes or ended.cause == "call_refused"
+
+
+def test_a_read_the_sender_made_again_counts_as_a_call(declared: Path) -> None:
+    handler_action(
+        declared,
+        "call('find')\ncall('find')\nreturn action.done()",
+        limits={"calls": 2},
+    )
+    ended = held(declared, lambda *_: Reply(200, "{}", attempts=2))
+    assert (ended.cause, len(ended.calls)) == ("call_limit", 1)
+
+
+def test_a_secret_is_taken_out_before_the_sentence_is_cut(declared: Path) -> None:
+    handler_action(declared, "return action.fail('x' * 495 + 's3cr3t-value')")
+    ended = held(
+        declared,
+        lambda *_: Reply(200, "{}"),
+        clean=lambda text: text.replace("s3cr3t-value", "[redacted]"),
+    )
+    assert ended.message is not None and "s3c" not in ended.message

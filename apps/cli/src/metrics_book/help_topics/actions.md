@@ -161,12 +161,18 @@ process or secret. It imports only modules that compute, such as `json`, `dateti
 `decimal` and `hashlib` (`actions.handler_import` lists them). Secrets and tokens are taken
 out of every answer before the handler reads it. It prints nothing: a `print` fails it.
 
-**How it can end for the person.** Done, failed, or unknown. Unknown means that a call which
-writes was made and the handler did not reach its own end, so the person is told to look at
-the service first. `action.fail` after such a call was answered 5xx is unknown too, since the
-service may have done it: look with a read, and end with `action.done` if it is there. So is
-a call without an answer, unless the action has `does: read`. Nothing is ever sent again by itself. Check with a read before a
-write, so a second try does no harm.
+**Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
+the action's own row. What goes into other path fields, the query and the body is the
+handler's choice, so read it as you would any code that writes.
+
+**How it can end for the person.** Done, failed, or unknown. Unknown means that the service
+may have something and nobody can say how the action stands, so the person is told to look
+there first. That is so where a call which writes was made and the handler did not reach its
+own end, and after a call without an answer, unless the action has `does: read`. After
+`action.fail` it reads as failed only where every call that writes was refused with a 4xx,
+or none was made. After any other write it reads as unknown, with your sentence: after a 5xx,
+look with a read and end with `action.done` if it is there. Nothing is ever sent again by
+itself. Check with a read before a write, so a second try does no harm.
 
 **`limits`** are the action's own, each with bounds:
 
@@ -179,6 +185,10 @@ write, so a second try does no harm.
 
 Syncs and other sends wait while a handler runs, so keep it short. An answer is at most
 1 MiB. Longer work belongs in a job.
+
+**Read a handler before you run its test.** On Linux the kernel keeps it from files and
+the network. On another system `mb actions test` runs it on your computer with only the
+interpreter holding it back, which hostile code gets past. It says so on stderr.
 
 **A test is required** (`actions.handler_untested`). It gives the answers and says what
 must be sent and come back. `mb actions test add_product` runs it, sends nothing and reads

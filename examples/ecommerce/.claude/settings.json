@@ -90,7 +90,9 @@
       "Bash(/*mb *secrets *)",
       "Bash(uv --*mb *secrets *)",
       "Bash(python* -m metrics_book *secrets *)",
-      "Bash(uv run python* -m metrics_book *secrets *)"
+      "Bash(uv run python* -m metrics_book *secrets *)",
+      "Bash(mb *actions *test*)",
+      "Bash(uv run mb *actions *test*)"
     ],
     "deny": [
       "Read(**/.env*)",

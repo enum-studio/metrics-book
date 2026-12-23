@@ -1,4 +1,5 @@
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic, sleep
@@ -85,11 +86,20 @@ def test_action(
     and answers each call from the file. It compares the calls and the ending with
     `expect`. It sends nothing and reads no secret. `mb help actions` has the format.
 
+    On Linux the kernel keeps the handler from files and the network. Elsewhere only
+    the interpreter does, which hostile code gets past: run only code you have read.
+
     Example: mb actions test create_product --json
 
     Refusal codes: actions.test_missing, actions.test_invalid, actions.test_failed,
     actions.unknown.
     """
+    if sys.platform != "linux":
+        typer.echo(
+            "The handler runs on this computer without the wall a server puts around "
+            "it: run only code you have read.",
+            err=True,
+        )
     try:
         tests = run_action_tests(load_project(project).root, name)
     except ProjectError as error:

@@ -50,6 +50,11 @@ class ConnectionTest:
     refusals: tuple[Refusal, ...]
 
 
+def printable(text: str) -> str:
+    """A test's name as it may be printed: a file must not steer a terminal."""
+    return "".join(each if each.isprintable() else " " for each in text)
+
+
 def run_connection_tests(root: Path, name: str) -> tuple[ConnectionTest, ...]:
     definition = _connection(root, name)
     relative = f"{TESTS}/{name}.yml"
@@ -70,7 +75,8 @@ def run_connection_tests(root: Path, name: str) -> tuple[ConnectionTest, ...]:
             error, relative, code=codes.CONNECTIONS_TEST_INVALID, exit_code=1
         ) from error
     return tuple(
-        _run(root, definition, case, f"{relative}:{case['name']}") for case in cases
+        _run(root, definition, case, f"{relative}:{printable(case['name'])}")
+        for case in cases
     )
 
 
@@ -146,7 +152,7 @@ def _run(
     except (ValueError, KeyError) as error:
         # The sender's own refusal: a fixed word, or the name that is missing.
         return ConnectionTest(
-            case["name"],
+            printable(case["name"]),
             {},
             (
                 Refusal(
@@ -159,7 +165,7 @@ def _run(
             ),
         )
     return ConnectionTest(
-        case["name"], sent, tuple(_differences(case["expect"], sent, where))
+        printable(case["name"]), sent, tuple(_differences(case["expect"], sent, where))
     )
 
 

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -43,6 +44,12 @@ def tested(declared: Path) -> Path:
     )
     write(declared, "tests/connections/crm.yml", [CASE])
     return declared
+
+
+@pytest.fixture(autouse=True)
+def walled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As on Linux, where the check itself runs a handler: these are our own."""
+    monkeypatch.setattr(outbound_tests, "_WALLED", True)
 
 
 def ran(
@@ -127,3 +134,71 @@ def test_a_missing_test_is_left_to_the_check_that_asks_for_it(
     (tested / f"tests/actions/{NAME}.yml").unlink()
     (tested / "tests/connections/crm.yml").unlink()
     assert ran(tested, capsys, "connections/crm.yml", f"actions/{NAME}.yml") == (0, [])
+
+
+def unwalled(monkeypatch: pytest.MonkeyPatch, *, docker: str | None) -> None:
+    def never(*_: object) -> None:
+        raise AssertionError("a handler ran outside a wall")
+
+    monkeypatch.setattr(outbound_tests, "_WALLED", False)
+    monkeypatch.setattr(outbound_tests, "run_action_tests", never)
+    monkeypatch.setattr(outbound_tests.shutil, "which", lambda _: docker)
+    monkeypatch.setattr(outbound_tests, "_jobs_image", lambda _: "jobs:1")
+
+
+def test_without_a_wall_or_docker_a_handler_is_listed_as_not_run(
+    tested: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unwalled(monkeypatch, docker=None)
+    code, [finding] = ran(tested, capsys, f"handlers/{NAME}.py")
+    assert (code, finding["code"], finding["severity"]) == (
+        0,
+        "actions.test_not_run",
+        "warning",
+    )
+
+
+@pytest.mark.parametrize("exit_code", [0, 1, 125])
+def test_without_a_wall_a_handler_runs_in_the_jobs_image_that_reaches_nothing(
+    tested: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    exit_code: int,
+) -> None:
+    unwalled(monkeypatch, docker="/usr/bin/docker")
+    commands: list[list[str]] = []
+    said = json.dumps(
+        {
+            "file": f"/project/tests/actions/{NAME}.yml",
+            "code": "actions.test_failed",
+        }
+    )
+
+    def run(command: list[str], **_: object) -> SimpleNamespace:
+        commands.append(command)
+        return SimpleNamespace(
+            returncode=exit_code, stdout=said if exit_code == 1 else ""
+        )
+
+    monkeypatch.setattr(outbound_tests.subprocess, "run", run)
+    code, findings = ran(tested, capsys, f"handlers/{NAME}.py")
+    [command] = commands
+    for option, value in (
+        ("--network", "none"),
+        ("--pull", "never"),
+        ("--cap-drop", "ALL"),
+        ("--security-opt", "no-new-privileges:true"),
+    ):
+        assert command[command.index(option) + 1] == value
+    assert "--read-only" in command
+    assert command[-1] == f"/project/tests/actions/{NAME}.yml"
+    [mount] = [part for part in command if part.startswith("--mount=")]
+    assert mount.endswith(",target=/project,readonly")
+    assert str(tested) not in mount
+    if exit_code == 0:
+        assert (code, findings) == (0, [])
+    elif exit_code == 1:
+        assert code == 1
+        assert findings[0]["file"] == str(tested / f"tests/actions/{NAME}.yml")
+    else:
+        assert (code, findings[0]["code"]) == (0, "actions.test_not_run")

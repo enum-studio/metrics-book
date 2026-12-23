@@ -7,9 +7,11 @@ row. Only the api's half of the database, which keeps how a run ended, is made h
 import base64
 import html
 import json
+import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from textwrap import dedent, indent
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote, quote_plus
 
@@ -47,7 +49,14 @@ from metrics_book.project.action_kinds import DeclaredAction, load_declared_acti
 from metrics_book.project.action_tests import handler_process
 from metrics_book.project.connection_operations import load_connection_operation
 from metrics_book.secrets.redact import redactor
-from metrics_book_runner import handler_lane
+from metrics_book_runner import (
+    action_lane,
+    context,
+    descendants,
+    handler_lane,
+    identity,
+    sync_worker,
+)
 from metrics_book_runner.action_lane import deliver_pending
 from metrics_book_runner.answer_text import without_credentials
 from metrics_book_runner.context import action_environment
@@ -209,6 +218,11 @@ SPLIT = json.dumps("".join(f"\\u{ord(letter):04x}" for letter in TOKEN)).replace
         f'{{"a": {SPLIT}}}'.encode(),
         # The parser keeps the last of two names, so the first must go as well.
         f'{{"a": "{TOKEN}", "a": "plain"}}'.encode(),
+        # Escaped where the whole body is not one JSON document.
+        b"\xef\xbb\xbf" + f'{{"a": {SPLIT}}}'.encode(),
+        f'{{"a": {SPLIT}}}\n{{"b": 1}}'.encode(),
+        ('<script>var a = "' + TOKEN.replace("/", "\\/") + '"</script>').encode(),
+        json.dumps({"a": '{"b": "' + TOKEN.replace("/", "\\/") + '"}'}).encode(),
     ],
 )
 @pytest.mark.parametrize("status", [200, 500])
@@ -464,7 +478,7 @@ def test_a_file_changed_after_the_click_sends_nothing(
         (
             "call('create', path={'list': 1}, json={})\nreturn action.fail('No.')",
             [(422, b"")],
-            None,
+            "destination_refused",
             "failed",
             1,
         ),
@@ -476,7 +490,7 @@ def test_a_file_changed_after_the_click_sends_nothing(
             "failed",
             1,
         ),
-        ("raise ValueError", [], None, "failed", 0),
+        ("raise ValueError", [], "handler_failed", "failed", 0),
     ],
 )
 def test_only_a_run_that_wrote_is_unknown(
@@ -796,3 +810,63 @@ def test_the_forms_of_a_secret_hold_no_common_text(
     assert redactor(answer_forms("a1b2"))("plain words, and 12 numbers") == (
         "plain words, and 12 numbers"
     )
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-32"])
+def test_an_answer_in_another_encoding_is_not_text(encoding: str) -> None:
+    clean = redactor(answer_forms(TOKEN))
+    assert without_credentials(TOKEN.encode(encoding), clean) is None
+
+
+@pytest.mark.parametrize("seconds,killed", [(0, False), (600, False), (600, True)])
+def test_the_worker_waits_the_actions_own_time_and_ends_a_send_it_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: int, killed: bool
+) -> None:
+    declared = SimpleNamespace(
+        limits=SimpleNamespace(timeout_seconds=seconds), connections=("crm",)
+    )
+    finished: list[object] = []
+    waited: list[float] = []
+    handlers: list[object] = []
+    stopped: list[dict[str, object]] = []
+
+    class Queue:
+        def __enter__(self) -> "Queue":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def execute(self, sql: str, given: tuple[object, ...] = ()) -> object:
+            if "action_send_finish" in sql:
+                finished.append(given)
+            return SimpleNamespace(fetchone=lambda: ("create_task",))
+
+    class Child:
+        returncode = 0
+
+        def communicate(self, _: bytes, timeout: float) -> None:
+            waited.append(timeout)
+            if killed:
+                raise subprocess.TimeoutExpired("sender", timeout)
+
+    def stop(**asked: object) -> object:
+        stopped.append(asked)
+        return SimpleNamespace(quiescent=True)
+
+    monkeypatch.setenv("SYNC_GRANT_DATABASE_URL", "synthetic")
+    monkeypatch.setattr(psycopg, "connect", lambda *_, **__: Queue())
+    monkeypatch.setattr(action_lane, "next_pending", lambda _: ("send-1", "crm"))
+    monkeypatch.setattr(context, "action_environment", lambda *_: {})
+    monkeypatch.setattr(
+        sync_worker, "handler_of", lambda *_: declared if seconds else None
+    )
+    monkeypatch.setattr(identity, "start_sync", lambda **_: Child())
+    monkeypatch.setattr(identity, "start_handler", lambda *ends: handlers.append(ends))
+    monkeypatch.setattr(descendants, "stop_other_processes", stop)
+    assert sync_worker.run_action(SimpleNamespace(root=tmp_path), "state")
+    # The sender's own 15 seconds, and the handler's time where there is one.
+    assert waited == [15 + seconds]
+    assert len(handlers) == bool(seconds)
+    assert stopped == [{"lane": "sync", "handler": bool(seconds)}]
+    assert finished == ([("send-1",)] if killed else [])

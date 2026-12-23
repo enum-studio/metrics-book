@@ -256,6 +256,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.test_failed` | current |
 | `actions.test_invalid` | current |
 | `actions.test_missing` | current |
+| `actions.test_not_run` | current |
 | `actions.unknown` | current |
 | `actions.unknown_connection` | current |
 | `actions.unknown_dimension` | current |
@@ -1327,6 +1328,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `actions.handler_untested` added for an action with a handler. `actions.unknown`,
   `actions.test_missing`, `actions.test_invalid` and `actions.test_failed` come from
   `mb actions test`.
+- 2026-12-23: `actions.test_not_run` added, a warning: `mb check` runs a handler's test
+  only behind a wall, and lists it where the computer has none.
 - 2026-12-23: `actions.unscoped`, `actions.read_writes`, `actions.within_unknown` and
   `actions.unknown_policy_tag` added for an action that says what it does.
   `actions.delete_unconfirmed` is a delete with `confirm: false`, which had

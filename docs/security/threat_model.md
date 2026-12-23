@@ -12951,22 +12951,29 @@ What stands between the two, each on its own:
   shapes; anything else ends the run. Each call names an operation, and
   `DeclaredAction.operation` reads the deployed files again for it. The handler gives path
   values, a query and a body. It never gives a host, method or header, and its query cannot
-  repeat a name the connection's own address or key uses.
+  repeat a name the connection's own address or key uses. In a path, `{entity_key}` takes
+  only the key of the action's own row.
 - **Answers are cleaned first.** Every secret of the run's connections, every token and what
   was made of them are taken out before the handler reads a byte: plain, URL-encoded,
-  JSON-escaped in any way, HTML-escaped, in hex, in base64, and inside longer base64. No
-  answer header is passed on. What the handler gives back is cleaned again.
+  JSON-escaped in any way, HTML-escaped, in hex, in base64, and inside longer base64. A
+  text that shows one only once its backslash escapes are read, as lines of JSON or a
+  script in a page can, is dropped whole, and an answer with a NUL, as UTF-16 has, is
+  not text. No answer header is passed on. What the handler gives back is cleaned again,
+  its sentence before it is cut.
 - **An end in every case.** Time, calls and sizes come from the action's `limits`. When the
   child is done or the time is up, the lane stops every process of both users and checks
   that none is left. A run that hangs, floods the pipe, prints or dies is a failure. One
   that had made a call which writes is `unknown`: the person is told to check the service,
-  and nothing is sent again. So is one that says it failed after such a call was answered
-  5xx, and one whose call got no answer, unless its action has `does: read`.
+  and nothing is sent again. So is one whose call got no answer, unless its action has
+  `does: read`, one that says it failed after a write that was not refused with a 4xx, and
+  anything nobody foresaw after its first call. Nothing sends a person to look where no
+  call that writes was made and the handler's own code broke (`handler_failed`).
 
 What it does not hold against:
 
 - **A handler that means harm can misuse what its action allows.** It can put anything it
-  reads into any call under `uses`, to up to four services, and can name another row's key.
+  reads into any call under `uses`, to up to four services, and can name another row's key
+  anywhere but in `{entity_key}`: another path field, the query or the body.
   Review of `handlers/`, `actions/` and `connections/` is what stops that.
 - **A service that hands a secret back in a form not listed above,** such as reversed,
   encrypted or cut in two, gives it to the handler. The handler can only pass it on to the
@@ -12975,10 +12982,13 @@ What it does not hold against:
 - **Time and memory.** A handler can use its whole time and 512 MiB. The lane serves one run
   at a time, so syncs and other sends wait for it, at most for its `timeout_seconds` and a
   few seconds more.
-- **A developer's own machine.** `mb actions test`, and `mb check` for a change that touches
-  the handler, starts the same process with an empty
+- **A developer's own machine.** `mb actions test` starts the same process with an empty
   environment. On macOS there is no filter, only the interpreter's audit hook, which hostile
-  code can get around. It then runs as the person who started it.
+  code can get around, so there it runs as the person who started it. It says so on stderr,
+  and a project's Claude settings ask before it runs. `mb check` runs unasked, so off Linux
+  it never runs a handler on the computer: it uses the jobs image at the project's version,
+  with no network, a read-only copy of the files a test reads, no capability and no new
+  privileges, and lists the test as not run where Docker or that image is missing.
 
 Proofs: `handler_image_security_test.py` and `handler_lane_security_test.py` in
 `stack/runner/tests`; `handler_process_security_test.py` and

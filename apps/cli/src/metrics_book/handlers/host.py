@@ -39,6 +39,7 @@ Reason = Literal[
     "response_too_large",
     "token_refused",
     "token_changes",
+    "handler_failed",
     "sender_failed",
 ]
 Cause = Literal[
@@ -91,6 +92,8 @@ class HandlerCall:
 class Reply:
     status: int
     body: str | None = field(repr=False)
+    # More than one where the sender made a read again with a new token.
+    attempts: int = 1
 
 
 @dataclass(frozen=True)
@@ -174,13 +177,21 @@ def _carried(name: str, value: Any) -> Iterator[tuple[str, str]]:
 def check_scope(
     declared: DeclaredAction, action: Mapping[str, Any], call: HandlerCall
 ) -> None:
-    """Refuse a call of a create or a read that leaves out what narrows it.
+    """Refuse another row's key in a path, and a call of a create or a read that
+    leaves out what narrows it.
 
-    A handler builds its requests itself, so no check of the files can tell. Each call
-    carries every value typed in a field with `within`, or the key of the action's row,
-    under any name. Where it uses the field's own name, it holds that value and no
-    other. What the service makes of it, and what a handler hides, this cannot know.
+    A handler builds its requests itself, so no check of the files can tell. In a path,
+    `{entity_key}` is the key of the action's row, as for an action without a handler.
+    Each call of a create or a read carries every value typed in a field with `within`,
+    or that key, under any name. Where it uses the field's own name, it holds that
+    value and no other. What the service makes of it, and what a handler hides in other
+    path fields, the query or the body, this cannot know.
     """
+    if "entity_key" in call.path and (
+        action["entity_key"] is None
+        or str(call.path["entity_key"]) != str(action["entity_key"])
+    ):
+        raise CallRefusedError("call_scope")
     if declared.scope is None:
         return
     try:
@@ -219,24 +230,35 @@ def run_handler(
     send: Callable[[HandlerCall, float], Reply],
     finish: Callable[[Any], Mapping[str, Any]],
     deadline: float,
+    clean: Callable[[str], str] = str,
 ) -> HandlerEnding:
     """`send` makes one call before the deadline it is given. `finish` holds what the
-    handler gives back to the declared result."""
+    handler gives back to the declared result. `clean` takes the run's secrets out of
+    the handler's sentence."""
     handler = declared.handler
     if handler is None:
         raise ValueError("action_handler_missing")
     calls: list[CallRecord] = []
+    # How many went out, the ones a sender made again included.
+    spent = 0
     wrote = False
+    # A call that writes was not refused: only a 4xx says that nothing was done.
+    took = False
     # A call that writes was answered 5xx: the service may have done it all the same,
     # and the handler that reads the answer knows no more than that.
     unsure = False
 
     def ended(cause: Cause, reason: Reason, **more: Any) -> HandlerEnding:
-        # Only a handler that ended itself can say how a written thing stands.
+        # Only a handler that ended itself can say how a written thing stands. Where
+        # it wrote nothing, a failure of its own code is not one to go and look for.
+        if wrote:
+            return HandlerEnding(
+                "unknown", cause, "sender_failed", calls=tuple(calls), **more
+            )
         return HandlerEnding(
-            "unknown" if wrote else "failed",
+            "failed",
             cause,
-            "sender_failed" if wrote else reason,
+            "handler_failed" if reason == "sender_failed" else reason,
             calls=tuple(calls),
             **more,
         )
@@ -255,7 +277,7 @@ def run_handler(
             message = channel.receive(deadline)
             kind = message.get("type")
             if kind == "call":
-                if len(calls) >= declared.limits.calls:
+                if spent >= declared.limits.calls:
                     return ended("call_limit", "request_refused")
                 try:
                     call = handler_call(declared, message)
@@ -275,19 +297,23 @@ def run_handler(
                 try:
                     reply = send(call, deadline)
                     status = reply.status
-                    wrote = wrote or not call.operation.reads
-                    unsure = unsure or (
-                        reply.status >= 500 and not call.operation.reads
-                    )
+                    spent += reply.attempts - 1
+                    if not call.operation.reads:
+                        wrote = True
+                        took = took or not 400 <= reply.status < 500
+                        unsure = unsure or reply.status >= 500
                 except CallUnansweredError as error:
                     # The action says whether a lost call can have changed anything,
                     # as for one without a handler: an update may call such a GET.
                     wrote = wrote or (error.began and not declared.reads_only)
+                    took = took or (error.began and not declared.reads_only)
                     unanswered = error.reason
                 except Exception:
                     # Nobody can say how far it came.
                     wrote = wrote or not declared.reads_only
+                    took = took or not declared.reads_only
                 finally:
+                    spent += 1
                     calls.append(
                         CallRecord(
                             call.name,
@@ -320,8 +346,9 @@ def run_handler(
                 return HandlerEnding(
                     "unknown" if unsure else "failed",
                     "handler_said_so",
-                    "sender_failed" if wrote else "destination_refused",
-                    message=_sentence(text),
+                    "sender_failed" if took else "destination_refused",
+                    # Cleaned whole, so a cut cannot leave the start of a secret.
+                    message=_sentence(clean(text)),
                     calls=tuple(calls),
                 )
             elif kind == "error":
@@ -341,6 +368,14 @@ def run_handler(
         return ended("handler_ended", "sender_failed")
     except ProtocolError:
         return ended("handler_protocol", "sender_failed")
+    except Exception:
+        # Nobody foresaw it. Before the first call nothing has left, and the caller
+        # says why it stopped. After it, only "look first" is safe to say.
+        if not calls:
+            raise
+        return HandlerEnding(
+            "unknown", "handler_protocol", "sender_failed", calls=tuple(calls)
+        )
 
 
 def _sentence(text: str) -> str:

@@ -33,6 +33,7 @@ from metrics_book.project import ProjectError, as_refusal, parse_yaml, validate
 from metrics_book.project.action_handlers import tests_path
 from metrics_book.project.action_kinds import DeclaredAction, load_declared_action
 from metrics_book.project.action_result import read_values
+from metrics_book.project.connection_tests import printable
 from metrics_book.project.syncs import safe_input
 from metrics_book.project.writes import WriteDefinition, read_writes
 
@@ -81,7 +82,8 @@ def run_action_tests(root: Path, name: str) -> tuple[ActionTest, ...]:
             error, relative, code=codes.ACTIONS_TEST_INVALID, exit_code=1
         ) from error
     return tuple(
-        _run(definition, declared, case, f"{relative}:{case['name']}") for case in cases
+        _run(definition, declared, case, f"{relative}:{printable(case['name'])}")
+        for case in cases
     )
 
 
@@ -237,7 +239,7 @@ def _run(
         ),
         *([] if stray else _ending_differences(expect, ended, where)),
     ]
-    return ActionTest(case["name"], sent, ended, tuple(refusals))
+    return ActionTest(printable(case["name"]), sent, ended, tuple(refusals))
 
 
 def _check_input(

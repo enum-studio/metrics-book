@@ -120,12 +120,22 @@ def deliver_handler(
         if reply.status == 401:
             tokens.pop(connection, None)
         # A token kept from an earlier call may have run out. Only a call that reads
-        # is made again; for one that writes, the handler decides.
-        if reply.status == 401 and held and call.operation.reads:
-            return once(call, until)
+        # is made again, and only within the action's calls; for one that writes, the
+        # handler decides.
+        if (
+            reply.status == 401
+            and held
+            and call.operation.reads
+            and made < declared.limits.calls
+        ):
+            return replace(once(call, until), attempts=2)
         return reply
 
-    ending = run_handler(
+    def clean(text: str) -> str:
+        # The forms grow as the run goes, so they are read when the words are.
+        return redactor(known.forms)(text)
+
+    return run_handler(
         channel,
         declared,
         action,
@@ -137,7 +147,5 @@ def deliver_handler(
             known.forms,
         ),
         deadline=deadline,
+        clean=clean,
     )
-    if ending.message is None:
-        return ending
-    return replace(ending, message=redactor(known.forms)(ending.message))
