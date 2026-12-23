@@ -219,6 +219,48 @@ def test_a_file_that_belongs_to_no_area_needs_every_security_file():
     assert value["required"] == FILES
 
 
+PLAIN = "stack/runner/tests/jobs/rollback_test.py"
+GATED = "stack/e2e/test_gated.py"
+HELPER = "stack/runner/src/runner/restore_test.py"
+
+
+def pytest_git(argv, cwd, *, env=None, stream=False):
+    """A repository whose pytest finds three files and leaves two out."""
+    if argv[0] == "uv":
+        found = [path for path in (PLAIN, RUNNER, E2E) if path.startswith(argv[-1])]
+        return "".join(f"{p}::test_one[duckdb]\n{p}::test_two\n" for p in found)
+    if argv[1] == "rev-parse":
+        return COMMIT + "\n"
+    assert argv[2:] == list(release.PYTEST_PATHSPECS)
+    return "\n".join([PLAIN, RUNNER, E2E, GATED, HELPER]) + "\n"
+
+
+def test_pytest_runs_names_what_pytest_finds_and_no_run_passed(tmp_path):
+    for path, text in ((GATED, "def test_one(): ..."), (HELPER, "def run(): ...")):
+        (tmp_path / path).parent.mkdir(parents=True)
+        (tmp_path / path).write_text(text + "\n")
+    lines = [passed(RUNNER), one_of_two(E2E)]
+    folder = proof(tmp_path / "one", lines)
+    other = proof(tmp_path / "two", [passed(PLAIN)], sha="b" * 40)
+    result = release.pytest_runs(tmp_path, "1.2.3", [folder, other], run=pytest_git)
+    assert result["ok"] and (result["found"], result["passed"]) == (3, 1)
+    assert result["not_run"] == [PLAIN]
+    assert result["partly_run"] == [E2E]
+    assert result["left_out_by_pytest"] == [GATED]
+    assert result["ignored_results"] == [str(other)]
+
+
+def test_pytest_runs_keeps_a_failure_although_a_later_run_passed(tmp_path):
+    for path in (GATED, HELPER):
+        (tmp_path / path).parent.mkdir(parents=True)
+        (tmp_path / path).write_text("")
+    bad = proof(tmp_path / "bad", [f"FAILED {PLAIN}::test_two - AssertionError"])
+    good = proof(tmp_path / "good", [passed(p) for p in (PLAIN, RUNNER, E2E)])
+    result = release.pytest_runs(tmp_path, "1.2.3", [bad, good], run=pytest_git)
+    assert result["failed"] == [PLAIN]
+    assert result["passed"] == 2 and result["not_run"] == []
+
+
 def test_a_repository_with_no_previous_tag_is_refused():
     with pytest.raises(release.RefusedError) as error:
         release.security_runs(Path("."), "1.2.3", [], run=Git({}, previous=""))
