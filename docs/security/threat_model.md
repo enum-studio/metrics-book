@@ -1833,11 +1833,14 @@ file and grants no read or write operation.
   session that ended and the one the request came with, and holds no token
   (`auth/session-audit.ts`). The session ends first. If the row cannot be
   written, that is logged and the session stays ended, because a refusal would
-  keep somebody signed in on a computer they are leaving. Two others end sessions
+  keep somebody signed in on a computer they are leaving. Three others end sessions
   the other way round: sign out everywhere is recorded under
   `sign_out_everywhere` before it runs and after, and a new password under
   `password_set` in the transaction that ends the sessions. If the first of those
-  rows cannot be written, the request is refused and the sessions stay. A session that reaches
+  rows cannot be written, the request is refused and the sessions stay. An admin
+  who signs out while viewing as another person is the third: the view's end
+  (`impersonation_end`) is written in the transaction that ends both sessions. If
+  it cannot be written, the sign-out is refused and both stay. A session that reaches
   its end by itself writes nothing (`session-audit_security_test`). An admin who
   signs out while viewing as another person gets the row for their own session,
   and the end of the view is in the impersonation record. Without the cookie that
