@@ -132,7 +132,8 @@ html:has([data-picture-frame]) {
   /*
    * A heading stays with what it heads. A block that cannot split (a chart, a
    * map, a grid) moves whole to the next page, and its heading with it; only a
-   * table splits, between rows. The heading is in the section and the blocks sit
+   * table splits, between rows, or between the parts of one too wide for the
+   * paper. The heading is in the section and the blocks sit
    * in a grid after it, so both ends are told: the heading never ends a page,
    * and a block with no table in it never starts on one and ends on the next.
    */
@@ -142,7 +143,13 @@ html:has([data-picture-frame]) {
   [data-pdf] .report-section-blocks {
     break-before: avoid;
   }
-  [data-pdf] .report-section-blocks > :not(:has(.print-table)) {
+  [data-pdf]
+    .report-section-blocks
+    > :not(:has(.print-table, [data-column-part])) {
+    break-inside: avoid;
+  }
+  /* A table too wide for the paper splits between its parts, never inside one. */
+  [data-column-part] {
     break-inside: avoid;
   }
 
