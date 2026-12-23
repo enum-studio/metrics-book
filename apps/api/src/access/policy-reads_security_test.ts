@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createLogger } from "../log.js";
-import { decisionStoreAge, POLICY_READS_FILE } from "./policy-reads.js";
+import {
+  decisionStoreAge,
+  POLICY_READS_FILE,
+  policyReadsMore,
+} from "./policy-reads.js";
 
 // The api keeps a Cerbos answer across requests only while the image says
 // every policy reads nothing but the question (policy-reads.ts). Anything
@@ -64,4 +68,49 @@ it.each([
   expect(decisionStoreAge(root, logger)).toBe(0);
   expect(lines).toHaveLength(1);
   expect(String(lines[0]?.msg)).toContain(POLICY_READS_FILE);
+});
+
+it("names the action policies whose answer may be another a moment later", () => {
+  const more = (content: string | null, policy: string) =>
+    policyReadsMore(project(content).root, ["refund", "restock", undefined])(
+      policy,
+    );
+  const reading = (...files: string[]) =>
+    JSON.stringify({
+      version: 1,
+      reads: files.map((file) => ({ file, reason: "calls now()" })),
+    });
+  expect(more(reading(), "refund")).toBe(false);
+  const refund = reading("access/policies/actions/refund.yaml");
+  expect(more(refund, "refund")).toBe(true);
+  expect(more(refund, "restock")).toBe(false);
+  // What another file holds may be shared by every policy.
+  for (const file of [
+    "access/policies/common.yaml",
+    "access/policies/actions/common.yml",
+  ])
+    expect(more(reading(file), "refund"), file).toBe(true);
+  // A listed file that does not read the clock says what its plan says.
+  const written = (expression: string) => {
+    const made = project(refund);
+    const folder = join(made.root, "access/policies/actions");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "refund.yaml"), `expr: ${expression}\n`);
+    return policyReadsMore(made.root, ["refund"])("refund");
+  };
+  for (const expression of [
+    "R.attr.fields.amount <= double(P.attr.limit)",
+    "request.principal.attr.markets",
+    "R.attr.row.note == 'snow()'",
+  ])
+    expect(written(expression), expression).toBe(false);
+  for (const expression of [
+    'now() > timestamp("2020-01-01T00:00:00Z")',
+    "timestamp(R.attr.row.paid_at).timeSince() < duration('720h')",
+    "now // soon\n  ()",
+  ])
+    expect(written(expression), expression).toBe(true);
+  // Without the list nobody knows.
+  expect(more(null, "refund")).toBe(true);
+  expect(more("not json", "refund")).toBe(true);
 });

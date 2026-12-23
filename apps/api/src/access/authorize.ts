@@ -114,10 +114,14 @@ export interface Authorizer {
 }
 
 /** Whatever the open values are, yes or no, or the condition they must meet. */
-export type Plan =
+export type Plan = (
   | { kind: "allowed" }
   | { kind: "denied" }
-  | { kind: "conditional"; condition: PlanExpressionOperand };
+  | { kind: "conditional"; condition: PlanExpressionOperand }
+) & {
+  /** The policy reads more than the question, so a moment later it may differ. */
+  readsMore?: true;
+};
 
 /**
  * Whether the action is for every signed-in person and this caller is none. The
@@ -220,6 +224,11 @@ export type AuthorizerOptions = {
    * same question could not have changed (decision-scope.ts).
    */
   sharedMaxAgeMs?: number;
+  /**
+   * Whether the action's policy of this name reads more than the question, such
+   * as the clock (policy-reads.ts). Its plans say so, since Cerbos does not.
+   */
+  readsMore?: (policy: string) => boolean;
 };
 
 export function createAuthorizer(
@@ -576,9 +585,16 @@ export function createAuthorizer(
         },
         actions: [action],
       });
+      const beyond =
+        kind === "action" &&
+        policyVersion !== undefined &&
+        options.readsMore?.(policyVersion) === true
+          ? { readsMore: true as const }
+          : {};
       if (plan.kind === PlanKind.CONDITIONAL)
-        return { kind: "conditional", condition: plan.condition };
+        return { kind: "conditional", condition: plan.condition, ...beyond };
       return {
+        ...beyond,
         kind: plan.kind === PlanKind.ALWAYS_ALLOWED ? "allowed" : "denied",
       };
     },

@@ -327,19 +327,40 @@ browser with no row named, beside the values their row rules hold them to. Acces
 a tab Actions, where the project has actions, and "Actions" in a person's panel.
 
 - **A role's line has no person, so Cerbos is asked about stand-ins.** They hold the role alone
-  and were given values nobody has, one the least numbers and one the most. Where such a value
-  comes back whole in the plan, it reads as its name: "own refund limit". One that was worked
-  with, and a condition that differs between the two or between doors, says "more rules apply".
+  and were given values nobody has, one the least numbers and one the most, with nothing alike
+  between them. Where such a value comes back whole in the plan, it reads as its name: "own refund
+  limit". One that was worked with, and a condition that differs between the two or between doors,
+  says "more rules apply".
 - **Then everyone who holds the role is asked about,** at most 500, with the action's other roles
   left out, since those have lines of their own. A rule that names one market or one person
   does not show for a stand-in. So a figure that is not true of somebody who holds the role is
-  not stated, and the line says that more rules apply.
+  not stated, and the line says that more rules apply. Where nobody holds the role such a rule
+  cannot show at all, so the line always says it.
+- **Whoever holds several of the action's roles is asked about with all of them too.** Where that
+  is not just what each role gives, as in a rule that nobody may both ask and approve, the lines
+  of those roles say that more rules apply. So does a line where the shared policy lets somebody
+  who holds the role not run the action.
+- **A table asks about 2,000 questions about real people,** and about nobody else once no answer
+  can change a line. Lines it did not get to say that more rules apply. A finished table answers
+  for 30 seconds, so a change to access may show that much later.
 - **"No limit" is said only where the whole policy was read** and nothing limits it.
 - **The role that may do the most stands first,** where each of its conditions is no tighter
   than the other's. Otherwise the order is by name.
+- **A policy that reads the clock says "more rules apply",** also in a person's own answer, since
+  Cerbos works the clock out while it plans and the plan does not show it. `mb build` lists each
+  policy file that reads more than the question, and of those the ones that call `now()` or
+  `timeSince()` count. An action's own file counts for that action, and any other file for all
+  of them, since it may be shared.
+- **Everyone's total is said by its cap.** What is left of it is not in another person's reading.
+  Where that is too little for a press, the reading says that nothing is left, as they may not
+  press then.
 - **What it cannot say:** why more rules apply, a limit that differs by door, a policy that
   hangs on `does`, or an action on a metric, whose rows depend on the metric. A line is about
-  the role alone: `reads_data: false` says that another role has to give the data.
+  the role alone: `reads_data: false` says that another role has to give the data. It is read
+  from a stand-in, so a dataset policy that names one person or value does not show in it. Those who
+  hold the role are asked about in the browser only, so a rule that names one person or value and
+  a door as well does not show. Nor does a rule on a value that nobody who holds the role has now:
+  the line is true of all of them, and may not be of the next.
 
 **A number has a unit.** A `number` under `decide_on` says `unit:`, a word of a metric's `unit:`
 tag, a currency, or `{column: currency_code}` where each row says it. 1,000 is then 1,000 of

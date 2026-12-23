@@ -20,6 +20,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import {
   type ActionRightsReader,
   createActionRights,
+  RIGHTS_ASKING,
   RIGHTS_WAITING,
 } from "./action-rights.js";
 import { createActionService } from "./actions.js";
@@ -74,6 +75,92 @@ const POLICIES: Record<string, Rule[]> = {
   own_row: [{ when: ["R.attr.row.owner == P.attr.email"] }],
   often: [{ when: ["R.attr.totals.times <= 50.0"] }],
   free: [{ when: ["true"] }],
+  clock: [{ when: ['now() > timestamp("2020-01-01T00:00:00Z")'] }],
+  capped: [{ when: [`${AMOUNT} <= 1000.0`] }],
+  shared: [{ when: ["R.attr.totals.shared <= 5000.0"] }],
+  // A value of one market, which nobody who holds the role shows.
+  market_wider: [
+    {
+      role: "spare",
+      when: [
+        `${AMOUNT} <= 100.0 || ("DK" in P.attr.markets && ${AMOUNT} <= 1000.0)`,
+      ],
+    },
+  ],
+  market_denied: [
+    { role: "spare", when: ["true"] },
+    { role: "spare", effect: "DENY", when: ['"DK" in P.attr.markets'] },
+  ],
+  // Worked out from what a stand-in was given.
+  counted: [
+    {
+      role: "spare",
+      when: [`${AMOUNT} <= double(size(P.attr.markets)) * 100.0`],
+    },
+  ],
+  email_domain: [
+    {
+      role: "spare",
+      when: ['R.attr.row.domain == P.attr.email.split("@")[1]'],
+    },
+  ],
+  email_end: [
+    {
+      role: "spare",
+      when: ['R.attr.row.domain == P.attr.email.split("@")[1].split(".")[1]'],
+    },
+  ],
+  either_limit: [
+    {
+      role: "lead",
+      when: [
+        `${AMOUNT} <= P.attr.refund_limit || ${AMOUNT} <= P.attr.team_limit`,
+      ],
+    },
+  ],
+  lacking: [{ role: "clerk", when: [`${AMOUNT} <= P.attr.refund_limit`] }],
+  lacking_wider: [
+    {
+      role: "clerk",
+      when: [
+        `${AMOUNT} <= P.attr.refund_limit || (P.id == "ned" && ${AMOUNT} <= 1000.0)`,
+      ],
+    },
+  ],
+  pair: [
+    { role: "buyer", when: [`${AMOUNT} <= 1000.0`] },
+    { role: "approver", when: [OPEN, `${AMOUNT} <= 5000.0`] },
+  ],
+  pair_denied: [
+    { role: "buyer", when: [`${AMOUNT} <= 1000.0`] },
+    { role: "approver", when: [`${AMOUNT} <= 5000.0`] },
+    {
+      role: '"*"',
+      effect: "DENY",
+      when: ['"buyer" in P.roles && "approver" in P.roles'],
+    },
+  ],
+  pair_wider: [
+    { role: "buyer", when: [`${AMOUNT} <= 1000.0`] },
+    { role: "approver", when: [`${AMOUNT} <= 5000.0`] },
+    {
+      role: "buyer",
+      when: ['"approver" in P.roles', `${AMOUNT} <= 9000.0`],
+    },
+  ],
+};
+const ROLES: Record<string, string[]> = {
+  market_wider: ["spare"],
+  market_denied: ["spare"],
+  counted: ["spare"],
+  email_domain: ["spare"],
+  email_end: ["spare"],
+  either_limit: ["lead"],
+  lacking: ["clerk"],
+  lacking_wider: ["clerk"],
+  pair: ["buyer", "approver"],
+  pair_denied: ["buyer", "approver"],
+  pair_wider: ["buyer", "approver"],
 };
 const policy = (version: string, rules: Rule[]) => `
 apiVersion: api.cerbos.dev/v1
@@ -98,10 +185,14 @@ ${when.map((each) => `              - expr: '${each}'`).join("\n")}
 const COLUMNS: Record<string, string[]> = {
   refund: ["orders.status", "orders.country"],
   own_row: ["orders.owner"],
+  email_domain: ["orders.domain"],
+  email_end: ["orders.domain"],
+  pair: ["orders.status"],
 };
 const TOTALS: Record<string, CatalogAction["totals"]> = {
   refund: { refunded: { sum: "amount", per: "person", within: "7d" } },
   often: { times: { count: true, per: "person", within: "1d" } },
+  shared: { shared: { sum: "amount", per: "everyone", within: "7d" } },
 };
 const action = (
   name: string,
@@ -113,7 +204,7 @@ const action = (
     name,
     label: `Do ${name}`,
     entity: "orders.order_id",
-    roles: ["support"],
+    roles: ROLES[name] ?? ["support"],
     policy: name,
     fields: numberless
       ? []
@@ -138,8 +229,21 @@ const action = (
 };
 const ACTIONS = [
   ...Object.keys(POLICIES)
-    .filter((name) => name !== "refund")
+    .filter((name) => !["refund", "capped", "shared"].includes(name))
     .map((name) => action(name)),
+  action("capped", {
+    fields: [
+      {
+        name: "amount",
+        type: "number",
+        unit: "DKK",
+        min: 1,
+        max: 500,
+        required: true,
+      },
+    ],
+  }),
+  action("shared", { starts_from: "nothing" }),
   action("refund", {
     label: "Refund order",
     roles: ["support", "lead", "chief"],
@@ -170,7 +274,12 @@ const PEOPLE: Record<
   sam: { roles: ["support", "viewer"], attributes: { markets: ["DK"] } },
   lea: {
     roles: ["lead", "viewer"],
-    attributes: { markets: ["DK", "SE"], refund_limit: 2500 },
+    attributes: { markets: ["DK", "SE"], refund_limit: 2500, team_limit: 9000 },
+  },
+  ned: { roles: ["clerk", "viewer"], attributes: { markets: ["DK"] } },
+  duo: {
+    roles: ["buyer", "approver", "viewer"],
+    attributes: { markets: ["DK"] },
   },
   nomarket: { roles: ["support", "viewer"], attributes: {} },
   blind: { roles: ["support"], attributes: { markets: ["DK"] } },
@@ -195,7 +304,12 @@ const personOf = (id: string): Principal => ({
   via: "browser",
   client_id: null,
 });
-const readerOf = (asked: Authorizer, actions = ACTIONS) => {
+const readerOf = (
+  asked: Authorizer,
+  actions = ACTIONS,
+  // Each read asks again, since the tests change what is behind it.
+  { keptMs = 0, holderQuestions = 2_000 } = {},
+) => {
   const pages = { actions, connections, record_types: [] };
   const made = createActionService({
     pool,
@@ -217,7 +331,8 @@ const readerOf = (asked: Authorizer, actions = ACTIONS) => {
       authorizer: asked,
       catalog,
       pages,
-      decision: made.decision,
+      keptMs,
+      holderQuestions,
     }),
   };
 };
@@ -263,7 +378,9 @@ beforeAll(async () => {
      values('refund','refunded','DKK',4360,true,'sam','person',$1,now()-interval '1 hour',now()+interval '1 hour',now())`,
     [randomUUID()],
   );
-  authorizer = createAuthorizer(cerbos.url);
+  authorizer = createAuthorizer(cerbos.url, {
+    readsMore: (name) => name === "clock",
+  });
   ({ service, rights } = readerOf(authorizer));
   const audit = createAuditLog(auditPool, pool);
   people = createAdminPeople({
@@ -315,9 +432,10 @@ describe("each role's line", () => {
         everyone: false,
         people: 0,
         on: "Own markets, status is open",
-        each_time: "No limit",
-        in_total: [{ amount: "No limit", span: null }],
-        more_rules: false,
+        // Nobody holds it, so nobody shows a rule that names one value.
+        each_time: "More rules apply",
+        in_total: [{ amount: "More rules apply", span: null }],
+        more_rules: true,
         reads_data: false,
       },
       {
@@ -377,6 +495,18 @@ describe("each role's line", () => {
     // Another answer by another door.
     "per_door",
     "people_only",
+    // Cerbos works it out while it plans, so its plan says yes.
+    "clock",
+    // Nobody holds the role, so nobody shows what the rule names.
+    "market_wider",
+    "market_denied",
+    "counted",
+    "email_domain",
+    "email_end",
+    // The larger of two values of their own.
+    "either_limit",
+    // Somebody without the value the others need may do it all the same.
+    "lacking_wider",
   ])("%s says that more rules apply, and never no limit", async (name) => {
     const [line] = (await table()).get(name)?.roles ?? [];
     expect(line?.more_rules).toBe(true);
@@ -393,10 +523,171 @@ describe("each role's line", () => {
   });
 
   it("never lets a stand-in's value out", async () => {
-    const text = JSON.stringify([...(await table()).values()]);
+    const given = new Set<string>();
+    const texts = (value: unknown): string[] =>
+      typeof value === "string"
+        ? value.split(/[@.]/u)
+        : value !== null && typeof value === "object"
+          ? Object.values(value).flatMap(texts)
+          : [];
+    const spied = readerOf({
+      ...authorizer,
+      plan: (question) => {
+        const { id, attr } = question.principal;
+        if (!Object.hasOwn(PEOPLE, id))
+          for (const each of texts([id, attr.email, attr.markets]))
+            given.add(each);
+        return authorizer.plan?.(question) ?? Promise.reject(new Error("none"));
+      },
+    }).rights;
+    const text = JSON.stringify(await spied.table());
+    expect(given.size).toBeGreaterThan(10);
+    for (const each of given) expect(text).not.toContain(each);
     expect(text).not.toMatch(/own-[0-9a-f]{8}-|example\.invalid/u);
+    // Nor what is worked out from how many values they were given.
+    for (const name of ["counted", "email_domain", "email_end"])
+      expect((await table()).get(name)?.roles[0], name).toMatchObject({
+        on: "Own markets",
+        each_time: "More rules apply",
+      });
     // Neither of the numbers, however they are written.
     expect(text).not.toMatch(/\d{3},\d{3},\d{3}|\d{12}|0\.0000|e-\d/u);
+  });
+
+  it("leaves somebody without the value to the words, which refuse them", async () => {
+    // Ned holds the role and has no refund limit.
+    expect((await table()).get("lacking")?.roles[0]).toMatchObject({
+      people: 1,
+      each_time: "Own refund limit",
+      more_rules: false,
+    });
+  });
+
+  it("says where two of the action's roles together are not what each gives", async () => {
+    const found = await table();
+    const more = (name: string) =>
+      found.get(name)?.roles.map(({ role, more_rules }) => [role, more_rules]);
+    expect(more("pair")?.sort()).toEqual([
+      ["approver", false],
+      ["buyer", false],
+    ]);
+    for (const name of ["pair_denied", "pair_wider"])
+      expect(more(name)?.sort(), name).toEqual([
+        ["approver", true],
+        ["buyer", true],
+      ]);
+  });
+
+  it("says no figure of the policy that the field never reaches", async () => {
+    expect((await table()).get("capped")?.roles[0]).toMatchObject({
+      each_time: "500 DKK",
+      more_rules: false,
+    });
+  });
+
+  it("says so where Cerbos refuses what its own plan allows", async () => {
+    const { rights: reader } = readerOf({
+      ...authorizer,
+      ask: (question) =>
+        question.resource.policyVersion === "free"
+          ? Promise.resolve({ allowed: false, outputs: [] })
+          : (authorizer.ask?.(question) ?? Promise.reject(new Error("none"))),
+    });
+    const read = await reader.table();
+    expect(
+      read?.actions.find((each) => each.action === "free")?.roles[0],
+    ).toMatchObject({ each_time: "More rules apply", more_rules: true });
+  });
+
+  it("says so where the shared policy refuses somebody who holds the role", async () => {
+    const { rights: reader } = readerOf({
+      ...authorizer,
+      decide: (principal, asked, resource) =>
+        principal.id === "sam" && asked === "run"
+          ? Promise.resolve({ allowed: false, outputs: [] })
+          : (authorizer.decide?.(principal, asked, resource) ??
+            Promise.reject(new Error("none"))),
+    });
+    const read = await reader.table();
+    const line = (name: string) =>
+      read?.actions.find((each) => each.action === name)?.roles[0];
+    expect(line("often")).toMatchObject({ more_rules: true });
+    expect(line("lacking")).toMatchObject({ more_rules: false });
+  });
+
+  it("stops asking about real people once nothing they say can change", async () => {
+    const asked: [string | undefined, string][] = [];
+    const counting: Authorizer = {
+      ...authorizer,
+      plan: (question) => {
+        if (Object.hasOwn(PEOPLE, question.principal.id))
+          asked.push([question.resource.policyVersion, question.principal.id]);
+        return authorizer.plan?.(question) ?? Promise.reject(new Error("none"));
+      },
+    };
+    await readerOf(counting).rights.table();
+    expect(asked.some(([name]) => name === "refund")).toBe(true);
+    expect(asked.filter(([name]) => name === "computed")).toEqual([]);
+
+    // Without any question left, nobody is asked about and each line says so.
+    asked.length = 0;
+    const spent = await readerOf(counting, ACTIONS, {
+      holderQuestions: 0,
+    }).rights.table();
+    expect(asked).toEqual([]);
+    for (const { action: name, roles } of spent?.actions ?? [])
+      for (const line of roles)
+        expect(line.more_rules, `${name} ${line.role}`).toBe(true);
+  });
+
+  it("keeps a finished table for a while, and no failed one", async () => {
+    let plans = 0;
+    let down = true;
+    const { rights: reader } = readerOf(
+      {
+        ...authorizer,
+        plan: (question) => {
+          plans += 1;
+          return down || authorizer.plan === undefined
+            ? Promise.reject(new Error("down"))
+            : authorizer.plan(question);
+        },
+      },
+      ACTIONS,
+      { keptMs: 60_000 },
+    );
+    await expect(reader.table()).rejects.toThrow("down");
+    down = false;
+    const first = await reader.table();
+    const asked = plans;
+    expect(await reader.table()).toEqual(first);
+    expect(plans).toBe(asked);
+  });
+
+  it("takes at most its share of Cerbos, for a table and for a person", async () => {
+    let now = 0;
+    let most = 0;
+    const counted = async <T>(work: Promise<T> | undefined): Promise<T> => {
+      if (work === undefined) throw new Error("none");
+      now += 1;
+      most = Math.max(most, now);
+      try {
+        return await work;
+      } finally {
+        now -= 1;
+      }
+    };
+    const { rights: reader } = readerOf({
+      ...authorizer,
+      authorize: (...asked) => counted(authorizer.authorize(...asked)),
+      decide: (...asked) => counted(authorizer.decide?.(...asked)),
+      ask: (question) => counted(authorizer.ask?.(question)),
+      plan: (question) => counted(authorizer.plan?.(question)),
+    });
+    await reader.table();
+    await heldBy("sam", reader);
+    expect(most).toBeGreaterThan(1);
+    expect(most).toBeLessThanOrEqual(RIGHTS_ASKING);
   });
 
   it("says that more rules apply where the row rules are not published", async () => {
@@ -454,7 +745,7 @@ describe("one person's reading", () => {
   });
 
   it("agrees with their own answer on every action", async () => {
-    for (const id of ["sam", "lea", "viewer"]) {
+    for (const id of ["sam", "lea", "ned", "duo", "viewer"]) {
       for (const [name, read] of await heldBy(id)) {
         const own = await service
           .limits(personOf(id), randomUUID(), name, {})
@@ -463,6 +754,34 @@ describe("one person's reading", () => {
         if (read.allowed)
           expect(read.more_rules, `${id} ${name}`).toBe(own?.more_rules);
       }
+    }
+  });
+
+  it("says the cap of everyone's total and not what is left of it", async () => {
+    const used = (amount: number) =>
+      owner.query(
+        `insert into action_total(action,total,unit,amount,one_person,requested_by,requested_by_kind,press_id,reserved_at,expires_at,settled_at)
+         values('shared','shared','DKK',$2,false,'lea','person',$1,now()-interval '1 hour',now()+interval '1 hour',now())`,
+        [randomUUID(), amount],
+      );
+    const own = () =>
+      service.limits(personOf("sam"), randomUUID(), "shared", {});
+    try {
+      await used(4360);
+      expect((await own()).fields[0]?.left).toMatchObject({ value: 640 });
+      const read = (await heldBy("sam")).get("shared");
+      expect(read).toMatchObject({ allowed: true, more_rules: false });
+      expect(read?.text).toContain("Everyone's limit of 5,000 DKK in 7 days.");
+      expect(read?.text).not.toMatch(/640|left/u);
+      // Half a krone is left, and a press takes one at least.
+      await used(639.5);
+      expect((await own()).allowed).toBe(false);
+      expect((await heldBy("sam")).get("shared")).toMatchObject({
+        allowed: false,
+        text: "Not now. Nothing left of everyone's 5,000 DKK in 7 days.",
+      });
+    } finally {
+      await owner.query("delete from action_total where action='shared'");
     }
   });
 

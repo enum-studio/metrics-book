@@ -172,10 +172,11 @@ export function readConditions(
   sums: ReadonlyMap<string, string> = new Map(),
 ): PlanReading {
   if (plan.kind === "denied") return DENIED;
-  if (plan.kind !== "conditional") return NO_LIMIT;
+  if (plan.kind !== "conditional")
+    return plan.readsMore === true ? UNREAD : NO_LIMIT;
   const read: PlainLimit[] = [];
   const unread: string[] = [];
-  let more = false;
+  let more = plan.readsMore === true;
   for (const node of flat("and", plan.condition)) {
     if ("value" in node && node.value === true) continue;
     if ("value" in node && node.value === false) return DENIED;
@@ -202,6 +203,92 @@ export function readConditions(
     limits: read.filter(({ subject }) => !hidden.has(subject)),
     more,
   };
+}
+
+const HELD = /^(?:request\.principal|P)\.attr\.([A-Za-z_]\w*)$/u;
+
+/**
+ * Whether every press must compare the subject with this value of the person.
+ * Where they lack it, that comparison holds for no press.
+ */
+export function mustCompare(
+  plan: Plan,
+  { subject, op }: Pick<PlainLimit, "subject" | "op">,
+  attribute: string,
+): boolean {
+  if (plan.kind !== "conditional") return false;
+  const isIt = (node: PlanExpressionOperand | undefined) =>
+    node !== undefined &&
+    "name" in node &&
+    HELD.exec(node.name)?.[1] === attribute;
+  return flat("and", plan.condition).some((node) => {
+    if (!("operator" in node) || node.operands.length !== 2) return false;
+    const [left, right] = node.operands;
+    if (node.operator === "in")
+      return op === "in" && subjectOf(left) === subject && isIt(right);
+    if (!Object.hasOwn(COMPARISONS, node.operator)) return false;
+    const written = COMPARISONS[node.operator as keyof typeof COMPARISONS];
+    return (
+      (written === op && subjectOf(left) === subject && isIt(right)) ||
+      (TURNED[written] === op && subjectOf(right) === subject && isIt(left))
+    );
+  });
+}
+
+/** Past this many ways to a yes, a plan is not compared with another. */
+const MOST_WAYS = 64;
+
+/** Each set of conditions that is enough for a yes; undefined where too many. */
+function waysOf(node: PlanExpressionOperand): string[][] | undefined {
+  if ("value" in node && typeof node.value === "boolean")
+    return node.value ? [[]] : [];
+  if (!("operator" in node) || !["and", "or"].includes(node.operator))
+    return [[JSON.stringify(node)]];
+  let ways: string[][] = node.operator === "and" ? [[]] : [];
+  for (const operand of node.operands) {
+    const more = waysOf(operand);
+    if (more === undefined) return undefined;
+    ways =
+      node.operator === "or"
+        ? [...ways, ...more]
+        : ways.flatMap((way) => more.map((each) => [...way, ...each]));
+    if (ways.length > MOST_WAYS) return undefined;
+  }
+  return ways;
+}
+
+/**
+ * Whether the plan says yes exactly where one of the others does. The conditions
+ * are compared as they are written, so a doubt is a no.
+ */
+export function sameAsAny(plan: Plan, others: readonly Plan[]): boolean {
+  const ways = (each: Plan) =>
+    each.kind === "conditional"
+      ? waysOf(each.condition)
+      : each.kind === "allowed"
+        ? [[]]
+        : [];
+  const written = (all: string[][]) => {
+    const sets = all.map((way) => new Set(way));
+    // One that needs all that another needs, and more, adds nothing.
+    return new Set(
+      sets
+        .filter(
+          (way) =>
+            !sets.some(
+              (less) =>
+                less.size < way.size && [...less].every((at) => way.has(at)),
+            ),
+        )
+        .map((way) => JSON.stringify([...way].sort())),
+    );
+  };
+  const whole = ways(plan);
+  const parts = others.map(ways);
+  if (whole === undefined || parts.includes(undefined)) return false;
+  const a = written(whole);
+  const b = written(parts.flatMap((each) => each ?? []));
+  return a.size === b.size && [...a].every((way) => b.has(way));
 }
 
 const sameSide = (a: PlainLimit, b: PlainLimit) =>
