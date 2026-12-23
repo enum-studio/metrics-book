@@ -58,7 +58,8 @@ import { valueMatches } from "@metrics-book/charts";
  * { detail: { action } }))`. The bar does nothing when its page lacks the filter.
  */
 export const FILTER_COMMAND = "mb:filter-command";
-export type FilterCommand = "add-filter" | "toggle-compare" | "open-period";
+export type FilterCommand =
+  "add-filter" | "focus-add" | "toggle-compare" | "open-period";
 
 /** Which list is open: a filter's name, or "add" for "+ Filter". */
 type Menu = string | null;

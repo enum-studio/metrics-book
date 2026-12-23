@@ -11,7 +11,7 @@ import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { pageQuery, type Page } from "../../data";
 import { BlockChoicesContext } from "../../block-choices";
-import { BlockIdContext } from "../../page-read";
+import { BlockIdContext, pageReadQuery } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import { previewRoot } from "../../preview-root";
 import { pageFilters } from "../../filters";
@@ -892,6 +892,59 @@ it("opens a point beside the map with a way to its own page, and goes back", asy
   expect(map.shown.at(-1)).toBe("back");
   // The keyboard goes on from the card it left.
   expect(document.activeElement?.textContent).toContain("Cedar Gym");
+});
+
+it("reads nothing for a point whose page takes one value while the address holds two", async () => {
+  const open = async (teams: string[]) => {
+    const { client } = await show(VISITED, {
+      address: `?team=${encodeURIComponent(JSON.stringify(teams))}`,
+      seed: (each) => {
+        each.setQueryData(pageQuery("stores/3").queryKey, {
+          ...PAGE,
+          path: "stores/3",
+          sections: [],
+          filters: ["team"],
+          filter_definitions: [
+            {
+              name: "team",
+              kind: "dimension",
+              dimension: "orders.team",
+              pick: "one",
+            },
+          ],
+        });
+      },
+    });
+    await act(async () => {
+      document
+        .querySelectorAll<HTMLButtonElement>("[data-map-list] button")[1]
+        ?.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(
+      async () => {
+        await settle();
+        expect(named("Open the full page")).toBeDefined();
+      },
+      { timeout: 20_000 },
+    );
+    const key = pageReadQuery("stores/3", {}, null, null).queryKey.slice(0, 2);
+    return client
+      .getQueryCache()
+      .findAll({ queryKey: key })
+      .filter(
+        ({ state }) =>
+          state.fetchStatus !== "idle" || state.status !== "pending",
+      ).length;
+  };
+  const words = () => document.querySelector(".city-page p")?.textContent;
+  expect(await open(["North"])).toBe(1);
+  expect(words()).toBeUndefined();
+  close();
+  expect(await open(["North", "South"])).toBe(0);
+  expect(words()).toBe(
+    "This page shows one team at a time. Open the full page to choose.",
+  );
 });
 
 it("keeps the plain map without stored streets, and in a browser that cannot draw them", async () => {
