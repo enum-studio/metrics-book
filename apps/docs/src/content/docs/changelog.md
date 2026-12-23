@@ -16,6 +16,7 @@ There is a database migration, which the api applies when it starts.
 3. A path under `allow` in `connections/<name>.yml` may no longer have a `.` between slashes, as in `/v1/./tasks`. `mb check` refuses it (`connections.path_invalid`), and an action over it sends nothing. Remove the `/.`: a server reads both paths as one.
 4. Over https everyone signs in again once after the upgrade, because the session cookie has a new name. The old one is cleared.
 5. Code of your own that calls `POST /api/v1/actions/{name}` for an action on a connection now sends `press_id`, a new UUID for each press. Without it the answer is 400 `actions.press_id_required`. The same id again answers with the first send, so send it again after a lost answer. A delete also sends back the `confirm` value that its refusal gives. `mb actions run`, the screens and HTML apps do both already.
+6. A `min` or `max` of a field in `actions/` or `records/` is a finite number. `mb check` refuses `.nan` and `.inf` (`actions.field_bound`, `records.field_bound`): `.nan` held nothing back.
 
 **Added**
 

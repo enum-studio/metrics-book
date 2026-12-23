@@ -260,6 +260,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.everyone_invalid` | current |
 | `actions.everyone_total` | current |
 | `actions.field_duplicate` | current |
+| `actions.field_bound` | current |
 | `actions.field_limits` | current |
 | `actions.field_unknown` | current |
 | `actions.field_wider` | current |
@@ -347,6 +348,7 @@ and add a line under Changes. Do not delete the row.
 | `connections.token_url_unsafe` | current |
 | `connections.unknown` | current |
 | `records.field_duplicate` | current |
+| `records.field_bound` | current |
 | `records.field_limits` | current |
 | `records.invalid` | current |
 | `pages.block_export_off` | current |

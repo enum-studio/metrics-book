@@ -1,10 +1,12 @@
 """Check write declarations against AML and each other's declared limits."""
 
 import json
+import math
 import re
 import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from decimal import Decimal
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -79,6 +81,14 @@ from metrics_book.semantic_rules.aml import AmlBlock, AmlField
 from metrics_book.semantic_rules.rules import UNITS, Problem
 from metrics_book.semantic_rules.terms import Document, read_document
 from metrics_book.templates.library import MANIFEST as TEMPLATE_MANIFEST
+
+
+def _bounds(number: float | Decimal) -> bool:
+    """Whether a min or max can hold anything back."""
+    try:
+        return math.isfinite(number)
+    except OverflowError:  # A whole number no double can hold.
+        return False
 
 
 def nearest(value: str, choices: Iterable[str], fallback: str) -> str:
@@ -391,6 +401,17 @@ def check_writes(
                     f"Keep one field named {name}.",
                 )
             for field in d.document["fields"]:
+                for side in ("min", "max"):
+                    if side in field and not _bounds(field[side]):
+                        refuse(
+                            d,
+                            "field_bound",
+                            f"fields.{field['name']}.{side}",
+                            str(field[side]),
+                            f"{side} is a finite number: .nan holds nothing back, "
+                            "and the api takes neither .nan nor .inf",
+                            f"Write a number, or leave {side} out.",
+                        )
                 if "min" in field and "max" in field and field["min"] > field["max"]:
                     refuse(
                         d,
