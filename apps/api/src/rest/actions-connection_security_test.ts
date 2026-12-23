@@ -18,6 +18,7 @@ import { createApp } from "../app.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createActionService } from "../services/actions.js";
+import { createRateLimiter } from "../services/rate-limit.js";
 import { createRecordStore } from "../services/record-store.js";
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -69,6 +70,7 @@ const makeApp = (
         actions,
         record_types: [],
       }),
+      limiter: createRateLimiter(pool),
       catalog: {
         names: () => ["sales"],
         attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
@@ -375,4 +377,129 @@ it("refuses a deployment binding change before consuming the grant", async () =>
     action: "send_task",
   });
   expect((await take(id)).rows[0]?.id).toBe(id);
+});
+
+/** A new person who may send. */
+const sender = () => signIn(built, ["account_manager", "viewer"]);
+const sent = async (cookie: string) => {
+  const response = await post(randomUUID(), cookie);
+  expect(response.status).toBe(202);
+  const { send_id: id } = await body(response);
+  if (typeof id !== "string") throw new Error("missing send id");
+  return id;
+};
+
+const senderOf = async (send: string) => {
+  const { rows } = await migrator.query<{ requested_by: string }>(
+    "select requested_by from action_send where id=$1",
+    [send],
+  );
+  return rows[0]?.requested_by ?? "";
+};
+
+it("lets one caller hold 20 waiting sends, and others send meanwhile", async () => {
+  const cookie = await sender();
+  const ids: string[] = [];
+  for (let at = 0; at < 20; at += 1) ids.push(await sent(cookie));
+  for (const suffix of ["", "?dry_run=true"]) {
+    const refused = await post(randomUUID(), cookie, suffix);
+    expect(refused.status).toBe(429);
+    expect(await body(refused)).toMatchObject({ error: "rate_limited" });
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+  }
+  await sent(await sender());
+  // One that left the queue, or whose permission ran out, makes room.
+  const [first = "", second = ""] = ids;
+  expect((await take(first)).rows[0]?.id).toBe(first);
+  await sent(cookie);
+  expect((await post(randomUUID(), cookie)).status).toBe(429);
+  await migrator.query(
+    "update action_send_grant set issued_at=now()-interval '11 minutes',expires_at=now()-interval '1 minute' where send_id=$1",
+    [second],
+  );
+  await sent(cookie);
+});
+
+it("holds the bound when a caller's sends arrive at once", async () => {
+  const cookie = await sender();
+  const answers = await Promise.all(
+    Array.from({ length: 30 }, () => post(randomUUID(), cookie)),
+  );
+  expect(answers.filter(({ status }) => status === 202)).toHaveLength(20);
+  expect(answers.filter(({ status }) => status === 429)).toHaveLength(10);
+});
+
+it.each([
+  [
+    "a suspended person",
+    (id: string) =>
+      migrator.query('update "user" set banned=true where id=$1', [id]),
+  ],
+  [
+    "a person who lost a role they sent with",
+    (id: string) =>
+      migrator.query(
+        "update access_assignment a set roles=array['viewer'],revision=revision+1 from \"user\" u where u.id=$1 and a.email=u.email",
+        [id],
+      ),
+  ],
+  [
+    "a person who is gone",
+    (id: string) =>
+      migrator.query(
+        "update action_send set requested_by=$2 where requested_by=$1",
+        [id, randomUUID()],
+      ),
+  ],
+])("never sends what %s had waiting", async (_, change) => {
+  const send = await sent(await sender());
+  await change(await senderOf(send));
+  expect((await take(send)).rows[0]?.id).toBeNull();
+  const { rows } = await migrator.query(
+    "select s.status,s.reason,g.consumed_at from action_send s join action_send_grant g on g.send_id=s.id where s.id=$1",
+    [send],
+  );
+  expect(rows).toEqual([
+    { status: "failed", reason: "access_changed", consumed_at: null },
+  ]);
+});
+
+it("sends for a person who gained a role meanwhile", async () => {
+  const send = await sent(await sender());
+  await migrator.query(
+    "update access_assignment a set roles=array['account_manager','viewer','finance_viewer'],revision=revision+1 from \"user\" u where u.id=$1 and a.email=u.email",
+    [await senderOf(send)],
+  );
+  expect((await take(send)).rows[0]?.id).toBe(send);
+});
+
+it("runs 120 actions a minute for a caller and audits the first refusal", async () => {
+  const cookie = await sender();
+  const id = await senderOf(await sent(cookie));
+  // This minute's and the next one's, in case the minute turns meanwhile.
+  await migrator.query(
+    "insert into query_rate(principal_kind,principal_id,window_start,count,bucket) select 'person',$1,date_trunc('minute',now())+n*interval '1 minute',119,'action' from generate_series(0,1) n on conflict (bucket,principal_kind,principal_id,window_start) do update set count=119",
+    [id],
+  );
+  await sent(cookie);
+  for (let at = 0; at < 2; at += 1) {
+    const key = randomUUID();
+    const refused = await post(key, cookie);
+    expect(refused.status).toBe(429);
+    expect(await body(refused)).toMatchObject({ error: "rate_limited" });
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(
+      (
+        await migrator.query("select id from action_send where entity_key=$1", [
+          key,
+        ])
+      ).rows,
+    ).toEqual([]);
+  }
+  const { rows } = await migrator.query<{ count: number }>(
+    "select count(*)::int as count from audit_event where principal_id=$1 and resource_kind='action' and decision='deny' and status='rate_limited'",
+    [id],
+  );
+  expect(rows[0]?.count).toBe(1);
+  await sent(await sender());
 });

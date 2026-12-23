@@ -27,6 +27,7 @@ import {
 } from "./query.js";
 import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
 import type { QueryService } from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
 import { recordDatasets, refuseQualifiedMetric } from "./records.js";
 import {
   createTargetAccess,
@@ -68,6 +69,8 @@ export type ActionDeps = {
   >;
   /** Reads the policies of the named tags; the catalog's by default. */
   tagPolicies?: TagPolicies;
+  /** Counts each caller's runs. The api always passes its own; a test may not. */
+  limiter?: Pick<RateLimiter, "take">;
 };
 
 const fields = z.record(z.string(), z.json());

@@ -548,3 +548,36 @@ it("rechecks the stored entity key before editing a record under a row rule", as
     ),
   ).toEqual(["initial"]);
 });
+
+it("counts a batch as one call, and refuses past the limit before anything else", async () => {
+  let left = 1;
+  const takes: unknown[] = [];
+  const limited = createActionService({
+    logger,
+    actions,
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    records: store,
+    audit: createAuditLog(auditPool, api),
+    catalog: { names: () => [], attributes: () => Promise.resolve(null) },
+    limiter: {
+      take: (_, bucket) => {
+        takes.push(bucket);
+        left -= 1;
+        return Promise.resolve(
+          left < 0 ? { allowed: false, retryAfter: 7 } : { allowed: true },
+        );
+      },
+    },
+  });
+  const batch = { items: Array.from({ length: 400 }, () => ({})) };
+  const send = () => limited.run(principal, randomUUID(), "note", batch, false);
+  await expect(send()).rejects.toMatchObject({ status: 400 });
+  expect(takes).toEqual(["action"]);
+  await expect(send()).rejects.toMatchObject({
+    status: 429,
+    code: "rate_limited",
+    retryAfter: 7,
+  });
+});
