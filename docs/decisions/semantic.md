@@ -1317,7 +1317,8 @@ the order in which a dataset writes its joins.
 query.** A page's tiles, goals and the values in the guide read them in queries of
 their own. Any other query, from MCP, the CLI, a report, a table or a page's own
 script, is refused with `measures_not_together`, and the refusal lists the
-measures of each query to send instead.
+measures of each query to send instead. The rows behind a number are then listed
+without a count beside the number.
 
 **What goes wrong.** Rent is added up over the days a rent is in force. Sales up
 to the last day pick that day. Both look at the days, through different facts.
@@ -1372,6 +1373,8 @@ would stop questions that are answered right today.
 The same warning comes where a query takes more than 500,000 steps to check, names
 a measure the api does not know, holds such measures in one of several explores, has a
 `relationships` block of its own, or asks for measures without an explore.
+
+anfra 0.29.0 does the same: every case of the test answers as it does on 0.28.0.
 
 **A metric used as a filter is not looked at.** anfra 0.28.0 answered
 `sales_to_date` right under `rent > 1` by shop, by town and in total, and `rent` under
