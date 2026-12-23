@@ -476,6 +476,8 @@ describe("a list whose rows open as a whole", () => {
                   .map((each) => each.finished),
               );
             });
+          // The rows fade in to their own ground as the sheets arrive.
+          await settled();
           const [resting] = await ground();
           // The second row hovered, past the state layer's fade.
           const second = await centreOf(
