@@ -3535,6 +3535,9 @@
                       "type": "string"
                     },
                     "type": "array"
+                  },
+                  "waits_for_run": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3545,7 +3548,8 @@
                   "scale",
                   "owners_from",
                   "can_set",
-                  "owner_closed"
+                  "owner_closed",
+                  "waits_for_run"
                 ],
                 "type": "object"
               },

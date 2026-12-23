@@ -7,7 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- A target saved after a run that failed, or that only loaded data, waits for the next good run, and the Targets tab says so. The
+  save is kept: that run serves it. After a good run a target is still in the plan about two minutes
+  after saving. The metric's budget in the API has a new field, `waits_for_run`.
+- A rollback goes to the chain before the served one, however many targets were saved since. On DuckDB
+  the run that serves a saved target takes the place of the run it was built on. Until the
+  first chain after the upgrade, a rollback can still go to a run that served a saved target.
 
 ## 0.5.36 (2026-12-23)
 
