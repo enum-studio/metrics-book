@@ -41,6 +41,7 @@ import { createApp } from "../app.js";
 import { createMetricOwners } from "../services/metric-owners.js";
 import { createRecordService } from "../services/records.js";
 import { createRecordStore } from "../services/record-store.js";
+import { clockDays } from "../services/clock-days.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
 import { createSearchService } from "../services/search.js";
@@ -119,6 +120,8 @@ function application(
     audit: fixture.audit,
     catalog: datasets,
     catalogService: runtime.catalog,
+    // An export takes its day from the page.
+    days: clockDays(options.now),
   });
   const pageExports = createPageExports({
     ui: DEFAULT_UI,
