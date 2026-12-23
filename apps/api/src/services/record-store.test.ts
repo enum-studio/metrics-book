@@ -1,4 +1,5 @@
 import { datasetAttributes } from "../../test/project-catalog.js";
+import { noLimit } from "../../test/no-limit.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -183,6 +184,7 @@ describe("writes", () => {
       [`metric:${run}`],
     );
     const actions = createActionService({
+      limiter: noLimit,
       actions: CATALOG.actions,
       recordTypes: CATALOG.record_types,
       pool: api,

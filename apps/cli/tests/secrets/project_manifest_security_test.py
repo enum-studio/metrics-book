@@ -90,3 +90,78 @@ def test_pipeline_credentials_belong_only_to_jobs(
     assert refusal.value == name
     assert "used_by: [jobs] exactly" in refusal.rule
     assert "used_by: [jobs]" in refusal.suggestion
+
+
+def test_a_source_setting_lists_its_plain_values(tmp_path: Path) -> None:
+    entry = ENTRY.format(name="SOURCES__SHOP__MODE", consumer="jobs")
+    path = tmp_path / "secrets.yml"
+    path.write_text(entry + "  plain_values: [first, '5', 'true']\n")
+    assert load_manifest(tmp_path).get("SOURCES__SHOP__MODE").plain_values == (
+        "first",
+        "5",
+        "true",
+    )
+    path.write_text(entry)
+    assert load_manifest(tmp_path).get("SOURCES__SHOP__MODE").plain_values == ()
+
+
+@pytest.mark.parametrize(
+    ("name", "extra", "rule"),
+    [
+        ("DBT_ENV_SECRET_X", "", "plain_values is for a SOURCES__ name"),
+        (
+            "DESTINATION__POSTGRES__CREDENTIALS__HOST",
+            "",
+            "plain_values is for a SOURCES__ name",
+        ),
+        ("SOURCES__SHOP__MODE", "  hint: none\n", "hint is for a secret"),
+        ("SOURCES__SHOP__MODE", "  hint: last4\n", "hint is for a secret"),
+        ("SOURCES__SHOP__MODE", "  generate: 32\n", "generate is for a secret"),
+    ],
+)
+def test_plain_values_are_refused_on_a_secret_and_never_quoted(
+    tmp_path: Path, name: str, extra: str, rule: str
+) -> None:
+    pasted = "pasted-by-mistake-9f2c"
+    (tmp_path / "secrets.yml").write_text(
+        ENTRY.format(name=name, consumer="jobs")
+        + f"  plain_values: [{pasted}]\n{extra}"
+    )
+    with pytest.raises(SecretsError) as caught:
+        load_manifest(tmp_path)
+    refusal = caught.value.refusal
+    assert refusal.code == "secrets.refused"
+    assert refusal.field == "secrets.yml[0].plain_values"
+    assert refusal.value == name
+    assert rule in refusal.rule
+    assert "plain_values" in refusal.suggestion
+    assert pasted not in str(caught.value) + repr(refusal)
+
+
+@pytest.mark.parametrize("written", ["*{}", "!{}", "!{} x", "!<{}> x", "!{}!x y"])
+def test_a_value_yaml_reads_as_an_alias_or_a_tag_is_not_quoted(
+    tmp_path: Path, written: str
+) -> None:
+    pasted = "pasted-by-mistake-9f2c"
+    (tmp_path / "secrets.yml").write_text(
+        ENTRY.format(name="SOURCES__SHOP__MODE", consumer="jobs")
+        + f"  plain_values: {written.format(pasted)}\n"
+    )
+    with pytest.raises(
+        SecretsError, match=r"line \d+: .*this file may not use"
+    ) as caught:
+        load_manifest(tmp_path)
+    assert pasted not in str(caught.value)
+    assert caught.value.__context__ is None
+
+
+@pytest.mark.parametrize("written", ["[]", "[5]", "['']", "[a, a]", "a"])
+def test_plain_values_is_a_list_of_different_texts(
+    tmp_path: Path, written: str
+) -> None:
+    (tmp_path / "secrets.yml").write_text(
+        ENTRY.format(name="SOURCES__SHOP__MODE", consumer="jobs")
+        + f"  plain_values: {written}\n"
+    )
+    with pytest.raises(SecretsError, match="item 1, field plain_values"):
+        load_manifest(tmp_path)

@@ -280,6 +280,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.package_hook` | current |
 | `policy_tags.query_name_capital` | current |
 | `policy_tags.rollback_unrecorded` | current |
+| `policy_tags.source_column_undeclared` | current |
 | `policy_tags.split_by_tagged` | current |
 | `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
@@ -992,10 +993,12 @@ reader the tag is masked for sees the value masked as a query shows it, and a
 or to keep it when masked narrows are what you want.
 
 `policy_tags.unplaced_dimension`, a warning that never fails the check: field
-`<file>:<model>.<dimension>`, value the dimension. A dimension a dataset
-declares, or one a model writes without a `#SOURCE.` reference, carries a
-`policy:` tag that no column it reads declares, so the tag sits on no column.
-The suggestion is to declare the tag on the column behind it.
+`<file>:<model>.<dimension>`, value the dimension. A dimension carries a
+`policy:` tag that no column it reads declares. Where a model writes it with
+`#SOURCE.` or without a definition, the tag still holds on that one column, but
+`mb check` cannot tell which other columns hold the value. Any other dimension's
+tag holds only in a query that names the dimension. The suggestion is to declare
+the tag on the column behind it.
 
 `policy_tags.new_locks_held`: field `<model>.<column>`, value the tags. A chain
 stopped before publish, because publishing would lock a column that fields,
@@ -1104,6 +1107,15 @@ value the upstream column. A tag on a model column is on every column it passes
 through unchanged or renamed too, so an upstream preview never shows what the
 column masks. Run the suggested `mb tags apply <tag> <column> --upstream`;
 where `mb check` cannot trace the column, tag the same-named upstream column.
+
+`policy_tags.source_column_undeclared`: field `<file>:<source>.<table>.<column>`,
+value the column. A model reads a source column that no YAML declares, such as one
+the load renamed or the YAML misspells. It can carry no tag, so a model that shows
+it under a new name would show its values in full. Declare the column, with a tag
+when it points to a person. Only a project that tags a column is checked. A read in
+a filter or a join condition counts too, and so does one through a `select *` of the
+same model. dlt's own columns
+(`_dlt_id`, `_dlt_load_id` and the like) need no declaration.
 
 ## Delivery refusal details
 
@@ -1284,6 +1296,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   anfra's credential file. `sync_warehouse_unsupported` removed: every project that
   runs can sync. `mb build` and `mb dev up` also refuse a cloud type with
   `warehouse.build_not_ready`, before anything is built or stopped.
+- 2026-12-23: `policy_tags.source_column_undeclared` added. A source column that a
+  model reads and no YAML declares carries no tag, and nothing said so.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.
@@ -1396,8 +1410,14 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `pipelines/<name>/catalog.json` a run cannot use in full: a wrong type, more
   than 20 labels, an unknown key or a file that is not JSON. A text over its
   length is a warning: a run shows it shortened.
+- 2026-12-23: `pipelines.catalog_invalid` also refuses a `name` that is empty, over
+  60 characters or another source's. `pipelines.settings_invalid` refuses a
+  `copied_on` that is not a day, or that stands without `frozen`.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
+- 2026-12-23: `policy_tags.unplaced_dimension` also warns about a dimension with
+  a `#SOURCE.` reference or without a definition, when its column does not
+  declare the tag.
 - 2026-12-21: `lake.catalog_missing` added. A raw lake's data files are there and
   its catalog is not. Loads and builds stop, nothing is removed, and no source is
   read from its start.

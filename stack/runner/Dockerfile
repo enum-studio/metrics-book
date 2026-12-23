@@ -142,9 +142,9 @@ RUN --mount=from=deps,source=/app/.venv,target=/opt/deps-venv \
   python /opt/venv_delta.py /opt/deps-venv /app/.venv /delta
 
 FROM scratch AS chromium_archive_arm64
-ADD --checksum=sha256:81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476 https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip /chromium.zip
+ADD --checksum=sha256:92677b97e77ff53aea4b4711b03521179adb880d199b90ba0b838e17273ec5e9 https://cdn.playwright.dev/builds/cft/161.0.8219.4/linux-arm64/chrome-headless-shell-linux-arm64.zip /chromium.zip
 FROM scratch AS chromium_archive_amd64
-ADD --checksum=sha256:c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20 https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip /chromium.zip
+ADD --checksum=sha256:5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430 https://cdn.playwright.dev/builds/cft/161.0.8219.4/linux64/chrome-headless-shell-linux64.zip /chromium.zip
 # The stage is named by the target architecture, so no tag can be read here.
 # hadolint ignore=DL3006
 FROM chromium_archive_${TARGETARCH} AS chromium_archive
@@ -185,9 +185,9 @@ RUN apt-get update \
     libxkbcommon0=1.7.0-2 \
     libxrandr2=2:1.5.4-1+b3
 COPY --from=chromium_archive /chromium.zip /tmp/chromium.zip
-RUN /app/.venv/bin/python -c "import zipfile; zipfile.ZipFile('/tmp/chromium.zip').extractall('/opt/chromium/chromium_headless_shell-1248')" \
-  && chmod +x /opt/chromium/chromium_headless_shell-1248/*/chrome-headless-shell \
-  && touch /opt/chromium/chromium_headless_shell-1248/INSTALLATION_COMPLETE \
+RUN /app/.venv/bin/python -c "import zipfile; zipfile.ZipFile('/tmp/chromium.zip').extractall('/opt/chromium/chromium_headless_shell-1260')" \
+  && chmod +x /opt/chromium/chromium_headless_shell-1260/*/chrome-headless-shell \
+  && touch /opt/chromium/chromium_headless_shell-1260/INSTALLATION_COMPLETE \
   && rm /tmp/chromium.zip
 COPY stack/runner/prepare_chromium.py /opt/prepare_chromium.py
 RUN /app/.venv/bin/python /opt/prepare_chromium.py

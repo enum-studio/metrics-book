@@ -38,7 +38,7 @@ archives.
 | Stored query results                         | `query_result`, `query_result_row` and `query_result_link` in the app database with anonymous reads expiring at 1 hour and other reads at 24 hours, hourly deletion and their data excluded from backups; dataset access is restricted to `api_rw`, without encryption beyond the volume                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | warehouse rows, including restricted datasets, exposed through the app database, backups or downloaded local CSVs                                                                                                                                                                  |
 | Report previews                              | `report_preview` holds real numbers in the app database; the renderer removes obsolete rows after a passed batch; the backup job excludes its data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | an old render or a backup reveals numbers under superseded access                                                                                                                                                                                                                  |
 | Record narrows                               | A record's `narrow` holds dimension values an author wrote, stored as written. Every read and export the API answers it through, the page's notes, `GET /api/v1/records/<type>` and its history, MCP's `get_metric` and values notes, and a PDF render, masks each value per reader: the API takes the tags of the dimension behind each key from the tag catalog a query reads, with the key's breakdown binding, in one repeatable-read snapshot released before it decides them once through Cerbos, masks with the query service's functions and key, lists each in `masked_fields` and records the decision in the read's `audit_event`, a refused read's too, with empty lists when no key carries a tag. A dimension takes its published tags and those of the columns its `reads` edges name, the served run's declared tags included, so a column tagged in the generation anfra serves masks a narrow before the catalog sync, as it masks a query; a dimension with no edge takes every tag of its model. A dotted key for a model the catalog knows takes that model's tags; a key naming no model, or with no dot, takes every tag of the catalog. A `deny`, unfit or unknown tag, a lineage-flagged column and a `null` mask leave the value out. A filter or row rule on a masked key is refused, as a query refuses a filter or row rule on a masked column, so equality cannot probe it; the history answers a row rule on a masked key like a missing record, so a hidden id and a missing one answer alike. A write that narrows a record by a key masked for the writer is refused with `masked_field_filter` (`masked_field_denied` for `deny`) before Postgres compares it with any record: a query gives no keyed hash of a value the caller chooses (a literal over a tagged model is refused, one reading no relation is shown as itself), so a narrow read back masked must not either, and a budget refusal cannot answer whether a held period matches a guessed value. Budget refusals (`records.split_value_case`, `split_and_total`, `split_conflict`, `period_overlaps`, `period_taken`) name the record holding the period by id, grain and dates, and its split by dimension, never by value. A PDF render folds its notes' decision into the export's (`page_export_note_masking`), and the release rechecks it. A write refuses a masked narrow before it checks the writer's row rule, so the refusal is one answer for a value inside the rule and one outside it. Two exits are outside this masking. The budget publish writes a split's value to the warehouse as `_split_value`, so the project must tag that column itself; `mb check` warns with `policy_tags.split_by_tagged` on a split by a tagged dimension. The admin audit log (`audit-read.ts`) returns record write rows with the raw `after.narrow` to readers with `read_audit`; the shipped policy lets admins unmask every tag, so only a project that removes that grant is exposed. It is a known exception, to be fixed in a follow-up | an author's tagged value reaches a reader who may not unmask its tag; a filter on a masked key reveals a value by equality; a budget refusal shows another record's split value; a writer reads back the mask of a value they chose; a history refusal confirms a hidden id exists |
-| Catalog row previews                         | `catalog_model_preview` holds at most 50 rows and 12 reviewed fields per allowed model or raw table, under the current catalog and warehouse publication. Backups exclude its data. A column's policy tags decide what each reader sees of it, per request: the API decides the tags of the columns it would show once through Cerbos, computes each mask on the server with the query service's functions and key, and records the decision in the request's `audit_event`. A column whose tags the reader may unmask shows real values. A `deny` mask, a tag whose mask does not fit the column, a tag with no `policy_tag` node and a `pii` flag no `pii` tag stands for keep the column out. Stored rows are never masked, so the stored body holds the real values of every column it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | a row, private field, or superseded warehouse generation reaches a reader who may only see relation metadata; a tagged column's real value reaches a reader who may not unmask its tag                                                                                             |
+| Catalog row previews                         | `catalog_model_preview` holds at most 50 rows and 12 reviewed fields per allowed model or raw table, under the current catalog and warehouse publication. Backups exclude its data. A column's policy tags, and those of each dimension that reads it, decide what each reader sees of it, per request: the API decides the tags of the columns it would show once through Cerbos, computes each mask on the server with the query service's functions and key, and records the decision in the request's `audit_event`. A column whose tags the reader may unmask shows real values. A `deny` mask, a tag whose mask does not fit the column, a tag with no `policy_tag` node and a `pii` flag no `pii` tag stands for keep the column out. Stored rows are never masked, so the stored body holds the real values of every column it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | a row, private field, or superseded warehouse generation reaches a reader who may only see relation metadata; a tagged column's real value reaches a reader who may not unmask its tag                                                                                             |
 | Model column profiles                        | `catalog_model_profile` holds the latest successful aggregates for up to 12 approved columns (8 KiB) in customer projects. The synthetic sample project uses separate `catalog_demo_profile_binding` rows for aggregate capture, with at most 128 columns and 128 KiB per relation. The binding identifies the serving publication, catalog sync, columns and dataset scope. It carries no preview rows. The raw-table profile endpoint only reads saved synthetic results. The API rechecks current column visibility and all contributing datasets before disclosure. `catalog_model_profile_history` retains aggregates for up to 20 publications per model. A private database trigger maintains history while the API role only reads it. One job is active at a time. History uses the current model's approved dataset and column scope. The API withholds small typed count breakdowns and sensitive format inferences. Exact numeric cut points and time bounds are saved only for approved synthetic fields or compatible declared numeric/time roles on approved real preview columns. Reads recheck current role and withhold small bucket splits. Key multiplicity, text lengths and format validity carry counts only. Backups exclude saved profiles, profile history and demo bindings. Each read renders the stored profile per reader: a column with a tag masked for the reader shows only its null, non-null and distinct counts, with no classification, metric, top value, distribution, minimum or maximum; a column with a `deny` or unfit tag, a `pii` flag no `pii` tag stands for, or no catalog node is left out, even of a profile stored before it was withheld; a reader who may unmask every tag sees everything. The tags are decided once per request and recorded in `audit_event`; the profile never stores a masked value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | a row value or an aggregate for a restricted contributor appears in a persisted result; a sample, top value or range of a masked column reaches a reader who may not unmask it                                                                                                     |
 | Order of masked measures | A measure or metric whose policy tag is `count_only` or `deny` for a reader shows no real value, and nothing in its plan may rank by it either. The masking check (`verifyMaskedPlan`, `apps/api/src/semantic/masked-plan.ts`) refuses before anfra runs the plan, with `masked_field_use` or `masked_field_filter`, every place an aggregate it may carry decides order or membership: `ORDER BY`, `HAVING`, `WHERE`, an inline or named window's `ORDER BY`, `PARTITION BY` and frame, an `ORDER BY` inside any call, an aggregate's `FILTER`, `GROUP BY`, `DISTINCT`, a join key, and the key of `max_by`, `min_by`, `arg_max` and `arg_min`. One null check passes in `HAVING`, the one anfra writes to keep the rows of joined steps that hold a measure: `IS NOT NULL` of an output of the same select, which the answer must show too, so that the output's own tags decide it. A tag the api cannot place on a column, a measure's or metric's own tag, marks every aggregate of the plan. `allowed` aggregates run on real values and pass. Until 12 December 2026 an inline window's `ORDER BY` or `PARTITION BY` was not checked, so AQL's `rank(order: <metric>)` returned the order of a `count_only` measure whose own tag sat on no column. Up to 0.5.35 an expression over a hidden measure could decide which groups an answer holds without standing in the answer itself. Because the tag marks every aggregate, a breakdown by any per-entity aggregate, such as the month of a customer's first order, and an aggregate over a step whose rows a measure kept are refused for such a reader too | a rank, a pick by key or a partition reveals the order or a threshold of a measure its tag hides; repeated probes rebuild its values |
 | Descriptions of an answer's columns | The masking decision reads anfra's description of a column only where it is certain to be that column's (`describedQuery`, `apps/api/src/semantic/described-query.ts`). In any other text, one the reading does not know included, and for a column under a name the query declares itself, each column is the query's own and carries every tag it may hold: those of the models it reads and of every field the text names | up to 0.5.35 a specially written query could show a reader a hidden measure's values under the description of a public one. It took a hidden measure or metric, whether the tag was its own, a dimension's or that of a mart column it only counts. The values of a tagged column itself were masked or refused by the plan's proof |
@@ -380,7 +380,13 @@ file and grants no read or write operation.
   the shared `sameOrigin` middleware.
 - `GET /api/v1/catalog/sources` uses the same dataset visibility and metadata
   redaction as lineage for dlt packages, resources and loaded raw tables. Each
-  returned node and each traversed parent must be visible. Reverse ETL
+  returned node and each traversed parent must be visible. One kind of source
+  has no dataset to decide by: one the project declares and no row of which ever
+  reached the warehouse. Only a signed-in person who may read load history
+  (`read` on ops `source_history`) is told its name, description, code owner,
+  schedule and loads. A viewer, a service account, an impersonated session, an
+  anonymous visitor and every MCP tool are not told of it. Nor is anyone
+  told of a source that did load and feeds no dataset. Reverse ETL
   inventory at `GET /api/v1/catalog/syncs` returns a bounded projection of
   the current build's declarations after the existing ops list authorizes
   live syncs, and the caller must be able to describe every listed dataset.
@@ -498,10 +504,17 @@ file and grants no read or write operation.
   in that tab's `sessionStorage` until the tab next opens a page with filters
   or is closed. An open page's read can start from the
   HTML (`apps/web/src/boot.ts`, a script of its own under the same CSP): the
-  SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
-  body of each read it sent whose filters are all in the page's address, so a
-  record is a function of the address alone and never holds stored shared
-  values. An address holds row keys where a reader opened rows of a table
+  SPA records in `localStorage` (`mb-page-reads`, 50 addresses, a week) the
+  body of each read it sent whose filters are all in the page's address, so what
+  it sends is a function of the address alone. The address and the body hold the
+  filter values the address names, one a shared filter filled in there included.
+  Beside them stands a 32-bit digest of all the shared filters the tab held, to
+  tell whether they have changed since. It gives back neither the filters nor
+  whose they were, but whoever reads this storage can test a guess of the whole
+  against it. The boot script removes the records of earlier versions, which held
+  that text, on every load of any of the app's screens
+  (`apps/web/src/pages/early-read.test.ts`).
+  An address holds row keys where a reader opened rows of a table
   (`open`, `closed`), as the api gave them to that reader: a masked key as
   masked. They travel with a shared link and stay in the browser's history,
   as a filter's values do, and go in no query. An export is asked with them in
@@ -990,7 +1003,14 @@ file and grants no read or write operation.
   lets read access (an admin), in their own browser session and `mb`, never over
   MCP. A name that holds an address counts as one. This paginated,
   audited directory excludes suspended accounts, impersonation and anonymous
-  sessions. Named recipients are resolved against current access at evaluation. Creating or removing a
+  sessions. A signed-in person who already has somebody's whole address can ask
+  who it belongs to (`POST /me/alert-recipients`, `email` in
+  `list_alert_recipients`) and gets the id and the same name, or nobody, for a
+  suspended person too. So they can learn whether an address has access here. Each
+  such look-up takes ten queries from the person's allowance, six look-ups a
+  minute by default, and leaves an audit row that names who was found and never
+  the address asked for. The address travels in the body, never in a URL. Named
+  recipients are resolved against current access at evaluation. Creating or removing a
   personal alert through MCP requires the person's consent to `alerts:write`.
   A personal alert belongs to its creator and can deliver only to that person.
   A saved view belongs to its owner alone and has no MCP tool; see Saved views.
@@ -1373,6 +1393,13 @@ file and grants no read or write operation.
   The api leaves `actions` out for an anonymous reader, and the host passes
   none unless it knows the reader is a person. A report preview declares
   nothing and admits no action POST.
+  Both are held to their declared datasets by one guard in the host
+  (`declaredDatasets`, `reports/host.ts`), for queries, filter suggestions and
+  exports. A block lists its own; an app's are those its queries and filters name
+  as `mb build` read them, less any the reader may not see. The guard adds
+  no access and replaces no decision: the api decides each query as the reader
+  (`reports/query-scope_security_test.ts`,
+  `pages/blocks/custom/settings_security_test.ts`).
   `block.open` crosses the same way and changes only the address. The host
   builds the path from the block's `link`, or from one of its `links`, in the
   page file and one key of at most 512 characters, written as one path segment.
@@ -1805,16 +1832,20 @@ file and grants no read or write operation.
   session that ended and the one the request came with, and holds no token
   (`auth/session-audit.ts`). The session ends first. If the row cannot be
   written, that is logged and the session stays ended, because a refusal would
-  keep somebody signed in on a computer they are leaving. Two others end sessions
-  the other way round: sign out everywhere is recorded under
+  keep somebody signed in on a computer they are leaving. Other endings go
+  the other way round. Sign out everywhere is recorded under
   `sign_out_everywhere` before it runs and after, and a new password under
   `password_set` in the transaction that ends the sessions. If the first of those
-  rows cannot be written, the request is refused and the sessions stay. A session that reaches
+  rows cannot be written, the request is refused and the sessions stay. Suspending
+  a person writes `access_suspend` in the transaction that ends their sessions.
+  An admin who leaves a view of another person writes `impersonation_end` in the
+  transaction that ends the view, and their own session too when they sign out
+  there. If that row cannot be written, the request is refused and nothing ends. A session that reaches
   its end by itself writes nothing (`session-audit_security_test`). An admin who
   signs out while viewing as another person gets the row for their own session,
   and the end of the view is in the impersonation record. Without the cookie that
-  names the admin, only the view ends, and nothing says that the person viewed
-  signed out. Two requests that end one session at the same moment can each write
+  names the admin, only the view ends, also when its row cannot be written, and
+  nothing says that the person viewed signed out. Two requests that end one session at the same moment can each write
   a row. The library deletes a person's sessions even when it could not read them
   first, or when they are more than 10,000; then no row is written for those. A view that the viewed person ends with their
   other sessions gets an `end_session` row, and its impersonation record stays
@@ -1824,14 +1855,20 @@ file and grants no read or write operation.
   questions, and changes that person's alerts and settings and the alerts of
   teams they may edit. It cannot change access, curation, owners, titles or
   warehouse limits (`access:write`), run jobs or syncs (`ops:write`) or read the
-  names of secrets (`secrets:read`). An admin's also reads who has access, with
+  names of secrets (`secrets:read`). It reads the names and email addresses of the
+  owners of what the person may read. Somebody who signs in with a password has
+  their address as their name, so it also reads the address of such a person who
+  asked, answered, wrote a note or may edit a team's alerts, where the person may
+  read that. An admin's also reads who has access, with
   email addresses, and the audit log. With a role that may read operations it
   also reads the checks, jobs, syncs, step times and server load. That includes
   the compiled SQL and plans of other people's queries on datasets the person may
   query, literals included, and the names of service accounts. No read under
   `/ops/` names who started a run: the audit log and the `ops_busy` refusal do, to
   an admin. A declared app and a connector hold the same scope and only read; they
-  are refused everything under `/ops/`. The approval pages say this in
+  are refused everything under `/ops/`. An app of a person who may read operations
+  still gets the load history of the sources they may read, from
+  `/catalog/sources`. The approval pages say this in
   `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
   `grants_security_test` fails when the contract opens an operation to a CLI
   token that changes something, or reads what only an admin or an operator may, or
@@ -4346,7 +4383,12 @@ from runtime resolution to the merge.
   every model with sqlglot. It refuses a column whose lineage reaches a column
   carrying a tag unless it carries the tag or declassifies it with a reason
   (`policy_tags.lineage_untagged`), and a tagged column passing an untagged
-  one through (`policy_tags.upstream_untagged`). It fails closed: a column it
+  one through (`policy_tags.upstream_untagged`). Since 23 December 2026 it also
+  refuses a source column that a model reads by name and no YAML declares
+  (`policy_tags.source_column_undeclared`), since it can carry no tag; dlt's own
+  columns are exempt, and so are a seed's, whose values are in git. A bare name
+  in a subquery that an outer query's table declares counts as that table's. It
+  fails closed: a column it
   cannot trace takes every tag at or above each parent, undeclared columns of
   a parent without an enforced contract included; a relation outside
   `depends_on` reaches every tag; a model whose output columns it cannot name
@@ -5926,13 +5968,44 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   the dimension.
   `mb check` warns with `policy_tags.unplaced_dimension` about a dimension's own
   tag, and not about one it got only as a fallback; the fix is to declare the
-  tag on the column. Tests:
+  tag on the column. Since 23 December 2026 it also warns where the sync does
+  write a `reads` edge and the column declares no such tag: the tag holds on that
+  column, and the lineage check, which reads the YAML alone, guards no other
+  column with the value. Tests:
   `services/query-masking-dimension_security_test.ts` and
   `stack/runner/tests/catalog/policy_tags_inheritance_security_test.py`.
+- **Previews, profiles and test details follow a dimension's tag, 23 December
+  2026.** A query places the tags of a dimension with a `reads` edge on the column
+  it reads. A model's preview, its profile and its dbt test details read only the
+  tags the column's YAML declares, so a tag written on the dimension alone left
+  the column's stored values clear there. They now add the tags of every dimension
+  that reads the column, by the same edges (`services/column-tags-sql.ts`). It can
+  only mask or withhold more: a `pii: true` flag is still judged by the column's
+  own tags. Residual: a dimension with no `reads` edge names no
+  column, so its tag does not reach these three; `mb check` warns about it, and
+  the stored preview still holds the value of a column whose `deny` tag sits on a
+  dimension alone, which the api leaves out for a reader without the tag. Test:
+  `services/model-exits-masking_security_test.ts`.
 - **Semantic tags.** At the stream header the api places each masked tag of
   a dimension, measure or metric on the physical columns whose values reach
   its output and proves the streamed plan again, so a filter on a masked
-  measure is refused. A field that reads no column marks every aggregate, and
+  measure is refused. One tag stays where it is: a listed metric or measure
+  that took it only from a column it reads, where the first proof found that
+  column inside an aggregate the tag allows, in no other part of the output and as
+  no step's group key, and where the run in force recorded its columns by
+  relation. A definition that groups by the tagged column, such as the largest
+  customer's sales, keeps the tag on every column. A sort or filter on the metric is
+  still refused, as one on that count is. The metric's other columns do not take
+  the tag, or orders per customer would refuse the join on the order's date, and
+  sales per customer the sum. So such a metric shows a reader a number made of
+  parts that each stand under their own columns' tags, medians included. A
+  threshold on the count, "only from 2 customers", hides nothing from someone
+  who can ask for the count and the sum. A metric that must stay hidden itself
+  carries its own `policy:` tag, which goes onto every column as before. So do a
+  fallback's tags, those of a field it references, one that does not fit it, one
+  a field named in the same query has as its own, and any tag of a catalog that
+  does not publish a metric's own (`inheritedTags`, `query-masking.ts`; tests:
+  `services/query-masking-inherited_security_test.ts`). A field that reads no column marks every aggregate, and
   no filter or sort on an aggregate passes. Both refusals hold for
   `count_only` and `deny` only. An ad hoc field, and a field the
   catalog does not list, such as a measure its model's map leaves out, takes
@@ -6227,29 +6300,30 @@ and the shared switch, so masking follows its generation as any publish's; it
 switches on the generation's views and writes the tables after, as a large
 run's publish always could. A writer saving in a loop gets at most one run
 every five seconds, each a build of only what reads the type, and a type whose
-run failed gets no new one until the next save, except a run that refused
-because an earlier one was never served: that is asked for again after the next
-good chain. The worker asks for none on a
-warehouse that would build the whole project, so a save cannot spend billable
-builds outside the chain's daily limits. Nor does a save publish over a
-rollback a person chose, or over a generation another version of the code
-built: the worker checks that when it asks, and the run again when it starts.
-Both also refuse while a `publish_intent` is later than the last recorded
-switch, and the run when the warehouse serves another run than that record
-names, so a rollback that landed without its record is not undone by a save.
-Both refuse as well after a run that loaded or built and was never served,
-until a chain has built the whole project and was served. So a save is built on
-rows of runs that were served, not on what a failed run, a run that stopped or a
-load on its own left. Two limits remain. A chain that builds a selection loads
-every source and tests what it selects; once served, it holds nothing back. And
-a target's own run that failed after its load does not hold back its own type,
-whose next run builds and tests the same models again; it holds back the others.
-So a record that no build accepts delays every other type's saves until it is
-corrected, and once a chain has failed on it too, every save waits for a good
-chain. So does every save after a target's run that failed or was killed while
-it loaded.
-These are delays only: each save is kept. On `duckdb` its generation takes the served
-run's place among the kept runs, so a rollback goes to the chain before it.
+run failed gets no new one until the next save, with two exceptions. A run that
+refused because an earlier one was never served is asked for again after the
+next good chain, and one that a restart told to stop outside its load and its
+publish, once the worker is back on the same code; a killed run is not. The
+worker asks for none on a warehouse that would build the whole project, so a
+save cannot spend billable builds outside the chain's daily limits. Nor does a
+save publish over a rollback a person chose, or over a generation another
+version of the code built: the worker checks that when it asks, and the run
+again when it starts. Both also refuse while a `publish_intent` is later than
+the last recorded switch, and the run when the warehouse serves another run than
+that record names, so a rollback that landed without its record is not undone by
+a save. Both refuse as well after a run that loaded or built and was never
+served, until a chain has built the whole project and was served. So a save is
+built on rows of runs that were served, not on what a failed run, a run that
+stopped or a load on its own left. Two limits remain. A chain that builds a
+selection loads every source and tests what it selects; once served, it holds
+nothing back. And a target's own run that failed after its load does not hold
+back its own type, whose next run builds and tests the same models again; it
+holds back the others. So a record that no build accepts delays every other
+type's saves until it is corrected, and once a chain has failed on it too, every
+save waits for a good chain. So does every save after a target's run that failed
+or was killed while it loaded. These are delays only: each save is kept. On
+`duckdb` its generation takes the served run's place among the kept runs, so a
+rollback goes to the chain before it.
 Tests: `rollback_test.py`, `test_records_refresh.py` and, for what a person is
 told, `target-waits.test.ts`. A
 refresh counts as a complete load for a later `skip_load` only once its
@@ -10544,6 +10618,7 @@ every way of naming a hidden object.
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
 | B2: a person-chosen password marked `hint: last4` shows its last four characters | no rule can tell every made-up value from a generated one | `secrets.yml` needs a code owner's review; `mb check` refuses names that say password, login, key file or address; a value that does not look generated gives no hint |
+| B4: a credential listed under `plain_values` in `secrets.yml` is not redacted from job records | the file says which values of a pipeline setting are no secret, and no rule can tell every credential from a setting | the file is in git, so a listed credential is already exposed there; it needs a code owner's review; the list covers `SOURCES__` names, one name each, and only a value equal to a listed one; `mb check` never quotes a listed value |
 | B2: a leaked `AUTH_SECRET` or jobs `DATABASE_URL`, with the marks, narrows a guess at a secret | a mark is 16 bits of an HMAC under a key derived from that secret | `api_rw` and `backup_reader` cannot read a mark; each mark narrows a guess by at most 16 bits. `jobs_rw` cannot read one either, but whether a second report is refused within a minute tells it if the whole report matched, so a lane that holds every other value could confirm one mark |
 | B2: a person who may list secrets learns which vendors, databases, pipelines, syncs and connections the project uses | the level is defined as that, and it helps phishing | admins alone by default; a project widens it by area in a reviewed policy change; each read is audited |
 | B9: an agent that holds a person's one-hour `secrets:read` grant reads the names and states that person may list, and can repeat them | the person asked for it in the browser, and the api cannot tell the agent's process from that person | never a value or a hint; the data login and `access:write` do not include it; one hour, no refresh, and it ends with the session that approved it; `mb login --scopes` and `mb secrets status` each ask the person first; each read is audited |
@@ -11970,6 +12045,15 @@ constraint leaves neither send nor grant. Dry runs exercise the same database
 constraints in a rolled-back transaction, leaving only the dry-run audit.
 The complete JSON body, `{action, entity_key, fields}`, is capped at 32 KiB.
 
+Every declared action, records and sends alike, counts once a call in the
+`action` allowance: 120 a minute for each caller, dry runs included
+(`ACTION_RATE_LIMIT`). It is counted before the decision, since each decision is
+audited, and only a window's first refusal is audited. It bounds calls, not
+audit rows: a batch writes a row for each of its targets, for a caller who may
+set them. One lane sends for
+everyone, so a caller has at most 20 sends waiting: `action_send_enqueue` counts
+them under a lock for each caller, and the api answers 429.
+
 The grant binds the send id, connection, operation, the deployed operation digest
 and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
@@ -11979,7 +12063,14 @@ isolated lane credential, `sync_grant_consumer`, can read only
 It cannot insert a send, create a grant, change a binding or extend expiry.
 `jobs_rw` has no action-send rights. Taking locks the pending row, compares
 all bindings and consumes the grant once before returning the sending row.
-An expired take marks the send failed with `grant_expired`. Finishing accepts
+An expired take marks the send failed with `grant_expired`. Taking a person's
+send also reads their access as it is then: when they are suspended, gone, or no
+longer hold a role they queued it with, it ends as `access_changed` and nothing
+is sent. Row attributes are not compared, so a send that waits when only those
+change may still leave within its ten minutes. A service account's
+waiting sends are not checked again, and revoking a key, a session or a connector
+ends none that wait: they leave or expire within ten minutes. Removing the
+action's connection binding ends them. Finishing accepts
 only done or a failure from the closed reason list, and only once after take.
 
 API startup and a ten-second timer call `delivery_reconcile` even when the last

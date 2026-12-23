@@ -433,16 +433,20 @@ What a package sets in `pipelines/<name>/pipeline.yml`
 source no longer blocks every later run), `buffer_max_items`,
 `file_max_bytes`, `extract_workers`, `store` (the build file or the raw lake),
 `frozen` (why the source brings no new rows: the freshness of its inputs reads
-it, and a load warns when such a source brings rows again), and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
+it, and a load warns when such a source brings rows again), `copied_on` (the day
+of that copy), and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
 long its first load takes, whether its resources run in parallel. Everything
 else refuses with `pipelines.settings_invalid`, because a project that tunes
 normalize workers or load workers can push the container past its memory.
 
 The step's environment stays an allowlist. The load child sets the dlt
 settings itself, before dlt reads its configuration, so a project's files
-reach no other dlt setting. The host's `SOURCES__<PACKAGE>__*` variables
-still reach the package's child, as before, and dlt reads its per-source
-sections from them; they are the operator's, set outside the project.
+reach no other dlt setting. A `SOURCES__<PACKAGE>__*` variable
+reaches the package's child only when `secrets.yml` declares its name with
+`used_by: [jobs]`, and dlt reads its per-source sections from those. The build
+lane drops an undeclared one (`lane_environment.py`), so a setting is declared
+too, and lists its values under `plain_values` ([secrets.md](secrets.md)). Its
+value is the operator's, set outside the project.
 
 Not done: `stop_grace_period`. dlt drains a load on SIGTERM, but the worker
 stops its children itself when it is stopped and records the run, and the

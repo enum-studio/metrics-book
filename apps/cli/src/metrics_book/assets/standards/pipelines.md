@@ -18,7 +18,9 @@ pipelines/shopify/
 - `pipelines/<name>/__init__.py` defines `source`. dlt resolves its
   arguments from config and secrets, so in a container they come from
   environment variables named `SOURCES__<NAME>__<ARG>`
-  (`SOURCES__SHOPIFY__ACCESS_TOKEN`).
+  (`SOURCES__SHOPIFY__ACCESS_TOKEN`). `secrets.yml` declares each name, a
+  setting's too: jobs drop a name it does not declare. A setting such as a mode
+  lists its `plain_values` there, or its value counts as a secret.
 - The runner runs it as pipeline `<name>` into dataset `raw_<name>`,
   through the warehouse's dlt destination. Nothing in the package names a
   destination, so the package loads into any warehouse the project picks.
@@ -244,6 +246,7 @@ file_max_bytes: 67108864    # rotate dlt's files at this size; default none
 extract_workers: 5          # threads for parallelized=True resources; default 5
 store: lake                 # raw tables in a DuckLake; default build (below)
 frozen: One-time copy of the old shop system.  # why it brings no new rows (below)
+copied_on: 2024-06-30       # the day of the copy; only with frozen
 resources:
   customers:
     drop: [notes, avatar_base64]
@@ -300,7 +303,10 @@ resources:
 A Page warns when an input has not loaded new rows in 36 hours. A one-time
 copy of an old system never will, so say so with `frozen:` and the reason, in
 at most 200 characters. Its inputs then read "Frozen, through 4 Dec" and never
-count as behind, and the Page's age is that of its other inputs.
+count as behind, and the Page's age is that of its other inputs. **Data
+sources** says "One-time copy, 30 Jun 2024", with the day from `copied_on:`: the
+day the copy was made, which the load cannot know. Leave `copied_on` out when
+nobody knows it.
 
 - Only for a source that is meant to bring no new rows. A source that waits for
   a login or whose load is broken is behind, and must keep warning.
@@ -314,6 +320,20 @@ count as behind, and the Page's age is that of its other inputs.
   its data goes. A failed load of the package takes its dates away, since it may
   have written a part, and a later load of 0 rows does not bring them back. Load
   the copy again to clear the warning; the log line above is then expected.
+
+### A load that brings nothing
+
+**Data sources** tells three cases apart, by what each resource hands dlt:
+
+| The resource | Means | The page says |
+|---|---|---|
+| yields rows, or an empty page (`yield []`) | it asked its source | when it loaded |
+| yields nothing at all | it asked nobody: no login yet, or a file that has not changed | "No new rows since 8 Dec 2026", once 36 hours have passed |
+| yields nothing, and no row ever came | the source waits for its first load | "Not loaded yet" |
+
+So a resource that asks for changes and gets none yields the empty page it got.
+`RESTClient.paginate` does that by itself. A filter the source adds to a resource
+runs first: one that leaves out every row leaves nothing to see.
 
 ### Raw tables in a lake
 
@@ -506,12 +526,18 @@ shows of the package:
 
 ```json
 {
+  "name": "Web shop",
   "owner": "@acme/data",
   "description": "Orders and customers from the store.",
   "grains": {"orders": "One row per order."},
   "labels": ["shopify"]
 }
 ```
+
+`name` is what readers call the source, in at most 60 characters on one line, and
+no two sources share one. Without it the page shows the folder's name, such as
+"Shopify". A name that breaks a rule is refused and never shortened; a run then
+shows the folder's name.
 
 `owner` is at most 256 characters, `description` and each grain at most 4,000, and
 `labels` holds at most 20 names, each once. No other key is read.

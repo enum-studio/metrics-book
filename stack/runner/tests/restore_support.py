@@ -2052,8 +2052,8 @@ def main() -> None:
                 events.append(arguments)
 
         sys.addaudithook(observe)
-        for target in targets:
-            os.environ["RESTORE_DATABASE_URL"] = target
+        for database_url in targets:
+            os.environ["RESTORE_DATABASE_URL"] = database_url
             try:
                 with unsafe_role(settings, case):
                     run(context)

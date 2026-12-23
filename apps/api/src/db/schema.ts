@@ -377,7 +377,7 @@ export const jobRequest = pgTable(
 );
 
 /**
- * Which stack this app database belongs to. Migration 0155 makes the one row and
+ * Which stack this app database belongs to. Migration 0156 makes the one row and
  * nothing changes it, so a restored copy keeps the id. The run datasets of a
  * cloud warehouse carry it as a label, and jobs_rw, which only reads it, drops
  * and copies from no dataset with another.
@@ -548,7 +548,7 @@ export const queryRate = pgTable(
     }),
     check(
       "query_rate_bucket_check",
-      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start')`,
+      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action')`,
     ),
     check("query_rate_count_check", sql`${table.count} >= 1`),
     // The sweep deletes windows a day old; without this it reads the whole table.
@@ -3475,7 +3475,7 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_reason_check",
-      sql`${t.reason} is null or ${t.reason} in ('grant_expired','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed')`,
+      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed')`,
     ),
     check(
       "action_send_times_check",

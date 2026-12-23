@@ -38,7 +38,8 @@ alongside an agent"):
 
 - Add a new secret's name to `secrets.yml`: the container that uses it, a
   description, whether it is required, how often to rotate it, and where
-  possible `how_to_get` and `format`.
+  possible `how_to_get` and `format`. For a setting, list its `plain_values`;
+  never list a credential there, since the file is in git.
 - Run `mb secrets set <name>`, which reads the value the way `gh secret set`
   does. Never write the value into the command at all: no `echo`, `printf`,
   here-string or heredoc. A value you can type is one you have already seen,

@@ -100,6 +100,12 @@ export function momentWords(value: string, zone: string): string {
   }).format(at);
   return `${words} ${zoneName(zone, at.getTime())}`;
 }
+/** "4 Dec 2026": a day in a zone, for a date that lasts. */
+export const dayWords = (value: string, zone: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeZone: zone,
+  }).format(new Date(value));
 const UTC_CLOCK = CLOCK("UTC");
 /** The moment in UTC, for a tooltip: "02:00 UTC". */
 export const utcClock = (value: string | number) =>

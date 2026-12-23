@@ -380,6 +380,80 @@ it("says the data is up to date when every source is on time, and nothing more w
   expect(status.match(/Nothing is scheduled/gu)).toHaveLength(1);
 });
 
+it("counts a source that never loaded and a copy neither late nor on time, and says what each is", async () => {
+  const freshness = {
+    state: "fresh" as const,
+    last_success_at: "2026-11-24T05:01:00Z",
+    age_seconds: 1,
+    expected_after: "2026-11-24T05:00:00Z",
+    grace_seconds: 900,
+    failed_run_id: null,
+    failed_at: null,
+    loading_since: null,
+  };
+  const never: Source = {
+    ...healthy,
+    id: "source:wallet",
+    name: "wallet",
+    label: "Card payments",
+    description: "Payments from the card service.",
+    resources: [],
+    execution: {
+      latest_status: "passed",
+      last_success_at: "2026-11-24T05:01:00Z",
+    },
+    freshness: {
+      ...freshness,
+      state: "never",
+      last_success_at: null,
+      expected_after: null,
+    },
+  };
+  const copy: Source = {
+    ...healthy,
+    id: "source:old_shop",
+    name: "old_shop",
+    label: "Old shop",
+    one_time_copy: { copied_on: "2024-06-30" },
+    freshness: { ...freshness, state: "copy" },
+  };
+  const seed = (client: QueryClient) =>
+    client.setQueryData(sourcesQuery.queryKey, {
+      truncated: false,
+      sources: [{ ...healthy, freshness }, copy, never],
+      models: {
+        state: "current",
+        broke_at: null,
+        run_id: null,
+        started_at: null,
+      },
+    });
+  await openAt("/catalog/data-sources", seed);
+  expect(text('main section[aria-label="Status"] h2')).toBe(
+    "1 source is up to date",
+  );
+  const panel = text('main section[aria-label="Sources"]');
+  expect(panel).toContain("One-time copy30 Jun 2024");
+  expect(panel).toContain("Not loaded yet");
+  close();
+
+  // Its own screen offers nothing another screen would refuse.
+  await openAt("/catalog/data-sources/source%3Awallet", seed);
+  expect(text("main h1")).toBe("Card payments");
+  expect(text("main")).toContain("Payments from the card service.");
+  expect(text("main")).toContain("Not loaded yet");
+  // Its loads pass each night: no word of the page may call that a good load.
+  expect(text("main")).not.toContain("Succeeded");
+  expect(document.querySelector("#source-feeds")).toBeNull();
+  expect(document.querySelector("[data-resource-meta]")).toBeNull();
+  close();
+
+  await openAt("/catalog/data-sources/source%3Aold_shop", seed);
+  expect(text("main")).toContain("One-time copy, 30 Jun 2024");
+  for (const nightly of ["Next run", "Latest load", "Succeeded"])
+    expect(text("main")).not.toContain(nightly);
+});
+
 it("opens a failed pipeline on a plain notice and four numbers", async () => {
   await openAt("/catalog/data-sources/source%3Asample", seedSources);
   expect(text("main h1")).toBe("Commerce feed");

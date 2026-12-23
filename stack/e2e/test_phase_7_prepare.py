@@ -115,8 +115,8 @@ def test_shipped_monitoring_keeps_production_intervals_and_holds(
         service = yaml.safe_load(compose_path.read_text())["services"]["vmalert"]
         assert service["command"] == command
         assert service["image"] == (
-            "victoriametrics/vmalert:v1.154.1@sha256:"
-            "aafb962b5a5713c71f0d697d629416f9cccf23aecb74f0ec5e829ddbf3f221f2"
+            "victoriametrics/vmalert:v1.159.0@sha256:"
+            "def50f99c54475118ef0d03f0f06e0675fed67a90e7eb5bcf9ead2f12a0c795c"
         )
     # The installed CLI uses default templates from its shipped assets.
     for content in (

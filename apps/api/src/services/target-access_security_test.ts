@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { noLimit } from "../../test/no-limit.js";
 import pg from "pg";
 import {
   afterAll,
@@ -85,6 +86,7 @@ function services(
   return {
     records: createRecordService({ ...shared, store }),
     actions: createActionService({
+      limiter: noLimit,
       ...shared,
       actions: fixture.actions,
       logger,

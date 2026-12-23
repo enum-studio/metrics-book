@@ -1,5 +1,5 @@
 {
-  "id": "7e68e92b-bb59-4c8e-81fe-96c604e14a04",
+  "id": "ef863d6b-aef2-44f8-ba9b-6b127c369532",
   "prevId": "1c64bcd2-72aa-49c9-b1a3-19be6681bf85",
   "version": "7",
   "dialect": "postgresql",
@@ -551,7 +551,7 @@
         },
         "action_send_reason_check": {
           "name": "action_send_reason_check",
-          "value": "\"action_send\".\"reason\" is null or \"action_send\".\"reason\" in ('grant_expired','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed')"
+          "value": "\"action_send\".\"reason\" is null or \"action_send\".\"reason\" in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed')"
         },
         "action_send_times_check": {
           "name": "action_send_times_check",
@@ -4243,38 +4243,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.installation": {
-      "name": "installation",
-      "schema": "",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "installation_singleton_check": {
-          "name": "installation_singleton_check",
-          "value": "\"installation\".\"singleton\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.job_request": {
       "name": "job_request",
       "schema": "",
@@ -7214,7 +7182,7 @@
       "checkConstraints": {
         "query_rate_bucket_check": {
           "name": "query_rate_bucket_check",
-          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start')"
+          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action')"
         },
         "query_rate_count_check": {
           "name": "query_rate_count_check",

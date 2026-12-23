@@ -84,7 +84,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   CPU time, peak memory, rows, status and the last 200 lines of output.
 - **Secret values never reach a record.** Every value named in the
   project's `secrets.yml` is redacted from `log_tail` and from errors
-  before they are written.
+  before they are written. Only a value its entry lists under
+  `plain_values` is not, and only when the whole value matches.
 - **Every location is a URI from config** (`MARTS_URI`, `DATABASE_URL`).
   No code names a path under `/data`.
 - **Marts are served only after the run's `dbt build` passed.** Publish
