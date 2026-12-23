@@ -1187,7 +1187,14 @@ const catalog = z
     pages: z.array(page),
     /** Compiled references for inferred figure labels, keyed by page path. */
     figure_name_metrics: z.record(name, z.array(name)).optional(),
-    actions: z.array(declaredAction),
+    actions: z.array(
+      // Refused, so the api does not start: one left out would go unnoticed.
+      declaredAction.refine(
+        ({ entity, does }) =>
+          entity !== undefined || does === "create" || does === "read",
+        "An action names its entity, unless it creates or reads",
+      ),
+    ),
     record_types: z.array(recordType),
     connections: z.array(connection),
     alert_rules: z.array(alertRule),
