@@ -1,12 +1,13 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { api } from "../api/client";
 import { ownHomeQuery } from "../api/curation";
 import { shellQuery, type Shell } from "../pages/data";
 import { close, openAt, SHELL } from "../pages/test-open";
 
 afterEach(() => {
   close();
-  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   for (const key of Object.keys(localStorage))
     if (/^mb-(page-rail:|front:|nav-template)/u.test(key))
       localStorage.removeItem(key);
@@ -57,47 +58,77 @@ it("keeps a team's home ours, asked for in the address or remembered", async () 
   expect(remembered.router.state.location.pathname).toBe("/");
 });
 
-it("keeps our home, and stops asking, when the read it waits for fails", async () => {
-  let asked = 0;
-  vi.stubGlobal("fetch", (request: Request) => {
-    if (request.url.includes("/api/v1/me/home")) asked += 1;
-    return Promise.resolve(new Response("{}", { status: 400 }));
+/**
+ * Answers the person's own home with `answer`, and every other read with a 404.
+ * The client keeps the fetch it was made with, so the call itself is replaced.
+ */
+function ownHome(answer: () => Promise<unknown>) {
+  const asked = vi.fn(answer);
+  const read = (path: string) =>
+    path === "/api/v1/me/home"
+      ? asked()
+      : Promise.resolve({
+          error: {},
+          response: new Response(null, { status: 404 }),
+        });
+  vi.spyOn(api, "GET").mockImplementation(read as unknown as typeof api.GET);
+  return asked;
+}
+const unreadable = () =>
+  Promise.resolve({
+    error: {},
+    response: new Response(null, { status: 400 }),
   });
-  localStorage.setItem("mb-page-rail:team:person:viewer", "finance");
-  const { router } = await openAt("/", (client) => {
+
+/** The home with a team remembered and the person's own home not yet read. */
+function remembering(team: string) {
+  localStorage.setItem("mb-page-rail:team:person:viewer", team);
+  return openAt("/", (client) => {
     client.setQueryData(shellQuery.queryKey, shellWith(home));
     client.removeQueries({ queryKey: ownHomeQuery.queryKey });
     client.setQueryDefaults(ownHomeQuery.queryKey, { retry: false });
   });
+}
+
+it("keeps our home, and stops asking, when the read it waits for fails", async () => {
+  const asked = ownHome(unreadable);
+  const { router } = await remembering("finance");
   await act(() => new Promise((done) => setTimeout(done, 300)));
 
   expect(title()).toBe("Home");
   expect(router.state.location.pathname).toBe("/");
   // Once when it is first read, once more as our home mounts on the failure.
-  expect(asked).toBeLessThan(4);
+  expect(asked).toHaveBeenCalled();
+  expect(asked.mock.calls.length).toBeLessThan(4);
+});
+
+it("keeps our home for a team it cannot rule out, when that read fails", async () => {
+  ownHome(unreadable);
+  // A team of curation alone, and no home to know it by.
+  const { router } = await remembering("curated");
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+
+  expect(title()).toBe("Home");
+  expect(router.state.location.pathname).toBe("/");
 });
 
 it("waits for the person's own home before leaving a team's home", async () => {
-  let answer: (response: Response) => void = () => undefined;
-  vi.stubGlobal("fetch", (request: Request) =>
-    request.url.includes("/api/v1/me/home")
-      ? new Promise<Response>((done) => {
-          answer = done;
-        })
-      : Promise.resolve(new Response("{}", { status: 404 })),
+  let answer: (value: unknown) => void = () => undefined;
+  const asked = ownHome(
+    () =>
+      new Promise((done) => {
+        answer = done;
+      }),
   );
   // A team of curation alone is known only from the person's own home.
-  localStorage.setItem("mb-page-rail:team:person:viewer", "curated");
-  const { router } = await openAt("/", (client) => {
-    client.setQueryData(shellQuery.queryKey, shellWith(home));
-    client.removeQueries({ queryKey: ownHomeQuery.queryKey });
-  });
+  const { router } = await remembering("curated");
   await act(() => new Promise((done) => setTimeout(done, 100)));
+  expect(asked).toHaveBeenCalled();
   expect(router.state.location.pathname).toBe("/");
 
   await act(async () => {
-    answer(
-      Response.json({
+    answer({
+      data: {
         fallback: false,
         sections: [
           {
@@ -110,8 +141,9 @@ it("waits for the person's own home before leaving a team's home", async () => {
           },
         ],
         next_cursor: null,
-      }),
-    );
+      },
+      response: new Response(null, { status: 200 }),
+    });
     await new Promise((done) => setTimeout(done, 100));
   });
   await expect.poll(title).toBe("Home");

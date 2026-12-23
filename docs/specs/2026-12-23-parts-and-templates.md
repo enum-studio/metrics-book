@@ -292,7 +292,8 @@ the project's own page, with the navigation, access and address as they were.
   tabs, links and an app's own paths are written for that address, so the screen works
   as it does everywhere else, and Back does not stop at `/` on the way.
 - A team's home stays ours. Choosing a team opens its key numbers and curated list on our
-  home screen, whatever `/` shows without one.
+  home screen, whatever `/` shows without one. Where the person's home cannot be read and
+  they asked for or remember a team, ours stands, since that team cannot be ruled out.
 - A person who may not open the replacement gets our screen, and `mb check` warns when
   its audience is smaller than everyone who sees the section.
 - As built, a screen is a page or a screen of an app. An HTML app as a front screen

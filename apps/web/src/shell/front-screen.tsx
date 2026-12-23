@@ -77,19 +77,23 @@ const unanswered = (query: { isPending: boolean; errorUpdatedAt: number }) =>
 
 /**
  * Whether the team a person chose is known: it is remembered under their id,
- * and a team of curation alone comes with their own home.
+ * and a team of curation alone comes with their own home. `unread` is that home
+ * not read, so no team they asked for can be ruled out.
  */
-function useTeamSettled() {
+function useTeamRead() {
   const me = useQuery(meQuery);
   const person = me.data?.kind === "person";
   const own = useQuery({ ...ownHomeQuery, ...(!person && { enabled: false }) });
-  return !unanswered(me) && (!person || !unanswered(own));
+  return {
+    settled: !unanswered(me) && (!person || !unanswered(own)),
+    unread: person && own.data === undefined,
+  };
 }
 
 function Front({ section, Ours }: { section: Section; Ours: RouteComponent }) {
   const shell = useQuery(shellQuery);
-  const { selected } = useTeamChoice();
-  const teamSettled = useTeamSettled();
+  const { selected, saved, homeTeam } = useTeamChoice();
+  const team = useTeamRead();
   // An area of the catalog is our screen, not the section's front.
   const { area } = useSearch({ strict: false });
   const front = !(section === "catalog" && area !== undefined);
@@ -111,8 +115,9 @@ function Front({ section, Ours }: { section: Section; Ours: RouteComponent }) {
   if (screen === undefined) return <Ours />;
   // A team's home stays ours: choosing a team opens its numbers and its list.
   if (section === "home") {
-    if (!teamSettled) return waiting;
-    if (selected !== "") return <Ours />;
+    if (!team.settled) return waiting;
+    const asked = saved !== "" || homeTeam !== undefined;
+    if (selected !== "" || (team.unread && asked)) return <Ours />;
   }
   return <Navigate {...screenTarget(screen)} replace />;
 }
