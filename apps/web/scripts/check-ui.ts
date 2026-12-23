@@ -23,9 +23,8 @@ import type {
   Request,
   Response as BrowserResponse,
 } from "@playwright/test";
-import { QueryClient } from "@tanstack/react-query";
 import { tsImport } from "tsx/esm/api";
-import { createServer } from "vite";
+import { declaredRoutes } from "./declared-routes.ts";
 import { lowContrast } from "./check-ui-contrast.ts";
 import {
   isPageDeclaration,
@@ -43,7 +42,6 @@ import {
   MAY_BE_EMPTY,
   mayBeEmpty,
   unexpectedEmptySelector,
-  routePaths,
   routeTableProblems,
   shotName,
   REDIRECTS,
@@ -107,37 +105,6 @@ function addressOf(route: string): string {
       `Add a sample address for ${route} to SAMPLES in scripts/check-ui.ts`,
     );
   return route;
-}
-
-function isRouterFactory(
-  value: unknown,
-): value is (client: QueryClient) => unknown {
-  return typeof value === "function";
-}
-
-/** The router's own route table, loaded as the app loads it. */
-async function declaredRoutes(): Promise<string[]> {
-  const vite = await createServer({
-    root: WEB,
-    logLevel: "error",
-    server: { middlewareMode: true },
-    appType: "custom",
-  });
-  try {
-    const loaded: unknown = await vite.ssrLoadModule("/src/router.tsx");
-    const startRouter: unknown =
-      typeof loaded === "object" && loaded !== null
-        ? Reflect.get(loaded, "createAppRouter")
-        : undefined;
-    if (!isRouterFactory(startRouter))
-      throw new Error("src/router.tsx exports no createAppRouter");
-    const router: unknown = Reflect.apply(startRouter, undefined, [
-      new QueryClient(),
-    ]);
-    return routePaths(router);
-  } finally {
-    await vite.close();
-  }
 }
 
 /** The text of each element the selector matches that is on the page to see. Runs in the page. */
