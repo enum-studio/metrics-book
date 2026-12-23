@@ -8,11 +8,16 @@ settings:
   hide:
     type: list
     of: [search, alerts, help, home, groups, resources, teams, space]
-    says: Buttons and lists to leave out
+    says: >-
+      Buttons and lists to leave out. groups are the project's pages and apps,
+      space is the person's own saved things, resources are the catalog and the
+      guides, help is the help for the open page
   order:
     type: list
     of: [search, home, teams, space, groups, resources]
-    says: The lists to put first, in this order
+    says: >-
+      The lists to put first, in this order. The others follow as usual, which is
+      search, teams, home, space, groups, resources
 templates: [side, top, none]
 outside: [viewing_bar, account, sample_notice, host_panels]
 rules:

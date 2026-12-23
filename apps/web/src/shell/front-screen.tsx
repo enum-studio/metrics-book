@@ -10,11 +10,16 @@ import {
   Navigate,
   type RouteComponent,
   useParams,
+  useSearch,
 } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { ownHomeQuery } from "../api/curation";
+import { appAddress } from "../apps/address";
 import { appHref } from "../apps/contract";
 import { shellQuery, type Shell } from "../pages/data";
 import { useTeamChoice } from "../pages/rail";
 import { routeOf } from "./nav-host";
+import { meQuery } from "./theme";
 import { Loading } from "./states";
 import { pageAddress } from "./sub-pages";
 
@@ -42,15 +47,54 @@ export function screenTarget(screen: NonNullable<Screen>) {
   );
 }
 
+/** Kept while the project replaces a section's front, to wait next time. */
+const replacedKey = (section: Section) => `mb-front:${section}`;
+
+/**
+ * Whether the team a person chose is known: it is remembered under their id,
+ * and a team of curation alone comes with their own home.
+ */
+function useTeamSettled() {
+  const me = useQuery(meQuery);
+  const person = me.data?.kind === "person";
+  const own = useQuery({ ...ownHomeQuery, ...(!person && { enabled: false }) });
+  return !me.isPending && (!person || !own.isPending);
+}
+
 function Front({ section, Ours }: { section: Section; Ours: RouteComponent }) {
   const shell = useQuery(shellQuery);
   const { selected } = useTeamChoice();
-  // Ours would start reads the project's screen never needs.
-  if (shell.isPending) return <Loading what="this screen" />;
-  const screen = shell.data?.parts?.screens?.[section];
+  const teamSettled = useTeamSettled();
+  // An area of the catalog is our screen, not the section's front.
+  const { area } = useSearch({ strict: false });
+  const front = !(section === "catalog" && area !== undefined);
+  const chosen = front ? shell.data?.parts?.screens?.[section] : undefined;
+  // A path that could leave its app is not followed (D11).
+  const screen =
+    chosen !== undefined && "app" in chosen && appAddress(chosen.path) === null
+      ? undefined
+      : chosen;
+  const replaced = screen !== undefined;
+  useEffect(() => {
+    if (shell.data === undefined || !front) return;
+    if (replaced) localStorage.setItem(replacedKey(section), "1");
+    else localStorage.removeItem(replacedKey(section));
+  }, [shell.data, front, replaced, section]);
+  // Ours draws at once, as it did before the shell answers. Only where this
+  // browser saw the front replaced does it wait, to start no read of ours.
+  const waiting = <Loading what="this screen" />;
+  if (shell.isPending)
+    return front && localStorage.getItem(replacedKey(section)) !== null ? (
+      waiting
+    ) : (
+      <Ours />
+    );
+  if (screen === undefined) return <Ours />;
   // A team's home stays ours: choosing a team opens its numbers and its list.
-  if (screen === undefined || (section === "home" && selected !== ""))
-    return <Ours />;
+  if (section === "home") {
+    if (!teamSettled) return waiting;
+    if (selected !== "") return <Ours />;
+  }
   return <Navigate {...screenTarget(screen)} replace />;
 }
 

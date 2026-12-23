@@ -16,7 +16,7 @@ from metrics_book.output.result import EXIT_CODES, Result, emit, refusing
 from metrics_book.project import ProjectError, find_root, parse_yaml
 from metrics_book.project.app_files import load_app_files
 from metrics_book.project.inputs import definition_inputs
-from metrics_book.project.pages import load_shell
+from metrics_book.project.pages import load_shell, page_parameter
 from metrics_book.project.parts import (
     FRONT_SCREENS,
     NAV,
@@ -426,10 +426,12 @@ def parts_command(json_output: JsonOption = False) -> None:
     try:
         chosen: dict[str, Any] = load_shell(root).get("parts", {})
         apps = load_app_files(root)
-        pages = sorted(
+        names = sorted(
             path.relative_to(root / "pages").with_suffix("").as_posix()
             for path in definition_inputs(root, "pages")
         )
+        # A page for one entity has none to open at a front screen.
+        pages = [name for name in names if not page_parameter(name, names)]
     except ProjectError as error:
         raise project_unusable(error) from error
     nav = nav_definition()

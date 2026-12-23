@@ -632,6 +632,11 @@ export function useNavChoice() {
   return navChoice(useQuery(shellQuery).data);
 }
 
+/** Whether there is a column to collapse: not with `top` or `none`. */
+export function useHasSidebar() {
+  return useNavChoice().template === "side";
+}
+
 /** The left column on a wide screen: collapsible to a rail of icons and resizable by its edge. */
 export function SideNav({ brand }: { brand: Brand }) {
   const darkRail = useDarkRail();

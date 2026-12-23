@@ -5,7 +5,7 @@
  * the host's menu button opens `side` with `place: "menu"`.
  */
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useId, useRef } from "react";
+import { Fragment, type ReactNode, useId, useRef } from "react";
 import {
   ARIA_CURRENT,
   type NavCurrent,
@@ -111,24 +111,29 @@ export function Top({
     ),
     home: rows.map((entry) => <Item key={entry.id} entry={entry} {...drawn} />),
     space: nav.own_space && (
-      <Menu key="space" label={WORDS.space}>
-        {spaces.map((entry, index) => (
-          <Section
-            key={entry.id}
-            entry={entry}
-            first={index === 0}
-            chevron={14}
-            {...drawn}
-          />
-        ))}
+      <Fragment key="space">
+        <Menu label={WORDS.space}>
+          {spaces.map((entry, index) => (
+            <Section
+              key={entry.id}
+              entry={entry}
+              first={index === 0}
+              chevron={14}
+              {...drawn}
+            />
+          ))}
+        </Menu>
+        {/* Beside the menu, which would cover the panel the button opens. */}
         {newSection && NewSectionIcon && (
-          <mb.NewSection
-            label={newSection.label}
-            className={`${NAV_ROW} nav-item w-full text-ink-muted hover:text-ink`}
-            icon={NewSectionIcon}
-          />
+          <li>
+            <mb.NewSection
+              label={newSection.label}
+              className={`${NAV_ROW} nav-item text-ink-muted hover:text-ink`}
+              icon={NewSectionIcon}
+            />
+          </li>
         )}
-      </Menu>
+      </Fragment>
     ),
     groups: groups
       .filter(({ id }) => id.startsWith("group:"))
@@ -156,12 +161,14 @@ export function Top({
   return (
     <>
       <BrandLink brand={nav.brand} compact={false} mb={mb} />
-      <nav aria-label={WORDS.main} className="min-w-0 flex-1">
-        <ul className="flex flex-wrap items-center gap-1">
-          {listOrder(nav).map((list) => lists[list])}
-        </ul>
-      </nav>
-      <div className="flex shrink-0 items-center gap-1">
+      {nav.entries.length + nav.tools.length + nav.teams.length > 0 && (
+        <nav aria-label={WORDS.main} className="min-w-0 flex-1">
+          <ul className="flex flex-wrap items-center gap-1">
+            {listOrder(nav).map((list) => lists[list])}
+          </ul>
+        </nav>
+      )}
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         {alerts && <Bell tool={alerts} mb={mb} />}
         {end}
       </div>

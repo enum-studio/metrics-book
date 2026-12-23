@@ -2698,7 +2698,7 @@ mb help [OPTIONS] [TOPIC] [PART]
 **Example**
 
 ```bash
-mb help reports --json, or mb help parts nav
+mb help parts nav
 ```
 
 **Refusal codes**

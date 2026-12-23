@@ -45,7 +45,9 @@ export default function TopNav({ brand }: { brand: Brand }) {
         </ShowTabs>
       </header>
       {nav.panel !== undefined && (
-        <aside className="panel-column thin-scroll hidden w-64 flex-col overflow-y-auto border-r border-border lg:flex">
+        <aside
+          className={`navigation-sidebar panel-column thin-scroll hidden w-64 flex-col overflow-y-auto pt-2 lg:flex ${darkRail ? "dark" : ""}`}
+        >
           {nav.panel.id === "settings" ? (
             <SettingsRail compact={false} />
           ) : (

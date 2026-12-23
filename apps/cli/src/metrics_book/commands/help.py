@@ -28,7 +28,7 @@ def command(
 ) -> None:
     """Print a help topic, or list the topics.
 
-    Example: mb help reports --json, or mb help parts nav
+    Example: mb help parts nav
     """
     if part is not None:
         if topic != "parts" or part not in PART_HELP:

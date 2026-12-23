@@ -18,6 +18,7 @@ import yaml
 
 from metrics_book.assets import ASSETS
 from metrics_book.output import codes
+from metrics_book.project.pages import page_parameter
 
 NAV: Final = "nav"
 # The sections whose front screen a project may replace, in navigation order.
@@ -269,7 +270,7 @@ def _screen_problems(
             codes.SHELL_PART_CHOICE,
             key,
             f"{name} has no choice {key}: {screen_choices(name)}",
-            f"Remove {key}",
+            f"Run mb shell sections off {name}" if key == "off" else f"Remove {key}",
         )
         for key in part
         if key != "screen"
@@ -299,6 +300,17 @@ def _screen_problems(
                 page,
                 "A front screen names a page in pages/, by its path",
                 near[0] if near else "Add the page under pages/, or remove screen",
+            )
+        )
+        return found
+    if page_parameter(page, pages):
+        found.append(
+            PartProblem(
+                at,
+                codes.SHELL_PART_CHOICE,
+                page,
+                "A front screen has no entity to open, so it cannot be a page for one",
+                "Name a page with no [..] in its path",
             )
         )
         return found

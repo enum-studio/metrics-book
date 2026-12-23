@@ -81,6 +81,10 @@ function service({ parts, off = [], refused = [] }: Options = {}) {
       page("overview"),
       { ...page("front"), subpages: ["front/detail"] },
       page("front/detail", "front"),
+      {
+        ...page("partners/[partner]"),
+        parameter: { name: "partner", entity: "shop.partner" },
+      },
     ],
     apps: [planning],
     actions: [],
@@ -142,11 +146,11 @@ it("decides a front screen's page with the others, in no group too", async () =>
   await pageService.getWebShell(person);
   await without.pageService.getWebShell(person);
 
-  expect(asked.flat()).toContain("front");
+  expect(asked.flat()).toContain("page:front");
   expect(asked).toHaveLength(without.asked.length);
 });
 
-it.each([["front"], ["front/detail"]])(
+it.each([["page:front"], ["page:front/detail"]])(
   "leaves %s out, unnamed, when Cerbos refuses the page or its parent",
   async (refusedPage) => {
     const path = "front/detail";
@@ -159,6 +163,14 @@ it.each([["front"], ["front/detail"]])(
     expect(JSON.stringify(answer)).not.toContain("front");
   },
 );
+
+it("takes no page for one entity as a front screen", async () => {
+  const answer = await read({
+    parts: { screens: { home: { page: "partners/[partner]" } } },
+  });
+
+  expect(answer).not.toHaveProperty("parts");
+});
 
 it.each([
   ["the permission is not held", "planning.see"],

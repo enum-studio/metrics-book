@@ -110,6 +110,12 @@ def found(root: Path) -> dict[str, Problem]:
             "Name either a page, or an app and one of its screens",
         ),
         (
+            {"goals": {"screen": {"page": "partners/[partner]"}}},
+            "parts.goals.screen.page",
+            "shell.part_choice",
+            "Name a page with no [..] in its path",
+        ),
+        (
             {"goals": {"screen": {"page": "partners/overvew"}}},
             "parts.goals.screen.page",
             "pages.unknown_page",

@@ -1171,7 +1171,10 @@ export function createPageService({
           ui,
           (path) => {
             const page = byPath.get(path);
-            return page !== undefined && visible.has(page);
+            // A front screen has no entity to open.
+            return (
+              page !== undefined && page.parameter === null && visible.has(page)
+            );
           },
           opened,
         );
