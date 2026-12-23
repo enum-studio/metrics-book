@@ -23,6 +23,7 @@
  * this scan, may compute.
  */
 
+import { aqlStringEnd, withoutLimit } from "./aql-text.js";
 import { fieldFilters, type QueryTransforms } from "./query-input.js";
 
 /**
@@ -180,6 +181,40 @@ type Token =
   | { kind: "punct"; text: string }
   | { kind: "literal"; text: string };
 
+/** What one scan lets a text hold. */
+type Allowed = {
+  functions: ReadonlySet<string>;
+  /** Every number is smaller than this. */
+  numbersUnder: number;
+  /** Whether a text may declare a dimension, measure or metric before its query. */
+  declares: boolean;
+};
+const DECLARES = new Set(["dimension", "measure", "metric"]);
+/**
+ * A number with more digits makes DuckDB cast the value beside it to a
+ * DECIMAL(38) with no room for it: `q > 0.<36 zeros>1` fails on a q of 120.
+ * Six places leave room for any sum of whole numbers, and 19 digits hold any
+ * 64-bit id.
+ */
+const NUMBER = /^\d{1,19}(?:\.\d{1,6})?(?:[eE]\d+)?$/u;
+
+/**
+ * The same for a filter's value, which anfra writes into the SQL as it stands
+ * where the field is a number, an exponent written out as zeros. The scan cannot tell a number from a text of
+ * digits, such as a long reference, so it lets as many digits through as a
+ * decimal with ten places still has room for.
+ */
+const longValue = (value: string) => {
+  const [, whole = "", places = "", power = "0"] =
+    /^[-+]?(\d*)(?:\.(\d*))?(?:e([-+]?\d+))?$/iu.exec(
+      value.replaceAll("_", "").trim(),
+    ) ?? [];
+  if (whole + places === "") return false;
+  return (
+    whole.length + Number(power) > 28 || places.length - Number(power) > 15
+  );
+};
+
 /** The run of text a refusal names. */
 const piece = (text: string, at: number) =>
   /^\S{1,32}/u.exec(text.slice(at))?.[0] ?? "";
@@ -188,7 +223,11 @@ const piece = (text: string, at: number) =>
  * The construct one text refuses, or undefined when every part is safe.
  * `shift` collects the years every interval of the request moves a date.
  */
-function refusedIn(text: string, shift: { years: number }): string | undefined {
+function refusedIn(
+  text: string,
+  shift: { years: number },
+  allowed: Allowed,
+): string | undefined {
   const tokens: Token[] = [];
   let i = 0;
   const last = () => tokens.at(-1);
@@ -201,14 +240,12 @@ function refusedIn(text: string, shift: { years: number }): string | undefined {
     if (c === "'" || c === '"') {
       // Backslash escapes, as aqlLiteral writes them. A `$` may start an
       // interpolation, which is code; refused.
-      let j = i + 1;
-      for (; j < text.length && text[j] !== c; j++) {
-        if (text[j] === "\\") j++;
-        else if (text[j] === "$") return "$";
-      }
-      if (j >= text.length) return "an unterminated string";
-      tokens.push({ kind: "literal", text: text.slice(i + 1, j) });
-      i = j + 1;
+      const end = aqlStringEnd(text, i);
+      if (end === undefined) return "an unterminated string";
+      const literal = text.slice(i + 1, end - 1);
+      if (literal.replace(/\\./gu, "").includes("$")) return "$";
+      tokens.push({ kind: "literal", text: literal });
+      i = end;
       continue;
     }
     if (c === "@") {
@@ -233,6 +270,8 @@ function refusedIn(text: string, shift: { years: number }): string | undefined {
     if (/\d/u.test(c)) {
       const number = /^\d+(?:\.\d+)?(?:[eE]\d+)?/u.exec(text.slice(i))?.[0];
       if (number === undefined || /^[\w.]/u.test(text.slice(i + number.length)))
+        return piece(text, i);
+      if (!NUMBER.test(number) || Number(number) > allowed.numbersUnder)
         return piece(text, i);
       tokens.push({ kind: "number", text: number });
       i += number.length;
@@ -260,7 +299,8 @@ function refusedIn(text: string, shift: { years: number }): string | undefined {
       continue;
     }
     if (c === ":" && text[i + 1] === ":") return "::";
-    if (!/[.,:(){}[\]=!<>|]/u.test(c)) return c;
+    if (!/[.,:(){}[\]=!<>|]/u.test(c) && !(c === ";" && allowed.declares))
+      return c;
     tokens.push({ kind: "punct", text: c });
     i++;
   }
@@ -288,10 +328,36 @@ function refusedIn(text: string, shift: { years: number }): string | undefined {
       (!operators.has(index) && !SIGN_AFTER_WORDS.has(word))
     );
   };
+  // Only a declaration may stand before the query: anfra answers the last of
+  // two queries and describes the columns of the other.
+  let first = tokens[0];
+  for (const [index, token] of tokens.entries()) {
+    if (token.kind !== "punct" || token.text !== ";") continue;
+    const next = tokens[index + 1];
+    if (next && !(first?.kind === "word" && DECLARES.has(first.text)))
+      return ";";
+    first = next;
+  }
   let operatorNext = false;
+  // Where the name a declaration gives stands: `metric <name> = ...`.
+  let declared = -1;
   for (const [index, token] of tokens.entries()) {
     const next = tokens[index + 1];
     if (token.kind !== "word") continue;
+    if (
+      allowed.declares &&
+      next?.kind === "word" &&
+      DECLARES.has(token.text) &&
+      (index === 0 ||
+        (tokens[index - 1]?.kind === "punct" &&
+          tokens[index - 1]?.text === ";"))
+    ) {
+      declared = index + 1;
+      operatorNext = false;
+      continue;
+    }
+    if (index === declared && (next?.text === "." || next?.text === "="))
+      continue;
     // A bare word in an operator's place: a name is followed by `.`, a call
     // by `(`, an alias or a named argument by `:`.
     const bare =
@@ -324,7 +390,7 @@ function refusedIn(text: string, shift: { years: number }): string | undefined {
     const name = token.text.toLowerCase();
     // `in (...)`, `not (...)`: an operator before a parenthesis, not a call.
     if (!token.afterDot && SIGN_AFTER_WORDS.has(name)) continue;
-    if (!ROW_SAFE_FUNCTIONS.has(name)) return `${token.text}(`;
+    if (!allowed.functions.has(name)) return `${token.text}(`;
     if (name === "interval") {
       // Summed over every interval of the request: chained shifts add up.
       const years = intervalYears(tokens, index + 2);
@@ -360,11 +426,49 @@ function intervalYears(tokens: Token[], from: number): number | undefined {
  * input, that could raise an error on a stored value: refused while a row
  * rule applies. Filter values are data the service quotes, not code.
  */
-export function rowScopedExpression(
+export const rowScopedExpression = (
   aql: string,
   input?: Partial<QueryTransforms>,
+): RowScopedExpression | undefined =>
+  scan(aql, input, {
+    functions: ROW_SAFE_FUNCTIONS,
+    numbersUnder: Infinity,
+    declares: false,
+  });
+
+// The steps of a pipeline: they pick, group and drop rows, and compute nothing.
+const PIPELINE_FUNCTIONS: ReadonlySet<string> = new Set([
+  ...ROW_SAFE_FUNCTIONS,
+  "select",
+  "group",
+  "filter",
+  "unique",
+]);
+
+/**
+ * The same for a query that names a measure hidden from the caller, which no
+ * rule of rows limits, so it may group, select and declare a field first. Here
+ * the aggregates run on the hidden value itself, so no number may be large
+ * enough for a sum of them to overflow either.
+ */
+export const raisingExpression = (
+  aql: string,
+  input?: Partial<QueryTransforms>,
+): RowScopedExpression | undefined =>
+  scan(aql, input, {
+    functions: PIPELINE_FUNCTIONS,
+    numbersUnder: 1e15 - 1,
+    declares: true,
+  });
+
+function scan(
+  aql: string,
+  input: Partial<QueryTransforms> | undefined,
+  allowed: Allowed,
 ): RowScopedExpression | undefined {
-  const texts: [string, string][] = [["aql", aql]];
+  const read = withoutLimit(aql);
+  if (read === undefined) return { field: "aql", construct: "limit:" };
+  const texts: [string, string][] = [["aql", read]];
   const filters = fieldFilters({ filters: input?.filters ?? [] });
   for (const { at, filter } of filters)
     for (const key of ["field", "operator", "modifier", "aggregation"] as const)
@@ -379,11 +483,17 @@ export function rowScopedExpression(
       texts.push([`input.dateDrills[${String(index)}].${key}`, drill[key]]);
   const shift = { years: 0 };
   for (const [field, text] of texts) {
-    const construct = refusedIn(text, shift);
+    const construct = refusedIn(text, shift, allowed);
     if (construct !== undefined)
       return { field, construct: construct.slice(0, 64) };
   }
   for (const { at, filter } of filters) {
+    const long = filter.values.find((value) => longValue(String(value)));
+    if (long !== undefined)
+      return {
+        field: `input.${at}.values`,
+        construct: String(long).trim().slice(0, 64),
+      };
     const operator = filter.operator.trim().toLowerCase();
     const pattern = PATTERN_FILTER_OPERATORS.has(operator);
     if (

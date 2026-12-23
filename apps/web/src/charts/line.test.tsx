@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ChartOption } from "./echarts";
 import { publishHover, useHoveredPoint } from "./hover-sync";
 import { LineView } from "./line";
-import type { ToDate } from "./to-date";
+import type { PartSteps } from "./to-date";
 
 const chart = vi.hoisted(() => ({
   setOption: vi.fn<(option: ChartOption) => void>(),
@@ -578,7 +578,7 @@ it("dots lone values and starts the axis at zero only where asked", () => {
   expect(usual?.series).toHaveLength(4);
 });
 
-function renderSparkline(steppable = true, toDate?: ToDate) {
+function renderSparkline(steppable = true, toDate?: PartSteps) {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -636,7 +636,7 @@ it("draws the sparkline's tooltip outside the chart, ignoring the pointer, with 
   expect(tooltip).toMatchObject({
     trigger: "axis",
     renderMode: "html",
-    appendToBody: true,
+    appendTo: "body",
     enterable: false,
     axisPointer: { type: "none" },
   });
@@ -744,6 +744,27 @@ it("rings a sparkline's step that is not whole, for a print with no tooltip", ()
   expect(whole.grid).toMatchObject({ right: 0 });
 });
 
+it("rings both ends of a sparkline whose first and last weeks are not whole", () => {
+  const { option, element } = renderSparkline(true, [
+    { category: "2026-11-02", words: "(4 of 7 days)" },
+    { category: "2026-11-30", words: "to date" },
+  ]);
+  expect(option.series).toMatchObject([
+    {
+      markPoint: {
+        data: [
+          { coord: ["2026-11-02", 1200] },
+          { coord: ["2026-11-30", 1000] },
+        ],
+      },
+    },
+  ]);
+  expect(option.grid).toMatchObject({ left: 4, right: 4 });
+  expect(element.getAttribute("aria-label")).toContain(
+    "2 Nov 2026 (4 of 7 days) to 30 Nov 2026 to date",
+  );
+});
+
 it("takes no tab stop when the sparkline sits inside a link", () => {
   const { element } = renderSparkline(false);
   expect(element.hasAttribute("tabindex")).toBe(false);
@@ -797,7 +818,7 @@ function renderEnds(
     categories?: string[];
     /** Where each end is across, by series id; a line's own points sit 100 px apart. */
     xs?: Record<string, number>;
-    toDate?: ToDate;
+    toDate?: PartSteps;
     /** The plot's rectangle, as ECharts' grid reports it. */
     plot?: { x: number; y: number; width: number; height: number };
   } = {},

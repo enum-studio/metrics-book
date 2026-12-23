@@ -30,7 +30,7 @@ import {
   tooltipElement,
 } from "./sparkline-tooltip";
 import { useChartTheme } from "./theme";
-import { withToDate, type ToDate } from "./to-date";
+import { partSteps, withToDate, type PartSteps } from "./to-date";
 
 export type Line = {
   name: string;
@@ -145,7 +145,7 @@ const END_SHARE = 0.35;
  * (`hover-sync.ts`); `zoom` lets a mouse drag across it to zoom, which a
  * "Reset zoom" button undoes. A zoom is a reading aid: it is never kept and
  * goes when the data changes.
- * `toDate` names the step that holds only part of its days: the line runs on to
+ * `toDate` names each step that holds only part of its days: the line runs on to
  * it as it is, since dashes and dots mean a comparison or a plan, and its
  * tooltip says so in words.
  * `dotLonePoints` marks a value with none on either side, which a line without
@@ -188,7 +188,7 @@ export function LineView({
   zoom?: boolean;
   /** A sparkline takes focus and steps through its points with the arrow keys. */
   steppable?: boolean;
-  toDate?: ToDate;
+  toDate?: PartSteps;
   onSelect?: (category: string) => void;
   dotLonePoints?: boolean;
   fromZero?: boolean;
@@ -221,8 +221,7 @@ export function LineView({
         : line.previous === true
           ? roles.previous
           : roles.current;
-    const unfinished =
-      toDate === undefined ? -1 : categories.indexOf(toDate.category);
+    const parts = partSteps(toDate).map((step) => step.category);
     const whole = lines.map((line, index) => ({
       // Every series has an id, so a later update finds the one it means
       // although several share a line's name.
@@ -273,12 +272,16 @@ export function LineView({
           }
         : {}),
     }));
-    // A tile's line rings the step that holds only part of its days, as a full
+    // A tile's line rings each step that holds only part of its days, as a full
     // chart's end does: a print and a picture have no tooltip to say it.
     const [first] = whole;
-    const value = lines[0]?.values[unfinished] ?? null;
-    const ringed = sparkline && unfinished >= 0 && value !== null;
-    if (ringed && first !== undefined && toDate !== undefined)
+    const rings = !sparkline
+      ? []
+      : parts.flatMap((category) => {
+          const value = lines[0]?.values[categories.indexOf(category)] ?? null;
+          return value === null ? [] : [{ coord: [category, value] }];
+        });
+    if (rings.length > 0 && first !== undefined)
       Object.assign(first, {
         markPoint: {
           silent: true,
@@ -290,7 +293,7 @@ export function LineView({
             borderWidth: 1.5,
           },
           label: { show: false },
-          data: [{ coord: [toDate.category, value] }],
+          data: rings,
         },
       });
     // The same name and colour, so the legend and the eye read one line.
@@ -339,7 +342,7 @@ export function LineView({
                   hollow:
                     line.previous === true ||
                     line.plan === true ||
-                    at === unfinished,
+                    parts.includes(categories[at] ?? ""),
                 },
               ];
         });
@@ -477,9 +480,10 @@ export function LineView({
       ? {
           animation: false,
           // A ring sits on the line's end or edge, so it needs its own room.
-          grid: ringed
-            ? { left: 0, right: 4, top: 4, bottom: 4 }
-            : { left: 0, right: 0, top: 2, bottom: 2 },
+          grid:
+            rings.length > 0
+              ? { left: 4, right: 4, top: 4, bottom: 4 }
+              : { left: 0, right: 0, top: 2, bottom: 2 },
           xAxis: { type: "category", show: false, data: [...categories] },
           yAxis: { type: "value", show: false, scale: true },
           tooltip: {
@@ -489,7 +493,7 @@ export function LineView({
             // would clip: this one is a page-level element that ignores the
             // pointer, so a click still reaches what is under it.
             renderMode: "html",
-            appendToBody: true,
+            appendTo: "body",
             confine: false,
             enterable: false,
             // ECharts glides it after the pointer otherwise, also for a
@@ -558,6 +562,7 @@ export function LineView({
             right: gridRight(),
             top,
             bottom: 8,
+            // eslint-disable-next-line @typescript-eslint/no-deprecated -- its successor measures the labels another way and moves the plot
             containLabel: true,
           },
           tooltip: {

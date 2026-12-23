@@ -23,6 +23,7 @@ def package(root: Path, document: object, name: str = "shop") -> Path:
 def test_the_longest_allowed_file_passes() -> None:
     assert not source_doc_problems(
         {
+            "name": "n" * 60,
             "owner": "o" * 256,
             "description": "d" * 4000,
             "grains": {"orders": "g" * 4000},
@@ -35,6 +36,11 @@ def test_the_longest_allowed_file_passes() -> None:
 @pytest.mark.parametrize(
     ("document", "field", "value"),
     [
+        ({"name": "n" * 61}, "name", 61),
+        ({"name": " "}, "name", "empty"),
+        ({"name": "Shop\norders"}, "name", "Shop\norders"),
+        ({"name": "Shop\u202eorders"}, "name", "Shop\u202eorders"),
+        ({"name": 7}, "name", "int"),
         ({"owner": "o" * 257}, "owner", 257),
         ({"description": "d" * 4001}, "description", 4001),
         ({"description": 1}, "description", "int"),
@@ -174,6 +180,19 @@ def test_mb_check_only_warns_of_a_long_text(
         and (each := json.loads(line))["code"] == codes.PIPELINES_CATALOG_INVALID
     ]
     assert finding.get("severity") == severity
+
+
+def test_mb_check_refuses_a_name_two_sources_share(tmp_path: Path) -> None:
+    root = package(tmp_path, {"name": "Web shop"}, name="ads")
+    package(root, {"name": "web  Shop"}, name="shop")
+    package(root, {"name": "Old shop"}, name="old")
+
+    (finding,) = source_doc_findings(root)
+
+    assert finding["code"] == codes.PIPELINES_CATALOG_INVALID
+    assert finding["field"] == "pipelines/shop/catalog.json:name"
+    assert "pipelines/ads/catalog.json" in str(finding["rule"])
+    assert "severity" not in finding
 
 
 def test_mb_check_reports_json_that_does_not_parse(tmp_path: Path) -> None:

@@ -355,9 +355,12 @@ def unpinned_base_images(text: str) -> list[str]:
                 if has_default:
                     defaulted.add(name)
                     defaults[name] = value
-            elif has_default and name in STAGE_CHOICES:
-                if value not in STAGE_CHOICES[name][0]:
-                    problems.append(f"{line}: default {name}={value}")
+            elif (
+                has_default
+                and name in STAGE_CHOICES
+                and value not in STAGE_CHOICES[name][0]
+            ):
+                problems.append(f"{line}: default {name}={value}")
         for reference in FROM_FIELD.findall(unquote(line)):
             choice = choice_problems(reference, aliases, defaults)
             problems += choice or []

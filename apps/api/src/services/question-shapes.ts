@@ -25,7 +25,7 @@ export const questionEdit = z
     body: z.string().nullable().optional(),
   })
   .refine((edit) => edit.title !== undefined || edit.body !== undefined, {
-    message: "Send title, body or both.",
+    error: "Send title, body or both.",
   });
 export const answerInput = z.strictObject({ body: z.string() });
 export const questionId = z.strictObject({ id: z.uuid() });
@@ -51,7 +51,7 @@ export const questionSummaryQuery = z
     (query) =>
       (query.resource_kind === undefined) ===
       (query.resource_key === undefined),
-    { message: "Send resource_kind and resource_key together, or neither." },
+    { error: "Send resource_kind and resource_key together, or neither." },
   );
 export const questionAnswersQuery = z.strictObject({
   resource_kind: resourceKind,

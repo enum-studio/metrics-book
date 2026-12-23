@@ -1,4 +1,5 @@
 import { datasetAttributes } from "../../test/project-catalog.js";
+import { noLimit } from "../../test/no-limit.js";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
@@ -61,6 +62,7 @@ const store = createRecordStore(api, authorizer, {
   record_types: RECORD_TYPES,
 });
 const service = createActionService({
+  limiter: noLimit,
   logger,
   actions,
   recordTypes: RECORD_TYPES,
@@ -259,6 +261,7 @@ it("refuses reads and writes when only a second dataset of the entity is queryab
     audit: createAuditLog(auditPool, api),
   });
   const write = createActionService({
+    limiter: noLimit,
     logger,
     actions: [action],
     recordTypes: RECORD_TYPES,
@@ -349,6 +352,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
     audit,
   });
   const write = createActionService({
+    limiter: noLimit,
     logger,
     actions: [action],
     recordTypes: RECORD_TYPES,
@@ -386,6 +390,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
     attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
   };
   const permitted = createActionService({
+    limiter: noLimit,
     logger,
     actions: [action],
     recordTypes: RECORD_TYPES,
@@ -442,6 +447,7 @@ it("requires the metric dataset for both attachment reads and action writes", as
   });
   const scopedMember = { ...member, attributes: { countries: ["DK"] } };
   const scoped = createActionService({
+    limiter: noLimit,
     logger,
     actions: [action],
     recordTypes: RECORD_TYPES,
@@ -512,6 +518,7 @@ it("rechecks the stored entity key before editing a record under a row rule", as
     Promise.reject(new Error("Warehouse unavailable")),
   );
   const scoped = createActionService({
+    limiter: noLimit,
     logger,
     actions,
     recordTypes: RECORD_TYPES,
@@ -547,4 +554,37 @@ it("rechecks the stored entity key before editing a record under a row rule", as
       (v) => v.fields.text,
     ),
   ).toEqual(["initial"]);
+});
+
+it("counts a batch as one call, and refuses past the limit before anything else", async () => {
+  let left = 1;
+  const takes: unknown[] = [];
+  const limited = createActionService({
+    logger,
+    actions,
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    records: store,
+    audit: createAuditLog(auditPool, api),
+    catalog: { names: () => [], attributes: () => Promise.resolve(null) },
+    limiter: {
+      take: (_, bucket) => {
+        takes.push(bucket);
+        left -= 1;
+        return Promise.resolve(
+          left < 0 ? { allowed: false, retryAfter: 7 } : { allowed: true },
+        );
+      },
+    },
+  });
+  const batch = { items: Array.from({ length: 400 }, () => ({})) };
+  const send = () => limited.run(principal, randomUUID(), "note", batch, false);
+  await expect(send()).rejects.toMatchObject({ status: 400 });
+  expect(takes).toEqual(["action"]);
+  await expect(send()).rejects.toMatchObject({
+    status: 429,
+    code: "rate_limited",
+    retryAfter: 7,
+  });
 });

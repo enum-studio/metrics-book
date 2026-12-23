@@ -1413,6 +1413,12 @@ it("draws a north-star tile as a hero and a large value compact with the full va
   expect(value?.querySelector("[data-value-full]")?.textContent).toBe(
     "1,234,567",
   );
+  // The stylesheet sizes the value by its length.
+  expect(
+    value instanceof HTMLElement
+      ? value.style.getPropertyValue("--value-length")
+      : null,
+  ).toBe("9");
   const compact = value?.querySelector("[data-value-compact]");
   expect(compact?.textContent).toBe("1.2m");
   expect(compact?.getAttribute("aria-hidden")).toBe("true");

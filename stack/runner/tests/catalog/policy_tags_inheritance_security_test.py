@@ -288,9 +288,13 @@ def test_a_source_tag_on_a_column_dlt_did_not_load_is_a_sync_warning() -> None:
     warnings: dict[str, int] = {}
     found = manifest({}, sources=source({"email": [SECRET], "phone": [SECRET]}))
 
-    apply_policy_tags(graph, found, POLICIES, (), warnings=warnings)
+    missing: list[str] = []
+
+    apply_policy_tags(graph, found, POLICIES, (), warnings=warnings, missing=missing)
 
     assert warnings == {"policy_tags": 1}
+    # It is named, so a person can see which column the load renamed.
+    assert missing == ["raw.customers.phone"]
     assert tags_of(graph, EMAIL) == [SECRET]
 
 

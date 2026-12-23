@@ -1,3 +1,4 @@
+import { INPUT_BEHIND_HOURS } from "./page-freshness.js";
 import { z } from "zod";
 
 /**
@@ -395,7 +396,16 @@ export function describeSchedule(
 }
 
 export type Freshness = {
-  state: "fresh" | "late" | "loading" | "never" | "unscheduled" | "failed";
+  /** `copy`: declared a one-time copy, so its age is no fault. `quiet`: its loads pass and read nothing. */
+  state:
+    | "fresh"
+    | "late"
+    | "loading"
+    | "never"
+    | "unscheduled"
+    | "failed"
+    | "copy"
+    | "quiet";
   last_success_at: string | null;
   age_seconds: number | null;
   /** The newest planned load whose grace has passed: the newest good load should have reached it. */
@@ -408,7 +418,22 @@ export type Freshness = {
   failed_at: string | null;
   /** When the run that is loading the pipeline now started. */
   loading_since: string | null;
+  /** When rows last came, for `quiet` only. */
+  no_new_rows_since?: string;
 };
+
+/** What the catalog and the run history say of a pipeline beside its loads. */
+export type Standing = {
+  /** False when the warehouse holds no table a row ever reached. */
+  loaded: boolean;
+  /** Its pipeline.yml says it is a one-time copy. */
+  copy: boolean;
+  /** When rows last came, while its newest load read nothing; else null. */
+  silentSince: string | null;
+};
+
+/** A load that reads nothing is news only once a day's load would have shown. */
+const QUIET_AFTER = INPUT_BEHIND_HOURS * 60 * MINUTE;
 
 /** The grace for a planned load whose nearest planned times are known. */
 function graceAround(before: number, planned: number, after: number): number {
@@ -440,6 +465,11 @@ export function freshnessOf(
   now: number,
   latest: { status: string; run_id: string; at: string } | null = null,
   loadingSince: string | null = null,
+  { loaded, copy, silentSince }: Standing = {
+    loaded: true,
+    copy: false,
+    silentSince: null,
+  },
 ): Freshness {
   const age =
     lastSuccess === null
@@ -463,12 +493,24 @@ export function freshnessOf(
       failed_run_id: latest.run_id,
       failed_at: latest.at,
     };
-  if (lastSuccess === null)
-    return { ...base, state: loadingSince ? "loading" : "never" };
+  // A load that passed without a row, such as one that waits for its login, has
+  // not loaded the source.
+  if (lastSuccess === null || !loaded)
+    return {
+      ...base,
+      last_success_at: null,
+      age_seconds: null,
+      state: loadingSince ? "loading" : "never",
+    };
+  if (copy) return { ...base, state: "copy" };
+  const onTime = (state: "fresh" | "unscheduled") =>
+    silentSince !== null && now - Date.parse(silentSince) >= QUIET_AFTER
+      ? { state: "quiet" as const, no_new_rows_since: silentSince }
+      : { state };
   const loads = (schedules ?? []).filter(
     (schedule) => !schedule.example && loadsPipelines(schedule.job),
   );
-  if (!loads.length) return { ...base, state: "unscheduled" };
+  if (!loads.length) return { ...base, ...onTime("unscheduled") };
   // Judged by the newest planned load whose own grace has passed. The newest of
   // all would give every new one a fresh grace, so a pipeline planned each hour
   // would look on time for the first minutes of every hour, however long dead.
@@ -478,12 +520,14 @@ export function freshnessOf(
     )
     .sort((left, right) => right - left);
   const due = past.find((time) => now > time + graceFor(loads, time));
-  if (due === undefined) return { ...base, state: "fresh" };
+  if (due === undefined) return { ...base, ...onTime("fresh") };
   const grace = graceFor(loads, due);
   const late = Date.parse(lastSuccess) < due;
   return {
     ...base,
-    state: !late ? "fresh" : loadingSince ? "loading" : "late",
+    ...(!late
+      ? onTime("fresh")
+      : { state: loadingSince ? ("loading" as const) : ("late" as const) }),
     expected_after: new Date(due).toISOString(),
     grace_seconds: Math.round(grace / 1000),
   };

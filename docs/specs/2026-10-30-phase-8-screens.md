@@ -499,6 +499,9 @@ Reports, the Values page and Operations follow the same rules:
 - A line's unfinished last step is drawn solid like the rest of the line, with
   no legend key of its own: dashes and dots are kept for what a line is compared
   with. Its ring, tooltip and table row still say it is not whole.
+- A line over a window of days, such as the last 90 on a home tile, can also begin
+  inside its first week or month. That step gets the same ring, and its words say
+  how many of its days it holds: `(4 of 7 days)`.
 - A previous period is dashed and a plan dotted, each in its own legend entry
   with a swatch in its pattern, so they differ by pattern as well as colour: a
   colour-blind reader and a grey print still tell them apart.

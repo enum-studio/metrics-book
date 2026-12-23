@@ -9,6 +9,7 @@ import { type DatasetCatalog, notFound, ServiceError } from "./query.js";
 import type { QueryService } from "./query.js";
 import type { TagPolicies } from "./query-masking.js";
 import { createTargetAccess, type TargetAccess } from "./target-access.js";
+import { targetWaits } from "./target-waits.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
@@ -85,8 +86,17 @@ export const metricBudget = z.object({
    */
   owner_closed: z.boolean(),
 });
+const metricBudgetRead = metricBudget.extend({
+  /**
+   * A target the caller saves now is in the plan after the next good run, not
+   * minutes after saving: a run since the last good one was never served, or a
+   * rollback is. Always false for a caller who may not set it, since it tells
+   * how the last run went.
+   */
+  waits_for_run: z.boolean(),
+});
 export const metricOwnerRead = metricOwnersAnswer
-  .extend({ budget: metricBudget.nullable() })
+  .extend({ budget: metricBudgetRead.nullable() })
   .meta({ id: "MetricOwnerRead" });
 export const metricOwnersPage = z.object({
   metrics: z.array(metricOwnersAnswer.extend({ metric: z.string() })),
@@ -230,8 +240,8 @@ export async function openBudget(
   logger: Logger,
   person: Principal,
   metric: string,
-  budget: z.infer<typeof metricBudget> | null,
-): Promise<z.infer<typeof metricBudget> | null> {
+  budget: z.infer<typeof metricBudgetRead> | null,
+): Promise<z.infer<typeof metricBudgetRead> | null> {
   if (budget === null || !(budget.can_set || budget.owner_closed))
     return budget;
   const open = await targetAccess(person, metric).then(
@@ -243,7 +253,14 @@ export async function openBudget(
       return false;
     },
   );
-  return open ? budget : { ...budget, can_set: false, owner_closed: false };
+  return open
+    ? budget
+    : {
+        ...budget,
+        can_set: false,
+        owner_closed: false,
+        waits_for_run: false,
+      };
 }
 
 export function createMetricOwners(deps: {
@@ -443,9 +460,15 @@ export function createMetricOwners(deps: {
           const row = (await snapshots(client, person, [metric]))[0];
           if (!row) throw new Error("Owner snapshot missing");
           await readAudit(client, person, session, channel, requestId, metric);
+          const budget = await budgetOf(client, person, metric);
           return metricOwnerRead.parse({
             ...row,
-            budget: await budgetOf(client, person, metric),
+            budget: budget && {
+              ...budget,
+              waits_for_run:
+                budget.can_set &&
+                (await targetWaits(client, budget.record_type)),
+            },
           });
         },
         false,

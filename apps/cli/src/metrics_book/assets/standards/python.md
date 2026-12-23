@@ -13,8 +13,8 @@ template's sample data, and every project's `pipelines/` and `jobs/`.
 - A dependency is pinned exactly in the `pyproject.toml` of the package
   that uses it, and `uv.lock` is committed in the same change. DuckDB stays
   below 2 through the workspace constraint (`docs/specs/`, Versions).
-- `ruff==0.17.2` formats and lints, `mypy==2.4.0` checks types,
-  `pytest==9.1.1` runs tests. `mb fmt` and `mb check` run them for you.
+- `ruff==0.17.8` formats and lints, `mypy==2.5.0` checks types,
+  `pytest==9.2.0` runs tests. `mb fmt` and `mb check` run them for you.
 
 ## Style
 

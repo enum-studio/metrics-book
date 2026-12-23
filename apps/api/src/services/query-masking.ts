@@ -36,6 +36,11 @@ import {
   inputAqlTexts,
   type QueryTransforms,
 } from "../semantic/query-input.js";
+import {
+  raisingExpression,
+  type RowScopedExpression,
+} from "../semantic/row-scoped-aql.js";
+import { describedQuery } from "../semantic/described-query.js";
 import { AnfraError } from "../semantic/engine.js";
 import type { QueryColumn } from "../semantic/types.js";
 import { clipName } from "../semantic/plan-syntax.js";
@@ -1387,14 +1392,22 @@ type FieldTags = { tags: readonly string[]; unfit: readonly string[] };
  * The plan shows none of them, so a computed field can only take them from
  * the name its query writes. Without published own tags every tag counts.
  */
-const unplacedTags = (catalog: TagCatalog): ReadonlyMap<string, FieldTags> =>
-  fromCatalog(catalog, "unplaced_tags", () => {
+const unplacedTags = (catalog: TagCatalog) => tagsByName(catalog, false);
+/** The tags a measure or metric takes from a column it reads, likewise. */
+const columnTags = (catalog: TagCatalog) => tagsByName(catalog, true);
+const tagsByName = (
+  catalog: TagCatalog,
+  onColumn: boolean,
+): ReadonlyMap<string, FieldTags> =>
+  fromCatalog(catalog, onColumn ? "column_tags" : "unplaced_tags", () => {
     const found = new Map<string, { tags: Set<string>; unfit: Set<string> }>();
     for (const from of [catalog.fields, catalog.fieldsUnfit])
       for (const [field, tags] of from) {
         if (catalog.placed.has(field)) continue;
         const own = catalog.own.get(field);
-        const loose = own ? tags.filter((tag) => own.includes(tag)) : tags;
+        const loose = tags.filter(
+          (tag) => (own?.includes(tag) ?? true) !== onColumn,
+        );
         if (loose.length === 0) continue;
         const name = field.slice(field.indexOf(".") + 1);
         const into = found.get(name) ?? { tags: new Set(), unfit: new Set() };
@@ -1492,10 +1505,10 @@ type NamedTags = {
 function namedTags(
   catalog: TagCatalog,
   query: { aql: string; input: QueryTransforms | undefined } | undefined,
+  unplaced = unplacedTags(catalog),
 ): NamedTags {
   const tags = new Map<string, string>();
   const unfit = new Set<string>();
-  const unplaced = unplacedTags(catalog);
   if (unplaced.size === 0) return { tags, unfit };
   const texts = query && queryTexts(query);
   const words = fieldWords(catalog);
@@ -1725,6 +1738,24 @@ export type QueryMasking = {
    * catalog stands in for the tags of the models the plan would read.
    */
   passthrough(aql: string, input?: unknown): Promise<void>;
+  /**
+   * Refuses caller AQL or query input that can fail on a stored value while
+   * it names a field whose own tag hides its aggregates from the caller: the
+   * failure, or none, would tell on which side of a value it is. Runs after
+   * the plan and its outputs are proved, and before anfra runs it.
+   * `described` says whether `header` decided the outputs already: anfra's
+   * compile describes none of a pipeline's, so here each computed one is
+   * refused unless the tag allows its aggregates. `fromGit` are measures of the
+   * text the core copied from a definition, which may compute.
+   */
+  raising(
+    query: {
+      aql: string;
+      input: QueryTransforms | undefined;
+      fromGit?: readonly string[] | undefined;
+    },
+    described: boolean,
+  ): Promise<void>;
   /**
    * Puts the tags of each masked dimension the query names, and the catalog
    * places on no column, on the columns anfra compiles that dimension to, so
@@ -1989,6 +2020,59 @@ async function readMasking(
       )[0];
       if (policy) throw passthroughRefusal(call, policy);
     },
+    async raising({ aql, input, fromGit = [] }, described) {
+      const hiddenOf = async ({ tags, unfit }: NamedTags) => {
+        await decide(tags.keys());
+        return [...tags].flatMap(([tag, field]) => {
+          const policy = masked.get(tag);
+          const denied = policy?.mask === "deny" || unfit.has(tag);
+          return policy && (denied || policy.aggregates !== "allowed")
+            ? [{ field, policy, denied }]
+            : [];
+        });
+      };
+      const hidden = await hiddenOf(namedTags(catalog, { aql, input }));
+      // An output is decided before the run only where the compile's
+      // description is certain to be the answer's. A pipeline has none, and one
+      // of another statement may leave an output out. There a measure whose tag
+      // sits on a column it reads may stand beside nothing that can fail either.
+      const certain =
+        described &&
+        describedQuery(
+          aql,
+          input ? inputAqlTexts(input).map(({ text }) => text) : [],
+        ) !== undefined;
+      const late = certain
+        ? []
+        : await hiddenOf(
+            namedTags(catalog, { aql, input }, columnTags(catalog)),
+          );
+      if (hidden.length + late.length === 0) return;
+      if (!described && hidden.length > 0) {
+        if (lastPlan === undefined) throw notChecked("aql", masked);
+        if (!checked || checkedWith !== masked.size) await prove(lastPlan);
+        if (!checked) throw notChecked("aql", masked);
+        for (const { name, computed, aggregates } of checked)
+          for (const { policy, denied } of computed ? hidden : []) {
+            const allowed = ALLOWED_AGGREGATES[policy.aggregates];
+            if (denied) throw refusal("masked_field_denied", name, policy);
+            if (
+              aggregates.length === 0 ||
+              !aggregates.every((fn) => allowed.has(fn))
+            )
+              throw refusal("masked_field_use", name, policy);
+          }
+      }
+      // A number stands for each measure from git, as a metric's name would.
+      const own = fromGit.reduce(
+        (text, part) => text.replaceAll(part, "n: 0"),
+        aql,
+      );
+      const found = raisingExpression(own, input);
+      const [first] = [...hidden, ...late];
+      if (found && first)
+        throw raisingRefusal(found, first.field, first.policy);
+    },
     async place(query, compile) {
       if (catalog.unread.size === 0) return;
       const texts = queryTexts(query);
@@ -2042,8 +2126,30 @@ async function readMasking(
       if (masked.size > 0) await prove(sql);
     },
     async header(answered, fields, query) {
+      // Described by another statement of the query, or under a name the query
+      // declares itself: then the column is the query's own, and carries every
+      // tag it may hold.
+      const own =
+        query &&
+        describedQuery(
+          query.aql,
+          query.input ? inputAqlTexts(query.input).map(({ text }) => text) : [],
+        );
+      const described = answered.map((column) =>
+        query && (own?.has(fold(column.fieldName)) ?? true)
+          ? {
+              ...column,
+              adhoc: true,
+              // The model too is another statement's.
+              ...(!own && { modelId: undefined }),
+              // No dataset metric either, whatever its name.
+              isMeasure:
+                column.isMeasure || !own || column.modelId === undefined,
+            }
+          : column,
+      );
       const written =
-        query === undefined
+        query === undefined || !own
           ? undefined
           : filteredMetrics(query.aql, query.input);
       // A listed metric limited by its conditions, where anfra says the
@@ -2051,7 +2157,7 @@ async function readMasking(
       // metric's own query describes its output, so it carries the metric's
       // tags, and denies those that do not fit it.
       const filtered = new Map<string, FilteredMetric & { as: QueryColumn }>();
-      const columns = answered.map((column) => {
+      const columns = described.map((column) => {
         const found = written?.get(column.name);
         if (
           found === undefined ||
@@ -2148,6 +2254,10 @@ async function readMasking(
       if (masked.size === 0) return;
       if (!checked || checkedWith !== masked.size) await prove(plan);
       if (!checked) throw notChecked(fields[0] ?? "aql", masked);
+      // An output that decided which rows there are is one of the answer's.
+      const names = new Set(fields.map(planName));
+      if (checked.some((each) => each.kept && !names.has(fold(each.name))))
+        throw notChecked(fields[0] ?? "aql", masked);
       // Spec decision 4 holds for semantic tags too: each masked tag of a
       // field goes onto the columns whose values reach its output, and the
       // plan is proved again, so a filter or sort on it is refused. A field
@@ -2634,6 +2744,24 @@ const passthroughRefusal = (call: PassthroughCall, policy: TagPolicy) =>
       rule: `While a tag is masked for you, caller AQL and query input may not call sql_*, agg_* or ai_* functions: they paste native SQL that can read a masked column no field names. ${policy.tag}: ${policy.description ?? "no description is published"}.`,
       suggestion:
         "use AQL functions instead; anfra's SQL passthrough functions are refused while a column this query reads is masked for you",
+    },
+  );
+
+const raisingRefusal = (
+  found: RowScopedExpression,
+  field: string,
+  policy: TagPolicy,
+) =>
+  new ServiceError(
+    403,
+    "masked_field_use",
+    `${found.field} uses ${found.construct}, which can fail on a stored value, in a query that names ${field}, which carries the policy tag ${policy.tag} and is masked for you.`,
+    undefined,
+    {
+      field,
+      value: policy.tag,
+      rule: `${policy.tag}: ${policy.description ?? "no description is published"}. Its aggregates are ${policy.aggregates}, so a query that names ${field} may hold only field and metric references, comparisons, numbers under 10^15 with at most six decimal places, and functions that cannot fail on a stored value: a failure would tell the value.`,
+      suggestion: `Leave ${field} out of the query, or ${found.construct}. A computation belongs in a definition in git.`,
     },
   );
 

@@ -40,7 +40,7 @@ const blockFilters = z
     z.union([z.string().max(1024), z.array(z.string().max(1024)).max(100)]),
   )
   .refine((filters) => Object.keys(filters).length <= 32, {
-    message: "At most 32 filters.",
+    error: "At most 32 filters.",
   });
 
 const savedKind = z.enum(SAVED_KINDS);
@@ -68,12 +68,12 @@ export const folderPatch = z
     index: z.number().int().min(0).max(1_000).optional(),
   })
   .refine((patch) => Object.keys(patch).length > 0, {
-    message: "Send at least one of name, parent_id, position and index.",
+    error: "Send at least one of name, parent_id, position and index.",
   })
   .refine(
     (patch) => patch.position === undefined || patch.index === undefined,
     {
-      message: "Send position or index, not both.",
+      error: "Send position or index, not both.",
     },
   );
 /** A block of a page, put in the person's space (spec Y1). */
@@ -102,7 +102,7 @@ export const itemPatch = z
       patch.folder_id !== undefined ||
       patch.index !== undefined ||
       patch.name !== undefined,
-    { message: "Send at least one of folder_id, index and name." },
+    { error: "Send at least one of folder_id, index and name." },
   );
 export const folderId = z.strictObject({ id: z.uuid() });
 export const stateQuery = z.strictObject({

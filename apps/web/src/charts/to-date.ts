@@ -1,5 +1,6 @@
 import type { ValuesAnswer } from "@metrics-book/charts";
 import {
+  heldDays,
   unfinishedWords,
   type PageFilters,
   type TrendGrain,
@@ -13,12 +14,50 @@ export type ToDate = {
   words: string;
 };
 
+/** Every step of a line that is not whole: at most its first and its last. */
+export type PartSteps = ToDate | readonly ToDate[] | undefined;
+
+export const partSteps = (steps: PartSteps): readonly ToDate[] =>
+  steps === undefined ? [] : "category" in steps ? [steps] : steps;
+
 /** A date as a person reads it, with the words of the step it may be the start of. */
-export const withToDate = (
-  date: string,
-  category: string,
-  toDate: ToDate | undefined,
-) => (toDate?.category === category ? `${date} ${toDate.words}` : date);
+export function withToDate(date: string, category: string, steps: PartSteps) {
+  const part = partSteps(steps).find((step) => step.category === category);
+  return part === undefined ? date : `${date} ${part.words}`;
+}
+
+/**
+ * The steps of a metric's values that the api marks as not whole. A window of
+ * days, such as the last 90, can begin inside its first week or month, which
+ * then says how many of its days it holds, as a trend's does.
+ */
+export function valuesPartSteps(
+  answer: Pick<ValuesAnswer, "from" | "to" | "grain" | "series">,
+  today: string,
+): readonly ToDate[] {
+  const points =
+    answer.series.find((each) => each.name === "current")?.points ?? [];
+  const first = points[0];
+  const last = valuesToDate(answer, today);
+  const cut =
+    first?.partial === true &&
+    points.length > 1 &&
+    first.start.slice(0, 10) < answer.from;
+  return [
+    ...(cut
+      ? [
+          {
+            category: first.start,
+            words: heldDays(first.start, answer.grain, {
+              start: answer.from,
+              end: answer.to,
+            }),
+          },
+        ]
+      : []),
+    ...(last === undefined ? [] : [last]),
+  ];
+}
 
 /**
  * The last step of a metric's values where the api marks it as not whole. Its

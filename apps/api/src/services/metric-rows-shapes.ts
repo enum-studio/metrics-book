@@ -34,7 +34,7 @@ export const rowsFilter = z.discriminatedUnion("operator", [
       values: z.tuple([z.string().regex(DAY), z.string().regex(DAY)]),
     })
     .refine(({ values: [from, to] }) => from <= to, {
-      message: "The first day is not after the last.",
+      error: "The first day is not after the last.",
       path: ["values"],
     }),
 ]);

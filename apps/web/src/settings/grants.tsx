@@ -91,7 +91,7 @@ export function Grants({
                           <ConfirmButton
                             label="Disconnect"
                             name={`Disconnect ${name.slice(0, 64)}`}
-                            question={`Disconnect ${name.slice(0, 64)} for ${grant.person.email}? It loses access right away and must connect again.`}
+                            question={`Disconnect ${name.slice(0, 64)} for ${grant.person.email}? It loses access right away and must connect again.${grant.kind === "cli" ? " Every command line sign-in approved in the same browser session ends with it." : ""}`}
                             confirm="Disconnect"
                             disabled={revoke.isPending}
                             onConfirm={() => {

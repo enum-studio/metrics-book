@@ -397,12 +397,15 @@ describe("revoking a CLI sign-in", () => {
     });
 
   /** What `mb login` does before the poll: a code, and a person approving it in a browser. */
-  async function approveCli(person: Awaited<ReturnType<typeof signIn>>) {
+  async function approveCli(
+    person: Awaited<ReturnType<typeof signIn>>,
+    scope = SCOPE,
+  ) {
     const started = await json(
       await form({
         path: "/api/auth/device/code",
         client_id: CLI_CLIENT_ID,
-        scope: SCOPE,
+        scope,
         resource: API,
       }),
     );
@@ -467,6 +470,261 @@ describe("revoking a CLI sign-in", () => {
     expect((await whoami(theirs.access)).status).toBe(200);
     expect((await mcp(connector.accessToken)).status).toBe(200);
   });
+
+  type Grant = {
+    id: string;
+    scopes: string[];
+    created_at: string;
+    expires_at: string;
+    person: { email: string };
+  };
+  const cliGrants = async (answer: Response, email: string) => {
+    expect(answer.status).toBe(200);
+    return ((await json(answer)).connections as (Grant & { kind: string })[])
+      .filter((each) => each.kind === "cli" && each.person.email === email)
+      .sort((a, b) => a.scopes.length - b.scopes.length);
+  };
+  const ownGrants = async (person: Awaited<ReturnType<typeof signIn>>) =>
+    cliGrants(
+      await send("/api/v1/me/connections", {
+        headers: { cookie: person.cookie, origin: BASE },
+      }),
+      person.email,
+    );
+
+  it.each(["access:write", "ops:write", "secrets:read"])(
+    "lists a grant of %s until it ends, to an admin and to its person, and without its token",
+    async (scope) => {
+      const person = await signIn(["admin"]);
+      const issued = await json(
+        await pollCli(
+          (await approveCli(person, `metrics:read ${scope}`)).deviceCode,
+        ),
+      );
+      const access = String(issued.access_token);
+      const other = await signIn(["admin"]);
+      const [listed, ...more] = await cliGrants(
+        await asAdmin("/connections"),
+        person.email,
+      );
+      if (listed === undefined) throw new Error("the grant is not listed");
+      expect(more).toEqual([]);
+      expect(await ownGrants(person)).toMatchObject([{ id: listed.id }]);
+      expect(await ownGrants(other)).toEqual([]);
+      expect([...listed.scopes].sort()).toEqual(["metrics:read", scope].sort());
+      const claims = decodeJwt(access);
+      expect(typeof claims.sid).toBe("string");
+      expect(
+        Math.abs(Date.parse(listed.expires_at) / 1000 - Number(claims.exp)),
+      ).toBeLessThan(5);
+      const { rows } = await migrator.query<Record<string, unknown>>(
+        "select t.* from oauth_access_token t where 'cli_' || t.id = $1",
+        [listed.id],
+      );
+      expect(rows).toHaveLength(1);
+      const text = JSON.stringify([rows, listed]);
+      expect(text).not.toContain(access);
+      for (const encoding of ["hex", "base64", "base64url"] as const)
+        expect(text).not.toContain(
+          createHash("sha256").update(access).digest(encoding),
+        );
+      expect(JSON.stringify(listed)).not.toContain(String(claims.sid));
+
+      // Past its hour it is off the list, and the next grant takes its row away.
+      await migrator.query(
+        `update oauth_access_token set expires_at = now() at time zone 'utc' - interval '1 second'
+         where 'cli_' || id = $1`,
+        [listed.id],
+      );
+      expect(await ownGrants(person)).toEqual([]);
+      const again = await pollCli(
+        (await approveCli(person, `metrics:read ${scope}`)).deviceCode,
+      );
+      expect(again.status).toBe(200);
+      const left = await migrator.query<{ id: string }>(
+        'select t.id from oauth_access_token t join "user" u on u.id = t.user_id where lower(u.email) = lower($1)',
+        [person.email],
+      );
+      expect(left.rowCount).toBe(1);
+      expect(`cli_${String(left.rows[0]?.id)}`).not.toBe(listed.id);
+    },
+  );
+
+  it.each(["an admin", "its own person"])(
+    "ends a grant for an hour when %s revokes it, and every CLI sign-in its session approved",
+    async (by) => {
+      const person = await signIn(["admin"]);
+      const lasting = await signInCli(person);
+      const issued = await json(
+        await pollCli(
+          (await approveCli(person, "metrics:read access:write")).deviceCode,
+        ),
+      );
+      const access = String(issued.access_token);
+      const theirs = await signInCli(await signIn());
+      expect((await whoami(access)).status).toBe(200);
+      const listed = (await ownGrants(person)).find(({ scopes }) =>
+        scopes.includes("access:write"),
+      );
+      const id = String(listed?.id);
+      const path = `/api/v1/me/connections/${id}`;
+      // Nobody else's own list ends it.
+      const stranger = await signIn();
+      expect(
+        (
+          await send(path, {
+            method: "DELETE",
+            headers: { cookie: stranger.cookie, origin: BASE },
+          })
+        ).status,
+      ).toBe(404);
+      expect((await whoami(access)).status).toBe(200);
+      const revoked =
+        by === "an admin"
+          ? await asAdmin(`/connections/${id}`, "DELETE")
+          : await send(path, {
+              method: "DELETE",
+              headers: { cookie: person.cookie, origin: BASE },
+            });
+      expect(revoked.status).toBe(200);
+      expect((await whoami(access)).status).toBe(401);
+      expect((await whoami(lasting.access)).status).toBe(401);
+      expect((await whoami(theirs.access)).status).toBe(200);
+      expect(await ownGrants(person)).toEqual([]);
+    },
+  );
+
+  it("takes a grant for an hour off the list with the browser session that approved it", async () => {
+    const person = await signIn(["admin"]);
+    const issued = await json(
+      await pollCli(
+        (await approveCli(person, "metrics:read access:write")).deviceCode,
+      ),
+    );
+    expect(await ownGrants(person)).toHaveLength(1);
+    const out = await send("/api/auth/sign-out", {
+      method: "POST",
+      headers: {
+        cookie: person.cookie,
+        origin: BASE,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(out.status).toBe(200);
+    expect((await whoami(String(issued.access_token))).status).toBe(401);
+    expect(
+      await cliGrants(await asAdmin("/connections"), person.email),
+    ).toEqual([]);
+  });
+
+  it("lists a grant for an hour no longer than the session it hangs on", async () => {
+    const person = await signIn(["admin"]);
+    const issued = await json(
+      await pollCli(
+        (await approveCli(person, "metrics:read access:write")).deviceCode,
+      ),
+    );
+    const { sid } = decodeJwt(String(issued.access_token));
+    const ends = (interval: string) =>
+      migrator.query(
+        "update session set expires_at = now() at time zone 'utc' + $2::interval where id = $1",
+        [sid, interval],
+      );
+    await ends("10 minutes");
+    const [listed] = await cliGrants(
+      await asAdmin("/connections"),
+      person.email,
+    );
+    const left = Date.parse(String(listed?.expires_at)) - Date.now();
+    expect(left).toBeGreaterThan(9 * 60_000);
+    expect(left).toBeLessThanOrEqual(10 * 60_000 + 5_000);
+    await ends("-1 second");
+    expect(
+      await cliGrants(await asAdmin("/connections"), person.email),
+    ).toEqual([]);
+  });
+
+  it.each(["metrics:read access:write", SCOPE])(
+    "ends the session when its person signs out while a grant of %s is being issued",
+    async (scope) => {
+      const person = await signIn(["admin"]);
+      const { deviceCode, userCode } = await approveCli(person, scope);
+      await migrator.query(
+        "update device_code set last_polled_at = null where user_code = $1",
+        [userCode],
+      );
+      const holder = await migrator.connect();
+      /** Waits until a connection waits for one of these, and gives its pid. */
+      const behind = async (pids: number[]) => {
+        const waiting = async () =>
+          (
+            await migrator.query<{ pid: number }>(
+              "select pid from pg_stat_activity where pg_blocking_pids(pid) && $1::int[] and pid <> all($1::int[])",
+              [pids],
+            )
+          ).rows[0]?.pid;
+        let pid: number | undefined;
+        await expect
+          .poll(
+            async () => {
+              pid = await waiting();
+              return pid;
+            },
+            { timeout: 10_000, interval: 25 },
+          )
+          .toBeDefined();
+        return pid ?? 0;
+      };
+      let polled: Promise<Response> | undefined;
+      let out: Promise<Response> | undefined;
+      try {
+        const { rows } = await holder.query<{ pid: number }>(
+          "select pg_backend_pid() as pid",
+        );
+        const first = rows[0]?.pid ?? 0;
+        await holder.query("begin");
+        // The issuance stops at the code, between the session and the tokens.
+        await holder.query(
+          "select id from device_code where user_code = $1 for update",
+          [userCode],
+        );
+        polled = Promise.resolve(
+          form({
+            client_id: CLI_CLIENT_ID,
+            resource: API,
+            grant_type: DEVICE_GRANT,
+            device_code: deviceCode,
+          }),
+        );
+        const issuing = await behind([first]);
+        out = Promise.resolve(
+          send("/api/auth/sign-out", {
+            method: "POST",
+            headers: {
+              cookie: person.cookie,
+              origin: BASE,
+              "content-type": "application/json",
+            },
+            body: "{}",
+          }),
+        );
+        await behind([first, issuing]);
+      } finally {
+        await holder.query("rollback");
+        holder.release();
+      }
+      const [issued, signedOut] = await Promise.all([polled, out]);
+      expect(signedOut.status).toBe(200);
+      expect(issued.status).toBe(200);
+      const token = String((await json(issued)).access_token);
+      const left = await migrator.query("select 1 from session where id = $1", [
+        decodeJwt(token).sid,
+      ]);
+      expect(left.rowCount).toBe(0);
+      expect((await whoami(token)).status).toBe(401);
+    },
+  );
 
   it("waits for the person's barrier before consuming an approved device code", async () => {
     const person = await signIn();
@@ -553,6 +811,60 @@ describe("revoking a CLI sign-in", () => {
     ).toEqual([]);
   });
 
+  it("issues nothing when the browser session ends while the exchange waits for the person", async () => {
+    const person = await signIn();
+    const { deviceCode, userCode } = await approveCli(person);
+    const { rows } = await migrator.query<{ id: string; user_id: string }>(
+      "select session_id as id,user_id from device_code where user_code = $1",
+      [userCode],
+    );
+    const [session] = rows;
+    const holder = await migrator.connect();
+    let polled: Promise<Response> | undefined;
+    try {
+      const { rows: pids } = await holder.query<{ pid: number }>(
+        "select pg_backend_pid() as pid",
+      );
+      await holder.query("begin");
+      await holder.query('select id from "user" where id=$1 for update', [
+        session?.user_id,
+      ]);
+      polled = Promise.resolve(pollCli(deviceCode));
+      await expect
+        .poll(
+          async () =>
+            (
+              await migrator.query(
+                "select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))",
+                [pids[0]?.pid],
+              )
+            ).rowCount,
+          { timeout: 10_000, interval: 25 },
+        )
+        .toBeGreaterThan(0);
+      await migrator.query("delete from session where id=$1", [session?.id]);
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+    const answer = await polled;
+    expect(answer.status).toBe(400);
+    expect(await json(answer)).toMatchObject({
+      error: "invalid_grant",
+      error_description:
+        "Sign in again: the browser session that approved this has ended.",
+    });
+    for (const table of ["oauth_access_token", "oauth_refresh_token"])
+      expect(
+        (
+          await migrator.query(`select 1 from ${table} where user_id=$1`, [
+            session?.user_id,
+          ])
+        ).rowCount,
+        table,
+      ).toBe(0);
+  });
+
   it("waits for held issuance to commit before revoking every issued token", async () => {
     const person = await signIn();
     await signInCli(person);
@@ -570,8 +882,8 @@ describe("revoking a CLI sign-in", () => {
       [second.userCode],
     );
 
-    // The exchange holds the person row while its token INSERT waits for the
-    // session row. Revocation must wait for that issuance transaction to commit.
+    // The exchange holds the person row while it waits for the session row, before
+    // it claims the code. Revocation must wait for that transaction to commit.
     const holder = await migrator.connect();
     await holder.query("begin");
     await holder.query("select 1 from session where id = $1 for update", [
@@ -606,7 +918,7 @@ describe("revoking a CLI sign-in", () => {
       holder.release();
     }
     // Revocation follows issuance commit and kills both tokens from the held
-    // exchange, including the refresh token created before revocation resumed.
+    // exchange, including the refresh token issued before revocation resumed.
     const answer = await polled;
     expect(answer.status).toBe(200);
     const revoked = await revoking;

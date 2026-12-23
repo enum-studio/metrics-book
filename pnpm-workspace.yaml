@@ -37,8 +37,9 @@ overrides:
   # 0.18 and its dev-server advisory (GHSA-67mh-4wv8-2f99). drizzle-kit only
   # transforms TypeScript, which 0.25 does the same way.
   "@esbuild-kit/core-utils>esbuild": 0.25.12
-  # better-auth pins @better-auth/utils 0.5.0, the adapters' peer range took
-  # 0.5.1, and @better-auth/core was built twice with its request state split.
+  # better-auth 1.7.12 pinned @better-auth/utils 0.5.0, the adapters' peer range
+  # took 0.5.1, and @better-auth/core was built twice with its request state
+  # split. 1.7.16 pins 0.5.1 itself; this line still keeps every copy on 0.5.0.
   "@better-auth/utils": 0.5.0
   # GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and GHSA-9j36-46c5-8qff are
   # fixed in css-what 8.1.0. svgo 4.1, which astro runs for the docs and the
@@ -46,3 +47,7 @@ overrides:
   # and the selector enums svgo reads, with the same values; it drops only the
   # CommonJS build, and svgo imports it as an ES module.
   "css-what@<8.1.0": 8.1.0
+  # Six advisories in domutils (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr and
+  # four more) are fixed in 4.1.0. svgo 4.1, its newest, pins css-select 6,
+  # which pins domutils 3. css-select 7 takes domutils 4 and css-what 8.
+  "css-select@<7.0.0": 7.0.0

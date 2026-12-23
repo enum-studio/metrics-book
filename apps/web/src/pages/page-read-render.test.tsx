@@ -654,6 +654,73 @@ it("leaves out a tile that cannot apply to the entity and names it under the til
   }
 });
 
+it("keeps the tile of a metric without a date, whose number was never read", async () => {
+  const page = await openPage({
+    blocks: [
+      {
+        kpi_tiles: {
+          metrics: [
+            SALES,
+            {
+              ...ORDERS,
+              applies_when: { field: "partners.has_shop", values: [true] },
+            },
+          ],
+        },
+      },
+    ],
+    page: {
+      parameter: { name: "partner", dimension: "partners.id", value: "P-1" },
+      header: { dataset: "shop", facts: [], applies: ["partners.has_shop"] },
+      metric_descriptors: {
+        viewer: "person:viewer",
+        items: {
+          "shop.net_sales": { ...DESCRIBED, label: "Net sales" },
+          "shop.orders": { ...DESCRIBED, label: "Orders", values: null },
+        },
+      },
+    },
+    seed: (client) => {
+      client.setQueryDefaults(["pages", "header"], { enabled: true });
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  await page.write(
+    [
+      line({
+        block: "0.0",
+        part: "tile:0:current",
+        answer: answer(100),
+      }),
+      line({ block: "0.0", part: "tile:0:comparison", answer: answer(80) }),
+      line({
+        block: HEADER_BLOCK,
+        part: partNames.entity,
+        answer: {
+          ...answer(0),
+          columns: [],
+          result: {
+            fields: ["entity_key", "value_0"],
+            records: [["P-1", false]],
+          },
+        },
+      }),
+      line({ done: true, queries: 3 }),
+    ].join(""),
+  );
+  await vi.waitFor(() => {
+    expect(document.querySelector("[data-loading]")).toBeNull();
+    expect(
+      [...document.querySelectorAll("[data-kpi-label]")].map(
+        (label) => label.textContent,
+      ),
+    ).toEqual(["Net sales", "Orders"]);
+  });
+  expect(document.querySelector("[data-tiles-left-out]")).toBeNull();
+});
+
 it("draws an alerts block from the read's alerts line, never asking on its own", async () => {
   const page = await openPage({
     blocks: [{ alerts: { rules: ["sales_down"] } }],

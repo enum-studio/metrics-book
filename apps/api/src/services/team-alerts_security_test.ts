@@ -63,7 +63,11 @@ const app = createApp({
   gitSha: "test",
   teamAlerts: service,
   alertEditors: editors,
-  personalAlerts: createPersonalAlerts({ ...deps, available: ["inbox"] }),
+  personalAlerts: createPersonalAlerts({
+    ...deps,
+    available: ["inbox"],
+    limiter: { reserve: () => Promise.resolve({ allowed: true }) },
+  }),
 });
 const people: Record<string, { cookie: string; principal: Principal }> = {};
 let id: string;
