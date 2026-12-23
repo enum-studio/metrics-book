@@ -14,7 +14,7 @@ template's sample data, and every project's `pipelines/` and `jobs/`.
   that uses it, and `uv.lock` is committed in the same change. DuckDB stays
   below 2 through the workspace constraint (`docs/specs/`, Versions).
 - `ruff==0.17.2` formats and lints, `mypy==2.4.0` checks types,
-  `pytest==9.1.1` runs tests. `mb fmt` and `mb check` run them for you.
+  `pytest==9.2.0` runs tests. `mb fmt` and `mb check` run them for you.
 
 ## Style
 

@@ -51,6 +51,9 @@ export default defineConfig({
   outDir: "dist",
   trailingSlash: "always",
   devToolbar: { enabled: false },
+  // Starlight set this itself until 0.43. src/styles/docs.css counts on its
+  // styles having no weight of their own.
+  scopedStyleStrategy: "where",
   integrations: [
     starlight({
       title: "Metrics Book",

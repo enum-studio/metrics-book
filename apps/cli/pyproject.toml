@@ -6,16 +6,16 @@ readme = "PYPI.md"
 requires-python = ">=3.13.10,<3.14"
 license = "Apache-2.0"
 dependencies = [
-  "psycopg[binary]==3.3.6",
+  "psycopg[binary]==3.3.10",
   "typer==0.27.3",
-  "httpx==0.28.1",
-  "packaging==26.3",
+  "httpx==0.29.0",
+  "packaging==26.4",
   # The browser and the api validate report image URLs with WHATWG rules.
-  "ada-url==4.0.0",
-  "markdown-it-py==4.2.0",
+  "ada-url==4.1.2",
+  "markdown-it-py==4.4.0",
   "pyyaml>=6.0.3,<7",
   "jsonschema==4.26.0",
-  "cryptography==50.0.0",
+  "cryptography==51.0.1",
   # The checks run these from the environment mb runs in, so a project without
   # a uv workspace has them. Exact pins: a new rule is a reviewed change.
   "ruff==0.17.2",
@@ -41,7 +41,7 @@ dependencies = [
   "resvg-py==0.5.0",
   # The CLDR locales a brand's `locale` is checked against (metrics_book.brand.check).
   # Already in the lock through dbt-core; pinned here because mb imports it.
-  "babel==2.18.0",
+  "babel==2.19.0",
   # Project checks use the same cron parser as the runner.
   # Already in the lock through dlt; pinned here because mb imports it.
   "croniter==6.2.4",

@@ -14,16 +14,16 @@ dependencies = [
   "dbt-duckdb==1.11.0",
   "dbt-postgres==1.11.0",
   "sqlglot==30.24.0",
-  "psycopg[binary]==3.3.6",
+  "psycopg[binary]==3.3.10",
   "typer==0.27.3",
-  "httpx==0.28.1",
+  "httpx==0.29.0",
   "h11==0.16.0",
-  "certifi==2026.10.23",
+  "certifi==2026.11.20",
   "croniter==6.2.4",
-  "playwright==1.64.1",
+  "playwright==1.66.1",
   "pillow==13.0.0",
   "python-pptx==1.0.2",
-  "regex==2026.9.29",
+  "regex==2026.12.19",
   "pmtiles==3.8.2",
 ]
 
@@ -31,7 +31,7 @@ dependencies = [
 bigquery = [
   "metrics-book[bigquery]",
   "dlt[bigquery]==1.31.0",
-  "google-cloud-bigquery==3.47.0",
+  "google-cloud-bigquery==3.47.2",
 ]
 snowflake = [
   "metrics-book[snowflake]",
