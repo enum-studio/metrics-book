@@ -741,8 +741,10 @@ join, from many rows to one: in `daily | where(countries.code == 'DK')`, with a
 two-way join from targets to dates, anfra lists the days from any rows that
 connect dates and countries. The query's other filters and the dataset's row
 rules count as such conditions. A breakdown on a model outside the list belongs
-to it: anfra lists the pairs of a month and a country together. A one-to-one
-join carries a filter both ways, whatever direction is written.
+to it: anfra lists the pairs of a month and a country together. For a metric
+that lists nothing, a filter can still pick which rows of the breakdown are
+shown; each number stays the same, so "no effect" holds. A one-to-one join
+carries a filter both ways, whatever direction is written.
 
 The rule never sees the query's literal, so it needs no special case for another
 value or an `or`. It executes no SQL, compares no numbers and reads no
