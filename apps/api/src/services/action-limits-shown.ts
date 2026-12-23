@@ -42,6 +42,8 @@ const most = z.object({ op: z.enum(["<", "<="]), value: z.number() });
 /** What a person may do with an action, before anything is typed. */
 export const actionLimits = z.object({
   action: z.string(),
+  /** The action's own `summary`, fixed words from its file. */
+  summary: z.string().optional(),
   /** False where no value could pass: this person cannot do it, or not on this row. */
   allowed: z.boolean(),
   /** All of them must hold. */
@@ -469,6 +471,7 @@ export function limitsAnswer(
   ];
   return {
     action: action.name,
+    ...(action.summary !== undefined && { summary: action.summary }),
     allowed: passes,
     limits: shown,
     more_rules: more,

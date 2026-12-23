@@ -720,6 +720,13 @@ const field = z
 export const action = z.strictObject({
   name,
   label: name,
+  /** Fixed words shown above the button; they change no decision. */
+  summary: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]+$/u)
+    .optional(),
   entity: name,
   fields: z.array(field),
   target: z.union([
@@ -1285,6 +1292,7 @@ const declaredAction = action.extend({
 export const offeredAction = declaredAction.pick({
   name: true,
   label: true,
+  summary: true,
   entity: true,
   fields: true,
   target: true,

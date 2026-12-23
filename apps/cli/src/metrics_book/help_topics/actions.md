@@ -47,6 +47,20 @@ result:
 roles: [buyer]
 ```
 
+## The line above the button
+
+`summary:` is optional: fixed words a person reads above the button before they press,
+such as what happens and whether it can be undone.
+
+```yaml
+summary: The money goes back to the customer's card. This cannot be undone.
+```
+
+One line of plain text, at most 200 characters. No name is filled in, so `mb check`
+refuses `{` and `}`, and a second line. It is shown and is never a safeguard: it changes
+no decision. A delete still asks with the api's own words. `mb actions show` prints it,
+and `mb actions list --json` carries it.
+
 ## Who may do it to what
 
 An update, a delete and a read with an `entity` start from a row, so the person's row

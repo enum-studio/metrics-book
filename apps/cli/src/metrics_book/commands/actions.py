@@ -390,6 +390,8 @@ def show(
 ) -> None:
     """Say what you may do with an action, before you try: "amount at most 1,000 EUR".
 
+    The action's `summary`, where it has one, is printed above the limits.
+
     Asks the running stack with your own sign-in, and answers for you, through the
     command line: a policy may allow more or less in the browser. It runs nothing
     and is audited. `limits` are conditions that must all hold. `more_rules` says
@@ -418,13 +420,17 @@ def show(
     result = remote_result(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
-    said = reply.data.get("text") if isinstance(reply.data, dict) else None
+    shown = reply.data if isinstance(reply.data, dict) else {}
+    # A unit or a value of a list may come from the warehouse.
+    lines = (
+        "".join(each for each in str(shown.get(key) or "") if each.isprintable())
+        for key in ("summary", "text")
+    )
     emit(
         "actions show",
         result,
         json_output=json_output,
-        # A unit or a value of a list may come from the warehouse.
-        text="".join(each for each in str(said or "") if each.isprintable()),
+        text="\n".join(line for line in lines if line),
     )
 
 

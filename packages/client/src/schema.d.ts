@@ -5289,6 +5289,7 @@ export interface operations {
             }[];
             more_rules: boolean;
             presses_left: number | null;
+            summary?: string;
             text: string;
           };
         };
@@ -25521,6 +25522,7 @@ export interface operations {
               roles: "everyone" | string[];
               /** @constant */
               starts_from?: "nothing";
+              summary?: string;
               target:
                 | {
                     /** @constant */
