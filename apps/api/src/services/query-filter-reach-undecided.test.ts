@@ -472,6 +472,39 @@ describe("a metric that switches its joins", () => {
       "returns | group(rates.rate, dates.month) | select(a: returns.cost) | sum(a)",
       "orders.channel",
     ],
+    ...[
+      "month_num(dates.date_id) == 12",
+      "never_heard_of(dates.month) == 'a'",
+    ].map((compared): [string, string, string] => [
+      `a condition over two models with ${compared}`,
+      `returns.cost | where(${compared} and rates.rate > 1)`,
+      "orders.channel",
+    ]),
+    [
+      "a window over fields of two models",
+      "window_sum(returns.cost, order: dates.month, partition: rates.rate)",
+      "orders.channel",
+    ],
+    [
+      "a rank beside a field of another model",
+      "dates | where(rank(order: dates.month) == 1 and rates.rate > 1) | count(dates.date_id)",
+      "orders.channel",
+    ],
+    [
+      "a list inside a list",
+      "unique(rates.rate) | select(a: count(unique(dates.month))) | avg(a)",
+      "orders.channel",
+    ],
+    [
+      "a last month inside a list",
+      "unique(rates.rate) | select(a: returns.cost | where(dates.month == max(dates.month))) | sum(a)",
+      "orders.channel",
+    ],
+    [
+      "a sum over fields of two models",
+      "sum(rates.rate * returns.reason)",
+      "orders.channel",
+    ],
     [
       "a field compared with another model's aggregate",
       "returns.cost | where(orders.channel == min(rates.rate))",

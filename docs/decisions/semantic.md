@@ -727,13 +727,15 @@ does a bare model, as in `orders | group(dates.day) | select(...)`. A filter tha
 reaches only such rows, on the metric's joins or on the dataset's, is left
 undecided.
 
-A metric that lists rows across several models never says "no effect". anfra
-0.28.0 joins those models through whatever model connects them, so a filter on
-that one counts too. Such a list is one condition over fields of several, as in
-`where(dates.month == 'a' and orders.channel == 'b')`, conditions on several
-beside an aggregate, and a `group` or `unique` over several. Two plain conditions
-side by side, `where(a, b)`, are none. A one-to-one join carries a filter both
-ways, whatever direction is written.
+A metric that lists rows by fields of several models never says "no effect".
+anfra 0.28.0 joins those models through whatever model connects them, so a
+filter on that one counts too. The models are counted over the whole metric:
+those one condition compares, as in `where(dates.month == 'a' and orders.channel
+== 'b')`, those a `group` or `unique` names, those beside an aggregate in a
+condition, and those any function names that the rule does not know, such as a
+window function. So a function anfra adds later is a list until the rule learns
+it. Plain conditions side by side, `where(a, b)`, are none. A one-to-one join
+carries a filter both ways, whatever direction is written.
 
 The rule never sees the query's literal, so it needs no special case for another
 value or an `or`. It executes no SQL, compares no numbers and reads no
