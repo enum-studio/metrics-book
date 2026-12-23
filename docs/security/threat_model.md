@@ -6090,7 +6090,23 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
 - **Semantic tags.** At the stream header the api places each masked tag of
   a dimension, measure or metric on the physical columns whose values reach
   its output and proves the streamed plan again, so a filter on a masked
-  measure is refused. A field that reads no column marks every aggregate, and
+  measure is refused. One tag stays where it is: a listed metric or measure
+  that took it only from a column it reads, where the first proof found that
+  column inside an aggregate the tag allows, in no other part of the output and as
+  no step's group key, and where the run in force recorded its columns by
+  relation. A definition that groups by the tagged column, such as the largest
+  customer's sales, keeps the tag on every column. A sort or filter on the metric is
+  still refused, as one on that count is. The metric's other columns do not take
+  the tag, or orders per customer would refuse the join on the order's date, and
+  sales per customer the sum. So such a metric shows a reader a number made of
+  parts that each stand under their own columns' tags, medians included. A
+  threshold on the count, "only from 2 customers", hides nothing from someone
+  who can ask for the count and the sum. A metric that must stay hidden itself
+  carries its own `policy:` tag, which goes onto every column as before. So do a
+  fallback's tags, those of a field it references, one that does not fit it, one
+  a field named in the same query has as its own, and any tag of a catalog that
+  does not publish a metric's own (`inheritedTags`, `query-masking.ts`; tests:
+  `services/query-masking-inherited_security_test.ts`). A field that reads no column marks every aggregate, and
   no filter or sort on an aggregate passes. Both refusals hold for
   `count_only` and `deny` only. An ad hoc field, and a field the
   catalog does not list, such as a measure its model's map leaves out, takes
@@ -10985,6 +11001,7 @@ every way of naming a hidden object.
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
 | B2: a person-chosen password marked `hint: last4` shows its last four characters | no rule can tell every made-up value from a generated one | `secrets.yml` needs a code owner's review; `mb check` refuses names that say password, login, key file or address; a value that does not look generated gives no hint |
+| B4: a credential listed under `plain_values` in `secrets.yml` is not redacted from job records | the file says which values of a pipeline setting are no secret, and no rule can tell every credential from a setting | the file is in git, so a listed credential is already exposed there; it needs a code owner's review; the list covers `SOURCES__` names, one name each, and only a value equal to a listed one; `mb check` never quotes a listed value |
 | B2: a leaked `AUTH_SECRET` or jobs `DATABASE_URL`, with the marks, narrows a guess at a secret | a mark is 16 bits of an HMAC under a key derived from that secret | `api_rw` and `backup_reader` cannot read a mark; each mark narrows a guess by at most 16 bits. `jobs_rw` cannot read one either, but whether a second report is refused within a minute tells it if the whole report matched, so a lane that holds every other value could confirm one mark |
 | B2: a person who may list secrets learns which vendors, databases, pipelines, syncs and connections the project uses | the level is defined as that, and it helps phishing | admins alone by default; a project widens it by area in a reviewed policy change; each read is audited |
 | B9: an agent that holds a person's one-hour `secrets:read` grant reads the names and states that person may list, and can repeat them | the person asked for it in the browser, and the api cannot tell the agent's process from that person | never a value or a hint; the data login and `access:write` do not include it; one hour, no refresh, and it ends with the session that approved it; `mb login --scopes` and `mb secrets status` each ask the person first; each read is audited |

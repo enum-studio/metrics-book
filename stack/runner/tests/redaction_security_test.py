@@ -94,6 +94,26 @@ def test_the_values_secrets_yml_names_are_the_ones_redacted(project: Project) ->
     assert secret_values(project, {}) == ()
 
 
+def test_only_an_exact_plain_value_stops_counting_as_a_secret(
+    project: Project,
+) -> None:
+    path = project.root / "secrets.yml"
+    (entry,) = yaml.safe_load(path.read_text())
+    other = "SOURCES__OTHER__TOKEN"
+    plain = {**entry, "plain_values": ["first", "last"]}
+    path.write_text(yaml.safe_dump([plain, {**entry, "name": other}]))
+
+    # A model's name may hold the word: the build is not refused for it.
+    assert secret_values(project, {SECRET_NAME: "first"}) == ()
+    # Anything else in the same variable is a secret, a real key among them.
+    for value in ("First", "first ", "first,last", "firs", SECRET_VALUE):
+        assert secret_values(project, {SECRET_NAME: value})[0] == value
+    # The list belongs to one name: the same text is a secret under another.
+    assert secret_values(project, {SECRET_NAME: "first", other: "first"}) == (
+        expected_encoded_tuple("first")
+    )
+
+
 def test_pem_lines_are_redacted_without_json(project: Project) -> None:
     line = secrets.token_urlsafe(48)
     value = (
