@@ -7947,7 +7947,12 @@ guard in Phase 7.
   told. The keys pressed are the browser's own, and what one opens is an address of the
   app, whose reads then go unanswered. The probe (`nav_measure.js`, from the image)
   returns names and addresses of entries, which are the project's and stay in its folder.
-  What a script threw and what it logged are redacted as every console line is.
+  What a script threw and what it logged are redacted as every console line is. The names,
+  addresses and marks read from the page lose the job's secrets and any token of ours
+  before a finding quotes one; an address is a name there, so its path is kept.
+  **Whose line it is.** The browser's own "Failed to load resource" has no argument, which
+  a call to the console always has, so no script can log it. In this run it counts as the
+  core's: a drawing's frame may load nothing, so the app asked.
   Tests: `nav_preview_security_test.py`, `report-preview_security_test.ts`.
 
 - Model row previews are collected in the build lane, bound to both the

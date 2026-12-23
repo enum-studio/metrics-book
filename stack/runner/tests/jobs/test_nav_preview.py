@@ -16,7 +16,7 @@ import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
 
 from metrics_book.kit.nav_render import OWN, Shot, nav_findings
-from metrics_book_runner.jobs.kit_preview import SCRIPT, measure_frames
+from metrics_book_runner.jobs.kit_preview import SCRIPT, carried, measure_frames
 from metrics_book_runner.jobs.nav_preview import BESIDE, PROBE, Asked, NavDrawing
 
 ORIGIN = "http://core.example"
@@ -42,6 +42,9 @@ DRAWN = f"""
 """
 
 
+FAINT = f'<a style="{LINK}" data-mb-entry="orders"'
+
+
 @pytest.fixture(scope="module")
 def browser() -> Iterator[Browser]:
     with sync_playwright() as playwright:
@@ -52,9 +55,14 @@ def browser() -> Iterator[Browser]:
             launched.close()
 
 
-def host(drawing: str) -> str:
+def policy() -> Any:
+    """What NavDrawing reads of the shot's requests, where none are asked."""
+    return SimpleNamespace(own=True, shelled=True, answered=0.0)
+
+
+def host(drawing: str, ground: str = "#ffffff") -> str:
     """The app: a drawing's click goes to the top page as a message, as the host's
-    does, and changes the address."""
+    does, and changes the address. The column's ground is behind both frames."""
     script = (
         f"var Anfra = {{nav: {json.dumps(NAV)}}};"
         "function go(href) { parent.parent.postMessage(href, '*'); }"
@@ -70,7 +78,7 @@ def host(drawing: str) -> str:
     )
     filled = json.dumps(outer).replace("</", "<\\/")
     return f"""<!doctype html><body>
-<aside class="navigation-sidebar" aria-label="Navigation">
+<aside class="navigation-sidebar" aria-label="Navigation" style="background:{ground}">
 <iframe data-nav-frame width="260" height="640"></iframe></aside>
 <main><a href="/elsewhere">Elsewhere</a></main>
 <script>
@@ -79,8 +87,10 @@ document.querySelector("iframe").srcdoc = {filled};
 </script></body>"""
 
 
-def opened(browser: Browser, body: str) -> Page:
-    page = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
+def opened(browser: Browser, body: str, *, has_touch: bool = False) -> Page:
+    page = browser.new_context(
+        viewport={"width": 1280, "height": 800}, has_touch=has_touch
+    ).new_page()
     page.route(
         ORIGIN + "/**",
         lambda route: route.fulfill(content_type="text/html", body=body),
@@ -89,13 +99,15 @@ def opened(browser: Browser, body: str) -> Page:
     return page
 
 
-def shot_of(browser: Browser, drawing: str) -> tuple[dict[str, Any], list[str]]:
+def shot_of(
+    browser: Browser, drawing: str, ground: str = "#ffffff"
+) -> tuple[dict[str, Any], list[str]]:
     """The facts of a drawing with the keys pressed, and the codes found."""
-    page = opened(browser, host(drawing))
+    page = opened(browser, host(drawing, ground))
     try:
         page.frame_locator("iframe").frame_locator("iframe").locator("body").wait_for()
         nav = NavDrawing({"scene": OWN, "theme": "light", "width": 1280, "keys": True})
-        nav.policy = SimpleNamespace(own=True)  # type: ignore[assignment]
+        nav.policy = policy()
         nav.drawn = "own"
         facts = nav.measure(page, SCRIPT.read_text())
     finally:
@@ -137,7 +149,8 @@ def test_a_drawing_that_does_it_all_has_no_finding(browser: Browser) -> None:
             "nav.every_entry_reachable",
         ),
         ('aria-current="page"', "", "nav.current_marked"),
-        ("color:#171b1e", "color:#dddddd", "nav.readable"),
+        # Faint on the column's own ground, two frames up: a link has none.
+        (FAINT, FAINT.replace("#171b1e", "#dddddd"), "nav.readable"),
         ("min-height:44px", "height:12px;font-size:9px", "nav.readable"),
     ],
 )
@@ -147,6 +160,118 @@ def test_each_rule_finds_the_drawing_that_breaks_it(
     assert before in DRAWN
     _, codes = shot_of(browser, DRAWN.replace(before, after))
     assert codes == [code]
+
+
+def test_text_is_read_against_the_column_the_drawing_stands_in(
+    browser: Browser,
+) -> None:
+    dark = "#171b1e"
+    light = LINK.replace("#171b1e", "#ffffff")
+    light_links = DRAWN.replace(f'<a style="{LINK}"', f'<a style="{light}"')
+    facts, codes = shot_of(browser, light_links, dark)
+    assert codes == []
+    assert facts["frames"][-1]["ground_layers"] == ["#171b1eff"]
+    # Dark links on the dark column. On a white ground they would pass.
+    _, codes = shot_of(browser, DRAWN, dark)
+    assert codes == ["nav.readable"]
+
+
+def test_a_kit_preview_reads_the_nearest_parent_alone(browser: Browser) -> None:
+    page = opened(browser, host(DRAWN, "#171b1e"))
+    try:
+        page.frame_locator("iframe").frame_locator("iframe").locator("body").wait_for()
+        frames = measure_frames(page, SCRIPT.read_text())
+        assert [each.get("ground_layers") for each in frames] == [
+            None,
+            ["#171b1eff"],
+            [],
+        ]
+    finally:
+        page.context.close()
+
+
+def test_an_entry_whose_first_key_was_lost_is_tried_again(browser: Browser) -> None:
+    # As when a screen that came late took the focus at that moment.
+    once = "if (!window.lost) { window.lost = true; event.preventDefault(); }"
+    lost = DRAWN.replace(FAINT, f'{FAINT} onkeydown="{once}"')
+    assert lost != DRAWN
+    facts, codes = shot_of(browser, lost)
+    assert facts["nav"]["opened"] == [True, True, True]
+    assert codes == []
+
+
+def test_the_focus_that_left_the_drawing_is_not_in_it(browser: Browser) -> None:
+    page = opened(browser, host(DRAWN))
+    asked = None
+    try:
+        page.frame_locator("iframe").frame_locator("iframe").locator("body").wait_for()
+        asked = Asked(page, PROBE.read_text(), own=True, within=BESIDE)
+        assert asked.active([]) == {}
+        page.keyboard.press("Tab")
+        assert asked.active([]) != {}
+        page.locator("main a").focus()
+        assert asked.active([]) == {}
+    finally:
+        if asked is not None:
+            asked.close()
+        page.context.close()
+
+
+@pytest.mark.parametrize("touch", [True, False])
+def test_the_drawings_frame_is_a_touch_screen_where_the_shot_is(
+    browser: Browser, touch: bool
+) -> None:
+    page = opened(browser, host(DRAWN), has_touch=touch)
+    asked = None
+    try:
+        page.frame_locator("iframe").frame_locator("iframe").locator("body").wait_for()
+        # The session the measuring script had, gone again, changes nothing.
+        measure_frames(page, SCRIPT.read_text(), through=True)
+        asked = Asked(page, PROBE.read_text(), own=True, within=BESIDE)
+        assert asked.run("touch") is touch
+    finally:
+        if asked is not None:
+            asked.close()
+        page.context.close()
+
+
+def test_a_drawer_that_opens_again_has_time_to_mount(browser: Browser) -> None:
+    body = """<!doctype html><body><dialog aria-label="Navigation">
+<button>Close</button></dialog><script>
+document.querySelector("dialog").showModal();
+setTimeout(() => {
+  const outer = document.createElement("iframe");
+  outer.dataset.navFrame = "";
+  outer.srcdoc = "<iframe></iframe>";
+  document.querySelector("dialog").append(outer);
+}, 600);
+</script>"""
+    page = opened(browser, body)
+    try:
+        nav = NavDrawing({"scene": OWN, "theme": "light", "width": 375})
+        nav.policy = policy()
+        nav.drawn = "own"
+        assert nav.settled(page, float) == "own"
+    finally:
+        page.context.close()
+
+
+def test_what_is_behind_a_frame_is_carried_up_to_a_solid_ground() -> None:
+    parents = {"main": None, "outer": "main", "drawing": "outer"}
+    see_through = {"layers": ["#00000080"], "open": True}
+    solid = {"layers": ["#171b1eff"], "open": False}
+    assert carried("drawing", parents, {"drawing": see_through, "outer": solid}) == [
+        "#00000080",
+        "#171b1eff",
+    ]
+    assert carried("outer", parents, {"outer": solid}) == ["#171b1eff"]
+    # A picture behind it, a parent nobody could ask, and the page itself.
+    picture = {"layers": None, "open": False}
+    assert carried("drawing", parents, {"drawing": see_through, "outer": picture}) is (
+        None
+    )
+    assert carried("drawing", parents, {"drawing": see_through}) is None
+    assert carried("main", parents, {"main": None}) is None
 
 
 def test_ours_is_asked_for_its_links_and_the_screen_beside_it_is_not(
@@ -185,7 +310,7 @@ setTimeout(() => {
     page = opened(browser, body)
     try:
         nav = NavDrawing({"scene": OWN, "theme": "light", "width": 1280})
-        nav.policy = SimpleNamespace(own=True)  # type: ignore[assignment]
+        nav.policy = policy()
         started = time.monotonic()
         assert nav.settled(page, float) == "ours"
         assert time.monotonic() - started < 30

@@ -21,7 +21,7 @@ from metrics_book.kit.block import version
 from metrics_book.kit.checks import check_file
 from metrics_book.kit.components import for_project
 from metrics_book.kit.files import files_of
-from metrics_book.kit.render import SPECIMEN
+from metrics_book.kit.render import NAVIGATION, SPECIMEN
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
@@ -157,6 +157,11 @@ class Size(StrEnum):
     PHONE = "375x812"
 
 
+# The names the job keeps for what no page is, and the command that shoots each.
+OWN_PREVIEWS = {
+    SPECIMEN: "mb kit preview --specimen --json",
+    NAVIGATION: "mb shell preview --json",
+}
 PREVIEW_CODES = (
     codes.KIT_PREVIEW_NO_STACK,
     codes.KIT_PREVIEW_FAILED,
@@ -287,6 +292,15 @@ def preview_command(
             value="",
             suggestion="mb kit preview --specimen --json",
             exit_code=2,
+        )
+    if target in OWN_PREVIEWS:
+        raise refuse(
+            codes.KIT_PREVIEW_TARGET,
+            "The target must be a page path or a report path of this project; "
+            "the core's own previews have a command each.",
+            field="target",
+            value=str(target),
+            suggestion=OWN_PREVIEWS[str(target)],
         )
     run_preview(
         "kit preview",

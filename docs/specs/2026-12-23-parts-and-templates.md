@@ -382,11 +382,11 @@ finding, with the size, the mode, what was measured and what would pass:
 
 | Rule | What it tests |
 |---|---|
-| `nav.falls_back` | Whether ours stands in the drawing's place, because the script threw, drew nothing or stopped later in the shot. The finding holds the script's console errors, redacted |
-| `nav.every_entry_reachable` | Tab from the start of the navigation stops at every entry and tool of the object, and never goes back up a column or a line. Enter on each opens an address. Enter is pressed in one mode, at the first size beside the screen and the first in the menu |
+| `nav.falls_back` | Whether ours stands in the drawing's place, because the script threw, drew nothing or stopped later in the shot, also while the keys are pressed. The finding holds the script's console errors, redacted |
+| `nav.every_entry_reachable` | Tab from the start of the navigation stops at every entry and tool of the object, and never goes back up a column or a line. Enter on each opens an address. In the menu a drawing may leave out search, alerts and help: the host's bar beside the menu button has them, and one the drawing does hold is tested as any other. What Tab misses, its order and Enter are a finding each. Enter is pressed in one mode, at the first size beside the screen and the first in the menu |
 | `nav.current_marked` | The entry the object says is open carries `aria-current` |
 | `nav.everything_fits` | 40 entries with long names and a count of 12,000 are all drawn, and no text is cut off without an ellipsis or a scroll to it. With no entries the script still draws |
-| `nav.readable` | Text has a contrast of 4.5:1, or 3:1 when large, and a target is at least 24 px on its short side, 44 at 375 |
+| `nav.readable` | Text has a contrast of 4.5:1, or 3:1 when large, and a target is at least 24 px on its short side, 44 at 375. What is behind text in the see-through frame is the column's or the menu's own ground. The browser draws the sizes below 1024 as a touch screen, and a shot where the drawing's frame did not match `(pointer: coarse)` never passes |
 
 - **How the entries change.** The renderer changes the `/api/v1/shell` answer on its way
   to the page. The count is the badge of one of those entries: the renderer also answers

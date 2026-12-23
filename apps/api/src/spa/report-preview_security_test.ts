@@ -29,6 +29,7 @@ import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
 import { DEFAULT_BRAND } from "../brand/load.js";
 import { navFramePolicy } from "./nav-frame.js";
+import { SVG_POLICY } from "./spa.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import { isPublic } from "../http/public-paths.js";
 import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
@@ -86,6 +87,13 @@ beforeAll(async () => {
           {
             body: new TextEncoder().encode("export {};"),
             type: "text/javascript",
+          },
+        ],
+        [
+          "mark-12345678.svg",
+          {
+            body: new TextEncoder().encode("<svg/>"),
+            type: "image/svg+xml",
           },
         ],
       ]),
@@ -194,6 +202,21 @@ it("never opens a person's screens, assets or frame with the preview token", asy
         .status,
       path,
     ).toBe(401);
+});
+
+it("sends an SVG of the app's build sandboxed, as the app's own route does", async () => {
+  const response = await from(app, "/app-preview/assets/mark-12345678.svg", {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("image/svg+xml");
+  expect(response.headers.get("content-security-policy")).toContain(SVG_POLICY);
+  const script = await from(app, "/app-preview/assets/index-12345678.js", {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(script.headers.get("content-security-policy")).not.toContain(
+    SVG_POLICY,
+  );
 });
 
 it("never uses the preview token as an anonymous screen credential", async () => {
@@ -342,6 +365,7 @@ it("refuses a live page export token on /kit-preview and /app-preview", async ()
       for (const path of [
         "/kit-preview?theme=light",
         "/app-preview",
+        "/app-preview/assets/index-12345678.js",
         "/app-preview/nav-frame",
       ]) {
         const response = await from(target, path, {
@@ -350,7 +374,9 @@ it("refuses a live page export token on /kit-preview and /app-preview", async ()
         expect(response.status, path).toBe(401);
         expect(response.headers.get("cache-control")).toBe("no-store");
         expect(response.headers.get("location")).toBeNull();
-        expect(await response.text()).not.toContain("<!doctype");
+        const text = await response.text();
+        expect(text).not.toContain("<!doctype");
+        expect(text).not.toContain("export {};");
       }
   } finally {
     await migrator.query("delete from page_export where id=$1", [id]);

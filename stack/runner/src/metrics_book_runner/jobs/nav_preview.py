@@ -75,7 +75,14 @@ DRAWS_WITHIN_SECONDS = 60
 QUIET_SECONDS = 0.5
 KEYS_SECONDS = 90
 OPENS_WITHIN_SECONDS = 2.5
+# After an entry has opened, its screen may take the focus this long.
+RESTS_WITHIN_SECONDS = 3
+# How long the navigation may stand without a frame before it is ours: while the
+# app's code loads, and where it stood before (a drawer that opens again).
+COMES_WITHIN_SECONDS = 8
+RETURNS_WITHIN_SECONDS = 2
 TABS_IN = 40
+UNTRIED = "untried"
 
 ASSET = re.compile(r"/assets/[A-Za-z0-9_.-]+\.(?:js|css|woff2|woff|svg|png)")
 BRAND = re.compile(
@@ -292,6 +299,7 @@ class NavDrawing:
         assert self.policy is not None
         started = time.monotonic()
         seen = False
+        comes = RETURNS_WITHIN_SECONDS if self.drawn else COMES_WITHIN_SECONDS
         while time.monotonic() - started < DRAWS_WITHIN_SECONDS:
             state = page.evaluate(STATE, self.within)
             if self.policy.own:
@@ -300,7 +308,7 @@ class NavDrawing:
                 seen = seen or state["frame"]
                 # Ours after the frame has gone, or where none ever came.
                 gone = not state["frame"] and (
-                    seen or time.monotonic() - started > 8 or self.drawn != ""
+                    seen or time.monotonic() - started > comes
                 )
                 if gone and state["controls"] > 0:
                     return "ours"
@@ -311,19 +319,46 @@ class NavDrawing:
 
     def measure(self, page: Page, script: str) -> dict[str, Any]:
         """The facts of the shot, after its picture is taken."""
-        probe = PROBE.read_text()
-        deadline = time.monotonic() + KEYS_SECONDS
-        facts: dict[str, Any] = {
-            "frames": measure_frames(page, script, within=self.within)
-        }
-        nav: dict[str, Any] = {"drawn": self.drawn, "thrown": self.thrown}
-        facts["nav"] = nav
         assert self.policy is not None
-        if self.policy.own and self.drawn != "own":
-            return facts
-        asked = Asked(page, probe, own=self.drawn == "own", within=self.within)
+        own = self.policy.own
+        nav: dict[str, Any] = {"drawn": self.drawn, "thrown": self.thrown}
+        facts: dict[str, Any] = {"frames": [], "nav": nav}
         try:
-            items = asked.items()
+            facts["frames"] = measure_frames(
+                page, script, within=self.within, through=True
+            )
+            if own and self.drawn != "own":
+                return facts
+            self.use(page, nav)
+        except BrowserError:
+            # A script that throws while it is used takes its frame with it.
+            if not own or not self.fell(page):
+                raise
+            nav.update(drawn="ours", stopped=True)
+            return facts
+        if own and self.fell(page):
+            nav.update(drawn="ours", stopped=True)
+        return facts
+
+    def fell(self, page: Page) -> bool:
+        """Whether ours stands now where the project's drawing stood."""
+        try:
+            page.wait_for_timeout(200)
+            if not self.wide and page.locator(DRAWER).count() == 0:
+                self.open_drawer(page, float)
+            return self.settled(page, float) == "ours"
+        except (BrowserError, ValueError):
+            return False
+
+    def use(self, page: Page, nav: dict[str, Any]) -> None:
+        """What the navigation was given, and what the keyboard does in it."""
+        deadline = time.monotonic() + KEYS_SECONDS
+        asked = Asked(
+            page, PROBE.read_text(), own=self.drawn == "own", within=self.within
+        )
+        try:
+            nav["touch"] = asked.run("touch") is True if self.touch else None
+            items = asked.items(menu=not self.wide)
             nav["wanted"] = items
             nav["standing"] = asked.run("standing", wanted=items)
             if self.scene == OWN:
@@ -334,12 +369,6 @@ class NavDrawing:
                     )
         finally:
             asked.close()
-        # A script that throws while it is used leaves ours behind.
-        if self.policy.own and self.wide:
-            page.wait_for_timeout(200)
-            if not page.evaluate(STATE, self.within)["frame"]:
-                nav["drawn"] = "ours"
-        return facts
 
     def press(
         self,
@@ -364,26 +393,53 @@ class NavDrawing:
             if time.monotonic() > deadline:
                 left += 1
                 continue
-            if not self.wide and page.locator(DRAWER).count() == 0:
-                self.open_drawer(page, float)
-                self.settled(page, float)
-                asked.renew()
             before = page.url
-            if unquote(urlsplit(before).path) == unquote(urlsplit(item["href"]).path):
-                continue
-            if not asked.enter(back=self.wide):
+            answer = self.opens(page, asked, item)
+            if answer is False:
+                # A screen that came late may have taken the focus, and the key.
+                answer = page.url != before or self.opens(page, asked, item) or False
+            if answer == UNTRIED:
                 left += 1
-                continue
-            if asked.run("focus", item=item) is not True:
-                continue
-            page.keyboard.press("Enter")
-            until = time.monotonic() + OPENS_WITHIN_SECONDS
-            while page.url == before and time.monotonic() < until:
-                page.wait_for_timeout(50)
-            opened[index] = page.url != before
-            # The host sends the navigation again, and the script draws it.
-            page.wait_for_timeout(150)
+            elif answer is None or isinstance(answer, bool):
+                opened[index] = answer
         return opened, left
+
+    def opens(
+        self, page: Page, asked: "Asked", item: dict[str, Any]
+    ) -> bool | str | None:
+        """Whether Enter opens this item: None where there is nothing to press, and
+        UNTRIED where the keyboard did not get into the navigation."""
+        if not self.wide and page.locator(DRAWER).count() == 0:
+            self.open_drawer(page, float)
+            self.settled(page, float)
+            asked.renew()
+        before = page.url
+        if unquote(urlsplit(before).path) == unquote(urlsplit(item["href"]).path):
+            return None
+        if not asked.enter(back=self.wide):
+            return UNTRIED
+        if asked.run("focus", item=item) is not True:
+            return None
+        page.keyboard.press("Enter")
+        until = time.monotonic() + OPENS_WITHIN_SECONDS
+        while page.url == before and time.monotonic() < until:
+            page.wait_for_timeout(50)
+        opened = page.url != before
+        self.rest(page)
+        return opened
+
+    def rest(self, page: Page) -> None:
+        """Until the host has sent the navigation again, the script has drawn it,
+        and the screen that opened has asked for nothing for half a second. A
+        screen that never rests holds up no key."""
+        assert self.policy is not None
+        until = time.monotonic() + RESTS_WITHIN_SECONDS
+        page.wait_for_timeout(150)
+        while (
+            time.monotonic() - self.policy.answered < QUIET_SECONDS
+            and time.monotonic() < until
+        ):
+            page.wait_for_timeout(50)
 
 
 class Asked:
@@ -393,6 +449,7 @@ class Asked:
         self.page = page
         self.probe = probe
         self.own = own
+        self.around = within
         self.within = "" if own else within
         self.worlds = Worlds(page)
 
@@ -419,7 +476,7 @@ class Asked:
     def close(self) -> None:
         self.worlds.detach()
 
-    def items(self) -> list[dict[str, Any]]:
+    def items(self, *, menu: bool = False) -> list[dict[str, Any]]:
         """What the navigation holds: the object the drawing was given, read in the
         script's own world, or the links of ours."""
         if not self.own:
@@ -436,7 +493,23 @@ class Asked:
                 },
             )
         )
-        return wanted(json.loads(answer))
+        return wanted(json.loads(answer), menu=menu)
+
+    def holds(self) -> bool:
+        """Whether the focus is in the drawing. Its own document cannot say so: it
+        keeps its active element after the focus has left, so the documents around
+        it are asked, the nearest first. One that is gone raises."""
+        if not self.own:
+            return True
+        within = self.around
+        first, outer = self.worlds.order[0], self.worlds.parents.get(self.frame)
+        around = [(first, within)]
+        if outer is not None and outer != first:
+            around.insert(0, (outer, ""))
+        return all(
+            self.worlds.run(frame, self.probe, {"op": "holds", "within": box}) is True
+            for frame, box in around
+        )
 
     def active(self, items: list[dict[str, Any]]) -> dict[str, Any]:
         """Where the focus is. It crosses into another frame a moment after the
@@ -445,7 +518,7 @@ class Asked:
             if wait:
                 self.page.wait_for_timeout(wait)
             spot = self.run("active", wanted=items)
-            if isinstance(spot, dict) and spot.get("inside") is True:
+            if isinstance(spot, dict) and spot.get("inside") is True and self.holds():
                 return spot
         return {}
 

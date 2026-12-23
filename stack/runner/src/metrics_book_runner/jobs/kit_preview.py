@@ -43,7 +43,9 @@ from metrics_book.kit.nav_render import (
     WIDE,
     Shot,
     asked_of,
+    cleaned,
     nav_findings,
+    plain,
 )
 from metrics_book.kit.render import (
     JOB_SECONDS,
@@ -211,6 +213,7 @@ def account_roles(root: Path) -> list[str]:
 # redactEngineText), the parts that apply to a console line: secrets,
 # connection strings and URLs, key=value credentials, quoted users and roles,
 # absolute paths, addresses, host:port and ports.
+SECRET_TOKEN = re.compile(r"\bmb_[a-z]{2}_[A-Za-z0-9_-]+")
 REDACTIONS = (
     (re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s'\"`]+", re.I), "[connection]"),
     (
@@ -243,17 +246,14 @@ REDACTIONS = (
     ),
     (re.compile(r"\b([A-Za-z][\w.-]*):(\d{2,5})\b"), "[address]"),
     (re.compile(r"\bport\s+\d{1,5}\b", re.I), "port [redacted]"),
-    (re.compile(r"\bmb_[a-z]{2}_[A-Za-z0-9_-]+"), "[secret]"),
+    (SECRET_TOKEN, "[secret]"),
 )
 MESSAGE_MAX_LENGTH = 512
 
 
 def redacted(text: str, secrets: tuple[str, ...] = ()) -> str:
     """A console line with infrastructure and credentials taken out."""
-    out = text
-    for secret in sorted(secrets, key=len, reverse=True):
-        if len(secret) >= 6:
-            out = out.replace(secret, "[secret]")
+    out = without_secrets(text, secrets)
     for pattern, mark in REDACTIONS:
         out = pattern.sub(mark, out)
     out = "".join(c if c.isprintable() else " " for c in out)
@@ -262,6 +262,21 @@ def redacted(text: str, secrets: tuple[str, ...] = ()) -> str:
         if len(out) <= MESSAGE_MAX_LENGTH
         else out[:MESSAGE_MAX_LENGTH] + " [truncated]"
     )
+
+
+def without_secrets(text: str, secrets: tuple[str, ...]) -> str:
+    """Text with the job's secrets taken out, and its paths and names left."""
+    for secret in sorted(secrets, key=len, reverse=True):
+        if len(secret) >= 6:
+            text = text.replace(secret, "[secret]")
+    return text
+
+
+def clean_name(text: str, secrets: tuple[str, ...]) -> str:
+    """A name the navigation's page gave, whose line breaks are spaces by now. An
+    address is a name there, so nothing but secrets is taken out."""
+    said = tuple(plain(secret, len(secret)) for secret in secrets)
+    return SECRET_TOKEN.sub("[secret]", without_secrets(text, (*secrets, *said)))
 
 
 class ShotError(ValueError):
@@ -561,7 +576,10 @@ def run(context: JobContext) -> None:
                     errors = [redacted(line, secrets) for line in lines]
                     core_errors = [redacted(line, secrets) for line in core_lines]
                     nav = facts.get("nav")
-                    nav = nav if isinstance(nav, dict) else {}
+                    nav = cleaned(
+                        nav if isinstance(nav, dict) else {},
+                        lambda text: clean_name(text, secrets),
+                    )
                     found = (
                         nav_findings(
                             Shot(page, width, height, mode, palette[mode], template),
@@ -878,7 +896,7 @@ class Worlds:
 
 
 def measure_frames(
-    page: Page, script: str, *, within: str = ""
+    page: Page, script: str, *, within: str = "", through: bool = False
 ) -> list[dict[str, Any]]:
     """The script's facts from every frame, main first, each with what is
     behind its frame element in the parent, measured in isolated worlds.
@@ -887,9 +905,12 @@ def measure_frames(
     so nothing that decides a finding's owner is read from its facts: every
     frame but the page's main one is the project's, and frame, child and
     unmeasured come from this loop alone (metrics_book.kit.render, owner). within
-    keeps the main frame to one part of it, such as the navigation.
+    keeps the main frame to one part of it, such as the navigation. through takes
+    what is behind a frame from as many parents as let it show, for a drawing in a
+    frame of a frame.
     """
     worlds = Worlds(page)
+    grounds: dict[str, Any] = {}
     frames: list[dict[str, Any]] = []
     try:
         for index, frame_id in enumerate(worlds.order):
@@ -903,6 +924,7 @@ def measure_frames(
                 if isinstance(facts, dict):
                     facts = owned(facts, index, child=child)
                     ground = worlds.ground(frame_id, script)
+                    grounds[frame_id] = ground
                     if isinstance(ground, dict) and isinstance(
                         ground.get("layers"), list
                     ):
@@ -917,6 +939,9 @@ def measure_frames(
                 if isinstance(facts, dict)
                 else {"unmeasured": True, "frame": index, "child": child}
             )
+        if through:
+            for frame_id, each in zip(worlds.order, frames, strict=True):
+                each["ground_layers"] = carried(frame_id, worlds.parents, grounds)
         frames += [
             {"unmeasured": True, "frame": len(frames) + extra, "child": True}
             for extra in range(worlds.missing())
@@ -924,6 +949,25 @@ def measure_frames(
     finally:
         worlds.detach()
     return frames
+
+
+def carried(
+    frame_id: str, parents: Mapping[str, str | None], grounds: Mapping[str, Any]
+) -> list[str] | None:
+    """What is behind a frame, nearest first, up through each parent that is
+    see-through there. None when the last one is not solid, or a picture is."""
+    layers: list[str] = []
+    at: str | None = frame_id
+    # No further than there are frames.
+    for _ in parents:
+        ground = grounds.get(at) if at is not None else None
+        if not isinstance(ground, dict) or not isinstance(ground.get("layers"), list):
+            return None
+        layers += ground["layers"]
+        if ground.get("open") is not True:
+            return layers
+        at = parents.get(str(at))
+    return None
 
 
 def zoom_frames(page: Page, script: str) -> list[str]:

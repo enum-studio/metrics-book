@@ -262,7 +262,79 @@ def test_the_object_a_script_changed_is_read_as_data() -> None:
     }  # fmt: skip
     names = [each["id"] for each in nav_render.wanted(given)]
     assert names == ["search", "a", "shown"]
-    assert len(str(nav_render.wanted(given)[1]["label"])) == 120
+    # A name leaves the page longer than a finding shows it, so that a secret in it
+    # is whole when it is taken out.
+    label = str(nav_render.wanted(given)[1]["label"])
+    assert "\n" not in label and len(label) == 502
+    assert len(nav_render.plain(label)) == 120
+
+
+def tool(name: str) -> dict[str, object]:
+    return item(name, kind="tool")
+
+
+def test_a_menu_may_leave_out_what_the_hosts_bar_has() -> None:
+    given = {
+        "tools": [{"id": "help", "label": "Help"}, {"id": "new_section", "label": "N"}],
+        "entries": [],
+    }
+    in_bar = [each["in_bar"] for each in nav_render.wanted(given, menu=True)]
+    assert in_bar == [True, False]
+    assert not any(each["in_bar"] for each in nav_render.wanted(given))
+
+    nav = good()
+    nav["wanted"].append({**tool("help"), "in_bar": True})
+    nav["standing"].append({"found": False, "current": None})
+    nav["opened"].append(None)
+    for scene in (OWN, MANY):
+        assert found(nav, shot=shot(scene, 375)) == []
+    # One it draws all the same is held to the rules.
+    nav["standing"][2]["found"] = True
+    (finding,) = found(nav, shot=shot(width=375))
+    assert (finding.code, finding.value) == ("nav.every_entry_reachable", "tool help")
+    assert "2 of 3" in finding.rule
+
+
+def test_one_fault_of_the_keyboard_hides_no_other() -> None:
+    nav = good()
+    nav["wanted"].append(item("stock"))
+    nav["standing"].append({"found": True, "current": None})
+    nav["stops"] = [stop(0, 0, 50), stop(1, 0, 0)]
+    nav["opened"] = [True, False, None]
+    findings = found(nav)
+    assert {each.code for each in findings} == {"nav.every_entry_reachable"}
+    assert [each.field for each in findings] == ["stock", "orders", "orders"]
+
+
+def test_a_drawing_that_stopped_while_it_was_used_is_not_said_to_draw_nothing() -> None:
+    (silent,) = found({"drawn": "ours", "stopped": True})
+    assert (silent.code, silent.value) == ("nav.falls_back", nav_render.STOPPED)
+    (said,) = found({"drawn": "ours", "stopped": True}, thrown=["Error: x"])
+    assert said.value == "Error: x"
+
+
+def test_a_frame_that_is_no_touch_screen_never_passes() -> None:
+    control = {"selector": "a.entry", "width": 200, "height": 32}
+    around = frames(controls=[control])
+    (finding,) = found({**good(), "touch": False}, shot=shot(width=375), frames=around)
+    assert (finding.code, finding.value) == ("kit.render.error", nav_render.NOT_TOUCH)
+    assert finding.owner == render.PROJECT
+    (small,) = found({**good(), "touch": True}, shot=shot(width=375), frames=around)
+    assert small.code == "nav.readable"
+
+
+def test_every_name_of_the_page_is_cleaned_before_a_finding_quotes_it() -> None:
+    nav = good()
+    nav["wanted"][0]["id"] = "hunter2hunter2"
+    nav["standing"][0]["current"] = "hunter2hunter2"
+    clean = nav_render.cleaned(
+        nav, lambda text: text.replace("hunter2hunter2", "[secret]")
+    )
+    assert "hunter2" not in json.dumps(clean)
+    (finding,) = found(clean)
+    assert finding.field == "[secret]"
+    assert finding.value == "aria-current=[secret]"
+    assert clean["stops"] == nav["stops"]
 
 
 def test_the_projects_own_scene_is_its_own_answer() -> None:
@@ -305,6 +377,25 @@ def test_no_page_takes_the_name_of_a_core_preview(tmp_path: Path, name: str) -> 
     (pages / f"{name}.yml").write_text(first.read_text())
     with pytest.raises(ProjectError, match="core's own previews"):
         load_pages(root)
+
+
+@pytest.mark.parametrize(
+    ("target", "command"),
+    [("_nav", "mb shell preview"), ("_specimen", "mb kit preview --specimen")],
+)
+def test_kit_preview_does_not_take_the_name_of_a_core_preview(
+    project: Path, monkeypatch: pytest.MonkeyPatch, target: str, command: str
+) -> None:
+    asked: list[Any] = []
+    monkeypatch.setattr(
+        "metrics_book.dev.stack.run_job", stand_in(project, asked, "core")
+    )
+    result = CliRunner().invoke(app, ["kit", "preview", target, "--json"])
+    assert result.exit_code == 1, result.output
+    (refusal,) = json.loads(result.stdout)["refusals"]
+    assert refusal["code"] == "kit.preview.target"
+    assert refusal["suggestion"].startswith(command)
+    assert asked == []
 
 
 @pytest.fixture

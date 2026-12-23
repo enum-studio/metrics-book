@@ -695,6 +695,7 @@ export function SideNav({ brand }: { brand: Brand }) {
 
 const TEMPLATE_KEY = "mb-nav-template";
 const TopNav = lazy(() => import("./nav-top"));
+
 /** Said to an administrator alone: everyone else just sees ours. */
 function DidNotStart({ className }: { className: string }) {
   const { data: me } = useQuery(meQuery);

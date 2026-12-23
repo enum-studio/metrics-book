@@ -5,7 +5,7 @@ import { decodeJwt } from "jose";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { ROLE_CLAIM } from "../auth/service-accounts.js";
 import { NAV_FRAME_DOCUMENT } from "./nav-frame.js";
-import type { Spa } from "./spa.js";
+import { type Spa, SVG_POLICY } from "./spa.js";
 
 export function loadReportPreview(folder: string, entry = "preview.html"): Spa {
   const plain = (path: string, directory = false) => {
@@ -101,7 +101,12 @@ export function reportPreviewHostRoutes(
       );
       return file === undefined
         ? c.json({ error: "not_found" }, 404)
-        : c.body(file.body, 200, { "Content-Type": file.type });
+        : c.body(file.body, 200, {
+            "Content-Type": file.type,
+            ...(file.type === "image/svg+xml" && {
+              "Content-Security-Policy": SVG_POLICY,
+            }),
+          });
     });
   }
   // The kit specimen (design kit, K7): the page preview's build at its own

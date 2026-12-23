@@ -454,15 +454,17 @@ def preview_command(
     go to .metrics_book/state/kit-preview/nav/.
 
     One finding for each rule that failed in a shot, with the size and mode in
-    `field`, the measured `value` and a `suggestion`. The codes are the rules of
+    `field`, the measured `value` and a `suggestion`; what Tab misses, its order and
+    Enter are one each. The codes are the rules of
     `mb help parts nav`: nav.falls_back (your script did not start or stopped, so
     ours stands: value is its first console error, redacted),
     nav.every_entry_reachable (Tab reaches each entry and tool in reading order,
-    Enter opens it), nav.current_marked, nav.everything_fits and nav.readable
-    (contrast 4.5:1, targets of 24 px, 44 at 375). kit.render.error is a console
-    error or a refused request. `owner` is project for your drawing, which refuses
-    (exit 1), and core for what the host or our navigation draws, which is listed
-    and leaves the exit code alone.
+    Enter opens it; in the menu below 1024 px search, alerts and help may be left
+    out, as the host's bar has them), nav.current_marked, nav.everything_fits
+    and nav.readable (contrast 4.5:1, targets of 24 px, 44 at 375). kit.render.error
+    is a console error or a refused request. `owner` is project for your drawing,
+    which refuses (exit 1), and core for what the host or our navigation draws,
+    which is listed and leaves the exit code alone.
 
     The account is no person, so apps, alerts and a person's own space are not in
     the navigation. The screen beside it reads nothing and shows as loading; the

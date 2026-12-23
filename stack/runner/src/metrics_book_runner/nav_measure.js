@@ -95,6 +95,17 @@
           ),
         };
       });
+    // Whether the focus is in a frame of this document. Asked of the documents
+    // around a drawing: its own keeps activeElement after the focus has left, and
+    // document.hasFocus() there follows the window, which only the page's own
+    // process is told to take as focused.
+    case "holds": {
+      const element = document.activeElement;
+      return element?.localName === "iframe" && scope.contains(element);
+    }
+    // Whether targets are drawn as for a finger.
+    case "touch":
+      return window.matchMedia("(pointer: coarse)").matches;
     case "active": {
       const element = document.activeElement;
       if (

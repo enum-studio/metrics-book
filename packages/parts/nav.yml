@@ -38,7 +38,8 @@ preview: >-
   drawing or ours, at 1920, 1280, 768 and 375 px in light and dark, the menu open
   below 1024. It draws it again with 40 long entries and a count of 12,000, and with
   none. It writes the PNGs to .metrics_book/state/kit-preview/nav/ and one finding
-  for each rule below that failed, with the rule's id as its code. It reads as the
+  for each rule below that failed, with the rule's id as its code; what Tab misses,
+  its order and Enter are one each. It reads as the
   stored previews' account, so apps, alerts and a person's own space are not in it.
   What nobody checks, look at in the PNGs.
 # Every name mb.tool takes. A tool only opens or shows something.
@@ -62,7 +63,9 @@ rules:
     checked_by: contract
     test: writes only same-origin addresses
   - id: nav.every_entry_reachable
-    says: Every entry and tool is reached with Tab and opened with Enter, in reading order.
+    says: >-
+      Every entry and tool is reached with Tab and opened with Enter, in reading order.
+      In place menu a drawing may leave out search, alerts and help, which the host's bar has
     why: A person who cannot use a mouse has no other way out of a screen.
     checked_by: preview
   - id: nav.current_marked
@@ -110,7 +113,8 @@ script:
     viewing as bar and the host panels (settings and the catalog trees) stay the
     host's. A host panel stands as a column beside the screen. Below 1024 px the
     host's bar keeps its menu button and the same script draws place menu in the
-    drawer.
+    drawer. That bar also has search, alerts and help, so the menu may leave them
+    out.
   press: >-
     mb.go, mb.tool, mb.fold, mb.compact and mb.team act only after a fresh press
     inside the frame, one act for one press, and only on an id, tool or team that

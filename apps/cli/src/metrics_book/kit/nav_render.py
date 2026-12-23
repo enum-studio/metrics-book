@@ -6,13 +6,13 @@ entries and tools the navigation was given, where Tab went, what Enter opened, a
 the measuring script's colours and boxes. This module decides, as kit/render.py
 does for a page. It runs in the worker, so nothing here trusts a fact's shape.
 
-One finding for each rule that failed in a shot, named as the rule. What the
-project's own drawing did is `project` and refuses. What our navigation or the
-host around a drawing did is `core`, which informs.
+One finding for each rule that failed in a shot, named as the rule; what Tab misses,
+its order and Enter are one each. What the project's own drawing did is `project` and
+refuses. What our navigation or the host around a drawing did is `core`, which informs.
 """
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any, Final
@@ -57,9 +57,19 @@ MANY_ENTRIES: Final = 40
 UNFINISHED: Final = "keys_unfinished"
 # The value when a script drew nothing and said nothing.
 DREW_NOTHING: Final = "drew nothing within 2 seconds"
+# The value when it drew, and stopped without a word while it was used.
+STOPPED: Final = "stopped while it was used"
+# The value when a drawing below WIDE was not drawn as on a touch screen.
+NOT_TOUCH: Final = "not_a_touch_screen"
 
 LISTS: Final = ("home", "teams", "space", "groups", "resources")
 TOOLS: Final = ("search", "alerts", "help")
+# What the host's bar holds below WIDE beside its menu button (PhoneBar in
+# apps/web/src/shell/nav.tsx), so a drawing in the menu may leave it out.
+BAR_TOOLS: Final = frozenset(TOOLS)
+# How much of a name leaves the page: more than plain() shows, so a secret in it is
+# whole when the worker takes it out.
+NAME_MAX: Final = 1000
 COUNT_DATASET: Final = "mb_preview"
 COUNT_METRIC: Final = "entries"
 # GET /api/v1/metrics/mb_preview.entries and POST /api/v1/query of it, as far as
@@ -137,10 +147,11 @@ def badges(shell: Mapping[str, Any]) -> set[tuple[str, str]]:
     }
 
 
-def wanted(nav: object) -> list[dict[str, object]]:
+def wanted(nav: object, *, menu: bool = False) -> list[dict[str, object]]:
     """What a person has to be able to reach: the tools, and each entry with an
-    address that is not inside something folded, in the object's order. Names are
-    cut and kept printable, since a script can change the object it was given."""
+    address that is not inside something folded, in the object's order. In the
+    phone's menu a tool the host's bar holds is marked, and may be left out. Names
+    are cut and kept printable, since a script can change the object it was given."""
     if not isinstance(nav, Mapping):
         return []
     found: list[dict[str, object]] = []
@@ -149,13 +160,14 @@ def wanted(nav: object) -> list[dict[str, object]]:
         found.append(
             {
                 "kind": kind,
-                "id": plain(item.get("id")),
-                "label": plain(item.get("label")),
-                "href": plain(item.get("href")) if item.get("href") else None,
+                "id": plain(item.get("id"), NAME_MAX),
+                "label": plain(item.get("label"), NAME_MAX),
+                "href": plain(item.get("href"), NAME_MAX) if item.get("href") else None,
                 "current": item.get("current")
                 if item.get("current") in {"page", "section", "parent"}
                 else None,
                 "count": isinstance(item.get("count"), Mapping),
+                "in_bar": menu and kind == "tool" and item.get("id") in BAR_TOOLS,
             }
         )
 
@@ -191,9 +203,30 @@ def asked_of(nav: Mapping[str, object]) -> dict[str, object]:
     }
 
 
-def plain(value: object) -> str:
-    text = "".join(c if c.isprintable() else " " for c in str(value or ""))
-    return text[:120]
+def plain(value: object, most: int = 120) -> str:
+    text = "".join(c if c.isprintable() else " " for c in str(value or "")[:most])
+    return text
+
+
+def cleaned(
+    nav: Mapping[str, object], clean: Callable[[str], str]
+) -> dict[str, object]:
+    """The facts with every name read from the page put through clean, before a
+    finding quotes one."""
+
+    def each(value: object) -> object:
+        if isinstance(value, str):
+            return clean(value)
+        if isinstance(value, list):
+            return [each(item) for item in value]
+        if isinstance(value, Mapping):
+            return {key: each(item) for key, item in value.items()}
+        return value
+
+    return {
+        key: each(value) if key in {"wanted", "standing"} else value
+        for key, value in nav.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -238,22 +271,23 @@ def nav_findings(
     errors: Sequence[str] = (),
     core_errors: Sequence[str] = (),
 ) -> list[Measurement]:
-    """Every finding of one shot, a rule at most once for each owner. thrown,
+    """Every finding of one shot. thrown,
     errors and core_errors are redacted lines: what was thrown and not caught,
     what the drawing logged and what the app logged."""
     found: list[Measurement] = []
     own = shot.template is not None and nav.get("drawn") == "own"
     if shot.template is not None and not own:
         said = " | ".join([*thrown, *errors])[:512]
+        stopped = nav.get("stopped") is True
         # Ours stands in its place, and ours is not what the project drew.
         return [
             shot.finding(
                 codes.NAV_FALLS_BACK,
                 shot.template,
-                said or DREW_NOTHING,
+                said or (STOPPED if stopped else DREW_NOTHING),
                 f"{shot.template} did not start or stopped, so our navigation is "
                 "shown in its place.",
-                _fallback_fix(shot, bool(said)),
+                _fallback_fix(shot, said=bool(said), stopped=stopped),
                 PROJECT,
             ),
             *_logged(shot, (), core_errors),
@@ -261,8 +295,11 @@ def nav_findings(
     owner = PROJECT if own else CORE
     items = _maps(nav.get("wanted"))
     standing = _maps(nav.get("standing"))
+    asked = _asked(items, standing)
     found += _reachable(shot, nav, items, standing, owner)
     found += _marked(shot, items, standing, owner)
+    # Only where it was asked: a frame that is no touch screen draws small targets.
+    touch = nav.get("touch") is not False
     drawing = [
         frame for frame in frames if frame.get("child") is True and _place(frame) >= 2
     ]
@@ -273,15 +310,15 @@ def nav_findings(
         # Where a drawing stands, what the host draws around it was there before.
         missing = (
             [
-                item
-                for item, stands in zip(items, standing, strict=False)
-                if stands.get("found") is not True
+                items[index]
+                for index in asked
+                if index < len(standing) and standing[index].get("found") is not True
             ]
             if shot.scene == MANY and whose == owner
             else []
         )
-        found += _fits(shot, seen, missing, len(items), whose)
-        found += _readable(shot, seen, whose)
+        found += _fits(shot, seen, missing, len(asked), whose)
+        found += _readable(shot, seen, whose, touch=touch)
         found += [
             replace(each, suggestion=_ours(each.suggestion), owner=PROJECT)
             for each in unmeasured_findings(group, shot.size, shot.mode)
@@ -289,6 +326,16 @@ def nav_findings(
     if own and not drawing:
         found.append(
             _unmeasured(shot, "the drawing", "frame_unmeasured", "was not measured")
+        )
+    if shot.width < WIDE and not touch:
+        found.append(
+            _unmeasured(
+                shot,
+                "The size of targets on a touch screen",
+                NOT_TOUCH,
+                "was not measured: the navigation's frame did not match "
+                "(pointer: coarse)",
+            )
         )
     left = nav.get("unfinished")
     if isinstance(left, int) and left > 0:
@@ -304,11 +351,17 @@ def nav_findings(
     return found
 
 
-def _fallback_fix(shot: Shot, said: bool) -> str:
+def _fallback_fix(shot: Shot, *, said: bool, stopped: bool) -> str:
     if said:
         return (
             f"Fix the first error in {shot.template}, then run mb shell preview "
             "again. A rejected promise nothing catches counts as an error too."
+        )
+    if stopped:
+        return (
+            f"Find what throws in {shot.template} after its first drawing: the host "
+            "calls the function given to mb.onNav again each time an entry opens or "
+            "the size changes. try and console.error in it show the error here."
         )
     if shot.scene == NONE:
         return (
@@ -365,6 +418,19 @@ def _some(items: Sequence[Mapping[str, object]]) -> str:
     )
 
 
+def _asked(
+    items: Sequence[Mapping[str, object]], standing: Sequence[Mapping[str, object]]
+) -> list[int]:
+    """The places of the items a drawing has to hold: every one but what the host's
+    bar holds, which counts only where the drawing has it too."""
+    return [
+        index
+        for index, item in enumerate(items)
+        if item.get("in_bar") is not True
+        or (index < len(standing) and standing[index].get("found") is True)
+    ]
+
+
 def _reachable(
     shot: Shot,
     nav: Mapping[str, object],
@@ -374,25 +440,27 @@ def _reachable(
 ) -> list[Measurement]:
     if shot.scene != OWN:
         return []
+    found: list[Measurement] = []
     stops = _maps(nav.get("stops"))
     reached = {
         index for stop in stops for index in _numbers(stop.get("stands")) if index >= 0
     }
-    missing = [item for index, item in enumerate(items) if index not in reached]
+    asked = _asked(items, standing)
+    total = len(asked)
+    missing = [items[index] for index in asked if index not in reached]
     if missing:
-        return [
+        found.append(
             shot.finding(
                 codes.NAV_ENTRY_REACHABLE,
                 named(missing[0]),
                 _some(missing),
-                f"Tab reaches {len(items) - len(missing)} of {len(items)} entries "
-                "and tools.",
+                f"Tab reaches {total - len(missing)} of {total} entries and tools.",
                 'Give an entry data-mb-entry="<id>" and a tool a <button> with its '
                 "label that calls mb.tool(name). Leave one out for everyone with "
                 "parts.nav.settings.hide, never in the drawing.",
                 owner,
             )
-        ]
+        )
     turned = out_of_order(stops)
     if turned is not None:
         first, then = (
@@ -406,7 +474,7 @@ def _reachable(
             )
             for stop in turned
         )
-        return [
+        found.append(
             shot.finding(
                 codes.NAV_ENTRY_REACHABLE,
                 then,
@@ -416,26 +484,25 @@ def _reachable(
                 "no tabindex above 0 and no CSS order.",
                 owner,
             )
-        ]
+        )
     opened = nav.get("opened")
     answers = opened if isinstance(opened, list) else []
     shut = [
         item for item, answer in zip(items, answers, strict=False) if answer is False
     ]
     if shut:
-        return [
+        found.append(
             shot.finding(
                 codes.NAV_ENTRY_REACHABLE,
                 named(shut[0]),
                 _some(shut),
-                f"Enter opens {len(items) - len(shut)} of {len(items)} entries and "
-                "tools.",
+                f"Enter opens {total - len(shut)} of {total} entries and tools.",
                 'Put data-mb-entry="<id>" on the element that takes the focus, or '
                 "call mb.go(id) or mb.tool(name) in a <button>'s click handler.",
                 owner,
             )
-        ]
-    return []
+        )
+    return found
 
 
 def out_of_order(
@@ -541,7 +608,7 @@ def _fits(
 
 
 def _readable(
-    shot: Shot, frames: Sequence[Mapping[str, object]], owner: str
+    shot: Shot, frames: Sequence[Mapping[str, object]], owner: str, *, touch: bool
 ) -> list[Measurement]:
     found: list[Measurement] = []
     roles = Roles(shot.colours)
@@ -563,7 +630,7 @@ def _readable(
                 owner,
             )
         )
-    least = TAP_PX if shot.width == TAP_WIDTH else TARGET_PX
+    least = TAP_PX if shot.width == TAP_WIDTH and touch else TARGET_PX
     small = [
         (min(_px(control.get("width")), _px(control.get("height"))), control)
         for frame in frames

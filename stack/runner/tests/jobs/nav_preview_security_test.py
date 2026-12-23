@@ -261,3 +261,20 @@ def test_the_navigation_renders_in_the_stored_previews_child() -> None:
     assert "render_page(" in inspect.getsource(kit_preview.shoot)
     assert "launch(" not in inspect.getsource(nav_preview)
     assert kit_preview.arguments({"target": NAVIGATION})[0] == NAVIGATION
+
+
+def test_a_name_read_from_the_page_loses_the_jobs_secrets_and_keeps_its_address() -> (
+    None
+):
+    secrets = ("hunter2hunter2", "first line\nsecond line")
+    for text, clean in (
+        ("page:hunter2hunter2", "page:[secret]"),
+        # A name's line breaks are spaces by the time it is read.
+        ("Orders first line second line", "Orders [secret]"),
+        ("mb_pr_token123", "[secret]"),
+        ("/pages/sales/orders", "/pages/sales/orders"),
+    ):
+        assert kit_preview.clean_name(text, secrets) == clean
+    # The worker cleans the facts before it reads a finding out of them.
+    source = inspect.getsource(kit_preview.run)
+    assert source.index("clean_name(") < source.index("nav_findings(")
