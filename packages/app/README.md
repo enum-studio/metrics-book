@@ -100,7 +100,7 @@ A refused call throws `CallRefused` with a `message` and a stable `code`:
 | `app_changed` | Someone else signed in, or the app moved. Metrics Book loads the page again |
 | `app_not_found`, `unauthorized` | For a token: the person may no longer open the app, or is signed out |
 | `unauthenticated`, `query_failed` | For records: the person is signed out, or the read was refused |
-| `app_read_not_found`, `invalid_body`, `forbidden`, `rate_limited`, `unavailable` | For `read`: the file names no such read, or the API's own refusal with its message |
+| `app_read_not_found`, `invalid_body`, `forbidden`, `rate_limited`, `unavailable` | For `read`: the file names no such read or the person lacks its permission, or the API's own refusal with its message |
 | `unknown_call`, `not_available` | This version of Metrics Book has no such call |
 | `failed`, `unavailable`, `unreachable`, `connection_failed`, `internal_server_error`, `unknown` | It went wrong. Try again |
 

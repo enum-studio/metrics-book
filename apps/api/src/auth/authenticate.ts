@@ -354,7 +354,7 @@ export function createAuthenticate(
     const { id, principal } = live;
     c.set("auditPrincipal", principal);
     // An app's server sends all its people's reads with one key, so a declared
-    // read is counted apart, at what the operator allows an app's server.
+    // read is counted apart, and by person in services/app-reads.ts.
     const read = isAppRead(c.req.method, c.req.path);
     const taken = await (read ? runtime.appReads.limiter : runtime.keyLimiter)
       .take({
@@ -365,7 +365,7 @@ export function createAuthenticate(
     if (!taken.allowed)
       throw limited(
         read
-          ? `This API key sent more than ${String(runtime.appReads.perMinute)} app reads in a minute, for all its people together. Retry in ${String(taken.retryAfter)} seconds; the operator sets the limit with MB_APP_KEY_READS_PER_MINUTE.`
+          ? `This API key sent more than ${String(runtime.appReads.perMinute)} calls of an app's reads in a minute. Retry in ${String(taken.retryAfter)} seconds, and stop the loop that sends them.`
           : `This API key made more than ${String(API_KEY_RATE_LIMIT.limit)} requests in a minute. Retry in ${String(taken.retryAfter)} seconds.`,
         taken.retryAfter,
       );

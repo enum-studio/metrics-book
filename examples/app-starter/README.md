@@ -13,14 +13,14 @@ Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in th
 
 Nobody signs in here, and the app keeps no session and no cookie. The app holds no secret: the keys that check a statement are public.
 
-| File                              | What it holds                                                                                             |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `src/app.ts`                      | The routes, the token check, the permissions, the page's headers and the manifest                         |
-| `src/page.ts`                     | The screen: what it asks of Metrics Book and of this server                                               |
-| `src/index.html`, `src/style.css` | The page and its look, in your project's colours                                                          |
-| `src/server.ts`, `src/config.ts`  | Node's server and the two addresses                                                                       |
-| `src/node.ts`                     | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have                      |
-| `src/app.test.ts`                 | Every wrong token refused, every permission refused, what a person who holds them gets, the frame allowed |
+| File | What it holds |
+| --- | --- |
+| `src/app.ts` | The routes, the token check, the permissions, the page's headers and the manifest |
+| `src/page.ts` | The screen: what it asks of Metrics Book and of this server |
+| `src/index.html`, `src/style.css` | The page and its look, in your project's colours |
+| `src/server.ts`, `src/config.ts` | Node's server and the two addresses |
+| `src/node.ts` | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have |
+| `src/app.test.ts` | Every wrong token refused, every permission refused, what a person who holds them gets, the frame allowed |
 
 ## Get the package
 
@@ -92,11 +92,11 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 It needs Node 24 and `https` on a host of its own, not the host of Metrics Book, on any port. Run `npm ci`, `npm run build` and `npm start` with these settings:
 
-| Setting            | Value                                                            |
-| ------------------ | ---------------------------------------------------------------- |
-| `METRICS_BOOK_URL` | Your Metrics Book, such as `https://metrics.example.com`         |
-| `APP_ORIGIN`       | The `origin` in `apps/app_starter.yml`, exactly                  |
-| `HOST`             | `0.0.0.0` in a container. Left out, only this machine reaches it |
-| `PORT`             | `5174` when left out                                             |
+| Setting | Value |
+| --- | --- |
+| `METRICS_BOOK_URL` | Your Metrics Book, such as `https://metrics.example.com` |
+| `APP_ORIGIN` | The `origin` in `apps/app_starter.yml`, exactly |
+| `HOST` | `0.0.0.0` in a container. Left out, only this machine reaches it |
+| `PORT` | `5174` when left out |
 
 Then run `mb apps verify app_starter --stack https://metrics.example.com`. It holds no secret and changes nothing.

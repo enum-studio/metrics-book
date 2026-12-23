@@ -154,6 +154,7 @@ import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
 import {
   appReadCallLimiter,
   appReadLimiter,
+  appServerReadLimiter,
   createAppReads,
 } from "./services/app-reads.js";
 import { appTokenVerifier } from "./auth/app-token.js";
@@ -389,7 +390,7 @@ const reverseEtl = loadReverseEtlCatalog(
   config.anonymous === null ? [] : catalog.syncExamples,
 );
 const ops = createOpsRuntime({
-  appKeyReadsPerMinute: config.appKeyReadsPerMinute,
+  appServerReadsPerMinute: config.appServerReadsPerMinute,
   publishSetsOff: {
     alertRules: pages.alert_rules.length,
     syncs: reverseEtl.syncs.filter(
@@ -964,6 +965,7 @@ const app = createApp({
       person: (id) => statedPerson(limiterPool, id),
       limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
       calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
+      server: appServerReadLimiter(limiterPool, config.appServerReadsPerMinute),
       limits: { keys: config.appReadKeys, rows: config.appReadRows },
     }),
   }),

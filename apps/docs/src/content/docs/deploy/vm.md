@@ -410,9 +410,11 @@ says how many queries one app's reads may run for one person in a minute: defaul
 1 to 600. A read of one dataset is one query. Calls, refused ones too,
 are held to ten times that: for one person, and for an app's server one count for each
 person whose token it holds.
-`MB_APP_KEY_READS_PER_MINUTE` says how many reads one app's server may send with its API key
-in a minute, for all its people together: default 1200, from 120 to 12000. It counts
-declared reads only; the key's other requests keep their limit of 120 a minute.
+`MB_APP_SERVER_READS_PER_MINUTE` says how many calls one app's server may send in a minute, for
+all its people together, with an API key or a key pair: default 1200, from 120 to 12000. Each
+person's own count comes first, so one person's loop stops at theirs. Keep it well above ten
+times `MB_APP_READS_PER_MINUTE`. It counts declared reads only; an API key's other requests
+keep their limit of 120 a minute.
 `MB_APP_READ_KEYS` says how many keys one read may name: default 200, from 1 to 1000.
 `MB_APP_READ_ROWS` says how many rows one read answers: default 1000, from 1 to 1000.
 The operator owns them. Set them the same way. Every query of a read also counts against

@@ -24,12 +24,12 @@ import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
 import { anonymousPrincipal } from "../access/anonymous.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
-import { apiKeyRuntime, type ApiKeyRuntime } from "../auth/api-keys.js";
 import { appTokenVerifier } from "../auth/app-token.js";
 import { publishedKeys, statedPerson } from "../auth/authenticate.js";
 import {
   appReadCallLimiter,
   appReadLimiter,
+  appServerReadLimiter,
   createAppReads,
   type AppReadLimits,
 } from "../services/app-reads.js";
@@ -39,7 +39,11 @@ import { createPageRead, type PageReadLine } from "../services/page-read.js";
 import { createPageService } from "../services/pages.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createQueryService } from "../services/query.js";
-import { createRateLimiter } from "../services/rate-limit.js";
+import {
+  APP_READ_LIMIT,
+  APP_SERVER_READ_LIMIT,
+  createRateLimiter,
+} from "../services/rate-limit.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
 import { DEFAULT_UI } from "../services/ui.js";
 
@@ -61,14 +65,12 @@ const GROSS = { dataset: DATASET, metric: "total_gross_sales_excl_vat" };
 // In the finance dataset, which no row rule scopes here.
 const COGS = { dataset: PROFIT, metric: "total_cost_of_goods_sold_excl_vat" };
 const METRIC_NODE = `metric:${DATASET}.${GROSS.metric}`;
-// Dated as sales are, so a period narrows both sides of a two-dataset read.
-const COGS_NODE = `metric:${PROFIT}.${COGS.metric}`;
 const TAGGED = `dbt_column:${CUSTOMER}`;
 const DIMENSIONS: [string, string[]][] = [
   [CUSTOMER, [DATASET, PROFIT]],
   [CHANNEL, [DATASET, PROFIT]],
   [COUNTRY_FIELD, [DATASET, PROFIT]],
-  [DATE, [DATASET, PROFIT]],
+  [DATE, [DATASET]],
 ];
 const COUNTRY: RowRule = {
   field: COUNTRY_FIELD,
@@ -127,7 +129,8 @@ const app = (name: string, over: Partial<ProjectApp>): ProjectApp => ({
 function served(
   limits: AppReadLimits = { keys: 3, rows: 1000 },
   perMinute = 600,
-  apiKeys?: ApiKeyRuntime,
+  /** What the account may send in a minute, for all it reads for. */
+  total: number = APP_SERVER_READ_LIMIT.default,
 ): Built {
   const made: { built?: Built } = {};
   const running = () => {
@@ -143,7 +146,6 @@ function served(
   const shared = { apps: servedApps(pages), authorizer, audit };
   made.built = build([account.declared, other.declared], {}, logger, {
     pages,
-    ...(apiKeys !== undefined && { apiKeys }),
     apps: createApps({
       ...shared,
       pool,
@@ -160,6 +162,7 @@ function served(
           ),
         limiter: appReadLimiter(pool, perMinute),
         calls: appReadCallLimiter(pool, perMinute),
+        server: appServerReadLimiter(pool, total),
         limits,
       }),
     ),
@@ -170,7 +173,10 @@ function served(
 type ReadsDeps = Parameters<typeof createAppReads>[0];
 
 function readsDeps(
-  over: Pick<ReadsDeps, "audit" | "verify" | "limiter" | "calls" | "limits">,
+  over: Pick<
+    ReadsDeps,
+    "audit" | "verify" | "limiter" | "calls" | "server" | "limits"
+  >,
 ): ReadsDeps {
   return {
     apps: servedApps(pages),
@@ -231,13 +237,6 @@ beforeAll(async () => {
         },
       }),
     ],
-  );
-  await migrator.query(
-    `insert into catalog_node (id, kind, layer, name, attrs, dataset, datasets)
-     select $1::text, 'metric', 'semantic', $2::text, attrs, $3::text, array[$3::text]
-     from catalog_node where id = $4
-     on conflict (id) do nothing`,
-    [COGS_NODE, COGS.metric, PROFIT, METRIC_NODE],
   );
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, datasets)
@@ -344,15 +343,27 @@ afterAll(async () => {
     [`dataset:${DATASET}`],
   );
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
-    [
-      TAGGED,
-      METRIC_NODE,
-      COGS_NODE,
-      ...DIMENSIONS.map(([field]) => `dimension:${field}`),
-    ],
+    [TAGGED, METRIC_NODE, ...DIMENSIONS.map(([field]) => `dimension:${field}`)],
   ]);
   await fixture.close();
 });
+
+/**
+ * A limit's window is a minute of the database's clock. Waits, if need be, until
+ * half of one is left, so a test counts exactly.
+ */
+async function wholeWindow() {
+  const { rows } = await migrator.query<{ second: number }>(
+    "select extract(second from clock_timestamp())::float8 as second",
+  );
+  const second = rows[0]?.second ?? 0;
+  if (second > 30)
+    await new Promise((wait) => setTimeout(wait, (60 - second) * 1000 + 100));
+}
+
+/** Forgets what earlier tests counted in a bucket the account shares. */
+const uncounted = (bucket: string) =>
+  migrator.query("delete from query_rate where principal_id = $1", [bucket]);
 
 const tokenFor = async (person: Person, of = purchasing, target = built) => {
   const answer = await body(
@@ -541,8 +552,12 @@ describe("a declared read", () => {
       true,
     );
     expect(figures(masked)).toEqual(figures(clear));
-    for (const row of masked.rows)
-      expect(String(row[CUSTOMER]?.value)).toMatch(/^h_[0-9a-f]{16}$/u);
+    const keys = masked.rows.flatMap((row) => {
+      const value = row[CUSTOMER]?.value;
+      return typeof value === "string" ? [value] : [];
+    });
+    expect(keys.length).toBeGreaterThan(0);
+    for (const value of keys) expect(value).toMatch(/^h_[0-9a-f]{16}$/u);
     expect(masked.masked).toEqual([
       expect.objectContaining({ name: CUSTOMER, tag: "pii" }),
     ]);
@@ -551,8 +566,12 @@ describe("a declared read", () => {
 
   it("masks a tagged column unless the read lists the tag, and then asks the person's own right", async () => {
     const hashed = /^h_[0-9a-f]{16}$/u;
+    // Some orders have no customer, and an empty value has nothing to mask.
     const values = (answer: Answer) =>
-      answer.rows.map((row) => String(row[CUSTOMER]?.value));
+      answer.rows.flatMap((row) => {
+        const value = row[CUSTOMER]?.value;
+        return typeof value === "string" ? [value] : [];
+      });
     for (const [person, name, masked] of [
       [buyer, "customers", true],
       [reader, "customers", true],
@@ -764,6 +783,7 @@ describe("a declared read", () => {
         verify: () => Promise.resolve(null),
         limiter: unlimited,
         calls: unlimited,
+        server: unlimited,
         limits: { keys: 3, rows: 1000 },
       }),
     );
@@ -777,61 +797,127 @@ describe("a declared read", () => {
     const tight = served(undefined, 1);
     const person = await signedIn(["viewer"], { markets: MARKETS });
     events.length = 0;
+    await wholeWindow();
     const statuses: number[] = [];
-    // Windows are clock minutes, so a run over a boundary starts again.
-    while (
-      statuses.filter((status) => status === 429).length < 3 &&
-      statuses.length < 30
-    )
+    for (let each = 0; each < 13; each += 1)
       statuses.push(
         (await post("channels", inBrowser(person), {}, tight, "nothing"))
           .status,
       );
-    expect(statuses.slice(0, 10)).toEqual(Array<number>(10).fill(404));
-    expect(statuses.filter((status) => status === 429)).toHaveLength(3);
-    const recorded = events.filter(({ status }) => status === "rate_limited");
-    expect(recorded.length).toBeGreaterThan(0);
-    expect(recorded.length).toBeLessThan(3);
-  });
+    expect(statuses).toEqual([
+      ...Array<number>(10).fill(404),
+      ...Array<number>(3).fill(429),
+    ]);
+    expect(
+      events.filter(({ status }) => status === "rate_limited"),
+    ).toHaveLength(1);
+  }, 90_000);
 
-  it("counts an app's server for each person it reads for", async () => {
+  it("counts an app's server for each person it reads for, and says whose was refused", async () => {
     const tight = served(undefined, 1);
     const first = await signedIn(["viewer"], { markets: MARKETS });
     const second = await signedIn(["viewer"], { markets: MARKETS });
+    await wholeWindow();
     const headers = forPerson(await tokenFor(first));
-    let status = 404;
-    for (let each = 0; each < 30 && status === 404; each += 1)
-      status = (await post("margin", headers, {}, tight)).status;
-    expect(status).toBe(429);
+    events.length = 0;
+    const statuses: number[] = [];
+    for (let each = 0; each < 11; each += 1)
+      statuses.push((await post("margin", headers, {}, tight)).status);
+    expect(statuses).toEqual([...Array<number>(10).fill(404), 429]);
+    const [limited] = events.filter(({ status }) => status === "rate_limited");
+    expect(limited?.principal.id).toBe(account.declared.name);
+    expect(JSON.parse(limited?.reason ?? "{}")).toMatchObject({
+      person: first.id,
+    });
     expect(
       await refused(
         await post("margin", forPerson(await tokenFor(second)), {}, tight),
       ),
     ).toEqual([404, "app_read_not_found"]);
-  });
+  }, 90_000);
 
-  it("counts an app's reads apart from the key's other requests, up to the operator's limit", async () => {
-    const small = served(undefined, 600, apiKeyRuntime(pool, 2));
-    const headers = { authorization: `Bearer ${otherKey}` };
-    let status = 404;
-    for (let each = 0; each < 8 && status === 404; each += 1)
-      status = (await post("nothing", headers, {}, small)).status;
-    expect(status).toBe(429);
-    const elsewhere = await from(small.app, "/api/v1/me", { headers });
+  it("counts bad tokens together, however they differ", async () => {
+    const tight = served(undefined, 1);
+    await wholeWindow();
+    await uncounted(`app_read_call:${account.declared.name}`);
+    const statuses: number[] = [];
+    for (let each = 0; each < 11; each += 1)
+      statuses.push(
+        (
+          await post(
+            "channels",
+            forPerson(`not.a.token.${String(each)}`),
+            {},
+            tight,
+          )
+        ).status,
+      );
+    expect(statuses).toEqual([...Array<number>(10).fill(403), 429]);
+  }, 90_000);
+
+  it("stops one person's loop at their own limit, and still reads for another, as shipped", async () => {
+    const shipped = served(undefined, APP_READ_LIMIT.default);
+    const looping = await signedIn(["viewer"], { markets: MARKETS });
+    const waiting = await signedIn(["viewer"], { markets: MARKETS });
+    await wholeWindow();
+    const headers = forPerson(await tokenFor(looping));
+    const other = forPerson(await tokenFor(waiting));
+    await uncounted(`app_server_read:${account.declared.name}`);
+    // Far past the 120 a key has elsewhere, and past a person's 300 calls.
+    for (let each = 0; each < APP_READ_LIMIT.default * 10; each += 1)
+      expect((await post("nothing", headers, {}, shipped)).status).toBe(404);
+    for (let each = 0; each < 20; each += 1)
+      expect((await post("nothing", headers, {}, shipped)).status).toBe(429);
+    await answered(await post("channels", other, {}, shipped));
+  }, 120_000);
+
+  it("holds one account's reads to a total, with a key or a key pair", async () => {
+    const small = served(undefined, 600, 2);
+    await wholeWindow();
+    await uncounted(`app_server_read:${account.declared.name}`);
+    const credential = { authorization: `Bearer ${key}` };
+    expect((await post("nothing", credential, {}, small)).status).toBe(404);
+    expect((await post("nothing", credential, {}, small)).status).toBe(404);
+    expect((await post("nothing", credential, {}, small)).status).toBe(429);
+    // The key's other requests have their own count.
+    const elsewhere = await from(small.app, "/api/v1/me", {
+      headers: credential,
+    });
     expect([401, 429]).not.toContain(elsewhere.status);
-  });
+    // A key pair's account is counted in the same total.
+    const service = createAppReads(
+      readsDeps({
+        audit: { record: () => Promise.resolve() },
+        verify: () => Promise.resolve(null),
+        limiter: appReadLimiter(pool, 600),
+        calls: appReadCallLimiter(pool, 600),
+        server: appServerReadLimiter(pool, 2),
+        limits: { keys: 3, rows: 1000 },
+      }),
+    );
+    const paired: Principal = {
+      kind: "service_account",
+      id: account.declared.name,
+      roles: ["viewer"],
+      attributes: {},
+      via: "api",
+      client_id: `sa:${account.declared.name}`,
+      connection: { kind: "key_pair" },
+    } as Principal;
+    await expect(
+      service.read(paired, randomUUID(), "purchasing", "nothing", {}),
+    ).rejects.toMatchObject({ status: 429, code: "rate_limited" });
+  }, 90_000);
 
   it("counts a person's reads of an app, and refuses past the limit", async () => {
     const two = served(undefined, 2);
     const person = await signedIn(["viewer"], { markets: MARKETS });
     const send = () => post("total", inBrowser(person), {}, two);
+    await wholeWindow();
     await answered(await send());
     await answered(await send());
-    let over = await send();
-    // The third falls in the next clock minute at most once in a run.
-    for (let each = 0; each < 2 && over.status === 200; each += 1)
-      over = await send();
+    const over = await send();
     expect(over.headers.get("retry-after")).not.toBeNull();
     expect(await refused(over)).toEqual([429, "rate_limited"]);
-  });
+  }, 90_000);
 });

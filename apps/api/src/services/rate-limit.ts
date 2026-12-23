@@ -87,12 +87,12 @@ export const RECORD_READ_LIMIT = { default: 600, min: 60, max: 6000 } as const;
  */
 export const APP_READ_LIMIT = { default: 30, min: 1, max: 600 } as const;
 /**
- * Declared reads one app's server may send with its key in a minute, for all its
- * people together (auth/api-keys.ts). Every other route keeps the key's own
- * limit, and each person keeps APP_READ_LIMIT beside this one. The operator
- * sets it with MB_APP_KEY_READS_PER_MINUTE.
+ * Declared reads one app's server may send in a minute, for all its people
+ * together, whether it signs in with a key or a key pair (services/app-reads.ts).
+ * Each person's own count (APP_READ_LIMIT) is taken first, so one person's loop
+ * stops there. The operator sets it with MB_APP_SERVER_READS_PER_MINUTE.
  */
-export const APP_KEY_READ_LIMIT = {
+export const APP_SERVER_READ_LIMIT = {
   default: 1200,
   min: 120,
   max: 12000,

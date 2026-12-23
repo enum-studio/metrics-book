@@ -49,6 +49,7 @@ import { catalogLookups } from "./page-read.js";
 import type { DatasetCatalog, QueryAnswer, QueryService } from "./query.js";
 import {
   APP_READ_LIMIT,
+  APP_SERVER_READ_LIMIT,
   createRateLimiter,
   type RateLimiter,
 } from "./rate-limit.js";
@@ -92,6 +93,8 @@ export type AppReadsDeps = {
   limiter: Pick<RateLimiter, "take">;
   /** Counts every call of one caller, refused ones too (appReadCallLimiter). */
   calls: Pick<RateLimiter, "take">;
+  /** Counts all an app's server sends, after each person's (appServerReadLimiter). */
+  server: Pick<RateLimiter, "take">;
   limits: AppReadLimits;
   now?: () => Date;
 };
@@ -112,6 +115,16 @@ export const appReadCallLimiter = (
   pool: Pool,
   perMinute: number = APP_READ_LIMIT.default,
 ) => createRateLimiter(pool, { limit: perMinute * 10, windowSeconds: 60 });
+
+/**
+ * The limiter of all one service account sends, for all it reads for; `perMinute`
+ * is MB_APP_SERVER_READS_PER_MINUTE. Taken after the caller's count for that
+ * person, so one person's loop stops at theirs and leaves the rest to the others.
+ */
+export const appServerReadLimiter = (
+  pool: Pool,
+  perMinute: number = APP_SERVER_READ_LIMIT.default,
+) => createRateLimiter(pool, { limit: perMinute, windowSeconds: 60 });
 
 /** Refusals past a window's first, which a loop would fill the log with. */
 const unrecorded = new WeakSet<ServiceError>();
@@ -746,6 +759,8 @@ export function createAppReads(deps: AppReadsDeps) {
       const recorded = byName.has(name) ? name : invalidName(name);
       let subject = caller;
       let account: string | undefined;
+      /** Who a server's token names, for a refusal that comes before them. */
+      let claimed: string | null = null;
       let allowed = false;
       const record = (status: string, rows?: number) =>
         deps.audit.record({
@@ -761,10 +776,11 @@ export function createAppReads(deps: AppReadsDeps) {
               ? readName
               : invalidName(readName),
             ...(account !== undefined && { account }),
+            ...(claimed !== null && subject === caller && { person: claimed }),
           }),
         });
       try {
-        const claimed = await claimedBy(caller, name, token);
+        claimed = await claimedBy(caller, name, token);
         // Before the app is looked at, so a refused call is counted too.
         await count(
           deps.calls,
@@ -772,6 +788,13 @@ export function createAppReads(deps: AppReadsDeps) {
           `app_read_call:${caller.id}${claimed === null ? "" : `:${claimed}`}`,
           "Too many reads asked for this minute.",
         );
+        if (holdsAccount(caller))
+          await count(
+            deps.server,
+            caller,
+            `app_server_read:${caller.id}`,
+            "This app's server sent too many reads this minute.",
+          );
         const found = await asker(caller, name, token, claimed, (reader) => {
           subject = reader;
           account = caller.id;

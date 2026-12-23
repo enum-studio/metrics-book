@@ -139,7 +139,7 @@ async function loadNumbers() {
       ...answer.withheld.map(({ message }) => message),
     ].join(" ");
   } catch (error) {
-    // The app's file names no such read: the screen has the app's own alone.
+    // No such read for this person: the screen has the app's own alone.
     if (error instanceof CallRefused && error.code === "app_read_not_found")
       return;
     figures.replaceChildren();

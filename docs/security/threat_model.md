@@ -2117,7 +2117,8 @@ file and grants no read or write operation.
     and it is not the api's main pool) and nothing else. The sweep of counts a
     day old uses an index on `query_rate (window_start)`, so it does not scan
     the table. A valid key is counted under `api_key:<id>`, 120 requests
-    a minute, across every instance; over it the answer is 429 with
+    a minute, across every instance (an app's declared reads are counted apart, see "The
+    reads an app declares"); over it the answer is 429 with
     `Retry-After`. `last_used_at` is stamped at most once a
     minute. The roles come from the declaration at each request, and the audit
     `client_id` of its requests is `api_key:<id>`.
@@ -14658,9 +14659,12 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   Every call, refused ones too, is counted for its caller at ten times the limit, before the
   app is looked at. An app's server is counted for each person whose live token it holds, and
   its other calls together. A minute's first refusal is recorded and no later one.
-  Over all its people, one app's server key sends at most 1200 declared reads a minute
-  (`MB_APP_KEY_READS_PER_MINUTE`, 120 to 12000), counted apart from the key's 120 for every
-  other route.
+  Two limits hold a server. Each person's: 300 calls and 30 queries a minute. The account's:
+  1200 calls a minute for all it reads for (`MB_APP_SERVER_READS_PER_MINUTE`, 120 to 12000),
+  the same count for an API key and a key pair. The person's is taken first, so their refused
+  calls take nothing from the account's, and one person cannot stop the app for the others.
+  An API key's 120 a minute does not count declared reads; a key stops at ten times the
+  account's limit on this path, a ceiling on a flood that a loop of one person can reach.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the
   outcome. Each query has its own row besides.

@@ -108,7 +108,7 @@ NOT_SECRETS = {
     "MB_APP_READS_PER_MINUTE": "how many reads one app may make for one person",
     "MB_APP_READ_KEYS": "how many keys one read of an app may name",
     "MB_APP_READ_ROWS": "how many rows one read of an app answers",
-    "MB_APP_KEY_READS_PER_MINUTE": "how many reads one app's server may send",
+    "MB_APP_SERVER_READS_PER_MINUTE": "how many reads one app's server may send",
     "ANONYMOUS_DISK_PATH": "the filesystem sampled by anonymous admission",
     "DOCS_DIR": "the folder the api serves bundled documentation from",
     "ANFRA_URL": "anfra's address on the internal query network",

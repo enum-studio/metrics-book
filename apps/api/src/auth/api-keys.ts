@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { failureBucket } from "./client-address.js";
 import {
-  APP_KEY_READ_LIMIT,
+  APP_SERVER_READ_LIMIT,
   createRateLimiter,
   type RateLimit,
   type RateLimiter,
@@ -26,6 +26,8 @@ export const API_KEY_FAILURE_LIMIT: RateLimit = {
   limit: 600,
   windowSeconds: 60,
 };
+/** A key's ceiling on app reads, as a multiple of what the app's server may send. */
+export const APP_READ_CEILING = 10;
 /** The one route a key's requests are counted apart for: an app's declared read. */
 export const isAppRead = (method: string, path: string) =>
   method === "POST" && /^\/api\/v1\/apps\/[^/]+\/reads\/[^/]+$/.test(path);
@@ -48,21 +50,25 @@ export type ApiKeyRuntime = {
   pool: Pool;
   keyLimiter: RateLimiter;
   failureLimiter: RateLimiter;
-  /** Counts a key's app reads instead of keyLimiter; `perMinute` is what a refusal says. */
+  /**
+   * Counts a key's app reads instead of keyLimiter, so one person's loop never
+   * spends the app's total here. Only a ceiling on a flood: the totals that
+   * count are the read's own (services/app-reads.ts).
+   */
   appReads: { limiter: RateLimiter; perMinute: number };
 };
 
 export const apiKeyRuntime = (
   pool: Pool,
-  appReadsPerMinute: number = APP_KEY_READ_LIMIT.default,
+  appReadsPerMinute: number = APP_SERVER_READ_LIMIT.default,
 ): ApiKeyRuntime => ({
   pool,
   appReads: {
     limiter: createRateLimiter(pool, {
-      limit: appReadsPerMinute,
+      limit: appReadsPerMinute * APP_READ_CEILING,
       windowSeconds: 60,
     }),
-    perMinute: appReadsPerMinute,
+    perMinute: appReadsPerMinute * APP_READ_CEILING,
   },
   keyLimiter: createRateLimiter(pool, API_KEY_RATE_LIMIT),
   failureLimiter: createRateLimiter(pool, API_KEY_FAILURE_LIMIT),
