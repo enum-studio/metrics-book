@@ -10,8 +10,9 @@
  * than the answer.
  *
  * Two answers are the test's own: the row of the warehouse, and whether a metric
- * may be seen, which anfra tells. Not here: the other doors, and a running total,
- * which no action of the sample has. One that gets one fails until it is added.
+ * may be seen, which anfra tells. No action of the sample has a running total, so
+ * the test adds two to its copy of the project: one that counts for each person and
+ * one that counts for everyone. Not here: the other doors.
  */
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -28,7 +29,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { createCliDatabase } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
@@ -59,6 +60,66 @@ const SAMPLE = join(CHECKOUT, "examples/ecommerce");
 const REFUND = join(SAMPLE, "demo/refund_order");
 /** What a checkout has built or fetched, and no project file. */
 const BUILT = [".git", ".metrics_book", "target", "logs", "dbt_packages"];
+
+/** An action on an order with two running totals, and the policy that caps them. */
+const withTotals = (
+  name: string,
+  per: "person" | "everyone",
+  sumWithin: string,
+  countWithin: string,
+  [each, sum, count]: readonly [string, string, string],
+) => ({
+  action: `
+label: Credit order
+entity: fct_orders_base__orders.order
+fields:
+  - { name: amount, type: number, min: 0, required: true, unit: EUR }
+target: { connection: shop, operation: refund_order }
+roles: [support]
+confirm: true
+decide_on: { fields: [amount], totals: [credited, credits] }
+totals:
+  credited: { sum: amount, per: ${per}, within: ${sumWithin} }
+  credits: { count: true, per: ${per}, within: ${countWithin} }
+policy: ${name}
+`,
+  policy: `
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: ${name}
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: [support]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.fields.amount <= ${each}
+              - expr: R.attr.totals.credited <= ${sum}
+              - expr: R.attr.totals.credits <= ${count}
+`,
+});
+/**
+ * What the test adds to its copy of the project. A sum is full before its count is,
+ * and presses of 0 fill the count alone, so each cap refuses by itself. No span is
+ * used twice, so none can stand in for another.
+ */
+const ADDED: Record<string, ReturnType<typeof withTotals>> = {
+  credit_order: withTotals("credit_order", "person", "7d", "1d", [
+    "60.0",
+    "100.0",
+    "4.0",
+  ]),
+  credit_order_shared: withTotals(
+    "credit_order_shared",
+    "everyone",
+    "12h",
+    "1h",
+    ["50.0", "120.0", "5.0"],
+  ),
+};
 
 type Values = Record<string, string>;
 type Assigned = Record<string, string[]>;
@@ -127,6 +188,14 @@ const refund: RoleProbe = {
   },
 };
 
+const credit: ActionProbe = {
+  on: onRow,
+  fields: { amount: 10 },
+  steps: { amount: 0.01 },
+  past: "actions.refused",
+  roles: { support: {} },
+};
+
 const PROBES: Record<string, ActionProbe> = {
   add_annotation: {
     on: (_who, target) => ({ ...DAY, ...target }),
@@ -150,6 +219,8 @@ const PROBES: Record<string, ActionProbe> = {
     hangsOnMetric: true,
     roles: { admin: {}, sales_viewer: {} },
   },
+  credit_order: credit,
+  credit_order_shared: credit,
   follow_up_order: {
     on: onRow,
     fields: { status: "open", note: "Ask the carrier." },
@@ -219,7 +290,10 @@ let admin: ReturnType<typeof createAdminPeople>;
 /** One person for each role of the sample, who holds it in the last reading only. */
 const people = new Map<string, Person>();
 
-/** The sample with the refund copied in, as its README says, and what a build bakes. */
+/**
+ * The sample with the refund copied in, as its README says, the test's own actions,
+ * and what a build bakes.
+ */
 function sampleProject(): string {
   const root = join(mkdtempSync(join(tmpdir(), "mb-sample-rights-")), "shop");
   cpSync(SAMPLE, root, {
@@ -232,6 +306,13 @@ function sampleProject(): string {
     readFileSync(join(from, "secrets.yml"), "utf8"),
   );
   writeFileSync(join(root, "secrets.yml"), secrets.join("\n"));
+  for (const [name, { action, policy }] of Object.entries(ADDED)) {
+    writeFileSync(join(root, "actions", `${name}.yml`), action);
+    writeFileSync(
+      join(root, "access/policies/actions", `${name}.yaml`),
+      policy,
+    );
+  }
   // The build's own readers, so the roles are the ones that the api is given.
   execFileSync(
     "uv",
@@ -333,14 +414,17 @@ type Pressing = {
   fields?: Record<string, string | number>;
   /** A real press, and not a dry run. */
   real?: true;
+  /** Somebody else with the role, in place of the role's person. */
+  by?: Person;
 };
 /** One press by the role's person that fits, but for what is changed. */
 async function press(
   action: string,
   role: string,
-  { roles, assigned, target, fields, real }: Pressing = {},
+  { roles, assigned, target, fields, real, by }: Pressing = {},
 ): Promise<string> {
-  const { probe, held, who } = probeOf(action, role);
+  const { probe, held, who: holder } = probeOf(action, role);
+  const who = by ?? holder;
   const body = await probe.on(who, { ...held.target, ...target });
   const principal: Principal = {
     kind: "person",
@@ -423,6 +507,107 @@ function mostOf(text: string, numbers: readonly string[]): Map<string, Most> {
   return found;
 }
 
+type InTotal = Table[number]["roles"][number]["in_total"][number];
+type Capped = {
+  /** The most that all presses together may reach. */
+  most: number;
+  under: boolean;
+  /** The unit of a sum; null for how many presses. */
+  unit: string | null;
+  everyone: boolean;
+  /** As Postgres reads it: "7 days". */
+  span: string;
+};
+/** A running total as the column says it, and never as the action declares it. */
+function cappedOf({ amount, span }: InTotal): Capped {
+  const said = /^(under )?(\d[\d,]*(?:\.\d+)?) (\S+)( for everyone)?$/iu.exec(
+    amount,
+  );
+  const window = /^(?:an?|in (\d+)) (hour|day)s?$/u.exec(span ?? "");
+  const unit = said?.[3];
+  if (unit === undefined || window === null)
+    throw new Error(
+      `in_total says "${amount}" and "${String(span)}", which has no probe here`,
+    );
+  return {
+    most: Number(said?.[2]?.replaceAll(",", "")),
+    under: said?.[1] !== undefined,
+    unit: /^times?$/u.test(unit) ? null : unit,
+    everyone: said?.[4] !== undefined,
+    span: `${window[1] ?? "1"} ${window[2] ?? ""}`,
+  };
+}
+
+/** Nothing counts in a total any more, and nobody has a send that waits. */
+async function clearPresses() {
+  await owner.query("delete from action_total");
+  await owner.query("delete from action_send_grant");
+  await owner.query("delete from action_send");
+}
+
+/**
+ * Real presses up to exactly what the column says and one past it, by two people
+ * who hold the role, and again as the span runs out.
+ */
+async function proveTotal(
+  action: string,
+  role: string,
+  { most, under, unit, everyone, span }: Capped,
+  /** The most that one press takes. */
+  eachMost: number,
+) {
+  const [[field, step] = ["", 0], ...rest] = Object.entries(
+    probeOf(action, role).probe.steps ?? {},
+  );
+  if (field === "" || rest.length > 0)
+    throw new Error(`${action} needs one number for the probe of its total`);
+  const second: Person = { ...(await addRecordWriter(owner)), role };
+  const give = (amount: number, by?: Person) =>
+    press(action, role, {
+      fields: { [field]: amount },
+      real: true,
+      ...(by && { by }),
+    });
+  // A press of 0 adds to how many, and nothing to a sum.
+  const past = unit === null ? 0 : step;
+  const upTo: number[] = [];
+  if (unit === null)
+    upTo.push(...Array<number>(under ? most - 1 : most).fill(0));
+  else
+    for (let left = under ? most - step : most; left > 0; left -= eachMost)
+      upTo.push(Math.min(left, eachMost));
+  expect(upTo.length).toBeGreaterThan(1);
+  const fill = async (by?: Person) => {
+    for (const [nth, amount] of upTo.entries())
+      expect(await give(amount, by), `press ${String(nth + 1)}`).toBe(
+        "allowed",
+      );
+    expect(await give(past, by), "one past it").toBe("actions.refused");
+  };
+  const pressedAgo = (ago: string) =>
+    owner.query(
+      "update action_total set reserved_at=clock_timestamp()-$2::interval where action=$1",
+      [action, ago],
+    );
+
+  await clearPresses();
+  await fill();
+  // It was this sum that refused, and not how many there were.
+  if (unit !== null)
+    expect(await press(action, role, { fields: { [field]: 0 } })).toBe(
+      "allowed",
+    );
+  if (everyone)
+    expect(await give(past, second), "somebody else").toBe("actions.refused");
+  // Theirs is whole, whatever the first one used.
+  else await fill(second);
+
+  await pressedAgo(`${span} -1 minute`);
+  expect(await give(past), `within ${span}`).toBe("actions.refused");
+  await pressedAgo(`${span} 1 second`);
+  expect(await give(past), `after ${span}`).toBe("allowed");
+}
+
 beforeAll(async () => {
   project = sampleProject();
   pages = loadPageCatalog(project);
@@ -489,11 +674,13 @@ afterAll(async () => {
   rmSync(join(project, ".."), { recursive: true, force: true });
 });
 
-it("has probes for every action and role of the sample project, and for no other", () => {
+it("has probes for every action and role of the project, and for no other", () => {
   const files = [SAMPLE, REFUND].flatMap((from) =>
     readdirSync(join(from, "actions")).map((file) => basename(file, ".yml")),
   );
-  expect(Object.keys(PROBES).sort()).toEqual(files.sort());
+  expect(Object.keys(PROBES).sort()).toEqual(
+    [...files, ...Object.keys(ADDED)].sort(),
+  );
   const pairs = (all: (readonly [string, string])[]) =>
     all.map((pair) => pair.join(" as ")).sort();
   expect(pairs(PAIRS)).toEqual(
@@ -555,6 +742,8 @@ describe.each([
   });
 
   describe.each(PAIRS)("%s as %s", (action, role) => {
+    beforeEach(clearPresses);
+
     it("says who may", async () => {
       const line = lineOf(action, role);
       const { probe } = probeOf(action, role);
@@ -647,10 +836,29 @@ describe.each([
     it("says how much in total", async () => {
       const { in_total, each_time, more_rules } = lineOf(action, role);
       const { probe } = probeOf(action, role);
-      expect(
-        pages.actions.find(({ name }) => name === action)?.totals,
-        "a running total needs its probe here",
-      ).toBeUndefined();
+      const totals = Object.values(
+        pages.actions.find(({ name }) => name === action)?.totals ?? {},
+      );
+      if (totals.length > 0) {
+        const unsaid = in_total.filter(({ span }) => span === null);
+        const capped = in_total
+          .filter(({ span }) => span !== null)
+          .map(cappedOf);
+        // Every total has its figure, unless the line says that it leaves some out.
+        if (roleHeld || !more_rules) {
+          expect(unsaid).toEqual([]);
+          expect(capped).toHaveLength(totals.length);
+        }
+        for (const { amount } of unsaid) expect(amount).toBe(MORE);
+        const [field = ""] = Object.keys(probe.steps ?? {});
+        const each = mostOf(each_time, [field]).get(field);
+        for (const total of capped) {
+          if (each === undefined || each.under)
+            throw new Error(`${action} needs a plain most of one press`);
+          await proveTotal(action, role, total, each.figure);
+        }
+        return;
+      }
       expect(in_total).toEqual([
         { amount: more_rules ? MORE : "No limit", span: null },
       ]);
@@ -671,6 +879,6 @@ describe.each([
           await press(action, role, { fields, real: true }),
           `press ${String(nth)}`,
         ).toBe("allowed");
-    }, 60_000);
+    }, 120_000);
   });
 });
