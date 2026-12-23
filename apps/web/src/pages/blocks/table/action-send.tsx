@@ -2,6 +2,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Check, Clock } from "lucide-react";
 import { api, read } from "../../../api/client";
 import type { operations } from "../../../api/schema";
+import { sentence } from "../../../shell/text";
 
 type Send =
   operations["get_action_send"]["responses"][200]["content"]["application/json"];
@@ -20,13 +21,32 @@ export const actionSendQuery = (id: string) =>
   });
 /** A term and what it holds, such as Sent and when. */
 export type ResultRow = readonly [string, string];
-export type ResultState = "waiting" | "done" | "failed" | "unknown";
+/** `failed`: nothing was done. `part`: some of it was. */
+export type ResultState = "waiting" | "done" | "failed" | "part" | "unknown";
 
 const MARKS = {
   waiting: ["bg-sunken text-ink-secondary", <Clock key="m" size={18} />],
   done: ["bg-accent-soft text-accent", <Check key="m" size={18} />],
   failed: ["bg-worse-soft text-worse", "!"],
+  part: ["bg-warning-soft text-warning", "!"],
   unknown: ["bg-warning-soft text-warning", "?"],
+} as const;
+
+/** A call that writes, as the person reads it. */
+export type ResultStep = {
+  operation: string;
+  service: string;
+  state: "done" | "refused" | "not_sent" | "unknown";
+};
+
+const STEPS = {
+  done: ["done", (service: string) => service],
+  refused: ["failed", (service: string) => `${service} refused it`],
+  not_sent: ["waiting", (service: string) => `${service}: not sent`],
+  unknown: [
+    "unknown",
+    (service: string) => `${service}: not known whether it went through`,
+  ],
 } as const;
 
 /** What a press came to, and what it sent. */
@@ -34,11 +54,13 @@ export function ActionResult({
   state,
   title,
   said,
+  steps = [],
   rows = [],
 }: {
   state: ResultState;
   title: string;
   said: readonly string[];
+  steps?: readonly ResultStep[];
   rows?: readonly ResultRow[];
 }) {
   const [tone, mark] = MARKS[state];
@@ -58,6 +80,33 @@ export function ActionResult({
           </p>
         ))}
       </div>
+      {steps.length > 0 && (
+        <ol aria-label="Steps" className="border-t border-border">
+          {steps.map((step, at) => {
+            const [kind, line] = STEPS[step.state];
+            const [colours, icon] = MARKS[kind];
+            return (
+              <li key={at} className="flex gap-3 border-b border-border py-3">
+                <span
+                  aria-hidden="true"
+                  className={`grid size-6 shrink-0 place-items-center rounded-full text-meta font-semibold ${colours}`}
+                >
+                  {icon}
+                </span>
+                <span className="min-w-0 break-words">
+                  <span className="block font-semibold">{step.operation}</span>
+                  <span className="block text-meta text-ink-secondary">
+                    {step.state === "done" && (
+                      <span className="sr-only">Done in </span>
+                    )}
+                    {line(step.service)}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
       {rows.length > 0 && (
         <dl className="border-t border-border">
           {rows.map(([term, value]) => (
@@ -77,60 +126,125 @@ export function ActionResult({
   );
 }
 
-/** Where a send stands. One that could not be read may have gone through. */
-export function sendState(status: Send["status"] | undefined, unread: boolean) {
-  if (status === "done" || status === "failed") return status;
-  return status === "unknown" || unread ? "unknown" : "waiting";
+const ended = (send: Send | undefined) =>
+  send !== undefined && !["pending", "sending"].includes(send.status)
+    ? send
+    : undefined;
+
+/**
+ * Where a send stands, by the api's own word on what it did; its calls are never
+ * read for this. One that could not be read may have gone through. A done send
+ * with no `effect` is one whose record of calls is gone.
+ */
+export function sendState(
+  send: Send | undefined,
+  unread: boolean,
+): ResultState {
+  const over = ended(send);
+  if (over === undefined) return unread ? "unknown" : "waiting";
+  const effect = over.effect ?? (over.status === "done" ? "all" : "unknown");
+  return (
+    { none: "failed", part: "part", all: "done", unknown: "unknown" } as const
+  )[effect];
 }
 
+const TITLES: Record<ResultState, string> = {
+  waiting: "Not done yet",
+  done: "Done",
+  failed: "Nothing was done",
+  part: "Only part of it was done",
+  unknown: "We cannot tell if it went through",
+};
+
 const LOOK_FIRST = "Look at it before you do it again.";
+
+/**
+ * Under the heading: the handler's own message, else the api's advice. Where
+ * nobody can tell what was done, the advice always stands, the message below it.
+ */
+function saidOf(send: Send, state: ResultState): string[] {
+  const message = send.run?.message;
+  const said =
+    state === "unknown"
+      ? [send.advice || LOOK_FIRST, message]
+      : [message || send.advice];
+  return [
+    ...new Set(
+      said.filter(
+        (each): each is string => typeof each === "string" && each !== "",
+      ),
+    ),
+  ];
+}
+
+/** A lookup changes nothing, so only the calls that write are steps. */
+function stepsOf(send: Send): ResultStep[] {
+  return (send.run?.calls ?? [])
+    .filter((call) => call.write !== false)
+    .map(({ operation, status, refused, unclear }) => {
+      const [connection = "", name = ""] = operation.split(".");
+      const answered = status !== null && status >= 200 && status < 300;
+      const state: ResultStep["state"] = answered
+        ? refused
+          ? "refused"
+          : unclear
+            ? "unknown"
+            : "done"
+        : status !== null && status >= 400 && status < 500 && status !== 408
+          ? "refused"
+          : // With no answer, only an effect of none says that it never left.
+            status === null && send.effect === "none"
+            ? "not_sent"
+            : "unknown";
+      return {
+        operation: sentence(name),
+        service: sentence(connection),
+        state,
+      };
+    });
+}
 
 export function ActionSendStatus({
   sendId,
   confirms = false,
+  done,
   rows,
 }: {
   sendId: string;
   /** The service itself answered, so a done send was confirmed by it. */
   confirms?: boolean;
+  /** The action's own `done` line, the heading where all of it was done. */
+  done?: string | undefined;
   rows?: readonly ResultRow[];
 }) {
   const send = useQuery(actionSendQuery(sendId));
-  const state = sendState(send.data?.status, send.error !== null);
-  const advice = send.data?.advice;
-  // A handler's own sentence for the person comes before the api's advice.
-  const message = send.data?.run?.message;
-  const said = [message, advice].filter(
-    (each): each is string => typeof each === "string" && each !== "",
-  );
-  const title = {
-    waiting: "Not done yet",
-    done: "Done",
-    failed: "It did not go through",
-    unknown: "We cannot tell if it went through",
-  }[state];
+  const state = sendState(send.data, send.error !== null);
+  const over = ended(send.data);
+  const said =
+    state === "waiting"
+      ? [
+          send.data?.status === "sending"
+            ? "It is being sent."
+            : "It is waiting to be sent.",
+          "Closing this does not stop it.",
+        ]
+      : over === undefined
+        ? [...(send.error ? [send.error.message] : []), LOOK_FIRST]
+        : saidOf(over, state);
   return (
     <ActionResult
       state={state}
-      title={title}
+      title={
+        state === "done" && over?.effect === "all"
+          ? (done ?? TITLES.done)
+          : TITLES[state]
+      }
+      steps={over ? stepsOf(over) : []}
       rows={rows}
       said={
-        state === "waiting"
-          ? [
-              send.data?.status === "sending"
-                ? "It is being sent."
-                : "It is waiting to be sent.",
-              "Closing this does not stop it.",
-            ]
-          : state === "unknown"
-            ? send.error
-              ? [send.error.message, LOOK_FIRST]
-              : said.length > 0
-                ? said
-                : [LOOK_FIRST]
-            : state === "done" && said.length === 0 && confirms
-              ? ["The service has confirmed it."]
-              : said
+        state === "done" && said.length === 0 && confirms
+          ? ["The service has confirmed it."]
+          : said
       }
     />
   );

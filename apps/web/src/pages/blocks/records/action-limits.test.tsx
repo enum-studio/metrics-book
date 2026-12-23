@@ -88,6 +88,8 @@ function server({
     reason?: string;
     advice?: string;
     finished_at?: string;
+    effect?: string;
+    run?: object;
   };
 }) {
   posted.length = 0;
@@ -269,24 +271,41 @@ const after: Limits = {
 };
 it.each([
   [
-    { status: "done", finished_at: "2026-12-23T18:43:00Z" },
+    { status: "done", effect: "all", finished_at: "2026-12-23T18:43:00Z" },
     ["Done", "Sent", ":43", "280 DKK in 7 days"],
     "Done",
   ],
   // With no time of its finish, the time shown is when it was asked.
-  [{ status: "done" }, ["Done", "Asked", ":42"], "Done"],
+  [{ status: "done", effect: "all" }, ["Done", "Asked", ":42"], "Done"],
   [
     {
       status: "failed",
+      effect: "none",
       reason: "destination_refused",
       advice: "The service refused it.",
     },
-    ["It did not go through", "The service refused it.", "Tried"],
+    ["Nothing was done", "The service refused it.", "Tried"],
     "Change and try again",
   ],
   [
     {
+      status: "failed",
+      effect: "part",
+      reason: "destination_refused",
+      advice: "Check the service before doing the rest.",
+    },
+    ["Only part of it was done", "Check the service before doing the rest."],
+    "Close",
+  ],
+  [
+    { status: "done", effect: "unknown", advice: "Look first." },
+    ["We cannot tell if it went through", "Look first."],
+    "Close",
+  ],
+  [
+    {
       status: "unknown",
+      effect: "unknown",
       reason: "sender_failed",
       advice: "Check the service before doing it again.",
     },
@@ -363,7 +382,7 @@ it.each([
   async (_, action) => {
     server({
       answers: [PENDING, PENDING],
-      send: { status: "failed", reason: "destination_refused" },
+      send: { status: "failed", effect: "none", reason: "destination_refused" },
     });
     show(action);
     await until(() => {
@@ -457,16 +476,18 @@ it("says the api's no in place of the limit and can still be pressed", async () 
   const said = "You cannot run refund: nothing left of refunded within 7d.";
   server({ limits: [{ ...LIMITS, allowed: false, text: said }] });
   show();
+  const shown = "You cannot do this: nothing left of refunded within 7d.";
   await until(() => {
-    expect(text()).toContain(said);
+    expect(text()).toContain(shown);
   });
+  expect(text()).not.toContain("run refund");
   await type("900");
   expect(text()).not.toContain("Up to");
   expect(text()).not.toContain("too much");
   expect(button().disabled).toBe(false);
   expect(button().className).not.toContain("primary");
-  expect(described(button())).toBe(said);
-  expect(described(input())).toBe(said);
+  expect(described(button())).toBe(shown);
+  expect(described(input())).toBe(shown);
 });
 
 it("says that other rules apply where there is no figure", async () => {
@@ -608,4 +629,43 @@ it("keeps focus when waiting becomes done, and a double click does not close it"
   expect(close).not.toHaveBeenCalled();
   await click("Done");
   expect(close).toHaveBeenCalledOnce();
+});
+
+const NOTED = {
+  ...REFUND,
+  target: { connections: ["shop", "ledger"], handler: "refund" },
+  fields: [{ name: "note", type: "text" }],
+} as unknown as Action;
+
+it("names the services it goes to and never a file or an operation", () => {
+  server({ limits: [NONE] });
+  show(NOTED);
+  expect(text()).toContain("Goes to Shop and Ledger");
+});
+
+it("says a used-up count before the press where no field is a number", async () => {
+  const said = "You cannot run refund: no presses left of a_day within 1d.";
+  server({ limits: [{ ...NONE, allowed: false, text: said }] });
+  show(NOTED);
+  const shown = "You cannot do this: no presses left of a day within 1d.";
+  await until(() => {
+    expect(text()).toContain(shown);
+  });
+  expect(button().disabled).toBe(false);
+  expect(button().className).not.toContain("primary");
+  expect(described(button())).toBe(shown);
+});
+
+it("heads a done press with the action's own line", async () => {
+  server({
+    limits: [NONE],
+    answers: [PENDING],
+    send: { status: "done", effect: "all" },
+  });
+  show({ ...NOTED, done: "Refund sent" });
+  await click();
+  await until(() => {
+    expect(text()).toContain("Refund sent");
+  });
+  expect(button("Done")).toBeDefined();
 });

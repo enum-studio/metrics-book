@@ -7,51 +7,159 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { ActionSendStatus, actionSendQuery } from "./action-send";
 
+const LOOK =
+  "It may have gone through. Check the service before doing it again.";
+const PART = "Part of it was done. Check the service before doing the rest.";
+
+function html(send: object, done?: string) {
+  const client = new QueryClient();
+  client.setQueryData(actionSendQuery("send").queryKey, {
+    send_id: "send",
+    reason: null,
+    advice: null,
+    effect: null,
+    requested_at: "2026-11-25T00:00:00Z",
+    started_at: null,
+    finished_at: null,
+    ...send,
+  } as never);
+  const markup = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <ActionSendStatus sendId="send" confirms done={done} />
+    </QueryClientProvider>,
+  );
+  client.clear();
+  return markup;
+}
+const heading = (markup: string) => /<h3[^>]*>([^<]*)<\/h3>/u.exec(markup)?.[1];
+
 it.each([
-  ["pending", null, null, ["Not done yet", "It is waiting to be sent."]],
-  ["sending", null, null, ["Not done yet", "It is being sent."]],
-  ["done", null, null, ["Done", "The service has confirmed it."]],
+  [{ status: "pending" }, "Not done yet"],
+  [{ status: "sending" }, "Not done yet"],
+  [{ status: "done", effect: "all" }, "Stock moved"],
+  // With its record of calls gone, the author's line claims too much.
+  [{ status: "done" }, "Done"],
+  [{ status: "done", effect: "part" }, "Only part of it was done"],
+  [{ status: "done", effect: "unknown" }, "We cannot tell if it went through"],
+  [{ status: "failed", effect: "none" }, "Nothing was done"],
+  [{ status: "failed", effect: "part" }, "Only part of it was done"],
   [
-    "failed",
-    "destination_refused",
-    "The service refused it.",
-    ["It did not go through", "The service refused it."],
+    { status: "failed", effect: "unknown" },
+    "We cannot tell if it went through",
   ],
+  [{ status: "unknown", effect: "part" }, "Only part of it was done"],
   [
-    "unknown",
-    "sender_failed",
-    "It may have gone through. Check the service before doing it again.",
-    [
-      "We cannot tell if it went through",
-      "Check the service before doing it again.",
-    ],
+    { status: "unknown", effect: "unknown" },
+    "We cannot tell if it went through",
   ],
-] as const)(
-  "shows %s with the api's advice",
-  (status, reason, advice, said) => {
-    const client = new QueryClient();
-    client.setQueryData(actionSendQuery("send").queryKey, {
-      send_id: "send",
-      status,
-      reason,
-      advice,
-      effect: null,
-      requested_at: "2026-11-25T00:00:00Z",
-      started_at: null,
-      finished_at: null,
-    });
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <ActionSendStatus sendId="send" confirms />
-      </QueryClientProvider>,
-    );
-    for (const text of said) expect(html).toContain(text);
-    if (status === "pending" || status === "sending")
-      expect(html).not.toContain(">Done<");
-    expect(html).not.toContain("destination_refused");
-    client.clear();
-  },
-);
+])("heads %o by its effect: %s", (send, title) => {
+  expect(heading(html(send, "Stock moved"))).toBe(title);
+});
+
+it("reads Done where the action has no line of its own", () => {
+  const markup = html({ status: "done", effect: "all" });
+  expect(heading(markup)).toBe("Done");
+  expect(markup).toContain("The service has confirmed it.");
+});
+
+const run = (message: string | null, calls: object[] = []) => ({
+  status: "failed",
+  cause: null,
+  message,
+  error: null,
+  calls,
+});
+
+it("says the handler's own message in place of the advice", () => {
+  const markup = html({
+    status: "failed",
+    effect: "none",
+    advice: "The service refused it.",
+    run: run("That code is taken."),
+  });
+  expect(markup).toContain("That code is taken.");
+  expect(markup).not.toContain("The service refused it.");
+});
+
+it("keeps the advice above the message where the effect is unknown", () => {
+  const markup = html({
+    status: "unknown",
+    effect: "unknown",
+    advice: LOOK,
+    run: run("Shelf 4 did not answer."),
+  });
+  expect(markup.indexOf(LOOK)).toBeGreaterThan(-1);
+  expect(markup.indexOf("Shelf 4")).toBeGreaterThan(markup.indexOf(LOOK));
+});
+
+it("says one thing once", () => {
+  const markup = html({
+    status: "unknown",
+    effect: "unknown",
+    advice: LOOK,
+    run: run(LOOK),
+  });
+  expect(markup.split(LOOK)).toHaveLength(2);
+});
+
+it("does not show what an overruled handler said it gave back", () => {
+  const markup = html({
+    status: "done",
+    effect: "part",
+    advice: PART,
+    run: { ...run(null), status: "done", result: { note: "All moved" } },
+  });
+  expect(markup).toContain(PART);
+  expect(markup).not.toContain("All moved");
+});
+
+const call = (operation: string, status: number | null, more = {}) => ({
+  operation,
+  status,
+  ms: 3,
+  write: true,
+  ...more,
+});
+
+it("lists the calls that write as steps, in words", () => {
+  const markup = html({
+    status: "failed",
+    effect: "part",
+    advice: PART,
+    run: run(null, [
+      call("store_room.find_shelf", 200, { write: false }),
+      call("store_room.move_stock", 201),
+      call("ledger.add_entry", 422),
+      call("ledger.add_note", 200, { refused: true }),
+      call("ledger.close_day", null),
+    ]),
+  });
+  for (const text of [
+    "Move stock",
+    "Store room",
+    "Add entry",
+    "Ledger refused it",
+    "Ledger: not known whether it went through",
+  ])
+    expect(markup).toContain(text);
+  expect(markup.match(/<li /gu)).toHaveLength(4);
+  for (const raw of ["move_stock", "store_room", "Find shelf", "422"])
+    expect(markup).not.toContain(raw);
+});
+
+it("says a call that never left was not sent", () => {
+  const markup = html({
+    status: "failed",
+    effect: "none",
+    run: run(null, [call("ledger.add_entry", null)]),
+  });
+  expect(markup).toContain("Ledger: not sent");
+});
+
+it("has no list where the api gives no calls", () => {
+  expect(html({ status: "failed", effect: "part" })).not.toContain("<ol");
+});
+
 it("polls only while pending or sending", () => {
   const interval = actionSendQuery("send").refetchInterval;
   if (typeof interval !== "function") throw new Error("missing polling policy");

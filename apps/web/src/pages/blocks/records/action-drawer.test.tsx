@@ -35,6 +35,8 @@ const sent: Record<string, unknown>[] = [];
 function answering(...answers: [status: number, body: unknown][]) {
   sent.length = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
+    // What is left of its limits is read before the press; here nothing answers.
+    if (request.method === "GET") return Response.json({}, { status: 404 });
     sent.push((await request.json()) as Record<string, unknown>);
     const [status, body] = answers.shift() ?? [500, {}];
     return Response.json(body, { status });

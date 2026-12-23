@@ -39,6 +39,29 @@ describe("an action's summary", () => {
   );
 });
 
+describe("an action's done line", () => {
+  it("is carried to the limits answer and the offered action", () => {
+    const declared = { ...DECLARED, done: "Refund sent" };
+    expect(limitsAnswer(declared, NOTHING, null, false).done).toBe(
+      "Refund sent",
+    );
+    expect(offeredAction.strip().parse(declared).done).toBe("Refund sent");
+  });
+
+  it("is absent where the file has none", () => {
+    expect(limitsAnswer(DECLARED, NOTHING, null, false)).not.toHaveProperty(
+      "done",
+    );
+  });
+
+  it.each(["Refunded {amount}", "Two\nlines", "Sent\n", "x".repeat(201), ""])(
+    "refuses %j",
+    (done) => {
+      expect(action.safeParse({ ...DECLARED, done }).success).toBe(false);
+    },
+  );
+});
+
 describe("whose total a figure is of", () => {
   const declared: CatalogAction = {
     ...DECLARED,

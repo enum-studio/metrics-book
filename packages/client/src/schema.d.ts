@@ -5274,6 +5274,7 @@ export interface operations {
           "application/json": {
             action: string;
             allowed: boolean;
+            done?: string;
             fields: {
               left: {
                 /** @enum {string} */
@@ -25487,6 +25488,7 @@ export interface operations {
               confirm?: boolean;
               /** @enum {string} */
               does?: "create" | "read" | "delete";
+              done?: string;
               entity?: string;
               fields: {
                 max?: number;

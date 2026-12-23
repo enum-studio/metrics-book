@@ -7791,6 +7791,9 @@
                     "allowed": {
                       "type": "boolean"
                     },
+                    "done": {
+                      "type": "string"
+                    },
                     "fields": {
                       "items": {
                         "additionalProperties": false,
@@ -48093,6 +48096,12 @@
                           },
                           "does": {
                             "enum": ["create", "read", "delete"],
+                            "type": "string"
+                          },
+                          "done": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "pattern": "^[^{}\\u0000-\\u001f\\u007f\\u2028\\u2029]+$",
                             "type": "string"
                           },
                           "entity": {

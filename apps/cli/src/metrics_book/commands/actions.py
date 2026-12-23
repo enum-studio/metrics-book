@@ -397,7 +397,8 @@ def show(
 ) -> None:
     """Say what you may do with an action, before you try: "amount at most 1,000 EUR".
 
-    The action's `summary`, where it has one, is printed above the limits.
+    The action's `summary`, where it has one, is printed above the limits, and its
+    `done` line, the heading a person reads after a press, below them.
 
     Asks the running stack with your own sign-in, and answers for you, through the
     command line: a policy may allow more or less in the browser. It runs nothing
@@ -429,10 +430,11 @@ def show(
     )
     shown = reply.data if isinstance(reply.data, dict) else {}
     # A unit or a value of a list may come from the warehouse.
-    lines = (
+    summary, text, done = (
         "".join(each for each in str(shown.get(key) or "") if each.isprintable())
-        for key in ("summary", "text")
+        for key in ("summary", "text", "done")
     )
+    lines = (summary, text, f"When done: {done}" if done else "")
     emit(
         "actions show",
         result,

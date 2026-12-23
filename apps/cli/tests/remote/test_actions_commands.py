@@ -489,7 +489,12 @@ def test_show_prints_the_summary_above_the_limits(
 
     from metrics_book.commands import actions
 
-    reply = {**LIMITS, "summary": "This cannot be undone.", "text": "Up to you."}
+    reply = {
+        **LIMITS,
+        "summary": "This cannot be undone.",
+        "text": "Up to you.",
+        "done": "Refund sent",
+    }
 
     def call(operation_id: str, **request: object) -> object:
         return SimpleNamespace(status_code=200, data=reply, request_id=None)
@@ -499,7 +504,9 @@ def test_show_prints_the_summary_above_the_limits(
     )
     shown = CliRunner().invoke(app, ["actions", "show", "refund"])
     assert shown.exit_code == 0
-    assert shown.stdout == "This cannot be undone.\nUp to you.\n"
+    assert shown.stdout == (
+        "This cannot be undone.\nUp to you.\nWhen done: Refund sent\n"
+    )
 
 
 def test_show_needs_a_sign_in_and_no_grant() -> None:

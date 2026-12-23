@@ -137,9 +137,10 @@ export function ActionDrawer({
       numbers.map(({ name }) => [name, textOf(record?.fields[name], true)]),
     ),
   );
+  // Also with no number field: a used-up count shows before the press.
   const limits = useQuery({
     ...limitsQuery(action.name, entityKey, viewer, press),
-    enabled: numbers.length > 0,
+    enabled: !hide,
   });
   const limitOf = (name: string) =>
     limits.data?.fields.find((each) => each.name === name);
@@ -155,8 +156,14 @@ export function ActionDrawer({
   const knownOf = (name: string) =>
     known?.fields.find((each) => each.name === name);
   // No value could pass: the api's own sentence, under the first number field.
-  const refused = known?.allowed === false ? known.text : undefined;
+  // Its file name and the names of its totals do not stand on the screen.
+  const refused =
+    known?.allowed === false
+      ? known.text.replace(`run ${action.name}`, "do this").replaceAll("_", " ")
+      : undefined;
   const figured = numbers.some(({ name }) => tightest(knownOf(name)));
+  // With no number field to stand under, the api's no stands above the button.
+  const refusedAbove = numbers.length === 0 ? refused : undefined;
   const over =
     refused === undefined
       ? numbers.filter(({ name }) => isOver(knownOf(name), typed[name] ?? ""))
@@ -175,6 +182,16 @@ export function ActionDrawer({
 
   const sendId =
     write.data?.status === "pending" ? write.data.send_id : undefined;
+  // The services it goes to, by the connections its file declares.
+  const { target } = action;
+  const services = new Intl.ListFormat("en-GB").format(
+    ("connections" in target
+      ? target.connections
+      : "connection" in target
+        ? [target.connection]
+        : []
+    ).map((name) => sentence(name)),
+  );
   const send = useQuery({
     ...actionSendQuery(sendId ?? ""),
     enabled: sendId !== undefined,
@@ -183,11 +200,13 @@ export function ActionDrawer({
     ? undefined
     : sendId === undefined
       ? "done"
-      : sendState(send.data?.status, send.error !== null);
+      : sendState(send.data, send.error !== null);
+  // Over, and known to be: what is left of a limit is worth reading again.
+  const settled = state === "done" || state === "failed" || state === "part";
   // Read again once it is over: what is left now is the api's to say.
   const after = useQuery({
     ...limitsQuery(action.name, entityKey, viewer, `after ${press}`),
-    enabled: numbers.length > 0 && (state === "done" || state === "failed"),
+    enabled: !hide && settled,
   });
 
   const resultRows = (): ResultRow[] => {
@@ -208,7 +227,8 @@ export function ActionDrawer({
             : value,
     ]);
     // Only a send that finished says when it was sent.
-    const finished = state === "done" ? send.data?.finished_at : null;
+    const finished =
+      state === "done" || state === "part" ? send.data?.finished_at : null;
     const when: ResultRow = [
       state === "failed" || state === "unknown"
         ? "Tried"
@@ -309,6 +329,11 @@ export function ActionDrawer({
         {!hide && action.summary !== undefined && (
           <p className="text-ink-secondary">{action.summary}</p>
         )}
+        {refusedAbove !== undefined && (
+          <p id={`${formId}-refused`} className="font-semibold">
+            {refusedAbove}
+          </p>
+        )}
         <button
           key="act"
           form={formId}
@@ -318,7 +343,7 @@ export function ActionDrawer({
           type="submit"
           aria-describedby={
             refused !== undefined
-              ? `${formId}-${numbers[0]?.name ?? ""}`
+              ? `${formId}-${numbers[0]?.name ?? "refused"}`
               : over.length > 0
                 ? overId
                 : undefined
@@ -372,9 +397,16 @@ export function ActionDrawer({
     <SideSheet
       label={label}
       heading={
-        <h2 className="text-heading font-semibold text-ink">
-          {label} · <span className="break-all">{entityKey}</span>
-        </h2>
+        <div className="min-w-0">
+          <h2 className="text-heading font-semibold text-ink">
+            {label} · <span className="break-all">{entityKey}</span>
+          </h2>
+          {services !== "" && (
+            <p className="text-meta break-words text-ink-secondary">
+              Goes to {services}
+            </p>
+          )}
+        </div>
       }
       opener={null}
       onClose={close}
@@ -398,7 +430,7 @@ export function ActionDrawer({
         (sendId === undefined ? (
           <ActionResult
             state="done"
-            title="Done"
+            title={(!hide && action.done) || "Done"}
             said={[]}
             rows={resultRows()}
           />
@@ -406,6 +438,7 @@ export function ActionDrawer({
           <ActionSendStatus
             sendId={sendId}
             confirms={"operation" in action.target}
+            done={action.done}
             rows={resultRows()}
           />
         ))}
@@ -443,7 +476,7 @@ export function ActionDrawer({
         {!hide &&
           action.fields.map((field) => {
             const { name } = field;
-            const limit = knownOf(name);
+            const limit = field.type === "number" ? knownOf(name) : undefined;
             const lines = `${formId}-${name}`;
             const first = name === numbers[0]?.name;
             const alone = first && !figured;

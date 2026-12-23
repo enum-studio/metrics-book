@@ -727,6 +727,13 @@ export const action = z.strictObject({
     .max(200)
     .regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]+$/u)
     .optional(),
+  /** Fixed words that head the result of a press that did everything. */
+  done: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]+$/u)
+    .optional(),
   entity: name,
   fields: z.array(field),
   target: z.union([
@@ -1305,6 +1312,7 @@ export const offeredAction = declaredAction.pick({
   name: true,
   label: true,
   summary: true,
+  done: true,
   entity: true,
   fields: true,
   target: true,

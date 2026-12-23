@@ -46,6 +46,8 @@ export const actionLimits = z.object({
   action: z.string(),
   /** The action's own `summary`, fixed words from its file. */
   summary: z.string().optional(),
+  /** The action's own `done`, the heading where all of a press was done. */
+  done: z.string().optional(),
   /** False where no value could pass: this person cannot do it, or not on this row. */
   allowed: z.boolean(),
   /** All of them must hold. */
@@ -492,6 +494,7 @@ export function limitsAnswer(
   return {
     action: action.name,
     ...(action.summary !== undefined && { summary: action.summary }),
+    ...(action.done !== undefined && { done: action.done }),
     allowed: passes,
     limits: shown,
     more_rules: more,

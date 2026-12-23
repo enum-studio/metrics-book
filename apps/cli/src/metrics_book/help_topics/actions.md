@@ -61,6 +61,36 @@ refuses `{` and `}`, and a second line. It is shown and is never a safeguard: it
 no decision. A delete still asks with the api's own words. `mb actions show` prints it,
 and `mb actions list --json` carries it.
 
+## The line that heads a result
+
+`done:` is optional: fixed words that head the result of a press that did all of it, in
+place of "Done".
+
+```yaml
+done: Refund sent
+```
+
+It follows the rules of `summary`: one line of at most 200 characters, no `{` or `}`.
+`mb actions show` prints it after `When done:`, and `mb actions list --json` carries it.
+
+The action panel takes the heading of a send from its `status` and `effect`, and never
+works it out from the calls:
+
+| the send | the heading |
+|---|---|
+| all of it was done | `done`, or "Done" |
+| `effect: none` | "Nothing was done", with "Change and try again" |
+| `effect: part` | "Only part of it was done" |
+| `effect: unknown` | "We cannot tell if it went through" |
+| not finished | "Not done yet" |
+
+Under the heading stands the handler's own message, else the api's advice. Where the
+effect is unknown the advice always stands, the message below it. After `part` or
+`unknown` the panel has no button that sends again. For a handler, whoever sent it also
+sees the calls that write as steps, each with its operation and connection in words, for
+24 hours. The panel names the connections it goes to under its title. A connection has no
+label of its own, so its name is put in words.
+
 ## Who may do it to what
 
 An update, a delete and a read with an `entity` start from a row, so the person's row
