@@ -238,8 +238,9 @@ and `size` always filled in. A project without a script gets the answer it got b
   while the page or the frame is hidden. Drawn means the body holds something with a
   size. Ours also stands when the frame, the fonts or the brand's pictures have not
   arrived in 20 seconds, or the code that draws them does not load. An administrator
-  then reads one line: the project's navigation did not start,
-  ours is shown, and `mb shell preview` says why. Everyone else just sees ours.
+  then reads one line: their own navigation did not start, the standard one is shown,
+  and only administrators see this. The screen names no command; `mb help parts nav`
+  and `mb shell preview` say why. Everyone else just sees ours.
 - **An endless loop can freeze the tab.** In Chrome the frame runs apart and the page
   goes on; in Safari's engine and in Firefox the whole page freezes, timers and all
   (Firefox runs the frame in the page's own process). So the host notes
