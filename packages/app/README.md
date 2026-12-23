@@ -87,14 +87,15 @@ label: Receive order
 target: {app: purchasing, operation: receive_order}
 ```
 
-When a person confirms it, Metrics Book sends one signed request to the operation's path. It signs with the value of `CONNECTION__PURCHASING__SIGNING_KEY`, which your server needs too. `operations` checks the request and hands it to your change, once per send.
+When a person confirms it, Metrics Book sends one signed request to the operation's path, over `https` to a public address. It signs with the value of `CONNECTION__PURCHASING__SIGNING_KEY`, which your server needs too. `operations` checks the request and hands it to your change, once per send.
 
 ```ts
 import { operations } from "@metrics-book/app/server";
 
 // Once, when the server starts.
 const operation = operations({
-  key: process.env.CONNECTION__PURCHASING__SIGNING_KEY,
+  // The value a person set in the project as CONNECTION__PURCHASING__SIGNING_KEY.
+  key: process.env.METRICS_BOOK_SIGNING_KEY,
   stack: "https://metrics.example.com",
   origin: "https://purchasing.example.com",
   store, // see below

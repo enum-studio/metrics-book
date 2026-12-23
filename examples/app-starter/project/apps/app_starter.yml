@@ -18,6 +18,19 @@ permissions:
     roles: [admin]
     writes: true # it changes something
 
+# What an action of the project may ask the app to do. Metrics Book calls the path
+# with a signature, once the person has confirmed. It needs the secret
+# CONNECTION__APP_STARTER__SIGNING_KEY: mb apps new writes its name in secrets.yml,
+# and a person sets the value there and in the app.
+operations:
+  receive_order:
+    path: /metrics-book/operations/receive_order
+    object: purchase_order
+    permission: edit_orders
+
+# The actions of actions/ the page may ask for, with mb.action.
+actions: [app_starter_receive_order]
+
 # The entries of the sidebar. Each needs one of the permissions above.
 screens:
   orders:
