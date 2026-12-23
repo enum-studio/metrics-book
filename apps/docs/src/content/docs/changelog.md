@@ -11,6 +11,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
 
+**Security**
+
+- The sign-in library `better-auth` moves from 1.7.12 to 1.7.16. It closes [GHSA-q747-mqgr-4gh7](https://github.com/advisories/GHSA-q747-mqgr-4gh7), a flaw in its phone number sign-in. Metrics Book does not use phone number sign-in, so no deployment was open to it.
+
 **Changed**
 
 - The page where you approve a command line sign-in now says all that the sign-in may do. An ordinary one also runs actions, asks and answers questions, and changes your alerts and settings, within your roles. An admin's also reads who has access, with email addresses, and the audit log. One with `access:write` also makes password links and service account keys, and the page says that a key keeps working after the hour. What a sign-in may do has not changed

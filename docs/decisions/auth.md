@@ -57,7 +57,7 @@ browser scopes cookies by host and not port, so two stacks on `localhost`
 would otherwise overwrite each other's cookie and sign each other out. Over
 https the name stays `__Secure-better-auth.session_token`.
 
-Better Auth 1.7.12 has no option to hash session tokens. Holds until it gets
+Better Auth 1.7.16 has no option to hash session tokens. Holds until it gets
 one, or until the bearer plugin or any other way to present a token is added:
 that change must take the signature too (`requireSignature: true` on the
 bearer plugin), or store digests.
@@ -172,7 +172,7 @@ says why. These bounds stand in for the guard:
   when NODE_ENV is development or test.
 - The authorization and token endpoints it checked are handed to Better Auth
   as given, so those are the ones used.
-- **Better Auth 1.7.12 verifies ID tokens only with the issuer and keys of
+- **Better Auth 1.7.16 verifies ID tokens only with the issuer and keys of
   its own discovery**, which it fetches with no deadline and follows
   redirects for. That copy cannot be replaced, so it is held to the checked
   one before the api serves anything: it must be built within 10 s, name the
@@ -215,7 +215,7 @@ one of them, and a client is linked only to `/api/mcp`.
   resource metadata lists `offline_access` (Claude and ChatGPT ask for it
   when it is listed), and the authorize hook adds it to any grant a person
   gives a client for `/api/mcp`. The hook reads and writes nothing: Better
-  Auth 1.7.12 stores every dynamic and metadata-document client with the
+  Auth 1.7.16 stores every dynamic and metadata-document client with the
   full registration scope set, and migration 0117 widened the rows stored
   before it once, so the provider's own scope check passes. Not the REST
   API's resource, the CLI or a service account. The consent screen lists it,
@@ -386,7 +386,7 @@ rules; these are the choices behind them.
   whose clocks may drift further apart, which one VM does not.
 - **The CLI has no consent, and needs none.** Its tokens are bound to the
   approving session (`sid`), and a device exchange takes its issue time in
-  the same step as it claims the code. In Better Auth 1.7.12 that is
+  the same step as it claims the code. In Better Auth 1.7.16 that is
   `redeemDeviceCode` (device-authorization `routes.mjs`) and the first line
   of `createUserTokens`. A held exchange therefore carries an issue time from
   before the revoke, and the revocation row refuses it. **On any Better Auth

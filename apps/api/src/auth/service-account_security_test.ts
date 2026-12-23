@@ -326,11 +326,7 @@ describe("a service account with a key pair", () => {
         await assertion(w.name, w.pair),
       )[at];
       expect(await ask(request?.type ?? "", request?.body ?? "")).toMatchObject(
-        {
-          error: "invalid_request",
-          error_description:
-            "client_assertion must read the same in the body and its content type.",
-        },
+        request?.refusal.body ?? { error: "no such request" },
       );
     }
     // The checks would read the empty value and skip the account altogether.
