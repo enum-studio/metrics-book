@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   approveLogin,
@@ -12,16 +12,13 @@ import {
   type CliStack,
   type CliIdentity,
 } from "../../test/cli/cli-stack.js";
-import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import { policiesBefore, START_LIMIT_MS } from "../../test/policies-before.js";
 
 let stack: CliStack | undefined;
-let curationPolicy: { url: URL; close(): void } | undefined;
 let commandSentinel: string | undefined;
 afterEach(async () => {
   curationProbe.dropReply = false;
   await stack?.close();
-  curationPolicy?.close();
-  curationPolicy = undefined;
   if (commandSentinel && existsSync(commandSentinel))
     unlinkSync(commandSentinel);
   commandSentinel = undefined;
@@ -138,9 +135,10 @@ it("reads with the read login, applies once after a lost reply, and clears repea
   expect(await readFile(credentials)).toEqual(before);
 });
 
-it("passes database refusals unchanged and requires a person admin with the selected grant", async () => {
-  curationPolicy = startCerbosPolicy({
-    "dataset.yaml": `
+describe("a policy that denies restricted datasets", () => {
+  const policies = policiesBefore({
+    restrictedDenied: {
+      "dataset.yaml": `
     - actions: [describe, query]
       effect: EFFECT_DENY
       roles: ["*"]
@@ -148,75 +146,83 @@ it("passes database refusals unchanged and requires a person admin with the sele
         match:
           expr: has(R.attr.restricted) && R.attr.restricted == true
 `,
+    },
   });
-  const current = await startCliStack({
-    access: true,
-    teams: ["viewer"],
-    cerbosUrl: curationPolicy.url,
-  });
-  stack = current;
-  const admin = await current.deviceIdentity("admin");
-  await login(admin, "admin", "ops:write");
-  expect((await run(clear, admin)).document).toMatchObject({
-    refusals: [{ code: "access.scope_required" }],
-  });
-  const service = await current.apiKey("admin");
-  expect((await run(clear, service)).document).toMatchObject({
-    refusals: [{ code: "access.person_required" }],
-  });
-  const serviceHome = await run("home", service);
-  expect(serviceHome.exitCode).toBe(1);
-  expect(serviceHome.document).toMatchObject({
-    refusals: [{ code: "access.person_required", field: "credential" }],
-  });
-  const member = await current.deviceIdentity("viewer");
-  await login(member, "viewer");
-  expect((await run(clear, member)).document).toMatchObject({
-    refusals: [{ code: "access.admin_required" }],
-  });
-  expect((await run("teams list --manage", member)).document).toMatchObject({
-    refusals: [{ code: "access.admin_required" }],
-  });
-  await login(admin, "admin");
-  const payload = join(admin.home, "home.json");
-  const edit = `teams edit viewer --expect-revision 0 --from ${payload}`;
-  for (const heading of ["", "a".repeat(81)]) {
-    await writeFile(payload, JSON.stringify({ heading, items: [] }));
-    const invalid = await run(edit, admin);
-    expect(invalid.exitCode).toBe(1);
-    expect(invalid.document).toMatchObject({
-      refusals: [
-        {
-          code: "curation.invalid_home",
-          field: "heading",
-          value: heading,
-          rule: anyString,
-          suggestion: anyString,
-        },
-      ],
+  let current: CliStack;
+  beforeEach(async () => {
+    current = await startCliStack({
+      access: true,
+      teams: ["viewer"],
+      cerbosUrl: policies.url("restrictedDenied"),
     });
-  }
-  let hiddenRefusal: unknown;
-  for (const target_name of [current.hiddenMetric, "missing.total_sales"]) {
-    await writeFile(
-      payload,
-      JSON.stringify({ items: [{ kind: "metric", target_name }] }),
-    );
-    const hidden = await run(edit, admin);
-    expect(hidden.exitCode, hidden.stdout).toBe(1);
-    expect(hidden.document).toMatchObject({
-      refusals: [
-        {
-          code: "curation.target_unavailable",
-          field: "target",
-          value: null,
-          rule: "No team, metric, area or report by that name is available to you.",
-          suggestion:
-            "Use a team role, dataset.metric, an area name or a report path available to you.",
-        },
-      ],
+    stack = current;
+  }, START_LIMIT_MS);
+
+  it("passes database refusals unchanged and requires a person admin with the selected grant", async () => {
+    const admin = await current.deviceIdentity("admin");
+    await login(admin, "admin", "ops:write");
+    expect((await run(clear, admin)).document).toMatchObject({
+      refusals: [{ code: "access.scope_required" }],
     });
-    if (hiddenRefusal === undefined) hiddenRefusal = hidden.document?.refusals;
-    else expect(hidden.document?.refusals).toEqual(hiddenRefusal);
-  }
+    const service = await current.apiKey("admin");
+    expect((await run(clear, service)).document).toMatchObject({
+      refusals: [{ code: "access.person_required" }],
+    });
+    const serviceHome = await run("home", service);
+    expect(serviceHome.exitCode).toBe(1);
+    expect(serviceHome.document).toMatchObject({
+      refusals: [{ code: "access.person_required", field: "credential" }],
+    });
+    const member = await current.deviceIdentity("viewer");
+    await login(member, "viewer");
+    expect((await run(clear, member)).document).toMatchObject({
+      refusals: [{ code: "access.admin_required" }],
+    });
+    expect((await run("teams list --manage", member)).document).toMatchObject({
+      refusals: [{ code: "access.admin_required" }],
+    });
+    await login(admin, "admin");
+    const payload = join(admin.home, "home.json");
+    const edit = `teams edit viewer --expect-revision 0 --from ${payload}`;
+    for (const heading of ["", "a".repeat(81)]) {
+      await writeFile(payload, JSON.stringify({ heading, items: [] }));
+      const invalid = await run(edit, admin);
+      expect(invalid.exitCode).toBe(1);
+      expect(invalid.document).toMatchObject({
+        refusals: [
+          {
+            code: "curation.invalid_home",
+            field: "heading",
+            value: heading,
+            rule: anyString,
+            suggestion: anyString,
+          },
+        ],
+      });
+    }
+    let hiddenRefusal: unknown;
+    for (const target_name of [current.hiddenMetric, "missing.total_sales"]) {
+      await writeFile(
+        payload,
+        JSON.stringify({ items: [{ kind: "metric", target_name }] }),
+      );
+      const hidden = await run(edit, admin);
+      expect(hidden.exitCode, hidden.stdout).toBe(1);
+      expect(hidden.document).toMatchObject({
+        refusals: [
+          {
+            code: "curation.target_unavailable",
+            field: "target",
+            value: null,
+            rule: "No team, metric, area or report by that name is available to you.",
+            suggestion:
+              "Use a team role, dataset.metric, an area name or a report path available to you.",
+          },
+        ],
+      });
+      if (hiddenRefusal === undefined)
+        hiddenRefusal = hidden.document?.refusals;
+      else expect(hidden.document?.refusals).toEqual(hiddenRefusal);
+    }
+  });
 });
