@@ -146,7 +146,7 @@ const ADVICE: Record<Reason, string> = {
   token_refused: "The service refused the connection's sign-in.",
   token_changes:
     "The service gives a new refresh token at each use, which a connection cannot keep yet.",
-  handler_failed: "The action's code failed before anything was written.",
+  handler_failed: "The action's code failed before it made a call that writes.",
 };
 
 export const sendRun = z.object({

@@ -4,7 +4,9 @@ import json
 import random
 from urllib.parse import quote, quote_plus
 
-from metrics_book.secrets import redact, redactor
+import pytest
+
+from metrics_book.secrets import redact, redactor, written_redactor
 from metrics_book.secrets.redact import written_forms
 
 
@@ -80,3 +82,35 @@ def test_one_redactor_for_many_texts_does_what_redact_does_for_each() -> None:
     for text in texts:
         assert clean(text) == redact(text, values) == marked(text, values)
     assert redactor(["on"])("port on") == "port on"
+
+
+SERVICE_SECRET = "ab/cd+ef=gh<ij"
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "ab%2fcd%2bef%3dgh%3cij",
+        "ab/cd&#43;ef&#x3d;gh&lt;ij",
+        r"ab\/cd\u{2b}ef\75gh\x3cij",
+        "ab/cd+\0ef=gh<ij",
+        r"ab/cd+\u0000ef=gh<ij",
+        "ab%252525252525252fcd+ef=gh<ij",
+    ],
+)
+def test_a_service_cannot_spell_a_secret_past_the_redaction(written: str) -> None:
+    clean = written_redactor([SERVICE_SECRET])
+
+    assert clean(f"echo: {written}.") == "[redacted]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "100% sure &amp; done",
+        r"C:\new\users and \d+",
+        "a%20b?q=1&x=2",
+    ],
+)
+def test_text_without_a_secret_stays_as_the_service_wrote_it(text: str) -> None:
+    assert written_redactor([SERVICE_SECRET])(text) == text

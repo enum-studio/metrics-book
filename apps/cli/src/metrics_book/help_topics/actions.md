@@ -174,6 +174,9 @@ or none was made. After any other write it reads as unknown, with your sentence:
 look with a read and end with `action.done` if it is there. Nothing is ever sent again by
 itself. Check with a read before a write, so a second try does no harm.
 
+In an action that does more than read, a `GET` answered with neither a 2xx nor a 4xx
+counts as a call that may have written.
+
 **`limits`** are the action's own, each with bounds:
 
 | `limits` | Left out | At most |

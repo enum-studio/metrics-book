@@ -1,6 +1,7 @@
 """`mb check` runs the tests of the connections and handlers a change touches."""
 
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,6 +13,7 @@ from writes_support import write
 from metrics_book.checks import outbound_tests
 from metrics_book.checks.light import AREA_TESTS
 from metrics_book.checks.registry import checks_for
+from metrics_book.output.refusal import Refusal, RefusalError
 
 SECRET = "CONNECTION__CRM__TOKEN"
 CASE: dict[str, Any] = {
@@ -202,3 +204,47 @@ def test_without_a_wall_a_handler_runs_in_the_jobs_image_that_reaches_nothing(
         assert findings[0]["file"] == str(tested / f"tests/actions/{NAME}.yml")
     else:
         assert (code, findings[0]["code"]) == (0, "actions.test_not_run")
+
+
+def test_without_a_wall_a_linked_folder_is_not_copied(
+    tested: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unwalled(monkeypatch, docker="/usr/bin/docker")
+    elsewhere = tmp_path / "elsewhere"
+    (tested / "handlers").rename(elsewhere)
+    (tested / "handlers").symlink_to(elsewhere)
+    monkeypatch.setattr(outbound_tests.shutil, "copytree", None)
+    code, [finding] = ran(tested, capsys, f"tests/actions/{NAME}.yml")
+    assert (code, finding["code"]) == (0, "actions.test_not_run")
+
+
+def test_a_container_that_outlives_the_check_is_removed(
+    tested: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unwalled(monkeypatch, docker="/usr/bin/docker")
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_: object) -> SimpleNamespace:
+        commands.append(command)
+        if command[1] == "run":
+            raise subprocess.TimeoutExpired(command, 1)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(outbound_tests.subprocess, "run", run)
+    code, [finding] = ran(tested, capsys, f"handlers/{NAME}.py")
+    assert (code, finding["code"]) == (0, "actions.test_not_run")
+    started, removed = commands
+    assert removed == ["docker", "rm", "--force", started[started.index("--name") + 1]]
+
+
+def test_a_project_that_does_not_read_has_no_jobs_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(_: Path) -> None:
+        raise RefusalError([Refusal("project.unusable", "stack.yml", None, "", "")])
+
+    monkeypatch.setattr(outbound_tests, "locate", refused)
+    assert outbound_tests._jobs_image(tmp_path) is None

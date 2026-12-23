@@ -244,9 +244,6 @@ def run_handler(
     wrote = False
     # A call that writes was not refused: only a 4xx says that nothing was done.
     took = False
-    # A call that writes was answered 5xx: the service may have done it all the same,
-    # and the handler that reads the answer knows no more than that.
-    unsure = False
 
     def ended(cause: Cause, reason: Reason, **more: Any) -> HandlerEnding:
         # Only a handler that ended itself can say how a written thing stands. Where
@@ -298,10 +295,15 @@ def run_handler(
                     reply = send(call, deadline)
                     status = reply.status
                     spent += reply.attempts - 1
-                    if not call.operation.reads:
+                    # A GET of an action that changes something may change it too.
+                    # Only a 2xx or a 4xx answer to one says that it did not.
+                    if not call.operation.reads or not (
+                        declared.reads_only
+                        or 200 <= reply.status < 300
+                        or 400 <= reply.status < 500
+                    ):
                         wrote = True
                         took = took or not 400 <= reply.status < 500
-                        unsure = unsure or reply.status >= 500
                 except CallUnansweredError as error:
                     # The action says whether a lost call can have changed anything,
                     # as for one without a handler: an update may call such a GET.
@@ -344,11 +346,11 @@ def run_handler(
                 if not isinstance(text, str):
                     raise ProtocolError
                 return HandlerEnding(
-                    "unknown" if unsure else "failed",
+                    "unknown" if took else "failed",
                     "handler_said_so",
                     "sender_failed" if took else "destination_refused",
                     # Cleaned whole, so a cut cannot leave the start of a secret.
-                    message=_sentence(clean(text)),
+                    message=_sentence(text, clean),
                     calls=tuple(calls),
                 )
             elif kind == "error":
@@ -378,10 +380,11 @@ def run_handler(
         )
 
 
-def _sentence(text: str) -> str:
-    """The handler's words as Postgres keeps text: no NUL and no half character."""
+def _sentence(text: str, clean: Callable[[str], str]) -> str:
+    """The handler's words as Postgres keeps text: no NUL and no half character.
+    Cleaned whole and after those are gone, so neither hides a secret from it."""
     whole = text.replace("\0", "").encode("utf-8", "replace").decode()
-    return whole[:MAX_MESSAGE_CHARACTERS]
+    return clean(whole)[:MAX_MESSAGE_CHARACTERS]
 
 
 def _where(name: str, message: Mapping[str, Any]) -> str:

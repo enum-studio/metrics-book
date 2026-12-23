@@ -117,7 +117,8 @@ async function post(
     const refused =
       error instanceof ApiError && error.status >= 400 && error.status < 500;
     if (kept !== undefined || !refused) lost.set(saved, press);
-    if (!(error instanceof ApiError) || refused) throw error;
+    if (!(error instanceof ApiError) || (refused && kept === undefined))
+      throw error;
     throw new ApiError(
       error.status,
       error.kind,

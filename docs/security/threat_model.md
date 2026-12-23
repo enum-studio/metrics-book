@@ -12955,9 +12955,10 @@ What stands between the two, each on its own:
   only the key of the action's own row.
 - **Answers are cleaned first.** Every secret of the run's connections, every token and what
   was made of them are taken out before the handler reads a byte: plain, URL-encoded,
-  JSON-escaped in any way, HTML-escaped, in hex, in base64, and inside longer base64. A
-  text that shows one only once its backslash escapes are read, as lines of JSON or a
-  script in a page can, is dropped whole, and an answer with a NUL, as UTF-16 has, is
+  JSON-escaped, HTML-escaped, in hex, in base64, and inside longer base64. A text that
+  shows one only once its backslash, HTML or percent escapes and NULs are read off, a
+  layer at a time, is dropped whole, and so is one with layers left after six. A
+  declared result is cleaned the same way. An answer with a NUL byte, as UTF-16 has, is
   not text. No answer header is passed on. What the handler gives back is cleaned again,
   its sentence before it is cut.
 - **An end in every case.** Time, calls and sizes come from the action's `limits`. When the
@@ -12967,7 +12968,9 @@ What stands between the two, each on its own:
   and nothing is sent again. So is one whose call got no answer, unless its action has
   `does: read`, one that says it failed after a write that was not refused with a 4xx, and
   anything nobody foresaw after its first call. Nothing sends a person to look where no
-  call that writes was made and the handler's own code broke (`handler_failed`).
+  call that writes was made and the handler's own code broke (`handler_failed`). In an
+  action that does more than read, a `GET` counts as a write where its answer is neither
+  a 2xx nor a 4xx. One that changes something and answers 2xx is not seen.
 
 What it does not hold against:
 
@@ -12988,7 +12991,9 @@ What it does not hold against:
   and a project's Claude settings ask before it runs. `mb check` runs unasked, so off Linux
   it never runs a handler on the computer: it uses the jobs image at the project's version,
   with no network, a read-only copy of the files a test reads, no capability and no new
-  privileges, and lists the test as not run where Docker or that image is missing.
+  privileges, and lists the test as not run where Docker or that image is missing, or
+  where a folder it would copy is a link. A container that outlives the check's ten
+  minutes is removed.
 
 Proofs: `handler_image_security_test.py` and `handler_lane_security_test.py` in
 `stack/runner/tests`; `handler_process_security_test.py` and

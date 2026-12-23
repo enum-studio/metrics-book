@@ -70,9 +70,7 @@ behaves as today.
 
 `does`, `uses`, `within`, `unscoped` and a `result` of type `table` are in the action's
 file, checked and written to the page catalog, and the sender holds an action to them
-(23 December 2026). The api does not run a create, a read, a result or a `within` yet: it
-leaves such an action out of the ones it serves, so it answers as one that does not
-exist. That is the safe side of a rule nothing asks yet.
+(23 December 2026). The api serves every one of them ("One press sends once" below).
 
 - **One function decides each call.** `DeclaredAction.operation` reads the deployed file
   again and gives the operation, or refuses: one that is not in `uses`, or one that writes
@@ -114,8 +112,10 @@ exist. That is the safe side of a rule nothing asks yet.
   and Landlock would add nothing where no file can be opened.
 - **On a developer's Mac only the interpreter refuses.** `mb actions test` runs the same
   process there, and an audit hook refuses the same things. That shows an author what will
-  happen. It does not hold against code that means harm, and an author's own code runs on
-  that machine anyway.
+  happen. It does not hold against code that means harm, so the command says so and a
+  project's Claude settings ask first. `mb check` runs unasked, and on a branch that may
+  not be the author's own: off Linux it runs a handler's test in the pinned jobs image with
+  no network, or lists it as not run.
 - **The pipe carries small typed messages** (`metrics_book.handlers.protocol`). The host
   refuses a type it does not know and ends the run. `again`, a saved record or a file will
   each be a new type, and an answer may gain keys. No handler of today changes for them.
@@ -123,9 +123,14 @@ exist. That is the safe side of a rule nothing asks yet.
   calls do.
 - **Done, failed or unknown.** A run that made a call which writes, and did not reach its
   own `done` or `fail`, is unknown. So is one that ends with `fail` after such a call was
-  answered 5xx: the handler reads that answer and may still end with `done`, but nobody can
-  say that the service did nothing. In today's columns unknown is `failed` with
-  `sender_failed`, whose words say to check the destination.
+  answered with anything but a 4xx: the handler reads that answer and may still end with
+  `done`, but nobody can say that the service did nothing. An update's `GET` counts as such
+  a call only where its answer was neither a 2xx nor a 4xx. A run that broke before any
+  call that writes reads as failed (`handler_failed`). In today's columns unknown is
+  `failed` with `sender_failed`, whose words say to check the destination.
+- **A secret is looked for in what an answer spells, too.** The sender reads off backslash,
+  HTML and percent escapes a layer at a time before it asks, and keeps nothing of a text
+  where a secret shows only then.
 - **A call without an answer ends the run.** The handler cannot catch it and go on, or a
   careless `except` would send the same thing twice.
 - **A token is fetched once for a run.** After a 401 to one that was kept from an earlier

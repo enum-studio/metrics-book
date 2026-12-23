@@ -22,7 +22,7 @@ from metrics_book.handlers.host import (
 from metrics_book.handlers.protocol import Channel
 from metrics_book.project.action_kinds import DeclaredAction
 from metrics_book.project.action_result import read_values
-from metrics_book.secrets.redact import redactor
+from metrics_book.secrets.redact import written_redactor
 from metrics_book_runner.answer_text import without_credentials
 from metrics_book_runner.credential_forms import answer_forms
 from metrics_book_runner.sync_sender import SyncSender
@@ -111,7 +111,9 @@ def deliver_handler(
             )
         [(body, carried)] = answers
         known.add(carried)
-        return Reply(sent.status, without_credentials(body, redactor(known.forms)))
+        return Reply(
+            sent.status, without_credentials(body, written_redactor(known.forms))
+        )
 
     def send(call: HandlerCall, until: float) -> Reply:
         connection = call.operation.connection
@@ -133,7 +135,7 @@ def deliver_handler(
 
     def clean(text: str) -> str:
         # The forms grow as the run goes, so they are read when the words are.
-        return redactor(known.forms)(text)
+        return written_redactor(known.forms)(text)
 
     return run_handler(
         channel,

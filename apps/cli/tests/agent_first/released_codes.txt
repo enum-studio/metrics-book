@@ -35,11 +35,16 @@ actions.handler_invalid
 actions.handler_missing
 actions.handler_untested
 actions.invalid
+actions.outside_within
 actions.owners_not_owned
+actions.press_id_required
+actions.press_reused
 actions.read_writes
 actions.test_failed
 actions.test_invalid
 actions.test_missing
+actions.test_not_run
+actions.unconfirmed
 actions.unknown
 actions.unknown_connection
 actions.unknown_dimension

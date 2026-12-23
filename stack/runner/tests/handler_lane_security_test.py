@@ -482,10 +482,19 @@ def test_a_file_changed_after_the_click_sends_nothing(
             "failed",
             1,
         ),
-        # Nothing was written, so nothing can be there.
+        # An update's GET may change something too, and a 5xx does not say it did not.
         (
             "call('find')\nreturn action.fail('It is down.')",
             [(500, b"")],
+            None,
+            "unknown",
+            1,
+        ),
+        ("call('find')\nraise ValueError", [(503, b"")], None, "unknown", 1),
+        # A 4xx does, so nothing can be there.
+        (
+            "call('find')\nreturn action.fail('Not there.')",
+            [(404, b"")],
             "destination_refused",
             "failed",
             1,

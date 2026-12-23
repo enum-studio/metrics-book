@@ -1,10 +1,18 @@
+import html
 import json
 import re
 from collections.abc import Callable, Iterable
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote, quote_plus, unquote
 
 MINIMUM_LENGTH = 4
 REDACTED = "[redacted]"
+# A character written with a backslash, as JSON and JavaScript do.
+_ESCAPE = re.compile(
+    r"\\(u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[0-7]{1,3}|.)",
+    re.DOTALL,
+)
+_CONTROLS = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+_DEPTH = 6
 
 
 def written_forms(value: str) -> set[str]:
@@ -45,6 +53,45 @@ def redactor(values: Iterable[str]) -> Callable[[str], str]:
     if not forms:
         return str
     return lambda text: _replaced(text, forms)
+
+
+def written_redactor(values: Iterable[str]) -> Callable[[str], str]:
+    """`redactor` for text another service wrote, which may spell a value in escapes.
+
+    Backslash escapes, HTML entities, percent escapes and NULs are read off, a layer
+    at a time. Where a value shows only then, or layers are still left after a few,
+    nothing of the text is kept.
+    """
+    clean = redactor(values)
+
+    def cleaned_whole(text: str) -> str:
+        cleaned = plain = clean(text)
+        for _ in range(_DEPTH):
+            once = _read_once(plain)
+            if once == plain:
+                return cleaned
+            plain = once
+            if clean(plain) != plain:
+                return REDACTED
+        return cleaned if _read_once(plain) == plain else REDACTED
+
+    return cleaned_whole
+
+
+def _read_once(text: str) -> str:
+    plain = _ESCAPE.sub(_unescaped, text)
+    return unquote(html.unescape(plain)).replace("\0", "")
+
+
+def _unescaped(match: re.Match[str]) -> str:
+    body = match[1]
+    if body[0] in "01234567":
+        code = int(body, 8)
+    elif body[0] in "ux" and len(body) > 1:
+        code = int(body[1:].strip("{}"), 16)
+    else:
+        return _CONTROLS.get(body, body)
+    return chr(code) if code <= 0x10FFFF else match[0]
 
 
 def _replaced(text: str, forms: list[str]) -> str:

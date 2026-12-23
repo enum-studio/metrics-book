@@ -55,7 +55,7 @@ it("keeps the press of a lost save until an answer to it comes", async () => {
     { status: "pending" },
   );
   await expect(save()).rejects.toThrow("It may have been sent.");
-  await expect(save()).rejects.toThrow("Wait.");
+  await expect(save()).rejects.toThrow("Wait. It may have been sent.");
   await save();
   await save();
   const [first, ...rest] = wire.sent.map(

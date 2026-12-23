@@ -11,6 +11,7 @@ at the project's version, with no network, when Docker and that image are here;
 otherwise the check says that it did not run, and never runs it on the computer."""
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -127,8 +128,23 @@ def _not_run(home: Path, names: list[str], why: str) -> Iterator[dict[str, objec
 def _jobs_image(home: Path) -> str | None:
     try:
         return core_images(locate(home)).jobs
-    except (DevError, ProjectError, OSError, UnicodeError, yaml.YAMLError):
+    except (
+        DevError,
+        ProjectError,
+        RefusalError,
+        OSError,
+        UnicodeError,
+        yaml.YAMLError,
+    ):
         return None
+
+
+def _linked(home: Path) -> str | None:
+    """A file or folder a test reads that is a link, so could lead anywhere."""
+    for name in ("stack.yml", "tests", *_READ_BY_TESTS):
+        if (home / name).is_symlink():
+            return name
+    return None
 
 
 def in_jobs_image(home: Path, names: list[str]) -> Iterator[dict[str, object]]:
@@ -136,6 +152,9 @@ def in_jobs_image(home: Path, names: list[str]) -> Iterator[dict[str, object]]:
     image = _jobs_image(home)
     if shutil.which("docker") is None or image is None:
         yield from _not_run(home, names, "Install Docker and pull the jobs image.")
+        return
+    if (linked := _linked(home)) is not None:
+        yield from _not_run(home, names, f"{linked} is a link: make it a real one.")
         return
     with tempfile.TemporaryDirectory(prefix="mb-handlers-") as work:
         copy = Path(work).resolve() / "project"
@@ -145,8 +164,10 @@ def in_jobs_image(home: Path, names: list[str]) -> Iterator[dict[str, object]]:
             if (home / folder).is_dir():
                 shutil.copytree(home / folder, copy / folder, symlinks=True)
         source = '"source=' + str(copy).replace('"', '""') + '"'
+        container = Path(work).name
         command = [
-            *("docker", "run", "--rm", "--pull", "never", "--network", "none"),
+            *("docker", "run", "--rm", "--name", container),
+            *("--pull", "never", "--network", "none"),
             *("--pids-limit", "256", "--init", "--memory", "1g"),
             *("--user", f"{os.getuid()}:{os.getgid()}"),
             *("--read-only", "--cap-drop", "ALL"),
@@ -166,6 +187,8 @@ def in_jobs_image(home: Path, names: list[str]) -> Iterator[dict[str, object]]:
                 timeout=_IMAGE_SECONDS,
             )
         except (OSError, subprocess.TimeoutExpired):
+            # Ending the docker client leaves its container running.
+            _remove(container)
             yield from _not_run(home, names, "Docker did not finish the run.")
             return
     found = _read_findings(ran.stdout)
@@ -179,6 +202,17 @@ def in_jobs_image(home: Path, names: list[str]) -> Iterator[dict[str, object]]:
         if inside.startswith(f"{_IN_IMAGE}/"):
             finding["file"] = str(home / inside.removeprefix(f"{_IN_IMAGE}/"))
         yield finding
+
+
+def _remove(container: str) -> None:
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        subprocess.run(
+            ["docker", "rm", "--force", container],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
 
 
 def _read_findings(output: str) -> list[dict[str, object]] | None:

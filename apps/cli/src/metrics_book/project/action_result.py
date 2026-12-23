@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
-from metrics_book.secrets import redactor
+from metrics_book.secrets import written_redactor
 
 MAX_ROWS = 1000
 # Of the result as it is kept, in UTF-8. The sender takes no answer over 64 KiB, and a
@@ -118,7 +118,7 @@ def read_result(
         raise ResultRefusedError("result_not_json") from None
     name = declared["name"]
     rows = document.get(name) if isinstance(document, dict) else document
-    return _bounded({name: _table(declared, rows, redactor(secrets))})
+    return _bounded({name: _table(declared, rows, written_redactor(secrets))})
 
 
 def _table(declared: Mapping[str, Any], rows: object, clean: Redact) -> list[Any]:
@@ -167,7 +167,8 @@ def read_values(
         raise ResultRefusedError("result_not_json") from None
     if not given.keys() <= {each["name"] for each in declared}:
         raise ResultRefusedError("result_value_undeclared")
-    clean, hosts = redactor(secrets), {urlsplit(origin).netloc for origin in origins}
+    clean = written_redactor(secrets)
+    hosts = {urlsplit(origin).netloc for origin in origins}
     read: dict[str, Any] = {}
     for each in declared:
         name, kind = each["name"], each["type"]
