@@ -7,7 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**To upgrade**
+
+1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
+
+**Changed**
+
+- `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. In a terminal the diff shows control and invisible characters as escapes.
 
 ## 0.5.35 (2026-12-23)
 

@@ -9,8 +9,9 @@ import typer
 from metrics_book.checks.report import enter_repository_root
 from metrics_book.commands import DryRunOption, JsonOption
 from metrics_book.output import codes
-from metrics_book.output.refusal import refuse
+from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
+from metrics_book.remote.display import visible
 from metrics_book.skills.areas import RepoKind, repo_kind_of
 from metrics_book.skills.errors import SkillsError
 from metrics_book.skills.install import (
@@ -21,7 +22,14 @@ from metrics_book.skills.install import (
     obsolete_placements,
     plan_placements,
 )
-from metrics_book.skills.lock import LOCK_NAME, Lock, Source, load_lock, pin_sha
+from metrics_book.skills.lock import (
+    LOCK_NAME,
+    Lock,
+    Source,
+    is_sha,
+    load_lock,
+    pin_sha,
+)
 from metrics_book.skills.update import SourceUpdate, diff_against_newest
 from metrics_book.skills.upstream import GitHubUpstream, Upstream
 
@@ -43,6 +51,7 @@ def main() -> None:
         codes.SKILLS_REFUSED,
         codes.SKILLS_UNKNOWN_SOURCE,
         codes.SKILLS_AMBIGUOUS_SOURCE,
+        codes.SKILLS_COMMIT_NOT_REVIEWED,
         *codes.SHARED,
     ),
 )
@@ -62,9 +71,17 @@ def sync(
     yes: Annotated[
         bool,
         typer.Option(
-            "--yes", help="With --update: write the newest commits to the lock."
+            "--yes", help="With --update and --expect: write the commits to the lock."
         ),
     ] = False,
+    expect: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--expect",
+            help="With --yes: a commit whose diff was reviewed, in full; repeat for "
+            "each source that moves.",
+        ),
+    ] = None,
     json_output: JsonOption = False,
 ) -> None:
     """Install bundled core skills and the skills skills.lock.yml pins.
@@ -78,8 +95,12 @@ def sync(
     third-party skill is refused; move it or remove its lock entry and sync again.
 
     With --update the newest commit of each source is downloaded and a unified
-    diff of every installed skill against it is shown. The lock changes only with
-    --yes; run `mb skills sync` afterwards to install what it now pins.
+    diff of every installed skill against it is shown, with the command that pins
+    exactly those commits. Without --json, control and invisible characters in the
+    diff are written as escapes such as \\u001b. The lock changes only with --yes and
+    --expect COMMIT for each source that moves. If a source is at another commit by
+    then, nothing is written: review again. Run `mb skills sync` afterwards to
+    install what the lock now pins.
 
     Example: mb skills sync --update --json
     """
@@ -99,19 +120,23 @@ def sync(
             suggestion="drop --dry-run",
             exit_code=2,
         )
+    reviewed = _reviewed(expect or [], yes=yes)
     root = enter_repository_root()
     try:
         lock = load_lock(root)
         repo_kind = repo_kind_of(root)
         placements = plan_placements(lock, repo_kind)
         if update:
-            sources = _selected(lock, source)
+            updates = [
+                diff_against_newest(each, placements, root, upstream)
+                for each in _selected(lock, source)
+            ]
+            if yes:
+                _refuse_unreviewed(updates, reviewed)
             _show_updates(
-                [
-                    diff_against_newest(each, placements, root, upstream)
-                    for each in sources
-                ],
+                updates,
                 root,
+                one_source=source is not None,
                 write=yes,
                 json_output=json_output,
             )
@@ -131,6 +156,57 @@ def sync(
             )
     except SkillsError as error:
         raise refuse(codes.SKILLS_REFUSED, str(error), field=LOCK_NAME) from error
+
+
+def _reviewed(expect: list[str], *, yes: bool) -> list[str]:
+    if yes != bool(expect):
+        raise refuse(
+            codes.USAGE_CONFLICT,
+            "--yes and --expect go together, so only a reviewed commit is pinned",
+            field="--expect",
+            suggestion="run `mb skills sync --update`, review the diff and use the "
+            "command it ends with",
+            exit_code=2,
+        )
+    for sha in expect:
+        if not is_sha(sha):
+            raise refuse(
+                codes.USAGE,
+                "--expect takes a full commit: 40 lowercase hex digits",
+                field="--expect",
+                value=sha,
+                suggestion="copy the commit from `mb skills sync --update`",
+                exit_code=2,
+            )
+    return expect
+
+
+def _refuse_unreviewed(updates: Sequence[SourceUpdate], reviewed: list[str]) -> None:
+    refusals = [
+        Refusal(
+            codes.SKILLS_COMMIT_NOT_REVIEWED,
+            "--expect",
+            each.newest_sha,
+            f"{each.source.repo} is pinned only at a commit named by --expect",
+            f"review `mb skills sync {each.source.repo} --update` again",
+        )
+        for each in updates
+        if each.moved and each.newest_sha not in reviewed
+    ]
+    newest = {each.newest_sha for each in updates}
+    refusals = refusals or [
+        Refusal(
+            codes.SKILLS_COMMIT_NOT_REVIEWED,
+            "--expect",
+            sha,
+            "every --expect is the newest commit of a source being updated",
+            "review `mb skills sync --update` again",
+        )
+        for sha in reviewed
+        if sha not in newest
+    ]
+    if refusals:
+        raise RefusalError(refusals)
 
 
 def _selected(lock: Lock, name: str | None) -> list[Source]:
@@ -220,7 +296,12 @@ def _show_installed(
 
 
 def _show_updates(
-    updates: Sequence[SourceUpdate], root: Path, *, write: bool, json_output: bool
+    updates: Sequence[SourceUpdate],
+    root: Path,
+    *,
+    one_source: bool,
+    write: bool,
+    json_output: bool,
 ) -> None:
     moved = [each for each in updates if each.moved]
     if write and moved:
@@ -237,11 +318,17 @@ def _show_updates(
         lines.append(
             f"{each.source.repo}: {each.source.sha[:7]} -> {each.newest_sha[:7]}"
         )
-        lines.append((each.diff or "No installed skill differs.").rstrip("\n"))
+        diff = visible(each.diff) or "No installed skill differs."
+        lines.append(diff.rstrip("\n"))
     if moved and write:
-        lines.append(f"Pinned the newest commits in {LOCK_NAME}. Run `mb skills sync`.")
+        lines.append(f"Pinned these commits in {LOCK_NAME}. Run `mb skills sync`.")
     elif moved:
-        lines.append(f"{LOCK_NAME} is unchanged. Run again with --yes to pin them.")
+        only = f" {moved[0].source.repo}" if one_source else ""
+        expected = "".join(f" --expect {each.newest_sha}" for each in moved)
+        lines.append(
+            f"{LOCK_NAME} is unchanged. To pin exactly what is shown here, run "
+            f"`mb skills sync{only} --update --yes{expected}`."
+        )
     sources = [
         {
             "repo": each.source.repo,

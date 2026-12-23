@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from metrics_book.remote.display import visible
 from metrics_book.skills.install import Placement, locate_skill, source_tree
 from metrics_book.skills.lock import Source
 from metrics_book.skills.upstream import Upstream
@@ -50,6 +51,8 @@ def diff_against_newest(
 def _diff_folders(installed: Path, fresh: Path, label: Path) -> str:
     diff = []
     for name in sorted(_files(installed) | _files(fresh)):
+        # A name is one line of the diff, whatever characters it holds.
+        shown = visible(str(label / name), keep="")
         old = _read(installed / name)
         new = _read(fresh / name)
         if old == new:
@@ -58,14 +61,14 @@ def _diff_folders(installed: Path, fresh: Path, label: Path) -> str:
             old_lines = _lines(old)
             new_lines = _lines(new)
         except UnicodeDecodeError:
-            diff.append(f"Binary file {label / name} differs\n")
+            diff.append(f"Binary file {shown} differs\n")
             continue
         diff.extend(
             difflib.unified_diff(
                 old_lines,
                 new_lines,
-                fromfile="/dev/null" if old is None else f"a/{label / name}",
-                tofile="/dev/null" if new is None else f"b/{label / name}",
+                fromfile="/dev/null" if old is None else f"a/{shown}",
+                tofile="/dev/null" if new is None else f"b/{shown}",
             )
         )
     return "".join(diff)
@@ -86,7 +89,13 @@ def _read(path: Path) -> bytes | None:
 
 
 def _lines(content: bytes | None) -> list[str]:
-    lines = [] if content is None else content.decode().splitlines(keepends=True)
+    # Only a newline ends a line: str.splitlines also splits at a carriage return
+    # and at Unicode's separators, which would hide them from the reader.
+    text = "" if content is None else content.decode()
+    lines = [f"{line}\n" for line in text.split("\n")]
+    lines[-1] = lines[-1][:-1]
+    if not lines[-1]:
+        lines.pop()
     # difflib joins a last line that has no newline to the next diff line.
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n\\ No newline at end of file\n"

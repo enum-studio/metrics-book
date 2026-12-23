@@ -9165,7 +9165,12 @@ core design approval supplies no project recipient approval.
 
 - Versions pinned exactly, lockfiles committed, images pinned by digest in
   `compose.yml`, skills and Actions pinned by SHA. `mb skills sync --update`
-  shows the diff of every skill before the new SHA is written.
+  shows the diff of every installed skill, and `--yes` writes only the commits
+  named with `--expect`: a source at another commit is refused and the lock
+  keeps every pin. The diff in a terminal shows control, format and invisible
+  characters as escapes, and only a newline ends a line; `--json` escapes them
+  itself. A file that is not UTF-8 text is named as a binary file that differs,
+  without its content.
 - `mb check --all` runs gitleaks (secrets, tree and history), osv-scanner
   (every lockfile format in the pinned scanner's lockfile preset, and
   `pipelines/requirements.lock` read as requirements), trivy (`trivy config .`

@@ -269,7 +269,10 @@ person directing the agent and this repository's own instructions do.
 Third-party skills are instructions written outside this repository. Where
 a skill disagrees with the standards in `docs/standards/`, the standards
 win. A skill update is reviewed like code: `mb skills sync --update` shows
-its diff before the new SHA is written.
+its diff and ends with the command that pins exactly those commits. The lock
+changes only with `--yes` and `--expect` for each commit. If a source is at
+another commit by then, nothing is written and the new diff is read first. In
+a terminal the diff shows control and invisible characters as escapes.
 
 ## 6. Nothing private goes into a public repository
 

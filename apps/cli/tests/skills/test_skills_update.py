@@ -98,6 +98,24 @@ def test_a_skill_that_is_not_installed_yet_shows_as_all_new(
     assert "+changed\n" in result.diff
 
 
+def test_only_a_newline_ends_a_line_of_the_diff_and_a_file_name_stays_on_one(
+    upstream: LocalUpstream, root: Path, lock: Lock, placements: list[Placement]
+) -> None:
+    install(placements, root, upstream)
+    upstream.commit(
+        REPO,
+        {
+            f"{SKILL}/SKILL.md": "run\nwith\rgreat care\n",
+            f"{SKILL}/a\n+b.md": "named\n",
+        },
+    )
+
+    result = diff_against_newest(lock.sources[0], placements, root, upstream)
+
+    assert "-with care\n+with\rgreat care\n" in result.diff
+    assert f"+++ b/{INSTALLED}/a\\n+b.md\n" in result.diff
+
+
 def test_a_file_that_is_not_text_is_reported_as_differing(
     upstream: LocalUpstream, root: Path, lock: Lock, placements: list[Placement]
 ) -> None:
