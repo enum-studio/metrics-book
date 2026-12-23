@@ -9,21 +9,32 @@ import { deviceAnsweredPage } from "./device-page.js";
 // (apps/web/src/settings/navigation.ts), so the pages name it that way.
 const brand = pageBrand(DEFAULT_BRAND, new URL("https://example.com"));
 
+/** The page a person sees when an app asks for these scopes. */
+const consentFor = async (scopes: string[]) =>
+  String(
+    await consentPage(
+      {
+        person: { name: "Ana", email: "ana@example.com" },
+        client: { id: "client", name: "Claude", registeredBy: "self" },
+        redirectUri: "https://claude.example.com/callback",
+        scopes,
+        resources: [],
+        oauthQuery: "q=1",
+      },
+      brand,
+    ),
+  );
+
 describe("the pages that end in a connection", () => {
+  it("says that an app which reads sees people's names and can find who an address belongs to", async () => {
+    const said =
+      "See the names of the people here, and find who an address belongs to";
+    expect(await consentFor(["openid", "metrics:read"])).toContain(said);
+    expect(await consentFor(["openid"])).not.toContain(said);
+  });
+
   it("name the Settings screen that lists it", async () => {
-    const consent = String(
-      await consentPage(
-        {
-          person: { name: "Ana", email: "ana@example.com" },
-          client: { id: "client", name: "Claude", registeredBy: "self" },
-          redirectUri: "https://claude.example.com/callback",
-          scopes: ["openid"],
-          resources: [],
-          oauthQuery: "q=1",
-        },
-        brand,
-      ),
-    );
+    const consent = await consentFor(["openid"]);
     const device = String(await deviceAnsweredPage("approve", brand));
     for (const page of [consent, device]) {
       expect(page).toContain("Settings, My connected apps");

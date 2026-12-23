@@ -2960,6 +2960,7 @@ class DuckdbWarehouse(PruningWarehouse):
         manifest: Mapping[str, object] | None = None,
         export_models: Collection[str],
         tables_later: bool = False,
+        replace_served: bool = False,
     ) -> None:
         require_export_models(export_models)
         refuse_unless_run_id(run_id)
@@ -3054,7 +3055,11 @@ class DuckdbWarehouse(PruningWarehouse):
             if served and self._has_current():
                 current = self._current()
                 if current in served:
-                    served = served[: served.index(current) + 1]
+                    # A saved target's run is the served one with new records, so
+                    # it takes that one's place: each kept run is a chain, and a
+                    # rollback goes to the chain before.
+                    last = served.index(current) + (not replace_served)
+                    served = served[:last]
             history = [*(run for run in served if run != run_id), run_id]
             newest_nonempty = next(
                 (

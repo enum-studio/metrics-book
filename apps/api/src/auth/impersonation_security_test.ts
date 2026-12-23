@@ -1175,6 +1175,84 @@ it.each([
   },
 );
 
+const sessionRows = async () =>
+  (
+    await owner.query<Record<string, unknown>>(
+      `select action, principal_id, session_id, resource_id from audit_event
+       where action in ('sign_out', 'end_session') and principal_id = any($1)`,
+      [[actor, target]],
+    )
+  ).rows;
+
+it.each(["running", "over"])(
+  "records the admin's own sign-out from a view that is %s, and none for the person viewed",
+  async (view) => {
+    const cookie = await enter();
+    const own = await owner.query<{ id: string }>(
+      "select id from session where user_id=$1",
+      [actor],
+    );
+    if (view === "over")
+      await owner.query(
+        "update access_impersonation set started_at=now()-interval '16 minutes',expires_at=now()-interval '1 minute' where actor_person_id=$1",
+        [actor],
+      );
+    expect(
+      (await request("/api/auth/sign-out", cookie, "POST", {})).status,
+    ).toBe(200);
+    expect(await sessionRows()).toEqual([
+      {
+        action: "sign_out",
+        principal_id: actor,
+        session_id: own.rows[0]?.id,
+        resource_id: own.rows[0]?.id,
+      },
+    ]);
+  },
+);
+
+it("ends the view, and records no act of the person viewed, when the admin signs out without the original cookie", async () => {
+  const cookie = await enter();
+  const targetOnly = cookie
+    .split("; ")
+    .filter((pair) => !pair.includes("admin_session="))
+    .join("; ");
+  expect(
+    (await request("/api/auth/sign-out", targetOnly, "POST", {})).status,
+  ).toBe(200);
+  expect(await sessionRows()).toEqual([]);
+  expect(
+    (
+      await owner.query(
+        "select end_reason from access_impersonation where actor_person_id=$1",
+        [actor],
+      )
+    ).rows,
+  ).toEqual([{ end_reason: "sign_out" }]);
+});
+
+it("ends a view under the api's own request id, never the caller's", async () => {
+  const cookie = await enter();
+  const chosen = randomUUID();
+  const stopped = await app.request(`${origin}/api/auth/impersonation/stop`, {
+    method: "POST",
+    headers: {
+      cookie,
+      origin,
+      "content-type": "application/json",
+      "x-request-id": chosen,
+    },
+    body: "{}",
+  });
+  expect(stopped.status).toBe(200);
+  const { rows } = await owner.query<{ request_id: string }>(
+    "select request_id from audit_event where actor_person_id=$1 and action='impersonation_end'",
+    [actor],
+  );
+  expect(rows).toEqual([{ request_id: stopped.headers.get("x-request-id") }]);
+  expect(rows[0]?.request_id).not.toBe(chosen);
+});
+
 it("redacts denied download capabilities and leaves no server session after sign-out", async () => {
   const cookie = await enter();
   const token = `mb_dl_${randomUUID()}`;

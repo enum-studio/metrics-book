@@ -440,8 +440,9 @@ const fixedValue = (value: string | boolean, horizon: DateHorizon) =>
 
 // A limited figure's measure, `name: metric | where(...)`, as figureAql writes
 // it: text in single quotes with its escapes, a plain number, true or false.
-// No control character: aqlLiteral writes none, and figureAql throws on one.
-const LITERAL = String.raw`(?:'(?:[^'\\\p{Cc}]|\\\P{Cc})*'|-?\d+(?:\.\d+)?|true|false)`;
+// No control character and no U+2028 or U+2029: aqlLiteral writes none, and
+// figureAql throws on one.
+const LITERAL = String.raw`(?:'(?:[^'\\\p{Cc}\u2028\u2029]|\\[^\p{Cc}\u2028\u2029])*'|-?\d+(?:\.\d+)?|true|false)`;
 const LIMIT = String.raw`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]* (?:== ${LITERAL}|in \[${LITERAL}(?:, ${LITERAL})+\])`;
 const LIMITED = new RegExp(
   String.raw`(?<=: )([a-z][a-z0-9_]*) \| where\((${LIMIT}(?:, ${LIMIT})*)\)`,

@@ -433,7 +433,8 @@ What a package sets in `pipelines/<name>/pipeline.yml`
 source no longer blocks every later run), `buffer_max_items`,
 `file_max_bytes`, `extract_workers`, `store` (the build file or the raw lake),
 `frozen` (why the source brings no new rows: the freshness of its inputs reads
-it, and a load warns when such a source brings rows again), and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
+it, and a load warns when such a source brings rows again), `copied_on` (the day
+of that copy), and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
 long its first load takes, whether its resources run in parallel. Everything
 else refuses with `pipelines.settings_invalid`, because a project that tunes
 normalize workers or load workers can push the container past its memory.

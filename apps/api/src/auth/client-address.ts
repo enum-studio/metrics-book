@@ -4,12 +4,16 @@ import { getIPFromHeader } from "@better-auth/core/utils/ip";
 import type { Context } from "hono";
 import type { Auth } from "./auth.js";
 
+/** Names the api's own id of a request to Better Auth, for the audit rows it leads to. */
+export const REQUEST_ID_HEADER = "x-request-id";
+
 /**
  * The request's headers with the socket's peer appended to X-Forwarded-For.
  * Better Auth walks that header from the right past TRUSTED_PROXIES and never
  * sees the socket, so without this hop a header of one address is believed
  * from anyone who reaches the port. A request with no socket (app.request in
- * process) has no peer, and keeps no forwarded header at all.
+ * process) has no peer, and keeps no forwarded header at all. The request's own
+ * id goes with them, never one the client sent.
  */
 export function peerHopHeaders(c: Context): Headers {
   const headers = new Headers(c.req.raw.headers);
@@ -25,6 +29,9 @@ export function peerHopHeaders(c: Context): Headers {
       "x-forwarded-for",
       forwarded === null ? peer : `${forwarded}, ${peer}`,
     );
+  const requestId: unknown = c.get("requestId");
+  headers.delete(REQUEST_ID_HEADER);
+  if (typeof requestId === "string") headers.set(REQUEST_ID_HEADER, requestId);
   return headers;
 }
 

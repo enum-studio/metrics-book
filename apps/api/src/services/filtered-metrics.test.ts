@@ -305,7 +305,7 @@ describe("the filtered metrics of a query", () => {
       "it's \\ $5 ${x}\n\r\t",
       `', m9: ${M} | where(x.y == 'z') }`,
       "a } filters { x.y == 1",
-      "\u2028\ud800",
+      "\ud800",
       true,
       false,
       0,
@@ -322,6 +322,9 @@ describe("the filtered metrics of a query", () => {
         });
       }
     }
+    // anfra would end the literal at a quote before one of these.
+    for (const value of ["x' \u2028", "\u2029"])
+      expect(aqlLiteral(value)).toBeNull();
     const both = figureAql({
       metric: M,
       where: [
