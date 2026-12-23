@@ -15,6 +15,7 @@ from metrics_book.checks.tools import words
 from metrics_book.project import STACK_FILE
 from metrics_book.project.action_handlers import FOLDER as HANDLERS
 from metrics_book.project.action_handlers import TESTS
+from metrics_book.project.app_files import FOLDER as APP_FILES
 from metrics_book.project.metric_values import FILE as METRIC_VALUES_FILE
 from metrics_book.project.policy_tags import POLICY_TAGS_FILE
 from metrics_book.project.slack_channels import an_alert_names_a_channel
@@ -50,6 +51,9 @@ def is_semantic_input(path: Path) -> bool:
         return path.suffix == ".yml"
     if root is None:
         return False
+    if path.parent == root.parent / APP_FILES:
+        # An action names an app and one of its operations.
+        return path.suffix == ".yml"
     if path.parent in (root.parent / HANDLERS, root.parent / TESTS):
         # An action names its handler, and needs a test.
         return path.suffix in (".py", ".yml")

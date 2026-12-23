@@ -23,10 +23,12 @@ from metrics_book.project import ProjectError, validate
 from metrics_book.project.action_policies import FOLDER, PLACEHOLDER, TESTS
 from metrics_book.project.action_questions import (
     EVERYONE,
-    Asker,
+    action_resource,
     for_everyone,
-    run_question,
+    roles_that_run,
+    runs_by_permission,
 )
+from metrics_book.project.app_operations import app_documents, compiled_app_target
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.upgrade.files import write_changes
@@ -99,7 +101,7 @@ def _expression(cel: str) -> str:
 
 def _roles(action: Mapping[str, Any]) -> list[str]:
     """Who a rule is for: any role where the action is for everyone."""
-    return ["*"] if for_everyone(action) else list(action["roles"])
+    return ["*"] if for_everyone(action) else roles_that_run(action)
 
 
 def _policy(name: str, roles: list[str], conditions: list[Condition]) -> str:
@@ -141,11 +143,14 @@ resourcePolicy:
 
 def _test(name: str, action: Mapping[str, Any], conditions: list[Condition]) -> str:
     """The question of one case allowed and one refused, as the api asks it."""
-    role = next(each if each != "*" else "viewer" for each in _roles(action))
+    # An app's permission may be held by nobody yet.
+    role = next(
+        (each if each != "*" else "viewer" for each in _roles(action)), "viewer"
+    )
     # One value past its limit, a number where there is one.
     past = next((c for c in conditions if isinstance(c.refused, int)), None)
     past = past or next(iter(conditions), None)
-    attr = run_question(action, Asker("person", "person", [role]))["resource"]["attr"]
+    attr = action_resource(action)["attr"]
     # As the api says it: the word, or the list.
     said = (
         EVERYONE
@@ -246,6 +251,9 @@ def write_policy(root: Path, name: str, *, dry_run: bool) -> Result:
         if isinstance(each.document, dict) and each.document.get("policy") == name:
             validate(str(each.path), each.document, SCHEMAS["actions"])
             action = {"name": each.name, **each.document}
+            if runs_by_permission(action):
+                target = compiled_app_target(action["target"], app_documents(root))
+                action |= {"roles": [], "target": target}
             break
     conditions = _conditions(root, action) if action else []
     # Until an action names it, whoever its roles: let in is who the rule is for.

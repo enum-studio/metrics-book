@@ -92,8 +92,49 @@ the listed `records`; `mb.open` for the listed `links` that the person may see;
 live columns in a page's table and live figures in its tiles for `provides`, and
 views as blocks (`mb help mixing`); and `mb.can`, `mb.title`, `mb.path`,
 `mb.unsaved` and `mb.notice`; and `feeds`, from the app to a dataset. The app's server can
-set `work`, which the web app lists and counts, and read its people. Not yet: `opens`,
-`operations`, `actions`, and pausing an app.
+set `work`, which the web app lists and counts, and read its people. An action can call the
+app's `operations`, and the page may ask for the listed `actions` with `mb.action`. Not yet:
+`opens`, and pausing an app.
+
+## A write that matters
+
+An app may write through its own API. For a write that spends money, cannot be undone or an
+auditor will ask about, declare an operation and an action on it. Metrics Book then asks the
+person, records it, and sends the app one signed request.
+
+```yaml
+# apps/purchasing.yml
+operations:
+  approve_order:
+    path: /metrics-book/operations/approve_order
+    object: purchase_order
+    permission: edit_orders     # has writes: true
+actions: [approve_order]
+```
+
+```yaml
+# actions/approve_order.yml
+label: Approve purchase order
+target: {app: purchasing, operation: approve_order}
+fields: [{name: comment, type: text, max: 500}]
+confirm: true
+```
+
+- **Who may run it** is who holds the operation's permission. The action takes no `roles:`.
+  Only a person runs it, never a service account.
+- **The key** is `CONNECTION__PURCHASING__SIGNING_KEY` in `secrets.yml`, used by `jobs`:
+  `whsec_` and then 24 to 64 random bytes in base64, another one in each environment. A person sets
+  its value with `mb secrets set`, and gives the app the same one.
+- **What the app gets** is a `POST` signed by the Standard Webhooks scheme, with `contract`,
+  `stack`, `origin`, `operation`, `permission`, `id`, `person` (`id`, and those of the listed
+  `attributes` they have), `key` and `fields`. There is no email in it.
+- **What the app does:** check it with `operations` of `@metrics-book/app/server`, decide
+  whether this person may touch this object, and handle each `id` once.
+- **What it answers:** 2xx is done and 4xx is a refusal. Anything else reads as unknown.
+- **Where it runs:** on public `https`. An app on `http://<name>.localhost` is not called, so
+  the send fails there.
+
+`mb help actions` says what else such an action takes.
 
 ## Numbers in the app
 

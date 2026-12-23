@@ -1,6 +1,7 @@
 import { checkFields, checkLimits } from "../services/action-limits.js";
 import { mayNotRun } from "../services/action-words.js";
 import { notFound, ServiceError } from "../services/service-error.js";
+import { onlyForPeople, runResource, RUNS } from "./action-runs.js";
 import {
   doorOf,
   refusalRule,
@@ -14,11 +15,7 @@ import type {
   Authorizer,
   Question,
 } from "./authorize.js";
-import {
-  actionResource,
-  type CatalogAction,
-  type CatalogRecordType,
-} from "./page-catalog.js";
+import type { CatalogAction, CatalogRecordType } from "./page-catalog.js";
 import { assignedTexts, type Principal } from "./principal.js";
 
 /**
@@ -159,22 +156,20 @@ export async function mayRun(
   { datasets }: Pick<Sources<Asked>, "datasets">,
   authorizer: Authorizer,
 ) {
+  if (onlyForPeople(principal, action))
+    return { datasets: [], run: false, all: false };
   // An action about something the warehouse does not hold reads no dataset.
   const aboutNothing =
     !("records" in action.target) && action.entity === undefined;
   const about = aboutNothing ? [] : await decided("datasets", datasets);
   const asked: AccessResource[] = [
-    actionResource(action),
+    runResource(action),
     ...about.flatMap(({ name, attr }) =>
       attr === null ? [] : [{ kind: "dataset" as const, id: name, attr }],
     ),
   ];
   const allowed = await decided("run", () =>
-    authorizer.authorize(
-      principal,
-      { action: ["run"], dataset: ["query"] },
-      asked,
-    ),
+    authorizer.authorize(principal, { ...RUNS, dataset: ["query"] }, asked),
   );
   return {
     datasets: about.map(({ name }) => name),

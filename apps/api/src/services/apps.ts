@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
+import { permissionResource } from "../access/action-runs.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
   catalogUi,
@@ -116,17 +117,9 @@ function resourcesOf(app: ProjectApp): AccessResource[] {
         roles: [...new Set(permissions.flatMap(([, { roles }]) => roles))],
       },
     },
-    ...permissions.map(([permission, { roles, writes, sensitive }]) => ({
-      kind: "app_permission" as const,
-      id: `${app.name}.${permission}`,
-      attr: {
-        app: app.name,
-        permission,
-        roles,
-        writes: writes === true,
-        sensitive: sensitive === true,
-      },
-    })),
+    ...permissions.map(([permission, declared]) =>
+      permissionResource(app.name, permission, declared),
+    ),
   ];
 }
 
@@ -234,15 +227,21 @@ export function shellApp(
   opened: OpenedApp,
   principal: Principal,
   visible: ReadonlySet<string>,
+  /** The project's actions this person may run now, by name. */
+  runnable: ReadonlyMap<string, { label: string }>,
 ) {
   const { app, held } = opened;
   const pages = (app.links ?? []).filter((path) => visible.has(path));
+  const actions = (app.actions ?? []).flatMap((name) => {
+    const found = runnable.get(name);
+    return found === undefined ? [] : [{ name, label: found.label }];
+  });
   return {
     name: app.name,
     label: app.label,
     origin: app.origin,
-    // The person, what they hold, the values the app is told of them and the
-    // pages it may open for them are in it, so any change of these ends the
+    // The person, what they hold, the values the app is told of them, and the
+    // pages and actions it may ask for on their behalf are in it, so any change of these ends the
     // frame, as a changed file does.
     version: createHash("sha256")
       .update(
@@ -252,6 +251,7 @@ export function shellApp(
           held,
           attributesFor(app, principal),
           pages,
+          actions,
         ]),
       )
       .digest("hex")
@@ -261,7 +261,7 @@ export function shellApp(
     labels: Object.fromEntries(
       Object.entries(app.permissions).map(([name, { label }]) => [name, label]),
     ),
-    actions: app.actions ?? [],
+    actions,
     reads: readsOf(opened),
     records: app.records ?? [],
     pages,

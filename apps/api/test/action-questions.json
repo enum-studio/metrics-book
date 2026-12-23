@@ -863,5 +863,105 @@
       },
       "action": "submit"
     }
+  },
+  {
+    "name": "an operation of an app, by the permission it asks for",
+    "action": {
+      "name": "approve_order",
+      "label": "Approve order",
+      "roles": [],
+      "policy": "approve",
+      "decide_on": {
+        "fields": ["amount"]
+      },
+      "fields": [
+        {
+          "name": "amount",
+          "type": "number"
+        }
+      ],
+      "target": {
+        "app": "purchasing",
+        "operation": "approve_order",
+        "label": "Purchasing",
+        "object": "purchase_order",
+        "permission": "edit_orders",
+        "roles": ["buyer"],
+        "sensitive": false,
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "does": "update",
+    "principal": {
+      "via": "browser",
+      "client_id": null,
+      "id": "u1",
+      "kind": "person",
+      "roles": ["buyer"],
+      "attributes": {
+        "markets": ["DK"]
+      }
+    },
+    "asker": {
+      "email": "ida@example.com",
+      "via": "browser",
+      "asked_via": "browser"
+    },
+    "typed": {
+      "amount": 900
+    },
+    "row": {},
+    "run": {
+      "principal": {
+        "id": "u1",
+        "roles": ["buyer"],
+        "attr": {
+          "markets": ["DK"],
+          "principal_kind": "person"
+        }
+      },
+      "resource": {
+        "kind": "app_permission",
+        "id": "purchasing.edit_orders",
+        "attr": {
+          "app": "purchasing",
+          "permission": "edit_orders",
+          "roles": ["buyer"],
+          "writes": true,
+          "sensitive": false
+        }
+      },
+      "action": "hold"
+    },
+    "submit": {
+      "principal": {
+        "id": "u1",
+        "roles": ["buyer"],
+        "attr": {
+          "markets": ["DK"],
+          "principal_kind": "person",
+          "email": "ida@example.com",
+          "via": "browser",
+          "asked_via": "browser"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "approve_order",
+        "policyVersion": "approve",
+        "attr": {
+          "name": "approve_order",
+          "roles": [],
+          "target_kind": "app",
+          "does": "update",
+          "app": "purchasing",
+          "fields": {
+            "amount": 900
+          },
+          "row": {}
+        }
+      },
+      "action": "submit"
+    }
   }
 ]

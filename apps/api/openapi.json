@@ -50107,7 +50107,6 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
-                                "minItems": 1,
                                 "type": "array"
                               }
                             ]
@@ -50196,6 +50195,34 @@
                                   }
                                 },
                                 "required": ["connections", "handler"],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "app": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "object": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "operation": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "permission": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "app",
+                                  "operation",
+                                  "object",
+                                  "permission"
+                                ],
                                 "type": "object"
                               }
                             ]
@@ -60375,7 +60402,17 @@
                         "properties": {
                           "actions": {
                             "items": {
-                              "type": "string"
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["name", "label"],
+                              "type": "object"
                             },
                             "type": "array"
                           },

@@ -1,3 +1,4 @@
+import { onlyForPeople, runResource, RUNS } from "../access/action-runs.js";
 import {
   type AccessResource,
   type Authorizer,
@@ -5,6 +6,7 @@ import {
 } from "../access/authorize.js";
 import type { ReportVisibility } from "./reports.js";
 import {
+  type CatalogAction,
   type CatalogPage,
   type PageCatalog,
   pageResourcesOf,
@@ -19,7 +21,7 @@ export const CHUNK = 50;
 export async function authorizeInChunks(
   authorizer: Authorizer,
   principal: Principal,
-  action: string,
+  action: Parameters<Authorizer["authorize"]>[1],
   resources: AccessResource[],
 ): Promise<boolean[]> {
   const batches: AccessResource[][] = [];
@@ -29,6 +31,30 @@ export async function authorizeInChunks(
     batches.map((batch) => authorizer.authorize(principal, action, batch)),
   );
   return decisions.flat();
+}
+
+/** Which of these actions the caller may run, their data and their rows aside. */
+export async function mayRunEach(
+  authorizer: Authorizer,
+  principal: Principal,
+  actions: readonly CatalogAction[],
+): Promise<boolean[]> {
+  // Two operations may ask for one permission, and Cerbos takes each id once.
+  const asked = new Map<string, AccessResource>();
+  const wanted = actions.map((action) => {
+    if (onlyForPeople(principal, action)) return undefined;
+    const resource = runResource(action);
+    const key = `${resource.kind}\0${resource.id}`;
+    asked.set(key, resource);
+    return key;
+  });
+  const decisions = await authorizeInChunks(authorizer, principal, RUNS, [
+    ...asked.values(),
+  ]);
+  const allowed = new Set(
+    [...asked.keys()].filter((_, index) => decisions[index] === true),
+  );
+  return wanted.map((key) => key !== undefined && allowed.has(key));
 }
 
 /**

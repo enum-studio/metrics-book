@@ -24,7 +24,10 @@ from metrics_book.project.action_result import (
     ResultTooLargeError,
     read_result,
 )
+from metrics_book.project.app_operations import AppOperation
+from metrics_book.project.apps import bare_origin
 from metrics_book.project.connection_operations import ConnectionOperation, Verdict
+from metrics_book.project.syncs import public_origin
 from metrics_book_runner.credential_forms import answer_forms
 from metrics_book_runner.handler_lane import deliver_handler
 from metrics_book_runner.records import Connection
@@ -62,6 +65,11 @@ _MARGIN_SECONDS = 3
 # leaves. A release lasts 30 seconds and a turn can take minutes, so without this the
 # older one would find each release run out.
 _ANSWER_SECONDS = 3.0
+# The body of one send, as the database and the sender hold it.
+_BODY_BYTES = 32768
+# Where this stack and its apps are. Neither is a secret, and only a send to an app is
+# given them: they are in what it signs.
+DEPLOYMENT = ("PUBLIC_BASE_URL", "APP_ORIGINS")
 
 
 def next_pending(connection: Connection) -> tuple[str, str] | None:
@@ -96,17 +104,17 @@ def deliver_pending(
     row = connection.execute(
         "select connection,operation,body_digest,body,entity_key,fields,"
         "operation_digest,action,requested_by,"
-        "person "
+        "person,requested_by_kind,fields::text "
         "from public.action_send_pending where id=%s",
         (send_id,),
     ).fetchone()
     if row is None:
         return False
     name, operation, digest, body, entity_key, fields, *rest = row
-    operation_digest, action, requested_by, person = rest
+    operation_digest, action, requested_by, person, kind, fields_text = rest
     if not all(
         isinstance(value, str)
-        for value in (name, operation, digest, body, action, requested_by)
+        for value in (name, operation, digest, body, action, requested_by, fields_text)
     ):
         raise ValueError("action_send_row")
     # NULL is how the api says that the person started from no row.
@@ -135,7 +143,7 @@ def deliver_pending(
     except (ValueError, OSError, ProjectError):
         bound = None
     taken = connection.execute(
-        "select (public.action_send_take(%s,%s,%s,%s,%s)).id",
+        "select id,requested_attributes from public.action_send_take(%s,%s,%s,%s,%s)",
         (
             send_id,
             name,
@@ -159,7 +167,7 @@ def deliver_pending(
         elif declared.from_nothing == bool(entity_key):
             # A row where the action takes none, or none where it needs one.
             reason = "request_refused"
-        elif hashlib.sha256(raw).hexdigest() != digest or len(raw) > 32768:
+        elif hashlib.sha256(raw).hexdigest() != digest or len(raw) > _BODY_BYTES:
             reason = "request_refused"
         elif descriptor is None:
             if channel is None:
@@ -177,6 +185,9 @@ def deliver_pending(
                 credentials=credentials,
             )
         else:
+            if isinstance(descriptor, AppOperation):
+                asker = (kind, requested_by, taken[1])
+                raw = _envelope(descriptor, send_id, asker, entity_key, fields_text)
             secrets = {name: credentials[name] for name in descriptor.secret_names}
             if not all(secrets.values()):
                 raise ValueError("action_credential_missing")
@@ -240,6 +251,8 @@ def deliver_pending(
                     refused=said == "refused",
                 )
             )
+    except _NoEnvelopeError:
+        reason = "request_refused"
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
     except Exception:
@@ -275,6 +288,43 @@ def deliver_pending(
             (send_id, json.dumps(result, ensure_ascii=False)),
         )
     return True
+
+
+class _NoEnvelopeError(Exception):
+    """An app is not sent this. Nothing left."""
+
+
+def _envelope(
+    operation: AppOperation,
+    send_id: str,
+    asker: tuple[str, str, object],
+    key: str | None,
+    fields: str,
+) -> bytes:
+    """What an app is sent in place of the stored body, which the database made and
+    `deliver_pending` checked. The asker's assigned values are those that the take just
+    held the person to."""
+    kind, person, assigned = asker
+    # Only a person runs one, and only on an object with a key.
+    if kind != "person" or not key:
+        raise _NoEnvelopeError
+    # The app of a development stack, at an address that no server may reach.
+    if not public_origin(operation.origin):
+        raise _NoEnvelopeError
+    stack = bare_origin(os.environ["PUBLIC_BASE_URL"])
+    if stack is None:
+        raise ValueError("action_public_base_url")
+    body = operation.envelope(
+        stack=stack,
+        send_id=send_id,
+        person=person,
+        assigned=assigned if isinstance(assigned, dict) else {},
+        key=key,
+        fields=fields,
+    )
+    if len(body) > _BODY_BYTES:
+        raise _NoEnvelopeError
+    return body
 
 
 def _person(requested_by: str, person: object) -> dict[str, Any]:
@@ -318,6 +368,14 @@ def main() -> None:
             raise ValueError("action_request_shape")
         # The two ends of the pipe to the handler, which the worker started.
         pipe = request.pop("handler", None)
+        # Here and not in the credential pipe, which carries secrets alone.
+        deployment = request.pop("deployment", {})
+        if not isinstance(deployment, dict) or not all(
+            name in DEPLOYMENT and isinstance(value, str)
+            for name, value in deployment.items()
+        ):
+            raise ValueError("action_request_shape")
+        os.environ.update(deployment)
         if set(request) != {"root", "send_id"} or not all(
             isinstance(value, str) for value in request.values()
         ):

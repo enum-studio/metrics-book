@@ -72,6 +72,8 @@ from metrics_book.semantic_rules.aml import AmlReadError
 _FOLDERS = {
     "actions": ".yml",
     "connections": ".yml",
+    # An app's operation: where it is, and who holds its permission.
+    "apps": ".yml",
     HANDLERS: ".py",
     ACTION_TESTS: ".yml",
     CONNECTION_TESTS: ".yml",
@@ -146,6 +148,10 @@ def _touched(home: Path, paths: Sequence[Path]) -> _Touched:
             or each.name in named
             or document.get("policy") in changed[OWN_POLICIES]
             or target.get("handler") in changed[HANDLERS]
+            or (
+                _tested(home, ACTION_TESTS, each.name)
+                and target.get("app") in changed["apps"]
+            )
             or (
                 ("handler" in target or _tested(home, ACTION_TESTS, each.name))
                 and not changed["connections"].isdisjoint(

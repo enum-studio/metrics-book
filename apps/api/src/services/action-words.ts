@@ -45,11 +45,12 @@ export const labelOf = (connections: Connections, name: string) =>
 export const serviceName = (connections: Connections, name: string) =>
   labelOf(connections, name) ?? sentence(name);
 
-/** The labels of the connections that an action goes to, by name. */
+/** The labels of the connections or the app that an action goes to, by name. */
 export function serviceLabels(
   connections: Connections,
   target: CatalogAction["target"],
 ) {
+  if ("app" in target) return { [target.app]: target.label };
   const names =
     "connections" in target
       ? target.connections

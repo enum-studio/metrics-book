@@ -499,7 +499,8 @@ def load_manifest(project_root: Path) -> SecretsManifest:
         rule = (
             "project names need a nonempty SOURCES__ or DBT_ENV_SECRET_ suffix, "
             "or DESTINATION__<supported warehouse>__CREDENTIALS__<name>, "
-            "or a name a sync or connection declares"
+            "or a name a sync or connection declares, "
+            "or the signing key of an app that an action sends to"
         )
         suggestion = ""
         if secret.name.startswith("SOURCES__SAMPLE_ECOMMERCE__"):
@@ -520,8 +521,14 @@ def load_manifest(project_root: Path) -> SecretsManifest:
                 "this name."
             )
         elif secret.name.startswith("CONNECTION__"):
-            rule = "a connection secret name must be declared by that connection"
-            suggestion = "Declare this name in connections/<name>.yml secret_names."
+            rule = (
+                "a connection secret name must be declared by that connection, or be "
+                "CONNECTION__<APP>__SIGNING_KEY of an app that an action sends to"
+            )
+            suggestion = (
+                "Declare this name in connections/<name>.yml secret_names, or add the "
+                "action whose target is the app."
+            )
         raise ManifestNameError(
             path, number, rule, name=secret.name, field=field, suggestion=suggestion
         )

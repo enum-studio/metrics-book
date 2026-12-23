@@ -26650,6 +26650,12 @@ export interface operations {
                 | {
                     connections: string[];
                     handler: string;
+                  }
+                | {
+                    app: string;
+                    object: string;
+                    operation: string;
+                    permission: string;
                   };
             }[];
             areas?: {

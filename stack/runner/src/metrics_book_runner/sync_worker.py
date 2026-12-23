@@ -270,7 +270,8 @@ def run_action(project: "Project", state_uri: str) -> bool:
 
     import psycopg
 
-    from metrics_book_runner.action_lane import next_pending
+    from metrics_book.project.writes import action_apps
+    from metrics_book_runner.action_lane import DEPLOYMENT, next_pending
     from metrics_book_runner.context import action_environment
     from metrics_book_runner.descendants import stop_other_processes
     from metrics_book_runner.identity import start_handler, start_sync
@@ -290,6 +291,10 @@ def run_action(project: "Project", state_uri: str) -> bool:
         ).fetchone()
     declared = handler_of(project.root, row[0]) if row is not None else None
     request: dict[str, object] = {"root": str(project.root), "send_id": send_id}
+    if name in action_apps(project.root):
+        request["deployment"] = {
+            each: os.environ[each] for each in DEPLOYMENT if each in os.environ
+        }
     ends: dict[str, int] = {}
     handler_seconds = 0
     others: tuple[str, ...] = ()

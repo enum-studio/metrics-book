@@ -196,6 +196,14 @@ export function createSentList({
         });
         continue;
       }
+      if ("app" in action.target) {
+        // No warehouse row stands behind it: who may run it may read its key.
+        names.set(row.id, {
+          label: `${action.target.label} ${row.entity_key}`,
+          seen: true,
+        });
+        continue;
+      }
       const group = JSON.stringify([
         row.action_entity,
         row.key_dimension,

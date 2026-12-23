@@ -10,10 +10,13 @@ import type { QueryService } from "./query.js";
 import type { TagPolicies } from "./query-masking.js";
 import { createTargetAccess, type TargetAccess } from "./target-access.js";
 import { targetWaits } from "./target-waits.js";
-import { authorizeInChunks, visibleDatasets } from "./visibility.js";
+import {
+  authorizeInChunks,
+  visibleDatasets,
+  mayRunEach,
+} from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
-  actionResource,
   RECORD_GRAINS,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
@@ -216,11 +219,7 @@ export function createMetricBudget(
     );
     const runs =
       action !== undefined &&
-      (
-        await authorizeInChunks(authorizer, person, "run", [
-          actionResource(action),
-        ])
-      ).every(Boolean);
+      (await mayRunEach(authorizer, person, [action])).every(Boolean);
     return {
       ...block,
       can_set: owns && runs,

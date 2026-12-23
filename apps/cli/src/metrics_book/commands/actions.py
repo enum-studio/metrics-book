@@ -272,7 +272,8 @@ def can(
     """Say whether someone may run an action with these values, and which rule says so.
 
     Asks the pinned Cerbos what the api asks, from the project's files: `run` of
-    the policy all actions share, then `submit` of the action's own policy. No
+    the policy all actions share, then `submit` of the action's own policy. For an
+    action on an app it asks `hold` on the operation's permission, not `run`. No
     stack runs, nothing is sent and nothing is written. Exits 0 for yes and 1 for no.
 
     A value the policy reads and you left out is named (actions.value_missing), and
@@ -486,7 +487,10 @@ def run(
     name: str,
     entity_key: Annotated[
         str | None,
-        typer.Option(help="The row's key, for a new record or an action on a row."),
+        typer.Option(
+            help="The row's key, for a new record or an action on a row, or the "
+            "object's key in an app."
+        ),
     ] = None,
     metric: Annotated[
         str | None,
