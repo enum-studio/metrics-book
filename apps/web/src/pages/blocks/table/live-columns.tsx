@@ -1,8 +1,8 @@
 /*
  * The columns of a table that an app's own backend answers (D17). The table
  * is read and drawn first: nothing here is waited for, and what goes wrong
- * here stays in these columns. An app's answer is never kept past the tab's
- * memory, and no token is kept at all.
+ * here stays in these columns. Neither an app's answer nor a token is kept
+ * past this tab's memory.
  */
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
@@ -31,6 +31,9 @@ const KEPT_MS = 60_000;
 /** Rows that change again this soon are asked about once. */
 const SETTLES_MS = 250;
 
+/** How long the api signs a token for. */
+const TOKEN_MS = 60_000;
+
 /**
  * The tokens in hand, in this tab's memory alone: a part's token lasts a
  * minute, and the person's allowance is spent by each one signed.
@@ -53,6 +56,9 @@ async function tokenFor(
   tokens.delete(held);
   visit ??= crypto.randomUUID();
   const body = { person, origin: part.origin, visit, part: part.part };
+  // A token lasts a minute. Counted from the asking too, so a browser whose
+  // clock runs slow does not hold one the app has stopped taking.
+  const asked = Date.now();
   const { token, expires_at } = await read(
     api.POST("/api/v1/apps/{name}/token", {
       params: { path: { name: part.app } },
@@ -60,7 +66,10 @@ async function tokenFor(
       signal,
     }),
   );
-  tokens.set(held, { token, until: expires_at * 1000 });
+  tokens.set(held, {
+    token,
+    until: Math.min(expires_at * 1000, asked + TOKEN_MS),
+  });
   return token;
 }
 

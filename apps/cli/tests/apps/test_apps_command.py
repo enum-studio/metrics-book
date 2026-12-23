@@ -150,6 +150,7 @@ def test_live_columns_for_a_page_are_served(root: Path) -> None:
     )
     text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
     assert "needs see_orders; not served yet" in text
+    assert run("show", "purchasing")["not_served"] == ["work", "provides.on_order"]
 
 
 def test_show_refuses_an_unknown_app_with_the_nearest(root: Path) -> None:

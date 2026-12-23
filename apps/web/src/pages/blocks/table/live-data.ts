@@ -110,7 +110,8 @@ const HELD: Readonly<Record<LiveType, (value: unknown) => boolean>> = {
   decimal: (value) =>
     typeof value === "string"
       ? value.length <= LIVE_WRITTEN && DECIMAL.test(value)
-      : Number.isFinite(value),
+      : // A larger number would be drawn as hundreds of digits.
+        typeof value === "number" && Math.abs(value) <= Number.MAX_SAFE_INTEGER,
   bool: (value) => typeof value === "boolean",
   date: (value) => typeof value === "string" && isDate(value),
   timestamp: (value) => {

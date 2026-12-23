@@ -247,7 +247,8 @@ def show(name: str, json_output: JsonOption = False) -> None:
     """Show who can do what in an app, and what it reads, feeds and accepts.
 
     `served` says whether the web app opens apps, which ui in shell.yml can turn
-    off. `not_served` lists the contracts this version checks and does not run.
+    off. `not_served` lists the contracts this version checks and does not run,
+    and each `provides.<part>` without `by`.
 
     Example: mb apps show purchasing --json
     """
@@ -263,7 +264,12 @@ def show(name: str, json_output: JsonOption = False) -> None:
                 "sidebar": places,
                 "served": opens,
                 "not_served": [
-                    key for key in CONTRACTS if key not in SERVED and shown.get(key)
+                    *(k for k in CONTRACTS if k not in SERVED and shown.get(k)),
+                    *(
+                        f"provides.{part}"
+                        for part, entry in shown.get("provides", {}).items()
+                        if "by" not in entry
+                    ),
                 ],
                 "file": f"{FOLDER}/{name}.yml",
             }

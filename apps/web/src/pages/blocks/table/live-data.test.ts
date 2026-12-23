@@ -114,6 +114,7 @@ it("holds a number and a time to 64 characters", () => {
   };
   for (const row of [
     { total: "1".repeat(65) },
+    { total: 1e308 },
     { at: `2026-12-23T10:00:00.${"1".repeat(64)}Z` },
   ])
     expect(() => liveAnswer({ rows: { a: row } }, ["a"], columns)).toThrow();

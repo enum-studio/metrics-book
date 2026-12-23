@@ -60,6 +60,7 @@ async function show({
   live = HELD,
   masked,
   key = "shop.name",
+  expires = 0,
   rows = [
     { "shop.name": "A-1", sales: 20 },
     { "shop.name": null, sales: 10 },
@@ -70,12 +71,14 @@ async function show({
   masked?: string[];
   /** The column the table's own rows are read by. */
   key?: string;
+  /** When the token ends, in seconds; a token long gone is asked for again. */
+  expires?: number;
   rows?: Record<string, string | number | null>[];
 }) {
   vi.stubGlobal("fetch", app);
   const token = vi.spyOn(api, "POST").mockImplementation((() =>
     Promise.resolve({
-      data: { token: "part-token", expires_at: 0, permissions: [] },
+      data: { token: "part-token", expires_at: expires, permissions: [] },
       response: new Response(),
     })) as never);
   const page = {
@@ -328,4 +331,30 @@ it("says why a part is left out when its rows are tagged", async () => {
     "Columns from Purchasing are left out: what names these rows is tagged.",
   );
   expect(said()).not.toContain("lack its permission");
+});
+
+it("asks again with the token it holds until it is about to end", async () => {
+  const app = answered({ rows: { "A-1": { units: 3 } } });
+  const { token } = await show({
+    app,
+    expires: Date.now() / 1000 + 60,
+    // A part of its own: the token is held for the tests after this one too.
+    live: {
+      live_parts: { "purchasing.on_order": { ...PART, part: "held" } },
+    },
+  });
+  await vi.waitFor(() => {
+    expect(cells()).toContain("3");
+  });
+  const refresh = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Refresh",
+  );
+  act(() => {
+    refresh?.click();
+  });
+  await vi.waitFor(() => {
+    expect(sentToApps(app)).toHaveLength(2);
+  });
+  const signed = token.mock.calls as unknown as [string][];
+  expect(signed.filter(([path]) => path === TOKEN)).toHaveLength(1);
 });

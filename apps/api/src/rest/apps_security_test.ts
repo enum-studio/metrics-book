@@ -1326,15 +1326,16 @@ describe("a key column a run has tagged since the build", () => {
     return ask(person, { part: "on_order" }, withApps(apps).app);
   };
 
+  // The catalog is the sync's to write; the api's role only reads it.
   beforeAll(async () => {
-    await pool.query(
+    await migrator.query(
       `insert into catalog_node (id, kind, layer, name, attrs)
        values ($1, 'dimension', 'semantic', 'product_sku', $2::jsonb)`,
       [id, JSON.stringify({ type: "text", policy_tags: ["pii"] })],
     );
   });
   afterAll(async () => {
-    await pool.query("delete from catalog_node where id = $1", [id]);
+    await migrator.query("delete from catalog_node where id = $1", [id]);
   });
 
   it.each([
