@@ -1,5 +1,5 @@
-"""What mb check refuses of a live column and of an app's view on a page, each
-with what would pass."""
+"""What mb check refuses of a live column, a live figure and an app's view on a
+page, each with what would pass."""
 
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from difflib import get_close_matches
@@ -8,7 +8,7 @@ from typing import Any, Final, NamedTuple
 
 from metrics_book.output import codes
 from metrics_book.project import ProjectError
-from metrics_book.project.live_columns import is_live
+from metrics_book.project.live_columns import TAKES, is_live
 
 # A mapping under one of these holds a project's own words, so its `from` is one.
 OWN_WORDS = ("settings", "where", "about", "ignores", "segments")
@@ -69,35 +69,39 @@ def _froms(
 
 
 def written_elsewhere(value: object) -> list[LiveProblem]:
-    """A `from` anywhere but in a table's columns: tiles, charts and the header
-    take no live value yet."""
+    """A `from` anywhere but in a table's columns or a tile block's metrics:
+    charts and the header take no live value yet."""
     return [
         LiveProblem(
             (*where, "from"),
             codes.APPS_LIVE_NOT_SERVED,
             named,
-            "Only a table's columns take a value from an app; a tile, a chart or "
-            "the header is not served yet",
-            "Move it to a table's columns, after the table's own, or remove it",
+            "Only a table's columns and a kpi_tiles block's metrics take a value "
+            "from an app; a chart or the header is not served yet",
+            "Move it after a table's columns or a kpi_tiles block's metrics, or "
+            "remove it",
         )
         for where, named in _froms(value)
         if not (
             len(where) == 7
-            and (where[0], where[2], where[4], where[5])
-            == ("sections", "blocks", "table", "columns")
+            and (where[0], where[2]) == ("sections", "blocks")
+            and (where[4], where[5]) in TAKES
         )
     ]
 
 
-def _tables(value: object) -> Iterator[tuple[tuple[str | int, ...], dict[str, Any]]]:
+def _blocks(
+    value: object, kind: str, listed: str
+) -> Iterator[tuple[tuple[str | int, ...], dict[str, Any]]]:
+    """Each block of this kind that lists `listed`, with its place."""
     if not isinstance(value, dict) or not isinstance(value.get("sections"), list):
         return
     for i, section in enumerate(value["sections"]):
         blocks = section.get("blocks") if isinstance(section, dict) else None
         for j, block in enumerate(blocks if isinstance(blocks, list) else []):
-            table = block.get("table") if isinstance(block, dict) else None
-            if isinstance(table, dict) and isinstance(table.get("columns"), list):
-                yield ("sections", i, "blocks", j, "table"), table
+            inputs = block.get(kind) if isinstance(block, dict) else None
+            if isinstance(inputs, dict) and isinstance(inputs.get(listed), list):
+                yield ("sections", i, "blocks", j, kind), inputs
 
 
 def _near(value: str, choices: Collection[str], otherwise: str) -> str:
@@ -110,11 +114,9 @@ def _declared(
     where: tuple[str | int, ...],
     source: str,
     column: str,
-    rows: object,
     apps: Mapping[str, Mapping[str, Any]],
-    dimensions: Mapping[str, Sequence[str]],
-) -> LiveProblem | None:
-    """What the app's file says of one column: there, and keyed by these rows."""
+) -> LiveProblem | Mapping[str, Any]:
+    """The part the app's file declares with this column, or what is missing."""
     app, _, part = source.partition(".")
     if app not in apps:
         return LiveProblem(
@@ -133,7 +135,7 @@ def _declared(
             f"The part is one under provides in apps/{app}.yml",
             _near(part, provides, f"Declare provides.{part} in apps/{app}.yml"),
         )
-    declared = provides[part]
+    declared: Mapping[str, Any] = provides[part]
     if column not in declared["columns"]:
         return LiveProblem(
             (*where, "column"),
@@ -142,8 +144,18 @@ def _declared(
             f"The column is one of provides.{part}.columns in apps/{app}.yml",
             _near(column, declared["columns"], ""),
         )
-    by = declared.get("by")
-    held = dimensions.get(rows, []) if isinstance(rows, str) else []
+    return declared
+
+
+def _row_key(
+    where: tuple[str | int, ...],
+    source: str,
+    by: str | None,
+    rows: str,
+    dimensions: Mapping[str, Sequence[str]],
+) -> LiveProblem | None:
+    """A table's column is matched on the key its rows are."""
+    app, _, part = source.partition(".")
     if by is None:
         return LiveProblem(
             (*where, "from"),
@@ -153,7 +165,7 @@ def _declared(
             f"in apps/{app}.yml names none in by",
             f"Add by: {rows} to provides.{part}, if the app answers by that key",
         )
-    if by != rows and list(held) != [by]:
+    if by != rows and list(dimensions.get(rows, [])) != [by]:
         return LiveProblem(
             (*where, "from"),
             codes.APPS_PROVIDES_KEY,
@@ -164,106 +176,148 @@ def _declared(
     return None
 
 
-def table_live_problems(
+def _tile_key(
+    where: tuple[str | int, ...],
+    source: str,
+    by: str | None,
+    entities: Collection[str],
+) -> LiveProblem | None:
+    """A tile has no rows: a part answered by a key asks with the open
+    entity's, so it stands on that entity's page."""
+    if by is None or by in entities:
+        return None
+    app, _, part = source.partition(".")
+    return LiveProblem(
+        (*where, "from"),
+        codes.APPS_PROVIDES_KEY,
+        source,
+        f"{source} is answered by {by}, and only the page of one {by} has a key "
+        "to ask it with",
+        f"Move it to the page of pages/.../[{by.rpartition('.')[2]}].yml, or remove "
+        f"by from provides.{part} in apps/{app}.yml if the app answers one figure",
+    )
+
+
+def _not_served(
+    at: tuple[str | int, ...], kind: str, inputs: Mapping[str, Any]
+) -> Iterator[LiveProblem]:
+    """What a block that writes `from` may not be yet."""
+    if kind == "table" and isinstance(inputs.get("rows"), list):
+        yield LiveProblem(
+            (*at, "rows"),
+            codes.APPS_LIVE_NOT_SERVED,
+            "rows",
+            "A live column on a table that splits its rows is not served yet",
+            "Remove the list of rows, or the columns with from",
+        )
+    if kind == "kpi_tiles" and "draw" in inputs:
+        yield LiveProblem(
+            (*at, "draw"),
+            codes.APPS_LIVE_NOT_SERVED,
+            "draw",
+            "A live figure in drawn tiles is not served yet: a drawing gets live "
+            "values with a table's rows",
+            "Remove draw, or the metrics entries with from",
+        )
+
+
+def live_problems(
     value: object,
     home: Path,
     metrics: Collection[str],
     dimensions: Mapping[str, Sequence[str]],
+    entities: Collection[str],
 ) -> list[LiveProblem]:
-    """Every rule of the tables that write a live column."""
+    """Every rule of the tables and tile blocks that write `from`. `entities`
+    is the dimension this page is one entity of, none for another page."""
     found: list[LiveProblem] = []
     apps: Mapping[str, Mapping[str, Any]] | None = None
     read = False
-    for at, table in _tables(value):
-        columns = table["columns"]
-        live = [k for k, column in enumerate(columns) if is_live(column)]
-        if not live:
-            continue
-        rows = table.get("rows")
-        unserved = [key for key in ("draw",) if key in table]
-        if isinstance(rows, list):
-            unserved.append("rows")
-        for key in unserved:
-            found.append(
-                LiveProblem(
-                    (*at, key),
-                    codes.APPS_LIVE_NOT_SERVED,
-                    key,
-                    "A live column on a table that is drawn, or splits its rows, "
-                    "is not served yet",
-                    f"Remove {'the list of rows' if key == 'rows' else key}, or "
-                    "the columns with from",
-                )
-            )
-        if late := [k for k in range(live[0], len(columns)) if k not in live]:
-            found.append(
-                LiveProblem(
-                    (*at, "columns", live[0]),
-                    codes.APPS_LIVE_ORDER,
-                    columns[live[0]]["from"],
-                    "Columns with from stand after the table's own columns",
-                    f"Move the {len(late)} column(s) after it above it",
-                )
-            )
-        own = [column for k, column in enumerate(columns) if k not in live]
-        if not any(
-            (isinstance(column, str) and column in metrics)
-            or (isinstance(column, dict) and "metric" in column)
-            for column in own
-        ):
-            found.append(
-                LiveProblem(
-                    (*at, "columns"),
-                    codes.APPS_LIVE_NO_METRIC,
-                    rows if isinstance(rows, str) else None,
-                    "A table has a metric column of its own: it is read first and "
-                    "stands without the app",
-                    "Add a metric before the columns with from",
-                )
-            )
-        seen: set[tuple[str, str]] = set()
-        names: set[str] = set()
-        for k in live:
-            where = (*at, "columns", k)
-            source, column = columns[k].get("from"), columns[k].get("column")
-            if not isinstance(source, str) or not isinstance(column, str):
-                continue  # the schema refuses it
-            part = source.partition(".")[2]
-            names |= {source, column, f"{source}.{column}", f"{part}.{column}"}
-            if (source, column) in seen:
+    for kind, listed in TAKES:
+        table = kind == "table"
+        noun = "column" if table else "figure"
+        holder = "table" if table else "kpi_tiles block"
+        for at, inputs in _blocks(value, kind, listed):
+            entries = inputs[listed]
+            live = [k for k, entry in enumerate(entries) if is_live(entry)]
+            if not live:
+                continue
+            rows = inputs.get("rows") if table else None
+            found.extend(_not_served(at, kind, inputs))
+            if late := [k for k in range(live[0], len(entries)) if k not in live]:
                 found.append(
                     LiveProblem(
-                        where,
-                        codes.APPS_LIVE_REPEATED,
-                        f"{source}.{column}",
-                        "A table takes a column from an app once",
-                        f"Remove the second {column} of {source}",
+                        (*at, listed, live[0]),
+                        codes.APPS_LIVE_ORDER,
+                        entries[live[0]]["from"],
+                        f"Entries with from stand after the {holder}'s own {listed}",
+                        f"Move the {len(late)} {noun}(s) after it above it",
                     )
                 )
-            seen.add((source, column))
-            if not read:
-                apps, read = live_apps(home), True
-            if (
-                apps is not None
-                and isinstance(rows, str)
-                and (
-                    problem := _declared(where, source, column, rows, apps, dimensions)
-                )
+            own = [entry for k, entry in enumerate(entries) if k not in live]
+            if not any(
+                (isinstance(entry, str) and entry in metrics)
+                or (isinstance(entry, dict) and "metric" in entry)
+                for entry in own
             ):
-                found.append(problem)
-        sort = table.get("sort")
-        if isinstance(sort, str) and sort in names - _own_names(table, own):
-            found.append(
-                LiveProblem(
-                    (*at, "sort"),
-                    codes.APPS_LIVE_SORT,
-                    sort,
-                    "A table is not sorted by a column from an app: only the rows "
-                    "on the screen have been asked about",
-                    "Remove sort, or load the app's data with a feed or a pipeline "
-                    "and sort by its metric",
+                found.append(
+                    LiveProblem(
+                        (*at, listed),
+                        codes.APPS_LIVE_NO_METRIC,
+                        rows if isinstance(rows, str) else None,
+                        f"A {holder} has a metric {noun} of its own: it is read "
+                        "first and stands without the app",
+                        "Add a metric before the entries with from",
+                    )
                 )
-            )
+            seen: set[tuple[str, str]] = set()
+            names: set[str] = set()
+            for k in live:
+                where = (*at, listed, k)
+                source, column = entries[k].get("from"), entries[k].get("column")
+                if not isinstance(source, str) or not isinstance(column, str):
+                    continue  # the schema refuses it
+                part = source.partition(".")[2]
+                names |= {source, column, f"{source}.{column}", f"{part}.{column}"}
+                if (source, column) in seen:
+                    found.append(
+                        LiveProblem(
+                            where,
+                            codes.APPS_LIVE_REPEATED,
+                            f"{source}.{column}",
+                            f"A {holder} takes a {noun} from an app once",
+                            f"Remove the second {column} of {source}",
+                        )
+                    )
+                seen.add((source, column))
+                if not read:
+                    apps, read = live_apps(home), True
+                if apps is None or (table and not isinstance(rows, str)):
+                    continue
+                declared = _declared(where, source, column, apps)
+                if isinstance(declared, LiveProblem):
+                    found.append(declared)
+                    continue
+                by = declared.get("by")
+                if problem := (
+                    _row_key(where, source, by, str(rows), dimensions)
+                    if table
+                    else _tile_key(where, source, by, entities)
+                ):
+                    found.append(problem)
+            sort = inputs.get("sort") if table else None
+            if isinstance(sort, str) and sort in names - _own_names(inputs, own):
+                found.append(
+                    LiveProblem(
+                        (*at, "sort"),
+                        codes.APPS_LIVE_SORT,
+                        sort,
+                        "A table is not sorted by a column from an app: only the "
+                        "rows on the screen have been asked about",
+                        "Remove sort, or load the app's data with a feed or a "
+                        "pipeline and sort by its metric",
+                    )
+                )
     return found
 
 
@@ -280,7 +334,7 @@ def _own_names(table: Mapping[str, Any], own: Sequence[object]) -> set[str]:
 
 def drop_live_sort(value: object, problems: Sequence[LiveProblem]) -> None:
     """A refused sort is said once: the table rules do not see it again."""
-    for at, table in _tables(value):
+    for at, table in _blocks(value, "table", "columns"):
         if any(
             p.code == codes.APPS_LIVE_SORT and p.where == (*at, "sort")
             for p in problems

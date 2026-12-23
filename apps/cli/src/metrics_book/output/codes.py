@@ -1148,7 +1148,7 @@ APPS_UNKNOWN_ROLE: Final = "apps.unknown_role"
 APPS_UNKNOWN_SCREEN: Final = "apps.unknown_screen"
 APPS_UNKNOWN_SERVICE_ACCOUNT: Final = "apps.unknown_service_account"
 APPS_WRITE_WITHOUT_MARK: Final = "apps.write_without_mark"
-# A table column an app answers live, in a page file.
+# A table column or a tile's figure an app answers live, in a page file.
 APPS_UNKNOWN_PART: Final = "apps.unknown_part"
 APPS_PROVIDES_KEY: Final = "apps.provides_key"
 APPS_LIVE_NOT_SERVED: Final = "apps.live_not_served"

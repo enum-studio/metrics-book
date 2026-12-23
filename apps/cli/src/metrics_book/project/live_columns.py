@@ -1,11 +1,15 @@
-"""A table column an app's own server answers, written {from: app.part, column}.
+"""A value an app's own server answers, written {from: app.part, column}: a
+table's column, or a figure in a kpi_tiles block.
 
-The browser asks for it beside the rows it shows, so no query, sort, total or
-file holds one. `take_live` moves each out of a table's columns into its `live`,
-which is what the page catalog carries (D17 of the apps spec)."""
+The browser asks for it beside what it shows, so no query, sort, total or file
+holds one. `take_live` moves each out of a table's columns, or a block's metrics,
+into its `live`, which is what the page catalog carries (D17 of the apps spec)."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
+
+# Each block that takes them, and the list they are written in.
+TAKES: Final = (("table", "columns"), ("kpi_tiles", "metrics"))
 
 
 def is_live(column: object) -> bool:
@@ -13,13 +17,14 @@ def is_live(column: object) -> bool:
 
 
 def take_live(document: Mapping[str, Any]) -> None:
-    """Move every table's live columns, in order, from `columns` to `live`."""
+    """Move every table's and tile block's live entries, in order, to `live`."""
     for section in document.get("sections") or ():
         for block in section.get("blocks") or ():
-            table = block.get("table")
-            if not isinstance(table, dict):
-                continue
-            columns = table.get("columns") or []
-            if live := [column for column in columns if is_live(column)]:
-                table["columns"] = [c for c in columns if not is_live(c)]
-                table["live"] = live
+            for kind, listed in TAKES:
+                inputs = block.get(kind)
+                if not isinstance(inputs, dict):
+                    continue
+                entries = inputs.get(listed) or []
+                if live := [entry for entry in entries if is_live(entry)]:
+                    inputs[listed] = [e for e in entries if not is_live(e)]
+                    inputs["live"] = live
