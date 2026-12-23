@@ -29,6 +29,10 @@ RANGE = (
     "wider than /8 (IPv4) or /16 (IPv6): a wider range covers too much of the "
     "internet; name the networks your caller uses"
 )
+ASSIGNED = (
+    "an assigned value is a list of text, like [DK, SE], or one number up to "
+    "9007199254740991 either way, like 1000"
+)
 NAME_RULE = (
     "[0].name: a service account is named in snake_case, like agent_readonly,"
     " not with answer_warm_up_ and not compile_ahead, which the core's warm-ups"
@@ -309,6 +313,26 @@ def agent_with(**change: object) -> str:
         (agent_with(name="answer_warm_up_0123456789abcdef"), NAME_RULE),
         # The core plans pages ahead as this name (compile-pages-ahead.ts).
         (agent_with(name="compile_ahead"), NAME_RULE),
+        *(
+            (
+                agent_with().replace('["DK"]', bad),
+                f"[0].attributes.markets: {ASSIGNED}",
+            )
+            for bad in ('"1000"', "true", "null", "{a: 1}", ".nan", ".inf", "1_000")
+        ),
+        # A whole number no double can hold.
+        (
+            agent_with(attributes={"refund_limit": 10**400}),
+            f"[0].attributes.refund_limit: {ASSIGNED}",
+        ),
+        (
+            agent_with(attributes={"refund_limit": 2**53}),
+            "[0].attributes.refund_limit: must be at most 9007199254740991",
+        ),
+        (
+            agent_with(attributes={"refund_limit": [1000]}),
+            "[0].attributes.refund_limit[0]: must be text",
+        ),
         # YAML 1.1's numbers are text in YAML 1.2.
         (agent_with().replace(": 90", ": 1_0"), f"[0].max_key_age_days: {DAYS}"),
         (agent_with().replace(": 90", ": 1:30"), f"[0].max_key_age_days: {DAYS}"),
@@ -388,3 +412,12 @@ def test_a_stack_format_that_is_text_is_not_quoted(tmp_path: Path) -> None:
     assert (
         str(raised.value) == f"stack.yml: format must be a whole number, like {FORMAT}"
     )
+
+
+@pytest.mark.parametrize("limit", ["1000", "-0.5", "9007199254740991"])
+def test_a_service_account_may_hold_a_number(tmp_path: Path, limit: str) -> None:
+    write(tmp_path, "stack.yml", STACK)
+    text = agent_with().replace('["DK"]', limit)
+    write(tmp_path, "access/service_accounts.yml", text)
+
+    load_project(tmp_path)

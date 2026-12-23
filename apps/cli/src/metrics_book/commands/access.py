@@ -26,7 +26,9 @@ app = typer.Typer(
         "Agents run access-changing commands only when a person tells them to."
     )
 )
-ATTRIBUTE_PARSE_SUGGESTION = "Use a JSON file containing string-array attributes."
+ATTRIBUTE_PARSE_SUGGESTION = (
+    "Use a JSON file of attributes, each a string array or one number."
+)
 people = typer.Typer(help="Read people and explicitly suspend or unsuspend sign-in.")
 assignments = typer.Typer(help="Read and change provider-bound role assignments.")
 invitations = typer.Typer(
@@ -36,7 +38,7 @@ app.add_typer(people, name="people")
 app.add_typer(assignments, name="assignments")
 app.add_typer(invitations, name="invitations")
 policies = typer.Typer(
-    help="Refresh the project's access policy files from the core's copy."
+    help="Write an action's own policy, and refresh the core's policy files."
 )
 app.add_typer(policies, name="policies")
 
@@ -47,7 +49,9 @@ AttributesOption = Annotated[
     Path | None,
     typer.Option(
         "--attributes",
-        help="JSON file of string-array attributes; default is an empty object.",
+        help="JSON file of attributes, each a string array or one number, the most "
+        'the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is '
+        "an empty object.",
     ),
 ]
 RevisionOption = Annotated[
@@ -125,7 +129,11 @@ def explain(
 
     The policies decide it, as for the person's next request. --json holds what
     the roles open together, what each opens alone, the policy tags whose values
-    stay hidden from them, and the rules that give the roles.
+    stay hidden from them, and the rules that give the roles and attributes.
+
+    A number among the attributes is the most they may, and "At most" names the
+    rule that gives the one that holds. A number nobody gave them is not listed: a
+    policy that needs it refuses them, so it is neither no limit nor 0.
 
     Example: mb access people explain person@example.com --json
     """
@@ -623,4 +631,62 @@ def sync_policies(
         result,
         json_output=json_output,
         text="\n".join(lines),
+    )
+
+
+@policies.command("new")
+@refusing(
+    "access policies new",
+    (
+        codes.ACCESS_POLICY_EXISTS,
+        codes.ACCESS_POLICY_NAME,
+        codes.PROJECT_UNUSABLE,
+        codes.FILESYSTEM,
+        codes.SYMLINK,
+    ),
+)
+def new_policy(
+    name: Annotated[
+        str, typer.Argument(help="The policy: what `policy:` in the action names.")
+    ],
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Write an action's own Cerbos policy and its test, to change into your rule.
+
+    Writes access/policies/actions/NAME.yaml and access/tests/NAME_test.yaml, both
+    or neither, with one case allowed and one refused. They pass mb check once an
+    action names the policy, with a warning (actions.policy_placeholder) until you
+    write the rule's sentence. It never overwrites a file.
+
+    Where an action already says `policy: NAME`, the rule has a condition for each
+    value under its `decide_on`, with a value of its own to compare with: change
+    those. Otherwise the rule reads no value and lets in every person with the role,
+    so it narrows nothing yet: `narrows` in the answer is then false. `next` lists
+    what is left to do. Changes only files: a person reviews and merges a policy.
+
+    Example: mb access policies new refund --json
+    """
+    from metrics_book.commands import project_unusable
+    from metrics_book.new_action_policy import write_policy
+    from metrics_book.project import ProjectError, find_root
+
+    try:
+        result = write_policy(find_root(), name, dry_run=dry_run)
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    steps = result.details["next"]
+    assert isinstance(steps, list)
+    emit(
+        "access policies new",
+        result,
+        json_output=json_output,
+        text=str(result.details["diff"]).rstrip("\n")
+        if dry_run
+        else "\n".join(
+            [
+                *(f"wrote {each}" for each in result.changed),
+                *(f"{at}. {step}" for at, step in enumerate(steps, 1)),
+            ]
+        ),
     )

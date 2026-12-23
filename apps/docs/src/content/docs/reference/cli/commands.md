@@ -190,7 +190,7 @@ Writes support `--dry-run`: a redacted local proposal with
 - `mb access test --email ADDRESS` reports conditional matches without a change.
 - `mb access password-link ADDRESS` issues a one-time set-password link, valid 24 hours, for an address invited with `--provider password`; a newer link replaces an unused one and resets a forgotten password.
 
-Repeat `--role`; use `--attributes FILE` for JSON string-array attributes.
+Repeat `--role`; use `--attributes FILE` for attributes: a JSON object whose values are string arrays or numbers.
 Lists accept `--limit` and `--cursor`. Every leaf accepts `--json`.
 Writes never retry automatically. After a lost reply, inspect the target and audit.
 Revoke, suspend and unsuspend report zero affected rows on a safe repeat.
@@ -234,7 +234,7 @@ mb access assignments create [OPTIONS]
 - `--email VALUE`: Address matcher.
 - `--domain VALUE`: Domain matcher.
 - `--idp-group VALUE`: Provider group matcher.
-- `--attributes VALUE`: JSON file of string-array attributes; default is an empty object.
+- `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -263,7 +263,7 @@ mb access assignments edit [OPTIONS] IDENTIFIER
 
 - `--revision VALUE`: Current displayed revision; stale revisions refuse. Required.
 - `--role VALUE`: Replacement role; repeat for each role. Required.
-- `--attributes VALUE`: JSON file of string-array attributes; default is an empty object.
+- `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -402,7 +402,7 @@ mb access invitations create [OPTIONS]
 - `--email VALUE`: Address that must prove provider ownership. Required.
 - `--provider VALUE`: Sign-in provider. Required.
 - `--role VALUE`: Replacement role; repeat for each role. Required.
-- `--attributes VALUE`: JSON file of string-array attributes; default is an empty object.
+- `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -656,6 +656,31 @@ mb access people view person_id --json
 
 ### access policies
 
+#### `mb access policies new`
+
+Write an action's own Cerbos policy and its test, to change into your rule.
+
+**Usage**
+
+```text
+mb access policies new [OPTIONS] NAME
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb access policies new refund --json
+```
+
+**Refusal codes**
+
+`access.policy_exists`, `access.policy_name`, `project.unusable`, `filesystem.error`, `brand.symlink`, `usage`.
+
 #### `mb access policies sync`
 
 Copy the core's access policies and their tests over the project's.
@@ -788,6 +813,41 @@ mb access title person@example.com "Finance lead" --dry-run --json
 `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
 
 ## actions
+
+### `mb actions can`
+
+Say whether someone may run an action with these values, and which rule says so.
+
+**Usage**
+
+```text
+mb actions can [OPTIONS] NAME
+```
+
+**Options**
+
+- `--role VALUE`: A role they hold; repeat for each. Required.
+- `--attr VALUE`: name=a,b: an assigned value, as a list of text; name= for none, name=[] for an empty list; repeat.
+- `--number VALUE`: name=1000: an assigned value that is a number; name= for none; repeat.
+- `--field VALUE`: name=value: what they type; name= for none; repeat.
+- `--row VALUE`: name=value: a column of the row under decide_on; name= for one that is empty or masked; repeat.
+- `--email VALUE`: The address their sign-in verified; '' for none.
+- `--id VALUE`: Their id, for a policy that reads it.
+- `--via VALUE`: The door they come through. Default: browser, or api for a service account.
+- `--service-account`: Ask for a service account. Default: `false`.
+- `--does VALUE`: What the request does, for an action on a record. Default: a new one.
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb actions can refund --role support --attr markets=DK
+```
+
+**Refusal codes**
+
+`actions.cerbos_unavailable`, `actions.outside_within`, `actions.policy_invalid`, `actions.policy_missing`, `actions.refused`, `actions.unknown`, `actions.value_missing`, `usage`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
 
 ### `mb actions list`
 

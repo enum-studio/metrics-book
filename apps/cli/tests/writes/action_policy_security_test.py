@@ -209,6 +209,107 @@ def test_what_is_listed_is_read(refund: Path) -> None:
     assert codes(refund) == [("actions.decide_on_unused", "amount")]
 
 
+LEAST = "R.attr.fields.amount >= P.attr.lowest"
+
+
+def warned(root: Path) -> list[object]:
+    problems = found(root)
+    for problem in problems:
+        assert (problem.code, problem.severity, problem.path) == (
+            "actions.assigned_minimum",
+            "warning",
+            root / POLICY,
+        )
+    return [problem.value for problem in problems]
+
+
+@pytest.mark.parametrize(
+    "written,read",
+    [
+        (LEAST, LEAST),
+        ("R.attr.fields.amount > P.attr.lowest", None),
+        ("P.attr.lowest <= R.attr.fields.amount", None),
+        ("P.attr.lowest < R.attr.fields.amount", None),
+        (
+            "request.resource.attr.fields . amount>=request.principal.attr.lowest",
+            "request.resource.attr.fields.amount>=request.principal.attr.lowest",
+        ),
+        (f"P.id != 'a || b' && (P.id == 'c' || ({LEAST}))", LEAST),
+    ],
+)
+def test_an_assigned_number_as_a_minimum_is_warned_about(
+    refund: Path, written: str, read: str | None
+) -> None:
+    edit(refund, POLICY, "R.attr.fields.amount <= 1000.0", written)
+    assert warned(refund) == [read or written]
+
+
+def test_a_column_that_must_be_at_least_an_assigned_number_is_too(
+    refund: Path,
+) -> None:
+    least = "P.attr.lowest <= R.attr.row.status"
+    edit(refund, POLICY, 'R.attr.row.status == "open"', least)
+    assert warned(refund) == [least]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        # A ceiling, and a minimum the policy holds itself.
+        "R.attr.fields.amount <= P.attr.refund_limit",
+        "R.attr.fields.amount < P.attr.refund_limit",
+        "P.attr.refund_limit >= R.attr.fields.amount",
+        "R.attr.fields.amount >= 10.0 && P.attr.level >= 3.0",
+        # What the api says of a person is not assigned.
+        "R.attr.fields.amount >= P.attr.via",
+        # Forms that turn a comparison round, or may.
+        f"!({LEAST})",
+        f"({LEAST}) == false",
+        f"{LEAST} || P.id == 'a' ? false : true",
+        f"[1].exists(one, {LEAST})",
+        "R.attr.fields.amount >= P.attr.lowest * -1.0",
+        "R.attr.fields.amount != 0.0 // " + LEAST,
+    ],
+)
+def test_a_ceiling_or_a_form_nobody_can_read_is_not_warned_about(
+    refund: Path, written: str
+) -> None:
+    edit(
+        refund,
+        POLICY,
+        "expr: R.attr.fields.amount <= 1000.0",
+        f"expr: >-\n{' ' * 18}{written}",
+    )
+    assert found(refund) == []
+
+
+def test_a_rule_that_refuses_reads_the_other_way_round(refund: Path) -> None:
+    text = (refund / POLICY).read_text()
+    policy = yaml.safe_load(text)
+
+    def denied(expression: str, over: str = "all") -> list[object]:
+        match = {over: {"of": [{"expr": expression}]}}
+        rule = {
+            "actions": ["submit"],
+            "effect": "EFFECT_DENY",
+            "roles": ["*"],
+            "condition": {"match": match},
+        }
+        rules = [*policy["resourcePolicy"]["rules"], rule]
+        write(
+            refund,
+            POLICY,
+            {**policy, "resourcePolicy": {**policy["resourcePolicy"], "rules": rules}},
+        )
+        return warned(refund)
+
+    below = "R.attr.fields.amount < P.attr.lowest"
+    assert denied(below) == [below]
+    assert denied(LEAST) == []
+    assert denied(LEAST, "none") == [LEAST]
+    assert denied(below, "none") == []
+
+
 def test_a_derived_role_the_policy_imports_is_read(refund: Path) -> None:
     write(
         refund,

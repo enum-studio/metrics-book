@@ -1,5 +1,10 @@
 import { sentence } from "../shell/text";
-import type { AccessRoles, PersonAccess } from "./access";
+import {
+  shownText,
+  type AccessRoles,
+  type Attributes,
+  type PersonAccess,
+} from "./access";
 import { admits } from "./access-forms";
 import {
   ADMIN,
@@ -60,7 +65,7 @@ export const isRight = (role: Role) => scopedOf(role) !== undefined;
  */
 export function extrasOf(
   roles: readonly Role[],
-  attributes: readonly Readonly<Record<string, readonly string[]>>[],
+  attributes: readonly Attributes[],
   domains: AccessRoles["restricted_domain_datasets"],
 ): string {
   const by = new Map<string, string[]>();
@@ -75,10 +80,18 @@ export function extrasOf(
         : right.verb;
     by.set(verb, [...(by.get(verb) ?? []), right.words(right.scope)]);
   }
-  const values = new Map<string, string[]>();
+  // As the database merges them: a list and a number of one name give no value.
+  const values = new Map<string, Attributes[string]>();
+  const mixed = new Set<string>();
   for (const each of attributes)
-    for (const [name, held] of Object.entries(each))
-      values.set(name, [...new Set([...(values.get(name) ?? []), ...held])]);
+    for (const [name, held] of Object.entries(each)) {
+      const before = values.get(name) ?? held;
+      if (typeof held === "number" && typeof before === "number")
+        values.set(name, Math.max(before, held));
+      else if (typeof held !== "number" && typeof before !== "number")
+        values.set(name, [...new Set([...before, ...held])]);
+      else mixed.add(name);
+    }
   return [
     ...[...by].map(([verb, scopes]) =>
       verb === SCOPED.target_folder.verb
@@ -86,7 +99,14 @@ export function extrasOf(
         : `${verb} ${named(scopes)}`,
     ),
     ...[...values].map(
-      ([name, held]) => `${sentence(name)}: ${named(held) || "none"}`,
+      ([name, held]) =>
+        `${sentence(name)}: ${
+          (!mixed.has(name) &&
+            (typeof held === "number"
+              ? String(held)
+              : named(held.map(shownText)))) ||
+          "none"
+        }`,
     ),
   ].join(". ");
 }
@@ -304,6 +324,45 @@ export function rightsOf(
       folderWords,
       "target_folder",
     ).map((line) => ({ ...line, note }));
+  /** The rules that give an attribute, as "Given to this person" or the sign-in rule. */
+  const givenBy = (name: string, value?: number) =>
+    list.format([
+      ...new Set(
+        assignments
+          .filter(
+            ({ attributes: given }) =>
+              Object.hasOwn(given, name) &&
+              (value === undefined || given[name] === value),
+          )
+          .map((rule) => (rule.email !== null ? OWN : admits(rule))),
+      ),
+    ]);
+  // Of several numbers the api gives the largest. A name that is a list in another
+  // rule has no value, and must not read as no limit.
+  const numbers = [
+    ...new Set(
+      [access, ...assignments].flatMap(({ attributes: given }) =>
+        Object.keys(given).filter((name) => typeof given[name] === "number"),
+      ),
+    ),
+  ].sort();
+  const ceilings = numbers.flatMap((name): Right[] => {
+    const held = Object.hasOwn(access.attributes, name)
+      ? access.attributes[name]
+      : undefined;
+    if (Array.isArray(held)) return [];
+    return [
+      {
+        label: "At most",
+        value: `${sentence(name)}: ${held === undefined ? "no value, so refused where one is needed" : String(held)}`,
+        through: givenBy(name, held),
+        ...(held === undefined && {
+          where:
+            "One rule gives a number and another a list, so neither counts.",
+        }),
+      },
+    ];
+  });
   const rights: Right[] = [
     ...(together.admin_actions.length > 0
       ? [
@@ -401,15 +460,10 @@ export function rightsOf(
         values.length > 0
           ? `${sentence(attribute)}: ${values.join(", ")}`
           : `${sentence(attribute)}: no value given, so no rows`,
-      through: list.format([
-        ...new Set(
-          assignments
-            .filter((rule) => attribute in rule.attributes)
-            .map((rule) => (rule.email !== null ? OWN : admits(rule))),
-        ),
-      ]),
+      through: givenBy(attribute),
       where: `Counts in ${list.format(datasets.map(sentence))}.`,
     })),
+    ...ceilings,
   ];
   // A team is named at the top. Any other role must not go unseen, such as a
   // mistyped one, or one that only a policy of the project reads.

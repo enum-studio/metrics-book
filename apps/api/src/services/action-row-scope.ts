@@ -28,6 +28,47 @@ export async function actionKeyDimension(
   return rows.length === 1 ? (rows[0]?.dimension ?? null) : null;
 }
 
+/**
+ * Whether the key could be one of this column's: a column of numbers holds no
+ * word and no number past a decimal's 38 digits, so a read for one fails however
+ * often it is tried. Yes where that cannot be asked, since only a failed read asks.
+ */
+async function keyCouldExist(
+  pool: Pick<Pool, "query">,
+  dimension: string,
+  key: string,
+): Promise<boolean> {
+  if (/^-?\d{1,38}(\.\d+)?$/.test(key)) return true;
+  try {
+    const { rows } = await pool.query<{ type: string | null }>(
+      "select attrs->>'type' as type from catalog_node where id=$1 and kind='dimension' and layer='semantic'",
+      [`dimension:${dimension}`],
+    );
+    return rows[0]?.type !== "number";
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * A read of the row with this key; null where it failed and no row can have the
+ * key. Only the read itself goes in here: whatever else fails says nothing of the
+ * key, and a send that waits is asked about again.
+ */
+export async function readForKey<T>(
+  pool: Pick<Pool, "query">,
+  dimension: string,
+  key: string,
+  read: () => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (await keyCouldExist(pool, dimension, key)) throw error;
+    return null;
+  }
+}
+
 /** Null where nobody can say: the published row rules are not this api's own. */
 export async function actionRowVisible(
   pool: Pick<Pool, "query">,
@@ -74,16 +115,12 @@ export async function actionRowVisible(
     );
   }
   if (!keyDimension || !key || !queries) return false;
-  return (
-    await visibleEntityKeys(
-      queries,
-      catalog,
-      principal,
-      datasets,
-      keyDimension,
-      [key],
-    )
-  ).has(key);
+  const visible = await readForKey(pool, keyDimension, key, () =>
+    visibleEntityKeys(queries, catalog, principal, datasets, keyDimension, [
+      key,
+    ]),
+  );
+  return visible?.has(key) ?? false;
 }
 
 /**

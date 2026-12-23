@@ -24,7 +24,7 @@ mb access assignments create --email analyst@example.com --provider google --rol
 
 The grant lasts at most one hour and has no refresh. A read login, service account, API key or MCP token cannot change access. Agents do not run access-changing commands unless a person tells them to. People and the CLI apply changes through the same Cerbos checks and transactional audit. After an uncertain reply, inspect the assignment and audit rather than automatically retrying the write.
 
-For an address without an existing person, creating an assignment stages an invitation that expires after seven days. No email is sent; the admin shares the normal sign-in URL. The address holder must prove ownership through the selected provider before the assignment becomes active. An unassigned person cannot sign in. When several active rules match, the person gets their combined roles and attributes, resolved on every request rather than saved in the token. [Service accounts](/docs/guides/service-accounts/) get their roles from `access/service_accounts.yml` instead.
+For an address without an existing person, creating an assignment stages an invitation that expires after seven days. No email is sent; the admin shares the normal sign-in URL. The address holder must prove ownership through the selected provider before the assignment becomes active. An unassigned person cannot sign in. When several active rules match, the person gets their combined roles and attributes, resolved on every request rather than saved in the token. An attribute is a list of text, such as `markets: ["DK"]`, or one number, such as `refund_limit: 1000`. A number is always a ceiling, the most this person may, and a minimum belongs in the policy. Lists are joined, and of several numbers the largest counts. An attribute that is a list in one rule and a number in another has no value, and a policy that needs a number refuses somebody who has none. Do not guard one with `has()`: whoever has no value would then have no limit. Give the field a policy compares with such a number `min: 0`, or any negative amount passes. Access and `mb access people explain` show the number that holds and the rule that gives it. In Access, write a list as `markets: DK, SE` and a number as `refund_limit = 1000`. [Service accounts](/docs/guides/service-accounts/) get their roles from `access/service_accounts.yml` instead.
 
 `access/assignments.yml` is retired. A leftover file is refused with `project.assignments_retired`; remove it and manage people's access through Access or `mb access`.
 
@@ -83,6 +83,18 @@ Admins keep their access, because `secret.yaml` names them beside each role. Che
 Someone who may list a secret also reads its description and the names of the pipelines, syncs or connections that use it. Service accounts, API keys, connectors, apps and an ordinary CLI login get nothing here, whatever the policy says. A person can grant `mb` one hour to [read the names they may list](/docs/guides/workspace-settings/#read-the-same-list-with-mb), and never the last four characters. Each read is in the audit log.
 
 To close Secrets to everyone, admins included, keep `secret.yaml` and change each effect in it to `EFFECT_DENY`. Change what `access/tests/secret_test.yaml` expects for an admin to `EFFECT_DENY` too. Deleting the files closes it too, and `mb upgrade` leaves it closed, but `mb access policies sync` writes every missing file back.
+
+## Write a rule for one action
+
+An action's `roles` say who sees its button. A rule such as "paid orders in your own markets, up to 1,000 EUR" is a policy of the action's own, in `access/policies/actions/`. `mb access policies new refund` writes the policy and its test, for you to change. The action names it with `policy: refund`, and `decide_on` lists the fields and columns it reads.
+
+`mb actions can` then answers for one person and one set of values, with no stack running:
+
+```bash
+mb actions can refund --role support --attr markets=DK --field amount=800 --row status=open --row country=DK
+```
+
+It asks Cerbos what the api asks and names the policy. Where you left out a value the policy reads, it names that value and gives no answer. `--field note=` says there is none. It does not check whether the person may see the row. `mb help actions` has every key and option.
 
 ## Test both allowed and refused requests
 

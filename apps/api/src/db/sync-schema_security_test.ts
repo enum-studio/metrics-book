@@ -1075,6 +1075,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0155_action_limits",
           "0156_action_sends",
           "0157_action_release",
+          "0158_assigned_numbers",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1194,6 +1195,12 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0158_assigned_numbers": async () => {
+            const { rows } = await upgrade.query(
+              `select access_valid_attributes('{"limit":1000}') as number, access_valid_attributes('{"markets":["DK"]}') as list`,
+            );
+            expect(rows).toEqual([{ number: false, list: true }]);
+          },
           "0157_action_release": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
@@ -1408,6 +1415,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0158_assigned_numbers",
           "0157_action_release",
           "0107_record_budget_splits",
           "0106_quality_score",

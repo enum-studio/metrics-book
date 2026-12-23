@@ -69,7 +69,10 @@ export async function answerVersion(
     principal.id,
     [...principal.roles].sort(),
     Object.entries(principal.attributes)
-      .map(([name, values]) => [name, [...values].sort()] as const)
+      .map(
+        ([name, value]) =>
+          [name, Array.isArray(value) ? [...value].sort() : value] as const,
+      )
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   ];
   return createHash("sha256")

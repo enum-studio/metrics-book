@@ -137,7 +137,9 @@ type CerbosCheck = {
 };
 
 /** The principal as every check sends it to Cerbos. */
-function cerbosPrincipal(principal: Principal): CerbosCheck["principal"] {
+export function cerbosPrincipal(
+  principal: Principal,
+): CerbosCheck["principal"] {
   return structuredClone({
     id: principal.id,
     roles: principal.roles,

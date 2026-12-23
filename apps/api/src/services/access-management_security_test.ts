@@ -783,6 +783,23 @@ it("refuses database-invalid role and matcher values without a second validator"
   });
 });
 
+it("takes a number as an attribute, and leaves its bounds to the database", async () => {
+  expect(
+    await apply({
+      ...invite(),
+      attributes: { refund_limit: 1000.5, m: ["DK"] },
+    }),
+  ).toMatchObject({
+    assignment: { attributes: { refund_limit: 1000.5, m: ["DK"] } },
+  });
+  await expect(
+    apply({ ...invite(), attributes: { refund_limit: 2 ** 53 } }),
+  ).rejects.toMatchObject({
+    code: "invalid_body",
+    field: "access_assignment_attributes_check",
+  });
+});
+
 it("records refused service accounts with their true kind and no person actor", async () => {
   const requestId = randomUUID();
   await expect(

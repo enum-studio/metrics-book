@@ -15,11 +15,12 @@ import {
   type CatalogAction,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import {
   actionKeyDimension,
   actionRowVisible,
   readActionRow,
+  readForKey,
 } from "./action-row-scope.js";
 import {
   type DatasetCatalog,
@@ -104,7 +105,7 @@ function outsideWithin(
 ): ServiceError | null {
   for (const field of action.fields) {
     if (field.within === undefined) continue;
-    const held = principal.attributes[field.within] ?? [];
+    const held = assignedTexts(principal.attributes, field.within);
     const value = fields[field.name];
     if (typeof value === "string" && held.includes(value)) continue;
     return new ServiceError(
@@ -185,14 +186,17 @@ export function createActionDecision({
       key === undefined
     )
       return null;
-    return readActionRow(
-      queries,
-      principal,
-      requestId,
-      dataset,
-      keyDimension,
-      key,
-      columns,
+    const named = key;
+    return readForKey(pool, keyDimension, named, () =>
+      readActionRow(
+        queries,
+        principal,
+        requestId,
+        dataset,
+        keyDimension,
+        named,
+        columns,
+      ),
     );
   }
 

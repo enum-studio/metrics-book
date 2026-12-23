@@ -4,9 +4,18 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { accessDatabase, currentAccessTransaction } from "./transaction.js";
 
+/** Assigned values by name; the database holds a number to its bounds. */
+export const assignedValues = z.record(
+  z.string(),
+  z
+    .union([z.array(z.string()), z.number()])
+    .describe(
+      "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way.",
+    ),
+);
 export const grantShape = z.object({
   roles: z.array(z.string()),
-  attributes: z.record(z.string(), z.array(z.string())),
+  attributes: assignedValues,
 });
 
 // Missing migration state fails closed; initialization never selects file authority.

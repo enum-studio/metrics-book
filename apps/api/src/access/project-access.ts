@@ -13,6 +13,7 @@ import appsSchema from "./schemas/apps.schema.json" with { type: "json" };
 // Types only: this file runs alone under node --experimental-strip-types
 // (project-access-files_security_test.ts), so it imports no local module.
 import type { AppDeclaration } from "./declared-apps.js";
+import type { AssignedValue } from "./principal.js";
 
 type Grant = { roles: string[]; attributes?: Record<string, string[]> };
 
@@ -28,7 +29,7 @@ export type ServiceAccountDeclaration = {
   name: string;
   owner: string;
   roles: string[];
-  attributes: Record<string, string[]>;
+  attributes: Record<string, AssignedValue>;
   credential_kinds: ("key_pair" | "api_key")[];
   max_key_age_days: number;
   source_cidrs?: string[];

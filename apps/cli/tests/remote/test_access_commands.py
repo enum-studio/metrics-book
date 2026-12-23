@@ -89,6 +89,21 @@ def test_access_preview_redacts_address_reason_and_attributes(tmp_path: Path) ->
     assert "sales_viewer" in result.stdout
 
 
+@pytest.mark.parametrize(
+    ("value", "exit_code"), [("1000", 0), ("0.5", 0), ('"1000"', 2), ("[1000]", 2)]
+)
+def test_an_attribute_may_be_one_number(
+    tmp_path: Path, value: str, exit_code: int
+) -> None:
+    attributes = tmp_path / "attributes.json"
+    attributes.write_text(f'{{"markets": ["DK"], "refund_limit": {value}}}')
+    invited = ["access", "invitations", "create", "--email", "ida@example.com"]
+    signs_in = ["--provider", "oidc", "--role", "support"]
+    file = ["--attributes", str(attributes), "--dry-run", "--json"]
+    result = CliRunner().invoke(app, [*invited, *signs_in, *file])
+    assert result.exit_code == exit_code, result.stdout
+
+
 def test_access_write_without_scope_refuses_before_target_or_connection() -> None:
     result = CliRunner().invoke(
         app,
@@ -239,6 +254,43 @@ def test_person_text_names_the_roles_that_give_each_right() -> None:
     assert "a role past the first ones listed" in person_text(
         {**data, "truncated": True}
     )
+
+
+def test_person_text_names_the_assignment_that_gives_a_number() -> None:
+    def rule(identifier: str, attributes: JsonObject, **matcher: str) -> JsonObject:
+        who: JsonObject = {"email": None, "domain": None, "idp_group": None, **matcher}
+        return {"id": identifier, "roles": ["viewer"], "attributes": attributes, **who}
+
+    data: JsonObject = {
+        "email": "dina@example.com",
+        "suspended": False,
+        "datasets": 0,
+        "roles": [],
+        "together": RIGHTS,
+        "hidden_policy_tags": [],
+        "attributes": {"refund_limit": 5000, "none_at_all": 0, "markets": ["dk"]},
+        "row_limits": [],
+        "assignments": [
+            rule(
+                "own",
+                {"refund_limit": 1000, "markets": ["dk"], "both": 7},
+                email="dina@example.com",
+            ),
+            rule("leads", {"refund_limit": 5000, "both": ["dk"]}, idp_group="leads"),
+            rule("everyone", {"none_at_all": 0}, domain="example.com"),
+        ],
+        "truncated": False,
+    }
+    said = [line for line in person_text(data).splitlines() if "At most" in line]
+    assert said == [
+        "At most: both has no value, a number in one rule and a list in another, so a "
+        "policy that needs it refuses (this address, own; group leads, leads)",
+        "At most: none_at_all 0 (everyone at example.com, everyone)",
+        "At most: refund_limit 5000 (group leads, leads)",
+    ]
+    # A number nobody gave them is not made up.
+    bare = person_text({**data, "attributes": {}, "assignments": []})
+    assert "At most" not in bare
 
 
 def test_person_text_counts_a_restricted_domain_open_in_part() -> None:

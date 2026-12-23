@@ -7,8 +7,9 @@ are proven. Cerbos itself compiles the policy and runs those tests
 (checks/cerbos.py).
 """
 
+import ast
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from typing import Any
 import yaml
 
 from metrics_book.project.policy_reads import (
+    CORE_ATTRIBUTES,
     POLICIES,
     SUITE_SUFFIXES,
     cel_expressions,
@@ -26,6 +28,8 @@ from metrics_book.project.policy_reads import (
 FOLDER = f"{POLICIES}/actions"
 TESTS = "access/tests"
 ALLOW, DENY = "EFFECT_ALLOW", "EFFECT_DENY"
+# The sentence of a rule `mb access policies new` wrote and nobody finished.
+PLACEHOLDER = "Write here what the rule allows."
 # A CEL string literal, or a comment: neither reads anything.
 _TEXT = re.compile(r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*""")
 # A raw or triple-quoted string ends elsewhere than _TEXT thinks, so what follows it
@@ -43,6 +47,15 @@ _WHOLE_REQUEST = re.compile(
     r"(?<![\w.])request(?!\w)(?!\.(?:resource|principal)(?!\w))"
 )
 
+_PRINCIPAL = re.compile(
+    r"(?<![\w.])(?:P|request\.principal)\.(?:attr\.([A-Za-z_]\w*)|id(?!\w))"
+)
+_ASKED = r"(?:R|request\.resource)\.attr\.(?:fields|row)\.\w+"
+_HELD = r"(?:P|request\.principal)\.attr\.(\w+)"
+# A typed value or a column against an assigned value, by which one stands first.
+_ASKED_FIRST = re.compile(rf"{_ASKED}\s*([<>])=?\s*{_HELD}")
+_HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
+
 
 @dataclass(frozen=True)
 class PolicyFault:
@@ -57,6 +70,10 @@ class ActionPolicy:
     # ("fields" or "row", name) for each value of the question a condition reads.
     reads: frozenset[tuple[str, str]] = frozenset()
     faults: tuple[PolicyFault, ...] = ()
+    # Each comparison that takes an assigned number as the least somebody may.
+    minimums: tuple[str, ...] = ()
+    # Whether a rule still says the sentence it was written with.
+    unfinished: bool = False
 
 
 def action_policy_files(root: Path) -> list[Path]:
@@ -148,6 +165,78 @@ def _imported(root: Path, policy: dict[Any, Any]) -> list[Any]:
     return found
 
 
+def _without_text(expression: str) -> str:
+    """An expression without its comments and what its strings say."""
+    return _TEXT.sub(
+        lambda found: " " if found[0].startswith("//") else '""', expression
+    )
+
+
+def _close_dots(code: str) -> str:
+    return re.sub(r"\s*\.\s*", ".", code)
+
+
+def _joined(code: str) -> Iterator[str]:
+    """What && and || join, also inside brackets that hold a whole side."""
+    code = code.strip()
+    depth = start = 0
+    closed = None
+    parts: list[str] = []
+    for found in re.finditer(r"[(\[{]|[)\]}]|&&|\|\|", code):
+        if found[0] in "([{":
+            depth += 1
+        elif found[0] in ")]}":
+            depth -= 1
+            if depth == 0 and closed is None:
+                closed = found.end()
+        elif depth == 0:
+            parts.append(code[start : found.start()])
+            start = found.end()
+    if parts:
+        for part in [*parts, code[start:]]:
+            yield from _joined(part)
+    elif code.startswith("(") and closed == len(code):
+        yield from _joined(code[1:-1])
+    else:
+        yield code
+
+
+def _matched(match: Any, holds: bool) -> Iterator[tuple[str, bool]]:
+    """Each expression of a condition, and whether a yes needs it to hold."""
+    block = _mapping(match)
+    if isinstance(expression := block.get("expr"), str):
+        yield expression, holds
+    for key in ("all", "any", "none"):
+        for each in _items(_mapping(block.get(key)).get("of")):
+            yield from _matched(each, holds != (key == "none"))
+
+
+def _minimums(policy: dict[Any, Any]) -> Iterator[str]:
+    """The comparisons in the conditions of a policy's own rules by which a typed
+    value or a column must be at least an assigned number. Only a plain comparison
+    is read, alone or joined by && and ||: any other form could turn it round."""
+    for rule in map(_mapping, _items(policy.get("rules"))):
+        if (effect := rule.get("effect")) not in (ALLOW, DENY):
+            continue
+        match = _mapping(rule.get("condition")).get("match")
+        for expression, holds in _matched(match, effect == ALLOW):
+            if any(found["other"] for found in _TOKEN.finditer(expression)):
+                continue
+            code = _close_dots(_without_text(expression))
+            if "?" in code:
+                continue
+            for part in _joined(code):
+                if found := _ASKED_FIRST.fullmatch(part):
+                    sign, held = found.groups()
+                elif found := _HELD_FIRST.fullmatch(part):
+                    held, sign = found.groups()
+                    sign = "<" if sign == ">" else ">"
+                else:
+                    continue
+                if held not in CORE_ATTRIBUTES and (sign == ">") == holds:
+                    yield part
+
+
 def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]:
     """The values of the question the conditions read, and each read that names
     none of them: the request, the resource, its attributes, or all of fields or
@@ -159,11 +248,9 @@ def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]
         if other:
             unnamed.append(other[0])
             continue
-        code = _TEXT.sub(
-            lambda found: " " if found[0].startswith("//") else '""', expression
-        )
-        unnamed += [found[0].strip() for found in _LEADING_DOT.finditer(code)]
-        code = re.sub(r"\s*\.\s*", ".", code)
+        spaced = _without_text(expression)
+        unnamed += [found[0].strip() for found in _LEADING_DOT.finditer(spaced)]
+        code = _close_dots(spaced)
         unnamed += [found[0] for found in _WHOLE_REQUEST.finditer(code)]
         for found in _RESOURCE.finditer(code):
             parts = found[1].split(".")[1:]
@@ -225,6 +312,7 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                 "api asks it without a scope and mb check takes it to answer",
                 f"Remove {key.rsplit('.', 1)[-1]}.",
             )
+    unfinished = False
     for rule in map(_mapping, _items(policy.get("rules"))):
         actions = _items(rule.get("actions"))
         if not actions or any(each != "submit" for each in actions):
@@ -236,6 +324,7 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                 "Write actions: [submit].",
             )
         for said in cel_expressions(rule.get("output"), True):
+            unfinished = unfinished or PLACEHOLDER in said
             if not _LITERAL.fullmatch(said):
                 fault(
                     "resourcePolicy.rules.output",
@@ -258,7 +347,62 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
             "request or resource, not an index and no dot in front. Write text in "
             "plain quotes, not as a raw or triple-quoted string.",
         )
-    return ActionPolicy(frozenset(reads), tuple(faults))
+    return ActionPolicy(
+        frozenset(reads), tuple(faults), tuple(_minimums(policy)), unfinished
+    )
+
+
+@dataclass(frozen=True)
+class NamedRule:
+    """A rule Cerbos can name in its answer: one with a `name` and an `output`."""
+
+    name: str
+    # The sentence it gives where its condition is not met, None without one.
+    unmet: str | None
+
+
+def named_rules(path: Path) -> list[NamedRule]:
+    policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
+    found = []
+    for rule in map(_mapping, _items(policy.get("rules"))):
+        if not isinstance(rule.get("name"), str) or "output" not in rule:
+            continue
+        when = _mapping(_mapping(rule["output"]).get("when"))
+        unmet = when.get("conditionNotMet")
+        if isinstance(unmet, str) and _LITERAL.fullmatch(unmet):
+            # A quoted CEL sentence is a quoted Python one.
+            unmet = str(ast.literal_eval(unmet.strip()))
+        found.append(NamedRule(rule["name"], unmet))
+    return found
+
+
+def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
+    """What the rules for these roles read: ("fields", "row" or "assigned", name),
+    and ("person", "id"). A rule for other roles alone is never evaluated, so a
+    value only it reads is not one the answer waits for."""
+    held = set(roles)
+    policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
+    rules = [
+        rule
+        for rule in map(_mapping, _items(policy.get("rules")))
+        if _items(rule.get("derivedRoles"))
+        or any(
+            str(each) in held or "*" in str(each) for each in _items(rule.get("roles"))
+        )
+    ]
+    policy = {**policy, "rules": rules}
+    expressions = [
+        *cel_expressions({"resourcePolicy": policy}),
+        *cel_expressions(_imported(root, policy), True),
+    ]
+    found, _ = _reads(expressions)
+    for expression in expressions:
+        code = _TEXT.sub(
+            lambda each: " " if each[0].startswith("//") else '""', expression
+        )
+        for each in _PRINCIPAL.finditer(re.sub(r"\s*\.\s*", ".", code)):
+            found.add(("person", "id") if each[1] is None else ("assigned", each[1]))
+    return found
 
 
 def other_answers(root: Path) -> list[tuple[Path, PolicyFault]]:
