@@ -3583,6 +3583,8 @@ export const actionTotal = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     action: text("action").notNull(),
     total: text("total").notNull(),
+    /** What a sum counts, such as EUR: no two are added up. Empty for a count. */
+    unit: text("unit").notNull().default(""),
     /** What it adds: a sum's amount, or how many for a count. */
     amount: numeric("amount").notNull(),
     /** Which lock orders its presses: one per person, or one for everyone. */
@@ -3620,6 +3622,7 @@ export const actionTotal = pgTable(
       t.pressId,
       t.action,
       t.total,
+      t.unit,
     ),
     index("action_total_window_idx").on(t.action, t.total, t.reservedAt),
     index("action_total_send_idx").on(t.sendId),

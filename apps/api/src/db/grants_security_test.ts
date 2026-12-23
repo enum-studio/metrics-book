@@ -3395,6 +3395,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
       "text",
       "text",
       "text",
+      "text",
       "boolean",
       "integer",
       "timestamp with time zone",

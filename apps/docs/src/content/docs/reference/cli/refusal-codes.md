@@ -1365,7 +1365,7 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `actions.batch_unlimited`, a warning: a policy limits each budget, and no total limits
   the 400 that one request may send.
 - 2026-12-23: `actions.unit_missing` and `actions.unit_unknown` added: a number the policy of
-  an action decides on says what it counts. `actions.unit_editable` added, a warning: a role
+  an action decides on, or a total sums, says what it counts. `actions.unit_editable` added, a warning: a role
   of the action may also write the column that says it.
 - 2026-12-23: `nav.falls_back`, `nav.every_entry_reachable`, `nav.current_marked`,
   `nav.everything_fits` and `nav.readable` added, from `mb shell preview`. Each is the

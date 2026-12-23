@@ -292,8 +292,11 @@ asks after:
   `sender_failed`, the line its status draws between `failed` and `unknown`.
 - **Before the send leaves** the total is read as it stands for that send: what counted when it
   was pressed, itself included. Sends that wait together would otherwise refuse each other.
-- **A press counts once.** Its id finds its reservation again, for the same amount only. A record
-  has no such id, so each write counts.
+- **Each unit is a sum of its own** (`unit`). 1,000 EUR and 1,000 DKK are never added up, so a
+  limit of 1,000 a day is 1,000 in each. The unit is the summed field's, fixed or from the row as
+  the press read it, and a send is asked about again in the unit it was pressed in. A count has none.
+- **A press counts once.** Its id finds its reservation again, for the same amount and unit only.
+  A record has no such id, so each write counts.
 - **A total that cannot be read is an error, never 0,** and a send without a part in one is refused.
 
 `action_total` is in the backup with its rows. After a restore a total lacks what was pressed

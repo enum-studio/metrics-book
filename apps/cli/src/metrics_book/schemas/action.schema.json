@@ -351,7 +351,7 @@
         "additionalProperties": false,
         "properties": {
           "sum": {
-            "description": "A number field of the action with required: true and min: 0 or more.",
+            "description": "A number field of the action with required: true, min: 0 or more and a unit. Each unit is a sum of its own: 1,000 a day is 1,000 in each currency.",
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*$"
           },

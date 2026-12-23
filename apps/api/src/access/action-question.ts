@@ -79,9 +79,10 @@ function rowAsRead(
 }
 
 /**
- * What each number the policy decides on counts, by field: the unit the action
- * says, or the one its row says, and never something typed. Null where a column
- * of units is empty, masked or no text, since a number would then count nothing.
+ * What each number the policy decides on counts, by field, and each that a total
+ * sums: the unit the action says, or the one its row says, and never something
+ * typed. Null where a column of units is empty, masked or no text, since a number
+ * would then count nothing.
  */
 export function unitsOf(
   action: CatalogAction,
@@ -89,12 +90,18 @@ export function unitsOf(
 ): Record<string, string> | null {
   const read = rowAsRead(action, row);
   const units: Record<string, string> = {};
+  const summed = Object.values(action.totals ?? {}).flatMap((total) =>
+    "sum" in total ? [total.sum] : [],
+  );
   for (const field of action.fields) {
     if (field.unit === undefined) continue;
     const unit =
       typeof field.unit === "string" ? field.unit : read[field.unit.column];
     if (typeof unit !== "string") return null;
-    if (action.decide_on?.fields?.includes(field.name) === true)
+    if (
+      action.decide_on?.fields?.includes(field.name) === true ||
+      summed.includes(field.name)
+    )
       units[field.name] = unit;
   }
   return units;

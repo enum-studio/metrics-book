@@ -21,10 +21,12 @@ import {
   createAuthorizer,
   type Question,
 } from "../access/authorize.js";
+import { unitsOf } from "../access/action-question.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createActionReleases } from "./action-release.js";
+import { holdTotals } from "./action-totals.js";
 import { createActionService } from "./actions.js";
 import { createRecordStore } from "./record-store.js";
 
@@ -54,7 +56,13 @@ const refundAction = {
   roles: ["account_manager"],
   target: { connection: "crm", operation: "refund" },
   fields: [
-    { name: "amount", type: "number" as const, min: 0, required: true },
+    {
+      name: "amount",
+      type: "number" as const,
+      min: 0,
+      required: true,
+      unit: "EUR",
+    },
     { name: "note", type: "text" as const, max: 100 },
   ],
 };
@@ -177,13 +185,14 @@ const ended = (id: string, status: "done" | "failed", reason?: string) =>
 type Reservation = {
   id: string;
   amount: string;
+  unit: string;
   send_id: string | null;
   settled: boolean;
 };
 const reservations = async () =>
   (
     await migrator.query<Reservation>(
-      "select id,amount::text,send_id,settled_at is not null as settled from action_total order by reserved_at",
+      "select id,amount::text,unit,send_id,settled_at is not null as settled from action_total order by reserved_at,unit",
     )
   ).rows;
 const sends = async () =>
@@ -194,6 +203,7 @@ const reserve = (
   who: string,
   amount: string,
   press: string = randomUUID(),
+  unit = "EUR",
 ) =>
   on
     .query<{ id: string; used: string }>(
@@ -204,6 +214,7 @@ const reserve = (
         JSON.stringify([
           {
             name: "refunded",
+            unit,
             only_person: true,
             seconds: 86_400,
             amounts: [amount],
@@ -427,6 +438,145 @@ describe("what counts", () => {
   );
 });
 
+describe("each unit", () => {
+  /** The refund of a shop whose orders say their currency. */
+  const [first] = actions;
+  if (first === undefined) throw new Error("missing action");
+  const byRow: CatalogAction = {
+    ...first,
+    starts_from: undefined,
+    entity: "orders.order_id",
+    decide_on: { row: ["orders.currency"], totals: ["refunded"] },
+    fields: refundAction.fields.map((each) =>
+      each.name === "amount" ? { ...each, unit: { column: "currency" } } : each,
+    ),
+  };
+  /** A press as the api counts it, on an order that says this currency. */
+  const of = (currency: string, amount: number) => {
+    const units = unitsOf(byRow, { currency });
+    if (units === null) throw new Error("the row says no unit");
+    return { typed: { amount }, units };
+  };
+  const count = async (
+    requests: ReturnType<typeof of>[],
+    press = randomUUID(),
+    dryRun = false,
+  ) => {
+    const hold = holdTotals(pool, caller("bot"), byRow, dryRun);
+    const seen = [];
+    for (const { units } of requests) {
+      const counted = await hold.count(press, requests, units);
+      seen.push(
+        counted.refused === undefined
+          ? counted.totals.refunded
+          : counted.refused.code,
+      );
+    }
+    return { hold, seen };
+  };
+
+  it("takes its own full total", async () => {
+    expect((await count([of("EUR", 5000)])).seen).toEqual([5000]);
+    // Added up, this would be 10,000.
+    expect((await count([of("DKK", 5000)])).seen).toEqual([5000]);
+    expect((await count([of("EUR", 1)], randomUUID(), true)).seen).toEqual([
+      5001,
+    ]);
+    expect((await count([of("EUR", 1)])).seen).toEqual([5001]);
+  });
+
+  it("is one, however the row writes it", async () => {
+    for (const [currency, sum] of [
+      ["dkk", 100],
+      [" DKK ", 200],
+      ["Dkk", 300],
+    ] as const)
+      expect((await count([of(currency, 100)])).seen).toEqual([sum]);
+    expect(new Set((await reservations()).map(({ unit }) => unit))).toEqual(
+      new Set(["DKK"]),
+    );
+  });
+
+  it.each([true, false])(
+    "of a batch counts as a whole before any is written, in a dry run: %s",
+    async (dryRun) => {
+      await reserve(pool, "bot", "10");
+      const { seen, hold } = await count(
+        [of("EUR", 100), of("DKK", 700), of("EUR", 200), of("DKK", 50)],
+        randomUUID(),
+        dryRun,
+      );
+      expect(seen).toEqual([310, 750, 310, 750]);
+      await hold.drop();
+      expect(await reservations()).toEqual([
+        expect.objectContaining({ amount: "10", unit: "EUR" }),
+      ]);
+    },
+  );
+
+  it("of a batch is kept with it, all or none", async () => {
+    const { hold } = await count([of("EUR", 100), of("DKK", 700)]);
+    const client = await pool.connect();
+    try {
+      await hold.settle(client);
+    } finally {
+      client.release();
+    }
+    await hold.drop();
+    const kept = await reservations();
+    expect(kept).toHaveLength(2);
+    expect(kept).toContainEqual(
+      expect.objectContaining({ amount: "100", unit: "EUR", settled: true }),
+    );
+    expect(kept).toContainEqual(
+      expect.objectContaining({ amount: "700", unit: "DKK", settled: true }),
+    );
+  });
+
+  it("is that of the first press, so a repeat on a changed row counts nothing more", async () => {
+    const press = randomUUID();
+    await count([of("EUR", 100)], press);
+    expect((await count([of("DKK", 100)], press)).seen).toEqual([
+      "actions.press_reused",
+    ]);
+    expect(await reservations()).toHaveLength(1);
+  });
+
+  it("is kept by the press through the api, and the release reads that one", async () => {
+    const id = await sent(caller("bot"), 3000);
+    expect(await reservations()).toEqual([
+      expect.objectContaining({ unit: "EUR", amount: "3000" }),
+    ]);
+    const other = await sent(caller("bot"), 1);
+    // As if the second had been pressed on an order in another currency.
+    await migrator.query(
+      "update action_total set unit='DKK' where send_id=$1",
+      [other],
+    );
+    const read = async (send: string) =>
+      (
+        await pool.query<{ used: string }>(
+          "select used::text from public.action_total_of_send($1,$2)",
+          [
+            send,
+            JSON.stringify([
+              { name: "refunded", only_person: true, seconds: 86_400 },
+            ]),
+          ],
+        )
+      ).rows;
+    expect(await read(id)).toEqual([{ used: "3000" }]);
+    expect(await read(other)).toEqual([{ used: "1" }]);
+  });
+
+  it("is none for how many, so all of them are one count", async () => {
+    await sent(caller("bot"), 1, { action: "refund_twice" });
+    expect(await reservations()).toEqual([
+      expect.objectContaining({ unit: "", amount: "1" }),
+    ]);
+  });
+});
+
 describe("a press that does nothing", () => {
   it("holds nothing after a refusal, a missing confirmation or an outage", async () => {
     const who = caller("bot");
@@ -613,7 +763,7 @@ describe("a reservation a crash left", () => {
     await left("bot", press);
     await expect(refund(caller("bot"), 1, { press })).rejects.toMatchObject({
       code: "actions.press_reused",
-      message: "This press is still held with another amount.",
+      message: "This press is still held with another amount or unit.",
       suggestion: expect.stringContaining("new press_id") as string,
     });
     expect(await sends()).toBe(0);
@@ -715,7 +865,13 @@ describe("budgets", () => {
       actions: batches.actions.map((each) => ({
         ...each,
         fields: [
-          { name: "value", type: "number" as const, min: 0, required: true },
+          {
+            name: "value",
+            type: "number" as const,
+            min: 0,
+            required: true,
+            unit: "DKK",
+          },
         ],
         policy: "budgets",
         decide_on: { totals: ["planned"] },

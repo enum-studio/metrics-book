@@ -1148,11 +1148,11 @@ def check_writes(
                 )
         return set(summed)
 
-    def check_units(d: WriteDefinition, columns: set[str]) -> None:
-        """A number a policy decides on says what it counts: 1,000 of nothing is no
-        limit anybody can read."""
+    def check_units(d: WriteDefinition, columns: set[str], summed: set[str]) -> None:
+        """A number a policy decides on, itself or as a total, says what it counts:
+        1,000 of nothing is no limit anybody can read."""
         doc = d.document
-        asked = doc.get("decide_on", {}).get("fields", [])
+        asked = {*doc.get("decide_on", {}).get("fields", []), *summed}
         words = [word for word in UNITS if word != "money"]
         for field in doc["fields"]:
             at = f"fields.{field['name']}.unit"
@@ -1164,7 +1164,7 @@ def check_writes(
                         "unit_missing",
                         at,
                         "missing",
-                        "A number the policy decides on says its unit",
+                        "A number a policy decides on or a total sums says its unit",
                         "Add unit: EUR or another currency, one of "
                         f"{', '.join(words)}, or {{column: <column under "
                         "decide_on.row>} where each row says it.",
@@ -1320,7 +1320,7 @@ def check_writes(
                 f"Declare one primary_key: true dimension in {model}, or remove "
                 "decide_on.row.",
             )
-        check_units(d, named)
+        check_units(d, named, summed)
         if "policy" not in doc:
             return
         name = doc["policy"]

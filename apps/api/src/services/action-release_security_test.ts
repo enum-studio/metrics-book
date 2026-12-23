@@ -135,6 +135,23 @@ const actions: CatalogAction[] = [
   },
   {
     ...deal,
+    name: "spend_deal",
+    policy: "spend",
+    decide_on: { row: ["deals.currency"], totals: ["spent"] },
+    totals: { spent: { sum: "amount", per: "person", within: "1d" } },
+    fields: [
+      {
+        name: "amount",
+        type: "number",
+        min: 0,
+        required: true,
+        unit: { column: "currency" },
+      },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
     name: "own_deal",
     policy: "own",
     decide_on: { row: ["deals.owner"] },
@@ -406,6 +423,10 @@ beforeAll(async () => {
         `(R.attr.row.country == "DK" && R.attr.fields.amount <= 1000.0) || (R.attr.row.country != "DK" && R.attr.fields.amount <= 200.0)`,
         'R.attr.row.currency in ["DKK", "EUR"]',
       ]),
+      "actions/spend.yaml": policy("spend", [
+        "R.attr.totals.spent <= 1000.0",
+        'R.attr.row.currency in ["DKK", "EUR"]',
+      ]),
       "actions/own.yaml": policy("own", [
         "R.attr.row.owner == P.attr.email",
         'P.attr.via == "browser"',
@@ -432,6 +453,7 @@ beforeAll(async () => {
   });
 }, 120_000);
 const clear = async () => {
+  await migrator.query("delete from action_total");
   await migrator.query("delete from action_send_grant");
   await migrator.query("delete from action_send");
   await migrator.query("delete from audit_event where resource_kind='action'");
@@ -1417,6 +1439,57 @@ it("writes no typed value, row value or address to Cerbos's log", async () => {
     users[0]?.email ?? "",
   ])
     expect(written).not.toContain(value);
+});
+
+describe("a total whose unit the row says", () => {
+  const spend = async (
+    cookie: string,
+    currency: string | null,
+    amount = 1000,
+  ) => {
+    rows = [{ deal: "d1", currency }];
+    return (await run(cookie, "spend_deal", refund(amount))).status;
+  };
+
+  it("is the whole limit in each, and one however the row writes it", async () => {
+    const cookie = await person();
+    expect(await spend(cookie, "EUR")).toBe(202);
+    expect(await spend(cookie, "DKK", 600)).toBe(202);
+    expect(await spend(cookie, " dkk ", 401)).toBe(403);
+    expect(await spend(cookie, "dkk", 400)).toBe(202);
+    expect(await spend(cookie, "eur", 1)).toBe(403);
+  });
+
+  it("is not begun on a row that says none", async () => {
+    const cookie = await person();
+    expect(await spend(cookie, null, 1)).toBe(403);
+    expect((await decisions("run"))[0]).toMatchObject({
+      reason: "unit_missing",
+    });
+    expect((await migrator.query("select from action_total")).rowCount).toBe(0);
+  });
+
+  it("is read for a send in the unit it was pressed in", async () => {
+    const cookie = await person();
+    expect(await spend(cookie, "EUR")).toBe(202);
+    expect(await spend(cookie, "DKK")).toBe(202);
+    await next();
+    // One of both together would be 2,000, over the limit of either.
+    const asked: unknown[] = [];
+    const { releases } = serve({
+      ...authorizer,
+      ask: ({ resource }) => {
+        asked.push(resource.attr.totals);
+        return Promise.resolve({ allowed: true, outputs: [] });
+      },
+    });
+    expect(await releases.drain()).toEqual(["refused", "released"]);
+    expect(asked).toEqual([{ spent: 1000 }, { spent: 1000 }]);
+    expect((await decisions()).map(({ reason }) => reason).sort()).toEqual([
+      null,
+      "unit_changed",
+    ]);
+  });
 });
 
 describe("the limits shown", () => {

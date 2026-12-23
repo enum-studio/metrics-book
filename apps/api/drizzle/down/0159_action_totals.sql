@@ -16,6 +16,6 @@ drop function public.action_total_reserve(text,text,text,uuid,jsonb);
 --> statement-breakpoint
 drop function public.action_total_lock(text,text,text,text,boolean);
 --> statement-breakpoint
-drop function public.action_total_used(text,text,text,text,boolean,integer,timestamptz);
+drop function public.action_total_used(text,text,text,text,text,boolean,integer,timestamptz);
 --> statement-breakpoint
 drop table public.action_total;

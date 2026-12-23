@@ -475,7 +475,7 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |
 | `actions.batch_unlimited` | a policy limits a number of each budget, and no total sums it | warned |
 | `actions.assigned_minimum` | an action's policy asks for at least an assigned number | warned |
-| `actions.unit_missing`, `actions.unit_unknown` | a number the policy decides on has no unit, or one we do not know | refused, with one that would pass |
+| `actions.unit_missing`, `actions.unit_unknown` | a number the policy decides on, or a total sums, has no unit, or one we do not know | refused, with one that would pass |
 | `actions.unit_editable` | a role of the action may write the column that says the unit | warned |
 | `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |

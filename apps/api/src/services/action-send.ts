@@ -221,11 +221,11 @@ export const pressHeld = () =>
   new ServiceError(
     409,
     "actions.press_reused",
-    "This press is still held with another amount.",
+    "This press is still held with another amount or unit.",
     undefined,
     {
       field: "press_id",
-      rule: "a press_id names one send, with one amount",
+      rule: "a press_id names one send, with one amount in one unit",
       suggestion:
         "Wait for the first press to be answered, at most five minutes, or use a new press_id.",
     },

@@ -830,6 +830,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "amount": {
           "name": "amount",
           "type": "numeric",
@@ -915,6 +922,12 @@
             },
             {
               "expression": "total",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "unit",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

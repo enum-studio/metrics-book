@@ -16,7 +16,7 @@ import {
   confirmation,
   pressReused,
 } from "./action-send.js";
-import { holdTotals, type TotalHold } from "./action-totals.js";
+import { type Counting, holdTotals, type TotalHold } from "./action-totals.js";
 import {
   createActionDecision,
   errorName,
@@ -789,6 +789,10 @@ export function createActionService({
     if (found.refused !== undefined)
       return refuseOrRepeat(undefined, found.refused, found.reason);
     const row = found;
+    const counts: Counting = {
+      typed: "fields" in body ? body.fields : undefined,
+      units: row.units ?? {},
+    };
 
     const decide = async ({
       hold,
@@ -796,8 +800,8 @@ export function createActionService({
       deferBudgetAcceptance = false,
     }: {
       hold: TotalHold | undefined;
-      /** What every item of a batch types: a total counts them together. */
-      batch?: readonly Record<string, unknown>[];
+      /** Every item of a batch: a total counts those of one unit together. */
+      batch?: readonly Counting[];
       deferBudgetAcceptance?: boolean;
     }) => {
       let may: Awaited<ReturnType<typeof decision.maySubmit>>;
@@ -815,7 +819,8 @@ export function createActionService({
                 // Only a send is held to one per press; a record is written each time.
                 (sends ? (body as SendBody).press_id : undefined) ??
                   randomUUID(),
-                batch ?? ["fields" in body ? body.fields : undefined],
+                batch ?? [counts],
+                counts.units,
               )),
           row,
         );
@@ -870,7 +875,7 @@ export function createActionService({
         units,
       };
     };
-    return { action, declared, decide };
+    return { action, declared, counts, decide };
   }
 
   /**
@@ -1103,7 +1108,7 @@ export function createActionService({
               throw replaceUndecided();
           }
           // Only now: the first of these puts the whole batch on its totals.
-          const batch = items.map((each) => each.fields);
+          const batch = checked.map((each) => each.counts);
           for (const [index, each] of checked.entries())
             try {
               await each.decide({ hold, batch });

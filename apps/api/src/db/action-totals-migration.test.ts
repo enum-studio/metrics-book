@@ -50,6 +50,7 @@ it("goes down with a counted send waiting and up again", async () => {
           JSON.stringify([
             {
               name: "refunded",
+              unit: "EUR",
               only_person: false,
               seconds: 3600,
               amounts: ["12.5"],

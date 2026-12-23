@@ -7,12 +7,17 @@ import { pressHeld } from "./action-send.js";
 import { recordRefusal } from "./record-store.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
+type Refusal = { refused: ServiceError; reason: string };
 /** Each total of the action with this press in it, or why there is none. */
 export type CountedTotals =
-  | { refused: ServiceError; reason: string }
-  | { refused?: undefined; totals: Record<string, number> };
-type Typed = Readonly<Record<string, unknown>> | undefined;
-type Used = { total: string; used: string };
+  Refusal | { refused?: undefined; totals: Record<string, number> };
+/** One request of a press or a batch: what was typed, and what its numbers count. */
+export type Counting = {
+  typed: Readonly<Record<string, unknown>> | undefined;
+  /** By field, as `unitsOf` read it with the row. */
+  units: Readonly<Record<string, string>>;
+};
+type Used = { total: string; unit: string; used: string };
 
 const HOUR = 3600;
 /** `within: 24h` or `1d`, as the catalog takes it, in seconds. */
@@ -32,7 +37,11 @@ const spans = (action: CatalogAction) =>
  * nothing and moves nothing, so it adds 0; anything else without a number of at
  * least 0 is refused, since it would count as nothing or take from the total.
  */
-function amountOf(action: CatalogAction, field: string, typed: Typed): string {
+function amountOf(
+  action: CatalogAction,
+  field: string,
+  typed: Counting["typed"],
+): string {
   if (typed === undefined) return "0";
   const value = Object.hasOwn(typed, field) ? typed[field] : undefined;
   const number = typedValue("number", value);
@@ -46,35 +55,68 @@ function amountOf(action: CatalogAction, field: string, typed: Typed): string {
   return String(value);
 }
 
-/** What the requests of one press, or of one batch, add to each total. */
-const additions = (action: CatalogAction, requests: readonly Typed[]) =>
-  spans(action).map((span) => {
+/**
+ * The unit one total counts in for a request: that of the field it sums. A count
+ * has none, and neither has a field that says none.
+ */
+function unitOf(
+  action: CatalogAction,
+  name: string,
+  units: Counting["units"],
+): string {
+  const total = action.totals?.[name];
+  return total !== undefined && "sum" in total ? (units[total.sum] ?? "") : "";
+}
+
+/**
+ * What the requests of one press, or of one batch, add to each total, for each
+ * unit on its own: 1,000 of one is never added to 1,000 of another.
+ */
+const additions = (action: CatalogAction, requests: readonly Counting[]) =>
+  spans(action).flatMap((span) => {
     const total = action.totals?.[span.name];
-    return {
-      ...span,
-      amounts: requests.map((typed) =>
+    const amounts = new Map<string, string[]>();
+    for (const { typed, units } of requests) {
+      const unit = unitOf(action, span.name, units);
+      const adds =
         total !== undefined && "sum" in total
           ? amountOf(action, total.sum, typed)
-          : "1",
-      ),
-    };
+          : "1";
+      amounts.set(unit, [...(amounts.get(unit) ?? []), adds]);
+    }
+    return [...amounts].map(([unit, each]) => ({
+      ...span,
+      unit,
+      amounts: each,
+    }));
   });
 
 /** Every declared total as a number, or an error: none is ever taken for 0. */
-function counted(
+function totalsIn(
   action: CatalogAction,
-  rows: readonly Used[],
+  read: (name: string) => { used: string } | undefined,
 ): Record<string, number> {
-  const found = new Map(rows.map(({ total, used }) => [total, Number(used)]));
   return Object.fromEntries(
     Object.keys(action.totals ?? {}).map((name) => {
-      const used = found.get(name);
+      const row = read(name);
+      const used = row === undefined ? undefined : Number(row.used);
       if (used === undefined || !Number.isFinite(used))
         throw new Error("a total could not be read");
       return [name, used];
     }),
   );
 }
+
+/** The totals of one request, each in the unit of that request. */
+const counted = (
+  action: CatalogAction,
+  rows: readonly Used[],
+  units: Counting["units"],
+) =>
+  totalsIn(action, (name) => {
+    const unit = unitOf(action, name, units);
+    return rows.find((each) => each.total === name && each.unit === unit);
+  });
 
 /**
  * What one press holds of its action's totals. It is reserved before the policy
@@ -89,12 +131,13 @@ export function holdTotals(
   dryRun: boolean,
 ) {
   let reserved: string[] = [];
-  let answer: Promise<CountedTotals> | undefined;
+  let answer:
+    Promise<Refusal | { refused?: undefined; rows: Used[] }> | undefined;
 
-  async function read(
+  async function reserve(
     press: string,
-    requests: readonly Typed[],
-  ): Promise<CountedTotals> {
+    requests: readonly Counting[],
+  ): Promise<Refusal | { refused?: undefined; rows: Used[] }> {
     let asked: string;
     try {
       asked = JSON.stringify(additions(action, requests));
@@ -105,20 +148,20 @@ export function holdTotals(
     const who = [action.name, principal.kind, principal.id];
     if (dryRun) {
       const { rows } = await pool.query<Used>(
-        `select a.name as total,(public.action_total_used($1,a.name,$2,$3,a.only_person,a.seconds)
+        `select a.name as total,a.unit,(public.action_total_used($1,a.name,a.unit,$2,$3,a.only_person,a.seconds)
             +(select sum(v::numeric) from jsonb_array_elements_text(a.amounts) v))::text as used
-          from jsonb_to_recordset($4::jsonb) as a(name text,only_person boolean,seconds integer,amounts jsonb)`,
+          from jsonb_to_recordset($4::jsonb) as a(name text,unit text,only_person boolean,seconds integer,amounts jsonb)`,
         [...who, asked],
       );
-      return { totals: counted(action, rows) };
+      return { rows };
     }
     try {
       const { rows } = await pool.query<Used & { id: string }>(
-        "select id,total,used::text as used from public.action_total_reserve($1,$2,$3,$4,$5)",
+        "select id,total,unit,used::text as used from public.action_total_reserve($1,$2,$3,$4,$5)",
         [...who, press, asked],
       );
       reserved = rows.map(({ id }) => id);
-      return { totals: counted(action, rows) };
+      return { rows };
     } catch (cause) {
       const used = z
         .object({ constraint: z.literal("action_total_press_used") })
@@ -130,9 +173,20 @@ export function holdTotals(
   }
 
   return {
-    /** Once for the press or the batch: every item is asked with the whole of it. */
-    count: (press: string, requests: readonly Typed[]) =>
-      (answer ??= read(press, requests)),
+    /**
+     * Once for the press or the batch: every item is asked with the whole of it,
+     * in the units of that item.
+     */
+    async count(
+      press: string,
+      requests: readonly Counting[],
+      units: Counting["units"],
+    ): Promise<CountedTotals> {
+      const read = await (answer ??= reserve(press, requests));
+      return read.refused === undefined
+        ? { totals: counted(action, read.rows, units) }
+        : read;
+    },
     /** In the caller's transaction, last: a reservation that ran out fails it. */
     async settle(client: PoolClient, send: string | null = null) {
       await client
@@ -156,14 +210,15 @@ export type TotalHold = ReturnType<typeof holdTotals>;
 
 /**
  * The totals of a send that waits, as it stands in them now. One it has no
- * reservation for, such as a total added since it was pressed, refuses it.
+ * reservation for, such as a total added since it was pressed, refuses it. Each is
+ * read in the unit the send was pressed in, whatever its row says now.
  */
 export async function totalsOfSend(
   pool: Pick<Pool, "query">,
   action: CatalogAction,
   send: string,
 ): Promise<CountedTotals> {
-  const { rows } = await pool.query<Used>(
+  const { rows } = await pool.query<Pick<Used, "total" | "used">>(
     "select total,used::text as used from public.action_total_of_send($1,$2)",
     [send, JSON.stringify(spans(action))],
   );
@@ -177,5 +232,9 @@ export async function totalsOfSend(
       ),
       reason: "total_not_reserved",
     };
-  return { totals: counted(action, rows) };
+  return {
+    totals: totalsIn(action, (name) =>
+      rows.find(({ total }) => total === name),
+    ),
+  };
 }

@@ -222,8 +222,8 @@ def can(
         list[str] | None,
         typer.Option(
             "--total",
-            help="name=4200: what counts in a total before this press, whose own "
-            "amount is added; repeat.",
+            help="name=4200: what counts in a total before this press, in the unit of "
+            "this row; its own amount is added; repeat.",
         ),
     ] = None,
     email: Annotated[

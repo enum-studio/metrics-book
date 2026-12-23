@@ -12620,6 +12620,10 @@ isolation but read committed, which could not see the press before. `api_rw` has
 table, only these functions, and cannot delete what was settled. What counts is everything but a
 send that surely failed. A batch is reserved whole before the policy is asked about its first item,
 and after every item passed the checks that need no total: the right to run, the values and the row.
+A sum is of one unit: the summed field's own, or the column of the row the press was decided with,
+trimmed and in capitals, and never something typed. So no amount is added to one in another currency,
+and a row that says no unit is refused before anything counts. What this leaves: each currency a
+person can reach gives them the whole limit once more, unless the policy names one for each.
 An amount below 0 or that is no number is refused, a total that cannot be read decides nothing, and
 a send without a part in a total its action has now is refused at the release. The audit row names
 the totals, never an amount. What remains: an api that is taken over can leave the reservation out, as

@@ -68,6 +68,8 @@ type Found = {
   refused?: undefined;
   keyDimension: string | null;
   row: Record<string, AttributeValue>;
+  /** What its numbers count, by field; null where the row does not say. */
+  units: Record<string, string> | null;
 };
 
 /**
@@ -175,6 +177,24 @@ const submittedOf = (action: CatalogAction, policy: string): Submitted => ({
   row: action.decide_on?.row ?? [],
   ...(action.totals && { totals: action.decide_on?.totals ?? [] }),
 });
+
+/** The no of the action's own policy, in the words of its rule where it has any. */
+const policyRefusal = (
+  action: CatalogAction,
+  policy: string,
+  sentence: string | null,
+) =>
+  new ServiceError(
+    403,
+    "actions.refused",
+    sentence ?? `You may not run ${action.name} with these values.`,
+    undefined,
+    {
+      field: "body",
+      rule: `the policy ${policy} of ${action.name}`,
+      suggestion: "Send other values, or ask someone who may do it with these.",
+    },
+  );
 
 /** Whether a send of the action waits until the api asked again and released it. */
 export const needsRelease = (
@@ -338,7 +358,8 @@ export function createActionDecision({
     const seen = await rowSeen(principal, action, type, datasets, body);
     if (seen === false) return hidden;
     const { keyDimension } = seen;
-    if (action.policy === undefined) return { keyDimension, row: {} };
+    if (action.policy === undefined)
+      return { keyDimension, row: {}, units: {} };
     try {
       const row = await columnsOf(
         principal,
@@ -349,7 +370,16 @@ export function createActionDecision({
         keyDimension,
         body,
       );
-      return row === null ? hidden : { keyDimension, row };
+      if (row === null) return hidden;
+      const units = unitsOf(action, row);
+      // Before anything counts: an amount of nothing could go on no total.
+      return units === null && action.totals !== undefined
+        ? {
+            refused: policyRefusal(action, action.policy, null),
+            reason: "unit_missing",
+            submitted: submittedOf(action, action.policy),
+          }
+        : { keyDimension, row, units };
     } catch (cause) {
       if (!refuses(cause)) throw new Undecided("submit", cause);
       return hidden;
@@ -429,7 +459,7 @@ export function createActionDecision({
         before ??
         (await findRow(principal, requestId, action, type, datasets, body));
       if (found.refused !== undefined) return found;
-      const { keyDimension, row } = found;
+      const { keyDimension, row, units } = found;
       const { policy } = action;
       if (policy === undefined) return { keyDimension };
       try {
@@ -448,24 +478,12 @@ export function createActionDecision({
         const decision = await authorizer.ask(
           await asks(principal, action, policy, type, body, row, totals),
         );
-        const units = unitsOf(action, row);
         if (decision.allowed && units !== null)
           return { keyDimension, submitted, units };
         // A yes has no sentence for a row that says no unit.
         const sentence = decision.allowed ? null : refusalSentence(decision);
         return {
-          refused: new ServiceError(
-            403,
-            "actions.refused",
-            sentence ?? `You may not run ${action.name} with these values.`,
-            undefined,
-            {
-              field: "body",
-              rule: `the policy ${policy} of ${action.name}`,
-              suggestion:
-                "Send other values, or ask someone who may do it with these.",
-            },
-          ),
+          refused: policyRefusal(action, policy, sentence),
           reason: decision.allowed ? "unit_missing" : "submit_not_allowed",
           submitted,
         };

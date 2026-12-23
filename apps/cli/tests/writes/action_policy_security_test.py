@@ -328,6 +328,16 @@ def test_the_schema_holds_a_total_to_its_form(refund: Path, total: str) -> None:
     assert "actions.invalid" in [code for code, _ in codes(refund)]
 
 
+def test_a_number_that_a_total_sums_has_a_unit(refund: Path) -> None:
+    with_total(refund)
+    # The policy reads the sum alone, so no rule about the number itself asks for one.
+    edit(refund, POLICY, "- expr: R.attr.fields.amount <= 1000.0\n              ", "")
+    edit(refund, ACTION, "fields: [amount], ", "")
+    assert found(refund) == []
+    edit(refund, ACTION, "required: true, unit: EUR", "required: true")
+    assert codes(refund) == [("actions.unit_missing", "missing")]
+
+
 def test_a_total_needs_a_policy(refund: Path) -> None:
     edit(refund, ACTION, "policy: refund\n", f"totals: {{refunded: {SUM}}}\n")
     edit(

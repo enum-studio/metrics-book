@@ -240,10 +240,15 @@ decide_on: {fields: [amount], row: [orders.status, orders.country], totals: [ref
 
 | Key | What it is |
 |---|---|
-| `sum` | a number field of the action with `required: true` and `min: 0` or more, so no press takes from the total |
+| `sum` | a number field of the action with `required: true`, `min: 0` or more and a `unit`, so no press takes from the total |
 | `count: true` | how many, in place of `sum` |
 | `per` | `person`: each has a total of their own, and so has a service account. `everyone`: one total for all |
 | `within` | how far back it reaches from now, `1h` to `744h` or `1d` to `31d`. `1d` is the last 24 hours, not today |
+
+**A total of 1,000 a day is 1,000 in each currency.** A sum counts each unit on its own, and an
+amount in one is never added to another. With `unit: {column: currency_code}`, a person may refund
+1,000 EUR and 1,000 DKK in the same day, and `R.attr.totals.refunded` is the sum in the unit of
+the row at hand. A `count` has no unit: it is how many, whatever they were in.
 
 The total has this press in it, so `<= 5000.0` is the limit itself. Postgres counts over the
 browser, `mb`, assistants and the API together, and two presses at the same moment cannot both
@@ -262,9 +267,10 @@ total. A limit on `value` alone lets 400 budgets through at the limit each, so `
 (`actions.batch_unlimited`). A record counts at each write: setting a budget twice counts twice,
 and hiding one adds 0 to a sum and gives nothing back.
 
-Just before a send leaves, the total is read again, without what was pressed after it, against the
-limit of that moment. A send queued before its action had the total ends as `access_changed`. A
-total is known by the action's name and its own, so a renamed one starts from nothing.
+Just before a send leaves, the total is read again in the unit it was pressed in, without what was
+pressed after it, against the limit of that moment. A send queued before its action had the total
+ends as `access_changed`. A total is known by the action's name and its own, so a renamed one starts
+from nothing, and so does one whose field got another unit.
 
 In a test the resource has `totals: {refunded: 4800}` beside `fields` and `row`.
 
@@ -278,8 +284,8 @@ never a bare number:
 | `{column: currency_code}` | each row says it, in a column that also stands under `decide_on.row` |
 
 With a unit from the row, **a limit of 1,000 means 1,000 of each**: 1,000 EUR on one order and
-1,000 DKK on another. A running total counts the same way: 1,000 a day is
-1,000 in each currency. Where that is not what you mean, write one limit for each unit:
+1,000 DKK on another. A running total counts the same way: 1,000 a day is 1,000 in each
+currency. Where that is not what you mean, write one limit for each unit, of the total too:
 
 ```yaml
               - any:
@@ -322,7 +328,7 @@ policy is never asked about. Hide those one at a time first.
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared |
 | `actions.batch_unlimited` | a warning: a policy limits a number of each budget, and no total sums it |
 | `actions.assigned_minimum` | a warning: the policy asks for at least an assigned number, which is always the most |
-| `actions.unit_missing` | a number the policy decides on has no `unit` |
+| `actions.unit_missing` | a number the policy decides on, or a total sums, has no `unit` |
 | `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row` |
 | `actions.unit_editable` | a warning: a role of the action may also write the column that says the unit |
 | `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote |
