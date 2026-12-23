@@ -10,6 +10,12 @@ filters:
 sections:
   - blocks:
       - kpi_tiles:
+          title: Traffic and conversion
+          about:
+            - question: How many visits did the web shop and app get?
+            - question: What share of online visits end in a purchase?
+            - question: How much is one online visit worth to us?
+            - question: How many people came into our stores?
           query_together: true
           metrics:
             - number_of_sessions
@@ -19,6 +25,10 @@ sections:
   - title: Site funnel over time
     blocks:
       - trend:
+          about:
+            - question: Is the website converting better or worse than before?
+            - question: Are fewer visitors adding things to their cart lately?
+            - question: Is checkout losing more people than it used to?
           grain: month
           metrics:
             - conversion_rate
@@ -29,6 +39,13 @@ sections:
     hint: Each rate is the share of sessions that reach the next step. The row buttons switch between devices and traffic channels.
     blocks:
       - table:
+          about:
+            - question: Do people on phones buy less often than people on computers?
+            - question: Which device loses the most people at checkout?
+            - question: Which traffic source brings visitors who actually buy?
+              opens: { split: fct_web_analytics_base__daily_sessions.channel }
+            - question: Which traffic source leaves the most carts behind?
+              opens: { split: fct_web_analytics_base__daily_sessions.channel }
           rows:
             - dimension: fct_web_analytics_base__daily_sessions.device
               button: Device
@@ -47,6 +64,9 @@ sections:
     hint: Store conversion compares completed store orders with visits on the same dates. The site funnel counts sessions with a purchase.
     blocks:
       - trend:
+          about:
+            - question: Are fewer people walking into our stores?
+            - question: What share of store visitors buy something?
           grain: month
           annotations: false
           metrics:

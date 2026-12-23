@@ -10,6 +10,12 @@ filters:
 sections:
   - blocks:
       - kpi_tiles:
+          title: Cost of winning customers
+          about:
+            - question: How much did we spend on marketing?
+            - question: How many new customers did we win?
+            - question: What does it cost us to get one new customer?
+            - question: How much first-order sales does each euro of marketing bring?
           query_together: true
           metrics:
             - total_marketing_spend_excl_vat
@@ -19,6 +25,10 @@ sections:
   - title: Acquisition efficiency over time
     blocks:
       - trend:
+          about:
+            - question: Is it getting more expensive to win a new customer?
+            - question: Is our marketing paying off better or worse month by month?
+            - question: Are ad views getting pricier over time?
           grain: month
           metrics:
             - acquisition_marketing_efficiency_ratio
@@ -29,6 +39,13 @@ sections:
     hint: Platform-reported returns use each ad platform's attribution. Compare them with the shop's last-click returns before judging where to increase spend.
     blocks:
       - table:
+          about:
+            - question: Where does our marketing money go?
+            - question: Which ad platform brings the most sales for the money?
+            - question: Do the ad platforms claim more sales than the shop can see?
+            - question: Which ad platform has the most expensive clicks?
+            - question: Which marketing channel gives the most sales back per euro?
+              opens: { split: fct_marketing_base__ad_spend.channel }
           rows:
             - dimension: fct_marketing_base__ad_spend.platform
               button: Platform
@@ -46,6 +63,9 @@ sections:
     hint: By the month customers first ordered, over the last 24 months. Payback counts the months until their gross profit covered what they cost to win. Lifetime value needs a full year of orders, so its line stops a year ago.
     blocks:
       - trend:
+          about:
+            - question: How long does it take to earn back what a new customer cost us?
+            - question: Do new customers earn more in their first year than they cost to win?
           grain: month
           window: 24
           compare: false
@@ -57,6 +77,9 @@ sections:
     hint: A bar is one month and the line across it is the plan. A full bar spent its plan or more, a light one spent less. Hover a bar for both numbers.
     blocks:
       - trend:
+          about:
+            - question: Are we over or under the marketing budget?
+            - question: Which months did we overspend on marketing?
           grain: month
           annotations: false
           draw: bullet

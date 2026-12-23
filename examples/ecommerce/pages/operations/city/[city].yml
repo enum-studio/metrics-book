@@ -13,12 +13,20 @@ filters:
 sections:
   - blocks:
       - kpi_tiles:
+          title: City delivery figures
+          about:
+            - question: How good are deliveries to this city?
+            - question: How many deliveries to this city fail?
+            - question: How long does an order take to reach this city?
           metrics:
             - on_time_delivery_rate
             - failed_delivery_rate
             - median_time_to_ship_in_hours
             - median_time_to_deliver_in_days
       - trend:
+          title: City on-time by week
+          about:
+            - question: Was it one bad week or are deliveries here often late?
           metrics:
             - on_time_delivery_rate
           grain: week

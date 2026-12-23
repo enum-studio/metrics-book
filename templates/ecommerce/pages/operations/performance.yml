@@ -11,15 +11,28 @@ sections:
   - title: Delivery and returns
     blocks:
       - kpi_tiles:
+          title: Shipping and delivery
+          about:
+            - question: Do orders arrive by the promised day?
+            - question: Are more deliveries failing than last year?
+            - question: How many hours until an order leaves the warehouse?
           query_together: true
           metrics:
             - on_time_delivery_rate
             - failed_delivery_rate
             - median_time_to_ship_in_hours
       - kpi_tiles:
+          title: Items sent back
+          about:
+            - question: How many of the items we sell come back?
+            - question: Are returns going up compared with last year?
           metrics:
             - return_rate_items
       - trend:
+          title: Delivery over time
+          about:
+            - question: Has delivery got slower over the months?
+            - question: Does delivery suffer in the months with many orders?
           metrics:
             - on_time_delivery_rate
             - median_time_to_deliver_in_days
@@ -28,6 +41,10 @@ sections:
   - title: Customer service by contact channel
     blocks:
       - table:
+          about:
+            - question: Do people who email wait longer for a reply than those who call?
+            - question: Which contact channel gets the most complaints?
+            - question: How long does it take to solve a customer's complaint?
           rows: fct_service_base__complaints.contact_channel
           columns:
             - metric: complaint_rate
@@ -37,12 +54,22 @@ sections:
   - title: Why items come back
     blocks:
       - table:
+          title: Return reasons
+          about:
+            - question: Why do customers send things back?
+            - question: Are wrong sizes the main reason for returns?
+            - question: Which return reason costs us the most sales?
           rows: fct_orders_base__returns.return_reason
           columns:
             - metric: return_rate_items
               bar: true
             - metric: return_rate_value
       - trend:
+          title: Refunds and exchanges
+          about:
+            - question: How long do customers wait for their refund?
+            - question: How often does a return end in an exchange?
+            - question: What do return labels and handling cost us?
           metrics:
             - median_time_to_refund_in_days
             - share_of_returns_exchanged

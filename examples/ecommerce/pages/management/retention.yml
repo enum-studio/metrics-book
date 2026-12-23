@@ -10,6 +10,11 @@ filters:
 sections:
   - blocks:
       - kpi_tiles:
+          title: Customer base and repeat buys
+          about:
+            - question: How many active customers do we have?
+            - question: How many of our buyers have shopped with us before?
+            - question: What share of new customers order again within a few months?
           query_together: true
           metrics:
             - number_of_active_customers
@@ -19,6 +24,11 @@ sections:
   - title: New and returning customers
     blocks:
       - trend:
+          about:
+            - question: Are more customers coming back over time?
+            - question: Is the number of new customers growing or shrinking?
+            - question: How often does a customer order from us?
+            - question: How many orders can't be tied to a known customer?
           grain: month
           metrics:
             - number_of_returning_customers
@@ -30,6 +40,11 @@ sections:
     hint: Each row is the customers who first ordered in one month; each column is how many months later. Darker means more of them came back. Blank cells have not had time to finish.
     blocks:
       - pivot:
+          about:
+            - question: Of those who first bought in a given month, how many came back?
+            - question: How soon after the first order do customers drop off?
+            - question: Do newer customers stick around better than older ones did?
+            - question: Do customers keep spending after their first month?
           rows: fct_ecommerce_high_level__cohort_months.cohort_month_start_date
           columns: fct_ecommerce_high_level__cohort_months.months_since_first_order
           metrics:
@@ -39,6 +54,11 @@ sections:
   - title: Repeat purchases and customer value
     blocks:
       - trend:
+          about:
+            - question: How long before a customer places a second order?
+            - question: How much is a new customer worth in their first year?
+            - question: What does a new customer spend in their first months?
+            - question: Are more new customers ordering again within a year?
           grain: month
           annotations: false
           metrics:
@@ -52,6 +72,8 @@ sections:
     hint: A bar is one month and the line across it is the plan. A full bar reached its plan, a light one did not. Hover a bar for both numbers.
     blocks:
       - trend:
+          about:
+            - question: Are we winning as many new customers as we planned?
           grain: month
           annotations: false
           draw: bullet
