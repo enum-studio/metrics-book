@@ -38,12 +38,18 @@ class PublishError(RuntimeError):
 
 
 def run(
-    context: JobContext, *, alerts: bool = True, tables_later: bool = False
+    context: JobContext,
+    *,
+    alerts: bool = True,
+    tables_later: bool = False,
+    replace_served: bool = False,
 ) -> None:
     """Serves the run's build. alerts=False, for a records_refresh, checks no
     alert rule against the new generation: the next chain does. tables_later
     switches to the run on views over its Parquet at once, and the caller writes
-    its tables after (serving_tables.after_publish)."""
+    its tables after (serving_tables.after_publish). replace_served, for a run
+    that is the served one with new records, takes its place among the kept runs,
+    so a rollback goes to the chain before it."""
     refuse_unless_built(context)
     # Before reading or switching: a run that lost its locks may already have
     # been failed by the next runner.
@@ -85,6 +91,7 @@ def run(
         manifest=manifest,
         alerts=alerts,
         tables_later=tables_later,
+        replace_served=replace_served,
     )
 
 
@@ -96,6 +103,7 @@ def publish_built(
     manifest: Mapping[str, object],
     alerts: bool = True,
     tables_later: bool = False,
+    replace_served: bool = False,
 ) -> None:
     try:
         marts = list(() if empty else manifest_marts(manifest))
@@ -121,9 +129,10 @@ def publish_built(
             empty=empty,
             manifest=manifest,
             export_models=frozenset(sync.model for sync in context.project.syncs),
-            # Named only when set: a warehouse that serves no tables takes it
-            # as the default it ignores.
+            # Named only when set: only duckdb, which builds part of a project,
+            # is asked for either.
             **({"tables_later": True} if tables_later else {}),
+            **({"replace_served": True} if replace_served else {}),
         )
     except (WarehouseError, StepRefusal) as error:
         # A disk under the build floor refuses as a step does, and a failed copy

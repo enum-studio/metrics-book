@@ -131,6 +131,10 @@ type Draft = {
 const NO_TEXTS: ReadonlyMap<string, string> = new Map();
 const NO_IDS: ReadonlySet<string> = new Set();
 
+/** Where a save waits, as the api's waits_for_run says. */
+const WAITS =
+  "A run since the last good one failed, only loaded data or was rolled back, so a saved target is in the plan after the next good run.";
+
 /** How targets are entered here, behind the question mark by the controls. */
 const howTo = (budget: BudgetBlock, hasPlan: boolean, percent: boolean) =>
   [
@@ -145,7 +149,11 @@ const howTo = (budget: BudgetBlock, hasPlan: boolean, percent: boolean) =>
       : []),
     "A target for a closed period changes through a pull request that says the number will change.",
     ...(hasPlan
-      ? ["A saved target is in the plan about two minutes after saving."]
+      ? [
+          budget.waits_for_run
+            ? WAITS
+            : "A saved target is in the plan about two minutes after saving.",
+        ]
       : []),
   ].join(" ");
 
@@ -700,7 +708,11 @@ export function BudgetView({
       text,
       changed: drafts.has(key),
       ...(hasPlan && model.stored.has(key) && !drafts.has(key)
-        ? { hint: "In the plan about two minutes after saving" }
+        ? {
+            hint: budget.waits_for_run
+              ? "In the plan after the next good run"
+              : "In the plan about two minutes after saving",
+          }
         : {}),
       // A stored value reads like the locked cells until it is focused.
       // A percentage keeps its number, beside the field's own percent sign.
@@ -1378,10 +1390,19 @@ export function BudgetView({
       } else {
         setDraft((now) => (now?.view === view ? null : now));
         if (viewNow.current === view) setReview(null);
-        setSaved(true);
         // The plan is served again minutes after the save: watch for it.
         if (hasPlan) void expectPublish(client);
-        await client.invalidateQueries({ queryKey: ["budget", "records"] });
+        const records = client.invalidateQueries({
+          queryKey: ["budget", "records"],
+        });
+        // A run may have failed since the page opened, and the save then waits:
+        // read that first, so the message is right when it shows.
+        await client.invalidateQueries({
+          queryKey: ownersQuery(qualifiedMetricName(dataset, metric.name))
+            .queryKey,
+        });
+        setSaved(true);
+        await records;
       }
     } catch (error) {
       if (viewNow.current !== view) {
@@ -1815,7 +1836,11 @@ export function BudgetView({
             {notice !== null && <p role="status">{notice}</p>}
             {saved && (
               <p role="status">
-                Saved.{hasPlan && " The plan updates in about two minutes."}
+                Saved.
+                {hasPlan &&
+                  (budget.waits_for_run
+                    ? ` ${WAITS}`
+                    : " The plan updates in about two minutes.")}
               </p>
             )}
             {review !== null && (
@@ -1923,7 +1948,7 @@ export default function MetricBudget() {
         }
         active="budget"
       />
-      {owners.isError ? (
+      {owners.isError && owners.data === undefined ? (
         <ErrorState error={owners.error} />
       ) : owners.isPending ? (
         <Loading what="the targets" />

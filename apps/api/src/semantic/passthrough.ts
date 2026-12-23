@@ -1,3 +1,4 @@
+import { aqlStringEnd } from "./aql-text.js";
 import { BOUND_PLAN_FUNCTIONS } from "./masked-plan.js";
 
 /**
@@ -71,10 +72,9 @@ function codeOnly(text: string): string {
   let i = 0;
   while (i < text.length) {
     const c = text[i] ?? "";
-    if (c === "'" || c === '"') {
-      let j = i + 1;
-      for (; j < text.length && text[j] !== c; j++) if (text[j] === "\\") j++;
-      j = Math.min(j + 1, text.length);
+    // A quote that closes no string is code, and so is what follows it.
+    const j = c === "'" || c === '"' ? aqlStringEnd(text, i) : undefined;
+    if (j !== undefined) {
       out += c + " ".repeat(Math.max(0, j - i - 1));
       i = j;
       continue;

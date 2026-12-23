@@ -383,8 +383,8 @@ def read_record_versions(
 VERSIONS_DETAIL = "record_versions"
 RECORDS_READ_STEP = "records_read"
 # The versions this run's records load read, now served: no records_refresh is
-# asked for them. A run whose publish failed marks nothing, so its saves are
-# asked for again.
+# asked for them. A run whose publish failed marks nothing, so its saves wait for
+# the next good chain.
 MARK_SERVED = """
 update record_publish_change change set
   served_version = greatest(change.served_version, loaded.version::bigint),
