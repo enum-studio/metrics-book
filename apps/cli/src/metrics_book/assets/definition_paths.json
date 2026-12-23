@@ -8,6 +8,7 @@
     "pipelines",
     "pages",
     "blocks",
+    "shell",
     "actions",
     "records",
     "connections",
@@ -16,7 +17,7 @@
     "alerts",
     "goals"
   ],
-  "owners_when_present": ["apps", "handlers"],
+  "owners_when_present": ["apps", "handlers", "shell"],
   "excluded_paths": [
     "transform/target",
     "transform/dbt_packages",
@@ -45,6 +46,7 @@
   "jobs_definition_files": {
     "pages": ["**/*.yml"],
     "blocks": ["*.js"],
+    "shell": ["*.js"],
     "actions": ["*.yml"],
     "records": ["*.yml"],
     "connections": ["*.yml"],

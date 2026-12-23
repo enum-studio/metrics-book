@@ -311,6 +311,7 @@ def check_root(root: Path) -> list[dict[str, object]]:
             SHELL,
             "pages",
             "blocks",
+            "shell",
             "goals",
             "actions",
             "records",

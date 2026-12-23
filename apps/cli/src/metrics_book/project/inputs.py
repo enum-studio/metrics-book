@@ -57,6 +57,7 @@ PAGE_DIRECTORIES = (
     "goals",
     "pages",
     "blocks",
+    "shell",
     "actions",
     "records",
     "connections",

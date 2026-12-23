@@ -100,8 +100,27 @@ def found(root: Path) -> dict[str, Problem]:
         (
             {"nav": {"template": "shell/tabs.js"}},
             "parts.nav.template",
+            "shell.template_missing",
+            "Run mb shell template new tabs",
+        ),
+        (
+            {"nav": {"template": "shell/Tabs.js"}},
+            "parts.nav.template",
             "shell.part_choice",
-            "Use side, top or none",
+            "Name the file shell/<name>.js: lower case letters, digits and "
+            "underscores, a letter first",
+        ),
+        (
+            {"nav": {"settings": {"place": "top"}}},
+            "parts.nav.settings.place",
+            "shell.part_choice",
+            "Remove place",
+        ),
+        (
+            {"nav": {"template": "top", "settings": {"size": 64}}},
+            "parts.nav.settings.size",
+            "shell.part_choice",
+            "Remove size",
         ),
         (
             {"home": {"screen": {"url": "https://example.com"}}},
@@ -274,7 +293,13 @@ def test_help_parts_nav_says_every_setting_and_rule_with_its_check() -> None:
     assert code == 0
     for name, setting in definition["settings"].items():
         assert f"- {name} " in body
-        assert ", ".join(setting["of"]) in body
+        if "of" in setting:
+            assert ", ".join(setting["of"]) in body
+    assert "with place side 56 to 480, default 256" in body
+    for each in definition["runtime"]:
+        assert f"- {each['call']}: " in body
+    for each in definition["checks"]:
+        assert f"- {each['code']}: " in body
     for rule in definition["rules"]:
         line = next(
             each for each in body.splitlines() if each.startswith(f"- {rule['id']}:")

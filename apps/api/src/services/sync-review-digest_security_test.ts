@@ -226,6 +226,8 @@ it.each([
   ["connections/crm.yml", true],
   ["apps/purchasing.yml", true],
   ["handlers/publish_product.py", true],
+  ["shell/tabs.js", true],
+  ["shell/note.md", false],
   ["alerts/up.yml", true],
   ["goals/2026/team.yml", true],
   ["goals/notes.md", false],

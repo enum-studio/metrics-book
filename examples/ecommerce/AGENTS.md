@@ -219,6 +219,7 @@ encrypted file; `--dry-run` previews names only.
 | metrics, dimensions, datasets | `semantic/` (AML) |
 | a report | `semantic/apps/`, listed in `semantic/apps/_meta.yaml` with its `audience` and `owner`, with a description in its HTML head |
 | an app with its own backend | `apps/<name>.yml`, with an owner for `/apps/` in `.github/CODEOWNERS` (`mb help apps`) |
+| a navigation of your own | `shell/<name>.js`, named in `shell.yml` `parts.nav`, with an owner for `/shell/` in `.github/CODEOWNERS` (`mb help parts nav`) |
 | a term with no field behind it | `terms/<term_name>.md`, with `domain: <name>.<folder>` for its place on the Terms page |
 | who may sign in, and what they see | `access/` |
 | a job of the project's own | `jobs/`, scheduled in `stack.yml` |

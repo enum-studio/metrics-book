@@ -462,7 +462,7 @@ def page_catalog_json(project_root: Path) -> str:
     }
     # The ui block holds URL templates; resolve would read its keys as metrics.
     ui = default_ui(shell.pop("ui", None))
-    parts = compiled_parts(shell.pop("parts", {}))
+    parts = compiled_parts(shell.pop("parts", {}), project_root)
     # The guides key is read here and the catalog carries the tree it makes:
     # the core's guides are listed from the wheel, never copied into a project.
     guide_pages = guide_tree.resolve(shell.pop("guides", None))
