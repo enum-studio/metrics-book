@@ -1113,6 +1113,8 @@ it("leaves out a tile that cannot apply to the entity and names it, only where i
     masks?: ("value" | "value_0")[];
     refuse?: "entity" | "tile";
     period?: false;
+    /** The tile's metric has no date. */
+    dateless?: true;
   };
   const written = async ({
     rows = [["S-1", false]],
@@ -1120,10 +1122,21 @@ it("leaves out a tile that cannot apply to the entity and names it, only where i
     masks = [],
     refuse,
     period,
+    dateless,
   }: Told) => {
     const entity: QueryInput[] = [];
+    const { getMetric } = dependencies.catalog;
     const text = await createPageMarkdown({
       ...dependencies,
+      ...(dateless && {
+        catalog: {
+          ...dependencies.catalog,
+          getMetric: async (...asked: Parameters<typeof getMetric>) => ({
+            ...(await getMetric(...asked)),
+            values: null,
+          }),
+        },
+      }),
       queries: {
         ...queries,
         queryDataset: async (as, asked, ...rest) => {
@@ -1199,6 +1212,14 @@ it("leaves out a tile that cannot apply to the entity and names it, only where i
     expect(text).not.toContain("Doesn't apply");
     expect(text).toContain(ROW);
   }
+  // A metric without a date is not read for a period, so nothing says that its
+  // number is missing. Read for every date it is, like any other.
+  const unread = await written({ dateless: true });
+  expect(unread.text).not.toContain("Doesn't apply");
+  expect(unread.text).toContain(ROW);
+  const everyDate = await written({ dateless: true, period: false });
+  expect(everyDate.text).toContain(LINE);
+  expect(everyDate.text).not.toContain(ROW);
   // One read serves the header and the tiles, for the entity in any period.
   const { entity } = await written({});
   expect(entity).toHaveLength(1);
