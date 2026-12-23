@@ -68,6 +68,8 @@ TEST_CODES = (
     codes.ACTIONS_TEST_INVALID,
     codes.ACTIONS_TEST_MISSING,
     codes.ACTIONS_UNKNOWN,
+    codes.SCENARIOS_FAILED,
+    codes.SCENARIOS_UNKNOWN_NAME,
     *codes.SHARED,
 )
 
@@ -84,13 +86,14 @@ def test_action(
     ] = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Run an action's handler against the answers in its test.
+    """Run what an action sends against the answers in its test.
 
-    Reads tests/actions/NAME.yml, runs handlers/<handler>.py in a process of its own
-    and answers each call from the file. It compares the calls and the ending with
-    `expect`. It sends nothing and reads no secret. `mb help actions` has the format.
+    Reads tests/actions/NAME.yml, runs handlers/<handler>.py, where the action has
+    one, in a process of its own and answers each call from the file. It compares the
+    calls and the ending with `expect`. It sends nothing and reads no secret.
     `status` says how the run would end for the person: `done`, `failed`, which gives
-    back what it held of a running total, or `unknown`, which keeps it.
+    back what it held of a running total, or `unknown`, which keeps it. Who may run
+    the action is asked by `mb check`. `mb help actions` has the format.
 
     On Linux the kernel keeps the handler from files and the network. Elsewhere only
     the interpreter does, which hostile code gets past: run only code you have read.
@@ -98,11 +101,11 @@ def test_action(
     Example: mb actions test create_product --json
 
     Refusal codes: actions.test_missing, actions.test_invalid, actions.test_failed,
-    actions.unknown.
+    actions.unknown, scenarios.failed, scenarios.unknown_name.
     """
     if sys.platform != "linux":
         typer.echo(
-            "The handler runs on this computer without the wall a server puts around "
+            "A handler runs on this computer without the wall a server puts around "
             "it: run only code you have read.",
             err=True,
         )
@@ -119,7 +122,8 @@ def test_action(
                 "tests": [
                     {
                         "name": test.name,
-                        "passed": not test.refusals,
+                        # Null for a refused press: mb check asks that one.
+                        "passed": not test.refusals if test.ran else None,
                         "requests": list(test.requests),
                         "ended": test.ended,
                         "status": test.status,
@@ -130,7 +134,7 @@ def test_action(
         ),
         json_output=json_output,
         text="\n".join(
-            f"passed  {test.name}\n"
+            f"{'passed' if test.ran else 'not run'}  {test.name}\n"
             + json.dumps(
                 {
                     "requests": test.requests,

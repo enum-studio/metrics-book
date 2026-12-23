@@ -210,6 +210,33 @@ tests:
 
 `mb check` compiles the policy and runs the test in the pinned Cerbos.
 
+That suite is optional: it types the roles again, so it does not notice when the action's
+own change. **The tests that are required** name a person, a row and values, and are asked of
+the api's own decision:
+
+```yaml
+# tests/people.yml
+anna: {roles: [support, viewer], assigned: {markets: [DK]}}
+lea: {roles: [support, support_lead, viewer], assigned: {markets: [DK]}}
+```
+
+```yaml
+# tests/actions/refund.yml
+- name: Support refunds up to 1,000 in its own market
+  who: anna
+  row: {key: "1001", status: open, country: DK}
+  fields: {amount: 1000}
+  responses: [{operation: refund, json: {id: r1}}]
+  expect: {outcome: done}
+- name: One more is refused
+  who: anna
+  row: {key: "1001", status: open, country: DK}
+  fields: {amount: 1001}
+  expect: {outcome: refused, by: policy}
+```
+
+Test a limit at the limit and just past it. "Testing who may run it" below has every key.
+
 | Key | What it is |
 |---|---|
 | `policy` | names `access/policies/actions/<policy>.yaml`: `snake_case`, not `default`, not ending in `_test`. Several actions may share one |
@@ -238,7 +265,7 @@ triple-quoted string.
 | `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values: a list of text, or one number |
 | `P.attr.principal_kind` | `person` or `service_account` |
 | `P.attr.email` | a person's address, only where their sign-in verified it |
-| `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli`, `assistant` or `api`. `cli` may be a person or their agent |
+| `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli` or `api`. `cli` may be a person or their agent. No action comes through `assistant` yet: an agent that uses `mb` counts as the person |
 
 **`roles: everyone` leaves it all to the policy.** Write the word, not a list, where no role
 says who may, such as "only the owner of the row":
@@ -257,7 +284,7 @@ policy: own_order        # rules: roles: ["*"], R.attr.row.owner_email == P.attr
   `everyone` is no role, so giving somebody a role of that name opens nothing.
 - `access/policies/actions.yaml` needs the rule that lets them ask. A new project has it. For
   an older one `mb check` prints the rule to add under `rules:` (`actions.everyone_closed`).
-- One of the policy's tests refuses a person (`actions.policy_untested`). A refused service
+- One of the policy's tests refuses a person (`scenarios.missing`). A refused service
   account proves nothing here, since it is refused without the policy.
 - With a total that is `per: everyone`, whoever may sign in can see the shared sum, and hold it up
   for a moment by pressing large amounts that the policy then refuses. Give the summed field a
@@ -405,7 +432,7 @@ policy is never asked about. Hide those one at a time first.
 |---|---|
 | `actions.policy_missing` | `policy` names no file |
 | `actions.policy_invalid` | the file is not this shape, reads a value in a way that hides which one, or builds its `output`; or another policy could answer `submit` of an action |
-| `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion`. With `roles: everyone` the refused one is a person |
+| `scenarios.missing` | no test in `tests/actions/` ends `done`, or none is refused by the policy. With `roles: everyone` the refused one is a person |
 | `actions.everyone_invalid` | `roles: everyone` without a policy, on a record, or in a list. A list in an action without a policy is a warning |
 | `actions.everyone_closed` | `access/policies/actions.yaml` has no rule for `roles: everyone`. The suggestion is the rule |
 | `actions.everyone_total` | a warning: `roles: everyone` with a total that is `per: everyone` |
@@ -419,8 +446,95 @@ policy is never asked about. Hide those one at a time first.
 | `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row`; or the policy compares that column with text that is not trimmed and in capitals |
 | `actions.unit_editable` | a warning: a role of the action may also write the column that says the unit |
 | `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote. Refused where an action with `roles: everyone` names the policy |
+| `actions.assistant_door` | a warning: a rule tells an assistant apart. No assistant comes through this door yet, so the rule holds nothing back |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
+
+### Testing who may run it
+
+A test in `tests/actions/<action>.yml` with `who:` is asked of the api's own decision, in the
+core's api image, with the project's policies in the pinned Cerbos. No stack, database or
+secret is needed. Any action may have such tests, and one with a policy must.
+
+| Key | What it is |
+|---|---|
+| `who` | a person in `tests/people.yml`: `roles`, and where they have them `assigned`, `email` and `kind: service_account`. They need a role that may query the action's dataset too, such as `viewer` |
+| `via` | the door: `browser`, `mb` or `app`. Left out, `browser` |
+| `row` | `key`, the row's key, and its columns as this person sees them, each written in its column's type (below) |
+| `fields` | what they type |
+| `missing` | each column or field the policy reads that has no value here, such as `[status]` for one that is masked |
+| `so_far` | what each total holds before this press: `{refunded: 4500}` |
+| `metric` | the metric's name, without its dataset, for a budget or an annotation |
+| `expect.outcome` | `done`, `refused`, `failed` or `unknown`. The last is a call that writes and got no answer: `responses: [{operation: refund, no_answer: true}]` |
+| `expect.by` | what refuses it: `role`, `field`, `within`, `missing_value` or `policy`. A press that is refused by something else fails the test, since it proves something else |
+| `expect.rule` | the name of the policy's rule, where it has a `name` and an `output` |
+
+`requests` may stand beside `outcome` and is compared only then. An action with one operation
+names `operation` and `path` there: the core writes its body. A test without `who` proves only
+the request.
+
+A column of the row arrives as the api hands it to the policy, so `mb check` refuses a value
+of another type, and any value for a column whose model gives it none of these types
+(`actions.test_invalid`):
+
+| The column is | Write | It arrives as |
+|---|---|---|
+| `number` | `paid_total: 500`, without quotes | that number. A whole number above 9007199254740991 is left out: list it under `missing` |
+| `truefalse` | `is_paid: true` | true or false |
+| `text` | `status: "open"` | that text |
+| `date` | `ordered_on: "2026-01-31"` | its day. A longer text is cut to its first ten characters |
+| `datetime`, a timestamp | `created_at: "2026-01-31T13:45:00Z"` | that text, unchanged. Write it as the warehouse answers it: with `Z` for a column with a time zone, without for one that has none |
+
+A test gives what the route asks for before it decides: `row.key`, not empty, where the
+action starts from a row and none where it starts from nothing, and `metric` for a budget or
+an annotation, which have no row. An action that starts from a row or sends to a connection
+takes no `metric`. `.nan` and `.inf` are refused. A person's value that a `within` reads is a
+list, such as `markets: [DK]`.
+
+A value under `fields` fits the field's type: a number without quotes, `true` or `false`, a
+date as `"2026-01-31"`, and text for `text` and `choice`. A budget's amount is the exception:
+it is exact decimal text, such as `value: "120000.25"`, as the api takes it.
+
+For an action on a connection `by: field` is a field that is missing, not declared or a text
+under its `min`. Postgres refuses a number outside `min` and `max` and an option that is not
+listed, after the decision, so no test here shows those. Remove such a test; do not change the
+policy for it.
+
+A test counts as the policy's refused side only with `by: policy`, no `missing`, and a person
+who has every assigned value and address the policy reads. A value that is not there refuses
+whatever the rule says, and so does a list that the policy compares with `<`, `>`, `<=` or
+`>=`. A service account has no address.
+
+**What you need not write.** From the first test that ends `done` for each set of roles,
+`mb check` makes more, and
+each must be refused: somebody with none of the action's roles, an administrator without them, a
+value outside what the person was given and a person who was given none, each column the policy
+reads masked, and 0 and -1 in a number that has no `min`. For a handler it also takes away the
+answer of each call that writes, which must read as `unknown`, and gives each call an error and
+nonsense, both with a made-up secret in the text. After an error the handler ends itself, so ask
+`.ok` before `.json`.
+
+One press sends once, totals count every door, and rights are asked again before a send leaves:
+the core proves these for every project, so there is no test to write for them.
+
+| Code | When |
+|---|---|
+| `scenarios.failed` | a test did not end as it says. A warning where an administrator may run what their roles do not say |
+| `scenarios.wrong_reason` | it was refused, but by another rule than the test says |
+| `scenarios.missing` | a policy without a test on each side, or a handler without one that ends `done` |
+| `scenarios.unknown_name` | a person, role, assigned value, field or column that no project file names. The suggestion is the nearest |
+| `scenarios.value_missing` | the policy reads a value that the test neither gives nor lists under `missing` |
+| `actions.test_not_run` | not proven: Docker or an image is not here, or no test of an action with a policy became a question. A warning, and a refusal under `mb check --all` |
+
+A change to the tests, the people, a policy, `semantic/`, `records/` or the core's version runs
+the tests it can turn, since the cases are made from all of them.
+
+A refusal by the policy may say "This person has no value for refund_limit". That is a fact
+beside the refusal, and not always its cause.
+
+`mb check` never pulls an image. It prints the `docker pull` command for one that is not here. A
+released `mb` names the core's images by digest. In a checkout of the core it uses your own
+build and says so.
 
 ### Ask whether someone may
 
@@ -608,6 +722,8 @@ roles: [buyer]
 def run(action, call):
     title = action.fields["title"]
     found = call("shop.find_product", query={"title": title})
+    if not found.ok:
+        return action.fail("The shop did not say whether it has the product.")
     if found.json["products"]:
         return action.fail("The shop has a product with that title.")
     made = call("shop.create_product", json={"title": title})
@@ -718,10 +834,12 @@ changed.
 `responses` are in the order the handler calls. `requests` may leave out a call that only
 reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`
 are given beside `fields`. Left out, `roles` are those of the action, and none for
-`roles: everyone`. In the answer `status` says how the run would end for the person: `done`,
-`failed` or `unknown`. After `action.fail` the sentence is the same for the last two, so look
-there: only `failed` gives back what was held. A response with a 3xx ends the run, as it does
-when it is sent: the sender follows no redirect.
+`roles: everyone`. A test with `who:` has its person in `tests/people.yml` and its key in `row`,
+and also asks whether they may ("Testing who may run it"). In the answer `status` says how the
+run would end for the person: `done`, `failed` or `unknown`, and nothing for a press that is
+refused, which is never run. After `action.fail` the sentence is the same for the last two, so
+look there: only `failed` gives back what was held. A response with a 3xx ends the run, as it
+does when it is sent: the sender follows no redirect.
 
 ## What comes back
 

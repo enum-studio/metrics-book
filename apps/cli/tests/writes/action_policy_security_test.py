@@ -14,7 +14,7 @@ from metrics_book.assets import ASSETS
 from metrics_book.checks.semantic import is_semantic_input
 from metrics_book.cli import app
 from metrics_book.page_catalog import page_catalog_json
-from metrics_book.project.action_policies import tested_answers
+from metrics_book.project import action_policies
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.writes import check_writes
@@ -55,6 +55,31 @@ def test_the_catalog_carries_policy_and_decide_on_as_written(refund: Path) -> No
         "row": ["orders.status", "orders.country"],
     }
     assert not {"policy", "decide_on"} & actions["create_task"].keys()
+
+
+@pytest.mark.parametrize(
+    ("condition", "warned"),
+    [
+        ('P.attr.asked_via != "assistant"', True),
+        ("P.attr.via == 'assistant'", True),
+        ('P.attr.principal_kind == "assistant"', True),
+        ('P.attr.asked_via in ["assistant", "api"]', True),
+        ('P.attr.asked_via == "browser"', False),
+        ('R.attr.does != "assistant"', False),
+    ],
+)
+def test_a_rule_that_tells_an_assistant_apart_is_warned_about(
+    refund: Path, condition: str, warned: bool
+) -> None:
+    path = refund / "access/policies/actions/refund.yaml"
+    document = yaml.safe_load(path.read_text())
+    rule = document["resourcePolicy"]["rules"][0]
+    rule["condition"] = {"match": {"expr": condition}}
+    path.write_text(yaml.safe_dump(document))
+
+    said = [each for each in found(refund) if each.code == "actions.assistant_door"]
+
+    assert [each.severity for each in said] == (["warning"] if warned else [])
 
 
 def test_a_policy_that_is_named_exists(refund: Path) -> None:
@@ -107,7 +132,7 @@ def test_a_policy_that_is_named_exists(refund: Path) -> None:
             'R.attr.row.country in P.attr["markets"]',
             "P.attr",
         ),
-        ("R.attr.row.country in P.attr.markets", '"markets" in P.attr', "P.attr"),
+        ("R.attr.row.country in P.attr.markets", "'\"markets\" in P.attr'", "P.attr"),
         (
             "R.attr.row.country in P.attr.markets",
             'R.attr.row.country in P["attr"].markets',
@@ -517,7 +542,7 @@ def test_both_answers_are_tested(
 ) -> None:
     edit(refund, SUITE, old, new)
     problems = found(refund)
-    assert {problem.code for problem in problems} == {"actions.policy_untested"}
+    assert {problem.code for problem in problems} == {"scenarios.missing"}
     assert any(missing in problem.rule for problem in problems)
 
 
@@ -551,7 +576,7 @@ def test_a_folder_above_the_project_hides_no_suite(tmp_path: Path) -> None:
         ],
     }
     write(root, SUITE, suite)
-    assert tested_answers(root, "refund") == {"EFFECT_DENY"}
+    assert action_policies.tested_answers(root, "refund") == {"EFFECT_DENY"}
 
 
 @pytest.mark.parametrize(
@@ -939,11 +964,9 @@ def test_a_rule_nobody_finished_is_refused_where_it_decides_alone(
     problems = {each.code: each for each in found(refund)}
     assert {code: each.severity for code, each in problems.items()} == {
         "actions.policy_placeholder": "error",
-        "actions.policy_untested": "error",
+        "scenarios.missing": "error",
     }
-    assert "principal_kind: person" in str(
-        problems["actions.policy_untested"].suggestion
-    )
+    assert "principal_kind: person" in str(problems["scenarios.missing"].suggestion)
 
     # The same files for a role: a warning, as before.
     write(refund, "actions/create_task.yml", {**open_to, "roles": ["sales_viewer"]})
@@ -955,7 +978,7 @@ def test_a_rule_nobody_finished_is_refused_where_it_decides_alone(
 def test_only_a_refused_person_tests_a_policy_for_everyone(for_all: Path) -> None:
     edit(for_all, SUITE, "principal_kind: person", "principal_kind: service_account")
     [problem] = found(for_all)
-    assert (problem.code, problem.value) == ("actions.policy_untested", "refund")
+    assert (problem.code, problem.value) == ("scenarios.missing", "refund")
     assert "EFFECT_DENY" in str(problem.suggestion)
 
     # A person who stands in the suite and is not the one refused changes nothing.
@@ -964,7 +987,7 @@ def test_only_a_refused_person_tests_a_policy_for_everyone(for_all: Path) -> Non
     suite["principals"]["ida"] = person
     suite["tests"][0]["input"]["principals"].append("ida")
     write(for_all, SUITE, suite)
-    assert codes(for_all) == [("actions.policy_untested", "refund")]
+    assert codes(for_all) == [("scenarios.missing", "refund")]
 
     refused = suite["tests"][0]["expected"][1]
     refused["principalGroups"] = ["people"]

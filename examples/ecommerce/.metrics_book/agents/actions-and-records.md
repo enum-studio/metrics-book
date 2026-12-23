@@ -46,6 +46,9 @@ never a service account. Read `mb help connections` and `mb help actions` before
 you write either file. `mb connections test`, `mb actions test` and
 `mb actions can` send nothing, and `mb actions show <action> --entity-key <row>`
 prints your own limit.
+`tests/actions/<name>.yml` proves who may run one, asked of the api's own decision: an action
+with a policy needs a test that ends `done` and one its policy refuses (`tests/people.yml`
+names the people). "Not proven" is no pass.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.

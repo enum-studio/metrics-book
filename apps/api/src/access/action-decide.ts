@@ -363,18 +363,16 @@ export async function questionOf(
   );
 }
 
-/** Whether a field or a column the policy decides on was not there to be sent. */
-function lacks({ decide_on }: CatalogAction, { resource }: Question): boolean {
-  const { fields, row } = resource.attr;
-  const has = (values: AttributeValue | undefined, name: string) =>
-    typeof values === "object" &&
-    values !== null &&
-    Object.hasOwn(values, name);
-  return (
-    (decide_on?.fields ?? []).some((name) => !has(fields, name)) ||
-    (decide_on?.row ?? []).some(
-      (column) => !has(row, column.slice(column.indexOf(".") + 1)),
-    )
+/**
+ * Whether a column the policy decides on was empty or hidden: a value this person
+ * cannot give. A field they left out is not one, since they can type it, and the
+ * policy may have said no for another reason.
+ */
+function rowLacks({ decide_on }: CatalogAction, { resource }: Question) {
+  const { row } = resource.attr;
+  const held = typeof row === "object" && row !== null ? row : {};
+  return (decide_on?.row ?? []).some(
+    (column) => !Object.hasOwn(held, column.slice(column.indexOf(".") + 1)),
   );
 }
 
@@ -425,7 +423,7 @@ export async function submit(
       refused: policyRefusal(action, policy, refusalSentence(decision)),
       reason: "submit_not_allowed",
       // Cerbos evaluates strictly, so a rule about a value that is not there refuses.
-      by: lacks(action, question) ? "missing_value" : "policy",
+      by: rowLacks(action, question) ? "missing_value" : "policy",
       ...(rule !== undefined && { rule }),
       submitted,
     };

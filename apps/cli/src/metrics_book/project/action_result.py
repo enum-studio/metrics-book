@@ -19,6 +19,8 @@ MAX_ROWS = 1000
 # Of the result as it is kept, in UTF-8. The sender takes no answer over 64 KiB, and a
 # row without its empty columns is shorter there than here.
 MAX_RESULT_BYTES = 1024 * 1024
+# What the sender reads of one answer (sync_sender.py).
+MAX_ANSWER_BYTES = 64 * 1024
 _MAX_DIGITS = 38
 _DECIMAL = re.compile(r"-?[0-9]{1,38}(?:\.[0-9]{1,38})?")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")

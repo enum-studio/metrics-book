@@ -47,6 +47,7 @@ from metrics_book.project.action_policies import (
     everyone_fault,
     named_rules,
     read_action_policy,
+    read_as_lists_only,
     values_read,
 )
 from metrics_book.project.action_questions import (
@@ -552,6 +553,7 @@ def _unheard(
     """Each value the rules for these roles read that nothing was said of, as an
     option."""
     found = []
+    lists = read_as_lists_only(root, path, asker.roles)
     for kind, name in sorted(values_read(root, path, asker.roles)):
         if kind == "fields" and name not in typed:
             found.append(f"--field {name}=<value>")
@@ -564,7 +566,8 @@ def _unheard(
             if asker.kind == "person" and asker.email is None:
                 found.append("--email <address>")
         elif kind == "assigned" and name not in {*asker.assigned, *CORE_ATTRIBUTES}:
-            found.append(f"--attr {name}=<values> or --number {name}=<number>")
+            as_number = "" if name in lists else f" or --number {name}=<number>"
+            found.append(f"--attr {name}=<values>{as_number}")
         elif kind == "person" and asker.id == UNNAMED:
             found.append("--id <person id>")
     return found

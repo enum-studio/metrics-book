@@ -263,6 +263,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
 | `actions.assigned_minimum` | current |
+| `actions.assistant_door` | current |
 | `actions.batch_unlimited` | current |
 | `actions.cerbos_unavailable` | current |
 | `actions.decide_on_missing` | current |
@@ -273,6 +274,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.everyone_invalid` | current |
 | `actions.everyone_total` | current |
 | `actions.field_duplicate` | current |
+| `actions.field_bound` | current |
 | `actions.field_limits` | current |
 | `actions.field_unknown` | current |
 | `actions.field_wider` | current |
@@ -286,7 +288,6 @@ and add a line under Changes. Do not delete the row.
 | `actions.policy_invalid` | current |
 | `actions.policy_missing` | current |
 | `actions.policy_placeholder` | current |
-| `actions.policy_untested` | current |
 | `actions.read_writes` | current |
 | `actions.test_failed` | current |
 | `actions.test_invalid` | current |
@@ -306,6 +307,11 @@ and add a line under Changes. Do not delete the row.
 | `actions.unscoped` | current |
 | `actions.value_missing` | current |
 | `actions.within_unknown` | current |
+| `scenarios.failed` | current |
+| `scenarios.missing` | current |
+| `scenarios.unknown_name` | current |
+| `scenarios.value_missing` | current |
+| `scenarios.wrong_reason` | current |
 | `alerts.channel_closed` | current |
 | `alerts.channel_policy_tag` | current |
 | `alerts.channel_row_rule` | current |
@@ -356,6 +362,7 @@ and add a line under Changes. Do not delete the row.
 | `connections.token_url_unsafe` | current |
 | `connections.unknown` | current |
 | `records.field_duplicate` | current |
+| `records.field_bound` | current |
 | `records.field_limits` | current |
 | `records.invalid` | current |
 | `pages.block_export_off` | current |
@@ -1378,11 +1385,16 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `scenarios.failed`, `scenarios.wrong_reason`, `scenarios.missing`,
+  `scenarios.unknown_name` and `scenarios.value_missing` added: `mb check` asks who may run
+  a project's actions, from the tests in `tests/actions/` that say `who`. `mb actions test`
+  gives the first and the fourth. `actions.test_not_run` also says that nobody was asked, and
+  is refused under `mb check --all`.
 - 2026-12-23: `actions.total_restarts` added, a warning: a change gives a running total
   another name, action or unit, so it finds none of the earlier presses.
   `actions.everyone_total` added, a warning: `roles: everyone` with one total for all.
   With `roles: everyone`, `actions.policy_placeholder` is an error, and
-  `actions.policy_untested` asks for a test that refuses a person. `mb actions can` also
+  `scenarios.missing` asks for a test that refuses a person. `mb actions can` also
   gives `actions.everyone_invalid`.
 - 2026-12-23: `actions.everyone_invalid` added for `roles: everyone` on an action that has no
   `policy`, writes a record or lists the word among roles, which is a warning where the
@@ -1404,13 +1416,14 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   could not be asked. `access.policy_exists` and `access.policy_name` added for
   `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
   of `mb actions can`.
+- 2026-12-23: `actions.assistant_door` added, a warning: an action's policy tells an
+  assistant apart, and no assistant comes through that door yet.
 - 2026-12-23: `actions.policy_placeholder` added, a warning: a rule still has the sentence
   `mb access policies new` wrote, so nobody finished it.
 - 2026-12-23: `actions.assigned_minimum` added, a warning: the policy of an action takes an
   assigned number as a minimum, and it is the most a person may.
 - 2026-12-23: `actions.policy_missing`, `actions.policy_invalid`,
-  `actions.policy_untested`, `actions.decide_on_missing` and
-  `actions.decide_on_unused` added for an action with a policy of its own.
+  `actions.decide_on_missing` and `actions.decide_on_unused` added for an action with a policy of its own.
   `actions.refused` is that policy refusing a press.
 - 2026-12-23: `actions.handler_missing`, `actions.handler_invalid`,
   `actions.handler_import`, `actions.handler_call_undeclared` and
