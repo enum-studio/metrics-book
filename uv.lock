@@ -978,6 +978,22 @@ pandas = [
 ]
 
 [[package]]
+name = "google-cloud-bigquery-storage"
+version = "2.44.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "grpcio" },
+    { name = "proto-plus" },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e8/1d/d7fbd33aead342333947de0242910720a838b79375cad3f43ccc5dc24148/google_cloud_bigquery_storage-2.44.0.tar.gz", hash = "sha256:2ef3b22e4fecd367ad6d0dc5c2167a676e6913b78c932fb5259a211e0a35a42b", size = 314526, upload-time = "2026-12-04T01:26:11.724Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/95/22/078f6b9e084b0360795e9403c32a0c57cfc53223b1ce6346ca4f83b4dd22/google_cloud_bigquery_storage-2.44.0-py3-none-any.whl", hash = "sha256:f67e5dd47650054117b3557e7cb5bc1fdf3aa0cf59cef9d9ba36de952c5b8f16", size = 311049, upload-time = "2026-12-04T01:26:10.11Z" },
+]
+
+[[package]]
 name = "google-cloud-core"
 version = "2.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1661,7 +1677,9 @@ dependencies = [
 bigquery = [
     { name = "dlt", extra = ["bigquery"] },
     { name = "google-cloud-bigquery" },
+    { name = "google-cloud-bigquery-storage" },
     { name = "metrics-book", extra = ["bigquery"] },
+    { name = "pyarrow" },
 ]
 snowflake = [
     { name = "dlt", extra = ["snowflake"] },
@@ -1680,6 +1698,7 @@ requires-dist = [
     { name = "dlt", extras = ["snowflake"], marker = "extra == 'snowflake'", specifier = "==1.31.0" },
     { name = "duckdb", specifier = "==1.5.6" },
     { name = "google-cloud-bigquery", marker = "extra == 'bigquery'", specifier = "==3.47.0" },
+    { name = "google-cloud-bigquery-storage", marker = "extra == 'bigquery'", specifier = "==2.44.0" },
     { name = "h11", specifier = "==0.16.0" },
     { name = "httpx", specifier = "==0.28.1" },
     { name = "metrics-book", editable = "apps/cli" },
@@ -1689,6 +1708,7 @@ requires-dist = [
     { name = "playwright", specifier = "==1.64.1" },
     { name = "pmtiles", specifier = "==3.8.2" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.6" },
+    { name = "pyarrow", marker = "extra == 'bigquery'", specifier = "==26.0.1" },
     { name = "python-pptx", specifier = "==1.0.2" },
     { name = "regex", specifier = "==2026.9.29" },
     { name = "snowflake-connector-python", marker = "extra == 'snowflake'", specifier = "==4.8.1" },

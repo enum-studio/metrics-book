@@ -28,6 +28,14 @@ LAKE_SETTING_OUT_OF_RANGE: Final = "lake.setting_out_of_range"
 LAKE_LOCATION_REFUSED: Final = "lake.location_refused"
 LAKE_OPTION_REFUSED: Final = "lake.option_refused"
 LAKE_CATALOG_MISSING: Final = "lake.catalog_missing"
+# The copy of finished marts from a cloud warehouse into the lake
+# (docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
+COPY_OVER_LIMIT: Final = "copy.over_limit"
+COPY_ROWS_DIFFER: Final = "copy.rows_differ"
+COPY_PLAN_REFUSED: Final = "copy.plan_refused"
+COPY_STEP_ALIVE: Final = "copy.step_alive"
+COPY_FAILED: Final = "copy.failed"
+COPY_REPLY_MALFORMED: Final = "copy.reply_malformed"
 MAP_TILES_ARCHIVE_INVALID: Final = "map_tiles.archive_invalid"
 MAP_TILES_FETCH_REFUSED: Final = "map_tiles.fetch_refused"
 MAP_TILES_PLACES_INVALID: Final = "map_tiles.places_invalid"
@@ -1269,6 +1277,7 @@ BRAND: Final = tuple(
             "records.",
             "goals.",
             "connections.",
+            "copy.",
             "alerts.",
             "check.",
             "pages.",
