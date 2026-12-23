@@ -47,6 +47,7 @@ import {
   picturable,
 } from "./blocks/block-image";
 import { BlockBoundary } from "./blocks/block-boundary";
+import { FileLayout } from "./blocks/column-parts";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardRow } from "./blocks/kpi-tiles";
@@ -582,7 +583,11 @@ export function PageContent(props: ComponentProps<typeof PageBody>) {
   return (
     <PrintMode value={paper ? "paper" : null}>
       <PdfLayout value={props.exportFormat === "pdf"}>
-        <PageBody {...props} />
+        <FileLayout
+          value={props.exportFormat === "pdf" || props.exportFormat === "pptx"}
+        >
+          <PageBody {...props} />
+        </FileLayout>
       </PdfLayout>
     </PrintMode>
   );
