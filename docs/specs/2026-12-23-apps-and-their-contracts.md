@@ -24,8 +24,9 @@ which is the file, its checks, policies and catalog, and `mb apps list` and `sho
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
 opens in the web app. Not built of B2: `/brand/app.css` and the table of visits. Of B3:
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
-`mb dev up --app`, and the reads (D7, and asking for a person in D18). Of step 9: the feeds job (D8). Not built of step 9: the package's
-helper, the starter's feed and `mb apps feed`. Not built of B3: `mb apps try` and `preview`, and the SDK's session
+`mb dev up --app`, and the reads (D7, and asking for a person in D18). Step 9: the feeds job (D8), the
+package's `feed`, the starter's feed and `mb apps feed`. Of step 10: the routes for work and
+people (D9, D10) and the package's `work`. Not built of B3: `mb apps try` and `preview`, and the SDK's session
 for an app that has its own (D3).
 
 ## The design on one page
@@ -467,8 +468,10 @@ A feed is a table the app gives back:
 - **It starts over when it must.** The whole table is read again when the feed's path, key or
   columns changed, when the app's origin changed, and when the warehouse is not where the
   last load left it, as after a restore.
-- **From a feed to a metric.** `mb apps feed purchasing` writes the staging model, a
-  mart and a dataset from the declaration, with descriptions and tags. An agent
+- **From a feed to a metric.** `mb apps feed purchasing --domain supply` writes the staging
+  model, a mart and a dataset from the declaration, with descriptions and tags. The domain
+  decides who reads the numbers, so it is asked for and never guessed. The one metric counts
+  the rows, since a declaration does not say which column adds up. An agent
   shapes them from there. Once the dataset exists, its key can be an `entity` in
   `opens`, and a table's row opens the order.
 - **Secrecy is declared with the column.** `policy_tags` follow it into the

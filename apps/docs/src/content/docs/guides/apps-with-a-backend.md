@@ -12,10 +12,10 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | `work` |
+| A token that says who the person is, what they may do and the `attributes` you list | [What waits for people](#tell-people-what-waits) (`work`): the app's server can set it, and no screen shows it yet |
 | Governed numbers under `reads`, for the app's page and its server | Opening the app from a page (`opens`), and pausing an app |
 | The record types under `records` | |
-| Tables the app gives back (`feeds`), loaded each hour into `raw_<app>` | |
+| Tables the app gives back (`feeds`), loaded each hour into `raw_<app>`, and [the models and dataset](#make-metrics-of-a-feed) of each | |
 | Opening the pages under `links`, for a person who may see them | |
 | [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`) | |
 | [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
@@ -29,7 +29,7 @@ mb apps new purchasing --starter ../purchasing \
   --origin https://purchasing.example.com --owner supply@example.com
 ```
 
-This writes `apps/purchasing.yml`, with each key explained, and a small working app to a folder of its own. The app has one screen, one button that needs a permission, a server that checks the person on every request, and tests. Take the `#` away from `reads` in `apps/purchasing.yml`, name metrics your project has, and the screen shows their figures above the app's own list. It is written in TypeScript and runs on Node 24. The answer lists what is left to do. `--dry-run` shows every file and writes none. Without `--starter` you get the file alone, for an app you have already.
+This writes `apps/purchasing.yml`, with each key explained, and a small working app to a folder of its own. The app has one screen, one button that needs a permission, a server that checks the person on every request, and tests. It also gives its orders to the warehouse as a feed, and `secrets.yml` gets the name of the token that reads it. Take the `#` away from `reads` in `apps/purchasing.yml`, name metrics your project has, and the screen shows their figures above the app's own list. It is written in TypeScript and runs on Node 24. The answer lists what is left to do. `--dry-run` shows every file and writes none. Without `--starter` you get the file alone, for an app you have already.
 
 The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) uses the package `@metrics-book/app`. It has the check for your server and the calls for your page. The package is not on npm yet. The app takes it from a file you make once from Metrics Book's repository, as the starter's README says under [Get the package](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter#get-the-package).
 
@@ -242,7 +242,7 @@ feeds:
       changed_at: {type: timestamp, description: When the order last changed}
 ```
 
-Add `SOURCES__PURCHASING__TOKEN` with `used_by: [jobs]` to `secrets.yml`, and set its value with `mb secrets set`. Give the app the same value. It answers nothing without it.
+`secrets.yml` needs the name `SOURCES__PURCHASING__TOKEN` with `used_by: [jobs]`, which `mb apps new` writes. A person makes the value, such as with `openssl rand -hex 32`, sets it with `mb secrets set`, and gives the app the same one. The app answers nothing without it.
 
 Each hour the `feeds` job asks the app and loads the rows into `raw_purchasing.orders`. On a development stack, `mb dev run feeds` does it now. The request is `GET /feeds/orders?after=<token>` with `Authorization: Bearer <the value>`, and the answer is:
 
@@ -255,9 +255,71 @@ Each hour the `feeds` job asks the app and loads the rows into `raw_purchasing.o
 - A deleted row is `{"id": "A-1", "_deleted": true}`. The whole table is also read again as often as `full` says, so a deletion you forgot to report does not stay.
 - Every declared column is in every row, with `null` where there is no value. A `decimal` and a `text` are strings, an `integer` is a whole number, a `date` is `"2026-12-23"`, and a `timestamp` has an offset.
 
+`feed` of `@metrics-book/app/server` does the token, the pages and the answer. You give it the rows whose change number is above `after`, lowest first:
+
+```ts
+import { feed } from "@metrics-book/app/server";
+
+const orders = feed({ token: process.env.METRICS_BOOK_FEED_TOKEN });
+
+if (new URL(request.url).pathname === "/feeds/orders")
+  return orders(request, async ({ after, limit }) =>
+    (await ordersChangedAfter(after, limit)).map((order) => ({
+      change: order.change,
+      row: { id: order.id, total: order.total, changed_at: order.changedAt },
+      deleted: order.deleted,
+    })),
+  );
+```
+
+Take the change number from one counter row, in the transaction that changes the order. A database sequence is not enough: a transaction that is still open can hold a lower number than one already read, and its row would be missed until the next whole table.
+
 A wrong value, a redirect or an app that does not answer fails that feed. Its last good table stays, the chain builds from it on time, and the run names the feed, the rule and the column, never the value. The job calls only an https address on the internet, so it skips an app on your own machine.
 
 A model reads the table as a dbt source, `raw_purchasing.orders`. The table is there, empty, before the first load.
+
+### Make metrics of a feed
+
+```bash
+mb apps feed purchasing --domain supply --dry-run
+```
+
+This writes the dbt source, a staging model, a mart with a contract, the semantic model and a dataset for each feed, with the descriptions and policy tags of its columns. Without `--dry-run` all of it is written, or nothing. `--domain` is a domain of `access/domains.yml`. It decides who reads the numbers, so the command asks and never guesses.
+
+A true or false column gets `is_` in front, a day ends in `_date`, and a moment ends in `_timestamp` and is in UTC. The key becomes text. The dataset starts with one metric, the number of rows. Which columns add up is something only you know: a total does, a price or a share does not. Add those metrics yourself, or ask your agent to, then run `mb check`.
+
+The command never changes a file that is there. When the app gets another feed later, `mb apps feed purchasing --domain supply --feed suppliers` writes that one beside the first.
+
+## Tell people what waits
+
+The app's server says what waits for its people, with the API key of its `service_account`. Name the work and what it opens in `apps/purchasing.yml`:
+
+```yaml
+opens:
+  order: {path: "/orders/{key}", permission: see_orders}
+work:
+  order_to_approve: {label: Orders to approve, screen: orders}
+```
+
+```ts
+import { work } from "@metrics-book/app/server";
+
+const waiting = work({
+  stack: "https://metrics.example.com",
+  app: "purchasing",
+  key: process.env.METRICS_BOOK_KEY!,
+});
+await waiting.set("order_to_approve", "PO-1042", {
+  for: { permission: "edit_orders" },
+  title: "PO-1042 to Example Supplier",
+  open: { name: "order", key: "PO-1042" },
+  due: "2027-01-04",
+});
+await waiting.done("order_to_approve", "PO-1042");
+const { people, complete } = await waiting.people("edit_orders");
+```
+
+`PO-1042` is your own key: set it again to change it, and end it when nobody has to act. `for` is a permission, or up to 50 `people` by id. A person sees a piece only if it is for them and they hold the permission of what it opens and of the screen in the file. `people` gives the id, the name and the permissions of those who hold one, never an address. `complete` is false when more people have access to Metrics Book than were looked at.
 
 ## Check who is asking, on every request
 
@@ -392,14 +454,15 @@ The app serves `/.well-known/metrics-book.json`, without a token:
 mb apps verify purchasing --stack https://metrics.example.com
 ```
 
-It calls the app from your machine, holds no secret and changes nothing. It checks four things:
+It calls the app from your machine, holds no secret and changes nothing. It checks five things:
 
 - The manifest names the same permissions, operations and feeds as `apps/purchasing.yml`.
 - The page names your Metrics Book in `frame-ancestors`, and no other site.
 - `protected` answers 401 without a token, and to four tokens it must refuse: one signed with another key, one not signed, one for another app and an expired one.
 - Each part under `provides` answers a browser's preflight for your Metrics Book alone, with no credentials, and 401 to a `POST` with no token or a wrong one.
+- Each feed answers 401 to a `GET` with no credential and with a wrong one.
 
-Your Metrics Book signs none of the four, so a pass proves that the app checks the signature. Test the audience and the time of a well signed token with `vectors.json`, as the starter does. An app has one minute for all of its answers.
+Your Metrics Book signs none of the four tokens, so a pass proves that the app checks the signature. Test the audience and the time of a well signed token with `vectors.json`, as the starter does. An app has one minute for all of its answers.
 
 `--url` checks another address than the file's, such as a staging one or `http://purchasing.localhost:5174`.
 

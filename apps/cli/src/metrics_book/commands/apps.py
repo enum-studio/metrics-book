@@ -382,6 +382,90 @@ def new(
 
 @app.command()
 @refusing(
+    "apps feed",
+    (
+        *CODES,
+        codes.APPS_EXISTS,
+        codes.APPS_FEED_UNTAGGED_PERSONAL,
+        codes.APPS_SECRET_MISSING,
+        codes.APPS_UNKNOWN_COLUMN,
+        codes.APPS_UNKNOWN_POLICY_TAG,
+        codes.DOMAINS_INVALID,
+        codes.DOMAINS_UNDECLARED,
+    ),
+)
+def feed(
+    name: str,
+    domain: Annotated[
+        str | None,
+        typer.Option(
+            help="The domain of access/domains.yml the datasets are in. It decides who "
+            "reads them, so it is asked for and not guessed."
+        ),
+    ] = None,
+    feeds: Annotated[
+        list[str] | None,
+        typer.Option("--feed", help="A feed to write. Repeat it. Left out: every one."),
+    ] = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Write the models and the dataset that make metrics of an app's feeds.
+
+    From what apps/NAME.yml declares under feeds it writes the dbt source, a staging
+    model, a mart with a contract, the semantic model and a dataset, with the
+    descriptions and policy tags of the columns. The dataset has one metric, the
+    number of rows: what else is worth counting or adding up is yours to say. A
+    true or false column gets is_ in front, a day ends in _date and a moment in
+    _timestamp, in UTC. The key becomes text.
+
+    All of it is written, or nothing, and never over a file that is there. For a feed
+    declared later, name it with --feed.
+
+    Example: mb apps feed purchasing --domain supply --dry-run --json
+    """
+    from metrics_book.app_backends.feed_models import feed_files, write_feed
+
+    root = _root()
+    files = feed_files(root, _named(root, name), names=feeds or [], domain=domain)
+    changed, diff = write_feed(root, files, dry_run=dry_run)
+    steps = [
+        "Read the mart's descriptions, and add the columns, joins and metrics the "
+        "business asks for",
+        "Run mb check. It may ask an older metric to name a new one it is easily "
+        "taken for",
+        "The feeds job reads the app each hour, and the next build after it has the "
+        "rows. Until then the tables are there and empty",
+    ]
+    emit(
+        "apps feed",
+        Result(
+            changed=() if dry_run else changed,
+            details={
+                "app": name,
+                "domain": domain,
+                "files": list(changed),
+                "dry_run": dry_run,
+                "diff": diff,
+                "next": steps,
+            },
+        ),
+        json_output=json_output,
+        text=diff
+        if dry_run
+        else "\n".join(
+            [
+                *(f"wrote {each}" for each in changed),
+                "",
+                "Next:",
+                *(f"{number}. {step}" for number, step in enumerate(steps, 1)),
+            ]
+        ),
+    )
+
+
+@app.command()
+@refusing(
     "apps verify",
     (
         *CODES,

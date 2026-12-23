@@ -8,7 +8,7 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
 - This version opens an app's screens in the sidebar, gives its page a token, its
   declared reads, the listed record types and the listed pages, and shows the columns
   of `provides` in a page's table or tiles and its `views` as `app` blocks
-  (`mb help mixing`).
+  (`mb help mixing`), and loads its `feeds` each hour.
   It checks every other contract
   and does not run it: `mb apps show <name>` marks those "not served yet".
   Do not tell a person that an app works because `mb check` passes: only
@@ -43,3 +43,11 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
 - Run `mb access policies sync --dry-run` when `mb check` says
   `apps.policies_outdated`, and show the person the diff.
 - A changed feed type is a new column. Keep the old one until nothing reads it.
+- A feed's server side is `feed()` of `@metrics-book/app/server`: every declared column in
+  every row, `null` where it is empty, decimals as text, and a change number from one
+  counter row and never from a time or a sequence.
+- `mb apps feed <name> --domain <domain>` writes a feed's models and dataset once. The
+  domain decides who reads the numbers, so ask the person. Then shape the files: it counts
+  rows and adds nothing up, since only the business knows which column adds up.
+- You write the name `SOURCES__<APP>__TOKEN` alone. A person sets its value, and gives the
+  app the same one.
