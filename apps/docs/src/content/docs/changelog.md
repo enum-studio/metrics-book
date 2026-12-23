@@ -54,6 +54,18 @@ There is a database migration, which the api applies when it starts.
 - A data source can have a name readers know: `name` in `pipelines/<name>/catalog.json`, at most 60 characters. `mb check` refuses a name two sources share (`pipelines.catalog_invalid`). Without one the folder's name shows, as before.
 - `mb source list` gives the new states `copy` and `quiet`, and the fields `one_time_copy` and `no_new_rows_since`. Upgrade `mb` together with the deployment: an older version refuses them.
 
+**Before you upgrade, if a project uses policy tags**
+
+- More metrics are answered for readers who may not see a tag. A metric can take a tag only from a
+  mart column it counts, such as orders or sales per customer where the customer's id is tagged. It
+  is now answered wherever the count is. It used to be refused when it also summed another column, or when the query joined or
+  filtered on one. This takes back a part of what 0.5.36 and earlier versions refused. The tagged column
+  itself, and a metric with a tag of its own, are as protected as before.
+- Look through the metrics that show a policy tag nobody gave them by hand. One that must stay
+  hidden needs a tag of its own. Do this before you upgrade: add `@tag('policy:<tag>')` to the
+  metric, deploy and let the chain run. After the upgrade, check that a reader without the tag is
+  refused that metric in a period.
+
 ## 0.5.36 (2026-12-23)
 
 Project format 4. To upgrade: `mb upgrade 0.5.36`.
