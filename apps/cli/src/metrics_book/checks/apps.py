@@ -186,7 +186,22 @@ def owner_findings(
     operator = next(iter(sorted(owners)), "@<owner>")
     owned = []
     for folder in folders:
-        if _covered(ownership, owners, folder):
+        if _has_submodule(home, folder):
+            # An owner of /apps/ is not asked when a pointer named apps moves.
+            rule = (
+                f"{folder}/ holds its files itself, so each change to them is reviewed"
+            )
+            yield {
+                "file": str(path),
+                "line": 0,
+                "what": rule,
+                "code": codes.APPS_OWNER_MISSING,
+                "field": relative,
+                "value": f"a submodule in {folder}/",
+                "rule": rule,
+                "suggestion": f"Remove the submodule and add its files to {folder}/",
+            }
+        elif _covered(ownership, owners, folder):
             owned.append(folder)
         else:
             rule = (

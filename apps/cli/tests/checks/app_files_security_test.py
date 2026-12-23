@@ -1031,7 +1031,7 @@ def test_without_a_protected_base_the_check_says_it_cannot_tell(
 
 @pytest.mark.parametrize("folder", ["apps", "handlers"])
 @pytest.mark.parametrize("below", ["", "/purchasing"])
-def test_a_submodule_needs_an_owner_before_it_is_fetched(
+def test_a_submodule_is_refused_with_or_without_an_owner(
     root: Path, folder: str, below: str
 ) -> None:
     (root / ".github/CODEOWNERS").write_text("/access/ @example/data\n")
@@ -1050,7 +1050,10 @@ def test_a_submodule_needs_an_owner_before_it_is_fetched(
     assert "app_files" in {
         check.name for check in checks_for([root / "stack.yml"], all=False)
     }
-    assert unreviewed(root) == [(codes.APPS_OWNER_MISSING, f"/{folder}/")]
+    refused = [(codes.APPS_OWNER_MISSING, f"a submodule in {folder}/")]
+    assert unreviewed(root) == refused
+    (root / ".github/CODEOWNERS").write_text("* @example/data\n")
+    assert unreviewed(root) == refused
 
 
 def test_a_project_below_the_repository_is_told_its_codeowners_is_not_read(
