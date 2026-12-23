@@ -51,6 +51,11 @@ const cells = () =>
   [...document.querySelectorAll("main tr.data-row")].map((row) =>
     [...row.children].map((cell) => cell.textContent),
   );
+const headings = () =>
+  [...document.querySelectorAll("main tr.data-row")].map(
+    (row) =>
+      row.children[3]?.querySelector("div > div")?.firstChild?.textContent,
+  );
 const tabs = () =>
   [...document.querySelectorAll('[aria-label="Whose sends"] a')].map((link) => [
     link.textContent,
@@ -249,7 +254,7 @@ it("opens a line in the result panel, and none that the api would not answer", a
   const line = lines[0]?.querySelector("button");
   expect(line?.textContent).toMatch(/, Order supplies$/u);
   act(() => line?.click());
-  const panel = document.querySelector("dialog");
+  const panel = document.querySelector("dialog[open]");
   // What the panel says is what the status answers, not what the line said.
   expect(panel?.querySelector("h3")?.textContent).toBe(
     "Only part of it was done",
@@ -271,14 +276,12 @@ it("heads what was done with the action's own line, in the list and in the panel
       }),
     ]),
   );
-  expect(cells().map((row) => row[3])).toEqual([
-    "Supplies ordered",
-    "Only part of it was done",
-  ]);
+  // The headings alone: a line that was not all done says why beside it.
+  expect(headings()).toEqual(["Supplies ordered", "Only part of it was done"]);
   act(() =>
     document.querySelector<HTMLElement>("main tr.data-row button")?.click(),
   );
-  const panel = document.querySelector("dialog");
+  const panel = document.querySelector("dialog[open]");
   expect(panel?.querySelector("h3")?.textContent).toBe("Supplies ordered");
   expect(panel?.textContent).toContain("The service has confirmed it.");
 });
