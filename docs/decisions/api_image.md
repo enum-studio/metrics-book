@@ -1,8 +1,8 @@
 # API runtime image
 
-Use Node 24.22.3 on Debian trixie slim, pinned by digest on 20 November 2026.
-The [security release](https://nodejs.org/en/blog/release/v24.22.3) updates
-undici and fixes Node's HTTP and TLS issues. Trixie aligns the API with jobs
+Use Node 24.24.0 on Debian trixie slim, pinned by digest on 23 December 2026.
+The [security release](https://nodejs.org/en/blog/release/v24.24.0) fixes
+issues in Node's TLS, HTTP/2 and crypto modules. Trixie aligns the API with jobs
 and anfra and has a fixed zlib package where bookworm has an unfixed critical
 finding. Keep package managers and build tools out of the runtime. The frozen
 pnpm graph binds development tools as optional peers, so packaging retains the
