@@ -407,8 +407,10 @@ same way. It does not count what `mb`, a service account or an assistant reads.
 
 An app shows governed numbers through the reads its file declares. `MB_APP_READS_PER_MINUTE`
 says how many queries one app's reads may run for one person in a minute: default 30, from
-1 to 600. A read of one dataset is one query. Every call of one caller, refused ones too, is
-held to ten times that.
+1 to 600. A read of one dataset is one query. Calls, refused ones too,
+are held to ten times that: for one person, and for an app's server one count for each
+person whose token it holds. The server's API key takes 120 requests a minute besides, for
+all of them together.
 `MB_APP_READ_KEYS` says how many keys one read may name: default 200, from 1 to 1000.
 `MB_APP_READ_ROWS` says how many rows one read answers: default 1000, from 1 to 1000.
 The operator owns them. Set them the same way. Every query of a read also counts against

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
-import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
+import { alertFixture, NOW } from "../../test/alerts-fixture.js";
 import {
   fixtureSemanticDigest,
   warmAnfraFixture,
@@ -52,11 +52,12 @@ const DATASET = "ecommerce_sales";
 const ORDERS = "fct_orders_base__orders";
 const CHANNEL = `${ORDERS}.channel`;
 const CUSTOMER = `${ORDERS}.customer_id`;
+// On the ruled table itself: a date in the calendar table has no row proof.
+const DATE = `${ORDERS}.order_created_date`;
 const COUNTRY_FIELD = `${ORDERS}.shipping_country_code`;
 const PROFIT = "ecommerce_profit";
 const GROSS = { dataset: DATASET, metric: "total_gross_sales_excl_vat" };
-// The fixture dates these two, and cost stands in the finance dataset.
-const NET = RULE.metric;
+// In the finance dataset, which no row rule scopes here.
 const COGS = { dataset: PROFIT, metric: "total_cost_of_goods_sold_excl_vat" };
 const METRIC_NODE = `metric:${DATASET}.${GROSS.metric}`;
 const TAGGED = `dbt_column:${CUSTOMER}`;
@@ -64,6 +65,7 @@ const DIMENSIONS: [string, string[]][] = [
   [CUSTOMER, [DATASET]],
   [CHANNEL, [DATASET, PROFIT]],
   [COUNTRY_FIELD, [DATASET, PROFIT]],
+  [DATE, [DATASET]],
 ];
 const COUNTRY: RowRule = {
   field: COUNTRY_FIELD,
@@ -200,14 +202,30 @@ beforeAll(async () => {
   });
   other = await withApiKeys({ roles: ["viewer"] });
   await migrator.query(
-    "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+    "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id=$1",
     [`dataset:${DATASET}`],
   );
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, dataset, datasets)
-     values ($1, 'metric', 'semantic', $2, '{"format":"[$€]#,##0.00"}'::jsonb, $3, array[$3])
+     values ($1, 'metric', 'semantic', $2, $4::jsonb, $3, array[$3])
      on conflict (id) do nothing`,
-    [METRIC_NODE, GROSS.metric, DATASET],
+    [
+      METRIC_NODE,
+      GROSS.metric,
+      DATASET,
+      JSON.stringify({
+        format: "[$€]#,##0.00",
+        values: {
+          date: DATE,
+          periods: ["28d"],
+          period: "28d",
+          compare: "none",
+          grain: "week",
+          breakdowns: {},
+          breakdown: "none",
+        },
+      }),
+    ],
   );
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, datasets)
@@ -260,8 +278,7 @@ beforeAll(async () => {
       customers: read("see_orders", { rows: CUSTOMER }),
       named: read("see_orders", { rows: CUSTOMER, unmask: ["pii"] }),
       cost: read("see_cost", {}),
-      dated: read("see_orders", { rows: CHANNEL, metrics: [NET] }),
-      both: read("see_orders", { rows: CHANNEL, metrics: [NET, COGS] }),
+      both: read("see_orders", { rows: CHANNEL, metrics: [GROSS, COGS] }),
     },
   });
   payroll = app("payroll", {});
@@ -304,6 +321,10 @@ beforeAll(async () => {
 }, 240_000);
 
 afterAll(async () => {
+  await migrator.query(
+    "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+    [`dataset:${DATASET}`],
+  );
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
     [TAGGED, METRIC_NODE, ...DIMENSIONS.map(([field]) => `dimension:${field}`)],
   ]);
@@ -448,7 +469,7 @@ describe("a declared read", () => {
 
   it("answers the period and the filter asked for", async () => {
     const week = await answered(
-      await post("dated", inBrowser(buyer), { period: "last_7_days" }),
+      await post("channels", inBrowser(buyer), { period: "last_7_days" }),
     );
     expect(week.period?.name).toBe("last_7_days");
     const all = await answered(await post("channels", inBrowser(buyer)));
@@ -465,16 +486,9 @@ describe("a declared read", () => {
     const finance = await signedIn(["viewer", "finance_viewer"], {
       markets: MARKETS,
     });
-    const net = (answer: Answer) =>
-      answer.rows
-        .map(
-          (row) =>
-            `${String(row[CHANNEL]?.value)}=${String(row[NET.metric]?.value)}`,
-        )
-        .sort();
-    const one = await answered(await post("dated", inBrowser(finance)));
+    const one = await answered(await post("channels", inBrowser(finance)));
     const both = await answered(await post("both", inBrowser(finance)));
-    expect(net(both)).toEqual(net(one));
+    expect(pairs(both)).toEqual(pairs(one));
     expect(both.rows.some((row) => row[COGS.metric]?.value !== null)).toBe(
       true,
     );
@@ -696,24 +710,49 @@ describe("a declared read", () => {
     const tight = served(undefined, 1);
     const person = await signedIn(["viewer"], { markets: MARKETS });
     events.length = 0;
-    const statuses = [];
-    for (let each = 0; each < 13; each += 1)
+    const statuses: number[] = [];
+    // Windows are clock minutes, so a run over a boundary starts again.
+    while (
+      statuses.filter((status) => status === 429).length < 3 &&
+      statuses.length < 30
+    )
       statuses.push(
         (await post("channels", inBrowser(person), {}, tight, "nothing"))
           .status,
       );
-    expect(statuses).toEqual([...Array<number>(10).fill(404), 429, 429, 429]);
+    expect(statuses.slice(0, 10)).toEqual(Array<number>(10).fill(404));
+    expect(statuses.filter((status) => status === 429)).toHaveLength(3);
+    const recorded = events.filter(({ status }) => status === "rate_limited");
+    expect(recorded.length).toBeGreaterThan(0);
+    expect(recorded.length).toBeLessThan(3);
+  });
+
+  it("counts an app's server for each person it reads for", async () => {
+    const tight = served(undefined, 1);
+    const first = await signedIn(["viewer"], { markets: MARKETS });
+    const second = await signedIn(["viewer"], { markets: MARKETS });
+    const headers = forPerson(await tokenFor(first));
+    let status = 404;
+    for (let each = 0; each < 30 && status === 404; each += 1)
+      status = (await post("margin", headers, {}, tight)).status;
+    expect(status).toBe(429);
     expect(
-      events.filter(({ status }) => status === "rate_limited"),
-    ).toHaveLength(1);
+      await refused(
+        await post("margin", forPerson(await tokenFor(second)), {}, tight),
+      ),
+    ).toEqual([404, "app_read_not_found"]);
   });
 
   it("counts a person's reads of an app, and refuses past the limit", async () => {
     const two = served(undefined, 2);
     const person = await signedIn(["viewer"], { markets: MARKETS });
-    for (let each = 0; each < 2; each += 1)
-      await answered(await post("total", inBrowser(person), {}, two));
-    const over = await post("total", inBrowser(person), {}, two);
+    const send = () => post("total", inBrowser(person), {}, two);
+    await answered(await send());
+    await answered(await send());
+    let over = await send();
+    // The third falls in the next clock minute at most once in a run.
+    for (let each = 0; each < 2 && over.status === 200; each += 1)
+      over = await send();
     expect(over.headers.get("retry-after")).not.toBeNull();
     expect(await refused(over)).toEqual([429, "rate_limited"]);
   });

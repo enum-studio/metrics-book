@@ -130,7 +130,8 @@ for a person the header `metrics-book-person` with their token.
 - Limits: 30 reads a person an app a minute, 200 keys and 1000 rows. The operator sets
   `MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS` and `MB_APP_READ_ROWS`. Every query
   of a read also counts against the person's query rate. A read of two datasets counts
-  twice. `complete: false` says the answer reached the row limit, so there may be more.
+  twice. The server's API key takes 120 requests a minute, for all people together.
+  `complete: false` says the answer reached the row limit, so there may be more.
 - A read over two datasets whose rows do not fit is refused with `invalid_query`: send
   `keys` or filters, or split it.
 - Over HTTP, `app_token_refused` means the token is old or of another app. Read with

@@ -14459,7 +14459,8 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   (`MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS`, `MB_APP_READ_ROWS`). A read counts once
   for each dataset it reads, and each query also counts against the person's query rate.
   Every call, refused ones too, is counted for its caller at ten times the limit, before the
-  app is looked at. A minute's first refusal is recorded and no later one.
+  app is looked at. An app's server is counted for each person whose live token it holds, and
+  its other calls together. A minute's first refusal is recorded and no later one.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the
   outcome. Each query has its own row besides.

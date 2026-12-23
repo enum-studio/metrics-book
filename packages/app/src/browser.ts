@@ -105,7 +105,7 @@ export type ReadAnswer = {
   withheld: readonly { name: string; code: string; message: string }[];
   /** Columns whose values arrive masked, and by which policy tag. */
   masked: readonly { name: string; tag: string; mask: string }[];
-  /** False where there are more rows than were answered. */
+  /** False where the answer reached the row limit, so there may be more. */
   complete: boolean;
   /** How fresh the metrics are; null where nothing says. */
   freshness: Readonly<Record<string, unknown>> | null;

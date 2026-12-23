@@ -118,7 +118,9 @@ checked and not run.
   person's query rate, so one app cannot use all of it. A read of metrics from two datasets
   counts twice. Two apps together can still use it all.
 - **Refused calls are counted too,** at ten times that limit, and a minute's first refusal
-  is recorded and no later one. So a loop cannot fill the audit log.
+  is recorded and no later one. So a loop cannot fill the audit log. An app's server is
+  counted for each person whose live token it holds, so one person's loop does not stop the
+  app for the others.
 - **`mb check` holds a read to a table's rules.** Every name exists, and each metric's
   dataset holds the rows and filters. It does not compile the AQL: a definition anfra
   refuses is refused where every other definition is.

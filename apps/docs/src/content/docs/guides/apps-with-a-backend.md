@@ -148,7 +148,7 @@ const stock = await figures.for(who).read("stock", { keys: ["A-1"] });
 
 The answer is the person's. Both are needed: the key alone answers with the service account's own numbers, for work no person waits for, and the token alone is refused. Ask again on the server for any number it acts on, since a browser can change what a page sends.
 
-A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
+A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The server's API key takes 120 requests a minute, for all people together. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
 
 ## Check who is asking, on every request
 

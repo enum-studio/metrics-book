@@ -85,7 +85,7 @@ export const appReadAnswer = z.object({
   masked: z.array(
     z.object({ name: z.string(), tag: z.string(), mask: z.string() }),
   ),
-  /** False where there are more rows than were answered: narrow by keys or filters. */
+  /** False where the answer reached the row limit, so there may be more: narrow by keys or filters. */
   complete: z.boolean(),
   /** How fresh the metrics are, as a page says it; null where nothing says. */
   freshness: pageDataFreshness.nullable(),

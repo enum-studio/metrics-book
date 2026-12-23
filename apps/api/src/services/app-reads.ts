@@ -103,9 +103,10 @@ export const appReadLimiter = (
 ) => createRateLimiter(pool, { limit: perMinute, windowSeconds: 60 });
 
 /**
- * The limiter of the calls themselves: ten times the reads, so only a loop of
- * refused calls meets it. It bounds the Cerbos questions and audit rows one
- * caller can cause.
+ * The limiter of the calls themselves, refused ones too, at ten times the
+ * reads. It bounds the Cerbos questions and audit rows one caller can cause.
+ * A person is one caller; an app's server is one for each person it holds a
+ * live token of, and one for every other call of its account.
  */
 export const appReadCallLimiter = (
   pool: Pool,
@@ -227,6 +228,8 @@ export function createAppReads(deps: AppReadsDeps) {
     caller: Principal,
     name: string,
     token: string | undefined,
+    /** Who the token names (`claimedBy`). */
+    claimed: string | null,
     person: (reader: Principal) => void,
   ): Promise<Asker> {
     const app = byName.get(name);
@@ -248,8 +251,7 @@ export function createAppReads(deps: AppReadsDeps) {
         throw notFound("app_not_found");
       if (token === undefined)
         return { app, reader: caller, held: null, account: caller.id };
-      const id = await deps.verify(token, app);
-      if (id === null)
+      if (claimed === null)
         throw new ServiceError(
           403,
           "app_token_refused",
@@ -261,7 +263,7 @@ export function createAppReads(deps: AppReadsDeps) {
               "An app's token lasts 60 seconds. Take the one the page just sent with its call, and read with it at once.",
           },
         );
-      const reader = await deps.person(id);
+      const reader = await deps.person(claimed);
       if (reader === null) throw notFound("app_not_found");
       person(reader);
       return {
@@ -283,6 +285,21 @@ export function createAppReads(deps: AppReadsDeps) {
       );
     const found = await opened(caller);
     return { app: found.app, reader: caller, held: found.held };
+  }
+
+  /** The person a live token of the caller's own app names; null otherwise. */
+  async function claimedBy(
+    caller: Principal,
+    name: string,
+    token: string | undefined,
+  ) {
+    const app = byName.get(name);
+    return token !== undefined &&
+      app !== undefined &&
+      holdsAccount(caller) &&
+      app.service_account === caller.id
+      ? await deps.verify(token, app)
+      : null;
   }
 
   /** Whether Cerbos lets this account speak for the app (`app_service`: read). */
@@ -654,9 +671,12 @@ export function createAppReads(deps: AppReadsDeps) {
         const type = numbers.types.get(column.name);
         const named = type === "text" || type === "truefalse";
         return (value: QueryValue): AppReadCell => {
+          if (value === null) {
+            const none = formatValue(null, null, deps.brand);
+            return { value: null, short: none, full: none };
+          }
           const raw = asText(value);
-          const shown = named && value !== null;
-          const text = shown
+          const text = named
             ? valueName(raw, column.name, names)
             : formatResultCell(raw, { semantic_type: type });
           return { value: asStored(value), short: text, full: text };
@@ -740,13 +760,15 @@ export function createAppReads(deps: AppReadsDeps) {
           }),
         });
       try {
+        const claimed = await claimedBy(caller, name, token);
+        // Before the app is looked at, so a refused call is counted too.
         await count(
           deps.calls,
           caller,
-          `app_read_call:${caller.id}`,
+          `app_read_call:${caller.id}${claimed === null ? "" : `:${claimed}`}`,
           "Too many reads asked for this minute.",
         );
-        const found = await asker(caller, name, token, (reader) => {
+        const found = await asker(caller, name, token, claimed, (reader) => {
           subject = reader;
           account = caller.id;
         });
