@@ -1418,6 +1418,248 @@ describe("a measure's own tag (S3a-H4)", () => {
       },
     );
   });
+  it("answers the same whether or not a stored value would fail the query", async () => {
+    const country = `${orders}.shipping_country_code`;
+    const one = (z: string, code: string, define = "") =>
+      `${define}explore { dimensions { k: ${country} } measures { z: ${z} } filters { ${country} == '${code}' } }`;
+    const root = `sqrt(250000 - ${total})`;
+    const big = "9".repeat(29);
+    const summed = `${orders} | group(${orders}.order_id) | select(v: case(when: ${total} > 100, then: ${big}, else: 0)) | sum(v)`;
+    const piped = (z: string, code: string) =>
+      `${orders} | filter(${country} == '${code}') | group(${country}) | select(${country}, z: ${z})`;
+    const past = (then: string) =>
+      `case(when: ${total} > 250000, then: ${then})`;
+    const tiny = past(`count(${orders}.order_id) > 0.${"0".repeat(36)}1`);
+    for (const aggregates of ["count_only", "deny"] as const)
+      await withNodes(
+        [ordersModel({ total_order_value_incl_vat: ["fix3a_pay"] })],
+        [],
+        async () => {
+          const { queries, asked } = services(sha256, [
+            tagPolicy("fix3a_pay", "A person's pay.", {
+              mask: "sha256",
+              aggregates,
+            }),
+          ]);
+          // Denmark's total is over it, so its root fails; the Netherlands' is not.
+          for (const shape of [
+            (code: string) => one(root, code),
+            (code: string) => one("z", code, `metric z = ${root}; `),
+            (code: string) => one(`ln(250000 - ${total})`, code),
+            (code: string) => one(summed, code),
+            (code: string) => `${one(root, code)} | select(k)`,
+            // anfra describes no column of a pipeline before it runs.
+            (code: string) => piped(tiny, code),
+          ]) {
+            const answers = [];
+            for (const code of ["DK", "NL"])
+              answers.push(
+                await refusal(
+                  queries.queryDataset(viewer(), { dataset, aql: shape(code) }),
+                ),
+              );
+            for (const answer of answers)
+              expect(answer, shape("DK")).toMatchObject({
+                status: 403,
+                code: "masked_field_use",
+                value: "fix3a_pay",
+              });
+            expect(String(answers[0])).toBe(String(answers[1]));
+          }
+          // Without such an expression the output's own tag decides, and that
+          // too before anfra runs the query.
+          expect(
+            await refusal(
+              queries.queryDataset(viewer(), {
+                dataset,
+                aql: one(`case(when: ${total} > 3, then: 1)`, "DK"),
+              }),
+            ),
+          ).toMatchObject({ status: 403, value: "fix3a_pay" });
+          expect(asked.rows).toBe(0);
+          expect(
+            await refusal(
+              queries.queryDataset(admin(), { dataset, aql: one(root, "DK") }),
+            ),
+          ).toMatchObject({ code: "engine_query_failed" });
+          await expect(
+            queries.queryDataset(admin(), { dataset, aql: one(root, "NL") }),
+          ).resolves.toBeDefined();
+        },
+      );
+  });
+  it("shows no value of it through the columns of another statement", async () => {
+    const country = `${orders}.shipping_country_code`;
+    const open = `explore { dimensions { k: ${country} } measures { z: ${orders}.number_of_orders } }`;
+    const steps = (z: string) =>
+      `${orders} | group(${country}) | select(k: ${country}, z: ${z})`;
+    for (const aggregates of ["count_only", "deny"] as const)
+      await withNodes(
+        [
+          ordersModel({
+            total_order_value_incl_vat: ["fix3a_pay"],
+            number_of_orders: [],
+          }),
+        ],
+        [],
+        async () => {
+          const { queries, asked } = services(sha256, [
+            tagPolicy("fix3a_pay", "A person's pay.", {
+              mask: "sha256",
+              aggregates,
+            }),
+          ]);
+          // anfra answers the last statement and describes the only explore.
+          const quoted = (quote: string) =>
+            `${open.slice(0, -2)} filters { ${country} != ${quote}x\\${quote} } }; ${steps(total)}\n// ${quote} } }`;
+          for (const aql of [
+            `${open}; ${steps(total)}`,
+            `(${open}); ${steps(total)}`,
+            // The first line's string ends at its last quote, for anfra.
+            quoted("'"),
+            quoted('"'),
+            `metric h = ${total}; ${open}; ${steps("h")}`,
+            `${open}; ${open.replace(`${orders}.number_of_orders`, total)}`,
+          ]) {
+            expect(
+              await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+              aql,
+            ).toMatchObject({ status: 403, value: "fix3a_pay" });
+            await expect(
+              queries.queryDataset(admin(), { dataset, aql }),
+              aql,
+            ).resolves.toBeDefined();
+          }
+          // Only the admin's own ran.
+          expect(asked.rows).toBe(6);
+        },
+      );
+  });
+  it("reads no code in a filter's value", async () => {
+    const day = `${orders}.order_created_date`;
+    const country = `${orders}.shipping_country_code`;
+    const { queries, asked } = services(sha256, []);
+    for (const [field, value] of [
+      // Refused before anfra (codeInValue).
+      [country, `x', ${country} == "NL" } }\u2028// `],
+      [country, "x\u2029"],
+      [day, `today) or ${country} == 'NL' or ${day} matches @(today`],
+      [day, `today) or ${country} == "a text long enough to wrap" // `],
+      [
+        day,
+        `today) } }; ${orders} | select(${country}); function zz() { derive { (${orders}`,
+      ],
+      // anfra validates these itself.
+      [`${orders}.order_total_incl_vat_eur`, `5 or ${country} == 'NL'`],
+      [`${orders}.is_first_order`, `true or ${country} == 'NL'`],
+    ] as const)
+      expect(
+        await refusal(
+          queries.queryDataset(admin(), {
+            dataset,
+            aql: `explore { measures { n: ${orders}.number_of_orders } }`,
+            input: {
+              filters: [{ field, operator: "is", values: [value] }],
+              conditions: [],
+              sorts: [],
+              dateDrills: [],
+            },
+          }),
+        ),
+        value,
+      ).toMatchObject({ status: 400, code: "invalid_query" });
+    expect(asked.rows).toBe(0);
+  });
+  it("shows a count its tag allows beside what the core writes around it", async () => {
+    const counted = `${orders}.number_of_orders`;
+    const country = `${orders}.shipping_country_code`;
+    const part = `part: ${counted} * 100`;
+    const beside = `explore { dimensions { c: ${country} } measures { n: ${counted}, s: ${total} } }`;
+    const rows = `explore { measures { value: ${counted}, ${part} } }`;
+    await withNodes(
+      [
+        ordersModel({
+          number_of_orders: ["fix3a_pay"],
+          total_order_value_incl_vat: [],
+        }),
+      ],
+      [],
+      async () => {
+        const { queries } = services(sha256, [
+          tagPolicy("fix3a_pay", "A person's pay.", {
+            mask: "sha256",
+            aggregates: "count_only",
+          }),
+        ]);
+        const asked = (principal: Principal, aql: string, git?: string[]) =>
+          queries.queryDataset(
+            principal,
+            { dataset, aql },
+            git ? { fromGit: git } : {},
+          );
+        for (const [aql, git] of [
+          [rows, [part]],
+          // Read again, it may come from the kept answer.
+          [beside, undefined],
+          [beside, undefined],
+        ] as const) {
+          const shown = await asked(viewer(), aql, git && [...git]);
+          const real = await asked(admin(), aql);
+          expect(shown.result.records.length).toBeGreaterThan(0);
+          expect([...shown.result.records].sort()).toEqual(
+            [...real.result.records].sort(),
+          );
+        }
+        // The same arithmetic in a caller's own text is refused.
+        expect(await refusal(asked(viewer(), rows))).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
+          value: "fix3a_pay",
+        });
+      },
+    );
+  });
+  it("refuses groups kept by a threshold on it, computed and left out", async () => {
+    const first = `(count(${orders}.order_id) | where(${orders}.is_first_order == true))`;
+    const country = `${orders}.shipping_country_code`;
+    const past = `case(when: ${total} > 250000, then: ${first})`;
+    const ratio = `${first} / nullif(case(when: ${total} > 250000, then: 1), 0)`;
+    const kept = (step: string) =>
+      `explore { dimensions { k: ${country} } measures { n: count(${orders}.order_id) } filters { ${country} in (${step}) } }`;
+    for (const aggregates of ["count_only", "deny"] as const)
+      await withNodes(
+        [ordersModel({ total_order_value_incl_vat: ["fix3a_pay"] })],
+        [],
+        async () => {
+          const { queries, asked } = services(sha256, [
+            tagPolicy("fix3a_pay", "A person's pay.", {
+              mask: "sha256",
+              aggregates,
+            }),
+          ]);
+          for (const z of [past, ratio]) {
+            const step = `explore { dimensions { k: ${country} } measures { z: ${z} } } | select(k)`;
+            const before = asked.rows;
+            for (const aql of [step, kept(step)])
+              expect(
+                await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+                aql,
+              ).toMatchObject({
+                status: 403,
+                code: "masked_field_filter",
+                value: "fix3a_pay",
+              });
+            expect(asked.rows).toBe(before);
+            // One of the four countries is under it: the groups tell which.
+            const real = await queries.queryDataset(admin(), {
+              dataset,
+              aql: kept(step),
+            });
+            expect(real.result.records).toHaveLength(3);
+          }
+        },
+      );
+  });
   it("follows the tag's aggregates wherever the measure is computed", async () => {
     await withNodes(
       [ordersModel({ total_order_value_incl_vat: ["fix3a_pay"] })],
@@ -2641,6 +2883,46 @@ describe("a computed field over a metric with its own tag", () => {
     });
   });
 
+  it("refuses a metric the query defines over it, with a threshold or a root", async () => {
+    await withNodes(nodes, edges, async () => {
+      const { queries, asked } = services(open, [pay()]);
+      for (const z of [
+        `case(when: ${metric} > 1000, then: ${plain})`,
+        `sqrt(1000 - ${metric})`,
+      ])
+        for (const measures of ["z", `z, n: ${plain}`])
+          expect(
+            await refusal(
+              ask(queries, viewer(), `metric z = ${z}; ${explore(measures)}`),
+            ),
+            z,
+          ).toMatchObject({
+            status: 403,
+            code: "masked_field_use",
+            value: "fix_own",
+          });
+      expect(asked.rows).toBe(0);
+    });
+  });
+
+  it("shows no value of it through the columns of another statement", async () => {
+    await withNodes(nodes, edges, async () => {
+      const { queries, asked } = services(open, [pay()]);
+      const other = `explore { dimensions { k: ${country} } measures { z: ${plain} }`;
+      const own = `${orders} | group(${country}) | select(k: ${country}, z: ${metric})`;
+      for (const aql of [
+        `${other} }; ${own}`,
+        `${other} filters { ${country} != 'x\\' } }; ${own}\n// ' } }`,
+      ]) {
+        expect(await refusal(ask(queries, viewer(), aql)), aql).toMatchObject({
+          status: 403,
+          value: "fix_own",
+        });
+        await expect(ask(queries, admin(), aql), aql).resolves.toBeDefined();
+      }
+      expect(asked.rows).toBe(2);
+    });
+  });
   it("denies it where the tag's mask does not fit the metric", async () => {
     const unfit = node(metric, ["fix_own"], { policy_tags_unfit: ["fix_own"] });
     await withNodes([...nodes.slice(0, -2), unfit], edges, async () => {
@@ -6608,4 +6890,205 @@ describe("a query answer kept across a restart", () => {
       await served.drop();
     }
   });
+});
+
+// Security review, 23 December 2026: a value the plan reads is masked by the
+// column it comes from, whatever statement or name describes it.
+describe("a masked column in a query of the caller's own", () => {
+  const channel = `${orders}.channel`;
+  const country = `${orders}.shipping_country_code`;
+  const text = `${orders}.customer_id`;
+  const number = `${orders}.order_total_incl_vat_eur`;
+  const day = `${orders}.order_created_date`;
+  /** Each query's last column is the masked field's, and may show only its mask. */
+  const shapes = (field: string) => {
+    const open = `explore { dimensions { z: ${channel} } }`;
+    const pair = `explore { dimensions { p: ${channel}, z: ${country} } }`;
+    const measured = `explore { dimensions { p: ${channel} } measures { z: ${orders}.number_of_orders } }`;
+    const rows = (z: string) => `${orders} | select(z: ${z})`;
+    const groups = (z: string) =>
+      `${orders} | group(${channel}) | select(p: ${channel}, z: ${z})`;
+    return [
+      rows(field),
+      `${open}; ${rows(field)}`,
+      `(${open}); ${rows(field)}`,
+      `${open.slice(0, -2)} filters { ${channel} != 'x\\' } }; ${rows(field)}\n// ' } }`,
+      `${pair}; ${orders} | group(${channel}, ${field}) | select(p: ${channel}, z: ${field})`,
+      `${open}; explore { dimensions { z: ${field} } }`,
+      `dimension ${orders}.h = ${field}; ${open}; ${rows(`${orders}.h`)}`,
+      `dimension ${orders}.h = ${field}; ${open}; explore { dimensions { z: ${orders}.h } }`,
+      `dimension ${orders}.h = ${field}; explore { dimensions { z: ${orders}.h } }`,
+      `${open}; ${rows(field === day ? `${field} | month()` : `coalesce(${field}, ${field === number ? "0" : "'x'"})`)}`,
+      ...["min", "max"].flatMap((pick) => [
+        groups(`${pick}(${field})`),
+        `${measured}; ${groups(`${pick}(${field})`)}`,
+        `metric h = ${pick}(${field}); ${measured}; ${groups("h")}`,
+        `${measured}; explore { dimensions { p: ${channel} } measures { z: ${pick}(${field}) } }`,
+      ]),
+    ];
+  };
+  // An output that may hold more than one tag shows the hash of the other.
+  const hash = /^h_[0-9a-f]{16}$/u;
+  const plain = (cell: unknown) =>
+    typeof cell === "string" ? cell : JSON.stringify(cell);
+  const people = {
+    viewer: () => viewer(),
+    "the anonymous visitor": (): Principal => ({
+      ...caller(["viewer"], "anonymous"),
+      id: "anonymous",
+    }),
+    "a reader under a row rule": (): Principal => ({
+      ...viewer(),
+      attributes: { countries: ["DK"] },
+    }),
+  };
+  it.each<[string, string, Record<string, unknown>, RegExp]>([
+    ["sha256", text, {}, hash],
+    ["null", text, {}, /^$/u],
+    ["constant", text, {}, /^\(masked\)$/u],
+    ["last4", text, {}, /^…/u],
+    ["deny", text, { aggregates: "deny" }, /^$/u],
+    ["sha256_number", number, {}, /^[1-9]\d{0,14}$/u],
+    [
+      "round",
+      number,
+      { round_step: 1000 },
+      /^-?\d*000(?:\.0+)?$|^0(?:\.0+)?$/u,
+    ],
+    ["year", day, {}, /^\d{4}$/u],
+  ])(
+    "shows no real value under the mask %s",
+    async (mask, field, more, masked) => {
+      const own = tagPolicy("fix3a_plain", "A person's own.", {
+        mask,
+        aggregates: "count_only",
+        ...more,
+      });
+      const [, name = ""] = field.split(".");
+      const shown: string[] = [];
+      let answers = 0;
+      await withNodes(
+        [
+          ...(field === text
+            ? []
+            : [
+                {
+                  id: `dbt_column:${field}`,
+                  kind: "dbt_column",
+                  name,
+                  attrs: { policy_tags: ["fix3a_plain"] },
+                },
+              ]),
+          {
+            id: `dimension:${channel}`,
+            kind: "dimension",
+            name: "channel",
+            attrs: {},
+          },
+          {
+            id: `dimension:${country}`,
+            kind: "dimension",
+            name: "shipping_country_code",
+            attrs: {},
+          },
+          // Its measure is listed, or its description would be trusted for
+          // nothing.
+          {
+            id: `model:${orders}`,
+            kind: "model",
+            name: orders,
+            attrs: {
+              measure_policy_tags: { number_of_orders: [] },
+              measure_policy_tags_own: {},
+            },
+          },
+          {
+            id: `dbt_model:${orders}`,
+            kind: "dbt_model",
+            name: orders,
+            attrs: {},
+          },
+        ],
+        [[`model:${orders}`, `dbt_model:${orders}`]],
+        async () => {
+          // The text column carries `pii` in every case of this file.
+          const policy =
+            field === text ? { ...own, tag: "pii" } : { ...sha256 };
+          const forms = ["round", "year", "sha256_number"].includes(mask)
+            ? [masked, hash]
+            : [masked];
+          const values = new Set(
+            (
+              await services(policy, [own]).queries.queryDataset(admin(), {
+                dataset,
+                aql: `explore { dimensions { v: ${field} } }`,
+              })
+            ).result.records.map(([value]) => plain(value)),
+          );
+          for (const [who, person] of Object.entries(people)) {
+            const ruled = who === "a reader under a row rule";
+            const rule: RowRule = {
+              field: country,
+              attribute: "countries",
+              table: `marts.${orders}`,
+              column: "shipping_country_code",
+            };
+            const { queries } = services(
+              policy,
+              [own],
+              false,
+              undefined,
+              engine,
+              undefined,
+              (id) => (ruled && id === dataset ? [rule] : []),
+            );
+            await migrator.query(
+              "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', $2::boolean, 'semantic_source_digest', $3::text) where id = $1",
+              [`dataset:${dataset}`, ruled, fixtureSemanticDigest()],
+            );
+            try {
+              for (const aql of shapes(field)) {
+                const answer = await queries
+                  .queryDataset(person(), { dataset, aql, limit: 200 })
+                  .catch((error: unknown) => {
+                    if (error instanceof ServiceError) return undefined;
+                    throw error;
+                  });
+                if (!answer) continue;
+                answers += 1;
+                const cells = answer.result.records
+                  .map((row) => plain(row.at(-1)))
+                  .filter((cell) => cell !== "null");
+                // A mask's own form first, then the values themselves: a
+                // number that is one by chance is not every number shown.
+                const real =
+                  cells.find(
+                    (cell) => !forms.some((form) => form.test(cell)),
+                  ) ??
+                  (cells.length > 1 && cells.every((cell) => values.has(cell))
+                    ? cells[0]
+                    : undefined);
+                if (real !== undefined) shown.push(`${who}: ${aql} => ${real}`);
+              }
+            } finally {
+              await migrator.query(
+                "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+                [`dataset:${dataset}`],
+              );
+            }
+          }
+          // The shapes are ones anfra runs: whoever may see it gets the values.
+          const { queries } = services(policy, [own]);
+          for (const aql of shapes(field))
+            await expect(
+              queries.queryDataset(admin(), { dataset, aql, limit: 5 }),
+              aql,
+            ).resolves.toBeDefined();
+        },
+      );
+      expect(shown).toEqual([]);
+      if (mask !== "deny") expect(answers).toBeGreaterThan(0);
+    },
+    120_000,
+  );
 });

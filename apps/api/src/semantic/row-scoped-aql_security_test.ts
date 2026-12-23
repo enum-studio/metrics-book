@@ -2,7 +2,7 @@ import { figureAql } from "@metrics-book/charts/page-queries";
 import { describe, expect, it } from "vitest";
 import { planFunctionOffList } from "./masked-plan.js";
 import { passthroughOffList } from "./passthrough.js";
-import { rowScopedExpression } from "./row-scoped-aql.js";
+import { raisingExpression, rowScopedExpression } from "./row-scoped-aql.js";
 
 // Security review, 6 December 2026. Two scans of caller AQL that run before
 // anfra compiles, and the plan check that runs on every compiled plan.
@@ -168,6 +168,41 @@ describe("the compiled plan check, for every plan", () => {
   });
 });
 
+describe("caller AQL that names a hidden measure", () => {
+  it("refuses a number a sum of could overflow, and what row rules refuse", () => {
+    const refused = (value: string) =>
+      raisingExpression(`explore { measures { n: ${value} } }`)?.construct;
+    expect(refused("sum(o.a) - 5")).toBe("-");
+    expect(refused("sqrt(o.total)")).toBe("sqrt(");
+    expect(refused("o | group(o.k) | select(o.k, o.total)")).toBe(undefined);
+    for (const number of ["1000000000000000", "9e37", "1e999"])
+      expect(
+        refused(`sum(case(when: o.total > 1, then: ${number}))`),
+        number,
+      ).toMatch(/^\d/u);
+    expect(refused("case(when: o.total > 999999999999999, then: 1)")).toBe(
+      undefined,
+    );
+    expect(refused("sum(o.a) > 0.0000001")).toBe("0.0000001");
+  });
+  it("lets a query declare a field first, and reads what it declares", () => {
+    const refused = (declared: string) =>
+      raisingExpression(`${declared} explore { measures { n: o.total } }`)
+        ?.construct;
+    for (const declared of [
+      "dimension o.page_segment_x = coalesce(o.channel, '');",
+      "dimension seg = coalesce(channel, ''); metric n = o.total;",
+    ])
+      expect(refused(declared), declared).toBe(undefined);
+    expect(refused("metric z = sqrt(o.total);")).toBe("sqrt(");
+    expect(refused("function z(o: model) = o.total;")).toBe(";");
+    // Only declarations: anfra answers the last of two queries.
+    expect(refused("explore { measures { n: o.k } };")).toBe(";");
+    expect(refused("metric z = o.k; o | select(o.k);")).toBe(";");
+    expect(refused("o.k == ';' metric matches = 'x'")).toBe("metric");
+  });
+});
+
 describe("caller AQL under row rules", () => {
   const refused = (aql: string) => rowScopedExpression(aql)?.construct;
   it("refuses the reproduced division oracle", () => {
@@ -179,6 +214,21 @@ describe("caller AQL under row rules", () => {
   });
   it.each([
     [`filters { ${lines}.qty % 2 == 0 }`, "%"],
+    // anfra ends the string at its first line's last quote; the rest is code.
+    [
+      `filters { ${lines}.code != 'x\\', 1 / case(when: ${lines}.code == "Q", then: 0, else: 1) > 0\n// ' }`,
+      "an unterminated string",
+    ],
+    // anfra decodes it, and writes it back as the line end it is.
+    [`filters { ${lines}.code != 'a\\u2028b' }`, "an unterminated string"],
+    // anfra takes the rest of each limit's line out before it reads the text.
+    [
+      `measures { m } limit: 5\n, filters { ${lines}.code != 'x\\', 1 / ${lines}.qty > 0 } limit: ' }`,
+      "limit:",
+    ],
+    // DuckDB casts qty beside it to a decimal with no room for it.
+    [`filters { ${lines}.qty > 0.0000001 }`, "0.0000001"],
+    [`filters { ${lines}.qty > ${"9".repeat(20)} }`, "9".repeat(20)],
     [`filters { ${lines}.qty * 2147483647 > 0 }`, "*"],
     [`filters { ${lines}.qty + 2147483647 > 0 }`, "+"],
     [`filters { ${lines}.qty - 1 > 0 }`, "-"],
@@ -255,6 +305,25 @@ describe("caller AQL under row rules", () => {
   });
   it("reads every filter inside an or group as it reads one alone", () => {
     const plain = { field: `${lines}.code`, operator: "is", values: ["a/b"] };
+    // anfra writes a number's value into the SQL as it stands.
+    for (const [value, held] of [
+      [`0.${"0".repeat(36)}1`, false],
+      ["9".repeat(37), false],
+      ["1e-37", false],
+      // Read in one pass: this took seconds when it was not.
+      [`${"9".repeat(99_999)}x`, true],
+      [`${" ".repeat(99_999)}x`, true],
+      ["1e3", true],
+      [`0.${"0000000000_".repeat(3)}1`, false],
+      ["12.5678901", true],
+      ["9".repeat(22), true],
+    ] as const)
+      expect(
+        rowScopedExpression("explore { measures { m } }", {
+          filters: [{ ...plain, values: [value] }],
+        })?.field,
+        value,
+      ).toBe(held ? undefined : "input.filters[0].values");
     const grouped = (filter: object) =>
       rowScopedExpression("explore { measures { m } }", {
         filters: [

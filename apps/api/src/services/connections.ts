@@ -72,6 +72,12 @@ const notFound = (own: boolean) =>
  * so its id is a digest of the person and the session, never the session id.
  * LIST makes the id and the revoke finds it by the same expression, written
  * out in both: semgrep refuses SQL text built from a variable.
+ *
+ * A grant of a restricted scope lasts an hour and has no refresh token, so it
+ * is listed from the row written when it was issued (oauth.ts, listHourGrant),
+ * for as long as the session it hangs on lives. A revocation names a person, a
+ * client and a session, so revoking any sign-in of the CLI ends every one the
+ * same session approved, this kind too.
  */
 
 const LIST = `
@@ -97,6 +103,15 @@ const LIST = `
   where r.client_id = $1 and r.session_id is not null and ($3::text is null or r.user_id = $3)
   group by r.user_id, u.email, r.client_id, o.name, r.session_id
   having bool_or(r.revoked is null and r.expires_at > now())
+  union all
+  select 'cli_' || t.id, 'cli', t.user_id, u.email, t.client_id, o.name, t.scopes,
+    t.created_at, least(t.expires_at, s.expires_at), t.created_at
+  from oauth_access_token t
+  join "user" u on u.id = t.user_id
+  join oauth_client o on o.client_id = t.client_id
+  join session s on s.id = t.session_id and s.expires_at > now() at time zone 'utc'
+  where t.client_id = $1 and t.expires_at > now() at time zone 'utc'
+    and ($3::text is null or t.user_id = $3)
   order by last_used_at desc limit $2`;
 
 const CREDENTIALS = `
@@ -349,13 +364,19 @@ export function createConnections(deps: {
             return await transaction(pool, async (db) => {
               const cli = id.startsWith("cli_");
               // Look up ownership before taking the person's issuance barrier.
-              // A CLI sign-in is found by the digest its id is.
+              // A CLI sign-in is found by the digest its id is, a grant for an
+              // hour by its row.
               const { rows } = cli
                 ? await db.query<{ user_id: string; session_id: string }>(
                     `select user_id, session_id from oauth_refresh_token
                    where client_id = $1 and session_id is not null
                    and ($3::text is null or user_id = $3)
                    and 'cli_' || left(encode(sha256(convert_to(user_id || ':' || session_id, 'UTF8')), 'hex'), 32) = $2
+                   union all
+                   select user_id, session_id from oauth_access_token
+                   where client_id = $1 and session_id is not null
+                   and ($3::text is null or user_id = $3)
+                   and 'cli_' || id = $2
                    limit 1`,
                     [CLI_CLIENT_ID, id, deps.ownerId ?? null],
                   )

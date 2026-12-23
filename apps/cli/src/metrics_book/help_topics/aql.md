@@ -184,7 +184,8 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
 - `masked_field_filter`: a policy tag hides this field from you, so you cannot
   filter on it. Remove the filter.
 - `masked_field_use`: select a masked field as a plain column, or use an
-  aggregate its tag allows, as `suggestion` says.
+  aggregate its tag allows, as `suggestion` says. A query that names a measure
+  its own tag hides from you may do no arithmetic of its own either.
 - `masked_field_denied`: leave the field out; its tag blocks it.
 - `masked_field_passthrough`: while a field is masked for you, no `sql_*`,
   `agg_*` or `ai_*` call is allowed. Use AQL functions.
@@ -198,7 +199,8 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
 - `row_scoped_expression`: under row rules, arithmetic, casts, comments,
   `matches`, and functions other than aggregates, date grains, metric
   modifiers, `case` and `coalesce` are refused. `like` and `ilike` take only a
-  quoted pattern with no backslash. Under a row rule no AQL that computes
+  quoted pattern with no backslash, and a number at most six decimal places
+  and 19 digits. Under a row rule no AQL that computes
   runs, whether you typed it or it came from a page or report in git. Filter
   with plain comparisons, and put the computation in a governed metric or a
   dbt model.

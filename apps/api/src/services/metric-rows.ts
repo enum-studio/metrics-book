@@ -266,7 +266,13 @@ export function createMetricRows(deps: {
       const firstAql = countedAql.length > AQL_MAX ? numberAql : countedAql;
       // One click is one read, whatever it takes to answer it.
       const prepaid = await openRead(principal);
-      const options = { responseSignal, requestId, prepaid, rowsBehind };
+      const options = {
+        responseSignal,
+        requestId,
+        prepaid,
+        rowsBehind,
+        fromGit: whole ? [] : [`part: ${part.number}`],
+      };
       const shownAs = whole ? "value" : "part";
       let masked: readonly string[] = [];
       let behind: readonly string[] | undefined;

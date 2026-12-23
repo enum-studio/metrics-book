@@ -3752,6 +3752,7 @@ export interface components {
         record_type: string;
         scale: number;
         split_by: string[];
+        waits_for_run: boolean;
       } | null;
       can_assign: boolean;
       follower_count: number;

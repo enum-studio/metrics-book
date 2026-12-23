@@ -138,6 +138,7 @@ Revisit BigQuery if any report needs a consistent snapshot across the switch win
 ## Keep recovery targets, and treat cleanup as separate work
 
 Retention keeps the last three recorded runs plus the newest non-empty run.
+On DuckDB a saved target's run replaces the run it was built on, so the three are three chains (`budgets.md`).
 It also protects the served marker's run and the run just published.
 Ownership checks gate deletion; cleanup failures are recorded after the passed publication.
 Prune examines dependencies only inside the configured project or database.
