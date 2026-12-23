@@ -22,7 +22,7 @@ const named = (grants: Readonly<Record<string, readonly GrantLine[]>>) =>
     .sort();
 
 describe("what an approval page says a grant opens", () => {
-  it("names every operation a command line token may call that changes something, reads for an admin or needs more than reading", async () => {
+  it("names every operation a command line token may call that changes something, reads for an admin or an operator, or needs more than reading", async () => {
     const { paths } = await generateOpenApiDocument();
     const opened: string[] = [];
     for (const [path, item] of Object.entries(paths))
@@ -39,12 +39,13 @@ describe("what an approval page says a grant opens", () => {
         if (operation.operationId === undefined || needs === undefined)
           continue;
         const extra = needs.filter((scope) => scope !== DATA_SCOPE);
-        const admin = path.startsWith("/api/v1/admin/");
-        if (method === "get" && extra.length === 0 && !admin) continue;
+        // Reads that a role opens, beyond what everyone's data roles do.
+        const byRole = /^\/api\/v1\/(?:admin|ops)\//.test(path);
+        if (method === "get" && extra.length === 0 && !byRole) continue;
         expect(extra.length, operation.operationId).toBeLessThan(2);
         opened.push(`${extra[0] ?? DATA_SCOPE} ${operation.operationId}`);
       }
-    expect(opened.length).toBeGreaterThan(70);
+    expect(opened.length).toBeGreaterThan(83);
     expect(named(CLI_GRANTS)).toEqual(opened.sort());
   });
 
