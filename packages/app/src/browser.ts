@@ -134,7 +134,8 @@ export type ReadAnswer = {
  * `records` also: `unauthenticated` (signed out), `query_failed` (refused, or too
  * many reads this minute), `internal_server_error` and `connection_failed`.
  *
- * `read` also: the codes of the API's refusal, such as `forbidden`,
+ * `read` also: `app_read_not_found` (the file names no such read, or the
+ * person lacks its permission) and the codes of the API's refusal, such as `forbidden`,
  * `rate_limited`, `invalid_body` and `unavailable`, with its message.
  */
 export class CallRefused extends Error {

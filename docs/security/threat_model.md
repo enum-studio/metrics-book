@@ -2167,7 +2167,8 @@ file and grants no read or write operation.
     and it is not the api's main pool) and nothing else. The sweep of counts a
     day old uses an index on `query_rate (window_start)`, so it does not scan
     the table. A valid key is counted under `api_key:<id>`, 120 requests
-    a minute, across every instance; over it the answer is 429 with
+    a minute, across every instance (an app's declared reads are counted apart, see "The
+    reads an app declares"); over it the answer is 429 with
     `Retry-After`. `last_used_at` is stamped at most once a
     minute. The roles come from the declaration at each request, and the audit
     `client_id` of its requests is `api_key:<id>`.
@@ -14708,8 +14709,18 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   (`MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS`, `MB_APP_READ_ROWS`). A read counts once
   for each dataset it reads, and each query also counts against the person's query rate.
   Every call, refused ones too, is counted for its caller at ten times the limit, before the
-  app is looked at. An app's server is counted for each person whose live token it holds, and
-  its other calls together. A minute's first refusal is recorded and no later one.
+  app is looked at. An app's server is counted for each person whose live token it holds, its
+  calls without a token together and those with a token that names nobody together. A minute's first refusal is recorded and no later one. A body or
+  header the route itself refuses reaches no count here and writes no `read_app` row; of an
+  API key's such calls only the ceiling below counts.
+  Two limits hold a server. Each person's: 300 calls and 30 queries a minute. The account's:
+  1200 calls a minute for all it reads for (`MB_APP_SERVER_READS_PER_MINUTE`, 120 to 12000),
+  the same count for an API key and a key pair. The person's is taken first, so their refused
+  calls past their own limit take nothing from the account's. One person's loop therefore does
+  not stop the app for the others, short of the ceiling below. The api refuses to start on a total under twenty times
+  `MB_APP_READS_PER_MINUTE`. A token that names nobody is counted apart and not in the total.
+  An API key's 120 a minute does not count declared reads; a key stops at ten times the
+  account's limit on this path, a ceiling on a flood that a loop of one person can reach.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the
   outcome. Each query has its own row besides.
@@ -14722,8 +14733,12 @@ Residual risks:
   its minute. The person's permission is checked on each.
 - A token is good for more than one read while it lives, up to 65 seconds with the clock
   leeway. There is no list of spent ones.
-- Signing out does not end a token already given. The person's roles, values and ban are read
-  again on each read, their session is not.
+- Signing out does not end a token already given: a server that holds it reads with it for at
+  most 65 seconds from when it was made (60 and the api's 5 of clock leeway). The person's
+  roles, values and ban are read again on each read and Cerbos is asked again, so a person who
+  is removed, banned or loses a role reads nothing more that the loss took away. Their session
+  is not looked at. A role from an identity provider's group is as fresh as the person's last
+  sign-in, as for their session.
 - A person who may open an app can tell a read they may not use from one that does not exist:
   the first answers 403 with the permission's words.
 - The service account's own numbers follow its roles. Give it the roles the app needs.

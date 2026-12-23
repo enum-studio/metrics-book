@@ -119,8 +119,12 @@ checked and not run.
   counts twice. Two apps together can still use it all.
 - **Refused calls are counted too,** at ten times that limit, and a minute's first refusal
   is recorded and no later one. So a loop cannot fill the audit log. An app's server is
-  counted for each person whose live token it holds, so one person's loop does not stop the
-  app for the others.
+  counted for each person whose live token it holds.
+- **The app's server has a total, taken after the person's count.** 1200 calls a minute for
+  one service account, with a key or a key pair: four people at their own limit of 300. A
+  person's calls past their own limit take nothing from it, so one person's loop does not
+  stop the app for the others, short of the key's ceiling of ten times the total. An API key's 120 a minute would have, so declared reads do not count
+  against it. Stops being right when an app serves more people at once than the total holds.
 - **`mb check` holds a read to a table's rules.** Every name exists, and each metric's
   dataset holds the rows and filters. It does not compile the AQL: a definition anfra
   refuses is refused where every other definition is.

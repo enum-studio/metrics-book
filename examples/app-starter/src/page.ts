@@ -8,7 +8,12 @@ const mb = connect({ stack: script?.dataset.stack ?? "" });
 const list = document.querySelector<HTMLUListElement>("#orders")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
 const again = document.querySelector<HTMLButtonElement>("#again")!;
+const numbers = document.querySelector<HTMLElement>("#numbers")!;
+const figures = document.querySelector<HTMLDListElement>("#figures")!;
+const note = document.querySelector<HTMLParagraphElement>("#note")!;
 const root = document.documentElement;
+/** The read of the project's numbers, as `reads` in the app's file names it. */
+const READ = "sales";
 /** The permissions in the words of the app's file, which the person can ask for. */
 let labels: Readonly<Record<string, string>> = {};
 
@@ -18,11 +23,11 @@ function showTheme(theme: Theme) {
 }
 mb.on("theme", showTheme);
 // A role can be given or taken while the page is open.
-mb.on("permissions", () => void load());
+mb.on("permissions", () => void show());
 
 again.addEventListener("click", () => {
   status.textContent = "Reading the orders.";
-  void load();
+  void show();
 });
 
 const NO_ANSWER = "The orders are not answering. Try again.";
@@ -60,6 +65,13 @@ const words = (error: unknown) =>
     ? error.message
     : NO_ANSWER;
 
+/** A day, as this person writes it. */
+const dated = (day: string) =>
+  new Intl.DateTimeFormat(root.lang, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(new Date(day));
+
 /** Text only: `textContent` draws what an order holds and never runs it. */
 function element(tag: string, text: string, className = "") {
   const made = document.createElement(tag);
@@ -71,10 +83,7 @@ function element(tag: string, text: string, className = "") {
 function drawn(order: Order, mayEdit: boolean) {
   const row = element("li", "", "order");
   const units = new Intl.NumberFormat(root.lang).format(order.units);
-  const day = new Intl.DateTimeFormat(root.lang, {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(new Date(order.expected));
+  const day = dated(order.expected);
   row.append(
     element("h2", order.product),
     element("p", order.supplier),
@@ -104,6 +113,41 @@ function drawn(order: Order, mayEdit: boolean) {
   return row;
 }
 
+/**
+ * The project's own figures, with this person's rows and masks. The app sends
+ * no query: its file names the metrics, and Metrics Book answers them.
+ */
+async function loadNumbers() {
+  try {
+    const answer = await mb.read(READ, { period: "last_30_days" });
+    // A read without `rows` answers one row.
+    const [row] = answer.rows;
+    figures.replaceChildren(
+      ...answer.columns.map(({ name, label }) => {
+        const figure = element("div", "");
+        const value = element("dd", row?.[name]?.short ?? "");
+        value.title = row?.[name]?.full ?? "";
+        figure.append(element("dt", label), value);
+        return figure;
+      }),
+    );
+    const days = answer.period
+      ? [`${dated(answer.period.from)} to ${dated(answer.period.to)}.`]
+      : [];
+    note.textContent = [
+      ...days,
+      ...answer.withheld.map(({ message }) => message),
+    ].join(" ");
+  } catch (error) {
+    // No such read for this person: the screen has the app's own alone.
+    if (error instanceof CallRefused && error.code === "app_read_not_found")
+      return;
+    figures.replaceChildren();
+    note.textContent = words(error);
+  }
+  numbers.hidden = false;
+}
+
 async function load() {
   again.hidden = true;
   try {
@@ -125,12 +169,15 @@ async function load() {
   }
 }
 
+/** Each half reads and fails on its own, so one never holds the other back. */
+const show = () => Promise.all([load(), loadNumbers()]);
+
 mb.ready.then(
   (opened) => {
     labels = opened.labels;
     showTheme(opened.theme);
     root.lang = opened.language;
-    void load();
+    void show();
   },
   (error: unknown) => {
     status.textContent = words(error);

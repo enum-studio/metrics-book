@@ -242,6 +242,7 @@ PROJECT_RESERVED_NAMES = (
     "MB_RECORD_READS_PER_MINUTE",
     # What an app's declared reads may take, likewise: calls, keys and rows.
     *("MB_APP_READS_PER_MINUTE", "MB_APP_READ_KEYS", "MB_APP_READ_ROWS"),
+    "MB_APP_SERVER_READS_PER_MINUTE",
     # The operator's caps on a public demo's reads, set the same way.
     *("MB_DEMO_PAGE_READS", "MB_DEMO_REQUESTS_PER_MINUTE"),
     "MB_DEMO_QUERIES_PER_MINUTE",

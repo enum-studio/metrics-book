@@ -2,6 +2,7 @@ import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
 import {
   ALERT_PREVIEW_MULTIPLE,
   APP_READ_KEY_LIMIT,
+  APP_SERVER_READ_LIMIT,
   APP_READ_LIMIT,
   APP_READ_ROW_LIMIT,
   APP_TOKEN_LIMIT,
@@ -44,6 +45,8 @@ export type Config = {
   recordReadsPerMinute: number;
   /** MB_APP_READS_PER_MINUTE: the queries one app's reads may run for one person in a minute. */
   appReadsPerMinute: number;
+  /** MB_APP_SERVER_READS_PER_MINUTE: the declared reads one app's server may send in a minute. */
+  appServerReadsPerMinute: number;
   /** MB_APP_READ_KEYS: the keys one app read may name. */
   appReadKeys: number;
   /** MB_APP_READ_ROWS: the rows one app read answers. */
@@ -110,6 +113,7 @@ export function loadConfig(
     appTokensPerMinute: readAppTokensPerMinute(environment),
     recordReadsPerMinute: readRecordReadsPerMinute(environment),
     appReadsPerMinute: readAppReadsPerMinute(environment),
+    appServerReadsPerMinute: readAppServerReadsPerMinute(environment),
     appReadKeys: readAppReadKeys(environment),
     appReadRows: readAppReadRows(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
@@ -600,6 +604,21 @@ export const readRecordReadsPerMinute = (environment: Environment) =>
 /** What an app's declared reads may take: a person's calls, the keys and the rows. */
 export const readAppReadsPerMinute = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READS_PER_MINUTE", APP_READ_LIMIT);
+export function readAppServerReadsPerMinute(environment: Environment) {
+  const total = readPerMinute(
+    environment,
+    "MB_APP_SERVER_READS_PER_MINUTE",
+    APP_SERVER_READ_LIMIT,
+  );
+  // A person may make ten times their reads in calls. A total under two of
+  // those lets one person's loop stop the app for everyone else.
+  const least = readAppReadsPerMinute(environment) * 20;
+  if (total < least)
+    throw new Error(
+      `MB_APP_SERVER_READS_PER_MINUTE must be at least ${String(least)}, twenty times MB_APP_READS_PER_MINUTE`,
+    );
+  return total;
+}
 export const readAppReadKeys = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READ_KEYS", APP_READ_KEY_LIMIT);
 export const readAppReadRows = (environment: Environment) =>

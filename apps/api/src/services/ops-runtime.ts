@@ -58,6 +58,8 @@ export function createOpsRuntime(deps: {
   audit: AuditLog;
   limiter: RateLimiter;
   catalog: DatasetCatalog;
+  /** MB_APP_SERVER_READS_PER_MINUTE; its default without one (auth/api-keys.ts). */
+  appServerReadsPerMinute?: number;
   admitWarehouseQuery?: () => Promise<void>;
   /** Derived from AUTH_SECRET: without it no stored compiled SQL is read back. */
   maskingKey?: Buffer | undefined;
@@ -243,7 +245,7 @@ export function createOpsRuntime(deps: {
   }, deps.healthIntervalMs ?? 5_000);
   interval.unref();
   const appDeps = {
-    apiKeys: apiKeyRuntime(credentialPool),
+    apiKeys: apiKeyRuntime(credentialPool, deps.appServerReadsPerMinute),
     engineHealth: () =>
       Promise.resolve({
         ok:
