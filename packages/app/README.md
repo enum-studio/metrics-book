@@ -37,6 +37,24 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 | `missing_permission` | 403 | The person does not hold `permission` |
 | `keys_unavailable` | 503 | The public keys of Metrics Book cannot be read. Nobody is let in, and the keys are asked for again after 5 seconds |
 
+### Columns on a page of the project
+
+A part under `provides` in the app's file is a few live columns that a table of a page shows beside its numbers. The person's browser asks your app for them, from your Metrics Book's origin, with a token for that one part. `provides` answers the whole request: the browser's preflight, the headers, the token, at most 200 keys.
+
+```ts
+const { provides } = metricsBook({ stack, origin });
+
+if (new URL(request.url).pathname === "/metrics-book/provides/on_order")
+  return provides(request, "on_order", async ({ person, keys }) => {
+    const orders = await openOrders(person.attributes, keys);
+    return Object.fromEntries(
+      orders.map((order) => [order.sku, { units: order.units }]),
+    );
+  });
+```
+
+Return rows by key, each column of the type the file declares: `text` and `decimal` as strings, `integer` and `bool` as they are, `date` as `"2027-01-08"`, `timestamp` as `"2027-01-08T10:42:00Z"`, or `null`. A key you were not asked about is dropped. The token's `use` is `part:on_order`: `person` refuses it, and `part(request, "on_order")`, which `provides` calls, refuses every other. `part` throws `Refused` as `person` does.
+
 ### Numbers on the server
 
 The app's file declares what it may read, under `reads`. Its server asks with the API key of the app's service account, and gets the answer a table in Metrics Book would have.
