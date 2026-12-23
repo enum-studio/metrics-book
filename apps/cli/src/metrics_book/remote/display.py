@@ -8,6 +8,8 @@ end early or forge the line's separators; numbers and booleans stay bare.
 
 import json
 import re
+import shutil
+import sys
 import unicodedata
 from collections.abc import Iterator
 
@@ -101,6 +103,56 @@ def visible(text: str, *, keep: str = "\n\t") -> str:
 def cell(value: JsonValue, *, table: bool = False) -> str:
     """Format one deterministic, bounded plain-terminal cell."""
     return _bounded(_parts(value, table=table, quoted=False), _MAX_CELL_CHARS)
+
+
+def _terminal_width() -> int | None:
+    """The columns of the terminal that shows the output, or None for a pipe."""
+    return shutil.get_terminal_size().columns if sys.stdout.isatty() else None
+
+
+def folded(text: str, *, first: str = "", rest: str = "  ") -> str:
+    """One line of text, folded before the terminal would break it.
+
+    A terminal's own break puts typed text at the edge, where the command's own
+    words stand. Each line after the first starts with `rest` instead. Breaks at
+    a space where there is one; a pipe gets the line whole.
+    """
+    width = _terminal_width()
+    if width is None:
+        return (first + text).rstrip()
+    lines: list[str] = []
+    prefix, start = first, 0
+    while True:
+        room = max(1, width - len(prefix))
+        end, space = start, None
+        while end < len(text):
+            room -= 2 if unicodedata.east_asian_width(text[end]) in "WF" else 1
+            if text[end] == " ":
+                space = end
+            if room < 0:
+                break
+            end += 1
+        if end == len(text):
+            lines.append((prefix + text[start:]).rstrip())
+            return "\n".join(lines)
+        # A character wider than the whole line still gets a line of its own.
+        stop = space if space is not None and space > start else max(end, start + 1)
+        lines.append((prefix + text[start:stop]).rstrip())
+        start = stop + 1 if stop == space else stop
+        prefix = rest
+
+
+def quoted_block(text: str) -> str:
+    """Text a person typed, whole: every line behind "> ", so none of its lines
+    reads as one of the command's own."""
+    return "\n".join(
+        folded(
+            "".join(_characters(line, table=False, quoted=False)),
+            first="> ",
+            rest="> ",
+        )
+        for line in text.replace("\r\n", "\n").split("\n")
+    )
 
 
 def literal(value: JsonValue) -> str:
