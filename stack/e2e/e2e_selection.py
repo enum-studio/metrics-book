@@ -3,7 +3,7 @@
 # Each case remains an xdist group inside its module's scheduled check.
 OWN_CASE_MODULES = ("test_own_source",)
 # Collection tests guard these counts when cases or warehouse coverage change.
-OWN_CASE_COUNTS = {"test_own_source": 12}
+OWN_CASE_COUNTS = {"test_own_source": 13}
 
 MODULE_WAREHOUSES = {
     "test_end_to_end": ("duckdb",),

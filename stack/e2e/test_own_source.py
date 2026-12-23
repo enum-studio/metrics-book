@@ -359,3 +359,42 @@ def test_own_pipeline_loads_and_fills_a_contract(build: Harness) -> None:
     )
     assert totals[0]["orders"] == 2
     assert Decimal(totals[0]["total"]) == Decimal("35.8023")
+
+
+def test_a_narrow_decimal_is_refused_by_mb_check(build: Harness) -> None:
+    add_awkward_source(build.project.parent)
+    path = (
+        build.project
+        / "models/marketing_base/staging"
+        / "stg_marketing_base__invented_ads_one_ad_spend.sql"
+    )
+    path.write_text(
+        path.read_text()
+        .replace("12.34", "12.345678")
+        .replace("decimal(18, 4)", "decimal(18, 2)")
+    )
+    build.dbt("build", "--select", "stg_marketing_base__invented_ads_one_ad_spend")
+    truncated = rows(
+        build,
+        "select cast(marketing_spend_excl_vat_eur as varchar) as spend "
+        "from {{ ref('stg_marketing_base__invented_ads_one_ad_spend') }}",
+    )
+    assert Decimal(truncated[0]["spend"]) == Decimal("12.35")
+    # The build fixture holds this project's dbt packages lock for the whole
+    # test, and mb check's SQL checks take that lock too; a copy has its own.
+    checked = build.project.parent.parent / "checked"
+    shutil.copytree(build.project.parent, checked, symlinks=True)
+    result = subprocess.run(
+        [str(MB), "check", "--only", "dbt_catalog", "--json"],
+        cwd=checked,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout
+    checks = json.loads(result.stdout)["checks"]
+    failed = [item for item in checks if not item["passed"]]
+    assert any(
+        "dbt" in item["name"] and "DECIMAL(18,2)" in item["output_tail"]
+        for item in failed
+    ), failed
