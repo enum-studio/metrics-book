@@ -100,6 +100,7 @@ beforeEach(() => {
 afterEach(() => {
   close();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const VISITS = { dataset: "shop", metric: "number_of_store_visits" };
@@ -897,10 +898,14 @@ it("opens a point beside the map with a way to its own page, and goes back", asy
 });
 
 it("reads nothing for a point whose page takes one value while the address holds two", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  const key = pageReadQuery("stores/3", {}, null, null).queryKey.slice(0, 3);
   const open = async (teams: string[]) => {
     const { client } = await show(VISITED, {
       address: `?team=${encodeURIComponent(JSON.stringify(teams))}`,
       seed: (each) => {
+        // The harness reads nothing by itself; the panel's read may start.
+        each.setQueryDefaults(key, { enabled: true });
         each.setQueryData(pageQuery("stores/3").queryKey, {
           ...PAGE,
           path: "stores/3",
@@ -923,7 +928,6 @@ it("reads nothing for a point whose page takes one value while the address holds
         ?.click();
       await Promise.resolve();
     });
-    const key = pageReadQuery("stores/3", {}, null, null).queryKey.slice(0, 3);
     const reads = () => client.getQueryCache().findAll({ queryKey: key });
     return {
       // The panel holds its read for the person: from here on it would start.
