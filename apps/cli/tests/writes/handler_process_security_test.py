@@ -884,7 +884,8 @@ def test_mb_actions_test_reads_a_refusal_as_the_sender_does(declared: Path) -> N
 def test_a_tests_answer_is_held_to_the_size_the_sender_reads(
     declared: Path, size: int, ends: str
 ) -> None:
-    handler_action(declared, "call('create_task', json={})")
+    # A run that returns nothing fails whatever was answered.
+    handler_action(declared, "call('create_task', json={})\nreturn action.done()")
     test_file(
         declared,
         responses=[{"operation": "create_task", "text": "x" * size}],

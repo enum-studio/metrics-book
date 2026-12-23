@@ -107,8 +107,9 @@ def test_a_get_reads_and_a_post_writes_unless_the_connection_says_otherwise(
     writing: list[str],
 ) -> None:
     operation(declared, method, **says)
+    # What narrows the call is another test's, for a read as for a write.
     action(declared, does="read")
-    assert codes(declared) == reading
+    assert [c for c in codes(declared) if c != "actions.unscoped"] == reading
     for does in ("create", "update", "delete"):
         action(declared, does=does, confirm=True)
         assert [c for c in codes(declared) if c != "actions.unscoped"] == writing
