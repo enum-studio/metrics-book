@@ -1,16 +1,14 @@
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
+import type { CountedTotals, Refused } from "../access/action-decide.js";
 import { typedValue } from "../access/action-question.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { pressHeld } from "./action-send.js";
-import { recordRefusal } from "./record-store.js";
+import { recordRefusal } from "./record-refusal.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
-type Refusal = { refused: ServiceError; reason: string };
-/** Each total of the action with this press in it, or why there is none. */
-export type CountedTotals =
-  Refusal | { refused?: undefined; totals: Record<string, number> };
+type Refusal = Pick<Refused, "refused" | "reason" | "by">;
 /** One request of a press or a batch: what was typed, and what its numbers count. */
 export type Counting = {
   typed: Readonly<Record<string, unknown>> | undefined;
@@ -100,7 +98,7 @@ function added(
     return { totals: additions(action, requests) };
   } catch (error) {
     if (!(error instanceof ServiceError)) throw error;
-    return { refused: error, reason: error.code };
+    return { refused: error, reason: error.code, by: "field" };
   }
 }
 
@@ -177,7 +175,7 @@ export function holdTotals(
         .safeParse(cause).success;
       if (!used) throw cause;
       const refused = pressHeld();
-      return { refused, reason: refused.code };
+      return { refused, reason: refused.code, by: null };
     }
   }
 
@@ -284,6 +282,7 @@ export async function totalsOfSend(
         `${action.name} counts in a total that this send has no part in.`,
       ),
       reason: "total_not_reserved",
+      by: "missing_value",
     };
   const same = now.totals.every(({ name, unit, amounts }) => {
     const row = rows.find(({ total }) => total === name);
@@ -297,6 +296,8 @@ export async function totalsOfSend(
         `${action.name} counts something else in a total than when this was sent.`,
       ),
       reason: "unit_changed",
+      // What it holds is no part of what the policy reads now.
+      by: "missing_value",
     };
   return {
     totals: totalsIn(action, (name) =>

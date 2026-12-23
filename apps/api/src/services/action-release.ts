@@ -1,20 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
 import type pg from "pg";
+import type { Submitted } from "../access/action-decide.js";
 import { databaseRolesForUser } from "../access/database-access.js";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { ProjectAccess } from "../access/project-access.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
-import {
-  type ActionDecision,
-  errorName,
-  type Submitted,
-} from "./action-decision.js";
+import { type ActionDecision, errorName } from "./action-decision.js";
 import { actionBinding } from "./action-send.js";
 import { totalsOfSend } from "./action-totals.js";
-import { checkFields } from "./actions.js";
-import { ServiceError } from "./query.js";
 
 const SCAN_MS = 2000;
 /** An answer older than this is thrown away, and the sender asks again. */
@@ -107,31 +102,34 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       (action.starts_from === "nothing") !== (send.entity_key === null)
     )
       return { reason: "action_changed" };
-    const ran = await decision.mayRun(principal, action, undefined, {});
-    const [dataset] = ran.datasets;
-    const about = dataset === undefined ? {} : { dataset };
-    if (!ran.all)
-      return {
-        reason: ran.run ? "dataset_not_queryable" : "run_not_allowed",
-        ...about,
-      };
-    try {
-      checkFields(action, send.fields);
-    } catch (error) {
-      if (!(error instanceof ServiceError)) throw error;
-      return { reason: "action_changed", ...about };
-    }
-    const may = await decision.maySubmit(
-      principal,
-      send.request_id,
-      action,
-      undefined,
-      ran.datasets,
+    const { made } = await decision.admit(
       {
-        fields: send.fields,
-        ...(send.entity_key !== null && { entity_key: send.entity_key }),
+        principal,
+        requestId: send.request_id,
+        action,
+        type: undefined,
+        again: true,
       },
-      () => totalsOfSend(pool, action, send),
+      {},
+      {
+        typed: () =>
+          Promise.resolve({
+            fields: send.fields,
+            ...(send.entity_key !== null && { entity_key: send.entity_key }),
+          }),
+      },
+    );
+    const [dataset] = made.datasets;
+    const about = dataset === undefined ? {} : { dataset };
+    if (made.refused !== undefined)
+      return {
+        // Its fields passed when it was pressed, so it is the action that changed.
+        reason: made.by === "field" ? "action_changed" : made.reason,
+        ...about,
+        ...(made.submitted && { submitted: made.submitted }),
+      };
+    const may = await decision.submit(made, () =>
+      totalsOfSend(pool, action, send),
     );
     // The policy may allow 1,000 of either currency, but the person pressed for
     // one. The row may say another now, and so may an action deployed since.
