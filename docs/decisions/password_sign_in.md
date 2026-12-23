@@ -198,10 +198,11 @@ An unused link also ends with the grant it was made with. `password_link`
 keeps the maker, the client and the session, and `password_link_live` looks
 for a revocation of them made after the link. That covers revoking the
 connection of `mb`, and Sign out everywhere, a new password or a suspension of
-the maker, which write a revocation that names no client: giving access back
-brings no link back. A link does not work either while its maker holds no role
-at all. An admin who only loses the admin role keeps the links they made. The hour of an `access:write` grant running out ends no link, or nobody
-could pass one on, and neither does an ordinary sign-out of the browser. After
+the maker, which write a revocation that names no client: lifting the
+suspension brings no link back. A link does not work either while its maker
+holds no role at all. An admin who only loses the admin role keeps the links
+they made. The hour of an `access:write` grant running out ends no link, or
+nobody could pass one on, and neither does an ordinary sign-out of the browser. After
 the hour the grant is no longer listed, so Sign out everywhere is what ends its
 links then, or a newer link for the same address. Links the operator prints on
 the server belong to no grant. The link is checked when it is used, not marked

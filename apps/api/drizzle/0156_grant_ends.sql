@@ -8,7 +8,8 @@ ALTER TABLE "oauth_revocation" ADD CONSTRAINT "oauth_revocation_scope_check" CHE
 --> statement-breakpoint
 -- A link ends with the grant it was made with (docs/decisions/password_sign_in.md):
 -- when somebody revokes that grant, or its maker signs out everywhere, sets a new
--- password, is suspended or loses all access. The hour of the grant running out ends no link.
+-- password or is suspended. It does not work while its maker holds no role. The
+-- hour of the grant running out ends no link.
 grant select, insert(user_id) on public.oauth_revocation to access_owner;
 --> statement-breakpoint
 grant create on schema public to access_owner;
@@ -18,8 +19,9 @@ set local role access_owner;
 create function public.password_link_live(link public.password_link) returns boolean
 language sql stable set search_path = pg_catalog, public, pg_temp as $$
   select link.used_at is null and link.revoked_at is null and link.expires_at > clock_timestamp()
-    -- A link the operator printed on the server names no session.
-    and (link.session_id is null or jsonb_array_length(public.access_person(link.created_by)->'roles') > 0)
+    -- The operator who prints a link on the server is no person here.
+    and ((link.session_id is null and not exists(select from public."user" u where u.id=link.created_by))
+      or jsonb_array_length(public.access_person(link.created_by)->'roles') > 0)
     and not exists(select from public.oauth_revocation r
       where r.user_id=link.created_by and r.revoked_at >= link.created_at
         and (r.client_id is null

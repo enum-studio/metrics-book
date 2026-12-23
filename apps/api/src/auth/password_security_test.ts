@@ -1338,6 +1338,20 @@ describe("a link and the grant it was made with", () => {
     );
     expect(rowCount).toBe(1);
     expect(await works(link)).toBe(false);
+    // One made before links named their sign-in is held to the same.
+    const client = await owner.connect();
+    try {
+      await client.query("begin");
+      await client.query("select lock_access_state()");
+      await client.query(
+        "update password_link set client_id = null, session_id = null where created_by = $1",
+        [id],
+      );
+      await client.query("commit");
+    } finally {
+      client.release();
+    }
+    expect(await works(link)).toBe(false);
   });
 
   it("ends when a revoke came while it was being made", async () => {

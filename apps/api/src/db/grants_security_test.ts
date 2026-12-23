@@ -2883,6 +2883,30 @@ it.each(["password_link", "password_credential"])(
   },
 );
 
+it("lets access_owner read revocations and name only the person of a new one, and no other role ask whether a link works", async () => {
+  await asRole("migrator", async (session) => {
+    const { rows } = await session.query<{ name: string }>(
+      `select attname as name from pg_attribute
+        where attrelid = 'public.oauth_revocation'::regclass
+          and attnum > 0 and not attisdropped
+          and has_column_privilege('access_owner', attrelid, attnum, 'insert')`,
+    );
+    expect(rows).toEqual([{ name: "user_id" }]);
+    const held = await session.query<{ privilege: string }>(HELD, [
+      "public.oauth_revocation",
+      PRIVILEGES,
+      "access_owner",
+    ]);
+    expect(held.rows).toEqual([{ privilege: "SELECT" }]);
+    const callers = await session.query<{ role: string }>(
+      `select rolname as role from pg_roles
+        where rolname in ('api_rw', 'jobs_rw', 'audit_writer', 'backup_reader', 'sync_grant_consumer', 'access_owner')
+          and has_function_privilege(rolname, 'public.password_link_live(public.password_link)', 'execute')`,
+    );
+    expect(callers.rows).toEqual([{ role: "access_owner" }]);
+  });
+});
+
 it.each(["kept_answer", "compiled_sql"])(
   "pins every runtime privilege on %s: the api keeps and drops rows, and backups only lock it",
   async (table) => {
