@@ -1904,7 +1904,7 @@ file and grants no read or write operation.
   and `/ops/` stand in a list in that test, kept by hand.
   `grant-scopes_security_test` sends an admin's ordinary sign-in to every
   operation the contract keeps for `access:write` and expects the refusal.
-- A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour
+- A grant of `access:write`, `ops:write`, `secrets:read` or `limits:write` lasts at most an hour
   and is a signed token with no refresh token. The transaction that issues it
   also writes a row in `oauth_access_token`, so an admin's list of connections
   and "My connected apps" show it until it or its browser session ends. A grant
@@ -14368,3 +14368,54 @@ Tests: `map_tiles_security_test.py`, `map_tiles_fetch_security_test.py` and
 `access/map-tile-path.test.ts`, `http/anonymous-tiles_security_test.ts`,
 `http/anonymous-limits_security_test.ts`, `auth/impersonation_security_test.ts`
 and `db/grants_security_test.ts` (api).
+
+## AI spending limits, 23 December 2026
+
+A project that turns Ask AI on in `stack.yml` (`ask_in_search`) has limits on
+what it spends on AI (`docs/specs/2026-12-23-ask-in-search.md`, decision 10).
+No model is called yet: this section covers the limits and what is held against
+them. Without the block, the limit routes are not mounted and search spends as
+before.
+
+- Spending money is the harm. The limits are the only brake a project has
+  inside the stack, so raising one is treated like an access change.
+- Who may change one: a person who manages access, in their own browser session
+  or through `mb` with a `limits:write` grant of at most one hour with no
+  refresh. A read login, an `access:write` grant, a connector, a declared app, a
+  service account and an admin viewing as someone else are refused, and the
+  refusal is audited. A process using that person's grant can raise a limit for
+  the grant's hour; the audit names the person.
+- The database decides, not only the api. `api_rw` reads the two tables and
+  writes neither. `ask_in_search_limit_apply`, owned by `access_owner`, checks a
+  live administrator session itself, refuses an amount outside 0 to USD 10,000
+  through the table's check, and writes the value before and after to
+  `audit_event` in the same transaction.
+- `ask_in_search_reserve` checks the person's limit and the project's month and
+  day and holds the most a call can cost, under one row lock, so calls at the
+  same time cannot pass a limit that one call alone could not. A call that
+  times out or reports no usage keeps its hold. A missing limit row refuses.
+- What `api_rw` can still do: call reserve and settle with any person and any
+  amount. A compromised api can fill the ledger until everyone is refused, or
+  settle held calls at 0 and so spend past a limit; it also holds the provider
+  key, so the provider's own spend limit is the brake that does not depend on
+  it. `ask_in_search_limit_apply` asks for a live administrator session but
+  cannot tell who is at the other end, so a compromised api can change a limit
+  in the name of an administrator who is signed in; the audit shows the change.
+- A search embedding is checked against the project's limits and holds nothing,
+  so searches at the same moment can pass a limit by their own small cost. At a
+  limit a search matches on words and sends nothing. The index the `catalog` job
+  builds is counted and never stopped; `ops` budgets still cover it.
+- Anyone who may search can spend. So only the first 500 characters of a search
+  text are embedded, and search's embeddings get at most a fifth of the
+  project's day and month. What remains: one person searching at the rate limit
+  can use that fifth, in minutes with text that takes many tokens, and search
+  then matches by words for everyone until the day turns, or, after about ten
+  such days, until the month turns. Ask AI goes on.
+- The jobs role removes nothing from the ledger but through
+  `ask_in_search_forget`, which takes rows older than 90 days only, so it cannot
+  open a limit. `ask_in_search_reserve` refuses a transaction stricter than read
+  committed, which would not see what was held while it waited.
+- What is stored: per call the person's id, provider, model, token counts, cost,
+  purpose and request id, never the question's text, kept 90 days. A person
+  reads only their own total. An administrator reads totals per person, by
+  email.

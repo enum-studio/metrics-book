@@ -48,6 +48,8 @@ describe("a service token narrowed to one role", () => {
     "session:role:viewer session:role:admin",
     "secrets:read",
     "session:role:admin secrets:read",
+    "limits:write",
+    "session:role:admin limits:write",
   ])("refuses %s without issuing a token", async (scope) => {
     const w = await enrolled({ roles: ["viewer", "admin"] });
     const response = await w.token(undefined, {

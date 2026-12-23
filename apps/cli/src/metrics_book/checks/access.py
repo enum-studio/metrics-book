@@ -432,6 +432,14 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 "Anonymous projects must declare no search provider",
                 "Remove search from stack.yml or remove access/anonymous.yml.",
             )
+        if "ask_in_search" in stack:
+            refuse(
+                "anonymous_not_sample_project",
+                "ask_in_search",
+                "present",
+                "Anonymous projects must not turn Ask AI in search on",
+                "Remove ask_in_search from stack.yml or remove access/anonymous.yml.",
+            )
     except (ProjectError, TemplateError, OSError, ValueError) as error:
         refuse(
             "anonymous_not_sample_project",

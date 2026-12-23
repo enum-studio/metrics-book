@@ -174,6 +174,7 @@ export default function Settings() {
             anonymous || person.data.may_admin,
             anonymous,
             person.data.may_open_secrets === true,
+            person.data.ask_in_search === true,
           ).map(({ heading, pages }) => (
             <SettingsGroup
               key={heading}

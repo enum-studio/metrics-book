@@ -1244,6 +1244,66 @@ mb alerts unmute ALERT_ID --json
 
 `usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
+## ask
+
+### ask limits
+
+#### `mb ask limits set`
+
+Change the limits of AI spend using an administrator's limits:write grant.
+
+**Usage**
+
+```text
+mb ask limits set [OPTIONS]
+```
+
+**Options**
+
+- `--project-day VALUE`: The project's limit a day: a USD amount from 0 to 10000 with at most 6 decimals, or none.
+- `--project-month VALUE`: The project's limit a month: a USD amount from 0 to 10000 with at most 6 decimals, or none.
+- `--person-month VALUE`: What each person may spend a month: a USD amount from 0 to 10000 with at most 6 decimals, or none.
+- `--person VALUE`: The email of one person, with --month.
+- `--month VALUE`: That person's own limit a month: a USD amount from 0 to 10000 with at most 6 decimals, or none; default removes it.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ask limits set --project-month 25 --dry-run
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+
+#### `mb ask limits show`
+
+Read the limits of AI spend and what has been spent, as an administrator.
+
+**Usage**
+
+```text
+mb ask limits show [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb ask limits show --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `usage`.
+
 ## auth
 
 ### `mb auth login`
@@ -2909,7 +2969,7 @@ mb login [OPTIONS]
 - `--web`: Open the verified approval page in the system browser. Default: `false`.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
-- `--scopes VALUE`, `--scope VALUE`: Request ops:write, access:write or secrets:read separately, with fresh device approval. Each lasts at most one hour.
+- `--scopes VALUE`, `--scope VALUE`: Request ops:write, access:write, secrets:read or limits:write separately, with fresh device approval. Each lasts at most one hour.
 
 **Example**
 
