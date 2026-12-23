@@ -29,6 +29,7 @@ touching the others:
 | **Use ours** | nothing | everything |
 | **Turn it off** | `off: true` | the rest of the screen closes up around it |
 | **Tune it** | `settings:` | the part, and every later fix |
+| **Style it** | a class of its own in `styles.css`, [designed](2026-12-18-page-layouts.md), not built | the part, its words and behaviour, and every later fix |
 | **Draw it** | `template: <its own script>` | the data, access, behaviour, words and tests |
 | **Put a screen of its own there** | `screen: {page: ...}`, an HTML app or an app | the navigation, access and address around it |
 

@@ -13,6 +13,11 @@ a page file ever says about style. `mb check` guards the stylesheet: tokens for
 every value a token exists for, the project's own classes only, and nothing that
 reaches what a reader relies on to know what they are looking at.
 
+A layout says **where** a part stands. **Who** draws a part is `parts:` in
+`shell.yml`, as in [Parts and templates](2026-12-23-parts-and-templates.md). A
+layout file therefore never has a key `parts:`; what it sets of a part is under
+`settings:`.
+
 Moving a part to another row, putting the tabs beside the title, setting a
 summary beside the sections or giving a row of tiles a look of its own becomes a
 pull request to the project. A new kind of part, or a part that behaves
@@ -102,7 +107,7 @@ styling (`docs/design/brand.md`).
 |---|---|---|---|
 | 1 | One block fills the window (`layout: fill`, #725, #719) | a new page key, `fill-page.css` (311 lines), branches in `page.tsx` and `content.tsx` for the bar, the questions sheet and Add to your space, a `mb check` rule | Yes. The core's `fill` layout is a file: one bar row, a body that scrolls inside its block. Which kinds of block can draw at window size stays the core's, since that is how a block draws |
 | 2 | A street map opens on every point (`opens: everywhere`, #724) | the map computes bounds over all points | No. It is what a block does, not where it sits. It stays a block option, as it is now |
-| 3 | Filters above the page heading (#735) | the order of `controls` and `<header>` in `content.tsx`, the period first order and the dates in `filter-bar.tsx`, 42 lines of `dashboard.css` | Yes: the order of two rows, and `filters: {order: period_first}` |
+| 3 | Filters above the page heading (#735) | the order of `controls` and `<header>` in `content.tsx`, the period first order and the dates in `filter-bar.tsx`, 42 lines of `dashboard.css` | Yes: the order of two rows, and `filters: {period_first: true}` |
 | 4 | Actions and freshness move into the filter row, `+ Filter` back (#761) | `page.tsx` (88 lines), `dashboard.css` (77), `page-head.css` (39), the freshness chip | Mostly. Moving the actions and the freshness into the controls row, and icons below a width, are a row and a part option. The new chip and its tooltip are a component, built once in the core. `+ Filter` was a page's `filters:` list, already project data |
 | 5 | A shorter header, title and tabs on one row (with #761) | `page-head.css` | Yes: `start: [title, tabs]` |
 | 6 | A map with a list beside it | the list over the map is inside the map block (`city.tsx`, `sheet.tsx`), with `layout: fill` | Partly. A table beside a map is a body with two columns. A list that follows what the map shows is the block's own behaviour |
@@ -139,7 +144,7 @@ Its file stem is its name, as with every other definition. A layout has:
 - `body`: how the sections are laid out: whether the page or the block scrolls,
   and one to three columns.
 - `below`: what stands under the body. Today only the questions.
-- `parts`: options for each part (L4).
+- `settings`: options for each part (L4).
 - `phone` and `tablet`: what changes below 1024 and below 640.
 - `extends`: another layout this one starts from, the core's or the project's.
 
@@ -156,7 +161,7 @@ top:
 body:
   scroll: page
 below: [questions]
-parts:
+settings:
   freshness: { size: icon }
   actions: { labels: auto }
 tablet:
@@ -180,7 +185,7 @@ phone:
       start: [title]
     - row: tabs
       start: [tabs]
-  parts:
+  settings:
     actions: { labels: icons, counts: hidden }
 ```
 
@@ -242,7 +247,7 @@ Why this shape:
   375 a phone, 768 a tablet, 1280 and 1920 a desktop. The base of the file is the
   desktop, where an author looks first. `tablet` changes the desktop, and `phone`
   changes the tablet. A `top` given at a width replaces the whole `top`, and
-  `parts` merges one option at a time, so what a width says is all there is to read.
+  `settings` merges one option at a time, so what a width says is all there is to read.
   Finer steps stay inside a part, such as the comparison dates in the period chip
   from 1280, because they are about the part's own room.
 - **The widths are the window's, not the page's own.** Every other width rule of
@@ -268,7 +273,7 @@ Why this shape:
   row writes that row. A layout extends one that extends nothing, so an agent
   reads at most two files to know a page. The two files merge key by key before
   the widths are worked out: `top`, `body`, `below`, `top_bar` and each width's
-  own keys come from the child where it sets them, and `parts` merges one option
+  own keys come from the child where it sets them, and `settings` merges one option
   at a time. So a child that writes only a desktop `top` keeps its parent's
   `tablet` and `phone` changes, and `mb layouts show` prints the result.
 
@@ -464,6 +469,9 @@ control already says it is in.
 | `pointer-events`, `user-select` | stops a control from working | none |
 | `animation*`, `@keyframes` | moves on its own | `transition` with a motion token |
 | a negative margin | pulls a box over its neighbour | `gap` or the row's groups |
+| `!important` | beats what the core holds for the chips and the sealed elements | none: a project class already wins over the kit |
+| `calc()`, `min()`, `max()`, `clamp()` | reaches any size from a token, off the screen or down to nothing | the token itself, or a layout's rows and columns |
+| `outline-width`, `outline-offset` other than the focus tokens | an outline is painted over what stands beside it | `border` or `box-shadow` |
 
 **Other rules.**
 
@@ -503,7 +511,7 @@ a project class on a parent either.
 | A withheld figure (`withheld: true`) and its words | it says a number exists and is kept from this reader |
 | A failed or refused block's notice, and `PageFailureNotices` | it says the page is incomplete |
 | The freshness part's content | it says the numbers may be late |
-| The filter chips, `+ Filter` and the filter line of an export | they say what the numbers are filtered to; the row around them is styleable, the chips are not |
+| The filter line of an export | it says what the numbers are filtered to |
 | A figure's `where` words and a table's `All dates` note | they say a number is a part, not the whole |
 | Dialogs and sheets: Export, Present, a metric's sheet, the questions sheet | they are the core's controls |
 
@@ -523,6 +531,35 @@ This is a guard against mistakes and a clear line in review, not a sandbox
 against a person who controls the project's repository: that person already
 writes the page's metrics and descriptions. The threat model gets one entry for
 it (L7).
+
+#### The filter chips
+
+A project may give the chips a look of its own: colour, border, radius, spacing,
+font and icon size. Nothing may hide or falsify one. The host draws them, so each
+filter's words stand once and no filter can be left out. `+ Filter` and Clear
+filters are chips here. Three things keep it:
+
+1. **`mb check` refuses** what hides or falsifies anywhere in the file (the table
+   above).
+2. **The core holds a floor the file cannot lower.** It is unlayered, so it wins
+   over the project's layer whatever the selector. A chip and all it holds stay
+   displayed, visible, opaque and unclipped, in its place, above what a
+   neighbour paints, and as wide and high as its words need: no maximum or fixed
+   size. Margin is 0, since spacing is the chip's padding and the row's gap. Line
+   height is at least 1.2, letter spacing at least 0, and no line runs through
+   the words. No pseudo-element adds text.
+3. **Ink and ground are two custom properties,** `--mb-chip-ink` and
+   `--mb-chip-ground`, and the floor reads nothing else: `color` and a
+   background on a chip do nothing. A rule that sets one of the two sets both,
+   and `mb check` measures the pair at 4.5:1 or better in light and dark
+   (`styles.contrast`).
+
+The icons take `--mb-chip-icon-size`, never under 12 px. The hooks are
+`[data-mb-chip]`, `[data-mb-chip-name]` and `[data-mb-chip-value]`. The browser
+test of a hostile stylesheet loads the file without `mb check` and hides a chip
+each way: `display`, `visibility`, `opacity`, `clip-path`, moved off the screen,
+its words replaced, and ink on ground under 4.5. Each chip stays readable with
+its own words.
 
 #### What becomes a public contract
 
@@ -581,12 +618,17 @@ part also takes `class:`.
 |---|---|---|
 | `title` | the `h1`, its (?) with the hint, the subtitle and `about`; on an entity page the crumb, the name, the switcher, the status and the facts | `size: title \| heading`; `subtitle: hint \| line` (on paper it is always a line); `crumb: above \| inline`; `facts: line \| inline` (on a line, an entity page's facts fill the title's row, so tabs placed beside the title take the line under it) |
 | `tabs` | the family's sub pages | none |
-| `filters` | the chips, `+ Filter`, Clear or Reset filters | `order: period_first \| as_listed`; `name_when_stuck: true \| false` |
+| `filters` | the chips, `+ Filter`, Clear or Reset filters | `period_first: true \| false` (false draws the chips as the page lists them); `name_when_stuck: true \| false` |
 | `views` | the reader's saved views, Save view | none |
 | `freshness` | how fresh the page's inputs are | `size: chip \| icon` (`icon` as the page draws it today: the clock or the warning alone, its words in the tip on hover and focus, the list on a press; `chip`: the clock and a word, or the warning alone when inputs are late, not drawn yet) |
 | `actions` | the page's buttons: its members below | `labels: words \| icons \| auto` (`auto`: words from 1536); `counts: shown \| hidden` |
 | `questions` | the page's questions | placed in `below`, or left out: then a sheet opened from the actions |
 | `sections` | the body | placed by `body`, never in a row |
+
+**A page's part cannot be turned off.** Every part is placed at every width, the
+questions excepted. `off: true` under a part's settings is refused in the words
+`shell.part_choice` uses for the navigation: what the part takes, and what to do
+instead.
 
 #### The actions are bricks
 
@@ -631,7 +673,9 @@ data, as now.
 - **The page answer carries the layout, resolved, and the classes.** `layout`
   stays the name, so a client reading `"fill"` keeps working. A new field,
   `layout_definition`, holds the layout with `extends` applied, the three widths
-  written out, and each row's, column's and part's `class`. Each section and
+  written out, and each row's, column's and part's `class`. It uses the file's
+  words, `settings` and `period_first`; a client that read `parts` and
+  `filters.order` reads the new keys, which the release notes say. Each section and
   block keeps the `class` its file gives. `mb build` resolves it into the page
   catalog as it resolves `finest_grain`, so the api reads no project file and the
   browser reads no core file.
@@ -676,15 +720,17 @@ Files are the interface; commands are a faster way to read and write them.
 |---|---|
 | `mb layouts --json` | each layout, the core's and the project's, with its source, what it extends and how many pages use it |
 | `mb layouts show NAME --json` | the layout resolved, the three widths written out, each part's options with its default marked |
-| `mb layouts copy NAME --as NEW [--dry-run]` | writes `layouts/NEW.yml` from a core layout, with `extends` and nothing else, so the copy starts as a change of one row |
-| `mb layouts preview NAME --png DIR [--theme light\|dark]` | wireframes at 1920, 1280, 768 and 375 from the files alone, each part a labelled box in the project's colours: four PNGs an agent reads in a second, with no stack |
+| `mb layouts new NAME --extends CORE [--dry-run]` | writes `layouts/NAME.yml` with `extends` and nothing else, so it starts as a change of one row and keeps the core's later fixes. It is not `copy`: `mb shell template copy` makes a copy that stops getting them |
+| `mb page preview PATH --width N` | the page as the dev stack draws it at that width |
+| `mb shell parts` | each part a project can choose, the pages' layouts among them: which there are, and what each page uses |
 | `mb styles --json` | each class the stylesheet defines, where it is used, and the `styles.overrides_kit` notes |
 | `mb help styles` | the rules of L3 and the contract names at the pinned core version |
 | `mb page list --json` | gains each page's `layout` and `layout_from` (`page`, `group:<title>`, `shell` or `core`) |
 
-A class's look is proved on a real render: the dev stack, as `mb help preview`
-says (`mb dev up`, then every touched screen at the four widths, light and dark).
-`--width` on `mb page preview` follows in the slice that builds previews.
+A layout's and a class's look are proved on a real render: the dev stack, as
+`mb help preview` says (`mb dev up`, then every touched screen at the four
+widths, light and dark). There are no wireframes from the files alone: a second
+renderer can disagree with the app.
 
 `mb check` refuses, each with `code`, `field`, the value, the rule and a
 `suggestion` that passes (the stylesheet's codes are in L3):
@@ -696,6 +742,7 @@ says (`mb dev up`, then every touched screen at the four widths, light and dark)
 | `layouts.part_missing` | a width where a part is not placed (the questions excepted) | the row to add it to |
 | `layouts.part_twice` | a part placed twice at one width | the place to keep |
 | `layouts.option` | an option a part does not have, or a value it does not take | the options and their values |
+| `shell.part_choice` | `off` under a part's settings | what the part takes instead |
 | `layouts.sticky_twice` | two sticky rows | which to keep |
 | `layouts.extends` | `extends` that names nothing, or a layout that extends another | the core layout to extend |
 | `layouts.column_unknown` | a section's `in` that the page's layout has no column for | the columns it has |
@@ -718,8 +765,8 @@ house's words:
 > title, tabs, filters, saved views, freshness, actions and questions in rows
 > above the sections, and the sections in one to three columns, for the desktop,
 > `tablet` (below 1024) and `phone` (below 640). Start from
-> `mb layouts copy standard --as <name>`, change only what differs, and read
-> `mb layouts preview <name> --png <dir>`. A section goes in a column with
+> `mb layouts new <name> --extends standard`, change only what differs, and look
+> with `mb page preview <path> --width <px>`. A section goes in a column with
 > `in: <column>`. A look of your own is a class in `styles.css`, given with
 > `class: <name>` on a page, section, block, row, column or part: tokens for every
 > value, your own class in every selector, and nothing that hides, moves over or
@@ -785,6 +832,28 @@ a contract name of L3 changes, `mb upgrade` rewrites it (L3).
   names a different layout.
 - **Script, and CSS anywhere but `styles.css`.**
 
+### L10. Later: a filter bar a project draws itself
+
+Its own step after the slices above, not to be built before it is asked for. A
+project's script draws the bar in a sandboxed frame, chosen with
+`parts.filters.template` in `shell.yml`, as the navigation's is. A layout still
+says where it stands. Two things differ from the navigation:
+
+1. **The host says the truth itself.** It cannot see what a frame drew, so no
+   check can stop a drawing leaving out an active filter or wording it wrongly.
+   While a project's bar stands, the host draws its own line of the applied
+   filters beside it, in the words of an export's filter line. Those words then
+   stand twice. Ours needs no line, since the chips are the line.
+2. **The drawing draws the chips only.** The value lists, the date choices and
+   `+ Filter` stay ours and open on a press, as search does from the
+   navigation. Whole value lists never enter a frame, which can send out what it
+   knows in host names. The chosen values do, and the threat model says so.
+
+It needs a contract and its rules file (`packages/parts/filters.yml`), the
+navigation's frame made general, a height that follows the drawing since the bar
+wraps, rules in the preview, `mb shell template new`, checks, the threat model
+and a security review.
+
 ## Four layouts, with the page each draws
 
 ### 1. Today's standard page
@@ -825,9 +894,9 @@ top:
 body:
   scroll: block
 below: []
-parts:
+settings:
   title: { size: heading, crumb: inline, facts: inline }
-  filters: { order: as_listed, name_when_stuck: false }
+  filters: { period_first: false, name_when_stuck: false }
   freshness: { size: icon }
 tablet:
   top_bar: [actions.save]
@@ -844,7 +913,7 @@ phone:
       class: mb-bar
       scroll: sideways
       start: [filters, views, freshness]
-  parts:
+  settings:
     actions: { labels: icons, counts: hidden }
 ```
 
@@ -899,7 +968,7 @@ top:
     end: [freshness, actions]
   - row: heading
     start: [title, tabs]
-parts:
+settings:
   freshness: {size: chip}
   actions: {labels: auto}
 tablet:
@@ -924,7 +993,7 @@ phone:
       start: [title]
     - row: tabs
       start: [tabs]
-  parts:
+  settings:
     actions: {counts: hidden}
 ```
 
@@ -1020,8 +1089,11 @@ sections:
 
 ## Build, in slices
 
-Each slice is its own pull request, and each changes nothing a reader sees until
-the slice that says so.
+Each slice is its own commit on `feature/apps`, and each changes nothing a
+reader sees until the slice that says so. Slice 1 is built. Slice 2 is built in
+part: the rows' `start`, `middle` and `end`, a row for `views` or `freshness`,
+`mb-bar` in the kit, the public hooks and seals and the measured top band are
+not. **The order from here is: the rest of 2, then 3, 5 and 4.**
 
 1. **The core's layouts as data.** `standard` and `fill` as files in a new
    `packages/layouts`, as #761 left the pages, copied into the CLI's assets with a
@@ -1050,14 +1122,15 @@ the slice that says so.
    page schema, `tiles: {per_row}` with both tile rules reading it, and the note
    `pages.block_part_dropped`.
 4. **The project stylesheet.** The parser and the rules of L3 in `mb check` and
-   `mb build`, the served `/brand/project.css` in its layer and scope, the shell
+   `mb build`, the filter chips' floor and hooks, the served `/brand/project.css` in its layer and scope, the shell
    answer's `styles`, the contract list and its version, the sealed elements'
    inherited values, the browser test of a hostile stylesheet, and
    `docs/design/brand.md`, which then says custom CSS lives in `styles.css` alone,
    under these rules, and nowhere in the brand. Security review and the threat
    model entry.
-5. **The commands and the previews.** `mb layouts`, `show`, `copy`, `preview`,
-   `mb styles`, `mb help styles`, and `--width` on `mb page preview`.
+5. **The commands.** `mb layouts`, `show`, `new`, the layouts in
+   `mb shell parts`, and `--width` on `mb page preview`. `mb styles` and
+   `mb help styles` come with slice 4, which makes the file they read.
 6. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
    pages guide, `docs/decisions/pages.md` (One block can fill the window becomes one
    paragraph pointing here), and `layouts.core_changed`.
@@ -1073,9 +1146,8 @@ the slice that says so.
 - **The body's columns go with slice 3.** It adds `in`, `class` and
   `two_thirds` to the page schema, and the web app has to draw them.
 - **Slice 4 needs slice 3's `class`**, and a security review.
-- **Slice 5 has parts to reuse:** the parser in
-  `apps/cli/src/metrics_book/kit/css.py` for `mb styles`, and resvg, which the
-  brand icons already draw with, for the previews.
+- **`mb styles` has a parser to reuse:**
+  `apps/cli/src/metrics_book/kit/css.py`.
 - **A project's layout can leave a part out of every row.** The web app puts it
   last; `layouts.part_missing` has to refuse that before projects write layouts.
 - **`mb-bar` on a page that scrolls is not one slim bar.** Make it work or
@@ -1095,6 +1167,16 @@ Agreed with Martin and the coordinating session on 18 December 2026:
 - Sections, not blocks, go in columns (L2).
 - A project stylesheet of its own classes, in place of token recipes (L3, from
   Martin).
+
+Decided 23 December 2026:
+
+- A layout says where a part stands, and `parts:` in `shell.yml` who draws it,
+  so a layout's options are `settings:`.
+- `period_first: true | false` replaces the filters' `order`.
+- `mb layouts new NAME --extends CORE`, not `copy`.
+- No wireframes: a layout is looked at with `mb page preview --width`.
+- The filter chips take a project's CSS, over a floor that keeps them readable
+  (L3). A bar a project draws comes later, as L10 says.
 
 ## Open decisions, with the recommendation
 
