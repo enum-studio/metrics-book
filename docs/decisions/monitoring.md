@@ -31,6 +31,9 @@ receivers at debug level. Every run also checks rejected delivery and private
 secret files for email, Slack and webhook. URL failure redaction and the echo
 residual at default level, plus successful delivery, remain measurements at
 v0.34.1 rather than checks on every run.
+The pinned version is v0.35.1. A review of its source on 23 December 2026 found
+the same redaction and no new line that logs a private URL or a password. It has
+not been measured yet.
 
 Keeping Slack and webhook is acceptable while webhook endpoints are under
 operator control and do not echo paths in error responses. It stops being
@@ -120,8 +123,9 @@ authentication except for health. Its server environment maps
 VICTORIAMETRICS_PASSWORD to httpAuth_password. VICTORIAMETRICS_ADMIN_KEY maps
 to snapshotAuthKey, forceMergeAuthKey, forceFlushAuthKey,
 search_resetCacheAuthKey, reloadAuthKey, pprofAuthKey, flagsAuthKey,
-configAuthKey and deleteAuthKey. These exact flags were checked against the
-pinned v1.154.1 image. Only VictoriaMetrics receives the admin key; no client
+configAuthKey and deleteAuthKey. These exact flags were measured on the
+v1.154.1 image. In the source of v1.159.0 they cover the same endpoints. From
+v1.158.0 an endpoint that changes something refuses a GET, so our checks post. Only VictoriaMetrics receives the admin key; no client
 needs any administrative endpoint or deletes series. The API and both jobs
 pushes send the Basic header, and vmalert's datasource, remoteWrite and
 remoteRead use that same password through native environment flags. Missing
@@ -310,13 +314,15 @@ must review that assignment and policy change in git before enabling bootstrap.
 Wave 0 at `76ba5e4` selected `restarts_only`. The exact image-index and
 architecture digests, binary paths, health replies, pg_monitor probe and restore
 library sets are in `stack/monitoring/pins.json` and `exporter-evidence.md`.
+Those two files still hold the measurement of the versions before 0.5.37, until
+the probe has run again.
 
 | Native service | Selected version | Health path |
 |---|---|---|
-| VictoriaMetrics | v1.154.1 | `8428/health` |
-| vmalert | v1.154.1 | `8880/health` |
-| Alertmanager | v0.34.1 | `9093/-/healthy` |
-| node_exporter | v1.12.1 | `9100/metrics` |
+| VictoriaMetrics | v1.159.0 | `8428/health` |
+| vmalert | v1.159.0 | `8880/health` |
+| Alertmanager | v0.35.1 | `9093/-/healthy` |
+| node_exporter | v1.13.1 | `9100/metrics` |
 | postgres_exporter | v0.18.0 | `9187/metrics` |
 | Gatus | v5.37.0 | `8080/health` |
 
