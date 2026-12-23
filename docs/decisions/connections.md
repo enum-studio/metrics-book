@@ -198,6 +198,12 @@ the caller, and the database holds one send per requester and press:
   proof, since earlier senders gave them after a write as well: `destination_refused`,
   `destination_unavailable`, `request_refused` and `response_too_large`. The sender keeps the
   call beside each, and without that record the effect is `unknown`.
+- The record of the calls is gone after 24 hours, so the api keeps the effect with the send
+  before that, within seconds of its end and by the same rule (`action-effects.ts`). The
+  database takes it once, and refuses `none` for a send that is done or unknown. Each round
+  keeps one page of them, after the reconcile and beside it, so neither the api's start nor a
+  reconcile waits for it. Until it is kept a read works it out. Where the api was down for
+  the whole day, it reads `unknown`.
 - A handler names the refusals it reckons with at the call (`expect=[409]`), so a finished
   run with one is not `part`. Where it named every refusal and said done, its word stands: the
   effect is `all` and the amount counts, also where no write was taken. Where it did not name
@@ -220,6 +226,19 @@ the caller, and the database holds one send per requester and press:
 - The database takes a run for lost after a minute more than the action's own
   `timeout_seconds`, not after a minute, or a long handler would be marked failed
   while it runs.
+
+Everybody lists their own sends, and an administrator everyone's: `mb actions sent`, the page
+Sent and `GET /api/v1/action-sends`. There is no level in between. The administrator is
+decided as for the audit log, which names the same people (`read_audit`), so a project needs
+no new rule. The key of the row is kept with the send and read only by the api, which names
+the row where the person may run the action on it and see its key now. Where the action has
+changed since, nobody can say who may see the row, and the line says that instead. What was
+typed and a handler's sentence are kept nowhere new. This stops being right when a team lead
+must see their team's sends: that is a rule about people, and needs a policy of its own.
+
+The page is in the navigation of whoever may run an action that sends, or has sent something
+before: a person who lost their role still finds what they did. A project without actions has
+no entry.
 
 This stops being right when a press must hold longer than the row it is kept in: a
 press is forgotten with its send, and a database put back from a backup does not

@@ -13,9 +13,16 @@ import {
 } from "../services/actions.js";
 import { actionLimits } from "../services/action-limits-shown.js";
 import { sendAnswer } from "../services/action-send.js";
+import { sentAnswer, sentQuery } from "../services/action-sent.js";
 import { invalidInput, callers } from "./validation.js";
 // Who may call these: any credential the resource takes
-callers("any", "run_action", "get_action_limits", "get_action_send");
+callers(
+  "any",
+  "run_action",
+  "get_action_limits",
+  "get_action_send",
+  "list_action_sends",
+);
 
 /**
  * POST /api/v1/actions/:name, the one route that runs a declared action. The
@@ -212,7 +219,75 @@ export function actionRoutes(
           },
         ],
         description:
-          "Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended, and for a handler's done run once its record is gone, after 24 hours; a refusal, and a service that was not reached, then read `unknown`. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write`, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`.",
+          "Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended. It is kept with the send, so it reads the same after 24 hours, when the record of the calls is gone. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write`, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`.",
+      },
+    ),
+  );
+  // Not under /actions, where it would hide an action named sends.
+  routes.get(
+    "/action-sends",
+    describeAdmin(
+      "list_action_sends",
+      {
+        summary: "List what was sent",
+        description: "Answers your own sends, newest first.",
+      },
+      200,
+      async (c: Context<AppEnv, "/action-sends">) => {
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          answer(c, async () => {
+            const given = c.req.query();
+            const query = sentQuery.safeParse(given);
+            if (!query.success) {
+              const [issue] = query.error.issues;
+              const field = String(
+                issue?.path[0] ??
+                  (issue?.code === "unrecognized_keys"
+                    ? issue.keys[0]
+                    : undefined) ??
+                  "query",
+              );
+              return invalidInput(
+                c,
+                field,
+                given[field],
+                issue?.message ?? "everyone, limit and cursor",
+                "Send everyone as true or false, limit from 1 to 100 and cursor as the last answer gave it.",
+              );
+            }
+            return c.json(
+              await service.sent(principal, c.get("requestId"), query.data),
+              200,
+              { "cache-control": "no-store" },
+            );
+          })
+        );
+      },
+      {
+        response: sentAnswer,
+        parameters: [
+          {
+            in: "query",
+            name: "everyone",
+            description: "true for what everyone sent, administrators only.",
+            schema: { type: "boolean", default: false },
+          },
+          {
+            in: "query",
+            name: "limit",
+            schema: { type: "integer", minimum: 1, maximum: 100, default: 25 },
+          },
+          {
+            in: "query",
+            name: "cursor",
+            description: "The next_cursor of the page before.",
+            schema: { type: "string", maxLength: 256 },
+          },
+        ],
+        description:
+          "What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page.",
       },
     ),
   );

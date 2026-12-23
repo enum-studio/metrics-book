@@ -538,7 +538,7 @@ through: check the service before doing it again.
 | `part` | at least one write was done, and another was not or the run broke off. Repeating it does that part twice. A refusal the handler named (`expect`) does not make a finished run `part` |
 | `all` | everything it asked for was done, or the handler named every refusal it met and said done |
 | `unknown` | nobody can tell. Check the service first. Where the status is `unknown`, this is `unknown` or `part`, never `none` |
-| `null` | it has not ended, or it is a handler's done run from more than 24 hours ago |
+| `null` | it has not ended, or it is a handler's done run from before the effect was kept |
 
 A write is every call but a `GET` or an operation with `reads: true`. So say `reads: true`
 only of one that changes nothing: a `GET` that does is not counted. A refusal is a 4xx other
@@ -547,10 +547,21 @@ says one stands (`refused_at` in `mb help connections`). A handler writes its ow
 there such an answer proves nothing: another change in the same request may have been made. Nor
 does a 2xx of a `POST` with `reads: true`, for the same reason: a handler that fails after one
 reads `unknown` and keeps its amount, so look things up with a `GET` where the service has one.
-After 24 hours the calls are forgotten, and a send that was refused, partly done or did not
-reach the service reads `unknown`. So does one from an earlier version, which kept no calls. The
+The effect is kept with the send, so it reads the same after 24 hours, when the calls are
+forgotten. A send whose calls were gone before that, as from an earlier version, and that was
+refused, partly done or did not reach the service reads `unknown`. The
 person who asked also sees each call of a handler in `run`, with `write`, `started`,
-`expected`, `refused` and `unclear`. `advice` is there whenever the effect is `part` or `unknown`, also for a done run.
+`expected`, `refused` and `unclear`. `advice` is there whenever the effect is `part` or
+`unknown`, also for a done run.
+
+**What was sent.** `mb actions sent` lists your own sends, newest first, and the page Sent shows
+the same. They are never deleted. An administrator also sees everyone's, with who sent each:
+`mb actions sent --everyone`. The row a send was about is named only while you may run the action
+on it and see its key. Otherwise the list says "A row you can no longer see", or, where the action
+is another one now, "The action has changed since, so its row is not named". No field holds the
+key. What was typed is in no list, and a handler's own sentence is there for 24 hours, for
+whoever asked. The page is in the navigation of whoever may run an action that sends, or has sent
+something before.
 
 **The service's answers decide, not the handler's word.** Where a handler said done and the send
 failed, or its effect is `part` or `unknown`, there is no `result`. What the handler gave back is

@@ -31,6 +31,7 @@ export const SPEC_ROUTES: readonly string[] = [
   "/catalog/policy-tags/$name",
   "/search",
   "/inbox",
+  "/sent",
   "/questions",
   "/questions/$id",
   "/saved",
@@ -90,6 +91,7 @@ export const MAY_BE_EMPTY: Readonly<Record<string, string>> = {
   "/catalog/reverse-etl": "the seeded project sends no outbound syncs",
   "/catalog/reverse-etl/$sync":
     "the seeded project has no outbound sync detail",
+  "/sent": "the seeded project has sent nothing",
   "/questions": "the seeded project holds no question",
   "/saved": "the dev sign-in has saved nothing",
   "/settings/following": "the dev sign-in follows no metric",

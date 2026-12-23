@@ -1,0 +1,307 @@
+import {
+  infiniteQueryOptions,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { meQuery } from "../api/account";
+import { api, ApiError, read } from "../api/client";
+import type { operations } from "../api/schema";
+import {
+  ActionSendStatus,
+  RESULT_DOTS,
+  resultWords,
+} from "../pages/blocks/table/action-send";
+import { type Column, DataRow, DataTable } from "../shell/data-table";
+import { dayHeading } from "../shell/dates";
+import { SideSheet } from "../shell/side-sheet";
+import { EmptyState, ErrorState, Loading, RefusalState } from "../shell/states";
+
+type Sent =
+  operations["list_action_sends"]["responses"][200]["content"]["application/json"]["sends"][number];
+
+const waits = (sent: Sent) => ["pending", "sending"].includes(sent.status);
+
+export const sentListQuery = (everyone: boolean) =>
+  infiniteQueryOptions({
+    queryKey: ["sent", everyone ? "everyone" : "mine"],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      read(
+        api.GET("/api/v1/action-sends", {
+          params: {
+            query: { ...(everyone && { everyone }), cursor: pageParam },
+          },
+          signal,
+        }),
+      ),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    // Read before something is sent again, so each visit asks: a send made a
+    // moment ago is in it.
+    staleTime: 0,
+    // A send that waits ends within minutes, and its line says so by itself.
+    refetchInterval: (query) =>
+      query.state.error === null &&
+      query.state.data?.pages.some((page) => page.sends.some(waits)) === true
+        ? 5000
+        : false,
+  });
+
+const moment = (sent: Sent) =>
+  `${dayHeading(sent.requested_at)} ${new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(sent.requested_at))}`;
+
+const whose = (who: NonNullable<Sent["who"]>) =>
+  who.name ?? "Someone who is no longer here";
+
+const WHO: Column = { label: "Who", className: "lg:whitespace-nowrap" };
+/** In a card the action heads it, with the moment at the end of the same line. */
+const HEAD: readonly Column[] = [
+  {
+    label: "When",
+    className:
+      "whitespace-nowrap cards:order-none cards:row-start-1 cards:justify-self-end",
+  },
+  {
+    label: "Action",
+    className:
+      "cards:order-none cards:row-start-1 cards:pe-36 cards:font-medium",
+  },
+  "On",
+  WHO,
+  "Result",
+];
+
+function Result({ sent }: { sent: Sent }) {
+  const { state, title, said } = resultWords({
+    ...sent,
+    done: sent.when_done?.title,
+  });
+  return (
+    <div className="flex items-baseline gap-2">
+      <span
+        aria-hidden="true"
+        className={`size-2 shrink-0 rounded-full ${RESULT_DOTS[state]}`}
+      />
+      <div className="min-w-0">
+        {title}
+        {said[0] !== undefined && (
+          <p className="text-meta break-words text-ink-secondary">{said[0]}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SentTable({
+  label,
+  sends,
+  everyone,
+  open,
+}: {
+  label: string;
+  sends: readonly Sent[];
+  everyone: boolean;
+  open: (sent: Sent) => void;
+}) {
+  return (
+    <DataTable
+      label={label}
+      head={everyone ? HEAD : HEAD.filter((column) => column !== WHO)}
+    >
+      {sends.map((sent) => (
+        <DataRow
+          key={sent.send_id}
+          linked={sent.opens}
+          lead={1}
+          cells={[
+            sent.opens ? (
+              // It covers the whole line, so it needs no height of its own to be tapped.
+              <button
+                key="when"
+                type="button"
+                aria-haspopup="dialog"
+                className="row-link min-h-0! cursor-pointer font-normal text-ink-secondary tabular-nums"
+                onClick={() => {
+                  open(sent);
+                }}
+              >
+                {moment(sent)}
+                <span className="sr-only">, {sent.label}</span>
+              </button>
+            ) : (
+              <span
+                key="when"
+                className="font-normal text-ink-secondary tabular-nums"
+              >
+                {moment(sent)}
+              </span>
+            ),
+            <span key="action" className="font-medium text-ink">
+              {sent.label}
+            </span>,
+            sent.on &&
+              (sent.on.visible ? (
+                sent.on.label
+              ) : (
+                <span className="text-ink-muted">{sent.on.label}</span>
+              )),
+            ...(everyone ? [sent.who && whose(sent.who)] : []),
+            <Result key="result" sent={sent} />,
+          ]}
+        />
+      ))}
+    </DataTable>
+  );
+}
+
+/** What came of one send, in the panel that a press opens. */
+function SentPanel({ sent, close }: { sent: Sent; close: () => void }) {
+  return (
+    <SideSheet
+      label={sent.label}
+      heading={
+        <h2 className="text-heading font-semibold break-words text-ink">
+          {sent.label}
+          {sent.on?.visible === true && ` · ${sent.on.label}`}
+        </h2>
+      }
+      opener={null}
+      onClose={close}
+      width="sm:max-w-md"
+      footer={
+        <button type="button" className="mb-button w-full" onClick={close}>
+          Close
+        </button>
+      }
+    >
+      <ActionSendStatus
+        sendId={sent.send_id}
+        line={sent}
+        done={sent.when_done?.title}
+        confirms={sent.when_done?.confirmed}
+        rows={[
+          ["Asked", moment(sent)],
+          ...(sent.who ? [["Who", whose(sent.who)] as const] : []),
+        ]}
+      />
+    </SideSheet>
+  );
+}
+
+/** Why the list could not be read again, beside the lines it has. */
+function Unread({ error, retry }: { error: Error; retry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="my-4 flex max-w-(--measure) flex-col items-start gap-2"
+    >
+      <p className="text-ink-secondary">
+        The list could not be read just now. {error.message}
+      </p>
+      <button type="button" className="mb-button" onClick={retry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
+export default function SentPage() {
+  const { show } = getRouteApi("/shell/notree/sent").useSearch();
+  const { data: me } = useQuery(meQuery);
+  const everyone = show === "everyone";
+  const list = useInfiniteQuery(sentListQuery(everyone));
+  const [pressed, setPressed] = useState<Sent>();
+  const sends = list.data?.pages.flatMap((page) => page.sends) ?? [];
+  // The line as the list has it now, which may have ended since the press.
+  const opened =
+    sends.find((sent) => sent.send_id === pressed?.send_id) ?? pressed;
+  const refetch = () => {
+    void list.refetch();
+  };
+  const more = () => {
+    void list.fetchNextPage();
+  };
+  return (
+    <>
+      <h1 className="page-title">Sent</h1>
+      {me?.may_admin === true && (
+        <nav className="mb-segmented mt-4" aria-label="Whose sends">
+          <Link
+            to="/sent"
+            search={{}}
+            activeOptions={{ exact: true, includeSearch: true }}
+            aria-current={everyone ? undefined : "page"}
+          >
+            Mine
+          </Link>
+          <Link
+            to="/sent"
+            search={{ show: "everyone" }}
+            aria-current={everyone ? "page" : undefined}
+          >
+            Everyone
+          </Link>
+        </nav>
+      )}
+      <div className="mt-4">
+        {list.error instanceof ApiError &&
+        (list.error.status === 403 || list.error.status === 401) ? (
+          <RefusalState error={list.error} />
+        ) : list.error && sends.length === 0 ? (
+          <ErrorState error={list.error} retry={refetch} />
+        ) : list.isPending || (list.isFetching && sends.length === 0) ? (
+          <Loading what="what was sent" />
+        ) : sends.length === 0 ? (
+          <EmptyState
+            title={
+              everyone
+                ? "Nobody has sent anything"
+                : "You have not sent anything"
+            }
+          >
+            What an action on a page sends to another service shows here.
+          </EmptyState>
+        ) : (
+          <>
+            {list.error && !list.isFetchNextPageError && (
+              <Unread error={list.error} retry={refetch} />
+            )}
+            <SentTable
+              label={everyone ? "Sent by everyone" : "Sent by you"}
+              sends={sends}
+              everyone={everyone}
+              open={setPressed}
+            />
+            {list.error && list.isFetchNextPageError ? (
+              <Unread error={list.error} retry={more} />
+            ) : (
+              list.hasNextPage && (
+                <button
+                  type="button"
+                  className="mb-button mt-4"
+                  disabled={list.isFetchingNextPage}
+                  onClick={more}
+                >
+                  Show more
+                </button>
+              )
+            )}
+          </>
+        )}
+      </div>
+      {opened && (
+        <SentPanel
+          key={opened.send_id}
+          sent={opened}
+          close={() => {
+            setPressed(undefined);
+          }}
+        />
+      )}
+    </>
+  );
+}

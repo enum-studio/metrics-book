@@ -57,6 +57,12 @@ it.each([
   expect(heading(html(send, "Stock moved"))).toBe(title);
 });
 
+it("says that a send goes on when the panel closes", () => {
+  const markup = html({ status: "sending" });
+  expect(markup).toContain("It is being sent.");
+  expect(markup).toContain("You can close this, it carries on.");
+});
+
 it("reads Done where the action has no line of its own", () => {
   const markup = html({ status: "done", effect: "all" });
   expect(heading(markup)).toBe("Done");
@@ -265,6 +271,67 @@ it("names a step's service by the label the api gives", () => {
   });
   expect(markup).toContain("Web shop");
 });
+
+it.each([
+  [
+    { status: "done", effect: "all", advice: null },
+    "Stock moved",
+    "The service has confirmed it.",
+  ],
+  [
+    {
+      status: "failed",
+      effect: "none",
+      advice: null,
+      message: "It is closed.",
+    },
+    "Nothing was done",
+    "It is closed.",
+  ],
+  [
+    { status: "sending", effect: null, advice: null },
+    "Not done yet",
+    "It is being sent.",
+  ],
+] as const)(
+  "says what the line said while the status does not answer, and why it did not: %o",
+  (line, title, words) => {
+    const panel = (more: object, error?: Error) => {
+      // An error that is there stays: nothing asks again as it is drawn.
+      const client = new QueryClient({
+        defaultOptions: { queries: { retryOnMount: false } },
+      });
+      const options = actionSendQuery("send");
+      if (error)
+        new QueryObserver(client, options)
+          .getCurrentQuery()
+          .setState({ error, status: "error" });
+      const markup = renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <ActionSendStatus
+            sendId="send"
+            confirms
+            done="Stock moved"
+            {...more}
+          />
+        </QueryClientProvider>,
+      );
+      client.clear();
+      return markup;
+    };
+    const lost = new Error("The api did not answer.");
+    for (const markup of [panel({ line }), panel({ line }, lost)]) {
+      expect(heading(markup)).toBe(title);
+      expect(markup).toContain(words);
+    }
+    expect(panel({ line })).not.toContain(lost.message);
+    expect(panel({ line }, lost)).toContain(
+      `We could not check it again just now. ${lost.message}`,
+    );
+    // After a press there is no line, so nobody can tell.
+    expect(heading(panel({}, lost))).toBe("We cannot tell if it went through");
+  },
+);
 
 it.each([false, true])(
   "stops polling after refusal with cached pending status %s",

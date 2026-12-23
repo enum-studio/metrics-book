@@ -985,6 +985,33 @@ export function createPageService({
       });
   }
 
+  /**
+   * Whether a person has a list of what they sent: they may run an action that
+   * sends to a service, or they have sent something before. A project without
+   * actions asks nothing.
+   */
+  async function hasSends(principal: Principal): Promise<boolean> {
+    if (principal.kind !== "person" || pages.actions.length === 0) return false;
+    const may = await authorizeInChunks(
+      authorizer,
+      principal,
+      "run",
+      pages.actions
+        .filter(({ target }) => !("records" in target))
+        .map(actionResource),
+    );
+    if (may.includes(true)) return true;
+    const { rows } = await pool
+      .query<{ sent: boolean }>(
+        "select exists(select from public.action_send where requested_by_kind='person' and requested_by=$1) as sent",
+        [principal.id],
+      )
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    return rows[0]?.sent === true;
+  }
+
   const readShell = (
     principal: Principal,
     requestId: string = randomUUID(),
@@ -1014,13 +1041,14 @@ export function createPageService({
           if (page !== undefined && !listed.includes(page)) listed.push(page);
         }
         // A project without apps asks nothing more here.
-        const [decisions, opened] = await Promise.all([
+        const [decisions, opened, sends] = await Promise.all([
           decide(principal, listed),
           openApps(
             authorizer,
             principal,
             options.apps === true ? servedApps(pages) : [],
           ),
+          options.apps === true && hasSends(principal),
         ]);
         const visible = new Set(listed.filter((_, index) => decisions[index]));
         // The pages an app may open for this person, no other one named.
@@ -1226,6 +1254,7 @@ export function createPageService({
               apps: opened.map((each) => shellApp(each, principal, linked)),
             }),
             ...(chosen !== undefined && { parts: chosen }),
+            ...(sends && { sends: true as const }),
           },
           // The goals entry and an app's are navigation, not a page read:
           // leave them out.

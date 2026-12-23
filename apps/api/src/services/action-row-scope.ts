@@ -1,10 +1,14 @@
 import type { Pool } from "pg";
-import type { AttributeValue } from "../access/authorize.js";
+import type { AttributeValue, Authorizer } from "../access/authorize.js";
 import type { CatalogRecordType } from "../access/page-catalog.js";
+import { decideTags } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { QueryColumn, QueryValue } from "../semantic/types.js";
+import type { ReadPool } from "./catalog.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
+import { dimensionTags } from "./query-masking.js";
 import { unstoredQuery } from "./query-unstored.js";
+import { readSnapshot } from "./read-snapshot.js";
 import { ServiceError } from "./service-error.js";
 import {
   rowNarrowAllowed,
@@ -28,6 +32,7 @@ export async function actionKeyDimension(
   return rows.length === 1 ? (rows[0]?.dimension ?? null) : null;
 }
 
+const NUMBER = /^-?\d{1,38}(\.\d+)?$/;
 /**
  * Whether the key could be one of this column's: a column of numbers holds no
  * word and no number past a decimal's 38 digits, so a read for one fails however
@@ -38,7 +43,7 @@ async function keyCouldExist(
   dimension: string,
   key: string,
 ): Promise<boolean> {
-  if (/^-?\d{1,38}(\.\d+)?$/.test(key)) return true;
+  if (NUMBER.test(key)) return true;
   try {
     const { rows } = await pool.query<{ type: string | null }>(
       "select attrs->>'type' as type from catalog_node where id=$1 and kind='dimension' and layer='semantic'",
@@ -121,6 +126,64 @@ export async function actionRowVisible(
     ]),
   );
   return visible?.has(key) ?? false;
+}
+
+/**
+ * Those of these keys whose rows the person may see now, by the rules that
+ * `actionRowVisible` asks for one, in one read for all of them.
+ */
+export async function visibleActionRows(
+  pool: Pick<Pool, "query">,
+  catalog: DatasetCatalog,
+  queries: Pick<QueryService, "queryDataset"> | undefined,
+  principal: Principal,
+  datasets: readonly string[],
+  keyDimension: string | null,
+  keys: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const policies = [
+    ...(await publishedRowPolicies(pool, catalog, datasets)).values(),
+  ];
+  if (policies.some((policy) => !policy.matches)) return new Set();
+  if (policies.every((policy) => !policy.protected)) return new Set(keys);
+  if (!keyDimension || !queries) return new Set();
+  // A word asked of a column of numbers would fail the read for every key.
+  const word = keys.find((key) => !NUMBER.test(key));
+  const words =
+    word === undefined || (await keyCouldExist(pool, keyDimension, word));
+  const possible = keys.filter((key) => key && (words || NUMBER.test(key)));
+  if (possible.length === 0) return new Set();
+  return visibleEntityKeys(
+    queries,
+    catalog,
+    principal,
+    datasets,
+    keyDimension,
+    possible,
+  );
+}
+
+/**
+ * Whether the person sees the values of all these columns in the clear, as a read
+ * would decide it: a tag masked for them, or a column the lineage step flags, says no.
+ */
+export async function inTheClear(
+  pool: ReadPool,
+  authorizer: Authorizer,
+  principal: Principal,
+  dimensions: readonly string[],
+): Promise<boolean> {
+  const tags = await readSnapshot(pool, (db) => dimensionTags(db, dimensions));
+  if (tags === null) return true;
+  const carried = new Set<string>();
+  for (const dimension of dimensions) {
+    const found = tags.get(dimension);
+    if (found === undefined || found.lineage !== undefined) return false;
+    for (const tag of [...found.tags, ...found.unfit]) carried.add(tag);
+  }
+  return (
+    (await decideTags(authorizer, principal, [...carried])).masked.size === 0
+  );
 }
 
 /**

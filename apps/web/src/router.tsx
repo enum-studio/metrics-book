@@ -59,6 +59,7 @@ import {
   reverseEtlSearch,
   savedPageSearch,
   searchSearch,
+  sentSearch,
   secretsSearch,
   usageSearch,
   valuesSearch,
@@ -464,6 +465,12 @@ const notreeScreens = [
       cursor: typeof search.cursor === "string" ? search.cursor : undefined,
     }),
     component: lazyRouteComponent(() => import("./inbox/page")),
+  }),
+  createRoute({
+    getParentRoute: () => notreeRoute,
+    path: "sent",
+    validateSearch: sentSearch,
+    component: lazyRouteComponent(() => import("./sent/page")),
   }),
   createRoute({
     getParentRoute: () => notreeRoute,

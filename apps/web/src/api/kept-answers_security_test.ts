@@ -214,7 +214,7 @@ it("keeps the tab's access when the theme is saved, and forgets all it kept once
 it("never keeps the admin screens or a query read as static", async () => {
   const client = new QueryClient();
   client.setQueryData(["me"], ada);
-  for (const head of ["audit", "people", "access", "service-accounts"])
+  for (const head of ["audit", "people", "access", "sent", "service-accounts"])
     client.setQueryData([head], { rows: [] });
   client.setQueryData(accessRolesQuery.queryKey, {
     datasets: 0,

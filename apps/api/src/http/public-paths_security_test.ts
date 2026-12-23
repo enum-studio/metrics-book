@@ -124,7 +124,12 @@ const deps = {
     metricNotes: unreachable,
     history: unreachable,
   },
-  actionService: { run: unreachable, limits: unreachable, status: unreachable },
+  actionService: {
+    run: unreachable,
+    limits: unreachable,
+    status: unreachable,
+    sent: unreachable,
+  },
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
   appReads: { read: unreachable },
   pagePreviews: {
@@ -804,6 +809,7 @@ const restPaths = new Set(
  * the same pull request, and a failure names the path that moved.
  */
 const PINNED_REST_PATHS: readonly string[] = [
+  "/api/v1/action-sends",
   "/api/v1/actions/:name",
   "/api/v1/actions/sends/:id",
   "/api/v1/admin/access-test",

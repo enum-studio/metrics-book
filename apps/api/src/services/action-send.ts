@@ -222,9 +222,31 @@ type Did = {
   /** The run's record as stored. Undefined where none is left. */
   run: unknown;
   /** For the services' names in the advice. */
-  connections?: Connections;
+  connections?: Connections | undefined;
   /** The one connection of an action that is one operation. */
   connection?: string | undefined;
+};
+
+/**
+ * What an action's own words say of how its send is judged. A send whose action is
+ * gone or changed since is judged as a handler's that writes, which claims the least.
+ */
+export const sendDid = (
+  action: Pick<CatalogAction, "target" | "does"> | undefined,
+  run: unknown,
+  connections?: Connections,
+): Did => {
+  const operation =
+    action !== undefined && "operation" in action.target
+      ? action.target
+      : undefined;
+  return {
+    single: operation !== undefined,
+    connection: operation?.connection,
+    reads: action?.does === "read",
+    run,
+    connections,
+  };
 };
 
 /** Without a record these prove nothing: an earlier version gave each after a write too. */
@@ -370,7 +392,7 @@ export const sendAnswer = z.object({
   /**
    * What it did at the service: `none` nothing, `part` some of it, `all` all of it,
    * `unknown` nobody can tell. Null before it ended, and for a handler's done run
-   * whose record is gone.
+   * from before the effect was kept.
    */
   effect: z.enum(EFFECTS).nullable(),
   reason: z.enum(REASONS).nullable(),
@@ -423,6 +445,8 @@ export function sendStatus(
     id: string;
     status: string;
     reason: string | null;
+    /** What was kept once it ended (action-effects.ts). Null until then. */
+    effect?: string | null;
     requested_at: Date;
     started_at: Date | null;
     finished_at: Date | null;
@@ -435,7 +459,9 @@ export function sendStatus(
       ? "unknown"
       : row.status,
   );
-  const effect = sendEffect(status, reason, did);
+  const effect =
+    z.enum(EFFECTS).nullish().parse(row.effect) ??
+    sendEffect(status, reason, did);
   return sendAnswer.parse({
     send_id: row.id,
     status,

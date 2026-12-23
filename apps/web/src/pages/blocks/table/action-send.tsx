@@ -168,7 +168,15 @@ export function ActionResult({
   );
 }
 
-const ended = (send: Send | undefined) =>
+/** What the words of a result are made from: a send's status, or its line in a list. */
+type Told = Pick<Send, "status" | "effect" | "advice"> & {
+  message?: string | null | undefined;
+  /** The action's own `done` line, the heading where all of it was done. */
+  done?: string | undefined;
+};
+const told = (send: Send): Told => ({ ...send, message: send.run?.message });
+
+const ended = <T extends Pick<Send, "status">>(send: T | undefined) =>
   send !== undefined && !["pending", "sending"].includes(send.status)
     ? send
     : undefined;
@@ -179,7 +187,7 @@ const ended = (send: Send | undefined) =>
  * `effect` of, may have gone through.
  */
 export function sendState(
-  send: Send | undefined,
+  send: Pick<Send, "status" | "effect"> | undefined,
   unread: boolean,
 ): ResultState {
   const over = ended(send);
@@ -205,12 +213,11 @@ const LOOK_FIRST = "Look at it before you do it again.";
  * part was done, or nobody can tell what was, the advice says where to look: it
  * always stands, the message below it.
  */
-function saidOf(send: Send, state: ResultState): string[] {
-  const message = send.run?.message;
+function saidOf({ advice, message }: Told, state: ResultState): string[] {
   const said =
     state === "unknown" || state === "part"
-      ? [send.advice || LOOK_FIRST, message]
-      : [message || send.advice];
+      ? [advice || LOOK_FIRST, message]
+      : [message || advice];
   return [
     ...new Set(
       said.filter(
@@ -219,6 +226,35 @@ function saidOf(send: Send, state: ResultState): string[] {
     ),
   ];
 }
+
+/** The heading of a send and the lines under it, for the panel and the page Sent. */
+export function resultWords(send: Told) {
+  const state = sendState(send, false);
+  return {
+    state,
+    title:
+      state === "done" && send.effect === "all"
+        ? (send.done ?? TITLES.done)
+        : TITLES[state],
+    said:
+      state === "waiting"
+        ? [
+            send.status === "sending"
+              ? "It is being sent."
+              : "It is waiting to be sent.",
+          ]
+        : saidOf(send, state),
+  };
+}
+
+/** The colour of a result where there is room for a dot alone. */
+export const RESULT_DOTS: Record<ResultState, string> = {
+  waiting: "bg-ink-muted",
+  done: "bg-accent",
+  failed: "bg-worse",
+  part: "bg-warning",
+  unknown: "bg-warning",
+};
 
 /** A lookup changes nothing, so only the calls that write are steps. */
 function stepsOf(send: Send): ResultStep[] {
@@ -258,6 +294,7 @@ export function ActionSendStatus({
   sendId,
   confirms = false,
   done,
+  line,
   rows,
 }: {
   sendId: string;
@@ -265,11 +302,23 @@ export function ActionSendStatus({
   confirms?: boolean;
   /** The action's own `done` line, the heading where all of it was done. */
   done?: string | undefined;
+  /** What its line in a list says, which holds until the status answers. */
+  line?: Told;
   rows?: readonly ResultRow[];
 }) {
   const send = useQuery(actionSendQuery(sendId));
-  const state = sendState(send.data, gaveUp(send.error));
   const over = ended(send.data);
+  const answer = send.data && told(send.data);
+  const shown = ended(answer) ?? ended(line) ?? answer ?? line;
+  // A line's own words hold until the status answers. Without one, an error that
+  // may pass keeps the last answer, and with no answer at all nobody can tell.
+  const state = sendState(
+    shown,
+    shown === undefined
+      ? send.error !== null
+      : line === undefined && gaveUp(send.error),
+  );
+  const words = shown && resultWords({ ...shown, done });
   const client = useQueryClient();
   const finished = over !== undefined;
   // What an app says live may have changed with the send (D17).
@@ -279,25 +328,25 @@ export function ActionSendStatus({
   const said =
     state === "waiting"
       ? [
-          send.data?.status === "sending"
-            ? "It is being sent."
-            : "It is waiting to be sent.",
-          "Closing this does not stop it.",
+          ...(words?.said ?? ["It is waiting to be sent."]),
+          "You can close this, it carries on.",
         ]
-      : over === undefined
+      : words === undefined || state !== words.state
         ? [...(send.error ? [send.error.message] : []), LOOK_FIRST]
-        : saidOf(over, state);
+        : state === "done" && words.said.length === 0 && confirms
+          ? ["The service has confirmed it."]
+          : words.said;
+  const unread =
+    line !== undefined && over === undefined && send.error
+      ? [`We could not check it again just now. ${send.error.message}`]
+      : [];
   return (
     <ActionResult
       state={state}
-      title={state === "done" ? (done ?? TITLES.done) : TITLES[state]}
+      title={words?.state === state ? words.title : TITLES[state]}
       steps={over ? stepsOf(over) : []}
       rows={rows}
-      said={
-        state === "done" && said.length === 0 && confirms
-          ? ["The service has confirmed it."]
-          : said
-      }
+      said={[...said, ...unread]}
     />
   );
 }
