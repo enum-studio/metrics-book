@@ -63,6 +63,16 @@ def can(testkit_cerbos: Cerbos) -> Can:
     return ask
 
 
+def compiles(root: Path, cerbos_here: Cerbos, tmp_path: Path) -> None:
+    """The policies and their tests, which is what mb compiles, by its own function.
+    access/ holds files of its own beside them that are no policies."""
+    work = tmp_path / "compiled"
+    for name in cerbos.MOUNTED:
+        shutil.copytree(root / "access" / name, work / name)
+    ran = cerbos.compile_folder(cerbos_here.image, work)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+
+
 def codes(document: dict[str, Any]) -> list[str]:
     return [each["code"] for each in document["refusals"]]
 
@@ -493,7 +503,7 @@ def unfinished(root: Path) -> bool:
 
 
 def test_a_new_policy_passes_for_the_action_that_names_it(
-    refund: Path, testkit_cerbos: Cerbos
+    refund: Path, testkit_cerbos: Cerbos, tmp_path: Path
 ) -> None:
     (refund / POLICY).unlink()
     (refund / SUITE).unlink()
@@ -505,12 +515,11 @@ def test_a_new_policy_passes_for_the_action_that_names_it(
     assert (code, made["changed"], made["action"]) == (0, [POLICY, SUITE], "refund")
     assert made["narrows"] is True
     assert unfinished(refund)
-    ran = testkit_cerbos.compile(refund / "access")
-    assert ran.returncode == 0, ran.stdout + ran.stderr
+    compiles(refund, testkit_cerbos, tmp_path)
 
 
 def test_a_new_policy_passes_once_an_action_names_it(
-    refund: Path, testkit_cerbos: Cerbos
+    refund: Path, testkit_cerbos: Cerbos, tmp_path: Path
 ) -> None:
     code, made = new("closing_time")
     assert (code, made["narrows"]) == (0, False)
@@ -518,8 +527,7 @@ def test_a_new_policy_passes_once_an_action_names_it(
     action = yaml.safe_load((refund / "actions/create_task.yml").read_text())
     write(refund, "actions/create_task.yml", {**action, "policy": "closing_time"})
     assert unfinished(refund)
-    ran = testkit_cerbos.compile(refund / "access")
-    assert ran.returncode == 0, ran.stdout + ran.stderr
+    compiles(refund, testkit_cerbos, tmp_path)
     path = "access/policies/actions/closing_time.yaml"
     edit(refund, path, "Write here what the rule allows.", "Only people.")
     assert problems(refund) == []
@@ -543,7 +551,7 @@ def test_a_new_policy_for_everyone_is_for_any_role(refund: Path) -> None:
     "option", ["late: by a day", "late #1", "late \U0001f600", "it's", 'a "b" \\ c']
 )
 def test_a_new_policy_compares_with_an_option_whatever_it_holds(
-    refund: Path, testkit_cerbos: Cerbos, option: str
+    refund: Path, testkit_cerbos: Cerbos, option: str, tmp_path: Path
 ) -> None:
     (refund / POLICY).unlink()
     (refund / SUITE).unlink()
@@ -554,8 +562,7 @@ def test_a_new_policy_compares_with_an_option_whatever_it_holds(
     assert new("refund")[0] == 0
     assert unfinished(refund)
     # Its suite holds the option allowed, and another refused.
-    ran = testkit_cerbos.compile(refund / "access")
-    assert ran.returncode == 0, ran.stdout + ran.stderr
+    compiles(refund, testkit_cerbos, tmp_path)
 
 
 @pytest.mark.parametrize("there", [POLICY, SUITE])

@@ -312,7 +312,19 @@ def test_connection_name_is_scoped_to_jobs_and_its_declaration(declared: Path) -
         (
             "connections/crm.yml",
             "allow",
-            [{"operation": "create_task", "method": "GET", "path": "/tasks"}],
+            [
+                {
+                    "operation": "create_task",
+                    "method": "GET",
+                    "path": "/tasks",
+                    "reads": True,
+                }
+            ],
+        ),
+        (
+            "connections/crm.yml",
+            "allow",
+            [{"operation": "create_task", "method": "HEAD", "path": "/tasks"}],
         ),
         ("alerts/net_sales_up.yml", "when", {"above": 10, "below": 20}),
         ("alerts/net_sales_up.yml", "when", {"change": "10%", "against": "prior_year"}),

@@ -567,6 +567,30 @@ def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, 
     return found
 
 
+def _read_as(
+    root: Path, path: Path, roles: Iterable[str], *ways: re.Pattern[str]
+) -> list[set[str]]:
+    """The assigned values the rules for these roles read in each of these ways."""
+    asked = [_close_dots(_without_text(each)) for each in _asked_of(root, path, roles)]
+    return [
+        {
+            name
+            for expression in asked
+            for found in way.finditer(expression)
+            for name in found.groups()
+            if name
+        }
+        for way in ways
+    ]
+
+
+def read_as_lists_only(root: Path, path: Path, roles: Iterable[str]) -> set[str]:
+    """The assigned values these rules read as a list and compare by no order, so a
+    number is never one of them."""
+    listed, ordered = _read_as(root, path, roles, _AS_LIST, _ORDERED)
+    return listed - ordered
+
+
 def refusal_proves(
     root: Path, path: Path, person: Mapping[str, Any], test: Mapping[str, Any]
 ) -> bool:
@@ -580,17 +604,7 @@ def refusal_proves(
     roles = [str(each) for each in _items(person.get("roles"))]
     # The api sends no address of a service account.
     email = None if person.get("kind") == "service_account" else person.get("email")
-    asked = [_close_dots(_without_text(each)) for each in _asked_of(root, path, roles)]
-    ordered, listed, indexed = (
-        {
-            name
-            for expression in asked
-            for found in way.finditer(expression)
-            for name in found.groups()
-            if name
-        }
-        for way in (_ORDERED, _AS_LIST, _INDEXED)
-    )
+    ordered, listed, indexed = _read_as(root, path, roles, _ORDERED, _AS_LIST, _INDEXED)
     for kind, name in values_read(root, path, roles):
         if kind != "assigned" or name in CORE_ATTRIBUTES - {"email"}:
             continue

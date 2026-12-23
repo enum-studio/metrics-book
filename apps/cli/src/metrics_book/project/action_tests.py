@@ -37,6 +37,7 @@ from metrics_book.project.action_handlers import tests_path
 from metrics_book.project.action_kinds import DeclaredAction, load_declared_action
 from metrics_book.project.action_questions import for_everyone
 from metrics_book.project.action_result import (
+    MAX_ANSWER_BYTES,
     ResultTooLargeError,
     read_result,
     read_values,
@@ -415,6 +416,9 @@ def _one_call(
         if is_refusal(reply.status):
             return HandlerEnding("failed", None, "destination_refused")
         reason = "destination_refused" if reads else "sender_failed"
+        return HandlerEnding(after, None, reason)
+    if len((reply.body or "").encode()) > MAX_ANSWER_BYTES:
+        reason = "response_too_large" if reads else "sender_failed"
         return HandlerEnding(after, None, reason)
     said = operation.verdict(reply.body)
     if said == "refused":

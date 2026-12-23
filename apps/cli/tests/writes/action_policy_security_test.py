@@ -14,7 +14,7 @@ from metrics_book.assets import ASSETS
 from metrics_book.checks.semantic import is_semantic_input
 from metrics_book.cli import app
 from metrics_book.page_catalog import page_catalog_json
-from metrics_book.project.action_policies import tested_answers
+from metrics_book.project import action_policies
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.writes import check_writes
@@ -132,7 +132,7 @@ def test_a_policy_that_is_named_exists(refund: Path) -> None:
             'R.attr.row.country in P.attr["markets"]',
             "P.attr",
         ),
-        ("R.attr.row.country in P.attr.markets", '"markets" in P.attr', "P.attr"),
+        ("R.attr.row.country in P.attr.markets", "'\"markets\" in P.attr'", "P.attr"),
         (
             "R.attr.row.country in P.attr.markets",
             'R.attr.row.country in P["attr"].markets',
@@ -576,7 +576,7 @@ def test_a_folder_above_the_project_hides_no_suite(tmp_path: Path) -> None:
         ],
     }
     write(root, SUITE, suite)
-    assert tested_answers(root, "refund") == {"EFFECT_DENY"}
+    assert action_policies.tested_answers(root, "refund") == {"EFFECT_DENY"}
 
 
 @pytest.mark.parametrize(
