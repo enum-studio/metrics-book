@@ -32,10 +32,15 @@ export type ColumnPart = {
 function fitTable(table: HTMLTableElement) {
   table.style.zoom = "";
   const room = table.parentElement?.clientWidth ?? 0;
-  const { width } = table.getBoundingClientRect();
-  if (room > 0 && width > room + 0.5)
-    // Rounded down, so the last column stays inside the edge.
-    table.style.zoom = String(Math.floor((1000 * room) / width) / 1000);
+  if (room === 0) return;
+  let zoom = 1;
+  // Text does not shrink quite evenly, so it is measured again at each size.
+  for (let tries = 0; tries < 5; tries += 1) {
+    const { width } = table.getBoundingClientRect();
+    if (width <= room + 0.5) return;
+    zoom = Math.floor((1000 * zoom * room) / width) / 1000;
+    table.style.zoom = String(zoom);
+  }
 }
 
 /** Whether the page's fonts have arrived since; a count to measure again by. */
