@@ -341,6 +341,15 @@ const long = (each: (at: number) => string, length = LONG) => {
   return text;
 };
 const without = (at: number) => `(z | of_all(shops.a${String(at)})) + `;
+/** `of` under every pair of `count` fields left out and `count` others. */
+const nested = (of: string, count: number) => {
+  const each = (inner: string, field: string) =>
+    Array.from(
+      { length: count },
+      (_, at) => `(${inner} | of_all(shops.${field}${String(at)}))`,
+    ).join(" + ");
+  return `metric y = ${each(of, "c")}; metric w = ${each("y", "d")}; `;
+};
 it.each([
   [
     "many measures",
@@ -367,6 +376,18 @@ it.each([
     `explore { measures { ${long((at) => `rent | of_all(shops.b${String(at)}), `, LONG / 2)}rent } filters { ${long((at) => `shops.a${String(at)} == 1, `, LONG / 2)}dates.is_past } }`,
   ],
   [
+    "a metric with a long name under many exclusions",
+    `metric ${"n".repeat(180)} = rent; metric z = ${"n".repeat(180)}; ${nested("z", 150)}explore { measures { x: w, rent } }`,
+  ],
+  [
+    "a metric whose name no dataset has room for",
+    `metric ${"n".repeat(20_000)} = rent; metric z = ${"n".repeat(20_000)}; ${nested("z", 100)}explore { measures { x: w, rent } }`,
+  ],
+  [
+    "many long fields left out, under many exclusions",
+    `metric z = rent; ${nested("z", 60)}explore { measures { x: w | of_all(${Array.from({ length: 70 }, (_, at) => `shops.${"f".repeat(180)}${String(at)}`).join(", ")}), rent } }`,
+  ],
+  [
     "deep brackets",
     `explore { measures { rent, ${"(".repeat(LONG / 2)}1${")".repeat(LONG / 2)} } }`,
   ],
@@ -382,6 +403,21 @@ it.each([
       scanned += this.length;
       return match.call(this, pattern);
     });
+  // A map takes as long as its keys are, and compares very long ones in full.
+  let keyed = 0;
+  const set = Object.getOwnPropertyDescriptor(Map.prototype, "set")?.value as (
+    this: Map<unknown, unknown>,
+    key: unknown,
+    value: unknown,
+  ) => Map<unknown, unknown>;
+  const setting = vi.spyOn(Map.prototype, "set").mockImplementation(function (
+    this: Map<unknown, unknown>,
+    key,
+    value,
+  ) {
+    if (typeof key === "string") keyed += key.length;
+    return set.call(this, key, value);
+  });
   class Counted extends WorkBudget {
     override spend(steps: number) {
       spent += steps;
@@ -394,13 +430,47 @@ it.each([
     queryLists(definition(), joins, aql, [], new Counted(limit));
   } finally {
     matching.mockRestore();
+    setting.mockRestore();
   }
+  expect(keyed).toBeLessThanOrEqual(10 * spent + 10_000);
   // Each text is split into words once, whatever the contexts it is read in.
   expect(scanned).toBeLessThanOrEqual(3 * aql.length + 10_000);
   expect(scanned).toBeLessThanOrEqual(spent + 10_000);
   expect(spent).toBeGreaterThanOrEqual(aql.length);
   expect(largest).toBeLessThanOrEqual(4 * aql.length);
   expect(spent).toBeLessThanOrEqual(limit + largest);
+});
+
+it("charges what a dimension's definition names", () => {
+  const shown = definition();
+  const count = 300;
+  const circle = {
+    ...shown,
+    models: shown.models?.map((model) =>
+      model.name === "shops"
+        ? {
+            ...model,
+            fields: Array.from({ length: count }, (_, at) =>
+              field(
+                `f${String(at)}`,
+                "dimension",
+                `shops.f${String((at + 1) % count)}`,
+              ),
+            ),
+          }
+        : model,
+    ),
+  };
+  const every = Array.from(
+    { length: count },
+    (_, at) => `shops.f${String(at)}`,
+  ).join(", ");
+  const aql = asked(["rent", "spend"], null);
+  const check = (limit: number) =>
+    queryLists(circle, joins, aql, [every], new WorkBudget(limit));
+  // Each of 300 fields leads to all 300.
+  expect(check(count * count)?.kind).toBe("unread");
+  expect(check(4 * count * count)).toBeUndefined();
 });
 
 it("gives up, and says so, once the budget is spent", () => {

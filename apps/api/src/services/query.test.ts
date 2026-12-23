@@ -1850,6 +1850,13 @@ it("sorts a dataset's measures into queries by the joins the catalog holds", asy
     expect(groups?.([sold, plain, stocked], [day])).toEqual([
       [sold, plain, stocked],
     ]);
+    // Nobody can tell where the definitions cannot be read.
+    fixture.engine.show = () => Promise.reject(new Error("anfra is away"));
+    const unknown = await service(fixture.engine).measureGroups?.(
+      "ecommerce_inventory",
+      AbortSignal.timeout(30_000),
+    );
+    expect(unknown?.([sold, plain, sold], [day])).toEqual([[sold], [plain]]);
   } finally {
     fixture.close();
   }

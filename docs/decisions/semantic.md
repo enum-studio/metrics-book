@@ -1360,8 +1360,8 @@ differently, and the rule does not rely on that.
 **One measure can hold both.** Rent plus sales to date as one metric is wrong even
 alone, and no split helps. It is refused with `measure_counts_two_ways`.
 
-**A join nobody can read.** On a page, the measure gets a query of its own. A
-direct query runs, with `warnings_not_checked` naming the measure: a refusal
+**A join nobody can read.** On a page, the measure gets a query of its own. So does
+every measure where the dataset's definitions cannot be read. A direct query runs, with `warnings_not_checked` naming the measure: a refusal
 would stop questions that are answered right today.
 
 The same warning comes where a query takes more than 500,000 steps to check, names

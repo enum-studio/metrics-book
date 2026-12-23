@@ -122,7 +122,7 @@ function waysFrom(source: string, steps: readonly Step[], budget: WorkBudget) {
       const known = best.get(to);
       const order = known === undefined ? -1 : cheaper(cost, known.cost);
       if (order > 0) continue;
-      budget.spend(before.joins.size);
+      budget.spend(1 + before.joins.size);
       const joins = union(before.joins, new Set([join]));
       const lists = back ? new Map([[to, joins]]) : before.lists;
       if (order < 0 || known === undefined) {
@@ -130,6 +130,9 @@ function waysFrom(source: string, steps: readonly Step[], budget: WorkBudget) {
         changed = true;
         continue;
       }
+      budget.spend(known.joins.size);
+      for (const each of [known.lists, lists])
+        for (const path of each.values()) budget.spend(1 + path.size);
       const merged = new Map(known.lists);
       for (const [model, each] of lists)
         merged.set(model, union(merged.get(model) ?? new Set(), each));
@@ -148,7 +151,8 @@ function waysFrom(source: string, steps: readonly Step[], budget: WorkBudget) {
 
 /**
  * Reads the ways of one query's measures: `shared` are the fields that narrow
- * or break down all of them, `modelsBehind` the models each one reads. Measures under the same joins are walked once.
+ * or break down all of them, `modelsBehind` the models each one reads. Measures
+ * under the same joins are walked once.
  */
 export function listReader(
   shared: ReadonlySet<string>,
@@ -163,21 +167,34 @@ export function listReader(
   const behind = [...shared].map(
     (field) => [field, modelsBehind(field)] as const,
   );
-  const byJoins = new Map<string, Joins>();
+  let fields = 0;
+  for (const [, models] of behind) fields += 1 + models.size;
+  // `leafReader` gives leaves whose joins are in one state the same lists.
   const known = new WeakMap<object, WeakMap<object, Joins>>();
   const joinsOf = (leaf: ListedModel) => {
     let inner = known.get(leaf.relationships);
     if (!inner) known.set(leaf.relationships, (inner = new WeakMap()));
     let joins = inner.get(leaf.uncatalogued);
     if (!joins) {
-      const steps = stepsOf(leaf);
-      budget.spend(10 * steps.length);
-      const key = JSON.stringify(steps);
-      joins = byJoins.get(key) ?? { steps, from: new Map() };
-      byJoins.set(key, joins);
+      budget.spend(10 * (leaf.relationships.length + leaf.uncatalogued.length));
+      joins = { steps: stepsOf(leaf), from: new Map() };
       inner.set(leaf.uncatalogued, joins);
     }
     return joins;
+  };
+  /** One text for each set of joins, so that two are compared at a glance. */
+  const texts = new Map<string, string>();
+  const written = new WeakMap<ReadonlySet<string>, string>();
+  const textOf = (path: ReadonlySet<string>) => {
+    let text = written.get(path);
+    if (text === undefined) {
+      budget.spend(10 * path.size);
+      const own = [...path].sort().join(" ");
+      text = texts.get(own) ?? own;
+      texts.set(text, text);
+      written.set(path, text);
+    }
+    return text;
   };
   return (leaves: readonly ListedModel[] | undefined): ListWays => {
     if (leaves === undefined) return undefined;
@@ -185,7 +202,7 @@ export function listReader(
     for (const leaf of leaves) {
       const joins = joinsOf(leaf);
       const sources = new Set(leaf.narrowed);
-      budget.spend(shared.size + sources.size);
+      budget.spend(fields + sources.size);
       for (const [field, models] of behind)
         if (!leaf.excluded.has(field))
           for (const model of models) sources.add(model);
@@ -196,10 +213,10 @@ export function listReader(
           joins.from.set(source, reached);
         }
         for (const [model, path] of reached.get(leaf.model)?.lists ?? []) {
-          budget.spend(path.size);
+          budget.spend(1);
           const key = `${source}\0${model}`;
           const found = ways.get(key) ?? new Set<string>();
-          ways.set(key, found.add([...path].sort().join(" ")));
+          ways.set(key, found.add(textOf(path)));
         }
       }
     }

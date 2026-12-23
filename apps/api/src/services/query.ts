@@ -1501,45 +1501,82 @@ function leafReader(
     ),
   ]);
   const models = new Set(definition.models?.map((model) => model.name));
-  const modelsBehind = fieldModels(definition);
+  const modelsBehind = fieldModels(definition, listing);
   // Leaves are kept once per model and context, and a definition is walked
   // once per context: a metric built from the same ratio twice, many levels
   // deep, would otherwise walk it twice at every level (2^depth).
   const leaves = new Map<string, ReachLeaf>();
   const walked = new Map<string, LeavesFound>();
+  // A caller writes the words, and a map takes as long as its keys are, so a
+  // key is made of numbers: one for each word, set and state of the joins.
+  const numbers = new Map<string, number>();
+  const numberOf = (text: string) => {
+    let number = numbers.get(text);
+    if (number === undefined) {
+      listing?.spend(text.length);
+      number = numbers.size;
+      numbers.set(text, number);
+    }
+    return number;
+  };
+  const numbered = new WeakMap<object, number>();
+  const once = (of: object, number: () => number) => {
+    let known = numbered.get(of);
+    if (known === undefined) numbered.set(of, (known = number()));
+    return known;
+  };
+  const setNumber = (words: ReadonlySet<string>) =>
+    once(words, () => {
+      listing?.spend(words.size);
+      return numberOf(
+        [...words]
+          .map(numberOf)
+          .sort((a, b) => a - b)
+          .join(),
+      );
+    });
+  const joinsNumber = (joins: readonly JoinState[]) =>
+    once(joins, () => {
+      listing?.spend(joins.length);
+      const each = joins.map((join) =>
+        once(join, () => {
+          const { from, to, active, direction } = join;
+          return numberOf(
+            `${from.model}.${from.field}|${to.model}.${to.field}|${String(active)}|${direction}`,
+          );
+        }),
+      );
+      return numberOf(each.join());
+    });
+  const uncataloguedNumber = (joins: readonly UncataloguedJoinState[]) =>
+    once(joins, () => {
+      listing?.spend(joins.length);
+      return numberOf(joins.map(({ active }) => Number(active)).join());
+    });
+  const noModels: ReadonlySet<string> = new Set();
   const keys = new WeakMap<ReachContext, string>();
-  /** A short name for each context's text, which a wide dataset makes long. */
-  const names = new Map<string, string>();
-  const relationshipKeys = new WeakMap<RelationshipAnswer, string>();
   const contextKey = (context: ReachContext) => {
     let key = keys.get(context);
     if (key === undefined) {
-      listing?.spend(
-        context.relationships.length +
-          context.uncatalogued.length +
-          context.excluded.size +
-          (context.narrowed?.size ?? 0),
-      );
-      const text = JSON.stringify([
-        [...context.excluded].sort(),
-        context.relationships.map((relationship) => {
-          let each = relationshipKeys.get(relationship);
-          if (each === undefined) {
-            const { from, to, active, direction } = relationship;
-            each = `${from.model}.${from.field}|${to.model}.${to.field}|${String(active)}|${direction}`;
-            relationshipKeys.set(relationship, each);
-          }
-          return each;
-        }),
-        context.uncatalogued.map(({ active }) => active),
-        context.condition,
-        [...(context.narrowed ?? [])].sort(),
-      ]);
-      key = names.get(text) ?? String(names.size);
-      names.set(text, key);
+      key = [
+        setNumber(context.excluded),
+        joinsNumber(context.relationships),
+        uncataloguedNumber(context.uncatalogued),
+        Number(context.condition),
+        setNumber(context.narrowed ?? noModels),
+      ].join("|");
       keys.set(context, key);
     }
     return key;
+  };
+  // The first list of joins in each state stands for all: `listReader` works
+  // out the ways of a list once.
+  const joinLists = new Map<number, ReachContext["relationships"]>();
+  const uncataloguedLists = new Map<number, ReachContext["uncatalogued"]>();
+  const first = <T>(lists: Map<number, T>, number: number, list: T) => {
+    const known = lists.get(number) ?? list;
+    lists.set(number, known);
+    return known;
   };
   const visiting = new Set<string>();
   const nothing = (): LeavesFound => ({
@@ -1568,7 +1605,7 @@ function leafReader(
       let from = 0;
       for (const [start, end] of literals) {
         const literal = text.slice(start, end);
-        if (!/^'\w+'$/.test(literal)) continue;
+        if (!/^'\w+'$/.test(literal) || literal.length > MAX_WORD) continue;
         kept.push(source.slice(from, start), literal);
         from = end;
       }
@@ -1579,6 +1616,9 @@ function leafReader(
           .match(
             /'\w+'|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:]|[^\s\w(),|:']+|\d\w*/g,
           ) ?? [];
+      // No dataset has a name this long. Whatever it is, it is not read.
+      const long = listing && tokens.some((token) => token.length > MAX_WORD);
+      if (long) tokens.length = 0;
       const closes: number[] = [];
       const open: number[] = [];
       tokens.forEach((token, at) => {
@@ -1590,7 +1630,8 @@ function leafReader(
       });
       closers.set(tokens, closes);
       // A space beside the dot of a field would hide its model.
-      const hidden = /\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source);
+      const hidden =
+        long || /\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source);
       known = { tokens, hidden };
       read.set(text, known);
     }
@@ -1657,7 +1698,21 @@ function leafReader(
       if (after) next = after;
       else unreadJoins();
     }
-    return next;
+    if (next === context) return next;
+    const { relationships, uncatalogued } = next;
+    return {
+      ...next,
+      relationships: first(
+        joinLists,
+        joinsNumber(relationships),
+        relationships,
+      ),
+      uncatalogued: first(
+        uncataloguedLists,
+        uncataloguedNumber(uncatalogued),
+        uncatalogued,
+      ),
+    };
   };
   /**
    * The context after one entry of with_relationships, or undefined for a form
@@ -1743,7 +1798,7 @@ function leafReader(
       unreadJoins();
       return;
     }
-    const key = `${word}\0${contextKey(context)}`;
+    const key = `${String(numberOf(word))}|${contextKey(context)}`;
     let found = walked.get(key);
     if (!found) {
       visiting.add(word);
@@ -1933,10 +1988,14 @@ function leafReader(
         const tokens = tokensOf(text);
         segment(tokens, 0, tokens.length, dataset);
       }),
+    modelsBehind,
     /** Whether a measure's bare name is one the dataset defines. */
     defines: (name: string) => definitions.has(name),
   };
 }
+
+/** The longest word the check for shared lists reads; anfra's names are far shorter. */
+const MAX_WORD = 200;
 
 /** The work one query's check for shared lists may take (WorkBudget). */
 const LISTS_WORK = 500_000;
@@ -1946,31 +2005,49 @@ const LISTS_WORK = 500_000;
  * definition names, as a dimension taken from a joined model does. None for a
  * word that is no field of this dataset's models.
  */
-function fieldModels(definition: Pick<ShowDataset, "models">) {
-  const models = new Map(definition.models?.map((each) => [each.name, each]));
+function fieldModels(
+  definition: Pick<ShowDataset, "models">,
+  budget?: WorkBudget,
+) {
+  const models = new Map(
+    definition.models?.map((each) => [
+      each.name,
+      new Map(each.fields.map((field) => [field.name, field.definition])),
+    ]),
+  );
+  /** The fields each field's own definition names, read once. */
+  const named = new Map<string, ReadonlySet<string>>();
   const known = new Map<string, ReadonlySet<string>>();
   const none: ReadonlySet<string> = new Set();
+  const namedBy = (field: string) => {
+    const [model = "", column = ""] = field.split(".");
+    const text = models.get(model)?.get(column);
+    if (!text) return none;
+    let found = named.get(field);
+    if (!found) {
+      budget?.spend(text.length);
+      // Neither a word in quotes nor one in a comment is a field.
+      const source = scanWarningText(text).source.replace(/--.*/g, "");
+      found = fieldsNamed([source], models);
+      named.set(field, found);
+    }
+    return found;
+  };
   return (field: string): ReadonlySet<string> => {
-    const [name = "", column = ""] = field.split(".");
+    const [name = ""] = field.split(".");
     if (!models.has(name)) return none;
     let found = known.get(field);
     if (!found) {
       const all = new Set([name]);
       const seen = new Set([field]);
       for (const each of seen) {
-        const [model = "", of = ""] = each.split(".");
-        all.add(model);
-        const text = models
-          .get(model)
-          ?.fields.find((shown) => shown.name === of)?.definition;
-        // Neither a word in quotes nor one in a comment is a field.
-        const source = scanWarningText(text ?? "").source.replace(/--.*/g, "");
-        for (const next of fieldsNamed([source], models)) seen.add(next);
+        all.add(each.slice(0, each.indexOf(".")));
+        const next = namedBy(each);
+        budget?.spend(1 + next.size);
+        for (const one of next) seen.add(one);
       }
       found = all;
-      // A name no model has is the caller's: there is no end of those.
-      if (models.get(name)?.fields.some((shown) => shown.name === column))
-        known.set(field, found);
+      known.set(field, found);
     }
     return found;
   };
@@ -1996,7 +2073,7 @@ function measureLists(
     joins.uncatalogued ?? [],
     budget,
   );
-  const listsOf = listReader(shared, fieldModels(definition), budget);
+  const listsOf = listReader(shared, reader.modelsBehind, budget);
   return (measure: string): ListWays => {
     if (/^[a-zA-Z_]\w*$/.test(measure) && !reader.defines(measure))
       return undefined;
@@ -3332,8 +3409,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
     },
     async measureGroups(dataset, signal) {
       const { definition } = await governedMetricNames(dataset, signal);
+      // Nobody can tell, and the query's own check could not either.
       if (definition === undefined)
-        throw new Error("Could not read the dataset's definitions");
+        return (measures) => [...new Set(measures)].map((each) => [each]);
       if (!switchesJoins(definition))
         return (measures) => [[...new Set(measures)]];
       const joins = datasetJoins.read(dataset);
