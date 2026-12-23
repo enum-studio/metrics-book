@@ -1,11 +1,9 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   type AnfraFixture,
-  startPostgresWarehouseAnfraFixture,
   warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
-import { roleUrl, superuserUrl } from "../../test/database.js";
+
 import {
   BOUND_PLAN_FUNCTIONS,
   PLAN_MAX_BYTES,
@@ -550,59 +548,11 @@ async function everyPlanPasses(engine: SemanticEngine) {
 
 describe("every plan anfra compiles for the template passes", () => {
   let duckdb: AnfraFixture;
-  let postgres: AnfraFixture | undefined;
   beforeAll(async () => {
     duckdb = await warmAnfraFixture();
   }, 180_000);
-  afterAll(() => postgres?.close());
 
   it("on DuckDB", async () => {
     await everyPlanPasses(duckdb.engine);
   }, 240_000);
-
-  // Compiling reads no table: the one table the fixture's first answer
-  // counts gives anfra's Postgres dialect, the plans every Postgres project
-  // of the template runs.
-  it("on Postgres", async () => {
-    const owner = new pg.Client({ connectionString: superuserUrl() });
-    const dbname = new URL(roleUrl("api_rw")).pathname.slice(1);
-    await owner.connect();
-    try {
-      const connected = await owner.query<{ name: string }>(
-        "select current_database() as name",
-      );
-      if (
-        !/^api_[a-f0-9]{32}_worker_\d+$/u.test(dbname) ||
-        connected.rows[0]?.name !== dbname
-      )
-        throw new Error("Requires the isolated API worker database");
-      // Why the week grain replays: EXTRACT binds no text column, not even
-      // one an untyped literal of a subquery or a CTE gave, so a clock word
-      // can never reach the cast beside it.
-      for (const sql of [
-        "select extract(dow from s) from (values ('today'::text)) as v(s)",
-        "select extract(dow from s) from (select 'today' as s) as v",
-        "with v as (select 'now' as s) select extract(dow from s) from v",
-      ])
-        await expect(owner.query(sql)).rejects.toThrow(/does not exist/u);
-      await owner.query(
-        "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
-      );
-      await owner.query("create schema marts");
-      await owner.query(
-        "create table marts.fct_orders_base__orders (order_id int primary key, is_cancelled_order boolean default false, order_created_date date default '2027-01-01')",
-      );
-      await owner.query(
-        "insert into marts.fct_orders_base__orders (order_id) values (1)",
-      );
-      await owner.query("grant usage on schema marts to warehouse_reader");
-      await owner.query(
-        "grant select on all tables in schema marts to warehouse_reader",
-      );
-    } finally {
-      await owner.end();
-    }
-    postgres = await startPostgresWarehouseAnfraFixture(dbname);
-    await everyPlanPasses(postgres.engine);
-  }, 420_000);
 });

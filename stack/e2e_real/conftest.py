@@ -49,11 +49,8 @@ def project_factory() -> ProjectFactory:
                 "MB_E2E_BILLING_SINCE": str(time.time()),
             }
         )
-        for pair in CREDENTIALS.values():
-            services["jobs"]["environment"].update(dict.fromkeys(pair))
-            services["anfra"].setdefault("environment", {})[pair[1]] = None
-        for name in (*services, "warehouse_relay", "warehouse_gateway"):
-            service = services.setdefault(name, {})
+        services["jobs"]["environment"].update(dict.fromkeys(CREDENTIALS.values()))
+        for name, service in services.items():
             # Compose refuses one name for a service with several containers.
             if "replicas" not in service.get("deploy", {}):
                 service["container_name"] = label(

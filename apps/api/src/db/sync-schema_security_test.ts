@@ -1510,9 +1510,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "select pg_advisory_lock(hashtextextended('metrics_book.provision.sync_roles',0))",
         );
         try {
-          await own.query(
-            "revoke connect on database warehouse from warehouse_export_reader; drop role warehouse_export_reader",
-          );
+          await own.query("drop role warehouse_export_reader");
           await expect(migrateDatabase(target.href)).rejects.toMatchObject({
             cause: {
               code: "42704",

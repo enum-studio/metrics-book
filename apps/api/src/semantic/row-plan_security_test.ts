@@ -6,6 +6,8 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type AnfraFixture,
   fixtureSemanticDigest,
+  SOURCE_READER,
+  createSourceReader,
   startPostgresWarehouseAnfraFixture,
   warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
@@ -247,8 +249,9 @@ it("filters related facts before independent and grouped measures in a real Post
       connected.rows[0]?.name !== dbname
     )
       throw new Error("Requires the isolated API worker database");
+    await owner.query(createSourceReader);
     await owner.query(
-      "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
+      `do $$ begin execute format('grant connect on database %I to ${SOURCE_READER}', current_database()); end $$`,
     );
     await owner.query("create schema marts");
     await owner.query(
@@ -290,9 +293,9 @@ it("filters related facts before independent and grouped measures in a real Post
     await owner.query(
       "insert into marts.fct_planning_base__daily_targets values ('dk','number_of_orders','budget','2027-01-01','DK',null,100,'country','DK'),('se','number_of_orders','budget','2027-01-01','SE',null,200,'country','SE'),('unallocated','number_of_orders','budget','2027-01-01',null,'paid_search',300,'channel','paid_search')",
     );
-    await owner.query("grant usage on schema marts to warehouse_reader");
+    await owner.query(`grant usage on schema marts to ${SOURCE_READER}`);
     await owner.query(
-      "grant select on all tables in schema marts to warehouse_reader",
+      `grant select on all tables in schema marts to ${SOURCE_READER}`,
     );
     serving = await startPostgresWarehouseAnfraFixture(dbname);
     const { queries } = await services([country], serving);

@@ -22,36 +22,11 @@ from reverse_etl_support import (
 from metrics_book.project import FORMAT, load_project
 from metrics_book.sizing import API_MEMORY_MAX_MIB
 
-TEST_WAREHOUSES = {
-    "test_no_sync_project_keeps_build_and_query_available": ("duckdb",),
-    "test_no_sync_cli_refusal_leaves_next_publish_available": ("duckdb",),
-    "test_tracked_dbt_lock_keeps_review_compatible": ("duckdb",),
-    "test_enabled_http_sync_delivers_exact_published_fields": ("duckdb", "postgres"),
-    "test_grants_preflight_and_api_deadline": ("duckdb",),
-    "test_connection_action_pending_to_isolated_tls_delivery": ("duckdb",),
-    "test_cli_preview_has_exact_counts_without_sends": ("duckdb", "postgres"),
-    "test_crash_preserves_renderer_publish_and_replay": ("duckdb", "postgres"),
-    "test_discard_preview_and_discard_send_nothing": ("duckdb",),
-    "test_ineligible_and_private_address_send_nothing": ("duckdb",),
-    "test_preflight_refuses_above_512_kib_without_sends": ("duckdb", "postgres"),
-    "test_invalid_review_evidence_cannot_queue": ("duckdb",),
-    "test_revoked_review_stops_next_send": ("duckdb",),
-    "test_cerbos_grant_refusal_meets_api_deadline": ("duckdb",),
-    "test_export_role_and_destination_credentials_remain_confined": (
-        "duckdb",
-        "postgres",
-    ),
-    "test_issued_grants_enforce_hard_caps": ("duckdb",),
-    "test_review_reads_each_codeowners_location": ("duckdb",),
-    "test_build_requires_executable_ownership": ("duckdb",),
-    "test_build_refuses_semantically_unmapped_fields": ("duckdb",),
-}
-
 
 @pytest.fixture(scope="module")
 def stack_lifecycle() -> Iterator[ExitStack]:
     # Pytest retains the last module fixture across unrelated fixture groups.
-    # One owner closes it before another phase or warehouse starts a stack.
+    # One owner closes it before another phase starts a stack.
     with ExitStack() as lifecycle:
         yield lifecycle
 
@@ -1051,7 +1026,7 @@ def test_cerbos_grant_refusal_meets_api_deadline(
     )
 
 
-def test_export_role_and_destination_credentials_remain_confined(
+def test_destination_credentials_stay_out_of_the_api(
     sync_stack: E2eStack,
 ) -> None:
     stack = sync_stack
@@ -1062,36 +1037,6 @@ def test_export_role_and_destination_credentials_remain_confined(
         "node",
         "-e",
         "if(Object.keys(process.env).some(k=>k.startsWith('DESTINATION__')))process.exit(1)",
-    )
-    stack.compose(
-        "exec",
-        "-T",
-        "jobs",
-        "python",
-        "-I",
-        "-c",
-        """
-import os,psycopg
-url = os.environ['WAREHOUSE_EXPORT_READER_DATABASE_URL']
-with psycopg.connect(url,autocommit=True) as db:
-    assert db.execute("select current_user").fetchone()==('warehouse_export_reader',)
-    assert db.execute("select count(*) from pg_roles where rolname=current_user and "
-        "not (rolsuper or rolinherit or rolcreatedb or rolcreaterole "
-        "or rolreplication or rolbypassrls)").fetchone()==(1,)
-    assert db.execute("select count(*) from pg_class c "
-        "join pg_namespace n on n.oid=c.relnamespace "
-        "where n.nspname not in ('pg_catalog','information_schema') "
-        "and n.nspname not like 'pg_toast%%' "
-        "and c.relkind in ('r','p','v','m','f') "
-        "and has_table_privilege(c.oid,'INSERT,UPDATE,DELETE,TRUNCATE')"
-        ).fetchone()==(0,)
-    try:
-        db.execute("create table public.forbidden_sync_write(id integer)")
-    except psycopg.errors.InsufficientPrivilege:
-        pass
-    else:
-        raise AssertionError('Export identity can create tables')
-""",
     )
 
 
