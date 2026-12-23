@@ -803,6 +803,88 @@ it("reports an interrupted publication from a killed API writer process while it
   }
 });
 
+it.each([
+  ["another reader ends it", "result_publication_failed"],
+  ["another reader's attempt is undone", "result_publication_failed"],
+  ["its writer publishes it", null],
+  ["whoever holds it does not let go", "result_pending"],
+] as const)(
+  "gives a reader of an overdue result the outcome when %s at that moment",
+  async (ending, code) => {
+    const who = { ...owner, id: `overdue-${randomUUID()}` };
+    const id = randomUUID();
+    const writer = await admin.connect();
+    const first = await admin.connect();
+    let refused = 0;
+    // Counts the reader's own attempts to end the result that found its row held.
+    const counted = new Proxy(pool, {
+      get(target, name, receiver) {
+        if (name !== "query")
+          return Reflect.get(target, name, receiver) as unknown;
+        return async (text: string, values?: unknown[]) => {
+          const result = await target.query<{ interrupted?: boolean }>(
+            text,
+            values,
+          );
+          if (result.rows[0]?.interrupted === false) refused += 1;
+          return result;
+        };
+      },
+    });
+    try {
+      await writer.query("begin");
+      await admin.query(
+        `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, created_at, expires_at, publication_xid)
+         values ($1, 'person', $2, 'overdue', 'aql', 'sql', '[]', 0, 0, now() - interval '25 seconds', '-infinity', $3::text::xid8)`,
+        [
+          id,
+          who.id,
+          (
+            await writer.query<{ xid: string }>(
+              "select pg_current_xact_id()::text as xid",
+            )
+          ).rows[0]?.xid,
+        ],
+      );
+      await first.query("begin");
+      if (code === null)
+        await first.query(
+          "update query_result set publication_xid = null, expires_at = created_at + interval '24 hours' where id = $1",
+          [id],
+        );
+      else
+        expect(
+          (
+            await first.query(
+              "select interrupt_overdue_query_result($1, $2, $3) as interrupted",
+              [id, who.kind, who.id],
+            )
+          ).rows,
+        ).toEqual([{ interrupted: true }]);
+      const outcome = waitForPublication(counted, id, who).then(
+        () => null,
+        (error: unknown) =>
+          error instanceof ServiceError ? error.code : String(error),
+      );
+      await vi.waitFor(
+        () => {
+          expect(refused, ending).toBeGreaterThan(0);
+        },
+        { timeout: 10_000 },
+      );
+      if (code !== "result_pending")
+        await first.query(ending.endsWith("undone") ? "rollback" : "commit");
+      expect(await outcome).toBe(code);
+    } finally {
+      await first.query("rollback");
+      first.release();
+      await writer.query("rollback");
+      writer.release();
+      await admin.query("delete from query_result where id = $1", [id]);
+    }
+  },
+);
+
 it("overlaps an MCP batch insert with the producer and publishes only after all writes commit", async () => {
   const who = { ...owner, via: "mcp" as const };
   const writer = await store.create(who, {
