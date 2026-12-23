@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -29,6 +30,11 @@ _FAILURES: dict[str, str | None] = {
     "token_refused": "destination_refused",
     "token_changes": "request_refused",
 }
+# sync_worker.run_action kills this process so long after starting it.
+_CHILD_SECONDS = 15
+# Kept back for what the clock below misses, starting Python and loading this
+# module, and for writing down the outcome.
+_MARGIN_SECONDS = 3
 
 
 def next_pending(connection: Connection) -> tuple[str, str] | None:
@@ -43,7 +49,12 @@ def next_pending(connection: Connection) -> tuple[str, str] | None:
 
 
 def deliver_pending(
-    connection: Connection, root: Path, send_id: str, credentials: Mapping[str, str]
+    connection: Connection,
+    root: Path,
+    send_id: str,
+    credentials: Mapping[str, str],
+    *,
+    deadline: float | None = None,
 ) -> bool:
     if not connection.autocommit:
         raise ValueError("action_requires_autocommit")
@@ -100,9 +111,13 @@ def deliver_pending(
                     fields={**fields, "entity_key": entity_key},
                     secrets=secrets,
                     send_id=send_id,
+                    deadline=deadline,
                 )
             )
             reason = _FAILURES[result.reason]
+            if result.began and result.reason in ("network", "timeout"):
+                # The answer is lost, not the request: a repeat could write twice.
+                reason = "sender_failed"
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
     except Exception:
@@ -116,6 +131,7 @@ def deliver_pending(
 
 
 def main() -> None:
+    deadline = time.monotonic() + _CHILD_SECONDS - _MARGIN_SECONDS
     credentials = {
         name: os.environ.pop(name)
         for name in tuple(os.environ)
@@ -137,7 +153,11 @@ def main() -> None:
             options="-c statement_timeout=1500ms -c lock_timeout=500ms",
         ) as connection:
             deliver_pending(
-                connection, Path(request["root"]), request["send_id"], credentials
+                connection,
+                Path(request["root"]),
+                request["send_id"],
+                credentials,
+                deadline=deadline,
             )
     except Exception:
         sys.stderr.write("action_send_failed\n")

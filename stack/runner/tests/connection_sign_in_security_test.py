@@ -6,11 +6,15 @@ tokens. It answers over real sockets; only DNS and the dialled port differ.
 
 import asyncio
 import base64
+import inspect
+import io
 import json
 import ssl
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -25,7 +29,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from metrics_book.project.connection_operations import load_connection_operation
-from metrics_book_runner import sync_sender
+from metrics_book_runner import action_lane, sync_sender, sync_worker
 from metrics_book_runner.action_lane import deliver_pending
 
 PUBLIC = "8.8.8.8"
@@ -46,6 +50,8 @@ class Service(ThreadingHTTPServer):
     dialled: list[tuple[str, str]]
     addresses: dict[str, list[str]]
     release: threading.Event
+    # What the named host does with a whole request instead of answering it.
+    lost: dict[str, str]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -59,7 +65,11 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         host = self.headers["Host"]
         self.server.requests.append((host, self.path, dict(self.headers), body))
-        if self.path == "/oauth/slow":
+        lost = self.server.lost.get(host)
+        if lost == "closes":
+            self.close_connection = True
+            return
+        if lost == "waits" or self.path == "/oauth/slow":
             self.server.release.wait(30)
         status, headers, answer = self.server.answers[host]
         self.send_response(status)
@@ -115,6 +125,7 @@ def service(
     server.answers = {"public.test": (200, {}, b"{}"), "login.test": token_answer()}
     server.addresses = {"public.test": [PUBLIC], "login.test": [PUBLIC]}
     server.release = threading.Event()
+    server.lost = {}
 
     async def resolve(host: str) -> list[str]:
         # One entry an answer, so a second lookup would see the next one.
@@ -154,7 +165,9 @@ def client_credentials(root: Path, **changes: Any) -> Path:
     return project(root, {"client_credentials": settings}, [ID, SECRET])
 
 
-def send(root: Path, secrets: dict[str, str]) -> sync_sender.SendResult:
+def send(
+    root: Path, secrets: dict[str, str], *, seconds: float | None = None
+) -> sync_sender.SendResult:
     operation = load_connection_operation(root, "crm", "create_task")
     return asyncio.run(
         sync_sender.SyncSender(operation, operation.origin).send(
@@ -164,6 +177,7 @@ def send(root: Path, secrets: dict[str, str]) -> sync_sender.SendResult:
             fields={"note": "one"},
             secrets=secrets,
             send_id="send-1",
+            deadline=None if seconds is None else time.monotonic() + seconds,
         )
     )
 
@@ -470,3 +484,149 @@ def test_a_token_address_changed_after_the_click_sends_nothing(
         ).fetchone()
     assert row == ("failed", "connection_changed")
     assert service.requests == []
+
+
+@pytest.mark.parametrize("lost", ["closes", "waits"])
+def test_a_lost_answer_is_not_called_unreachable(
+    tmp_path: Path,
+    database,
+    service: Service,
+    monkeypatch: pytest.MonkeyPatch,
+    lost: str,
+) -> None:
+    monkeypatch.setattr(sync_sender, "_SEND_SECONDS", 1)
+    service.lost = {"public.test": lost}
+    root = client_credentials(tmp_path)
+    result = send(root, CREDENTIALS)
+    # The sender's own reason stays, for the syncs and notifications that use it.
+    assert result.reason == ("network" if lost == "closes" else "timeout")
+    assert result.began
+    # The service has the request, so only a person may decide to repeat it.
+    assert delivered(database, root, CREDENTIALS) == ("failed", "sender_failed")
+    hosts = [host for host, *_ in service.requests]
+    assert hosts == ["login.test", "public.test"] * 2
+
+
+@pytest.mark.parametrize("lost", ["closes", "waits"])
+def test_a_lost_token_answer_means_nothing_was_sent(
+    tmp_path: Path,
+    database,
+    service: Service,
+    monkeypatch: pytest.MonkeyPatch,
+    lost: str,
+) -> None:
+    monkeypatch.setattr(sync_sender, "_TOKEN_SECONDS", 1)
+    service.lost = {"login.test": lost}
+    root = client_credentials(tmp_path)
+    assert not send(root, CREDENTIALS).began
+    assert delivered(database, root, CREDENTIALS) == (
+        "failed",
+        "destination_unavailable",
+    )
+    assert {host for host, *_ in service.requests} == {"login.test"}
+
+
+@pytest.mark.parametrize("failure", ["refused", "waits"])
+def test_a_service_that_was_never_reached_stays_unavailable(
+    tmp_path: Path,
+    database,
+    service: Service,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    connect = sync_sender._connect
+
+    async def unreachable(
+        address: str, host: str
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        if host == "public.test":
+            if failure == "waits":
+                await asyncio.sleep(30)
+            raise ConnectionRefusedError
+        return await connect(address, host)
+
+    monkeypatch.setattr(sync_sender, "_SEND_SECONDS", 1)
+    monkeypatch.setattr(sync_sender, "_connect", unreachable)
+    root = client_credentials(tmp_path)
+    assert not send(root, CREDENTIALS).began
+    assert delivered(database, root, CREDENTIALS) == (
+        "failed",
+        "destination_unavailable",
+    )
+    assert {host for host, *_ in service.requests} == {"login.test"}
+
+
+def test_nothing_begins_that_the_child_could_not_finish(
+    tmp_path: Path, service: Service
+) -> None:
+    root = client_credentials(tmp_path / "token")
+    result = send(root, CREDENTIALS, seconds=sync_sender._SEND_SECONDS - 0.1)
+    assert (result.reason, result.began) == ("timeout", False)
+    assert service.dialled == []
+    # Without a token to fetch, the send itself is refused.
+    key = ec.generate_private_key(ec.SECP256R1())
+    settings = {"algorithm": "ES256", "key": KEY, "issuer": "app-1"}
+    signed = project(tmp_path / "signed", {"jwt": settings}, [KEY])
+    assert send(signed, {KEY: pem(key)}, seconds=1).reason == "timeout"
+    assert service.dialled == []
+    assert send(root, CREDENTIALS, seconds=12).reason == "ok"
+
+
+def test_a_slow_token_leaves_the_send_its_whole_time(
+    tmp_path: Path, service: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = client_credentials(tmp_path, url="https://login.test/oauth/slow")
+    started = time.monotonic()
+    result = send(root, CREDENTIALS, seconds=sync_sender._SEND_SECONDS + 1)
+    assert (result.reason, result.began) == ("timeout", False)
+    assert time.monotonic() - started < sync_sender._SEND_SECONDS
+
+    async def late(*_: object) -> str:
+        # Work that no timeout can interrupt, such as signing on a busy host.
+        time.sleep(0.4)
+        return "synthetic"
+
+    monkeypatch.setattr(sync_sender.SyncSender, "_token", late)
+    result = send(root, CREDENTIALS, seconds=sync_sender._SEND_SECONDS + 0.3)
+    assert (result.reason, result.began) == ("timeout", False)
+    assert {host for host, *_ in service.requests} == {"login.test"}
+
+
+def test_a_send_with_no_time_left_is_recorded_as_not_sent(
+    tmp_path: Path, database, service: Service
+) -> None:
+    root = client_credentials(tmp_path)
+    digest = load_connection_operation(root, "crm", "create_task").digest
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, digest)
+        assert deliver_pending(
+            connection, root, send_id, CREDENTIALS, deadline=time.monotonic() + 1
+        )
+        row = connection.execute(
+            "select status,reason from action_send where id=%s", (send_id,)
+        ).fetchone()
+    assert row == ("failed", "destination_unavailable")
+    assert service.dialled == []
+
+
+def test_the_child_counts_from_its_start_to_before_its_kill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[float] = []
+
+    def deliver(*_: object, deadline: float) -> bool:
+        seen.append(deadline - time.monotonic())
+        return True
+
+    request = json.dumps({"root": "/project", "send_id": "send-1"}).encode()
+    monkeypatch.setenv("SYNC_GRANT_DATABASE_URL", "synthetic")
+    monkeypatch.setattr(action_lane, "deliver_pending", deliver)
+    monkeypatch.setattr(psycopg, "connect", lambda *_, **__: nullcontext())
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(request)))
+    action_lane.main()
+    # The two numbers are one: when the worker's changes, so must the child's.
+    kill = f"timeout={action_lane._CHILD_SECONDS},"
+    assert kill in inspect.getsource(sync_worker.run_action)
+    margin = action_lane._CHILD_SECONDS - seen[0]
+    assert margin >= action_lane._MARGIN_SECONDS >= 3
+    assert seen[0] > sync_sender._SEND_SECONDS + 5

@@ -51,9 +51,10 @@ Reason = Literal[
     "token_changes",
 ]
 
-# The action child has 15 seconds in all (sync_worker.run_action). A slower
-# token must fail before the call is made, never be killed after it.
+# The longest a token and a send may take. An action's deadline can shorten the
+# first and refuse the second; it never cuts a send off.
 _TOKEN_SECONDS = 7
+_SEND_SECONDS = 5
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,9 @@ class SendResult:
     request_bytes: int
     response_bytes: int
     elapsed_ms: int
+    # Writing the request itself began, so without an answer it may have arrived.
+    # A request for a token never sets it.
+    began: bool = False
 
 
 # Exact API vet() policy, tested against the same corpus. is_global differs
@@ -198,6 +202,7 @@ class _Answer:
     """What one exchange measured, kept when it fails. The body is never shown."""
 
     status: int | None = None
+    began: bool = False
     received: int = 0
     body: bytes = field(default=b"", repr=False)
 
@@ -239,6 +244,7 @@ async def _exchange(
         ):
             wire = connection.send(outgoing)
             if wire is not None:
+                answer.began = True
                 writer.write(wire)
             await writer.drain()
         decoded = bytearray()
@@ -384,8 +390,21 @@ class SyncSender:
         fields: dict[str, object] | None = None,
         secrets: Mapping[str, str] | None = None,
         send_id: str = "",
+        deadline: float | None = None,
     ) -> SendResult:
+        """`deadline` is when time.monotonic() ends the caller: nothing begins that
+        could still run then."""
         started = time.monotonic()
+
+        def before_send() -> float:
+            """Seconds a token may take and leave the send its own."""
+            if deadline is None:
+                return _TOKEN_SECONDS
+            left = deadline - time.monotonic() - _SEND_SECONDS
+            if left <= 0:
+                raise _RefusedError("timeout")
+            return min(left, _TOKEN_SECONDS)
+
         answer = _Answer()
         reason: Reason = "ok"
         try:
@@ -394,11 +413,12 @@ class SyncSender:
             if isinstance(self._descriptor, ConnectionOperation) and secrets:
                 if len(body) > 32768:
                     raise _RefusedError("too_large")
-                async with asyncio.timeout(_TOKEN_SECONDS):
+                async with asyncio.timeout(before_send()):
                     token = await self._token(
                         self._descriptor, secrets, send_id, timestamp
                     )
-            async with asyncio.timeout(5):
+            before_send()
+            async with asyncio.timeout(_SEND_SECONDS):
                 if len(body) > 32768:
                     raise _RefusedError("too_large")
                 if not isinstance(self._descriptor, ConnectionOperation) and (
@@ -473,4 +493,5 @@ class SyncSender:
             len(body),
             answer.received,
             int((time.monotonic() - started) * 1000),
+            answer.began,
         )

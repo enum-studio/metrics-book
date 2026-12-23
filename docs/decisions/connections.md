@@ -139,10 +139,21 @@ dependency. A JWT library would be a second one for two algorithms.
 the sender calls. A signing key is made for the run, so none is ever written in a
 test.
 
-The action child ends after 15 seconds, so a token has 7 and the call 5: a slow
-token fails before the call, and the call is never cut off. The specs' 15 seconds
-for each need that limit raised first. The lane's credentials together stay under
-16 KiB, whatever one key may hold.
+The action child is killed 15 seconds after it is started, Python's start and the
+database included. It counts from its own start and keeps 3 seconds back. A token has
+at most 7 seconds and the call 5, and neither begins when the call could not have its
+5 before the kill. So a slow token fails before the call, with nothing sent. Only a
+host that needs more than those 3 seconds to start Python can still cut a call off,
+and that send says to check the destination. The specs' 15 seconds
+for each need that limit raised first.
+
+**A lost answer is not "could not be reached".** Once the request is being written, a
+timeout or a broken connection says "check the destination before trying again".
+Before that, nothing was sent, and the person may simply try again. Syncs and
+notifications keep their own reasons and retries.
+
+Each secret is at most 8 KiB, a key file included, and the lane's credentials
+together stay under 16 KiB.
 
 ## What keeps it safe
 
