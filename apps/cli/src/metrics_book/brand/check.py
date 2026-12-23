@@ -293,6 +293,12 @@ def _settings(given: Settings) -> list[Check]:
             )
         )
     if (zone := settings.get("time_zone")) is not None:
+        # A city names its zone. An abbreviation is only spelled like a wrong one.
+        near = [
+            name
+            for name in _time_zones()
+            if "/" in zone or name.lower().endswith(f"/{zone.lower()}")
+        ]
         checks.append(
             verdict(
                 codes.TIME_ZONE_UNKNOWN,
@@ -300,7 +306,7 @@ def _settings(given: Settings) -> list[Check]:
                 zone,
                 "an IANA time zone like Europe/Copenhagen",
                 zone in _time_zones(),
-                nearest_name(zone, _time_zones()) or "UTC",
+                nearest_name(zone, near) or "UTC",
             )
         )
     if (locale := settings.get("locale")) is not None:

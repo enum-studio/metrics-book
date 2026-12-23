@@ -360,6 +360,7 @@ def test_a_source_that_answers_with_nothing_new_was_still_read(
 
     graph = Graph(
         [
+            Node("source:shop", "source", "source", "shop"),
             Node("raw_table:raw_shop.orders", "raw_table", "raw", "orders"),
             Node(
                 "dbt_model:fct_orders",

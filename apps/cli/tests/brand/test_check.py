@@ -49,6 +49,7 @@ def test_the_core_defaults_pass_every_check() -> None:
         ({"week_starts": "mon"}, codes.WEEK_STARTS_UNKNOWN, "monday"),
         ({"time_zone": "Asia/Tokio"}, codes.TIME_ZONE_UNKNOWN, "Asia/Tokyo"),
         ({"time_zone": "CEST"}, codes.TIME_ZONE_UNKNOWN, "UTC"),
+        ({"time_zone": "tokyo"}, codes.TIME_ZONE_UNKNOWN, "Asia/Tokyo"),
         (
             {"support": "intranet.acme.example"},
             codes.SUPPORT_INVALID,
