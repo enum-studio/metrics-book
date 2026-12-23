@@ -325,6 +325,23 @@
       "together": false
     },
     {
+      "why": "one condition over two models as the filter",
+      "measures": ["sales_to_date", "rent"],
+      "filter": "dates.day >= @2026-11-03 and shops.town == 'X'",
+      "breakdown": null,
+      "together": false
+    },
+    {
+      "why": "one condition over a model and a fact, inside one measure",
+      "measures": [
+        "shops_ordering",
+        "shops_spending | where(shops.town == 'X' and orders.amount > 1)"
+      ],
+      "filter": null,
+      "breakdown": null,
+      "together": false
+    },
+    {
       "why": "one window on both, as a page asks",
       "measures": [
         "rent | where(dates.day >= @2026-11-01, dates.day <= @2026-11-15)",

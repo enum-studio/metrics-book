@@ -192,6 +192,9 @@ describe("a definition whose switch or parts this reading may place wrong", () =
       "a condition and a switch handed to a function",
       "eval(sales, where(orders.amount > 1) | with_relationships('orders_until'))",
     ],
+    ["a comment ended by a line separator", "sales // note\u2028 + spend"],
+    ["code in a text", "count_if(shops.town == '${spend}')"],
+    ["a cast", "sales::number + spend"],
     ["a statement", "metric z = spend; z + sales"],
     ["an explore block", "explore { measures { c: spend } } | sum(c)"],
   ])("is not read: %s", (_, form = "") => {
@@ -217,6 +220,18 @@ describe("a definition whose switch or parts this reading may place wrong", () =
       });
       expect(ask("sales_to_date", "rent")?.kind).toBe("apart");
     }
+    // A comment that hides the second measure, beside joins of the query's own.
+    expect(
+      queryLists(
+        definition(),
+        joins,
+        "explore { relationships { } measures { a: sales_to_date // note\r, b: rent\n } filters { shops.shop == 'A' } }",
+        [],
+      ),
+    ).toStrictEqual({
+      kind: "unread",
+      measures: ["sales_to_date // note\r, b: rent"],
+    });
   });
 });
 

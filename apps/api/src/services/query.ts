@@ -1485,13 +1485,14 @@ type LeavesFound = {
 /**
  * Whether anfra may end a text or a comment elsewhere than `scanWarningText`
  * does, so what follows could be hidden: at a backslash, a line break or a
- * missing quote in a text, or a lone carriage return.
+ * missing quote in a text, or at a line end the scan does not know. A `$` in a
+ * text starts code.
  */
 const endsElsewhere = (text: string, literals: readonly [number, number][]) =>
-  /\r(?!\n)/.test(text) ||
+  /\r(?!\n)|[\u2028\u2029]/.test(text) ||
   literals.some(
     ([start, end]) =>
-      !/^(?:'[^'\\\r\n]*'|"[^"\\\r\n]*")$/.test(text.slice(start, end)),
+      !/^(?:'[^'\\$\r\n]*'|"[^"\\$\r\n]*")$/.test(text.slice(start, end)),
   );
 
 /** Brackets deeper than this are not read. */
@@ -1663,7 +1664,7 @@ function leafReader(
         long ||
         endsElsewhere(text, literals) ||
         // Statements and explore blocks are not read.
-        /[;{}]|(?<![=!<>])=(?!=)/.test(source) ||
+        /[;{}]|::|(?<![=!<>])=(?!=)/.test(source) ||
         // A space beside the dot of a field would hide its model.
         /\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source);
       known = { tokens, hidden };
@@ -2214,7 +2215,7 @@ function readMeasures(aql: string, budget: WorkBudget) {
   for (const [start, end] of measureRanges) {
     const written = aql.slice(start, end).trim();
     if (!written) continue;
-    const measure = written.replace(/^\w+\s*:\s*/, "");
+    const measure = written.replace(/^\w+\s*:(?!:)\s*/, "");
     const same = measures.get(measure);
     if (same) same.push(written);
     else measures.set(measure, [written]);
@@ -2232,8 +2233,11 @@ function readMeasures(aql: string, budget: WorkBudget) {
     })),
     /** Everything else, without what stands in quotes. */
     around: around + source.slice(at),
-    /** The same as written, without the semicolons that end it and its metrics. */
-    rest: (rest + aql.slice(at)).split(";").join(" "),
+    /** The same as written, without its metrics and the semicolons that end them. */
+    rest: (rest + aql.slice(at))
+      .replace(/\bmetric\s+[a-zA-Z_]\w*\s*=/g, " ")
+      .split(";")
+      .join(" "),
     explores,
     /** Whether part of the query may be hidden from this reading. */
     hidden: endsElsewhere(aql, literals),
@@ -2300,7 +2304,7 @@ export function queryLists(
     // a query's own block of relationships makes of each measure's joins.
     const ownJoins = /\brelationships\s*\{/.test(around);
     if (explores > 1 || ownJoins)
-      return found || (ownJoins && asked.length > 1)
+      return found || read.hidden || (ownJoins && asked.length > 1)
         ? { kind: "unread", measures: asked }
         : undefined;
     return found?.kind === "apart"
