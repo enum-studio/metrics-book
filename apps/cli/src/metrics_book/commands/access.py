@@ -656,13 +656,14 @@ def new_policy(
 
     Writes access/policies/actions/NAME.yaml and access/tests/NAME_test.yaml, both
     or neither, with one case allowed and one refused. They pass mb check once an
-    action names the policy. It never overwrites a file.
+    action names the policy, with a warning (actions.policy_placeholder) until you
+    write the rule's sentence. It never overwrites a file.
 
     Where an action already says `policy: NAME`, the rule has a condition for each
     value under its `decide_on`, with a value of its own to compare with: change
-    those. Otherwise the rule lets people in and service accounts not, and reads no
-    value. `next` in the answer lists what is left to do. Changes only files: a
-    person reviews and merges a policy.
+    those. Otherwise the rule reads no value and lets in every person with the role,
+    so it narrows nothing yet: `narrows` in the answer is then false. `next` lists
+    what is left to do. Changes only files: a person reviews and merges a policy.
 
     Example: mb access policies new refund --json
     """

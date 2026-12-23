@@ -1,5 +1,10 @@
 import { sentence } from "../shell/text";
-import type { AccessRoles, Attributes, PersonAccess } from "./access";
+import {
+  shownText,
+  type AccessRoles,
+  type Attributes,
+  type PersonAccess,
+} from "./access";
 import { admits } from "./access-forms";
 import {
   ADMIN,
@@ -97,7 +102,9 @@ export function extrasOf(
       ([name, held]) =>
         `${sentence(name)}: ${
           (!mixed.has(name) &&
-            (typeof held === "number" ? String(held) : named(held))) ||
+            (typeof held === "number"
+              ? String(held)
+              : named(held.map(shownText)))) ||
           "none"
         }`,
     ),

@@ -126,11 +126,12 @@ def _pattern(
 
 
 def _number(_checker: object, instance: object) -> bool:
-    return (
-        isinstance(instance, int | float | Decimal)
-        and not isinstance(instance, bool)
-        and math.isfinite(instance)
-    )
+    if not isinstance(instance, int | float | Decimal) or isinstance(instance, bool):
+        return False
+    try:
+        return math.isfinite(instance)
+    except OverflowError:  # A whole number no double can hold.
+        return False
 
 
 # JSON Schema counts 1.0 as an integer, but a YAML 1.0 loads as a float, and

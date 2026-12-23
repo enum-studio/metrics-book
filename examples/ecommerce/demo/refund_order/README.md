@@ -3,6 +3,10 @@
 Support refunds a paid order in its own markets, up to 1,000 EUR. A lead refunds more.
 The shop service is made up. Copy these files to learn the shape, or to start from.
 
+The limit is for one press, not for one order: two presses of 1,000 on the same order are
+2,000. No rule here knows what was refunded before, so the shop must hold the total and
+refuse a refund past what was paid.
+
 | File | What it says |
 |---|---|
 | `actions/refund_order.yml` | what a person types, who sees the button, and what the rule reads |

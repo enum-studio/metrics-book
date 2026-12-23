@@ -18,6 +18,7 @@ from writes_support import write
 from metrics_book.checks import cerbos
 from metrics_book.checks.cerbos import compile_access
 from metrics_book.cli import app
+from metrics_book.dev.images import base_images
 from metrics_book.init.compose import project_compose
 from metrics_book.project.action_questions import (
     Asker,
@@ -161,7 +162,82 @@ def test_a_limit_may_be_the_persons_own_number(refund: Path, can: Can) -> None:
     given = (*DK, *OPEN, "--field", "amount=5000", "--number")
     assert can(*given, "refund_limit=5000")[1]["allowed"] is True
     assert can(*given, "refund_limit=4999.99")[1]["allowed"] is False
-    assert can(*given[:-1])[1]["missing"] == ["--attr refund_limit=<values>"]
+    _, unknown = can(*given[:-1])
+    either = "--attr refund_limit=<values> or --number refund_limit=<number>"
+    assert (unknown["allowed"], unknown["missing"]) == (None, [either])
+    assert can(*given, "refund_limit=")[1]["allowed"] is False
+
+
+GUARDED = "- expr: '!has(R.attr.fields.note) || R.attr.fields.note != \"no\"'"
+
+
+def test_a_yes_that_only_did_not_hear_a_value_is_no_answer(
+    refund: Path, can: Can
+) -> None:
+    note = "  - {name: note, type: text, max: 20}\n"
+    edit(refund, ACTION, "target:", f"{note}target:")
+    edit(refund, ACTION, "fields: [amount]", "fields: [amount, note]")
+    limit = "- expr: R.attr.fields.amount <= 1000.0"
+    edit(refund, POLICY, limit, f"{limit}\n              {GUARDED}")
+    given = (*DK, *OPEN, "--field", "amount=1")
+    code, unknown = can(*given)
+    assert (code, unknown["allowed"]) == (1, None)
+    assert unknown["missing"] == ["--field note=<value>"]
+    assert "--field note= where there is none" in (unknown["refusals"][0]["suggestion"])
+    _, none = can(*given, "--field", "note=")
+    assert (none["allowed"], none["missing"]) == (True, [])
+    assert none["questions"][1]["resource"]["attr"]["fields"] == {"amount": 1}
+    assert can(*given, "--field", "note=no")[1]["allowed"] is False
+
+
+def test_none_is_asked_without_the_value_as_the_api_asks(
+    refund: Path, can: Can
+) -> None:
+    support = ("--role", "support", "--field", "amount=1")
+    none = ("--attr", "markets=", "--row", "status=", "--row", "country=")
+    _, no = can(*support, *none)
+    assert (no["allowed"], no["missing"]) == (False, [])
+    run, submit = no["questions"]
+    assert "markets" not in run["principal"]["attr"]
+    assert "markets" not in submit["principal"]["attr"]
+    assert submit["resource"]["attr"]["row"] == {}
+
+
+def test_a_required_field_that_was_left_out_is_named(refund: Path, can: Can) -> None:
+    """The api refuses a press without it, also where no policy reads it."""
+    task = "actions/create_task.yml"
+    edit(refund, task, "max: 500", "max: 500\n  required: true")
+    viewer = ("--role", "sales_viewer")
+    for given in ((), ("--field", "note=")):
+        code, unknown = can(*viewer, *given, action="create_task")
+        assert (code, unknown["allowed"], unknown["decided_by"]) == (1, None, "fields")
+        assert unknown["missing"] == ["--field note=<value>"]
+    said = (*viewer, "--field", "note=call")
+    assert can(*said, action="create_task")[1]["allowed"] is True
+
+
+def test_somebody_without_the_values_of_a_within_is_refused(
+    refund: Path, can: Can
+) -> None:
+    field = "{name: market, type: text, max: 2, required: true, within: markets}"
+    edit(refund, ACTION, "fields:\n", f"fields:\n  - {field}\n")
+    given = ("--role", "support", *OPEN, "--field", "amount=1", "--field", "market=DK")
+    assert can(*given)[1]["missing"] == ["--attr markets=<values>"]
+    _, no = can(*given, "--attr", "markets=")
+    assert (no["allowed"], codes(no)) == (False, ["actions.outside_within"])
+
+
+def test_the_question_names_the_door(refund: Path, can: Can) -> None:
+    given = (*DK, *OPEN, "--field", "amount=1")
+
+    def door(*options: str) -> tuple[object, object]:
+        attr = can(*given, *options)[1]["questions"][1]["principal"]["attr"]
+        return attr["via"], attr["asked_via"]
+
+    assert door() == ("browser", "browser")
+    # As doorOf in apps/api/src/access/action-question.ts says of one.
+    assert door("--service-account") == ("api", "api")
+    assert door("--via", "assistant") == ("assistant", "assistant")
 
 
 def test_a_value_only_another_roles_rule_reads_is_not_missing(
@@ -235,6 +311,8 @@ def test_a_policy_that_does_not_compile_is_named(refund: Path, can: Can) -> None
         (("--row", "contry=DK"), "--row", "country"),
         (("--row", "other.country=DK"), "--row", "country"),
         (("--number", "markets=many"), "--number", "--number markets=1000"),
+        (("--number", "markets=9007199254740992"), "--number", "markets=1000"),
+        (("--service-account", "--via", "browser"), "--via", "Leave out --via"),
         (("--attr", "email=a@example.com"), "--attr", "--email"),
         (("--field", "amount"), "--field", "--field amount=<value>"),
         (("--does", "delete"), "--does", "Leave out --does"),
@@ -259,6 +337,22 @@ def test_without_cerbos_there_is_no_answer(
     assert (code, codes(refused)) == (1, ["actions.cerbos_unavailable"])
 
 
+def test_another_cerbos_than_the_one_mb_writes_is_never_started(
+    refund: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def started(*_: object) -> None:
+        raise AssertionError("Cerbos was started")
+
+    monkeypatch.setattr("metrics_book.action_answers.compile_folder", started)
+    compose = refund / "compose.yml"
+    pinned = base_images(compose)["cerbos"]
+    other = f"registry.example.com/cerbos@sha256:{'0' * 64}"
+    edit(refund, "compose.yml", pinned, other)
+    code, refused = ask("--role", "support")
+    assert (code, codes(refused)) == (1, ["actions.cerbos_unavailable"])
+    assert f"is {other}, and mb writes {pinned}" in refused["refusals"][0]["rule"]
+
+
 def test_a_policy_that_is_not_there_names_the_command(refund: Path) -> None:
     (refund / POLICY).unlink()
     code, refused = ask("--role", "support")
@@ -268,6 +362,13 @@ def test_a_policy_that_is_not_there_names_the_command(refund: Path) -> None:
 
 def new(name: str, *options: str) -> tuple[int, dict[str, Any]]:
     return invoke("access", "policies", "new", name, *options)
+
+
+def unfinished(root: Path) -> bool:
+    """Whether all mb check says is that nobody wrote the rule's sentence."""
+    return [(each.code, each.severity) for each in problems(root)] == [
+        ("actions.policy_placeholder", "warning")
+    ]
 
 
 def test_a_new_policy_passes_for_the_action_that_names_it(
@@ -281,7 +382,8 @@ def test_a_new_policy_passes_for_the_action_that_names_it(
 
     code, made = new("refund")
     assert (code, made["changed"], made["action"]) == (0, [POLICY, SUITE], "refund")
-    assert problems(refund) == []
+    assert made["narrows"] is True
+    assert unfinished(refund)
     ran = testkit_cerbos.compile(refund / "access")
     assert ran.returncode == 0, ran.stdout + ran.stderr
 
@@ -289,10 +391,34 @@ def test_a_new_policy_passes_for_the_action_that_names_it(
 def test_a_new_policy_passes_once_an_action_names_it(
     refund: Path, testkit_cerbos: Cerbos
 ) -> None:
-    assert new("closing_time")[0] == 0
+    code, made = new("closing_time")
+    assert (code, made["narrows"]) == (0, False)
+    assert "narrows nothing yet" in made["next"][0]
     action = yaml.safe_load((refund / "actions/create_task.yml").read_text())
     write(refund, "actions/create_task.yml", {**action, "policy": "closing_time"})
+    assert unfinished(refund)
+    ran = testkit_cerbos.compile(refund / "access")
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    path = "access/policies/actions/closing_time.yaml"
+    edit(refund, path, "Write here what the rule allows.", "Only people.")
     assert problems(refund) == []
+
+
+@pytest.mark.parametrize(
+    "option", ["late: by a day", "late #1", "late \U0001f600", "it's", 'a "b" \\ c']
+)
+def test_a_new_policy_compares_with_an_option_whatever_it_holds(
+    refund: Path, testkit_cerbos: Cerbos, option: str
+) -> None:
+    (refund / POLICY).unlink()
+    (refund / SUITE).unlink()
+    action = yaml.safe_load((refund / ACTION).read_text())
+    action["fields"] = [{"name": "reason", "type": "choice", "options": [option]}]
+    action["decide_on"] = {"fields": ["reason"]}
+    write(refund, ACTION, action)
+    assert new("refund")[0] == 0
+    assert unfinished(refund)
+    # Its suite holds the option allowed, and another refused.
     ran = testkit_cerbos.compile(refund / "access")
     assert ran.returncode == 0, ran.stdout + ran.stderr
 

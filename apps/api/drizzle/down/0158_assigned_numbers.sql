@@ -1,6 +1,9 @@
 -- Reverses 0158. The earlier api reads lists alone, so a number is taken off its
 -- assignment and the person no longer has that value. A send that was asked for with
 -- one then ends when the sender takes it.
+-- The lock every change of access takes first, and the old check in the same
+-- statements: whoever changes an assignment now waits, and is then held to lists.
+select public.lock_access_state();
 set local role access_owner;
 -- A name that is a list in one assignment and a number in another gave nobody who
 -- has both a value. Without the number the list would count again, so an admin says
@@ -18,12 +21,35 @@ begin
       using errcode='23514',constraint='access_assignment_attributes_check';
   end if;
 end $$;
+-- The update runs access_assignment_person_check on each row it changes. An active
+-- address whose person has another address now, or no verified one, fails it, though
+-- its number has nothing to do with that. So those are named first.
+do $$
+declare stale text; lost record;
+begin
+  select string_agg(a.id::text,', ' order by a.id) into stale
+    from public.access_assignment a
+    where a.state='active' and a.email is not null
+      and jsonb_path_exists(a.attributes,'$.* ? (@.type()=="number")')
+      and not exists(select from public."user" u where u.id=a.accepted_user_id
+        and u.email_verified_at_sign_in and u.provider=a.provider
+        and public.access_fold(u.email)=public.access_fold(a.email));
+  if stale is not null then
+    raise exception 'Assignments % hold a number and an address their person no longer signs in with, so they cannot be changed. Revoke each, then go down again',stale
+      using errcode='23514',constraint='access_assignment_person_check';
+  end if;
+  for lost in select a.id,string_agg(format('%I',n.key),', ' order by n.key) as names
+    from public.access_assignment a,lateral jsonb_each(a.attributes) n
+    where jsonb_typeof(n.value)='number' group by a.id order by a.id
+  loop
+    raise notice 'Assignment % loses the number of %',lost.id,lost.names;
+  end loop;
+end $$;
 update public.access_assignment a set revision=a.revision+1,
   attributes=(select coalesce(jsonb_object_agg(e.key,e.value) filter (where jsonb_typeof(e.value)<>'number'),'{}')
     from jsonb_each(a.attributes) e)
   where jsonb_path_exists(a.attributes,'$.* ? (@.type()=="number")');
 reset role;
---> statement-breakpoint
 create or replace function public.access_valid_attributes(value jsonb) returns boolean
 language plpgsql immutable strict set search_path = pg_catalog, public as $$
 declare item jsonb;

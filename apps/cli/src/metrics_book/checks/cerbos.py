@@ -225,6 +225,25 @@ def cerbos_image(project: Path) -> str:
     return image
 
 
+def shipped_image_refusal(project: Path) -> str | None:
+    """Why the Cerbos of compose.yml is not the one mb writes there, or None. mb check
+    holds the whole file to that; this is for a command that only runs the image."""
+    compose = project / COMPOSE_FILE
+    if compose.is_symlink():
+        return f"{compose} is a symlink; mb reads only what the project holds"
+    try:
+        pinned = base_images(compose)["cerbos"]
+        written = yaml.safe_load(project_compose("project"))["x-base-images"]["cerbos"]
+    except DevError as error:
+        return str(error)
+    if pinned == written:
+        return None
+    return (
+        f"{compose}: x-base-images.cerbos is {pinned}, and mb writes {written}; "
+        "mb check prints the command that writes the file again"
+    )
+
+
 def compile_folder(image: str, work: Path) -> subprocess.CompletedProcess[str]:
     """Compile work's policies/ and run the suites in its tests/, strictly, in the
     pinned Cerbos: the installed one, or Docker without a network."""

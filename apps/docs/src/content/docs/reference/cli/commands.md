@@ -827,13 +827,13 @@ mb actions can [OPTIONS] NAME
 **Options**
 
 - `--role VALUE`: A role they hold; repeat for each. Required.
-- `--attr VALUE`: name=a,b: an assigned value, as a list of text; repeat.
-- `--number VALUE`: name=1000: an assigned value that is a number; repeat.
-- `--field VALUE`: name=value: what they type; repeat.
-- `--row VALUE`: name=value: a column of the row under decide_on; repeat.
-- `--email VALUE`: The address their sign-in verified.
+- `--attr VALUE`: name=a,b: an assigned value, as a list of text; name= for none; repeat.
+- `--number VALUE`: name=1000: an assigned value that is a number; name= for none; repeat.
+- `--field VALUE`: name=value: what they type; name= for none; repeat.
+- `--row VALUE`: name=value: a column of the row under decide_on; name= for one that is empty or masked; repeat.
+- `--email VALUE`: The address their sign-in verified; '' for none.
 - `--id VALUE`: Their id, for a policy that reads it.
-- `--via VALUE`: The door they come through. Default: `"browser"`.
+- `--via VALUE`: The door they come through. Default: browser, or api for a service account.
 - `--service-account`: Ask for a service account. Default: `false`.
 - `--does VALUE`: What the request does, for an action on a record. Default: a new one.
 - `--project VALUE`: A folder in the project. Default: the working directory.

@@ -8,6 +8,7 @@ import pg from "pg";
 import { randomUUID } from "node:crypto";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -597,12 +598,101 @@ describe("a press", () => {
       unreadable();
       const numbered = { ...refund(), entity_key: "17" };
       expect((await run(cookie, "refund_deal", numbered)).status).toBe(503);
+      // More digits than such a column holds.
+      unreadable();
+      const long = { ...refund(), entity_key: "1".repeat(19) };
+      expect((await run(cookie, "refund_deal", long)).status).toBe(404);
       expect(await count()).toBe(0);
     } finally {
       await migrator.query(
         `update catalog_node set attrs='{"primary_key":true}' where id='dimension:deals.deal'`,
       );
     }
+  });
+
+  describe("on a row whose key is a number", () => {
+    const digest = "f".repeat(64);
+    const ruled = {
+      catalog: {
+        rowRules: () => [{ field: "deals.country", attribute: "markets" }],
+        semanticSourceDigest: digest,
+      },
+    };
+    const press = (
+      name: string,
+      entity_key: string,
+      by = authorizer,
+      over = {},
+    ) =>
+      serve(by, actions, connections, over).service.run(
+        {
+          kind: "person",
+          id: "somebody",
+          roles: ["account_manager", "viewer"],
+          attributes: { markets: ["DK"] },
+          via: "browser",
+          client_id: null,
+        },
+        randomUUID(),
+        name,
+        {
+          entity_key,
+          fields: name === "plain_deal" ? {} : { amount: 800 },
+          press_id: randomUUID(),
+        },
+        false,
+      );
+    beforeEach(async () => {
+      await migrator.query(
+        `update catalog_node set attrs='{"primary_key":true,"type":"number"}' where id='dimension:deals.deal'`,
+      );
+    });
+    afterEach(async () => {
+      await migrator.query(
+        `update catalog_node set attrs='{"primary_key":true}' where id='dimension:deals.deal'`,
+      );
+      await migrator.query("delete from catalog_node where id='dataset:sales'");
+    });
+    const published = () =>
+      migrator.query(
+        `insert into catalog_node(id,kind,layer,name,datasets,attrs) values('dataset:sales','dataset','semantic','sales',array['sales'],$1)
+           on conflict(id) do update set attrs=excluded.attrs`,
+        [JSON.stringify({ row_scoped: true, semantic_source_digest: digest })],
+      );
+
+    it("a word is missing and a number is asked again when the row rules cannot be read", async () => {
+      await published();
+      for (const [key, status] of [
+        ["d1", 404],
+        ["17", 503],
+      ] as const) {
+        read.mockClear();
+        read.mockImplementationOnce(() =>
+          Promise.reject(
+            new ServiceError(400, "engine_query_failed", "It failed."),
+          ),
+        );
+        await expect(
+          press("plain_deal", key, authorizer, ruled),
+        ).rejects.toMatchObject({ status });
+        // It was the row rules' read that failed.
+        expect(read).toHaveBeenCalledTimes(1);
+      }
+      expect(await count()).toBe(0);
+    });
+
+    it("a word ends nothing while Cerbos is down or the row rules are unpublished", async () => {
+      const down = {
+        ...authorizer,
+        ask: () => Promise.reject(new Error("Cerbos is down")),
+      };
+      await expect(press("refund_deal", "d1", down)).rejects.toMatchObject({
+        status: 503,
+      });
+      await expect(
+        press("plain_deal", "d1", authorizer, ruled),
+      ).rejects.toMatchObject({ status: 503 });
+    });
   });
 
   it("is not answered while Cerbos is down, and queues nothing", async () => {

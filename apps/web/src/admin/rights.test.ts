@@ -129,8 +129,39 @@ it("reads the text of attributes back as they were, numbers as numbers", () => {
   expect(text).toContain("refund_limit = 1000");
   expect(text).toContain("digits: 1000");
   expect(attributesOf(text)).toEqual(attributes);
+  // A text that reads as a number is shown as text.
+  expect(extrasOf([], [{ limit: ["1000", "DK"] }], {})).toBe(
+    'Limit: "1000" and DK',
+  );
   // By the sign that comes first.
   expect(attributesOf("note: a=b")).toEqual({ note: ["a=b"] });
+});
+
+it("keeps every unchanged line as it is stored, and a name that holds a sign", () => {
+  const stored = {
+    "team:north": ["DK"],
+    "a = b": ["x"],
+    "limit = 5": 1000,
+    names: ["Berg, Ida", " spaced "],
+    lines: ["one\ntwo"],
+    markets: ["DK"],
+  };
+  const text = attributesText(stored);
+  expect(attributesOf(text, stored)).toEqual(stored);
+  expect(
+    attributesOf(text.replace("markets: DK", "markets: DK, SE"), stored),
+  ).toEqual({ ...stored, markets: ["DK", "SE"] });
+  // Its own line changed: the name is still the stored one.
+  expect(
+    attributesOf(
+      text
+        .replace("team:north: DK", "team:north: DK, SE")
+        .replace("limit = 5 = 1000", "limit = 5 = 2000"),
+      stored,
+    ),
+  ).toEqual({ ...stored, "team:north": ["DK", "SE"], "limit = 5": 2000 });
+  // A line that was taken out is gone.
+  expect(attributesOf("markets: DK", stored)).toEqual({ markets: ["DK"] });
 });
 
 it.each([

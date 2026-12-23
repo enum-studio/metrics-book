@@ -18,9 +18,9 @@ import {
 import { assignedTexts, type Principal } from "../access/principal.js";
 import {
   actionKeyDimension,
-  keyCouldExist,
   actionRowVisible,
   readActionRow,
+  readForKey,
 } from "./action-row-scope.js";
 import {
   type DatasetCatalog,
@@ -186,14 +186,17 @@ export function createActionDecision({
       key === undefined
     )
       return null;
-    return readActionRow(
-      queries,
-      principal,
-      requestId,
-      dataset,
-      keyDimension,
-      key,
-      columns,
+    const named = key;
+    return readForKey(pool, keyDimension, named, () =>
+      readActionRow(
+        queries,
+        principal,
+        requestId,
+        dataset,
+        keyDimension,
+        named,
+        columns,
+      ),
     );
   }
 
@@ -297,11 +300,7 @@ export function createActionDecision({
           if (!visible) return hidden;
         }
       } catch (cause) {
-        if (
-          !refuses(cause) &&
-          (await keyCouldExist(pool, keyDimension, body.entity_key))
-        )
-          throw new Undecided("row", cause);
+        if (!refuses(cause)) throw new Undecided("row", cause);
         return hidden;
       }
       if (policy === undefined) return { keyDimension };
@@ -356,11 +355,7 @@ export function createActionDecision({
           submitted,
         };
       } catch (cause) {
-        if (
-          !refuses(cause) &&
-          (await keyCouldExist(pool, keyDimension, body.entity_key))
-        )
-          throw new Undecided("submit", cause);
+        if (!refuses(cause)) throw new Undecided("submit", cause);
         return hidden;
       }
     },

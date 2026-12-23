@@ -9,6 +9,7 @@ import {
   accessRolesQuery,
   expired,
   personAccessQuery,
+  shownText,
   type AccessRoles,
   type Assignment,
   type PersonAccess,
@@ -253,7 +254,9 @@ function Source({
       {Object.entries(attributes).map(([name, value]) => (
         <p key={name} className="text-meta text-ink-secondary">
           {sentence(name)}:{" "}
-          {typeof value === "number" ? value : value.join(", ") || "none"}
+          {typeof value === "number"
+            ? value
+            : value.map(shownText).join(", ") || "none"}
         </p>
       ))}
       {children}

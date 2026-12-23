@@ -26,8 +26,9 @@ class Asker:
     id: str
     kind: Literal["person", "service_account"]
     roles: Sequence[str]
-    assigned: Mapping[str, Sequence[str] | float] = field(default_factory=dict)
-    # A person's address, as their sign-in verified it.
+    # None where they were given none: the api then sends no attribute at all.
+    assigned: Mapping[str, Sequence[str] | float | None] = field(default_factory=dict)
+    # A person's address, as their sign-in verified it. Empty where it verified none.
     email: str | None = None
     via: Door = "browser"
     asked_via: Door = "browser"
@@ -40,7 +41,8 @@ def decimal(text: str) -> float | None:
 
 
 def safe_number(text: str) -> float | None:
-    """A row's number as a policy meets it: none that a double had to round."""
+    """A row's or an assigned number as a policy meets it: none that a double had to
+    round."""
     number = decimal(text)
     if number is None or (number.is_integer() and abs(number) > _SAFE_INTEGER):
         return None
@@ -61,13 +63,17 @@ def _resource(action: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _given(values: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in values.items() if value is not None}
+
+
 def run_question(action: Mapping[str, Any], asker: Asker) -> dict[str, Any]:
     """May they use the action at all? Answered by the policy all actions share."""
     return {
         "principal": {
             "id": asker.id,
             "roles": [*asker.roles],
-            "attr": {**asker.assigned, "principal_kind": asker.kind},
+            "attr": {**_given(asker.assigned), "principal_kind": asker.kind},
         },
         "resource": _resource(action),
         "action": "run",
@@ -89,7 +95,7 @@ def submit_question(
     does: Does,
     asker: Asker,
     typed: Mapping[str, Any],
-    row: Mapping[str, Value],
+    row: Mapping[str, Value | None],
 ) -> dict[str, Any]:
     """May they do it with these values, on this row? Answered by its own policy."""
     kinds = {each["name"]: each["type"] for each in action["fields"]}
@@ -103,7 +109,7 @@ def submit_question(
     resource = _resource(action)
     connections = action_connections(action)
     email = asker.email if asker.kind == "person" else None
-    assigned = {name: held for name, held in asker.assigned.items() if name != "email"}
+    assigned = _given({**asker.assigned, "email": None})
     return {
         "principal": {
             "id": asker.id,
@@ -111,7 +117,7 @@ def submit_question(
             "attr": {
                 **assigned,
                 "principal_kind": asker.kind,
-                **({"email": email} if email is not None else {}),
+                **({"email": email} if email else {}),
                 "via": asker.via,
                 "asked_via": asker.asked_via,
             },
@@ -125,7 +131,7 @@ def submit_question(
                 **({"entity": action["entity"]} if "entity" in action else {}),
                 **({"connection": connections[0]} if connections else {}),
                 "fields": fields,
-                "row": {**row},
+                "row": _given(row),
             },
         },
         "action": "submit",

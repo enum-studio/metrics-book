@@ -320,6 +320,11 @@ def agent_with(**change: object) -> str:
             )
             for bad in ('"1000"', "true", "null", "{a: 1}", ".nan", ".inf", "1_000")
         ),
+        # A whole number no double can hold.
+        (
+            agent_with(attributes={"refund_limit": 10**400}),
+            f"[0].attributes.refund_limit: {ASSIGNED}",
+        ),
         (
             agent_with(attributes={"refund_limit": 2**53}),
             "[0].attributes.refund_limit: must be at most 9007199254740991",

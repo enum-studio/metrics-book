@@ -28,6 +28,8 @@ from metrics_book.project.policy_reads import (
 FOLDER = f"{POLICIES}/actions"
 TESTS = "access/tests"
 ALLOW, DENY = "EFFECT_ALLOW", "EFFECT_DENY"
+# The sentence of a rule `mb access policies new` wrote and nobody finished.
+PLACEHOLDER = "Write here what the rule allows."
 # A CEL string literal, or a comment: neither reads anything.
 _TEXT = re.compile(r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*""")
 # A raw or triple-quoted string ends elsewhere than _TEXT thinks, so what follows it
@@ -70,6 +72,8 @@ class ActionPolicy:
     faults: tuple[PolicyFault, ...] = ()
     # Each comparison that takes an assigned number as the least somebody may.
     minimums: tuple[str, ...] = ()
+    # Whether a rule still says the sentence it was written with.
+    unfinished: bool = False
 
 
 def action_policy_files(root: Path) -> list[Path]:
@@ -308,6 +312,7 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                 "api asks it without a scope and mb check takes it to answer",
                 f"Remove {key.rsplit('.', 1)[-1]}.",
             )
+    unfinished = False
     for rule in map(_mapping, _items(policy.get("rules"))):
         actions = _items(rule.get("actions"))
         if not actions or any(each != "submit" for each in actions):
@@ -319,6 +324,7 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                 "Write actions: [submit].",
             )
         for said in cel_expressions(rule.get("output"), True):
+            unfinished = unfinished or PLACEHOLDER in said
             if not _LITERAL.fullmatch(said):
                 fault(
                     "resourcePolicy.rules.output",
@@ -341,7 +347,9 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
             "request or resource, not an index and no dot in front. Write text in "
             "plain quotes, not as a raw or triple-quoted string.",
         )
-    return ActionPolicy(frozenset(reads), tuple(faults), tuple(_minimums(policy)))
+    return ActionPolicy(
+        frozenset(reads), tuple(faults), tuple(_minimums(policy)), unfinished
+    )
 
 
 @dataclass(frozen=True)

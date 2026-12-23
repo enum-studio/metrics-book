@@ -263,6 +263,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.owners_not_owned` | current |
 | `actions.policy_invalid` | current |
 | `actions.policy_missing` | current |
+| `actions.policy_placeholder` | current |
 | `actions.policy_untested` | current |
 | `actions.read_writes` | current |
 | `actions.test_failed` | current |
@@ -1343,6 +1344,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   could not be asked. `access.policy_exists` and `access.policy_name` added for
   `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
   of `mb actions can`.
+- 2026-12-23: `actions.policy_placeholder` added, a warning: a rule still has the sentence
+  `mb access policies new` wrote, so nobody finished it.
 - 2026-12-23: `actions.assigned_minimum` added, a warning: the policy of an action takes an
   assigned number as a minimum, and it is the most a person may.
 - 2026-12-23: `actions.policy_missing`, `actions.policy_invalid`,

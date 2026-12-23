@@ -190,8 +190,8 @@ built](2026-12-23-proving-what-was-built.md).
   that one before the action's own.
 - `mb actions can refund --role support --attr markets=DK --field amount=800 --row status=open
   --row country=DK` answers yes or no in the pinned Cerbos, with no stack running. It names the
-  policy, and the rule when it has a `name` and an `output`. A missing value is said to be
-  missing, not refused.
+  policy, and the rule when it has a `name` and an `output`. A value the policy reads and
+  nobody gave is said to be missing, on a yes too. `--row country=` says there is none.
 
 Policies change in git with a reviewer, as today. An agent proposes the rule and shows its
 tests. A person merges it.
@@ -250,8 +250,9 @@ connector cannot have rules that differ by mistake, only where the policy says s
 
 **A limit may belong to the person.** An assigned value can be a number, so one rule serves
 everyone: `R.attr.fields.amount <= P.attr.refund_limit`, with 1,000 for support and 5,000 for a
-lead. An assigned value is a list of text or one number. An assigned number is always a ceiling,
-the most a person may: of several the largest counts, and a minimum belongs in the policy.
+lead. The field has `min: 0`, or any negative amount passes. An assigned value is a list of text
+or one number. An assigned number is always a ceiling, the most a person may: of several the
+largest counts, and a minimum belongs in the policy.
 `mb check` warns where an action's policy asks for at least an assigned number. Somebody without
 the number is refused by the rule that needs it; it is never read as no limit or as 0. The access
 screen and `mb access` show the number that holds and which assignment gives it
@@ -452,6 +453,7 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
 | `actions.assigned_minimum` | an action's policy asks for at least an assigned number | warned |
+| `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |
 | `connections.auth_incomplete` | a method misses a setting | refused, with an example |

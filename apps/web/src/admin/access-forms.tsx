@@ -18,11 +18,9 @@ import { Labelled, Modal } from "./modal";
 import { RolePicker, useRoles } from "./roles";
 import { BUTTON, INPUT, Refused, stamp } from "./ui";
 
-/** A rule's attributes as they are stored, unless their text was changed. */
+/** A rule's attributes, each as it is stored unless its line was changed. */
 const edited = (rule: Assignment | undefined, text: string) =>
-  rule !== undefined && text === attributesText(rule.attributes)
-    ? rule.attributes
-    : attributesOf(text);
+  attributesOf(text, rule?.attributes);
 
 const BEFORE_REMOVAL = "test-before-removal";
 

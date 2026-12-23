@@ -397,14 +397,15 @@ log, or if a decision is ever made that `audit_event` does not record.
 
 What a person or a service account is given under a name is a list of text, such as
 `markets: [DK, SE]`, or one number, such as `refund_limit: 1000`. So one rule serves
-everyone: `R.attr.fields.amount <= P.attr.refund_limit`.
+everyone: `R.attr.fields.amount <= P.attr.refund_limit`, beside `min: 0` on the field
+`amount`. Without the `min`, any negative amount passes the rule.
 
 - **One finite number, at most 9007199254740991 either way**, which is what a double
   holds exactly. Postgres, the api and Cerbos then read the same whole number. There
   is no list of numbers. `access_valid_attributes` holds people's values to this, and
   the schema of `access/service_accounts.yml` holds a service account's.
-- **Several assignments give the largest number**, as lists give their union: an
-  assignment adds to what somebody may do and never takes away. So **an assigned
+- **Several assignments give the largest number**, as lists give their union: one
+  more of the same kind adds to what somebody may do. So **an assigned
   number is always a ceiling: the most a person may**. As a minimum it would ask for
   more with each assignment, so a minimum is written in the policy. `mb check` warns
   where the condition of a rule in an action's own policy compares a typed value or a
@@ -417,16 +418,22 @@ everyone: `R.attr.fields.amount <= P.attr.refund_limit`.
   it. They cannot know which numbers a policy needs, so one nobody gave is not listed,
   and both say that it refuses.
 - **A name that is a number in one matching assignment and a list in another has no
-  value.** Neither can be the meant one, and a rule about a missing value refuses.
+  value.** Neither can be the meant one, and a rule about a missing value refuses. So
+  here one more assignment does take away. A restriction behind a guard then goes the
+  other way: `!has(P.attr.refund_limit) || R.attr.fields.amount <= P.attr.refund_limit`,
+  or one on `type(P.attr.refund_limit)`, no longer holds the person to anything. So a
+  policy never guards an assigned value, and never lets its absence allow.
 - **What reads texts finds none in a number**: row rules, a field's `within`, page
   exports and the token of an app (`assignedTexts` in
   `apps/api/src/access/principal.ts`). A row rule on one gives no rows, and no number
   leaves for an app. Only Cerbos compares it.
 - **A send that waits ends when its number is lower or gone** at the moment it is
   taken (`action_send_take`). A higher one takes nothing away.
-- **Going back below migration 0158 takes the numbers off the assignments.** It
-  refuses while a name is a number in one live assignment and a list in another,
-  because the list would count again for whoever has both.
+- **Going back below migration 0158 takes the numbers off the assignments**, and a
+  notice names each assignment and what it loses. It refuses while a name is a number
+  in one live assignment and a list in another, because the list would count again for
+  whoever has both. It also refuses while an active assignment with a number has an
+  address its person no longer signs in with, since no change of that one is accepted.
 
 This stops being right when a right needs several numbers under one name, such as a
 limit for each currency. Until then each has a name of its own.

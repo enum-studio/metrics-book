@@ -191,32 +191,47 @@ def can(
     attr: Annotated[
         list[str] | None,
         typer.Option(
-            "--attr", help="name=a,b: an assigned value, as a list of text; repeat."
+            "--attr",
+            help="name=a,b: an assigned value, as a list of text; name= for none; "
+            "repeat.",
         ),
     ] = None,
     number: Annotated[
         list[str] | None,
         typer.Option(
-            "--number", help="name=1000: an assigned value that is a number; repeat."
+            "--number",
+            help="name=1000: an assigned value that is a number; name= for none; "
+            "repeat.",
         ),
     ] = None,
     field: Annotated[
         list[str] | None,
-        typer.Option("--field", help="name=value: what they type; repeat."),
+        typer.Option(
+            "--field", help="name=value: what they type; name= for none; repeat."
+        ),
     ] = None,
     row: Annotated[
         list[str] | None,
         typer.Option(
-            "--row", help="name=value: a column of the row under decide_on; repeat."
+            "--row",
+            help="name=value: a column of the row under decide_on; name= for one that "
+            "is empty or masked; repeat.",
         ),
     ] = None,
     email: Annotated[
-        str | None, typer.Option(help="The address their sign-in verified.")
+        str | None,
+        typer.Option(help="The address their sign-in verified; '' for none."),
     ] = None,
     person_id: Annotated[
         str | None, typer.Option("--id", help="Their id, for a policy that reads it.")
     ] = None,
-    via: Annotated[Via, typer.Option(help="The door they come through.")] = Via.browser,
+    via: Annotated[
+        Via | None,
+        typer.Option(
+            help="The door they come through. Default: browser, or api for a service "
+            "account."
+        ),
+    ] = None,
     service_account: Annotated[
         bool, typer.Option("--service-account", help="Ask for a service account.")
     ] = False,
@@ -241,7 +256,9 @@ def can(
     stack runs, nothing is sent and nothing is written. Exits 0 for yes and 1 for no.
 
     A value the policy reads and you left out is named (actions.value_missing), and
-    `allowed` is null: the api refuses while it is missing. The rule is named when
+    `allowed` is null, whatever Cerbos said without it. So is a required field. Say
+    that there is none with nothing after the =, as in --row country=: Cerbos is then
+    asked without it, as the api asks where there is none. The rule is named when
     it has a `name` and an `output`. `questions` holds what Cerbos was asked, and
     `not_asked` what the api checks besides, such as whether they may see the row.
 
@@ -261,6 +278,15 @@ def can(
             field="--email",
             value=email,
             suggestion="Leave out --email, or --service-account.",
+            exit_code=2,
+        )
+    if service_account and via is Via.browser:
+        raise refuse(
+            codes.USAGE,
+            "A service account signs in to no browser",
+            field="--via",
+            value=via.value,
+            suggestion="Leave out --via: a service account comes through the api.",
             exit_code=2,
         )
     door: Door = via.value if via else ("api" if service_account else "browser")
@@ -304,7 +330,8 @@ def can(
     by += f", rule {named}" if named else ""
     if found.allowed is None:
         text = "missing: " + ", ".join(found.missing)
-        text += ". The answer rests on it, and the api refuses while it is missing."
+        text += ". The answer rests on it. Give each one. Nothing after the = says "
+        text += "that there is none, but a required field needs a value."
     elif found.allowed:
         text = f"yes: {by}"
     else:

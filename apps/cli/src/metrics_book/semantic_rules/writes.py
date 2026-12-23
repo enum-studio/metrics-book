@@ -30,6 +30,7 @@ from metrics_book.project.action_policies import (
     ALLOW,
     DENY,
     FOLDER,
+    PLACEHOLDER,
     TESTS,
     action_policy_files,
     other_answers,
@@ -1304,6 +1305,22 @@ def check_writes(
         )
         for file, read in own_policies.items()
         for comparison in read.minimums
+    ]
+    found += [
+        Problem(
+            file,
+            1,
+            "Nobody finished this rule",
+            "actions.policy_placeholder",
+            "resourcePolicy.rules.output",
+            PLACEHOLDER,
+            "A rule says in its own words what it allows",
+            "Write the rule and its sentence. As mb access policies new wrote it, it "
+            "compares with made-up values, or lets in every person with the role.",
+            severity="warning",
+        )
+        for file, read in own_policies.items()
+        if read.unfinished
     ]
     tags: set[str] | None
     try:

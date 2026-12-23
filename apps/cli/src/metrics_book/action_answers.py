@@ -29,6 +29,7 @@ from metrics_book.checks.cerbos import (
     docker_refusal,
     policy_layout_refusal,
     report_actions,
+    shipped_image_refusal,
 )
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
@@ -80,7 +81,8 @@ class Rule:
 class Answer:
     # None where a value the answer rests on was not given.
     allowed: bool | None
-    # "roles", "within" or "policy": what said no, or said yes last.
+    # "roles", "within" or "policy": what said no, or said yes last. "fields" where
+    # only a required field was left out.
     decided_by: str
     policy: str | None = None
     rules: tuple[Rule, ...] = ()
@@ -135,10 +137,11 @@ def record_does(root: Path, action: Mapping[str, Any]) -> Does:
 
 def typed_fields(
     action: Mapping[str, Any], given: Mapping[str, str]
-) -> dict[str, Value]:
-    """Each --field in the type the action declares for it."""
+) -> dict[str, Value | None]:
+    """Each --field in the type the action declares for it. None where nothing
+    follows the =, which says that there is none."""
     declared = {each["name"]: each["type"] for each in action["fields"]}
-    found: dict[str, Value] = {}
+    found: dict[str, Value | None] = {}
     for name, text in given.items():
         if name not in declared:
             raise _used_wrongly(
@@ -151,7 +154,9 @@ def typed_fields(
     return found
 
 
-def _value(option: str, name: str, kind: str, text: str) -> Value:
+def _value(option: str, name: str, kind: str, text: str) -> Value | None:
+    if text == "":
+        return None
     if kind == "number":
         number = (safe_number if option == "--row" else decimal)(text)
         if number is not None:
@@ -168,7 +173,7 @@ def _value(option: str, name: str, kind: str, text: str) -> Value:
 
 def row_values(
     root: Path, action: Mapping[str, Any], given: Mapping[str, str]
-) -> dict[str, Value]:
+) -> dict[str, Value | None]:
     """Each --row in the type its dimension has, under its name without the model."""
     if not given:
         return {}
@@ -186,7 +191,7 @@ def row_values(
     except AmlReadError as error:
         raise as_refusal(ProjectError(str(error)), "semantic") from error
     kinds = {"number": "number", "truefalse": "bool"}
-    found: dict[str, Value] = {}
+    found: dict[str, Value | None] = {}
     for name, text in given.items():
         column = name.rpartition(".")[2]
         if column not in listed or name not in (column, listed[column]):
@@ -204,7 +209,7 @@ def row_values(
         kind = types.get(listed[column]) or "text"
         value = _value("--row", column, kinds.get(kind, "text"), text)
         # A date is its day, as the api reads one.
-        found[column] = str(value)[:10] if kind == "date" else value
+        found[column] = str(value)[:10] if kind == "date" and value else value
     return found
 
 
@@ -213,12 +218,13 @@ def assigned_values(
     action: Mapping[str, Any],
     lists: Mapping[str, str],
     numbers: Mapping[str, str],
-) -> dict[str, list[str] | float]:
-    """The person's assigned values: --attr as lists of text, --number as numbers."""
+) -> dict[str, list[str] | float | None]:
+    """The person's assigned values: --attr as lists of text, --number as numbers.
+    None where nothing follows the =: they were given none."""
     known = policy_attributes(root) | {
         each["within"] for each in action["fields"] if "within" in each
     }
-    found: dict[str, list[str] | float] = {}
+    found: dict[str, list[str] | float | None] = {}
     for option, given in (("--attr", lists), ("--number", numbers)):
         for name, text in given.items():
             if name in CORE_ATTRIBUTES:
@@ -240,14 +246,18 @@ def assigned_values(
                     option, name, f"{name} is a list or a number", "Give it once."
                 )
             if option == "--attr":
-                found[name] = [e.strip() for e in text.split(",") if e.strip()]
+                found[name] = [e.strip() for e in text.split(",") if e.strip()] or None
                 continue
-            number = decimal(text)
+            if text == "":
+                found[name] = None
+                continue
+            number = safe_number(text)
             if number is None:
                 raise _used_wrongly(
                     option,
                     text,
-                    f"{name} is a number, written in full",
+                    f"{name} is a number, written in full and at most 9007199254740991 "
+                    "either way",
                     f"--number {name}=1000, or --attr {name}={text} for text.",
                 )
             found[name] = number
@@ -259,8 +269,8 @@ def answer(
     action: Mapping[str, Any],
     does: Does,
     asker: Asker,
-    typed: Mapping[str, Value],
-    row: Mapping[str, Value],
+    typed: Mapping[str, Value | None],
+    row: Mapping[str, Value | None],
 ) -> Answer:
     """What the api would answer this press, as far as the project's files decide."""
     policy = action.get("policy")
@@ -290,25 +300,29 @@ def answer(
             ),
             questions=asked,
         )
-    missing, outside = _within(action, asker, typed)
+    unheld, outside = _within(action, asker, typed)
     if outside is not None:
         return Answer(False, "within", refusals=(outside,), questions=asked)
+    required = _required(action, does, typed)
+    missing = [*unheld, *required]
     if policy is None:
         if missing:
-            return _missing(missing, None, asked)
+            by = "within" if unheld else "fields"
+            return _missing(missing, required, by, None, asked)
         return Answer(True, "roles", questions=asked)
-    allowed, outputs = answers[1]
-    if allowed and not missing:
-        rules = _rules(path, outputs, allowed=True)
-        return Answer(True, "policy", policy, rules, questions=asked)
+    # On a yes too: a rule may guard a value with has(), and the api would send it.
+    named = {each.partition("=")[0] for each in missing}
     missing += [
         each
-        for each in _unheard(root, action, path, asker, typed, row)
-        if each not in missing
+        for each in _unheard(root, path, asker, typed, row)
+        if each.partition("=")[0] not in named
     ]
     if missing:
-        return _missing(missing, policy, asked)
-    rules = _rules(path, outputs, allowed=False)
+        return _missing(missing, required, "policy", policy, asked)
+    allowed, outputs = answers[1]
+    rules = _rules(path, outputs, allowed=allowed)
+    if allowed:
+        return Answer(True, "policy", policy, rules, questions=asked)
     says = " ".join(dict.fromkeys(_sentences(outputs))) or None
     refusal = Refusal(
         codes.ACTIONS_REFUSED,
@@ -346,12 +360,27 @@ def _check_policy(root: Path, action: Mapping[str, Any], path: Path) -> None:
         )
 
 
+def _how_to_give(name: str, required: Sequence[str]) -> str:
+    """What to add for a missing value, and how to say that there is none."""
+    if name in required:
+        return f"Add {name}. The api refuses a press without it."
+    if name.startswith("--id"):
+        return f"Add {name}."
+    if name.startswith("--email"):
+        return f"Add {name}, or --email '' where their sign-in verified none."
+    return f"Add {name}, or {name.partition('=')[0]}= where there is none."
+
+
 def _missing(
-    names: Sequence[str], policy: str | None, asked: tuple[dict[str, Any], ...]
+    names: Sequence[str],
+    required: Sequence[str],
+    decided_by: str,
+    policy: str | None,
+    asked: tuple[dict[str, Any], ...],
 ) -> Answer:
     return Answer(
         None,
-        "policy" if policy else "within",
+        decided_by,
         policy,
         missing=tuple(names),
         refusals=tuple(
@@ -359,8 +388,8 @@ def _missing(
                 codes.ACTIONS_VALUE_MISSING,
                 name.partition(" ")[0],
                 name.partition(" ")[2].partition("=")[0] or None,
-                "The answer rests on this value, and none was given",
-                f"Add {name}. The api refuses while it is missing.",
+                "The answer rests on this value, and nothing was said of it",
+                _how_to_give(name, required),
             )
             for name in names
         ),
@@ -368,10 +397,24 @@ def _missing(
     )
 
 
+def _required(
+    action: Mapping[str, Any], does: Does, typed: Mapping[str, Value | None]
+) -> list[str]:
+    """Each field a press must have and this one has not. Hiding a record types none."""
+    if "records" in action["target"] and does == "delete":
+        return []
+    return [
+        f"--field {each['name']}=<value>"
+        for each in action["fields"]
+        if each.get("required") and typed.get(each["name"]) is None
+    ]
+
+
 def _within(
-    action: Mapping[str, Any], asker: Asker, typed: Mapping[str, Value]
+    action: Mapping[str, Any], asker: Asker, typed: Mapping[str, Value | None]
 ) -> tuple[list[str], Refusal | None]:
-    """What a `within` needs and was not given, or the value that is not theirs."""
+    """The values a `within` needs that nothing was said of, or the typed value that
+    is not theirs. The field itself is always a required one."""
     if "records" in action["target"]:
         return [], None
     missing: list[str] = []
@@ -379,15 +422,13 @@ def _within(
         if (within := each.get("within")) is None:
             continue
         name = each["name"]
-        held = asker.assigned.get(within)
-        if held is None:
+        if within not in asker.assigned:
             missing.append(f"--attr {within}=<values>")
-        if name not in typed:
-            missing.append(f"--field {name}=<value>")
-        if held is None or name not in typed:
             continue
-        values = [] if isinstance(held, int | float) else held
-        if typed[name] not in values:
+        held = asker.assigned[within]
+        # The api finds no text in a number.
+        values = [] if held is None or isinstance(held, int | float) else held
+        if typed.get(name) is not None and typed[name] not in values:
             return [], Refusal(
                 codes.ACTIONS_OUTSIDE_WITHIN,
                 name,
@@ -400,13 +441,13 @@ def _within(
 
 def _unheard(
     root: Path,
-    action: Mapping[str, Any],
     path: Path,
     asker: Asker,
-    typed: Mapping[str, Value],
-    row: Mapping[str, Value],
+    typed: Mapping[str, Value | None],
+    row: Mapping[str, Value | None],
 ) -> list[str]:
-    """Each value the rules for these roles read that nobody gave, as an option."""
+    """Each value the rules for these roles read that nothing was said of, as an
+    option."""
     found = []
     for kind, name in sorted(values_read(root, path, asker.roles)):
         if kind == "fields" and name not in typed:
@@ -414,11 +455,11 @@ def _unheard(
         elif kind == "row" and name not in row:
             found.append(f"--row {name}=<value>")
         elif kind == "assigned" and name == "email":
-            # A service account never has one, so the policy's no is the answer.
+            # A service account never has one, so the policy's word is the answer.
             if asker.kind == "person" and asker.email is None:
                 found.append("--email <address>")
         elif kind == "assigned" and name not in {*asker.assigned, *CORE_ATTRIBUTES}:
-            found.append(f"--attr {name}=<values>")
+            found.append(f"--attr {name}=<values> or --number {name}=<number>")
         elif kind == "person" and asker.id == UNNAMED:
             found.append("--id <person id>")
     return found
@@ -488,6 +529,9 @@ def ask(
             field=ACCESS_FOLDER,
             suggestion="Run mb check, and correct what it names.",
         )
+    # Only the Cerbos mb pins is run, so no project names another image to start.
+    if refused := shipped_image_refusal(root):
+        raise _unavailable(refused)
     try:
         image = cerbos_image(root)
     except UnreadableError as error:
