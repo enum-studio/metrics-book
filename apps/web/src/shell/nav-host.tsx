@@ -208,8 +208,10 @@ function useCounts(
         : [...named.values()].map((badge) => badgeQuery(badge, filters)),
   });
   const metrics = useQueries({ queries: names.map(metricQuery) });
+  // Only ever turned off here: whether a query runs at all is the client's say.
   const unread =
-    useQuery({ ...inboxCountQuery(), enabled: alerts }).data?.unread_count ?? 0;
+    useQuery({ ...inboxCountQuery(), ...(!alerts && { enabled: false }) }).data
+      ?.unread_count ?? 0;
 
   const counts: Record<string, NavCount> = {};
   for (const [id, badge] of badged) {
@@ -270,14 +272,17 @@ export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
   const page = useOpenPage();
   const folds = useSubPageFolds();
   const navigate = useNavigate();
+  const reads =
+    ownSpace &&
+    selected === "" &&
+    groupsOn(shell) &&
+    // Settings takes the whole column, so nothing behind it is read.
+    !(place === "side" && isSettingsPath(address));
+  // Only ever turned off, as the count above: `enabled: true` would override a
+  // client whose queries are off and ask again for one that had failed.
   const own = useQuery({
     ...savedQuery,
-    enabled:
-      ownSpace &&
-      selected === "" &&
-      groupsOn(shell) &&
-      // Settings takes the whole column, so nothing behind it is read.
-      !(place === "side" && isSettingsPath(address)),
+    ...(!reads && { enabled: false }),
   }).data;
 
   // Each fold the object asks about, with the name it is remembered under.
