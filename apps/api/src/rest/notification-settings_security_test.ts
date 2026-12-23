@@ -613,11 +613,9 @@ it("lists active recipients by name, with addresses only for a person who may re
   expect(JSON.stringify(named)).not.toContain("@");
   const addressed = await listed(admin);
   expect(addressed).toContainEqual({ id: active.id, email: active.email });
-  // Both read the same people; only what tells them apart differs.
-  expect(addressed.map((person) => person.id)).toEqual(
-    named.map((person) => person.id),
-  );
-  expect(named.map((person) => person.id)).not.toContain(banned.id);
+  expect(addressed).toContainEqual({ id: nameless.id, email: nameless.email });
+  for (const people of [named, addressed])
+    expect(people.map((person) => person.id)).not.toContain(banned.id);
 });
 /** What a list says about an alert that was just saved. */
 const unchecked = {

@@ -81,7 +81,13 @@ def list_recipients(
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """List active people for shared alerts. Example: mb alerts recipients --json"""
+    """List active people for shared alerts, by name.
+
+    An admin gets email addresses instead. A person who signed in without a name
+    has a null name, so ask an admin for their ID.
+
+    Example: mb alerts recipients --json
+    """
     reply = remote_client(url).call(
         "list_alert_recipients", parameters={"cursor": cursor} if cursor else {}
     )
