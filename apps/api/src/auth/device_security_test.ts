@@ -199,7 +199,7 @@ describe("the CLI's device sign-in", () => {
       "Metrics Book CLI",
       CLI_CLIENT_ID,
       "Read the metrics",
-      "Stay connected",
+      "Stay signed in",
       API,
       userCode,
       `Requested from ${cli}, less than a minute ago.`,
