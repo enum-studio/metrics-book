@@ -58,7 +58,7 @@ def sync_context(root: Path) -> JobContext:
         git_sha=GIT_SHA,
         args={},
         secret_values=(),
-        sync_environment=SyncEnvironmentPolicy(SYNC_ACCESS_NAMES, frozenset()),
+        sync_environment=SyncEnvironmentPolicy(SYNC_ACCESS_NAMES),
     )
 
 
@@ -152,7 +152,7 @@ def test_only_the_sync_step_receives_the_masking_key(
 
     context = sync_context(write_project(tmp_path / "project"))
     context.sync_environment = SyncEnvironmentPolicy(
-        SYNC_ACCESS_NAMES, frozenset(), SYNC_MASKING_NAMES
+        SYNC_ACCESS_NAMES, SYNC_MASKING_NAMES
     )
     for name in (DESTINATION, *SYNC_ACCESS_NAMES, *SYNC_MASKING_NAMES):
         monkeypatch.setenv(name, "synthetic-value")
@@ -161,9 +161,7 @@ def test_only_the_sync_step_receives_the_masking_key(
         environment = context._step_environment("shop", kind, None)
         assert "SYNC_MASKING_KEY" not in environment
     with pytest.raises(ValueError, match=r"^sync_environment_access_names$"):
-        SyncEnvironmentPolicy(
-            SYNC_ACCESS_NAMES, frozenset(), frozenset({"AUTH_SECRET"})
-        )
+        SyncEnvironmentPolicy(SYNC_ACCESS_NAMES, frozenset({"AUTH_SECRET"}))
     assert sync_credentials({"SYNC_MASKING_KEY": "synthetic-value"}) == {
         "SYNC_MASKING_KEY": "synthetic-value"
     }

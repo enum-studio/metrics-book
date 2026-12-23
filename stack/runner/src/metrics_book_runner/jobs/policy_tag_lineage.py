@@ -393,7 +393,6 @@ def _served_marts(context: JobContext) -> set[str] | None:
     rows = context.connection.execute(
         "select s.detail->'marts' from run_step s join run r on r.id = s.run_id "
         "where s.kind = 'publish' and s.status = 'passed' and r.trigger <> 'bench' "
-        "and not s.detail ? 'reconciled' "
         "and (%(run)s::text is null "
         "or coalesce(s.detail->>'run_id', s.run_id::text) = %(run)s)",
         {"run": run},

@@ -527,7 +527,10 @@ def fresh_recovery_server() -> Iterator[Database]:
             docker("exec", name, *local, "show hba_file")
             == "/docker-entrypoint-initdb.d/pg_hba.conf"
         )
-        for role, database in (("postgres", "metrics_book"), ("api_rw", "warehouse")):
+        for role, database in (
+            ("postgres", "metrics_book"),
+            ("api_rw", "restore_sandbox"),
+        ):
             with pytest.raises(psycopg.OperationalError, match=r"pg_hba\.conf rejects"):
                 psycopg.connect(target.url(role), dbname=database)
         with local_operator_endpoint(target) as port:
@@ -1167,13 +1170,13 @@ with psycopg.connect(settings["DATABASE_URL"], autocommit=True) as connection:
         ).fetchone()[0]
         assert result["expiry_validation_incomplete"]
         assert not result["expiry_scan_complete"]
-    elif sys.argv[1] == "warehouse-connect":
+    elif sys.argv[1] == "second-database-connect":
         try:
             run(context)
         except ValueError as error:
             assert str(error) == "backup source role is not read-only"
         else:
-            raise AssertionError("warehouse CONNECT privilege did not refuse backup")
+            raise AssertionError("CONNECT on a second database did not refuse backup")
         assert list((root / "backups").iterdir()) == []
     elif sys.argv[1] == "wrong-password":
         try:
@@ -2012,28 +2015,29 @@ def test_failed_encryption_never_publishes_a_complete_archive(
     subprocess.run([*backup_case[0], "failure"], input=backup_case[1], check=True)
 
 
-def test_backup_refuses_a_reader_that_can_connect_to_the_warehouse(
+def test_backup_refuses_a_reader_that_can_connect_to_another_database(
     backup_case: tuple[list[str], bytes],
     database: Database,
 ) -> None:
-    # The runner test server holds a warehouse database, as a postgres stack does.
     with (
         local_operator_endpoint(database) as port,
         psycopg.connect(
             replace(database, operator_port=port).url("postgres"), autocommit=True
         ) as administrator,
     ):
-        administrator.execute("grant connect on database warehouse to backup_reader")
+        administrator.execute("create database second_database")
         try:
+            administrator.execute("revoke all on database second_database from public")
+            administrator.execute(
+                "grant connect on database second_database to backup_reader"
+            )
             subprocess.run(
-                [*backup_case[0], "warehouse-connect"],
+                [*backup_case[0], "second-database-connect"],
                 input=backup_case[1],
                 check=True,
             )
         finally:
-            administrator.execute(
-                "revoke connect on database warehouse from backup_reader"
-            )
+            administrator.execute("drop database second_database")
 
 
 @pytest.mark.parametrize("backup_case", ["exec"], indirect=True)
@@ -2186,11 +2190,6 @@ def test_compose_hba_confines_every_login_to_its_database(server: Database) -> N
         wait_for(target)
         databases: dict[str, str | None] = {role: "metrics_book" for role in PASSWORDS}
         databases.update(
-            warehouse="warehouse",
-            warehouse_publisher="warehouse",
-            warehouse_reader="warehouse",
-            warehouse_diagnostics="warehouse",
-            benchmark_owner="warehouse_benchmark",
             # The restore sandbox has its own server; live Postgres refuses its login.
             restore_owner=None,
         )

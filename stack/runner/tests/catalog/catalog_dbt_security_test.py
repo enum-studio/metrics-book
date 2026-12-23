@@ -1,6 +1,6 @@
 """dbt docs generate runs with the warehouse owner's login, so it must read what
 is served without rebuilding models. Generating a catalog changes nothing in
-the warehouse. The password reaches no file it writes and no step it records."""
+the warehouse. A secret reaches no file it writes and no step it records."""
 
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -9,7 +9,7 @@ import pytest
 import yaml
 from catalog_support import snapshot
 from jobs.jobs_support import Runs, steps
-from testkit.postgres import PASSWORDS
+from runner_support import SECRET_VALUE
 
 from metrics_book_runner.artifacts import ArtifactError, read_json, read_run_manifest
 from metrics_book_runner.catalog.dbt import DOCS_STEP, generate_artifacts
@@ -37,23 +37,24 @@ def check_generating_artifacts_writes_nothing_to_the_warehouse(
     assert all(checks), "warehouse or marts changed"
 
 
-def check_the_password_reaches_no_file_and_no_recorded_step(
+def check_a_secret_reaches_no_file_and_no_recorded_step(
     context: JobContext, warehouse: Warehouse, tmp_path: Path
 ) -> None:
     out_dir = tmp_path / "artifacts"
 
     written = [path for path in out_dir.rglob("*") if path.is_file()]
     missing = {"manifest.json", "catalog.json"} - {path.name for path in written}
-    password = PASSWORDS["warehouse"]
     leaks = [
-        path.name for path in written if password in path.read_text(errors="replace")
+        path.name
+        for path in written
+        if SECRET_VALUE in path.read_text(errors="replace")
     ]
     leaks.extend(
         step.name
         for run_id in {context.run_id, warehouse.current_run()}
         if run_id is not None
         for step in steps(run_id)
-        if password in (step.log_tail or "") or password in str(step.detail)
+        if SECRET_VALUE in (step.log_tail or "") or SECRET_VALUE in str(step.detail)
     )
     assert not missing and not leaks, (missing, leaks)
 
@@ -78,7 +79,7 @@ def test_catalog_artifacts_preserve_the_warehouse_and_credentials(
     failures = []
     for check in (
         check_generating_artifacts_writes_nothing_to_the_warehouse,
-        check_the_password_reaches_no_file_and_no_recorded_step,
+        check_a_secret_reaches_no_file_and_no_recorded_step,
         check_the_run_is_recorded_as_a_lineage_step_in_the_prod_target,
     ):
         try:
@@ -112,7 +113,7 @@ def test_unpublished_catalog_changes_nothing_without_publishing_or_rebuilding(
     assert after == before
     assert (out_dir / "manifest.json").is_file()
     assert (out_dir / "catalog.json").is_file()
-    check_the_password_reaches_no_file_and_no_recorded_step(
+    check_a_secret_reaches_no_file_and_no_recorded_step(
         context, context.warehouse, tmp_path
     )
 

@@ -916,7 +916,7 @@ def record_models(context: JobContext, run_dir: Path) -> None:
             started_at=started_at,
             wall_ms=round(result["execution_time"] * 1000),
             status=STATUSES[result["status"]],
-            # dbt-duckdb reports no rows; dbt-postgres reports -1 for a view.
+            # dbt-duckdb reports no rows.
             rows=rows if isinstance(rows, int) and rows >= 0 else None,
             detail=detail,
         )

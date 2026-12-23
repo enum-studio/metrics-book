@@ -21,7 +21,7 @@ from partial_build_security_test import (
     transformed,
     write_model,
 )
-from testkit.postgres import PASSWORDS
+from runner_support import SECRET_VALUE
 
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
@@ -38,6 +38,7 @@ from metrics_book_runner.jobs import (
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses.pruning import PruningWarehouse
 
 STG_ORDERS = "model.runner_fixture.stg_orders"
 FCT_ORDERS = "model.runner_fixture.fct_orders"
@@ -49,13 +50,11 @@ CHANGED_ROWS = (
 
 
 def around_dbt(
-    warehouse: Warehouse, build: list[tuple[str, ...]], *, built: bool = True
+    build: list[tuple[str, ...]], *, built: bool = True
 ) -> list[tuple[str, ...]]:
-    """The steps a transform records. On the duckdb warehouse dbt is asked what
-    the build runs, the lake is prepared before dbt and, when dbt passed, compacted
-    after it; these steps are kind dbt_build and passed."""
-    if warehouse.type != "duckdb":
-        return build
+    """The steps a transform records: dbt is asked what the build runs, the lake is
+    prepared before dbt and, when dbt passed, compacted after it; these steps are
+    kind dbt_build and passed."""
     shape = len(build[0])
 
     def own_step(name: str) -> tuple[str, ...]:
@@ -142,7 +141,6 @@ def test_transform_records_a_step_per_model(runs: Runs, warehouse: Warehouse) ->
 
     recorded = steps(context.run_id)
     assert [(step.name, step.kind, step.status) for step in recorded] == around_dbt(
-        warehouse,
         [
             ("dbt build", "dbt_build", "passed"),
             (STG_ORDERS, "dbt_model", "passed"),
@@ -152,19 +150,15 @@ def test_transform_records_a_step_per_model(runs: Runs, warehouse: Warehouse) ->
     models = [step for step in recorded if step.kind == "dbt_model"]
     stg_orders, fct_orders = models[0].detail, models[1].detail
     assert stg_orders["dbt_status"] == fct_orders["dbt_status"] == "success"
-    if warehouse.type == "duckdb":
-        # dbt-duckdb reports no rows. A table has its profile; the mart, a table of
-        # the lake, has one too.
-        assert [step.rows for step in models] == [None, None]
-        profile = stg_orders["profile"]
-        assert isinstance(profile, dict)
-        assert profile["cpu_time"] > 0
-        assert profile["system_peak_buffer_memory"] > 0
-        assert "children" not in profile
-        assert isinstance(fct_orders["profile"], dict)
-    else:
-        assert [step.rows for step in models] == [2, 2]
-        assert "profile" not in stg_orders
+    # dbt-duckdb reports no rows. A table has its profile; the mart, a table of
+    # the lake, has one too.
+    assert [step.rows for step in models] == [None, None]
+    profile = stg_orders["profile"]
+    assert isinstance(profile, dict)
+    assert profile["cpu_time"] > 0
+    assert profile["system_peak_buffer_memory"] > 0
+    assert "children" not in profile
+    assert isinstance(fct_orders["profile"], dict)
 
 
 def test_a_failing_dbt_test_fails_transform_after_recording_its_models(
@@ -177,7 +171,6 @@ def test_a_failing_dbt_test_fails_transform_after_recording_its_models(
 
     recorded = steps(context.run_id)
     assert [(step.name, step.status) for step in recorded] == around_dbt(
-        runs.warehouse,
         [
             ("dbt build", "failed"),
             (STG_ORDERS, "passed"),
@@ -203,7 +196,6 @@ def test_a_model_error_is_recorded_failed_and_skips_the_models_after_it(
 
     recorded = steps(context.run_id)
     assert [(step.name, step.status) for step in recorded] == around_dbt(
-        runs.warehouse,
         [
             ("dbt build", "failed"),
             (STG_ORDERS, "failed"),
@@ -218,8 +210,8 @@ def test_a_model_error_is_recorded_failed_and_skips_the_models_after_it(
     assert fct_orders["dbt_status"] == "skipped"
 
 
-def test_dbt_runs_as_prod_without_the_evaluator_telemetry_or_a_password(
-    runs: Runs, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+def test_dbt_runs_as_prod_without_the_evaluator_telemetry_or_a_secret(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DBT_SEND_ANONYMOUS_USAGE_STATS", "true")
     started = runs.start("transform")
@@ -238,15 +230,10 @@ def test_dbt_runs_as_prod_without_the_evaluator_telemetry_or_a_password(
     assert context.dbt_flags["exclude"] == ["package:dbt_project_evaluator"]
     profile = yaml.safe_load(context.profile)["metrics_book"]
     assert profile["target"] == "prod"
-    target = profile["outputs"]["prod"]
-    password = PASSWORDS["warehouse"]
-    assert password not in context.profile
-    if warehouse.type == "postgres":
-        assert (
-            target["password"] == "{{ env_var('DBT_ENV_SECRET_WAREHOUSE_PASSWORD') }}"
-        )
+    assert set(profile["outputs"]) == {"prod"}
+    assert SECRET_VALUE not in context.profile
     for step in steps(context.run_id):
-        assert password not in f"{step.detail} {step.log_tail}"
+        assert SECRET_VALUE not in f"{step.detail} {step.log_tail}"
 
 
 @pytest.mark.parametrize(
@@ -311,7 +298,17 @@ def test_a_refusal_with_a_long_list_names_the_selector_that_holds_all_of_it() ->
     assert advice(views).endswith("add to select: state:modified+.")
 
 
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
+@pytest.fixture
+def whole_builds_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A warehouse that refuses to build part of a project, as the cloud build
+    halves do."""
+    monkeypatch.setattr(
+        DuckdbWarehouse, "refuse_partial_build", PruningWarehouse.refuse_partial_build
+    )
+
+
+@pytest.mark.usefixtures("whole_builds_only")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_a_warehouse_that_takes_no_partial_build_saves_nothing_to_compare_with(
     runs: Runs,
 ) -> None:
@@ -319,7 +316,8 @@ def test_a_warehouse_that_takes_no_partial_build_saves_nothing_to_compare_with(
     assert "baseline" not in json.loads(bundle_of(context.run_id).read_text())
 
 
-@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
+@pytest.mark.usefixtures("whole_builds_only")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_a_warehouse_that_cannot_keep_skipped_marts_refuses_a_selection_first(
     runs: Runs,
 ) -> None:
@@ -352,7 +350,7 @@ def test_a_partial_build_serves_the_marts_it_skipped_as_they_were_served(
     ]
     recorded = steps(context.run_id)
     assert [(step.name, step.status) for step in recorded[:5]] == around_dbt(
-        warehouse, [("dbt build", "passed"), (STG_ORDERS, "passed")]
+        [("dbt build", "passed"), (STG_ORDERS, "passed")]
     )
     assert FCT_ORDERS not in [step.name for step in recorded]
     assert dbt_build(recorded).detail["selection"] == {

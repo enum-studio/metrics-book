@@ -25,12 +25,10 @@ import dlt
 import duckdb
 import psycopg
 import pytest
-from psycopg.sql import SQL, Identifier
 from psycopg.types.json import Jsonb
 from runner_support import REPOSITORY, local_operator_endpoint
 from testkit.postgres import Database
 from warehouses.lake_support import built_lake
-from warehouses.warehouses_support import empty_warehouse, warehouse_url
 
 from metrics_book.dev.test_resources import CHECKOUT as CHECKOUT_LABEL
 from metrics_book.dev.test_resources import resource_labels
@@ -39,15 +37,18 @@ from metrics_book.project.syncs import SyncDefinition, SyncDestination, SyncLimi
 from metrics_book_runner import records, sync_destination, sync_sender
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.sync_control import Operation, RunFact, SyncControl
-from metrics_book_runner.sync_destination import DeliveryResult, _Session
+from metrics_book_runner.sync_destination import (
+    DeliveryResult,
+    _Session,
+    _stage_refusal,
+)
 from metrics_book_runner.sync_preview import (
     MAX_DEPLOYMENT_STORAGE_BYTES,
     SyncRefusedError,
 )
-from metrics_book_runner.warehouses import WarehouseError, ddl
+from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal, ddl
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.export import PublishedInput
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse, run_schema
 
 DESCRIPTOR = AdapterDescriptor(
     "fixture",
@@ -574,7 +575,6 @@ class Harness:
             jobs,
             receiver,
         )
-        self.orders = Identifier(run_schema(source.run_id), "fct_orders")
         self.definition = SyncDefinition(
             name,
             "data@example.com",
@@ -766,22 +766,6 @@ def _order_keys(row_count: int, scenario: str | None) -> list[str]:
     return SCENARIO_KEYS.get(scenario or "", [f"o{i}" for i in range(1, row_count + 1)])
 
 
-def _create_orders(
-    connection: psycopg.Connection,
-    orders: Identifier,
-    row_count: int,
-    scenario: str | None,
-) -> None:
-    connection.execute(
-        SQL(
-            "create table {} as select order_id,1.2345::decimal(18,4) amount "
-            "from unnest(%s::text[]) with ordinality as keys(order_id,position) "
-            "order by position"
-        ).format(orders),
-        [_order_keys(row_count, scenario)],
-    )
-
-
 def _orders_query(row_count: int, scenario: str | None) -> str:
     """The orders mart as one query, keys inline, as a dbt model would build it."""
     keys = ", ".join(
@@ -806,37 +790,27 @@ def _copy_orders(target: Path, row_count: int, scenario: str | None) -> None:
         ("retirement", ["o" * i for i in range(1, 12)]),
     ],
 )
-@pytest.mark.parametrize("engine", ["duckdb", "postgres"])
 @pytest.mark.parametrize("changed", [False, True])
 def test_warehouse_scenario_keys(
     tmp_path: Path,
     scenario: str,
     keys: list[str],
-    engine: str,
     changed: bool,
     monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
 ) -> None:
     if changed:
         keys = [*keys, "shared_key"]
         monkeypatch.setitem(SCENARIO_KEYS, scenario, keys)
     target = tmp_path / "orders.parquet"
+    _copy_orders(target, len(keys), scenario)
     with duckdb.connect() as native:
-        if engine == "duckdb":
-            _copy_orders(target, len(keys), scenario)
-            rows = native.execute(
-                "select order_id from read_parquet(?)", [str(target)]
-            ).fetchall()
-        else:
-            database = request.getfixturevalue("database")
-            with psycopg.connect(warehouse_url(database)) as connection:
-                _create_orders(connection, Identifier("orders"), len(keys), scenario)
-                rows = connection.execute("select order_id from orders").fetchall()
-                connection.rollback()
+        rows = native.execute(
+            "select order_id from read_parquet(?)", [str(target)]
+        ).fetchall()
     assert [row[0] for row in rows] == keys
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
+@pytest.fixture(params=["duckdb"])
 def harness(
     request: pytest.FixtureRequest,
     database: Database,
@@ -855,7 +829,6 @@ def harness(
     row_count = {"oversized": 13, "single_row": 1, "retirement": 11}.get(
         scenario or "", 4
     )
-    engine = request.param[0] if isinstance(request.param, tuple) else request.param
     lease_seconds = request.param[1] if isinstance(request.param, tuple) else 90
     root = tmp_path / "state"
     root.mkdir(mode=0o700)
@@ -930,50 +903,22 @@ def harness(
             "and locktype='advisory')"
         ).fetchone()[0]
         admin.execute(
-            "alter role warehouse_export_reader login password 'synthetic_export'"
-        )
-        admin.execute(
             "alter role sync_grant_consumer login password 'synthetic_consumer'"
         )
         admin.execute("alter role sync_result_writer login password 'synthetic_writer'")
-        url = warehouse_url(database)
-        if engine == "duckdb":
-            marts = tmp_path / "marts"
-            marts.mkdir()
-            warehouse = DuckdbWarehouse(
-                build_path=tmp_path / "build" / "build.duckdb", marts=marts
-            )
-            orders_query = _orders_query(row_count, scenario)
-            if replay:
-                orders_query = (
-                    "select 'o'||i::text order_id,1.2345::decimal(18,4) amount,"
-                    f"{ddl.string_literal(run)}::text published_id "
-                    "from range(1,5) t(i)"
-                )
-            built_lake(warehouse, {"fct_orders": orders_query})
-        else:
-            empty_warehouse(url)
-            warehouse = PostgresWarehouse(url=url)
-            schema = Identifier(run_schema(run))
-            orders = Identifier(run_schema(run), "fct_orders")
-            with psycopg.connect(url) as native:
-                native.execute(SQL("create schema {}").format(schema))
-                _create_orders(native, orders, row_count, scenario)
-        if replay and engine == "postgres":
-            with psycopg.connect(url) as native:
-                native.execute(
-                    SQL("alter table {} add column published_id text").format(orders)
-                )
-                native.execute(
-                    SQL("update {} set published_id=%s").format(orders),
-                    (run,),
-                )
-        monkeypatch.setenv(
-            "WAREHOUSE_EXPORT_READER_DATABASE_URL",
-            url.replace(
-                "warehouse:warehouse_test", "warehouse_export_reader:synthetic_export"
-            ),
+        marts = tmp_path / "marts"
+        marts.mkdir()
+        warehouse = DuckdbWarehouse(
+            build_path=tmp_path / "build" / "build.duckdb", marts=marts
         )
+        orders_query = _orders_query(row_count, scenario)
+        if replay:
+            orders_query = (
+                "select 'o'||i::text order_id,1.2345::decimal(18,4) amount,"
+                f"{ddl.string_literal(run)}::text published_id "
+                "from range(1,5) t(i)"
+            )
+        built_lake(warehouse, {"fct_orders": orders_query})
         warehouse.publish(run, export_models=(model,), manifest=manifest)
         warehouse.bind_run(build, build_run)
         jobs.execute(
@@ -1014,7 +959,7 @@ def harness(
             if joined:
                 from sync_joined_security_test import prepare_joined
 
-                digest = prepare_joined(value, engine)
+                digest = prepare_joined(value)
             with psycopg.connect(database.url("api_rw"), autocommit=True) as api:
                 api.execute(
                     "select sync_verify(true,'example/repository','main',%s,%s,%s,300)",
@@ -1086,7 +1031,6 @@ def harness(
             ) as service:
                 value.service = service
                 yield value
-        admin.execute("alter role warehouse_export_reader nologin password null")
         admin.execute("alter role sync_grant_consumer nologin password null")
         admin.execute("alter role sync_result_writer nologin password null")
     os.umask(previous)
@@ -1194,45 +1138,6 @@ def test_deployment_storage_cap_counts_two_syncs(harness: "Harness") -> None:
     with pytest.raises(SyncRefusedError, match=r"sync\.storage_exceeded") as caught:
         session._admit_storage()
     assert caught.value.field == "storage.deployment_bytes"
-    assert not harness.receiver.requests
-
-
-@pytest.mark.parametrize("harness", ["duckdb"], indirect=True)
-@pytest.mark.parametrize("engine", ["bigquery", "snowflake"])
-@pytest.mark.parametrize("operation", ["run", "preview", "resume"])
-def test_cloud_refuses_before_admission(
-    harness: Harness, engine: str, operation: str
-) -> None:
-    from warehouses.bigquery_support import CONFIG
-    from warehouses.snowflake_support import SETTINGS
-
-    from metrics_book_runner.warehouses import load_warehouse
-    from metrics_book_runner.warehouses.snowflake import SnowflakeWarehouse
-
-    warehouse = (
-        load_warehouse(CONFIG)
-        if engine == "bigquery"
-        else SnowflakeWarehouse(**SETTINGS)
-    )
-    session = harness.session()
-    with pytest.raises(SyncRefusedError) as caught:
-        if operation == "resume":
-            session.resume(warehouse, str(uuid4()), harness.facts())
-        elif operation == "preview":
-            session.preview(warehouse, harness.facts())
-        else:
-            session.run(warehouse, harness.facts())
-    assert caught.value.code == "sync_warehouse_unsupported"
-    with psycopg.connect(harness.database.url("migrator")) as connection:
-        assert connection.execute(
-            "select (select count(*) from sync_authorization_request),"
-            "(select count(*) from sync_grant),"
-            "(select count(*) from sync_quota),"
-            "(select count(*) from audit_event)"
-        ).fetchone() == (0, 0, 0, 1)
-        assert connection.execute(
-            "select action,status,decision,rows,bytes from audit_event"
-        ).fetchall() == [("sync_verification", "ok", "allow", None, None)]
     assert not harness.receiver.requests
 
 
@@ -1503,9 +1408,9 @@ def test_pending_plan_uses_real_dlt_checkpoint_offsets(harness: Harness) -> None
 
 @pytest.mark.parametrize(
     "harness",
-    [("duckdb", 90, "replay"), ("postgres", 90, "replay")],
+    [("duckdb", 90, "replay")],
     indirect=True,
-    ids=["duckdb", "postgres"],
+    ids=["duckdb"],
 )
 def test_crash_after_acceptance_before_checkpoint_replays_safely(
     harness: Harness, upserts: tuple[Upserts, Path], monkeypatch: pytest.MonkeyPatch
@@ -1521,7 +1426,6 @@ from metrics_book.project.syncs import SyncDefinition,SyncDestination,SyncLimits
 from metrics_book_runner import sync_sender,sync_destination
 from metrics_book_runner.sync_control import SyncControl,RunFact
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 from metrics_book_runner.warehouses.export import PublishedInput
 import psycopg
 c=json.load(sys.stdin)
@@ -1541,8 +1445,7 @@ with (psycopg.connect(c['consumer'],autocommit=True) as consumer,
       psycopg.connect(c['writer'],autocommit=True) as writer):
     control=SyncControl(consumer,writer,definition,source,c['invocation'],'b'*64,source.columns)
     session=sync_destination._Session(Path(c['root']),control,'synthetic/destination+credential=',owner_uid=os.getuid(),owner_gid=os.getgid())
-    warehouse=(DuckdbWarehouse(build_path=Path(c['build']),marts=Path(c['marts']))
-        if c['warehouse']=='duckdb' else PostgresWarehouse(url=c['warehouse_url']))
+    warehouse=DuckdbWarehouse(build_path=Path(c['build']),marts=Path(c['marts']))
     facts=[RunFact(**dict(fact,load_ids=tuple(fact['load_ids'])))
         for fact in c['facts']]
     if c['mode']=='run': session.run(warehouse,facts)
@@ -1561,7 +1464,8 @@ with (psycopg.connect(c['consumer'],autocommit=True) as consumer,
         "invocation": harness.control.invocation_run_id,
         "port": receiver.server_port,
         "certificate": str(certificate),
-        "warehouse": harness.warehouse.type,
+        "build": str(harness.warehouse.build_path),
+        "marts": str(harness.warehouse.marts),
         "columns": harness.source.columns,
         "fields": dict(harness.definition.columns),
         "limits": asdict(harness.definition.limits),
@@ -1574,12 +1478,6 @@ with (psycopg.connect(c['consumer'],autocommit=True) as consumer,
             "jobs_rw:jobs_rw_test", "sync_result_writer:synthetic_writer"
         ),
     }
-    if isinstance(harness.warehouse, DuckdbWarehouse):
-        data.update(
-            build=str(harness.warehouse.build_path), marts=str(harness.warehouse.marts)
-        )
-    else:
-        data["warehouse_url"] = harness.warehouse.url
     with subprocess.Popen(
         [sys.executable, "-c", script, str(REPOSITORY / "stack/runner/tests")],
         stdin=subprocess.PIPE,
@@ -1742,7 +1640,7 @@ def test_missing_newest_package_cannot_hide_behind_loaded_history(
 
 
 @pytest.mark.parametrize(
-    "harness", [("postgres", 90, "duplicate_key")], ids=["postgres"], indirect=True
+    "harness", [("duckdb", 90, "duplicate_key")], ids=["duckdb"], indirect=True
 )
 def test_invalid_last_selected_key_sends_zero_rows(harness: Harness) -> None:
     with pytest.raises(SyncRefusedError, match=r"sync\.contract"):
@@ -1785,7 +1683,7 @@ def test_installed_dlt_terminal_wrapper_and_periodic_fifth_retry(
         assert calls == 10
 
 
-@pytest.mark.parametrize("harness", [("duckdb", 1), ("postgres", 1)], indirect=True)
+@pytest.mark.parametrize("harness", [("duckdb", 1)], indirect=True)
 def test_expiry_before_normalized_handoff_sends_zero(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
@@ -1847,8 +1745,8 @@ def test_status_and_first_pre_extraction_failure_have_no_lost_state(
 @pytest.mark.parametrize("operation", ["run", "preview"])
 @pytest.mark.parametrize(
     "harness",
-    [("duckdb", 90, "oversized"), ("postgres", 90, "oversized")],
-    ids=["duckdb", "postgres"],
+    [("duckdb", 90, "oversized")],
+    ids=["duckdb"],
     indirect=True,
 )
 def test_oversized_published_input_sends_nothing(
@@ -2044,7 +1942,7 @@ def test_retained_handoff_rechecks_consumed_binding_and_preflight(
 
 
 @pytest.mark.parametrize(
-    "harness", [("postgres", 90, "single_row")], ids=["postgres"], indirect=True
+    "harness", [("duckdb", 90, "single_row")], ids=["duckdb"], indirect=True
 )
 def test_repeated_deliveries_retain_bounded_loaded_packages(
     harness: Harness,
@@ -2360,7 +2258,7 @@ def assert_no_payload(root: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("harness", ["postgres"], indirect=True)
+@pytest.mark.parametrize("harness", ["duckdb"], indirect=True)
 def test_killed_preview_scratch_is_swept_under_the_sync_lock(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2450,7 +2348,7 @@ def test_grant_binding_mismatch_refuses_without_polling_again(
 
 
 @pytest.mark.parametrize(
-    "harness", [("postgres", 90, "retirement")], ids=["postgres"], indirect=True
+    "harness", [("duckdb", 90, "retirement")], ids=["duckdb"], indirect=True
 )
 def test_retirement_keeps_both_packages_of_the_newest_passed_fact(
     harness: Harness,
@@ -2722,9 +2620,7 @@ def test_read_consumption_keeps_busy_origin(harness, outcome):
 MASKING_SECRET = "sync-masking-test-key-not-a-secret-0123456789"
 
 
-@pytest.mark.parametrize(
-    "harness", [("duckdb", 90, "masked"), ("postgres", 90, "masked")], indirect=True
-)
+@pytest.mark.parametrize("harness", [("duckdb", 90, "masked")], indirect=True)
 def test_no_real_value_of_a_masked_column_reaches_the_destination(
     harness: "Harness",
 ) -> None:
@@ -2772,3 +2668,15 @@ def test_keyed_mask_without_the_key_refuses_before_any_row(
             "select count(*) from sync_grant where consumed_at is not null"
         ).fetchone()
     assert consumed == (0,)
+
+
+def test_unrelated_warehouse_failures_stay_masked() -> None:
+    error = WarehouseRefusal(
+        "export_snapshot",
+        field="source",
+        value="unavailable",
+        rule="A retained source is required.",
+        suggestion="Publish again.",
+    )
+    assert _stage_refusal(error).code == "sync.unavailable"
+    assert _stage_refusal(WarehouseError("export_bounds")).code == "sync.limit_exceeded"

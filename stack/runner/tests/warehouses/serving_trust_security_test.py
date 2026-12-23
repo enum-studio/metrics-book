@@ -41,7 +41,6 @@ from metrics_book_runner.warehouses import (
 )
 from metrics_book_runner.warehouses import duckdb as duckdb_module
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 
 def test_all_serving_authority_is_outside_the_step_writable_store(
@@ -156,12 +155,11 @@ def test_a_config_inside_marts_is_refused_before_it_is_changed(
     assert (after.st_mode, after.st_gid) == (before.st_mode, before.st_gid)
 
 
-@pytest.mark.parametrize("operation", ["check_serving", "worker", "postgres"])
+@pytest.mark.parametrize("operation", ["check_serving", "worker"])
 def test_a_missing_config_inside_marts_is_refused_and_not_created(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     operation: str,
-    postgres_warehouse: PostgresWarehouse,
 ) -> None:
     marts = tmp_path / "marts"
     marts.mkdir()
@@ -174,8 +172,6 @@ def test_a_missing_config_inside_marts_is_refused_and_not_created(
     with pytest.raises(WarehouseError, match="serving_directory_unsafe") as refused:
         if operation == "worker":
             refuse_unsafe_configured_serving_directory()
-        elif operation == "postgres":
-            postgres_warehouse.prepare_serving(tmp_path / "unused.json", config)
         else:
             warehouse.check_serving()
     assert json.loads(str(refused.value))["value"] == {"path": str(config.resolve())}
@@ -406,15 +402,12 @@ def test_step_forged_history_in_marts_cannot_add_a_rollback_target(
 
 
 @pytest.mark.parametrize("operation", ["worker", "prepare"])
-def test_postgres_refuses_a_step_writable_manifest_volume(
-    postgres_warehouse: object,
+def test_a_step_writable_manifest_volume_is_refused(
+    duckdb_warehouse: DuckdbWarehouse,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     operation: str,
 ) -> None:
-    from metrics_book_runner.warehouses.postgres import PostgresWarehouse
-
-    assert isinstance(postgres_warehouse, PostgresWarehouse)
     config = tmp_path / "unsafe_config"
     config.mkdir()
     config.chmod(0o777)
@@ -423,7 +416,9 @@ def test_postgres_refuses_a_step_writable_manifest_volume(
         if operation == "worker":
             refuse_unsafe_configured_serving_directory()
         else:
-            postgres_warehouse.prepare_serving(tmp_path / "manifest.json", config)
+            duckdb_warehouse.prepare_serving(
+                orders_manifest(tmp_path / "manifest.json"), config
+            )
     assert not (config / "data_sources.yml").exists()
 
 

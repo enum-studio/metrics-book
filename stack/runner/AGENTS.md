@@ -21,14 +21,13 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   each implementing the `Warehouse` protocol (the dlt destination, the dbt
   target, anfra's data source, prepare serving, publish, rollback, explain,
   storage, bounded `read_published` of an authorized sealed generation).
-- `warehouses/bigquery.py` and `warehouses/snowflake.py`: planned adapters.
-  `warehouses/run_schemas.py` shares run names, publication replay, retention
-  and rollback selection. Real-account end-to-end runs remain unproven.
-  Both can bake a credential-free anfra data source into an image
-  (`mbr write-data-source`) and refuse a credential variable at build. The
-  image packages a reader marker and credential-free template for startup
-  rendering onto anfra's private tmpfs. Real cloud login and Railway's tmpfs
-  mount remain unproven; both stay in early access, not yet supported.
+- `warehouses/bigquery.py` and `warehouses/snowflake.py`: the build half of a
+  cloud warehouse (the dlt destination, the dbt target, run datasets and their
+  deletion, prune, spend). DuckDB serves in every project. `load_warehouse`
+  refuses both types with `warehouse.build_not_ready` until a build can be served
+  from DuckDB (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`), so tests
+  build these classes directly. `warehouses/run_schemas.py` holds the run names
+  and the replay of recorded publications.
 - `src/metrics_book_runner/context.py`: `JobContext`, `StepResult`,
   `StepFailed`.
 - `src/metrics_book_runner/baseline.py`: what each dbt node's data was built
@@ -44,7 +43,7 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
 - **No code outside `warehouses/` knows which warehouse is in use.** A new
   warehouse is one module, its generated configs, and one run of the
   end-to-end test against a real account. The end-to-end test passes on
-  `duckdb` and `postgres`.
+  `duckdb`.
 - **Coordination goes through Postgres.** Build runs are serialised by one
   advisory lock; a run that cannot take it within `max_wait_seconds` is
   recorded as `skipped`. Requests come from `job_request`, taken with
@@ -59,7 +58,6 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   Missing, expired or revoked authority sends nothing. Result audit uses only
   the insert-only role. API control messages contain no rows or destination
   credentials; hidden syncs look missing with identical counts and errors.
-  Postgres uses `warehouse_export_reader`, never an owner-login fallback.
   DuckDB uses read-only published-input ACLs for uid 1003, never build-group access.
 - **Map tiles come only through `map_tiles/archive.py`**: ranged GETs to one
   fixed host, with every size checked before the download

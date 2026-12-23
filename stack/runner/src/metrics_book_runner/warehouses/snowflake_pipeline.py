@@ -223,14 +223,12 @@ def monitor_snowflake_child(
         OWNER_VARIABLE,
         PLATFORM_DETECTION,
         private_key,
-        refuse_shared_keys,
     )
 
     def connect() -> SnowflakeConnection:
         import os
 
         os.environ[PLATFORM_DETECTION] = "true"
-        refuse_shared_keys()
         return snowflake.connector.connect(
             account=warehouse.account,
             user=warehouse.owner_user,

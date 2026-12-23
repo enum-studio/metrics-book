@@ -1359,11 +1359,7 @@ def test_artifacts_of_the_fixture_project_give_models_layers_and_column_edges(
     assert ("dbt_model:fct_orders", "dbt_model:stg_orders", "depends_on") in edges_of(
         graph
     )
-    types = (
-        {"order_id": "VARCHAR", "net_sales_excl_vat_eur": "DECIMAL(18,4)"}
-        if warehouse.type == "duckdb"
-        else {"order_id": "text", "net_sales_excl_vat_eur": "numeric(18,4)"}
-    )
+    types = {"order_id": "VARCHAR", "net_sales_excl_vat_eur": "DECIMAL(18,4)"}
     assert {
         node.name: node.attrs["data_type"]
         for id, node in graph.nodes.items()

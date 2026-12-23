@@ -18,6 +18,7 @@ from google.api_core.exceptions import (
 from google.cloud import bigquery
 from psycopg.types.json import Jsonb
 from testkit.postgres import Database
+from warehouses_support import ServesNothing
 
 from metrics_book.project.warehouse_drops import DropEntry, write_drops
 from metrics_book_runner import records
@@ -41,6 +42,10 @@ class PruneDriver(GoogleBigQueryDriver):
         return ()
 
 
+class PruneWarehouse(ServesNothing, BigQueryWarehouse):
+    pass
+
+
 Pruning = tuple[BigQueryWarehouse, PruneDriver]
 
 
@@ -59,9 +64,9 @@ def pruning(
 
     monkeypatch.setattr(emulator, "get_table", table_metadata)
     driver = PruneDriver(emulator, maximum_bytes_billed=123456, owner_email=OWNER_EMAIL)
-    warehouse = BigQueryWarehouse(CONFIG)
+    warehouse = PruneWarehouse(CONFIG)
     warehouse.bind_run(context.connection, context.run_id)
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: driver)
+    monkeypatch.setattr(warehouse, "_driver", lambda: driver)
     for dataset in ("raw_old", "operator", "staging"):
         driver.create_dataset(dataset, "EU", {})
     emulator.create_table(
@@ -218,7 +223,7 @@ def test_drop_refusals(
     warehouse, driver = pruning
     plan = warehouse.plan_prune(ENTRY, EMPTY, frozenset())
     failing = FailingDriver(driver, "query", 1, "DROP", error("refused"))
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: failing)
+    monkeypatch.setattr(warehouse, "_driver", lambda: failing)
     with pytest.raises(WarehouseError, match="^" + code + "$"):
         warehouse.apply_prune(plan)
     assert len(driver.list_tables("raw_old")) == 2
@@ -260,7 +265,7 @@ def test_partial_drop_replans_and_finishes(
     )
     plan = warehouse.plan_prune(ENTRY, EMPTY, frozenset())
     failing = FailingDriver(driver, "query", 3, "DROP", Conflict("interrupted"))
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: failing)
+    monkeypatch.setattr(warehouse, "_driver", lambda: failing)
     with pytest.raises(WarehouseError, match=r"^prune_apply_dependency$"):
         warehouse.apply_prune(plan)
     retry = warehouse.plan_prune(ENTRY, EMPTY, frozenset())
@@ -390,7 +395,7 @@ def test_partial_drop_records_completed_and_remaining_statements(
     plan = warehouse.plan_prune(ENTRY, EMPTY, frozenset())
     monkeypatch.setattr(prune, "plan_prune", lambda context: (plan,))
     failing = FailingDriver(driver, "query", 2, "DROP", failure("interrupted"))
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: failing)
+    monkeypatch.setattr(warehouse, "_driver", lambda: failing)
     prune.run(context)
     row = context.connection.execute(
         "SELECT detail FROM run_step WHERE run_id = %s AND name = 'prune outcome' "
@@ -475,9 +480,9 @@ def waiting_prune(
         lambda context: (warehouse.plan_prune(ENTRY, EMPTY, frozenset()),),
     )
     failing = FailingDriver(driver, "query", 2, "DROP", Conflict("interrupted"))
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: failing)
+    monkeypatch.setattr(warehouse, "_driver", lambda: failing)
     prune.run(context)
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: driver)
+    monkeypatch.setattr(warehouse, "_driver", lambda: driver)
     assert "orders" not in {table.name for table in driver.list_tables("raw_old")}
     return warehouse, driver
 
@@ -595,9 +600,9 @@ def test_every_partial_drop_can_finish(
     failing = FailingDriver(
         driver, "query", failure_index, "DROP", Conflict("interrupted")
     )
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: failing)
+    monkeypatch.setattr(warehouse, "_driver", lambda: failing)
     prune.run(context)
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: driver)
+    monkeypatch.setattr(warehouse, "_driver", lambda: driver)
     context.run_id = records.start_run(
         context.connection, job="noop", trigger="manual", git_sha=context.git_sha
     )
@@ -629,9 +634,9 @@ def test_shrinking_an_entry_keeps_a_surviving_table(
         lambda context: (warehouse.plan_prune(entry, EMPTY, frozenset()),),
     )
     failing = FailingDriver(driver, "query", 2, "DROP", Conflict("interrupted"))
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: failing)
+    monkeypatch.setattr(warehouse, "_driver", lambda: failing)
     prune.run(context)
-    monkeypatch.setattr(warehouse, "_driver", lambda variable: driver)
+    monkeypatch.setattr(warehouse, "_driver", lambda: driver)
     entry = DropEntry("shrink", "review", ("raw_old",), (("staging", "z_gone"),))
     prune.run(context)
     assert driver.list_tables("raw_old") == ()
@@ -967,7 +972,7 @@ def test_clock_failure_is_coded_without_starting_an_attempt(
         driver, "query", 1, "SELECT CURRENT_TIMESTAMP", ServiceUnavailable("offline")
     )
     with monkeypatch.context() as patch:
-        patch.setattr(warehouse, "_driver", lambda variable: failing)
+        patch.setattr(warehouse, "_driver", lambda: failing)
         prune.run(context)
     assert driver.list_tables("raw_old") == tables
     assert (

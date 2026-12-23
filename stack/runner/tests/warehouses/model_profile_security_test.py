@@ -17,7 +17,6 @@ from metrics_book_runner.warehouses.bigquery import (
 )
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 from metrics_book_runner.warehouses.snowflake import SnowflakeWarehouse
 
 MODEL = ModelPreviewRelation(
@@ -67,17 +66,6 @@ def test_duckdb_profile_reads_only_approved_fields(
     _check_approved_fields(duckdb_warehouse)
 
 
-def test_postgres_profile_reads_only_approved_fields(
-    postgres_warehouse: PostgresWarehouse,
-) -> None:
-    assert postgres_warehouse.url is not None
-    with psycopg.connect(postgres_warehouse.url) as connection:
-        connection.execute("create schema staging")
-        connection.execute(MODEL_DDL)
-
-    _check_approved_fields(postgres_warehouse)
-
-
 def test_duckdb_wide_raw_profile_keeps_one_bounded_sample(
     duckdb_warehouse: DuckdbWarehouse,
 ) -> None:
@@ -111,21 +99,6 @@ def test_duckdb_wide_raw_profile_keeps_one_bounded_sample(
         assert field["numeric_distribution"]["max"] == "10000"
         assert field["numeric_distribution"]["median"] == "5000"
         assert field["distinct_count"] == 10_000
-
-
-def test_postgres_refuses_wide_demo_before_reading_the_relation() -> None:
-    relation = replace(
-        MODEL,
-        columns=tuple(f"copy_{index:02d}" for index in range(13)),
-        synthetic=True,
-        full_profile=True,
-    )
-    assert (
-        PostgresWarehouse(
-            url=None, reader_url="postgresql://warehouse_reader@localhost/unused"
-        ).profile_model(relation)
-        is None
-    )
 
 
 CATEGORY_DDL = """
@@ -173,105 +146,6 @@ def test_duckdb_category_distribution_stays_on_the_profile_sample(
         connection.execute("create schema staging")
         connection.execute(CATEGORY_DDL)
     _check_categories(duckdb_warehouse)
-
-
-def test_postgres_category_distribution_stays_on_the_profile_sample(
-    postgres_warehouse: PostgresWarehouse,
-) -> None:
-    assert postgres_warehouse.url is not None
-    with psycopg.connect(postgres_warehouse.url) as connection:
-        connection.execute("create schema staging")
-        connection.execute(CATEGORY_DDL)
-    _check_categories(postgres_warehouse)
-
-
-def test_postgres_typed_profile_uses_exact_numeric_cuts_and_utc(
-    postgres_warehouse: PostgresWarehouse,
-) -> None:
-    assert postgres_warehouse.url is not None
-    with psycopg.connect(postgres_warehouse.url) as connection:
-        connection.execute("create schema staging")
-        connection.execute(
-            """create table staging.profile_demo(
-                amount numeric, business_day date, happened_at timestamptz);
-                insert into staging.profile_demo values
-                  (100000000000000000.01,'2025-02-20','2025-01-01 15:00:01+01'),
-                  (100000000000000000.02,'2025-02-22','2025-01-01 15:02:03+01'),
-                  ('NaN','infinity','infinity'), (null,null,null)"""
-        )
-    profile = postgres_warehouse.profile_model(
-        replace(MODEL, columns=("amount", "business_day", "happened_at"))
-    )
-    assert profile is not None
-    amount, business_day, happened_at = profile["columns"]
-    assert amount["metrics"]["non_finite_count"] == 1
-    assert amount["numeric_distribution"]["buckets"] == [
-        {"upper": "100000000000000000.01", "count": 1},
-        {"upper": "100000000000000000.02", "count": 1},
-    ]
-    assert business_day["temporal_distribution"]["buckets"] == [
-        {"start": "2025-02-20", "count": 1},
-        {"start": "2025-02-22", "count": 1},
-    ]
-    assert happened_at["metrics"]["non_finite_count"] == 1
-    assert happened_at["temporal_distribution"]["min"] == "2025-01-01T14:00:01Z"
-    assert happened_at["temporal_distribution"]["buckets"] == [
-        {"start": "2025-01-01T14:00:00Z", "count": 2}
-    ]
-
-
-def test_postgres_key_profiles_omit_value_evidence(
-    postgres_warehouse: PostgresWarehouse,
-) -> None:
-    assert postgres_warehouse.url is not None
-    with psycopg.connect(postgres_warehouse.url) as connection:
-        connection.execute("create schema staging")
-        connection.execute(
-            """create table staging.profile_demo as
-               select 70100000000000::bigint + i as customer_id,
-                      99100000000000::bigint + i % 3 as order_key,
-                      i % 20 as quantity,
-                      87654321.50::numeric + i % 3 as encoded_number,
-                      date '2009-01-30' + i % 3 as business_day,
-                      timestamp '2009-01-30 10:20:30' as event_time
-               from generate_series(0,24) t(i)
-               union all select null, null, null, null, null, null"""
-        )
-    profile = postgres_warehouse.profile_model(
-        replace(
-            MODEL,
-            columns=(
-                "customer_id",
-                "order_key",
-                "quantity",
-                "encoded_number",
-                "business_day",
-                "event_time",
-            ),
-            profile_identifiers=frozenset(
-                {"encoded_number", "business_day", "event_time"}
-            ),
-        )
-    )
-    assert profile is not None
-    unique, repeated, quantity, encoded_number, business_day, event_time = profile[
-        "columns"
-    ]
-    assert unique["metrics"] == {"duplicate_key_count": 0, "unique_key_count": 25}
-    assert repeated["metrics"] == {"duplicate_key_count": 3, "unique_key_count": 0}
-    assert encoded_number["metrics"] == repeated["metrics"]
-    assert business_day["metrics"] == repeated["metrics"]
-    assert event_time["metrics"] == {"duplicate_key_count": 1, "unique_key_count": 0}
-    for column in (unique, repeated, encoded_number, business_day, event_time):
-        assert column["classification"]["role"] == "identifier"
-        assert column["null_count"] == 1
-        assert "numeric_distribution" not in column
-        assert "temporal_distribution" not in column
-    assert quantity["numeric_distribution"]["max"] == "19"
-    assert "701000000000" not in repr(profile)
-    assert "991000000000" not in repr(profile)
-    assert "87654321" not in repr(profile)
-    assert "2009-01-30" not in repr(profile)
 
 
 def test_cloud_profilers_do_not_open_billable_sessions(
@@ -322,36 +196,6 @@ def test_duckdb_profiling_uses_saved_resources_in_native_child(
         assert default_profile["columns"][0]["metrics"]["false_count"] == 1
 
 
-@pytest.mark.parametrize("warehouse_type", ["bigquery", "snowflake"])
-def test_cloud_policy_refuses_unmetered_publication(
-    database: Database,
-    warehouse_type: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def unexpected_driver(*args: object, **kwargs: object) -> None:
-        pytest.fail("unmetered work must be refused before opening the provider")
-
-    monkeypatch.setattr(BigQueryWarehouse, "_driver", unexpected_driver)
-    monkeypatch.setattr(SnowflakeWarehouse, "driver_for", unexpected_driver)
-    warehouse: Warehouse = (
-        BigQueryWarehouse(CONFIG)
-        if warehouse_type == "bigquery"
-        else SnowflakeWarehouse(**SETTINGS)
-    )
-    with psycopg.connect(database.url("jobs_rw"), autocommit=True) as jobs:
-        warehouse.bind_run(jobs, MODEL.publication_run)
-        with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
-            owner.execute(
-                "insert into warehouse_resource_policy "
-                "values (%s,true,1,64,5,1,0,0,0,80)",
-                (warehouse_type,),
-            )
-        with pytest.raises(WarehouseRefusal, match="warehouse_work_unmetered"):
-            warehouse.publish(MODEL.publication_run, export_models=[])
-        with pytest.raises(WarehouseRefusal, match="warehouse_work_unmetered"):
-            warehouse.rollback()
-
-
 def test_bigquery_driver_observes_policy_changes_before_each_submission(
     database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -373,7 +217,6 @@ def test_bigquery_driver_observes_policy_changes_before_each_submission(
         driver = GoogleBigQueryDriver(
             client, maximum_bytes_billed=123_456, owner_email="owner@example.com"
         )
-        monkeypatch.setattr(BigQueryWarehouse, "_login", lambda *args: {})
         monkeypatch.setattr(
             "metrics_book_runner.warehouses.bigquery.driver_from_env",
             lambda *args, **kwargs: driver,
@@ -387,7 +230,7 @@ def test_bigquery_driver_observes_policy_changes_before_each_submission(
             )
             warehouse = BigQueryWarehouse(CONFIG)
             warehouse.bind_run(jobs, MODEL.publication_run)
-            active = warehouse._driver("BIGQUERY_OWNER")
+            active = warehouse._driver()
             assert active.query("select 1") == [(1,)]
             owner.execute(
                 "insert into warehouse_resource_policy "

@@ -35,13 +35,6 @@
       "policy_supported": true,
       "profile_timeout_default_seconds": 30,
       "profile_timeout_max_seconds": null
-    },
-    "postgres": {
-      "name": "Postgres",
-      "unit": "none",
-      "policy_supported": false,
-      "profile_timeout_default_seconds": 5,
-      "profile_timeout_max_seconds": null
     }
   }
 }

@@ -63,7 +63,6 @@ MAXRSS_UNIT = 1024 if sys.platform == "linux" else 1
 SYNC_ACCESS_NAMES = frozenset(
     {"SYNC_GRANT_DATABASE_URL", "SYNC_RESULT_WRITER_DATABASE_URL"}
 )
-SYNC_READER_NAMES = frozenset({"WAREHOUSE_EXPORT_READER_DATABASE_URL"})
 # The sync's own HMAC secret for keyed masks. Only the sync child gets it.
 # The one place its name is written.
 MASKING_KEY_VARIABLE = "SYNC_MASKING_KEY"
@@ -142,16 +141,14 @@ def validate_pipeline_packages(names: Sequence[str]) -> None:
 
 @dataclass(frozen=True)
 class SyncEnvironmentPolicy:
-    # The sync worker supplies its declared grant/result-writer names and the
-    # Warehouse reader's names. No prefix grants access to a credential.
+    # The sync worker supplies its declared grant/result-writer names. No prefix
+    # grants access to a credential.
     access_names: frozenset[str]
-    reader_names: frozenset[str]
     masking_names: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if (
             self.access_names != SYNC_ACCESS_NAMES
-            or self.reader_names - SYNC_READER_NAMES
             or self.masking_names - SYNC_MASKING_NAMES
         ):
             raise ValueError("sync_environment_access_names")
@@ -841,9 +838,7 @@ class JobContext:
             set()
             if self.sync_environment is None
             else set(
-                self.sync_environment.access_names
-                | self.sync_environment.reader_names
-                | self.sync_environment.masking_names
+                self.sync_environment.access_names | self.sync_environment.masking_names
             )
         )
         if kind == "sync":
@@ -882,11 +877,7 @@ class JobContext:
         if self.benchmark_environment is not None:
             warehouse = child_environment(self.project.stack.warehouse, kind, set())
             forbidden_sync = (
-                sync_secrets
-                | sync_access
-                | SYNC_ACCESS_NAMES
-                | SYNC_READER_NAMES
-                | SYNC_MASKING_NAMES
+                sync_secrets | sync_access | SYNC_ACCESS_NAMES | SYNC_MASKING_NAMES
             )
             allowed = (set(allowed_supplied) | warehouse.supplied) - forbidden_sync
             if set(supplied or {}) - allowed:
@@ -953,7 +944,6 @@ class JobContext:
             | sync_secrets
             | sync_access
             | SYNC_ACCESS_NAMES
-            | SYNC_READER_NAMES
             | SYNC_MASKING_NAMES
         )
         names.difference_update(forbidden)

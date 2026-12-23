@@ -118,7 +118,6 @@ def test_supervised_worker_starts_without_credentials(
         "DATABASE_URL",
         "SYNC_GRANT_DATABASE_URL",
         "SYNC_RESULT_WRITER_DATABASE_URL",
-        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
         "VICTORIAMETRICS_PASSWORD",
         "GATUS_TOKEN",
     }

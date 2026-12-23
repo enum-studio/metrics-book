@@ -16,7 +16,6 @@ from metrics_book_runner import records
 from metrics_book_runner.context import JobContext, secret_values
 from metrics_book_runner.warehouses import Warehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 # A staging table and a mart over it, with one test that fails when a run's
 # net sales, from the fixture's dbt variables, are negative.
@@ -90,21 +89,12 @@ def lose_locks(context: JobContext) -> None:
 
 def served_net_sales(warehouse: Warehouse) -> list[Decimal]:
     """The net sales of each order in the fct_orders mart the warehouse serves."""
-    if isinstance(warehouse, DuckdbWarehouse):
-        run = warehouse.current_run()
-        assert run is not None
-        served = warehouse.marts / run / "fct_orders" / "*.parquet"
-        with duckdb.connect() as connection:
-            relation = connection.read_parquet(str(served)).order("order_id")
-            net_sales = relation.select("net_sales_excl_vat_eur").fetchall()
-        return [row[0] for row in net_sales]
-    assert isinstance(warehouse, PostgresWarehouse)
-    assert warehouse.url is not None
-    with psycopg.connect(warehouse.url) as connection:
-        rows = connection.execute(
-            "select net_sales_excl_vat_eur from marts.fct_orders order by order_id"
-        ).fetchall()
-    return [row[0] for row in rows]
+    assert isinstance(warehouse, DuckdbWarehouse)
+    served = warehouse.marts / served_run(warehouse) / "fct_orders" / "*.parquet"
+    with duckdb.connect() as connection:
+        relation = connection.read_parquet(str(served)).order("order_id")
+        net_sales = relation.select("net_sales_excl_vat_eur").fetchall()
+    return [row[0] for row in net_sales]
 
 
 def confirmed_run(connection: records.Connection) -> str:
@@ -121,14 +111,9 @@ def confirmed_run(connection: records.Connection) -> str:
 
 def clear_serving(warehouse: Warehouse) -> None:
     """Remove the serving pointer while retaining the app's recorded history."""
-    if isinstance(warehouse, DuckdbWarehouse):
-        (warehouse.anfra_config / "switch.json").unlink(missing_ok=True)
-        (warehouse.anfra_config / "data_sources.yml").unlink(missing_ok=True)
-    else:
-        assert isinstance(warehouse, PostgresWarehouse)
-        assert warehouse.url is not None
-        with psycopg.connect(warehouse.url) as connection:
-            connection.execute("delete from serving.served_run")
+    assert isinstance(warehouse, DuckdbWarehouse)
+    (warehouse.anfra_config / "switch.json").unlink(missing_ok=True)
+    (warehouse.anfra_config / "data_sources.yml").unlink(missing_ok=True)
 
 
 def declare_sample_source(root: Path) -> None:

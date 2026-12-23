@@ -19,8 +19,8 @@ from psycopg.sql import SQL, Identifier
 from psycopg.types.json import Jsonb
 from runner_support import GIT_SHA, REPOSITORY, SECRET_NAME, SECRET_VALUE, write_project
 from testkit.dbt import run_dbt
-from testkit.postgres import Database, container_name
-from warehouses.warehouses_support import DBT, empty_warehouse, warehouse_url
+from testkit.postgres import Database
+from warehouses.warehouses_support import DBT
 
 from metrics_book.project import Project, load_project
 from metrics_book_runner import records
@@ -58,50 +58,12 @@ class SnapshotContext(JobContext):
         return result
 
 
-def clone_database(
-    connection: psycopg.Connection, destination: str, source: str
-) -> None:
-    # CREATE DATABASE copies data but not the template's database grants: it gives
-    # the new database public CONNECT. So the source's grants are copied, which
-    # keeps every role the init scripts let connect: the publisher and
-    # the export reader of 03_sync_roles.sql among them.
-    grants = connection.execute(
-        "select coalesce(r.rolname, 'public'), a.privilege_type "
-        "from pg_database d cross join lateral aclexplode(d.datacl) a "
-        "left join pg_roles r on r.oid = a.grantee "
-        "where d.datname = %s and a.grantee <> d.datdba",
-        (source,),
-    ).fetchall()
-    assert grants, f"{source} has no explicit database grants to copy"
-    connection.execute(
-        SQL("drop database if exists {} with (force)").format(Identifier(destination))
-    )
-    connection.execute(
-        SQL("create database {} template {} owner warehouse").format(
-            Identifier(destination), Identifier(source)
-        )
-    )
-    connection.execute(
-        SQL("revoke all on database {} from public").format(Identifier(destination))
-    )
-    for grantee, privilege in grants:
-        assert privilege in {"CONNECT", "TEMPORARY", "CREATE"}, privilege
-        connection.execute(
-            SQL("grant {} on database {} to {}").format(
-                SQL(privilege),
-                Identifier(destination),
-                SQL("public") if grantee == "public" else Identifier(grantee),
-            )
-        )
-
-
 @dataclass(frozen=True)
 class Snapshot:
     root: Path
     run_id: str
     runs: list[dict[str, object]]
     steps: list[dict[str, object]]
-    template: str | None
     catalog: dict[str, list[dict[str, object]]]
     published: bool = True
 
@@ -159,32 +121,24 @@ def prepare_proven(runs: Runs) -> str:
     return context.run_id
 
 
-def build_snapshot(
-    root: Path, kind: str, server: Database, state: str, operator: psycopg.Connection
-) -> Snapshot:
+def build_snapshot(root: Path, server: Database, state: str) -> Snapshot:
     project_root = write_project(root / "project")
     shutil.copytree(FIXTURE, project_root / "transform")
     (root / "build").mkdir()
     (root / "marts").mkdir()
-    template = container_name() + "_" + state if kind == "postgres" else None
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("MARTS_URI", (root / "marts").as_uri())
         patch.setenv("BUILD_ARTIFACTS_URI", (root / "artifacts").as_uri())
-        patch.setenv("WAREHOUSE_DATABASE_URL", warehouse_url(server))
         patch.setenv(SECRET_NAME, SECRET_VALUE)
         patch.delenv("OPENAI_API_KEY", raising=False)
         patch.delenv("GEMINI_API_KEY", raising=False)
-        settings = (
-            {"path": str(root / "build/build.duckdb")} if kind == "duckdb" else {}
-        )
+        settings = {"path": str(root / "build/build.duckdb")}
         document = yaml.safe_load((project_root / "stack.yml").read_text())
-        document["warehouse"] = {"type": kind, "settings": settings}
+        document["warehouse"] = {"type": "duckdb", "settings": settings}
         (project_root / "stack.yml").write_text(yaml.safe_dump(document))
         project = load_project(project_root)
         set_net_sales(project, "1")
         if state == "proven":
-            if kind == "postgres":
-                empty_warehouse(warehouse_url(server))
             (root / "artifacts").mkdir()
             with psycopg.connect(server.url("jobs_rw"), autocommit=True) as connection:
                 runs = Runs(
@@ -192,15 +146,11 @@ def build_snapshot(
                 )
                 assert take_build_lock(connection, 0)
                 run_id = prepare_proven(runs)
-            return capture_snapshot(
-                root, server, operator, [run_id], template, published=False
-            )
+            return capture_snapshot(root, server, [run_id], published=False)
         if state == "removed":
             prepare_pending_project(project)
         run_dbt("deps", "--project-dir", str(project_root / "transform"))
         (project_root / "transform/dbt_packages").mkdir(exist_ok=True)
-        if kind == "postgres":
-            empty_warehouse(warehouse_url(server))
         with psycopg.connect(server.url("jobs_rw"), autocommit=True) as connection:
             runs = Runs(connection, project, load_warehouse(project.stack.warehouse))
             run_ids = []
@@ -249,12 +199,7 @@ def build_snapshot(
                 records.finish_run(connection, context.run_id, "passed", None)
                 run_ids.append(context.run_id)
         snapshot = capture_snapshot(
-            root,
-            server,
-            operator,
-            run_ids,
-            template,
-            include_catalog=state == "removed",
+            root, server, run_ids, include_catalog=state == "removed"
         )
     return snapshot
 
@@ -262,9 +207,7 @@ def build_snapshot(
 def capture_snapshot(
     root: Path,
     server: Database,
-    operator: psycopg.Connection,
     run_ids: list[str],
-    template: str | None,
     *,
     include_catalog: bool = False,
     published: bool = True,
@@ -305,9 +248,7 @@ def capture_snapshot(
             "delete from catalog_sync where run_id=any(%s::uuid[])", (run_ids,)
         )
         connection.execute("delete from run where id=any(%s::uuid[])", (run_ids,))
-    if template is not None:
-        clone_database(operator, template, "warehouse")
-    return Snapshot(root, run_id, saved_runs, steps, template, catalog_rows, published)
+    return Snapshot(root, run_id, saved_runs, steps, catalog_rows, published)
 
 
 def rebase_lake_catalogs(source: Path, destination: Path) -> None:
@@ -335,7 +276,6 @@ def copy_snapshot(
     project: Project,
     destination: Path,
     server: Database,
-    operator: psycopg.Connection,
 ) -> None:
     for directory in ("build", "marts", "artifacts"):
         shutil.copytree(
@@ -348,8 +288,6 @@ def copy_snapshot(
         destination_history.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
         destination_history.parent.chmod(0o755)
         shutil.copy2(history, destination_history)
-    if snapshot.template is not None:
-        clone_database(operator, "warehouse", snapshot.template)
     # Artifacts contain run-specific paths. Each copy gets its own files and digest.
     digests = {}
     for bundle in (destination / "artifacts").glob("*.json"):

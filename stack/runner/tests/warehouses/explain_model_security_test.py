@@ -11,35 +11,23 @@ from testkit.postgres import Database
 from warehouses_support import (
     PUBLISH_MANIFEST,
     planning_query,
-    warehouse_url,
     write_duckdb_run,
 )
 
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
+@pytest.fixture
 def model_warehouse(
-    request: pytest.FixtureRequest,
-    server: Database,
-    monkeypatch: pytest.MonkeyPatch,
-) -> Iterator[DuckdbWarehouse | PostgresWarehouse]:
-    warehouse = request.getfixturevalue(f"{request.param}_warehouse")
-    monkeypatch.setenv(
-        "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
-        warehouse_url(server, "warehouse_diagnostics"),
-    )
+    duckdb_warehouse: DuckdbWarehouse, server: Database
+) -> Iterator[DuckdbWarehouse]:
+    warehouse = duckdb_warehouse
     with psycopg.connect(server.url("jobs_rw"), autocommit=True) as lock:
         assert take_build_lock(lock, 0)
-        if isinstance(warehouse, DuckdbWarehouse):
-            warehouse.build_path.parent.mkdir()
-            connection = duckdb.connect(str(warehouse.build_path))
-        else:
-            connection = psycopg.connect(warehouse.url)
-        with connection:
+        warehouse.build_path.parent.mkdir()
+        with duckdb.connect(str(warehouse.build_path)) as connection:
             connection.execute("create schema raw_sample_ecommerce")
             connection.execute("create schema staging")
             connection.execute(
@@ -57,44 +45,32 @@ def model_warehouse(
         yield warehouse
 
 
-def snapshot(warehouse: DuckdbWarehouse | PostgresWarehouse) -> object:
-    if isinstance(warehouse, DuckdbWarehouse):
-        return hashlib.sha256(warehouse.build_path.read_bytes()).hexdigest()
-    with psycopg.connect(warehouse.url) as connection:
-        return connection.execute(
-            "select count(*), sum(amount) from raw_sample_ecommerce.orders"
-        ).fetchone()
+def snapshot(warehouse: DuckdbWarehouse) -> str:
+    return hashlib.sha256(warehouse.build_path.read_bytes()).hexdigest()
 
 
-def assert_plan_does_not_execute(
-    warehouse: DuckdbWarehouse | PostgresWarehouse,
-) -> None:
-    if isinstance(warehouse, DuckdbWarehouse):
-        run = str(uuid4())
-        write_duckdb_run(warehouse, run, 7)
-        warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
-    if isinstance(warehouse, PostgresWarehouse):
-        plan = warehouse.explain("select pg_sleep(3600)")
-    else:
-        query = (
-            "with recursive numbers(n) as (select 1 union all "
-            "select n+1 from numbers where n<1000000000000) select sum(n) from numbers"
-        )
-        assert warehouse.explain(query).plan
-        plan = warehouse.explain_model(query)
+def assert_plan_does_not_execute(warehouse: DuckdbWarehouse) -> None:
+    run = str(uuid4())
+    write_duckdb_run(warehouse, run, 7)
+    warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    query = (
+        "with recursive numbers(n) as (select 1 union all "
+        "select n+1 from numbers where n<1000000000000) select sum(n) from numbers"
+    )
+    assert warehouse.explain(query).plan
+    plan = warehouse.explain_model(query)
     assert plan.plan
     assert "Actual Rows" not in plan.plan
     assert "Total Time" not in plan.plan
 
 
 def test_model_explain_cannot_change_build_data(
-    model_warehouse: DuckdbWarehouse | PostgresWarehouse,
+    model_warehouse: DuckdbWarehouse,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from metrics_book_runner.warehouses import diagnostics, postgres
+    from metrics_book_runner.warehouses import diagnostics
 
     monkeypatch.setattr(diagnostics, "TIMEOUT_MS", 200)
-    monkeypatch.setattr(postgres, "EXPLAIN_TIMEOUT_MS", 200)
     before = snapshot(model_warehouse)
     plan = model_warehouse.explain_model(
         "with orders as (select * from staging.orders)"
@@ -130,7 +106,7 @@ def test_model_explain_cannot_change_build_data(
     ],
 )
 def test_model_explain_refuses_unsafe_sql_without_disclosing_it(
-    model_warehouse: DuckdbWarehouse | PostgresWarehouse, statement: str
+    model_warehouse: DuckdbWarehouse, statement: str
 ) -> None:
     before = snapshot(model_warehouse)
     with pytest.raises(WarehouseError, match=r"^diagnostics_sql$"):
@@ -139,7 +115,7 @@ def test_model_explain_refuses_unsafe_sql_without_disclosing_it(
 
 
 def test_model_explain_does_not_execute_expensive_select(
-    model_warehouse: DuckdbWarehouse | PostgresWarehouse,
+    model_warehouse: DuckdbWarehouse,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from metrics_book_runner.warehouses import diagnostics
@@ -155,7 +131,7 @@ def test_model_explain_does_not_execute_expensive_select(
 
 
 def test_model_explain_bounds_the_plan(
-    model_warehouse: DuckdbWarehouse | PostgresWarehouse,
+    model_warehouse: DuckdbWarehouse,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from metrics_book_runner.warehouses import diagnostics
@@ -166,7 +142,7 @@ def test_model_explain_bounds_the_plan(
 
 
 def test_model_explain_cancels_expensive_planning(
-    model_warehouse: DuckdbWarehouse | PostgresWarehouse,
+    model_warehouse: DuckdbWarehouse,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from metrics_book_runner.warehouses import diagnostics
@@ -174,15 +150,6 @@ def test_model_explain_cancels_expensive_planning(
     monkeypatch.setattr(diagnostics, "TIMEOUT_MS", 1)
     with pytest.raises(WarehouseError, match=r"^diagnostics_timeout$"):
         model_warehouse.explain_model(planning_query())
-
-
-def test_model_explain_refuses_an_owner_diagnostics_login(
-    postgres_warehouse: PostgresWarehouse,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("WAREHOUSE_DIAGNOSTICS_DATABASE_URL", postgres_warehouse.url)
-    with pytest.raises(WarehouseError, match=r"^diagnostics_role$"):
-        postgres_warehouse.explain_model("select 1")
 
 
 def test_model_explain_checks_sql_before_opening_build(tmp_path: Path) -> None:
@@ -208,35 +175,13 @@ def test_model_explain_checks_sql_before_opening_build(tmp_path: Path) -> None:
     ],
 )
 def test_model_explain_hides_database_error_text(
-    model_warehouse: DuckdbWarehouse | PostgresWarehouse,
+    model_warehouse: DuckdbWarehouse,
     statement: str,
 ) -> None:
     before = snapshot(model_warehouse)
     with pytest.raises(WarehouseError, match=r"^diagnostics_failed$"):
         model_warehouse.explain_model(statement)
     assert snapshot(model_warehouse) == before
-
-
-def test_diagnostics_role_can_read_but_cannot_write_build(
-    postgres_warehouse: PostgresWarehouse,
-    server: Database,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    with psycopg.connect(postgres_warehouse.url) as connection:
-        connection.execute(
-            "create table public.diagnostics_live_sentinel as select 17 as amount"
-        )
-    with psycopg.connect(warehouse_url(server, "warehouse_diagnostics")) as connection:
-        assert connection.execute(
-            "select amount from public.diagnostics_live_sentinel"
-        ).fetchone() == (17,)
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            connection.execute(
-                "insert into public.diagnostics_live_sentinel values (99)"
-            )
-    monkeypatch.delenv("WAREHOUSE_DIAGNOSTICS_DATABASE_URL", raising=False)
-    with pytest.raises(WarehouseError, match="WAREHOUSE_DIAGNOSTICS_DATABASE_URL"):
-        postgres_warehouse.explain_model("select 1")
 
 
 def test_duckdb_macro_and_view_cannot_read_outside_marts(
@@ -255,31 +200,3 @@ def test_duckdb_macro_and_view_cannot_read_outside_marts(
     with pytest.raises(WarehouseError, match=r"^diagnostics_failed$") as error:
         duckdb_warehouse.explain_model("select * from external")
     assert "private-file-content" not in str(error.value)
-
-
-@pytest.mark.parametrize("model_warehouse", ["postgres"], indirect=True)
-def test_postgres_model_explain_is_read_only(
-    model_warehouse: PostgresWarehouse,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from metrics_book_runner.warehouses import postgres
-
-    with psycopg.connect(model_warehouse.url) as connection:
-        connection.execute(
-            "create function staging.mutate() returns int"
-            " language plpgsql security definer as $$ begin"
-            " insert into raw_sample_ecommerce.orders values(99); return 99; end $$"
-        )
-        connection.execute("create view staging.writes as select staging.mutate()")
-    before = snapshot(model_warehouse)
-    elevated = postgres.elevated
-
-    def checked(connection: psycopg.Connection) -> bool:
-        assert connection.info.get_parameters()["connect_timeout"] == "30"
-        assert connection.execute("show transaction_read_only").fetchone() == ("on",)
-        return elevated(connection)
-
-    monkeypatch.setattr(postgres, "elevated", checked)
-    plan = model_warehouse.explain_model("select * from staging.writes")
-    assert "Actual Rows" not in plan.plan
-    assert snapshot(model_warehouse) == before

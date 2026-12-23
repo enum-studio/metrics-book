@@ -172,7 +172,6 @@ DEFAULT_BUILD_PATH = Path("/data/build/build.duckdb")
 # The jobs container's own cgroup: Docker gives each container its namespace.
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 SETTINGS = frozenset({"path", "threads", "benchmark_run_id", "export_max_bytes"})
-BENCHMARK_ENVIRONMENT: frozenset[str] = frozenset()
 # Where a benchmark's own lake sits in its scratch folder, beside its build file.
 BENCHMARK_LAKE = "build/lake"
 # Empty typed views answer before any run has been published.

@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from typing import Literal
 
-from metrics_book.project import Project, ProjectError, WarehouseConfig, load_project
+from metrics_book.project import Project, ProjectError, load_project
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
 from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book.project.writes import connection_names
@@ -20,9 +20,8 @@ from metrics_book_runner.context import (
     SAMPLE_ENVIRONMENT_NAMES,
     SYNC_ACCESS_NAMES,
     SYNC_MASKING_NAMES,
-    SYNC_READER_NAMES,
 )
-from metrics_book_runner.warehouses import child_environment, warehouse_module
+from metrics_book_runner.warehouses import child_environment
 
 # False explicitly embeds the CLI in a host that owns its process boundary.
 CONSOLE_ENTRY: ContextVar[bool | None] = ContextVar("console_entry", default=None)
@@ -103,7 +102,6 @@ SYNC_WORKER_CREDENTIAL_NAMES = (
     frozenset({"DATABASE_URL"})
     | MONITORING_SECRETS
     | SYNC_ACCESS_NAMES
-    | SYNC_READER_NAMES
     | SYNC_MASKING_NAMES
 )
 SYNC = (
@@ -134,23 +132,6 @@ def lane_of(argv: Sequence[str]) -> LaneEnvironment:
     if "worker" in argv or "run" in argv:
         return "build"
     return "observer"
-
-
-def warehouse_build_names(config: WarehouseConfig) -> frozenset[str]:
-    module = warehouse_module(config)
-    return frozenset(
-        value
-        for attribute in (
-            "URL_VARIABLE",
-            "PUBLISHER_URL_VARIABLE",
-            "READER_URL_VARIABLE",
-            "OWNER_VARIABLE",
-            "READER_VARIABLE",
-            "BENCHMARK_URL_VARIABLE",
-            "DIAGNOSTICS_URL_VARIABLE",
-        )
-        if isinstance(value := getattr(module, attribute, None), str)
-    )
 
 
 def lane_environment(
@@ -184,9 +165,6 @@ def lane_environment(
                     name for name in BUILD if name not in core or name in secrets
                 )
                 if project is not None:
-                    names.update(
-                        warehouse_build_names(project.stack.warehouse) & secrets
-                    )
                     names.update(
                         child_environment(
                             project.stack.warehouse, "dlt_pipeline", secrets
