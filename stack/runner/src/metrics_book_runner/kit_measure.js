@@ -238,7 +238,7 @@
     return { x: Math.round(x), y: Math.round(y), ellipsis, blocker };
   };
 
-  // One part of the page alone, such as its navigation (jobs/nav_preview).
+  // One part of the page alone, such as its navigation (nav_preview.py).
   const scope =
     (options && options.within && document.querySelector(options.within)) ||
     document.body ||

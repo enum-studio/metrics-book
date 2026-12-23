@@ -21,6 +21,7 @@ export function tokenCall({
   person,
   origin,
   visit,
+  part,
   onPermissions,
   onFailure,
 }: {
@@ -28,6 +29,8 @@ export function tokenCall({
   person: string;
   origin: string;
   visit: string;
+  /** A view on a page: the token holds that view's permission alone. */
+  part?: string;
   /** What the person holds, as the api just decided it. */
   onPermissions: (permissions: readonly string[]) => void;
   /** The person, the origin or the app is no longer what the screen shows. */
@@ -39,7 +42,7 @@ export function tokenCall({
       const { token, expires_at, permissions } = await read(
         api.POST("/api/v1/apps/{name}/token", {
           params: { path: { name } },
-          body: { person, origin, visit },
+          body: { person, origin, visit, ...(part !== undefined && { part }) },
           signal,
         }),
       );
@@ -49,7 +52,9 @@ export function tokenCall({
     } catch (error) {
       if (signal.aborted || !(error instanceof ApiError)) throw error;
       if (error.status === 409) onFailure("changed");
-      if (error.status === 404) onFailure("gone");
+      // A part is refused once its permission or what may leave for it is gone.
+      if (error.status === 404 || (part !== undefined && error.status === 403))
+        onFailure("gone");
       throw new CallRefused(error.kind, error.message);
     }
   };

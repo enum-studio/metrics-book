@@ -38,6 +38,11 @@ An ambiguous name lists only visible candidates.
 | `actions.connection_not_yet` | 501 | Run an action that writes records until connections are sent. |
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
+| `actions.outside_within` | 403 | Send one of your own values, which `rule` lists. When you have none, ask whoever manages access for one. |
+| `actions.press_id_required` | 400 | Send `press_id`, a new UUID for each press, and the same one when you repeat it. |
+| `actions.press_reused` | 409 | Look at the send of the first press, then use a new `press_id` for another. |
+| `actions.refused` | 403 | Send other values, or ask someone who may run it with these. The message is the policy's own sentence where it has one. |
+| `actions.unconfirmed` | 409 | Read what the message says would be deleted, then send `confirm` with the value the answer gives. |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
 | `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |
 | `alerts.being_checked` | 409 | Wait a few seconds for the alert's own check to end, then reset it. |
@@ -58,6 +63,7 @@ An ambiguous name lists only visible candidates.
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
 | `app_changed` | 409 | Read `GET /api/v1/shell` again, then open the app from it: the person or the origin is no longer the one the page was drawn for. |
 | `app_not_found` | 404 | Read the shell for the apps you can open, then use one of them. |
+| `app_part_not_found` | 404 | Use a name under `provides` in `apps/<name>.yml`, as `mb apps show` lists them. |
 | `app_read_not_found` | 404 | Use a name under `reads` in `apps/<name>.yml`, as `mb apps show` lists them. |
 | `app_token_refused` | 403 | An app's token lasts 60 seconds and names one app. Read with the one the page just sent with its call. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |

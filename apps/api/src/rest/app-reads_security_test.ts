@@ -615,7 +615,7 @@ describe("a declared read", () => {
     const cases: [string, unknown, number, string][] = [
       ["margin", {}, 404, "app_read_not_found"],
       ["toString", {}, 404, "app_read_not_found"],
-      ["channels", { aql: "explore {}" }, 400, "invalid_body"],
+      ["channels", { aql: "explore {}" }, 400, "invalid_input"],
       ["channels", { filters: { [CUSTOMER]: ["c_1"] } }, 400, "invalid_body"],
       ["channels", { keys: ["a", "b", "c", "d"] }, 400, "invalid_body"],
       ["total", { keys: ["a"] }, 400, "invalid_body"],

@@ -231,10 +231,11 @@ export function createAuthenticate(
   apiKeys: ApiKeyRuntime | null,
   /** Where a person's verified credential is held between requests (credential-hold.ts); without it, none is. */
   hold?: CredentialHold,
+  /** The provider's public keys, when another check reads them too. */
+  keysFor = publishedKeys(auth),
 ) {
   const exportRender = createPageExportRender(auth);
   const issuer = `${auth.baseUrl.origin}${AUTH_BASE_PATH}`;
-  const keysFor = publishedKeys(auth);
   const ready =
     auth.anonymous === null
       ? Promise.resolve()
@@ -886,20 +887,14 @@ function headerKid(token: string): string | null {
  * within that. One read at a time: requests that need a newer set while a
  * read is under way wait for it, so a burst of unknown kids is one query, and
  * an older read can never overwrite a newer one.
+ *
+ * Each call makes a set of its own. A runtime that checks tokens in two places
+ * makes one and gives it to both (main.ts), so that the authenticator keeps it
+ * fresh for an open demo and the check of an app's token reads the same one.
+ * The two then share the pause too: unknown kids at one door delay a new key
+ * at the other by KEY_RELOAD_SECONDS at most.
  */
 export function publishedKeys(auth: Auth) {
-  // One set a provider: the authenticator keeps it fresh for an open demo, and
-  // the check of an app's token reads the same one.
-  const known = keySets.get(auth);
-  if (known !== undefined) return known;
-  const made = readPublishedKeys(auth);
-  keySets.set(auth, made);
-  return made;
-}
-
-const keySets = new WeakMap<Auth, ReturnType<typeof readPublishedKeys>>();
-
-function readPublishedKeys(auth: Auth) {
   type Loaded = { at: number; kids: Set<string>; keys: JWTVerifyGetKey };
   let loaded: Loaded | null = null;
 

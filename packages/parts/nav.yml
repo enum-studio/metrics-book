@@ -81,7 +81,7 @@ rules:
     why: Small or faint targets shut people out.
     checked_by: preview
   - id: nav.falls_back
-    says: A script that throws, or draws nothing, gives our navigation.
+    says: A script that throws, or ends without drawing, gives our navigation.
     why: A broken drawing must not take the app down.
     checked_by: preview
   - id: nav.no_network
@@ -131,9 +131,11 @@ script:
     nothing you cannot draw again. An administrator reads one line saying ours
     is shown, and mb shell preview says why.
   loop: >-
-    Never loop without an end. Chrome keeps the page alive; in Safari the whole
-    tab freezes. The next load then draws ours and the one after tries again;
-    after two such starts in a row ours stands for a day.
+    Never loop without an end. Chrome keeps the page alive; in Safari and Firefox
+    the whole tab freezes, and ours cannot come back in it. There a loop in a
+    click or key handler freezes the tab each time. After a loop at the start,
+    the next load is meant to draw ours and the one after to try again, and
+    after two such starts in a row ours is meant to stand for a day.
   keys: >-
     The keys /, [, Cmd or Ctrl+K and Escape pressed in the frame reach the host.
     After mb.go the focus goes to the new screen. Give what you press a real
@@ -141,7 +143,9 @@ script:
 runtime:
   - call: Anfra.nav
     says: >-
-      The navigation object below, plus settings {place, size, hide, order}.
+      The navigation object below, plus settings {place, size, hide, order}. It is
+      one object for the life of the frame and follows every change, so you may
+      keep it.
       nav.place is side, top or menu, and nav.compact is true or false. An entry
       the person may not open is not in it. Draw label, title and count words as
       given, and a group's or page's entries only while its open is true. Nothing

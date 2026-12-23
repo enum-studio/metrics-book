@@ -16,6 +16,7 @@ from metrics_book.project import (
     validate,
 )
 from metrics_book.project.inputs import definition_inputs
+from metrics_book.project.live_columns import take_live
 from metrics_book.project.table_splits import split_tables
 
 PERIODS = (
@@ -124,6 +125,7 @@ def load_pages(root: Path) -> tuple[Page, ...]:
         relative = path.relative_to(root).as_posix()
         document = parse_yaml(relative, path.read_text())
         validate(relative, document, "page")
+        take_live(document)
         name = path.relative_to(root / "pages").with_suffix("").as_posix()
         if name in RESERVED_PAGES:
             raise ProjectError(

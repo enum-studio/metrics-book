@@ -22,6 +22,8 @@ import Waterfall from "./waterfall";
 import type { Block } from "./types";
 
 const CustomBlock = lazy(() => import("./custom"));
+// An app's frame and bridge load only for a page that holds a view.
+const AppView = lazy(() => import("./app-view"));
 
 /**
  * The one map from a block's name in a page file to the component that draws
@@ -30,6 +32,7 @@ const CustomBlock = lazy(() => import("./custom"));
  */
 export const pageBlocks = (prose: Block): Readonly<Record<string, Block>> => ({
   custom: CustomBlock,
+  app: AppView,
   areas: Areas,
   metrics: Metrics,
   naming: Naming,

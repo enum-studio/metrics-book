@@ -58,6 +58,7 @@ import {
 import { AppliesHereContext } from "../applies-here";
 import type { MetricRef } from "../data";
 import { usePageNameOf } from "../value-names";
+import { useLiveTiles } from "./live-tiles";
 import { sparkRanges, type PageFilters } from "../filters";
 import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
@@ -1005,9 +1006,10 @@ export default function KpiTiles(props: BlockProps) {
       return next;
     });
   }, []);
+  const live = useLiveTiles(props.inputs.live, props.parameter);
   const block = useId();
   const report = useContext(LeftOutTiles);
-  const count = leftOut.size;
+  const count = leftOut.size + live.absent;
   useLayoutEffect(() => {
     report?.(block, count);
     return () => report?.(block, 0);
@@ -1024,7 +1026,7 @@ export default function KpiTiles(props: BlockProps) {
     <div
       className="mb-kpi-row"
       data-layout={layout}
-      hidden={leftOut.size === metrics.length}
+      hidden={leftOut.size === metrics.length && live.tiles.length === 0}
     >
       {section === undefined && tilesBreakDown(props.inputs) && (
         <div data-tools data-own-toggle>
@@ -1077,15 +1079,28 @@ export default function KpiTiles(props: BlockProps) {
           />
         ))
       )}
+      {live.tiles}
     </div>
   );
   // The heading stands above the row of tiles, not in it, so that a row made
   // taller by its neighbour gives the room to the tiles; a joined look draws
   // its frame round both (breakdown.css).
-  const line = leftOut.size > 0 && (
-    <p data-tiles-left-out className="tiles-left-out text-meta text-ink-muted">
-      {appliesNotText(metrics.flatMap((_, index) => leftOut.get(index) ?? []))}
-    </p>
+  const line = (
+    <>
+      {leftOut.size > 0 && (
+        <p
+          data-tiles-left-out
+          className="tiles-left-out text-meta text-ink-muted"
+        >
+          {appliesNotText(
+            metrics.flatMap((_, index) => leftOut.get(index) ?? []),
+          )}
+        </p>
+      )}
+      {live.under !== null && (
+        <div className="tiles-left-out">{live.under}</div>
+      )}
+    </>
   );
   if (typeof title !== "string")
     return (

@@ -121,6 +121,19 @@ def load_app_files(root: Path) -> tuple[AppFile, ...]:
     return tuple(found)
 
 
+def field_tags(root: Path, tags: set[str], blocks: Sequence[AmlBlock]) -> TaggedFields:
+    """The tags of the semantic fields, as an app's file and its views on a
+    page are held to them."""
+    return TaggedFields(
+        tags,
+        dbt_columns(root)[0] if tags else (),
+        blocks,
+        lambda column: (
+            set(meta_tags(column.meta, tags)) & tags - set(meta_declassify(column.meta))
+        ),
+    )
+
+
 def compiled_app(app: AppFile) -> dict[str, Any]:
     """The app as the page catalog carries it: the file, with a role list written
     out for every permission, so a missing one reads as nobody."""
@@ -156,6 +169,7 @@ def app_file_problems(
         found += _permission_problems(app, project.roles)
         found += _reference_problems(app, project)
         found += _field_problems(app, project)
+        found += _view_problems(app)
         found += _read_problems(app, project)
         found += _feed_problems(app, project)
     return found
@@ -232,15 +246,7 @@ class _Known:
             if block.kind == "dataset"
         }
         self.tags = set(load_policy_tags(root))
-        self.tagged = TaggedFields(
-            self.tags,
-            dbt_columns(root)[0] if self.tags else (),
-            blocks,
-            lambda column: (
-                set(meta_tags(column.meta, self.tags))
-                & self.tags - set(meta_declassify(column.meta))
-            ),
-        )
+        self.tagged = field_tags(root, self.tags, blocks)
 
     def metric_names(self) -> set[str]:
         return {
@@ -587,6 +593,32 @@ def _reference_problems(app: AppFile, project: _Known) -> Iterator[AppFileProble
                 screen["icon"],
                 icons,
                 "a lucide icon the sidebar draws, in kebab-case",
+            )
+
+
+def _view_problems(app: AppFile) -> Iterator[AppFileProblem]:
+    """What a view's own entry gets wrong; what a page gets wrong with it is
+    the page's finding (semantic_rules/live_columns.py)."""
+    for name, view in app.document.get("views", {}).items():
+        if "{key}" in view["path"] and "entity" not in view:
+            yield AppFileProblem(
+                app.path,
+                ("views", name, "path"),
+                codes.APPS_VIEW_KEY,
+                view["path"],
+                "{key} is the key of the open entity, so a view whose path holds "
+                "it names an entity",
+                "Add entity: <model>.<key> to the view, or take {key} out of path",
+            )
+        if name in app.document.get("provides", {}):
+            yield AppFileProblem(
+                app.path,
+                ("views", name),
+                codes.APPS_NAME_REPEATED,
+                name,
+                "A name stands under provides or under views, not both: its "
+                "token's use is part:<name>",
+                f"Rename views.{name}, such as {name}_view",
             )
 
 

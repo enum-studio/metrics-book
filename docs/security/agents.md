@@ -232,10 +232,20 @@ agent. It answers these, in writing, in the pull request:
     to `https://build.protomaps.com` alone, no redirects, no credential, every
     size bounded); no URL outside the named transports joins them. The sync path adds no API relay,
     network or destination credential in API. See `threat_model.md` for each scope.
+  - What a page shows live from an app is the one browser call: the person's browser asks the app that
+    `apps/<name>.yml` declares, since the api calls nobody
+    (`apps/web/src/pages/blocks/table/live-ask.ts`). It serves a table's live columns, a tile's figure and a
+    drawing's columns. Only that origin, or the operator's `APP_ORIGINS`; a redirect is refused, no cookie, a
+    token for that one part, at most 200 keys a request, a tagged column's keys only where the app's reviewed
+    file lists the tag under `unmask` and the person sees the value unmasked, and never a masked key, and the
+    answer is checked and handled as data. A figure without a key sends one empty key. It is one line in
+    `.semgrep-exceptions.yml`; a second call to an app is a new decision.
   - `mb apps verify` calls an app from the machine that runs the command, never from
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
-    that alone: GET, to the origin in `apps/<name>.yml` or `--url`, over https or to
-    this machine, no redirect, no proxy or credential of the environment, a bounded
+    that alone: GET, and for each part under `provides` one OPTIONS preflight and
+    POSTs with no keys, one with no token and one with each wrong token, to the
+    origin in `apps/<name>.yml` or `--url`,
+    over https or to this machine, no redirect, no proxy or credential of the environment, a bounded
     answer that is never unpacked, and one deadline for all of them. The tokens it
     sends are signed with a key made for the call. An app may be on a network only that
     machine reaches, so a private address is not refused.

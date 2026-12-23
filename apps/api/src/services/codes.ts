@@ -29,6 +29,7 @@ export const NOT_FOUND_CODES = [
   "map_tile_not_found",
   "app_not_found",
   "app_read_not_found",
+  "app_part_not_found",
 ] as const;
 
 export type NotFoundCode = (typeof NOT_FOUND_CODES)[number];
@@ -168,6 +169,12 @@ export const NOT_FOUND_REFUSALS: Record<
     field: "read",
     suggestion:
       "Use a name under reads in apps/<name>.yml, as mb apps show lists them.",
+  },
+  app_part_not_found: {
+    message: "This app provides no part by that name.",
+    field: "part",
+    suggestion:
+      "Use a name under provides in apps/<name>.yml, as mb apps show lists them.",
   },
   ops_not_found: {
     message:

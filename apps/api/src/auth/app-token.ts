@@ -26,6 +26,11 @@ const statement = z.strictObject({
   permissions: z.array(z.string()),
   attributes: z.record(z.string(), z.array(z.string())),
   visit: z.uuid(),
+  /**
+   * The one live part the token is for; its `use` is then part:<name>, which
+   * neither this API's reads nor the app's person() check takes.
+   */
+  part: z.string().min(1).optional(),
 });
 export type AppStatement = z.infer<typeof statement>;
 export type AppToken = { token: string; expires_at: number };
@@ -45,12 +50,13 @@ export function appToken(baseUrl: URL) {
         async (ctx): Promise<AppToken> => {
           const iat = Math.floor(Date.now() / 1000);
           const exp = iat + APP_TOKEN_SECONDS;
+          const { part, ...claims } = ctx.body;
           const token = await signJWT(ctx, {
             header: { typ: APP_TOKEN_TYPE },
             payload: {
-              ...ctx.body,
+              ...claims,
               iss: baseUrl.origin,
-              use: "app",
+              use: part === undefined ? "app" : `part:${part}`,
               iat,
               exp,
               jti: randomUUID(),

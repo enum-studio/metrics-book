@@ -104,7 +104,9 @@ describe("the frame's document and plugin", () => {
   });
 
   it("does nothing for an ask or a key without a press", () => {
-    const { plugin } = navPlugin(content, asked, document.body);
+    // A frame of the page that does not have the focus.
+    const outer = document.body.appendChild(document.createElement("iframe"));
+    const { plugin } = navPlugin(content, asked, outer);
     const handler = (name: string) => {
       const call = plugin.host?.calls?.[name];
       if (typeof call !== "object") throw new Error(`No call ${name}`);
@@ -121,7 +123,13 @@ describe("the frame's document and plugin", () => {
       expect(asked.act).not.toHaveBeenCalled();
       expect(asked.escape).not.toHaveBeenCalled();
       expect(heard).not.toHaveBeenCalled();
+      // With the focus in the frame, Escape is the reader's.
+      outer.focus();
+      expect(handler("key")("Escape")).toBe(true);
+      expect(asked.escape).toHaveBeenCalledOnce();
+      expect(heard).not.toHaveBeenCalled();
     } finally {
+      outer.remove();
       window.removeEventListener("keydown", heard);
       vi.unstubAllGlobals();
     }
@@ -144,7 +152,7 @@ describe("an ask", () => {
     ["an address", { do: "go", id: "https://example.com" }],
     ["an address beside the id", { do: "go", href: "https://example.com" }],
     ["an inherited name", { do: "go", id: "constructor" }],
-    ["a tool it was not given", { do: "tool", id: "settings" }],
+    ["a name that is no tool", { do: "tool", id: "sign_out" }],
     ["a team it was not given", { do: "team", id: "board" }],
     ["a fold of what does not fold", { do: "fold", id: "home", open: true }],
     ["a fold with no answer", { do: "fold", id: "group:Everyone" }],
@@ -154,6 +162,18 @@ describe("an ask", () => {
     ["nothing", null],
   ])("refuses %s", (_what, request) => {
     expect(actOf(nav, request)).toBeUndefined();
+  });
+
+  it("refuses a tool of the list that the object lacks", () => {
+    const without = { ...nav, tools: [] };
+    for (const id of ["search", "alerts", "help", "new_section"])
+      expect(actOf(without, { do: "tool", id })).toBeUndefined();
+  });
+
+  it("opens Settings and switches the theme without the object listing them", () => {
+    const without = { ...nav, tools: [] };
+    for (const id of ["settings", "theme"])
+      expect(actOf(without, { do: "tool", id })).toEqual({ do: id });
   });
 
   it("chooses a team of the list, or none", () => {

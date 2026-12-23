@@ -194,7 +194,9 @@ export function navPlugin(
           context.onReady(() => {
             if (sent !== first) emit?.(sent);
           }),
-          context.on("nav.failure", host.failed),
+          context.on("nav.failure", () => {
+            host.failed();
+          }),
           context.on("nav.started", host.started),
           context.on("nav.drawn", host.drawn),
           context.on("nav.point", (value: unknown) => {
@@ -286,7 +288,8 @@ const frameSetup = (
 ${HEARD_PRESSES}
       const ARIA = ${json(ARIA_CURRENT)};
       let { nav: given, icons } = ${json(first)};
-      // One object for the life of the frame, so a script may keep it.
+      // One object for the life of the frame, so a script may keep it. It reads
+      // it as Anfra.nav, which mb.onNav hands on too.
       const nav = { ...given };
       context.provide(nav);
 
@@ -419,13 +422,13 @@ ${HEARD_PRESSES}
       };
       const draws = [];
       const redraw = () => keepingFocus(async () => {
-        await Promise.all(draws.map(draw => draw(nav)));
+        await Promise.all(draws.map(draw => draw(window.Anfra.nav)));
         links(document);
       }).catch(fail);
       const onNav = draw => {
         if (typeof draw !== "function") throw new TypeError("mb.onNav takes the function that draws");
         draws.push(draw);
-        const drawn = draw(nav);
+        const drawn = draw(window.Anfra.nav);
         if (typeof drawn?.then === "function") drawn.then(undefined, fail);
       };
       context.on("changed", next => {

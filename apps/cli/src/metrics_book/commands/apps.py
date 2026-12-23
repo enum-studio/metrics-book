@@ -28,8 +28,8 @@ app = typer.Typer(
     help=(
         "Declare an app with its own backend, start one from a working example, "
         "show who can do what in it, and check a running one. An app opens in the "
-        "web app's sidebar. Actions, governed reads, live values, feeds and work "
-        "are checked and not served yet."
+        "web app's sidebar. Actions, feeds and work are checked and not "
+        "served yet."
     )
 )
 CODES = (
@@ -56,7 +56,7 @@ CONTRACTS = {
     "work": "Work it tells people about",
 }
 # The contracts this version runs. A step that serves another one adds it here.
-SERVED = ("screens", "records", "links", "reads")
+SERVED = ("screens", "records", "links", "reads", "provides", "views")
 
 
 def _root() -> Path:
@@ -260,7 +260,7 @@ def show(name: str, json_output: JsonOption = False) -> None:
                 "sidebar": places,
                 "served": opens,
                 "not_served": [
-                    key for key in CONTRACTS if key not in SERVED and shown.get(key)
+                    k for k in CONTRACTS if k not in SERVED and shown.get(k)
                 ],
                 "file": f"{FOLDER}/{name}.yml",
             }
@@ -408,7 +408,7 @@ def verify(
 ) -> None:
     """Check a running app against its file, changing nothing and holding no secret.
 
-    It calls the app from this machine, with GET alone, and checks:
+    It calls the app from this machine and checks:
 
     1. /.well-known/metrics-book.json names the contract, permissions, operations
     and feeds of apps/NAME.yml, no more and no fewer.
@@ -417,8 +417,13 @@ def verify(
     3. The address the manifest calls `protected` answers 401 without a token, to
     one signed with another key, to an unsigned one, to one for another app and to
     an expired one.
+    4. Each part under `provides` answers a browser's preflight for your Metrics
+    Book alone, with no credentials, and 401 to a POST with no token.
+    5. Each view's path, with {key} written as verify, names your Metrics Book in
+    frame-ancestors as the first screen does.
 
-    The app has one minute for all of its answers.
+    Its calls are GET, but for that preflight and that POST. The app has one
+    minute for all of its answers.
 
     None of these tokens is signed by your Metrics Book, so a pass shows that the
     app checks the signature. That it also checks the audience and the time of a

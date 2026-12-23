@@ -6,8 +6,11 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
 `mb help apps` has every key, with an example. What is easy to get wrong:
 
 - This version opens an app's screens in the sidebar, gives its page a token, its
-  declared reads, the listed record types and the listed pages. It checks every other
-  contract and does not run it: `mb apps show <name>` marks those "not served yet".
+  declared reads, the listed record types and the listed pages, and shows the columns
+  of `provides` in a page's table or tiles and its `views` as `app` blocks
+  (`mb help mixing`).
+  It checks every other contract
+  and does not run it: `mb apps show <name>` marks those "not served yet".
   Do not tell a person that an app works because `mb check` passes: only
   `mb apps verify <name>` asks the app.
 - Start a new app with `mb apps new <name> --starter <folder>` and change what it
@@ -19,6 +22,9 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
   nothing. Never read a token's claims without checking its signature.
 - Numbers for an app are a read in `apps/<name>.yml`, never a query from the app. A
   read with `unmask` sends tagged values to the app's origin: say so in the pull request.
+- A view (`- app: {view: <app>.<view>}` on a page) sends the open entity's key and the
+  taken filters' values to the app's origin in its address. With `unmask` those are
+  tagged values: say so in the pull request. A file does not hold a view.
 - A person's token goes to the app's own server and nowhere else: not to another
   service, a log or an error report.
 - The app's page says hello to the shell before its `load` event ends, and its answers

@@ -392,6 +392,42 @@ def test_a_refusal_carries_every_field_and_the_exit_code_its_kind_has(
 
 
 PROMPTS = {"input", "getpass", "prompt", "confirm", "edit", "pager", "echo_via_pager"}
+STANDARD_INPUT = {"stdin", "__stdin__"}
+
+
+def asks(tree: ast.AST) -> list[int]:
+    """The lines that ask a person something: a prompt, or a read of this
+    process's standard input. Setting it to None reads nothing, and neither does
+    the pipe to a child process."""
+    modules = {"sys"} | {
+        alias.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "sys" and alias.asname
+    }
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else ""
+            asked = (name or getattr(func, "id", "")) in PROMPTS
+        elif isinstance(node, ast.Attribute):
+            asked = (
+                node.attr in STANDARD_INPUT
+                and isinstance(node.ctx, ast.Load)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in modules
+            )
+        elif isinstance(node, ast.ImportFrom):
+            asked = node.module == "sys" and any(
+                alias.name in STANDARD_INPUT for alias in node.names
+            )
+        else:
+            asked = False
+        if asked:
+            lines.append(node.lineno)
+    return sorted(lines)
 
 
 def test_no_command_asks_a_question() -> None:
@@ -399,16 +435,26 @@ def test_no_command_asks_a_question() -> None:
     for path in SOURCE.rglob("*.py"):
         if "secrets" in path.relative_to(SOURCE).parts[:2] or path.stem == "secrets":
             continue
-        for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.Call):
-                func = node.func
-                name = func.attr if isinstance(func, ast.Attribute) else ""
-                name = name or getattr(func, "id", "")
-                if name in PROMPTS:
-                    asking.append(f"{path.name}:{node.lineno}")
-            elif isinstance(node, ast.Attribute) and node.attr == "stdin":
-                asking.append(f"{path.name}:{node.lineno}")
+        asking += [f"{path.name}:{line}" for line in asks(ast.parse(path.read_text()))]
     assert asking == []
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        ("import sys\nsys.stdin.read()", [2]),
+        ("import sys as system\nsystem.stdin.readline()", [2]),
+        ("from sys import stdin\nstdin.read()", [1]),
+        ("import sys\nfor line in sys.__stdin__:\n    pass", [2]),
+        ("import sys\nasked = json.load(sys.stdin)", [2]),
+        ("input('ok?')", [1]),
+        ("typer.confirm('ok?')", [1]),
+        ("import sys\nsys.stdin = None", []),
+        ("process.stdin.close()", []),
+    ],
+)
+def test_what_counts_as_asking(source: str, lines: list[int]) -> None:
+    assert asks(ast.parse(source)) == lines
 
 
 def test_page_preview_requires_png_with_an_actionable_field() -> None:
