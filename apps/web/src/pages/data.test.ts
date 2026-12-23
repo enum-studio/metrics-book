@@ -427,6 +427,44 @@ it("reads a limited figure beside the whole metric in one group, each with its o
     series.filter(({ aql }) => aql.includes(`value: ${measure}`)),
   ).toHaveLength(2);
 });
+
+it.each([
+  "measures_not_together",
+  "measure_counts_two_ways",
+  "unrelated_dimensions",
+])("asks for each tile alone where the api refuses %s", async (code) => {
+  const refuse = (message: string) =>
+    Response.json({ error: code, message }, { status: 400 });
+  served.answer = async (request) => {
+    if (new URL(request.url).pathname !== "/api/v1/query")
+      return Response.json({
+        label: "Orders",
+        tags: [],
+        format: null,
+        values: { date: "orders.created_on" },
+      });
+    const { aql } = (await request.json()) as { aql: string };
+    // No query answers profit: its tile alone says so.
+    if (aql.includes("value_0") || aql.includes("profit"))
+      return refuse("Not together");
+    return Response.json({
+      columns: COLUMNS,
+      result: { fields: ["value"], records: [["12"]] },
+    });
+  };
+  const cards = await new QueryClient().query(
+    tileGroupQuery(
+      [BADGE, { dataset: "shop", metric: "profit" }],
+      FILTERS,
+      null,
+      false,
+      "person:viewer",
+    ),
+  );
+  expect(cards[0]?.data?.value).toBe(12);
+  expect(cards[1]?.error).toMatchObject({ kind: code });
+});
+
 it("uses permitted Page descriptors for native totals and trends without metric GETs", async () => {
   const requests: string[] = [];
   served.answer = async (request) => {

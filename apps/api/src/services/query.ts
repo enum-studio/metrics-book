@@ -4386,8 +4386,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   aql,
                   narrowedBy(input, rules),
                 );
-                if (lists?.kind === "mixed") throw measureCountsTwoWays(lists);
-                if (lists?.kind === "apart") throw measuresApart(lists.groups);
+                if (lists?.kind === "mixed")
+                  throw measureCountsTwoWays(lists.measure, definition);
+                if (lists?.kind === "apart")
+                  throw measuresApart(lists.groups, definition);
                 if (lists?.kind === "unread") listsUnread = lists.measures;
               }
               // A definition naming a native that reads beyond its arguments
@@ -5628,12 +5630,41 @@ const LISTS_RULE =
 const clipped = (text: string) =>
   text.length > 2_000 ? `${text.slice(0, 2_000)}...` : text;
 
-/** Measures that answer right only in queries of their own (shared-lists.ts). */
-const measuresApart = (groups: readonly (readonly string[])[]) =>
-  new ServiceError(
+/** What a page's reader calls a measure: its metric's label, or how it is written. */
+const calledBy =
+  ({ metrics = [] }: Pick<ShowDataset, "metrics">) =>
+  (measure: string) => {
+    const written = measure.replace(/^\w+\s*:\s*/, "");
+    const name = /^[a-zA-Z_]\w*(?=\s*(?:\||$))/.exec(written)?.[0];
+    const metric = metrics.find((each) => each.name === name);
+    return metric
+      ? (metric.label ?? metric.name)
+      : written.length > 80
+        ? `${written.slice(0, 80)}...`
+        : written;
+  };
+
+/**
+ * Measures that answer right only in queries of their own (shared-lists.ts). A
+ * page shows the message to its reader; the rest is for who writes the query.
+ */
+export const measuresApart = (
+  groups: readonly (readonly string[])[],
+  definition: Pick<ShowDataset, "metrics">,
+) => {
+  const named = groups.map((group) => [
+    ...new Set(group.map(calledBy(definition))),
+  ]);
+  const fewest = named.reduce((a, b) => (b.length < a.length ? b : a));
+  const all = [...new Set(named.flat())];
+  const who =
+    all.length === 2
+      ? `${all.join(" and ")} cannot be shown together yet`
+      : `${fewest.slice(0, 3).join(", ")}${fewest.length > 3 ? " and others" : ""} cannot be shown together with the other numbers here yet`;
+  return new ServiceError(
     400,
     "measures_not_together",
-    "These measures cannot be answered right in one query: they count the same thing by different joins.",
+    `${who}. Each number is right when it is asked for on its own.`,
     undefined,
     {
       field: "aql",
@@ -5642,13 +5673,17 @@ const measuresApart = (groups: readonly (readonly string[])[]) =>
       suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, each sorted only by what it asks for, and join their rows yourself. Their measures: ${clipped(groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; "))}.`,
     },
   );
+};
 
 /** A measure no query answers right under this filter (shared-lists.ts). */
-const measureCountsTwoWays = ({ measure }: { measure: string }) =>
+const measureCountsTwoWays = (
+  measure: string,
+  definition: Pick<ShowDataset, "metrics">,
+) =>
   new ServiceError(
     400,
     "measure_counts_two_ways",
-    "This measure cannot be answered right under this filter or breakdown: its own parts count the same thing by different joins.",
+    `${calledBy(definition)(measure)} cannot be shown right under this filter or breakdown yet.`,
     undefined,
     {
       field: "aql",

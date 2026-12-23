@@ -1912,6 +1912,10 @@ it("refuses measures one query would answer wrong, and says when it cannot tell"
       code: "measures_not_together",
       status: 400,
     });
+    // A page's reader sees the message.
+    expect((refused as ServiceError).message).toContain(
+      "cannot be shown together yet. Each number is right",
+    );
     // The next query to send is in the refusal, word for word.
     const suggestion = (refused as ServiceError).suggestion ?? "";
     expect(suggestion).toContain(`(1) a: ${placed}`);

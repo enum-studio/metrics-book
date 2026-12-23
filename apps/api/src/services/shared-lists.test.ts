@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { DatasetJoins } from "./dataset-joins.js";
-import { queryLists } from "./query.js";
+import { measuresApart, queryLists } from "./query.js";
 import {
   fieldsNamed,
   listGroups,
@@ -521,4 +521,28 @@ it("leaves metrics together where nobody can be asked", async () => {
     ["rent"],
     ["sales"],
   ]);
+});
+
+it("names the numbers as a page's reader knows them", () => {
+  const shown = definition();
+  const labelled = {
+    metrics: shown.metrics?.map((metric) =>
+      metric.name === "rent" ? { ...metric, label: "Rent" } : metric,
+    ),
+  };
+  const message = (groups: string[][]) =>
+    measuresApart(groups, labelled).message;
+  expect(message([["m0: rent"], ["m1: sales_to_date"]])).toBe(
+    "Rent and sales_to_date cannot be shown together yet. Each number is right when it is asked for on its own.",
+  );
+  // The same metric in two of a page's windows is one number to its reader.
+  expect(
+    message([
+      ["a: spend", "b: sales"],
+      [
+        "c: rent | where(dates.day >= @2026-11-01)",
+        "d: rent | where(dates.day < @2026-11-01)",
+      ],
+    ]),
+  ).toContain("Rent cannot be shown together with the other numbers here yet.");
 });
