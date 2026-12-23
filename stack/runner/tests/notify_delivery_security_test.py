@@ -118,7 +118,10 @@ def test_local_delivery_uses_email_then_slack_dm_without_withheld_values(
 
 def test_an_app_s_title_reaches_nobody_as_a_link(receiver) -> None:
     requests, _ = receiver
-    title = "Pay at evil1.example.com or ask ap@example.org, 1.5 units"
+    title = (
+        "Pay at evil1.example.com or ask ap@example.org, 1.5 units, "
+        "cafe\u0301.example or shop\u3002example"
+    )
     items = [
         {
             "kind": "work",
@@ -155,6 +158,8 @@ def test_an_app_s_title_reaches_nobody_as_a_link(receiver) -> None:
         assert "example.com" not in part
         assert "example.org" not in part
         assert "evil1.example" not in part
+        assert "\u0301.example" not in part
+        assert "shop\u3002example" not in part
         assert "1.5 units" in part
         assert title in part.replace("\u200b", "")
         # Our own link is left whole.

@@ -255,14 +255,15 @@ def _group(group: object, names: ValueNames) -> str:
     return json.dumps(shown, ensure_ascii=False)
 
 
-# A dot before a letter, after a letter or digit: where a mail client reads a domain.
-DOMAIN_DOT = re.compile(r"(?<=[^\W_])\.(?=[^\W\d_])")
+# A dot before a letter, where a mail client may read a domain: the ideographic and
+# full width ones too, whatever stands before (a letter may be written in two parts).
+DOMAIN_DOT = re.compile(r"[.\u3002\uff0e\uff61](?=[^\W\d_])")
 
 
 def unlinked(written: str) -> str:
     """An app's words for a mail: a zero-width space after such a dot, so no client
     makes a link of `example.com`. It reads the same."""
-    return DOMAIN_DOT.sub(".\u200b", written)
+    return DOMAIN_DOT.sub("\\g<0>\u200b", written)
 
 
 def message(
