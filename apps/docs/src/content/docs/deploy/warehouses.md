@@ -1,9 +1,15 @@
 ---
 title: Warehouses
-description: DuckDB serves every project. BigQuery and Snowflake are planned as places to build.
+description: DuckDB serves every project. BigQuery can build the marts, in early access. Snowflake is planned.
 ---
 
-DuckDB serves every project. Pages, reports, syncs and agent questions read DuckDB files on your own server. There is nothing to set up: a new project has `warehouse.type: duckdb`.
+DuckDB serves every project. Pages, reports, syncs and agent questions read DuckDB files on your own server. `warehouse.type` says only where dbt builds.
+
+| `warehouse.type` | dbt builds in | Status |
+|---|---|---|
+| `duckdb` | DuckDB, on your server | The default. A new project has it |
+| `bigquery` | BigQuery | Early access, not yet supported |
+| `snowflake` | Snowflake | Planned. `mb check` refuses it |
 
 ```yaml
 warehouse:
@@ -13,20 +19,75 @@ warehouse:
 
 Postgres is the app database. It holds sign-in, the audit log, the catalog index and the job queue, and no marts.
 
-## BigQuery and Snowflake
+## Build in BigQuery
 
-Both are planned as places to build. Neither works yet.
+BigQuery loads your sources and transforms them. The finished marts are copied to DuckDB on your server, and DuckDB serves them. A question is answered on your server, so BigQuery does not bill it.
 
-`mb check` refuses `warehouse.type: bigquery` and `warehouse.type: snowflake` with `warehouse.build_not_ready`.
+**Early access:** BigQuery is not yet supported. No recorded run against a real account proves this setup.
 
-What is planned for BigQuery:
+**Every run copies every mart whole.** Incremental copies are not built yet, so each run reads all the rows of every mart from BigQuery, also of a mart that dbt builds incrementally.
 
-1. BigQuery loads your sources and transforms them.
-2. The finished marts are copied to DuckDB on your server.
-3. DuckDB serves them, as on any other project.
+```yaml
+warehouse:
+  type: bigquery
+  settings:
+    project: example-project
+    location: EU
+    max_bytes_billed_per_query: 107374182400
+    max_chain_runs_per_day: 4
+```
 
-A question is then answered on your server, so it is not billed by the warehouse.
+[Warehouse settings](/docs/reference/warehouse-settings/) has every setting with its bounds and default.
 
-anfra, the semantic engine, reads files on your server. It holds no cloud credential and has no route out.
+### The Google Cloud project, the account and the secret
 
-See [the changelog](/docs/changelog/) for what each release adds, and [Warehouse settings](/docs/reference/warehouse-settings/) for the settings that exist today.
+- Use a Google Cloud project that holds nothing else. The role below shows the names of every dataset and table in it.
+- Make one service account and give it one role on that project: BigQuery User. It creates datasets, owns what it creates, runs queries and opens read sessions.
+- It reads no rows in a dataset that it did not create.
+- Store its key as the one secret, `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON`, with `mb secrets set`. Only `jobs` receives it, with every secrets provider. anfra holds no cloud credential and has no route out.
+- `jobs` needs to reach BigQuery, including `bigquerystorage.googleapis.com` for the copy.
+
+The core creates every dataset it uses, with an access list that names only this account. It refuses a dataset that another account or person can access, or that this installation did not make, with `publish_foreign_marts`.
+
+### What a run does, in order
+
+1. dlt loads your sources into BigQuery.
+2. The run makes its own dataset, `marts__<run>`, and drops the run datasets that are no longer kept.
+3. Each incremental mart of the served run is copied into the new dataset, so dbt can add to it.
+4. dbt builds and tests in BigQuery.
+5. The server's marts are restored from the served run, and every mart is copied from BigQuery into them, all of them or none.
+6. Publish switches DuckDB to the new run.
+
+A run that fails at any step leaves the served run answering. A rollback is DuckDB's and changes nothing in BigQuery.
+
+When the served run holds an incremental mart and its BigQuery table is gone, the run refuses with `build.served_mart_missing` before anything loads. This is what a project meets when it moves from `duckdb` to `bigquery`. Run with `{"full_refresh": true}` to build the mart in full. Rows that its sources no longer hold are then gone.
+
+## What works and what does not yet
+
+Loading, building, testing, publishing, rollback, pruning, syncs and every page work as on `duckdb`. These do not work yet on `bigquery`:
+
+| Not yet | What happens |
+|---|---|
+| Building part of a project | A run with a selection is refused |
+| A saved target or other record that shows at once | It shows after the next full run |
+| Model previews and profiles | The catalog has none |
+| `mb ops bench` | Refused. Run it on a `duckdb` copy of the project |
+| A pipeline with `store: lake` | `mb check` refuses it |
+| A mart column of type `BIGNUMERIC`, `STRUCT`, `RANGE`, `INTERVAL` or `GEOGRAPHY` | `mb check` refuses it with `copy.type_refused` and names the cast |
+
+## Limits and retention
+
+- `max_bytes_billed_per_query` bounds each query, the copy's queries too.
+- `max_chain_runs_per_day` bounds the billable runs of a day. `mb check` refuses a schedule that plans more.
+- `max_copy_bytes_per_run` bounds what one run copies. Over it, the run is refused with `copy.over_limit` before a row is read.
+- BigQuery bills the queries that load, build and copy, and the storage of the datasets.
+
+DuckDB keeps the served run and the earlier runs a rollback can go to, as on `duckdb`. A `marts__<run>` dataset is dropped when its run is no longer one of them, and so is a failed run's. The core drops only datasets that carry this installation's id.
+
+**A restored copy of the app database must not use the same BigQuery project.** It has the same installation id, so it would treat the datasets of the running stack as its own and could drop them. Give it a Google Cloud project of its own.
+
+## Snowflake
+
+Snowflake is planned as a place to build. `mb check` refuses `warehouse.type: snowflake` with `warehouse.build_not_ready`.
+
+See [the changelog](/docs/changelog/) for what each release adds.

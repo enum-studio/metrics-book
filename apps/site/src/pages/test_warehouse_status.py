@@ -10,7 +10,11 @@ ROOT = Path(__file__).resolve().parents[4]
 COMPONENT = Path("apps/site/src/lib/stack.ts")
 DOCS = Path("apps/docs/src/content/docs")
 DECISIONS = Path("docs/decisions/warehouses.md")
-PLANNED = "Planned as a place to build. DuckDB serves. It does not work yet."
+# What the site says of each warehouse until a recorded run proves it.
+UNPROVEN = {
+    "bigquery": "Early access, not yet supported. It builds and DuckDB serves.",
+    "snowflake": "Planned as a place to build. DuckDB serves. It does not work yet.",
+}
 
 
 def require_evidence(root: Path, name: str) -> None:
@@ -46,7 +50,7 @@ def check_status(root: Path) -> None:
         else:
             assert re.search(r"built:\s*false\b", entry[0])
             # The formatter may wrap the value onto the next line.
-            assert re.search(rf'status:\s*"{re.escape(PLANNED)}"', entry[0])
+            assert re.search(rf'status:\s*"{re.escape(UNPROVEN[name])}"', entry[0])
     for page in sorted((root / DOCS).rglob("*")):
         if page.suffix not in {".md", ".mdx"}:
             continue

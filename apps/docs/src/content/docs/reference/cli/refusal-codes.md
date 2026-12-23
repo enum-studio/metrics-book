@@ -1271,6 +1271,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `warehouse.build_not_ready` now refuses `snowflake` alone. A
+  `bigquery` project builds, in early access.
 - 2026-12-23: `copy.type_refused` added: `mb check` refuses a mart column of a
   `bigquery` project whose declared type the copy into DuckDB cannot take.
 - 2026-12-23: `warehouse.build_not_ready` added: `mb check` refuses

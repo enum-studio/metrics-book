@@ -4,8 +4,8 @@
 import { LINKS } from "../links";
 
 /**
- * DuckDB serves every project. BigQuery and Snowflake are planned as places to
- * build, and src/pages/test_warehouse_status.py refuses `built: true` for either
+ * DuckDB serves every project. BigQuery can build, in early access. Snowflake
+ * is planned, and src/pages/test_warehouse_status.py refuses `built: true` for either
  * without a recorded real-account run in docs/decisions/warehouses.md.
  */
 export const WAREHOUSES = [
@@ -21,9 +21,9 @@ export const WAREHOUSES = [
   {
     type: "bigquery",
     name: "BigQuery",
-    label: "Planned",
-    status: "Planned as a place to build. DuckDB serves. It does not work yet.",
-    line: "Planned as a place to build. DuckDB serves. It does not work yet.",
+    label: "Early access",
+    status: "Early access, not yet supported. It builds and DuckDB serves.",
+    line: "Early access, not yet supported. It builds and DuckDB serves.",
     href: LINKS.deployWarehouses,
     built: false,
   },

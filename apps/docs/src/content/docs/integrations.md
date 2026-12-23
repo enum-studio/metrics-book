@@ -19,7 +19,7 @@ dbt turns raw rows into tested tables. Nothing publishes when a load or an error
 
 ## Store in DuckDB
 
-DuckDB stores and serves the marts, on your server. BigQuery and Snowflake are planned as places to build.
+DuckDB stores and serves the marts, on your server. BigQuery can build them, in early access and not yet supported. Snowflake is planned.
 
 - [Warehouses](/docs/deploy/warehouses/)
 - [Warehouse settings](/docs/reference/warehouse-settings/)

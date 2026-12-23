@@ -16,13 +16,13 @@ Locations come from configuration: `MARTS_URI`, `ANFRA_URL`, `CERBOS_URL` and ea
 | Pressure             | First move to investigate                      | Later option                                |
 | -------------------- | ---------------------------------------------- | ------------------------------------------- |
 | Query load           | More anfra replicas behind `ANFRA_URL`         | A larger VM                                 |
-| Build time or memory | A bigger VM and warehouse resource limits      | Build in a cloud warehouse (planned)        |
+| Build time or memory | A bigger VM and warehouse resource limits      | Build in BigQuery (early access)            |
 | API load             | More API replicas with the same Postgres state | Size Postgres for the added connections     |
 | Catalog search       | An HNSW index on catalog embeddings            | A separate Postgres for the catalog         |
 | Postgres capacity    | A larger VM                                    | Managed Postgres                            |
 
-DuckDB builds marts in a local DuckLake and serves each run from DuckDB tables written from its sealed Parquet copies. A project that outgrows the server's build capacity is what [building in BigQuery](/docs/deploy/warehouses/) is planned for. DuckDB keeps serving.
+DuckDB builds marts in a local DuckLake and serves each run from DuckDB tables written from its sealed Parquet copies. A project that outgrows the server's build capacity can [build in BigQuery](/docs/deploy/warehouses/), in early access. DuckDB keeps serving.
 
-Object storage for marts, distributed jobs, and building in BigQuery or Snowflake are not implemented yet.
+Object storage for marts, distributed jobs, and building in Snowflake are not implemented yet.
 
 Use [the operating commands](/docs/guides/operating/) to measure the limit before making a move. Keep the credential checks, authorization, audit and internal network boundaries from [Security](/docs/concepts/security/) when splitting the stack.

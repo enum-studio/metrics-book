@@ -1,17 +1,39 @@
 ---
 title: Warehouse settings
-description: The DuckDB warehouse settings and the limits on the profiler.
+description: The settings of the duckdb and bigquery warehouses, their bounds and defaults, and the limits on the profiler.
 ---
 
-DuckDB is the warehouse of every project. [BigQuery and Snowflake are planned](/docs/deploy/warehouses/) and `mb check` refuses them today.
+`warehouse.type` in `stack.yml` says where dbt builds. DuckDB serves every project. [Warehouses](/docs/deploy/warehouses/) has what works on each type. `bigquery` is in early access and not yet supported. `snowflake` is planned and `mb check` refuses it.
 
-## stack.yml
+## duckdb
 
-`warehouse.settings.export_max_bytes` caps the bytes one publish copies into the run's sealed folder: the lake's new files, and every file of a mart a sync reads. Files an earlier run already sealed are linked, not copied, and do not count. It defaults to 549755813888 bytes (512 GiB).
+| Setting | Required | Bounds | Default |
+|---|---|---|---|
+| `export_max_bytes` | No | A positive number of bytes | 549755813888 (512 GiB) |
+
+`export_max_bytes` caps the bytes one publish copies into the run's sealed folder: the lake's new files, and every file of a mart a sync reads. Files an earlier run already sealed are linked, not copied, and do not count.
 
 Publish needs the bytes it copies plus 1 GiB free, and refuses while a build step is alive. These checks protect every served copy.
 
-`warehouse.settings.max_copy_bytes_per_run` is a `bigquery` setting. It caps the bytes of marts one run copies from BigQuery into DuckDB, and a run over it is refused before a row is read. It takes 1073741824 (1 GiB) to 10995116277760 bytes (10 TiB), and defaults to 53687091200 bytes (50 GiB). `bigquery` is refused today, so it has no effect yet.
+## bigquery
+
+| Setting | Required | Bounds | Default |
+|---|---|---|---|
+| `project` | Yes | A Google Cloud project id | None |
+| `location` | Yes | A BigQuery location, such as `EU` | None |
+| `max_bytes_billed_per_query` | Yes | 1 to 9223372036854775807 bytes | None |
+| `max_chain_runs_per_day` | Yes | 1 to 1440 | None |
+| `max_copy_bytes_per_run` | No | 1073741824 (1 GiB) to 10995116277760 bytes (10 TiB) | 53687091200 (50 GiB) |
+| `job_timeout_seconds` | No | 1 to 3600 | 600 |
+| `threads` | No | At least 1 | 4 |
+
+- `max_bytes_billed_per_query`: BigQuery fails a query that would bill more.
+- `max_chain_runs_per_day`: the billable runs of one UTC day. `mb check` refuses schedules that plan more. Runs started by hand take what the schedules leave.
+- `max_copy_bytes_per_run`: the bytes of marts one run copies from BigQuery into DuckDB, counted from table metadata. Every run copies every mart whole, so this is at least the size of all your marts.
+- `job_timeout_seconds`: the deadline of each BigQuery job, a slow model's too.
+- `threads`: how many models dbt builds at once.
+
+The one secret is `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON`, the service account's key.
 
 ## Warehouse resources
 

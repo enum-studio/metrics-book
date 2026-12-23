@@ -23,10 +23,10 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   storage, bounded `read_published` of an authorized sealed generation).
 - `warehouses/bigquery.py` and `warehouses/snowflake.py`: the build half of a
   cloud warehouse (the dlt destination, the dbt target, run datasets and their
-  deletion, prune, spend). DuckDB serves in every project. `load_warehouse`
-  refuses both types with `warehouse.build_not_ready` until a build can be served
-  from DuckDB (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`), so tests
-  build these classes directly. `warehouses/run_schemas.py` holds the run names
+  deletion, prune, spend). DuckDB serves in every project. BigQuery builds in
+  early access; `load_warehouse` refuses `snowflake` with
+  `warehouse.build_not_ready`
+  (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`). `warehouses/run_schemas.py` holds the run names
   and the replay of recorded publications.
 - `src/metrics_book_runner/context.py`: `JobContext`, `StepResult`,
   `StepFailed`.

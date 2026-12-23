@@ -50,7 +50,12 @@ A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. With `s
 
 ### A project on BigQuery or Snowflake
 
-**Stay on the version you run**, or set `warehouse.type: duckdb`. This version refuses both types with `warehouse.build_not_ready`.
+**A Snowflake project stays on the version it runs**, or sets `warehouse.type: duckdb`. Snowflake is planned as a place to build, and `mb check` refuses it with `warehouse.build_not_ready`.
+
+A BigQuery project can upgrade. BigQuery now only builds, in early access and not yet supported: read [Warehouses](/docs/deploy/warehouses/) first.
+
+- The first run builds and copies every mart. An incremental mart keeps only the rows that its sources still hold, so export any other rows first.
+- The core refuses a dataset that it did not make, with `publish_foreign_marts`. The raw, staging and intermediate datasets of the old version are such datasets. Export the rows that no source still holds, then a person deletes those datasets, or gives the stack a new Google Cloud project.
 
 `mb upgrade` keeps the type and removes the settings that only serving read: `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. A person later deletes the old `marts`, `serving` and `marts__*` datasets or schemas and the reader's service account or user. Until then that account still works for whoever holds its key.
 

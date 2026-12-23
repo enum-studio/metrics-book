@@ -12,7 +12,7 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 **What stops working**
 
 - **The Postgres warehouse is removed.** A project on it loses rows that no source still holds unless they are exported before the upgrade. Postgres stays as the app database.
-- **BigQuery and Snowflake no longer serve.** `mb check` refuses both types with `warehouse.build_not_ready`. Building in them and serving from DuckDB is planned. Stay on the version you run, or set `warehouse.type: duckdb`.
+- **BigQuery and Snowflake no longer serve.** BigQuery can now only build, in early access and not yet supported: see [Warehouses](/docs/deploy/warehouses/). Snowflake is planned, and `mb check` refuses it with `warehouse.build_not_ready`. A Snowflake project stays on the version it runs, or sets `warehouse.type: duckdb`.
 - **The Railway target is removed**, with `mb build --target railway`.
 - The warehouse gateway, the relay, the reader credentials and the outbound allowlist for anfra are removed. anfra has no route out.
 
@@ -27,8 +27,13 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 
 [Upgrading to format 5](/docs/guides/upgrading/#upgrading-to-format-5) has each step, and what a person deletes afterwards.
 
+**Added**
+
+- A `bigquery` project builds in BigQuery and is served from DuckDB, in early access and not yet supported. Every run copies every mart whole until incremental copies are built. `warehouse.settings.max_copy_bytes_per_run` caps the copy.
+
 **Changed**
 
+- A mart is a `table` or `incremental` model on every warehouse, and `sorted_by` satisfies the date order rule on every warehouse.
 - Syncs work on every project that runs.
 - The shop template builds in BigQuery as it does in DuckDB. Models that need the first day of a week use the new macro `monday_of_week`, because BigQuery starts a week on a Sunday.
 - The shop template's estimated lost sales divides once instead of twice, so a value can move by 0.0001 where the fifth decimal is a tie. On the sample data no value changes.
