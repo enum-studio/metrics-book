@@ -82,6 +82,8 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Show the project's numbers.** Take the `#` away from `reads` in the project's `apps/app_starter.yml` and name metrics your project has. `src/page.ts` asks for them with `mb.read("sales", ...)` and draws them above the orders, with the person's own rows and masks. The app sends no query. To act on a number, read it again on your server: `mb help apps` shows how.
 
+**Put a column on a page.** Take the `#` away from `provides` in the project's `apps/app_starter.yml`, set `by` to the field whose values your app knows, and add `{from: app_starter.on_order, column: units}` after a table's own columns. The person's browser then asks this server for the rows on the screen, at `/metrics-book/provides/on_order`, with a token for that part alone. `provides` in `src/app.ts` answers it, with the headers that let your Metrics Book's origin read the answer and no other. The page draws its own numbers first and never waits for the app. Sorting, totals and files leave these columns out: give the data back as a feed for those.
+
 **Store data.** Use any database. Keep `who.id` as the person's key, since an address and a name can change.
 
 **Work on phones.** The page is as wide as its frame, not as the window: beside the sidebar a window of 1280 pixels leaves about 1010. A CSS width such as `min-width: 920px` means the frame's. Below 860 each order is a card, and from there on it is a row, since that is where the columns fit. Keep that when you add a column, move the 860 when the row needs more, and look at the screen in windows of 1920, 1280, 768 and 375.

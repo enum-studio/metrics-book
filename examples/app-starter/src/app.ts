@@ -52,13 +52,36 @@ const MANIFEST = {
   protected: "/api/orders",
 };
 
+/** What is still on its way, by product: the columns of `provides.on_order`. */
+function onOrder(orders: readonly Order[], products: readonly string[]) {
+  return Object.fromEntries(
+    products.flatMap((product) => {
+      const coming = orders.filter(
+        (order) => order.product === product && !order.received,
+      );
+      const [expected] = coming.map((order) => order.expected).sort();
+      return expected === undefined
+        ? []
+        : [
+            [
+              product,
+              {
+                units: coming.reduce((sum, order) => sum + order.units, 0),
+                expected,
+              },
+            ],
+          ];
+    }),
+  );
+}
+
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const asset = (name: string) => new URL(name, import.meta.url);
 
 /** The app as one function from a request to its answer. */
 export function createApp(config: Config) {
-  const { person } = metricsBook(config);
+  const { person, provides } = metricsBook(config);
   const orders = firstOrders();
   const { stack } = config;
   const pageHeaders = {
@@ -102,6 +125,12 @@ export function createApp(config: Config) {
       return file("../dist/page.js", "text/javascript");
     if (asked === "GET /style.css") return file("style.css", "text/css");
     if (asked === "GET /.well-known/metrics-book.json") return json(MANIFEST);
+
+    // Live columns of a page of the project. Its browser asks from your Metrics
+    // Book with a token for this part alone, which `provides` checks, with the
+    // browser's preflight. Every method comes here: the preflight is OPTIONS.
+    if (pathname === "/metrics-book/provides/on_order")
+      return provides(request, "on_order", ({ keys }) => onOrder(orders, keys));
 
     // Everything under /api/ is a person's. A new route starts below this line.
     if (!pathname.startsWith("/api/")) return json({ error: "not_found" }, 404);

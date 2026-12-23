@@ -47,6 +47,11 @@ afterAll(() => {
 
 /** A good token of a person who holds these, whatever your permissions are called. */
 function holding(...permissions: string[]) {
+  return signed("app", permissions);
+}
+
+/** A good token for one use: the app's screen, or `part:<name>` on a page. */
+function signed(use: string, permissions: string[]) {
   const now = Math.floor(Date.now() / 1000);
   const text = [
     { alg: "EdDSA", typ: "mb-app+jwt", kid: "made-for-this-run" },
@@ -54,7 +59,7 @@ function holding(...permissions: string[]) {
       iss: vectors.stack,
       aud: vectors.origin,
       contract: vectors.contract,
-      use: "app",
+      use,
       sub: "person-1",
       email: "buyer@example.com",
       name: "Example Buyer",
@@ -125,6 +130,39 @@ it("shows the orders to who may not change them", async () => {
   const token = holding("see_orders");
   expect((await ask("/api/orders", token)).status).toBe(200);
   expect((await ask("/api/orders/1/received", token, "POST")).status).toBe(403);
+});
+
+it("answers a page's live columns to a token for that part alone", async () => {
+  const onOrder = (token?: string, method = "POST") => {
+    const headers = new Headers({ Origin: vectors.stack });
+    if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
+    return app(
+      new Request(`${vectors.origin}/metrics-book/provides/on_order`, {
+        method,
+        headers,
+        ...(method === "POST" && {
+          body: JSON.stringify({
+            contract: vectors.contract,
+            keys: ["Canvas tote", "Linen apron", "No such product"],
+          }),
+        }),
+      }),
+    );
+  };
+  const preflight = await onOrder(undefined, "OPTIONS");
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get("access-control-allow-origin")).toBe(
+    vectors.stack,
+  );
+  for (const token of [undefined, holding("see_orders")])
+    expect((await onOrder(token)).status).toBe(401);
+  const part = signed("part:on_order", ["see_orders"]);
+  expect((await ask("/api/orders", part)).status).toBe(401);
+  const answer = await onOrder(part);
+  expect(answer.status).toBe(200);
+  expect(await answer.json()).toEqual({
+    rows: { "Canvas tote": { units: 240, expected: "2027-01-08" } },
+  });
 });
 
 it("serves the page at each path it can show, and at no other", async () => {

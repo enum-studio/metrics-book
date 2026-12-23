@@ -33,6 +33,19 @@ screens:
 #       - { dataset: ecommerce_sales, metric: total_gross_sales_excl_vat }
 #       - { dataset: ecommerce_sales, metric: number_of_orders }
 
+# Live columns a table of a page shows beside its numbers. The person's browser
+# asks the app for the rows on the screen. Take the # away, set `by` to the
+# field your table's `rows` names, whose values your app knows, and add to the
+# table's columns: - { from: app_starter.on_order, column: units }
+# provides:
+#   on_order:
+#     path: /metrics-book/provides/on_order
+#     by: products.product_name
+#     permission: see_orders
+#     columns:
+#       units: { type: integer, label: On order, unit: units }
+#       expected: { type: date, label: Expected }
+
 # What else the app may ask for. Take the # away and name what your project has.
 # attributes: [markets]            # row values the server gets about the person
 # records: [product_note]          # record types the page may read
