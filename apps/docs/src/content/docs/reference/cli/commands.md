@@ -913,7 +913,7 @@ mb actions run add_note --entity-key P1 --field text=Called --json
 
 ### `mb actions show`
 
-Say what you may do with an action, before you try: "amount at most 1,000 EUR".
+Say what you may do with an action, before you try: "Amount at most 1,000 EUR.".
 
 **Usage**
 

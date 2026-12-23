@@ -2,6 +2,7 @@ import type {
   CatalogAction,
   CatalogRecordType,
 } from "../access/page-catalog.js";
+import { outOfBounds } from "./action-words.js";
 import { MAX_BUDGET_DIGITS } from "./budget-input.js";
 import { editDistance, recordRefusal } from "./record-refusal.js";
 import { ServiceError } from "./service-error.js";
@@ -191,6 +192,6 @@ export function checkLimits(
             }))
             .sort((a, b) => a.distance - b.distance)[0]?.option ?? null)
         : null;
-    recordRefusal(action.name, problem, nearest);
+    recordRefusal(action.name, problem, nearest, outOfBounds(action, problem));
   }
 }

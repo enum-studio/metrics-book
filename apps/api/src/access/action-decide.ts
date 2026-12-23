@@ -1,4 +1,5 @@
 import { checkFields, checkLimits } from "../services/action-limits.js";
+import { mayNotRun } from "../services/action-words.js";
 import { notFound, ServiceError } from "../services/service-error.js";
 import {
   doorOf,
@@ -257,7 +258,7 @@ const policyRefusal = (
   new ServiceError(
     403,
     "actions.refused",
-    sentence ?? `You may not run ${action.name} with these values.`,
+    sentence ?? mayNotRun(action.label),
     undefined,
     {
       field: "body",

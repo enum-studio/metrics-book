@@ -454,7 +454,7 @@ it("reads the limits again after a refusal", async () => {
 });
 
 it("says the api's no in place of the limit and can still be pressed", async () => {
-  const said = "You cannot run refund: nothing left of refunded within 7d.";
+  const said = "You cannot run Refund: nothing left of 5,000 DKK in 7 days.";
   server({ limits: [{ ...LIMITS, allowed: false, text: said }] });
   show();
   await until(() => {
