@@ -37,8 +37,7 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                     <td class="data-actions">Edit</td></tr></tbody></table>
                     <button>Next</button><a download
                     href="/api/v1/query-results/stored.csv">CSV</a>
-                    <p data-live-note>Live columns from Suppliers are not in
-                    this file.</p>
+                    <p data-live-note>Live columns from Ads are not in this file.</p>
                   </div>
                   <div data-block="kpi_tiles"><h3 data-kpi-title>Scale</h3>
                   <div data-kpi-tile><p>Orders</p>
@@ -66,7 +65,7 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             assert table.more_rows
             assert table.title == "All dates"
             assert table.csv == "/api/v1/query-results/stored.csv"
-            assert table.note == "Live columns from Suppliers are not in this file."
+            assert table.note == "Live columns from Ads are not in this file."
             assert tiles.tiles == (Tile("Orders", "42", "↑ 2"),)
             assert tiles.title == "Scale"
             assert tiles.note == (
@@ -75,7 +74,6 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                 "Visits is not limited to the period.\n"
                 "Live columns from Ads are not in this file."
             )
-            assert table.note == ""
             assert table.png == tiles.png == b""
             with Image.open(BytesIO(trend.png)) as image:
                 assert image.size == (400, 200)
