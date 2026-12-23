@@ -623,9 +623,12 @@ it("reads no badge behind the settings menu, which takes the column", async () =
   for (const queryKey of [
     badgeQuery(badge, filters).queryKey,
     metricQuery("shop.orders").queryKey,
-    savedQuery.queryKey,
   ])
     expect(queries.find({ queryKey })).toBeUndefined();
+  // A switched-off query still has its place in the cache: nothing asks it.
+  expect(
+    queries.find({ queryKey: savedQuery.queryKey })?.isActive() ?? false,
+  ).toBe(false);
 });
 
 it("keeps each project page reachable when the reader collapses the navigation", async () => {

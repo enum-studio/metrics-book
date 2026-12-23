@@ -1,7 +1,8 @@
 /*
  * What the host gives a template beside the navigation object
- * (docs/specs/2026-12-23-parts-and-templates.md, D3). A template asks by id:
- * the host decides the address, the current mark and what a press does.
+ * (docs/specs/2026-12-23-parts-and-templates.md, D3). A template links by entry
+ * and folds by id: the host decides the address, the current mark and what a
+ * press does.
  */
 import type { LucideIcon } from "lucide-react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
