@@ -358,3 +358,38 @@ it("asks again with the token it holds until it is about to end", async () => {
   const signed = token.mock.calls as unknown as [string][];
   expect(signed.filter(([path]) => path === TOKEN)).toHaveLength(1);
 });
+
+it("asks once for rows that change again within a moment", async () => {
+  const app = answered({ rows: {} });
+  const { client } = await show({ app });
+  await vi.waitFor(() => {
+    expect(sentToApps(app)).toHaveLength(1);
+  });
+  const rows = (name: string) => {
+    client.setQueryData(
+      tableQuery(INPUTS, FILTERS, null, undefined, "person:viewer").queryKey,
+      (held) => held && { ...held, rows: [{ "shop.name": name, sales: 1 }] },
+    );
+  };
+  // Only the delay's own clock is held still.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  try {
+    act(() => {
+      rows("B-1");
+    });
+    await pass(100);
+    act(() => {
+      rows("C-1");
+    });
+    await pass(200);
+    expect(sentToApps(app)).toHaveLength(1);
+    await pass(200);
+    expect(sentToApps(app)).toHaveLength(2);
+    expect(sentToApps(app)[1]?.[1]?.body).toBe(
+      JSON.stringify({ contract: "trial-1", keys: ["C-1"] }),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
