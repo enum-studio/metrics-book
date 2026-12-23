@@ -12,7 +12,8 @@ from metrics_book import __version__
 from metrics_book.assets import ASSETS
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
-from metrics_book.skills.archive import extract_archive
+from metrics_book.remote.display import visible
+from metrics_book.skills.archive import MAX_UNPACKED_BYTES, extract_archive
 from metrics_book.skills.areas import AREAS, RepoKind, area_path, repo_kind_of
 from metrics_book.skills.errors import LockError, SkillsError, UnsafeArchiveError
 from metrics_book.skills.lock import LOCK_NAME, Lock, Skill, Source
@@ -20,6 +21,7 @@ from metrics_book.skills.upstream import Upstream
 
 # Claude Code reads the first; Codex reads the second.
 SKILL_FOLDERS = (Path(".claude/skills"), Path(".agents/skills"))
+_BLOCK_BYTES = 4096
 
 
 @dataclass(frozen=True)
@@ -233,7 +235,7 @@ def locate_skill(tree: Path, source: Source, skill: Skill) -> Path:
     for marker in folder.rglob(OWNER_FILE):
         raise LockError(
             f"third-party skill {skill.name} contains reserved file "
-            f"{marker.relative_to(tree)}"
+            f"{visible(str(marker.relative_to(tree)), keep='')}"
         )
     _check_links(folder, skill)
     return folder
@@ -247,13 +249,48 @@ def _check_links(folder: Path, skill: Skill) -> None:
     for current, names, files in os.walk(folder):
         for name in (*names, *files):
             path = Path(current) / name
-            if path.is_symlink() and not Path(os.path.realpath(path)).is_relative_to(
-                inside
-            ):
+            if not path.is_symlink():
+                continue
+            link = visible(str(path.relative_to(folder)), keep="")
+            target = Path(os.path.realpath(path))
+            if not target.is_relative_to(inside):
                 raise UnsafeArchiveError(
-                    f"skill {skill.name} has a link {path.relative_to(folder)} "
+                    f"skill {skill.name} has a link {link} "
                     "that leads outside the skill folder"
                 )
+            # The copy follows a link in a linked folder again. One to its own
+            # folder or a folder above it is such a link, as are two folders that
+            # link to each other.
+            if target.is_dir() and _links_to_a_folder(target):
+                raise UnsafeArchiveError(
+                    f"skill {skill.name} has a link {link} to a folder that itself "
+                    "holds a link to a folder"
+                )
+    _check_copied_size(folder, skill)
+
+
+def _links_to_a_folder(folder: Path) -> bool:
+    return any(
+        Path(current, name).is_symlink()
+        for current, names, _ in os.walk(folder)
+        for name in names
+    )
+
+
+def _check_copied_size(folder: Path, skill: Skill) -> None:
+    # A linked file is copied once for each link, so a small archive can still
+    # make a large copy. A file takes at least one block of the disk.
+    total = 0
+    for current, names, files in os.walk(folder, followlinks=True):
+        total += _BLOCK_BYTES * len(names)
+        for name in files:
+            path = Path(current) / name
+            total += max(_BLOCK_BYTES, path.stat().st_size if path.is_file() else 0)
+        if total > MAX_UNPACKED_BYTES:
+            raise UnsafeArchiveError(
+                f"skill {skill.name} takes more than {MAX_UNPACKED_BYTES} bytes "
+                "with its links followed"
+            )
 
 
 def replace_directory(source: Path, destination: Path) -> None:

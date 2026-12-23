@@ -53,6 +53,7 @@ import {
 import { listReports } from "./tools/list-reports.js";
 import { getPage } from "./tools/get-page.js";
 import { getReport } from "./tools/get-report.js";
+import { INSTRUCTIONS } from "./server-info.js";
 
 import {
   bufferQueryAnswer,
@@ -138,7 +139,10 @@ export function mcpEndpoint(
       );
     let batch = false;
     const originalArguments = new Map<RequestId, { value: unknown }>();
-    const server = new McpServer("info" in services ? services.info : services);
+    const server = new McpServer(
+      "info" in services ? services.info : services,
+      { instructions: INSTRUCTIONS },
+    );
     const store = (
       result: CallToolResult,
       owner: object,

@@ -380,7 +380,8 @@ store or a client, by the name the page's own switcher shows
 - **Hidden is missing.** A page the reader may not open, a dataset they may not
   query, a row a rule hides and a tagged list answer as a name nobody has.
   `unsearched` names only lists the reader may read: one over 10,000 names, one
-  that failed just now, and those past the first ten.
+  that failed just now, one whose definition no longer compiles, and those past
+  the first ten.
 - **One page per kind of entity:** the first in the menu of those the reader may
   open.
 - **Two tokens.** The names cost one beside the search's own. A visitor of a

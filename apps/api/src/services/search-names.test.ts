@@ -274,6 +274,11 @@ it("answers a refused list as one without the name, and tells of one it could no
     [refused(429), ["Partner"]],
     [refused(400, "demo_result_too_large"), ["Partner"]],
     [refused(400, "engine_query_failed"), ["Partner"]],
+    // A list whose definition no longer compiles was read for nobody.
+    [refused(400, "invalid_query"), ["Partner"]],
+    [refused(400, "unrelated_dimensions"), ["Partner"]],
+    // What a policy tag refuses is hidden, and hidden is missing.
+    [refused(403, "masked_field_denied"), []],
     [
       Array.from({ length: NAMES_MAX }, (_, index) => [String(index), "Palm"]),
       ["Partner"],
@@ -378,6 +383,27 @@ it("stops a visitor's lists when they leave, and lets a signed-in reader's run o
     unsearched: ["Partner", "Venue"],
   });
   expect(left.asked).toHaveLength(1);
+
+  // The server ends a dropped connection with a text, not an AbortError, and
+  // only that end is expected: a bug is told of though the visitor has left.
+  for (const [thrown, ended] of [
+    ["Client connection prematurely closed.", true],
+    [new DOMException("This operation was aborted", "AbortError"), true],
+    [refused(503, "demo_busy"), true],
+    [new TypeError("a bug"), false],
+  ] as const) {
+    const dropped = new AbortController();
+    const found = search(lists, undefined, undefined, {
+      who: visitor,
+      before: () => {
+        dropped.abort("Client connection prematurely closed.");
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the reason itself is what an aborted read rejects with
+        return Promise.reject(thrown);
+      },
+    }).find("palm", 10, dropped.signal);
+    if (ended) expect((await found).unsearched).toEqual(["Partner", "Venue"]);
+    else await expect(found).rejects.toBe(thrown);
+  }
 
   // A list that has answered holds nothing until the request ends.
   const stayed = search(lists, undefined, undefined, { who: visitor });

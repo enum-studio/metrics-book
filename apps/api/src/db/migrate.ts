@@ -7,7 +7,10 @@ import {
   type PageCatalog,
   loadPageCatalog,
 } from "../access/page-catalog.js";
+import { CLI_CLIENT_ID } from "../auth/client-ids.js";
+import { describeError } from "../auth/database-errors.js";
 import { readDatabaseUrl, readProjectRoot } from "../config.js";
+import { createLogger, type Logger } from "../log.js";
 import { deliveryConfiguration } from "./delivery-configuration.js";
 import type { DeliveryConfiguration } from "../services/delivery-configuration.js";
 
@@ -43,6 +46,68 @@ export async function migrateDatabase(migratorUrl: string): Promise<void> {
   await withMigrationLock(migratorUrl, async (client) => {
     await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_FOLDER });
   });
+}
+
+/** Days a registration waits for somebody to allow it. */
+const UNUSED_CLIENT_DAYS = 30;
+/** The most one start removes; the next start goes on. */
+const UNUSED_CLIENTS_AT_ONCE = 10_000;
+/** A client that registered itself long ago and that nobody has used. */
+const UNUSED = `greatest(c.created_at, c.updated_at) < now() - make_interval(days => ${String(UNUSED_CLIENT_DAYS)})
+  and c.client_id <> '${CLI_CLIENT_ID}' and c.client_id not like 'app:%'
+  and c.client_id not like 'sa:%' and c.disabled is not true
+  and not exists (select from oauth_consent x where x.client_id = c.client_id)
+  and not exists (select from oauth_revocation x where x.client_id = c.client_id)
+  and not exists (select from oauth_refresh_token x where x.client_id = c.client_id)
+  and not exists (select from oauth_access_token x where x.client_id = c.client_id)
+  and not exists (select from service_account_key x where x.client_id = c.client_id)
+  and not exists (select from device_code x where x.oauth_client_id = c.client_id)`;
+
+/**
+ * Removes the apps that registered themselves and that nobody ever allowed.
+ * It runs here, at start and as the tables' owner, so the api itself needs no
+ * right to delete a client. A client with any sign of use stays: a consent, a
+ * token, or a revocation, which still refuses the tokens issued before it. So
+ * does a disabled one, which could register again without its row. The clients
+ * the api makes itself stay too: `mb`, the declared apps and the service
+ * accounts.
+ *
+ * The rows are locked first, and a row somebody is allowing at that moment is
+ * left alone. From then on nobody can allow a locked one, so the second
+ * statement, which looks again, also sees a consent given just before the lock.
+ *
+ * Housekeeping never keeps the api from starting: a failure is logged, nothing
+ * is removed, and the next start tries again.
+ */
+export async function removeUnusedClients(
+  migratorUrl: string,
+  logger: Logger,
+): Promise<void> {
+  try {
+    await withMigrationLock(migratorUrl, async (client) => {
+      await client.query("begin");
+      await client.query("set local lock_timeout = '5s'");
+      await client.query("set local statement_timeout = '30s'");
+      const { rows } = await client.query<{ id: string }>(
+        `select c.id from oauth_client c where ${UNUSED}
+         order by c.created_at limit $1 for update of c skip locked`,
+        [UNUSED_CLIENTS_AT_ONCE],
+      );
+      const removed = await client.query(
+        `delete from oauth_client c where c.id = any($1) and ${UNUSED}`,
+        [rows.map(({ id }) => id)],
+      );
+      await client.query("commit");
+      logger.info("Unused app registrations removed", {
+        removed: removed.rowCount ?? 0,
+      });
+    });
+  } catch (error) {
+    logger.error(
+      "Unused app registrations were not removed; the next start tries again",
+      describeError(error),
+    );
+  }
 }
 
 export class RecordDeclarationNarrowed extends Error {
@@ -189,6 +254,7 @@ export async function deployProjectConfiguration(
 if (import.meta.main) {
   const url = readDatabaseUrl(process.env, "MIGRATOR_DATABASE_URL");
   await migrateDatabase(url);
+  await removeUnusedClients(url, createLogger("info"));
   const root = readProjectRoot(process.env);
   const catalog = loadPageCatalog(root);
   await deployProjectConfiguration(
