@@ -7,6 +7,7 @@ import type { Logger } from "../log.js";
 import type { ReadPool } from "./catalog.js";
 import type { GraphNode } from "./catalog-graph.js";
 import type { Queryable } from "./freshness.js";
+import { openingAsks } from "./block-opens.js";
 import { questionsOf } from "./page-about.js";
 import { readableFigures, wholeFigures } from "./page-figures.js";
 import { visibleSections } from "./pages.js";
@@ -213,6 +214,8 @@ type BlockText = {
   /** Its metrics, fields and values by every name a reader may know them by. */
   names: string;
   page: string;
+  /** Its questions one by one, where one of them needs a press. */
+  asks: string[];
 };
 
 export type BlockWords = {
@@ -270,6 +273,7 @@ function textOf(
       ...labels,
     ].join("\n"),
     page: page.title,
+    asks: openingAsks(block).map(({ text }) => text),
   };
 }
 
@@ -281,17 +285,21 @@ function textOf(
  * question, then in a name, then in the page's title. Only the reader's own
  * blocks are given, so a hidden one changes nothing. Words are matched by their
  * English stem, at most 64 of them.
+ *
+ * `asked_by` is the block's question that shares most with the asked words,
+ * counted from 1, where its questions are told apart (`asks`).
  */
 export const BLOCK_SEARCH_SQL = `with asked as (
   select (tsvector_to_array(to_tsvector('english', $2)))[1:64] as words
 ), blocks as materialized (
-  select n,
+  select n, asks,
          tsvector_to_array(to_tsvector('english', head)) as head,
          tsvector_to_array(to_tsvector('english', questions)) as questions,
          tsvector_to_array(to_tsvector('english', about || ' ' || names)) as names,
          tsvector_to_array(to_tsvector('english', page)) as page
     from jsonb_to_recordset($1::jsonb)
-      as block(n int, head text, questions text, about text, names text, page text)
+      as block(n int, head text, questions text, about text, names text, page text,
+               asks jsonb)
 ), held as materialized (
   select n, word,
          case when word = any(head) then 1.0
@@ -304,10 +312,22 @@ export const BLOCK_SEARCH_SQL = `with asked as (
 ), rare as (
   select word, ln(1 + ((select count(*) from blocks) - count(*) + 0.5) / (count(*) + 0.5)) as value
     from held group by word
+), ranked as (
+  select n, sum(weight * value) as score from held join rare using (word) group by n
 )
-select n from held join rare using (word)
- group by n
- order by sum(weight * value) desc, n`;
+select ranked.n, best.asked_by
+  from ranked
+  join blocks using (n)
+  left join lateral (
+    select ask.turn::int as asked_by
+      from jsonb_array_elements_text(blocks.asks) with ordinality as ask(question, turn)
+     cross join unnest(tsvector_to_array(to_tsvector('english', ask.question))) as stem
+      join rare on rare.word = stem
+     group by ask.turn
+     order by sum(rare.value) desc, ask.turn
+     limit 1
+  ) as best on true
+ order by ranked.score desc, ranked.n`;
 
 /** The most a summary holds, as the answer's schema allows. */
 const SUMMARY_MOST = 240;
@@ -316,8 +336,12 @@ function anchorOf(
   seen: SeenBlock,
   words: BlockWords,
   score: number,
+  askedBy: number | null,
 ): SearchAnchor {
   const { page, place, section, block } = seen;
+  // The press of the question that was asked: it stands for the block then.
+  const asked = askedBy === null ? undefined : openingAsks(block)[askedBy - 1];
+  const press = asked?.opens === undefined ? undefined : asked;
   const about = Object.values(block)[0]?.about;
   const measured = [...blockRefs(block).metrics]
     .flatMap((ref) => {
@@ -330,7 +354,11 @@ function anchorOf(
     kind: "block",
     id: `block:${page.path}/${place}-${blockKey(block).slice(0, 12)}`,
     name: blockLabel(block, page.title, section),
-    summary: (questionsOf(about)[0] ?? measured).slice(0, SUMMARY_MOST),
+    summary: (press?.text ?? questionsOf(about)[0] ?? measured).slice(
+      0,
+      SUMMARY_MOST,
+    ),
+    ...(press && { opens: press.opens }),
     aliases: [],
     labels: [...page.labels],
     page: { path: page.path, title: page.title },
@@ -361,23 +389,25 @@ export async function searchBlocks(
   },
 ): Promise<PageHits> {
   if (seen.length === 0) return { anchors: [], truncated: false };
-  const { rows } = await db.query<{ n: number }>(BLOCK_SEARCH_SQL, [
-    JSON.stringify(seen.map((each, n) => textOf(each, n, words))),
-    query,
-  ]);
+  const { rows } = await db.query<{ n: number; asked_by: number | null }>(
+    BLOCK_SEARCH_SQL,
+    [JSON.stringify(seen.map((each, n) => textOf(each, n, words))), query],
+  );
   const most = capped ? Math.min(limit, BLOCKS_MOST) : limit;
-  const taken: SeenBlock[] = [];
+  const taken: { each: SeenBlock; askedBy: number | null }[] = [];
   const perPage = new Map<string, number>();
-  for (const { n } of rows) {
+  for (const { n, asked_by } of rows) {
     const each = seen[n];
     if (each === undefined || taken.length === most) continue;
     const from = perPage.get(each.page.path) ?? 0;
     if (capped && from === BLOCKS_PER_PAGE) continue;
     perPage.set(each.page.path, from + 1);
-    taken.push(each);
+    taken.push({ each, askedBy: asked_by });
   }
   return {
     truncated: rows.length > taken.length,
-    anchors: taken.map((each, index) => anchorOf(each, words, rank(index + 1))),
+    anchors: taken.map(({ each, askedBy }, index) =>
+      anchorOf(each, words, rank(index + 1), askedBy),
+    ),
   };
 }

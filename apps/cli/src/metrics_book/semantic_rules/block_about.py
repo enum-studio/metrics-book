@@ -9,13 +9,21 @@ from dataclasses import replace
 from difflib import get_close_matches
 from pathlib import Path
 
-from metrics_book.block_about import Block, allowed, blocks_of, gaps, tags_of
+from metrics_book.block_about import (
+    OPENS,
+    Block,
+    allowed,
+    blocks_of,
+    gaps,
+    tags_of,
+)
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
 from metrics_book.project import ProjectError
 from metrics_book.project.pages import Page, load_pages
+from metrics_book.project.table_splits import table_splits
 from metrics_book.quality.templates import Documentation, Template
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.rules import Problem
@@ -48,6 +56,7 @@ def check_block_about(
         path = home / "pages" / f"{page.path}.yml"
         document = read_document(path, path.read_text())
         found += _keys(page, document, template)
+        found += _opens(page, document)
         if page.kind == "guide":
             continue
         found += _missing(page, document, template)
@@ -56,7 +65,9 @@ def check_block_about(
             for index, row in enumerate(block.rows):
                 if "question" not in row:
                     continue
-                first = asked.setdefault(_same(row["question"]), (page.path, block))
+                first = asked.setdefault(
+                    same_question(row["question"]), (page.path, block)
+                )
                 if first != (page.path, block):
                     found.append(
                         _problem(
@@ -101,6 +112,8 @@ def _keys(page: Page, document: Document, template: Template) -> list[Problem]:
         first: dict[str, int] = {}
         for index, row in enumerate(block.rows):
             for key in row:
+                if key == OPENS:
+                    continue
                 where = (*block.where, "about", index, key)
                 if key not in known:
                     nearest = get_close_matches(key, known, n=1, cutoff=0)[0]
@@ -130,6 +143,36 @@ def _keys(page: Page, document: Document, template: Template) -> list[Problem]:
                             )
                         )
                     first.setdefault(key, index)
+    return found
+
+
+def _opens(page: Page, document: Document) -> list[Problem]:
+    """`opens` names a split the block's table offers, as a reader's press does."""
+    found = []
+    for block in blocks_of(page):
+        offered = (
+            [split["rows"] for split in table_splits(block.inputs)]
+            if block.kind == "table"
+            else []
+        )
+        for index, row in enumerate(block.rows):
+            split = row.get(OPENS, {}).get("split")
+            if split is None or split in offered:
+                continue
+            found.append(
+                _problem(
+                    document,
+                    (*block.where, "about", index, OPENS, "split"),
+                    codes.PAGES_ABOUT_OPENS_NOT_OFFERED,
+                    split,
+                    "opens: names one of the splits a table's rows list offers, "
+                    f"and {block.name} has no split {split}",
+                    f"Use one of {', '.join(offered)}, or remove opens:"
+                    if offered
+                    else "Remove opens:, or write the table's rows as a list of "
+                    "the dimensions its reader picks from",
+                )
+            )
     return found
 
 
@@ -206,7 +249,7 @@ def _titles(page: Page, document: Document) -> list[Problem]:
     return found
 
 
-def _same(question: str) -> str:
+def same_question(question: str) -> str:
     """A question as it is compared: case and punctuation make no difference."""
     words = "".join(
         " " if unicodedata.category(each).startswith("P") else each

@@ -1072,6 +1072,27 @@ asked of a block is the sixth documentation type, `documentation.block`.
 This stops being right when projects need a different weight for blocks than
 for a page's own sections.
 
+A question may carry `opens: {split}`, the one press a table needs (T4). Only a
+split is named: a period is the reader's to pick, and no other choice of a
+block has been asked for. It lives inside `about:`, so every rule for a block's
+words covers it and a saved block keeps its key.
+
+`mb check` warns where a block's questions stayed and what it shows did not
+(T6). A block has no name, so its questions find it again in the files that
+differ from the change base. What it shows is what a saved block's key is made
+of, with a table's rows and a map's points, computed from the page file. It is a
+warning: a question can still be true after the change.
+
+`mb quality --questions` asks each question of the project's own search (T7).
+It asks only `mb dev` on this machine. A deployed stack's `search_miss` is where
+we learn what people look for in vain, which the project's own lines must not
+enter, its search limit is its readers', and the useful moment is before the pull
+request. It refuses where the sign-in is not served every question, since a block
+the reader does not get would read as one search cannot find. It is a flag, not
+part of every `mb quality`, since it makes one search per question. Its result is
+printed, never stored or served. This stops being right if a project has to test
+lines only a deployed stack can answer, such as ones that need its embeddings.
+
 ## A reader chooses a chart's step
 
 A trend opens on the step its author set, and a menu beside Chart and Table

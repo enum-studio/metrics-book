@@ -56104,6 +56104,20 @@
                           "not_the_same_as": {
                             "type": "string"
                           },
+                          "opens": {
+                            "additionalProperties": false,
+                            "description": "The press the asked question needs on a block: the table split by `split`, held in `filters` and the page's address under `key`.",
+                            "properties": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "split": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["split", "key"],
+                            "type": "object"
+                          },
                           "page": {
                             "additionalProperties": false,
                             "description": "The page a block is on; only blocks carry it.",

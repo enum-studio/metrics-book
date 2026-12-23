@@ -76,9 +76,41 @@ refuse both keys.
 | `title` | 1 to 32 characters on one line. A small heading above the block, the same whatever draws it |
 | `about` | 1 or more rows, at most 5 with a question |
 | `question` | 1 to 200 characters on one line, ending with `?` |
+| `opens` in a row with a question | `{split: <dimension>}`, one of the dimensions in the table's `rows` list, where the answer needs that button. A period is never named |
 | any other key in a row | a [documentation section for blocks](/docs/guides/conventions/#what-a-block-documents), one line of at most 500 characters |
 
 Write what a colleague would type rather than the metric's name, only what the block answers as it opens or after one of its own buttons, and no figure. Another word for a metric or a value, such as Facebook for Meta, belongs in the definition. Leave `title` out where the section's title already names the block. An agent may draft a block's questions for a person to review, and never makes up a `decision` or an `action`.
+
+Everyone who may open a page can read its title and its sections' titles, whatever figures of it they get. Put no limited figure's name or value in either.
+
+To see whether search can tell your blocks apart, try the questions on `mb dev` before the pull request:
+
+```bash
+mb quality --questions --url <mb dev address>
+```
+
+Sign in there with `mb login` as someone who sees every page. For each question it says where its own block came, or that it is not in the top 5. It asks no deployed stack.
+
+A table that offers several `rows` often answers a question only after one
+press. Name it:
+
+```yaml
+- table:
+    about:
+      - question: Which brands come back most?
+        opens: { split: products.brand }
+    rows: [products.category, products.brand]
+    columns: [return_rate_value]
+```
+
+`mb check` refuses a split the table does not offer
+(`pages.about_opens_not_offered`). A search hit for that question carries
+`opens: {split, key}`, where `key` is the name the choice goes by in `filters`
+and the page's address. A reader who is not offered the split gets the block
+without its words, and so without `opens`.
+
+`get_page` and the Markdown export head each block with its `title` and list
+what its `about:` says under it, so an agent knows what each part is for.
 
 Nothing is required by default, and a project without these keys still passes. `mb check` warns about:
 
@@ -88,6 +120,8 @@ Nothing is required by default, and a project without these keys still passes. `
 | `pages.block_question_repeated` | two blocks of the project hold the same question, ignoring case and punctuation |
 | `pages.block_title_repeated` | two blocks of a page share a `title` |
 | `pages.block_title_missing` | a section holds several data blocks and one has no `title` |
+| `pages.block_question_stale` | what a block shows changed since the merge base with `main`, and its questions did not: its metrics, datasets, columns, table rows or map points |
+| `pages.block_questions_not_compared` | that comparison could not be made, as in a shallow checkout |
 
 A guide is asked nothing. A sub page's blocks are its own and take nothing from the parent. Whoever may see a block whole may read its words, so keep restricted figures out of them.
 

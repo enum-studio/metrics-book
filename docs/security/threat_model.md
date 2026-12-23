@@ -13389,7 +13389,14 @@ not know exists.
 - **A trimmed block goes without its title and questions.** A table that loses a
   column or a split, a map that loses its heat layer and a tile row that loses a
   limited figure or what a tile applies to are served without them, in the page
-  answer as in search.
+  answer as in search. `get_page` and the Markdown export print a block's title
+  and `about` from that cut view only (`services/page-markdown-words.ts`). Where
+  a project marks a block documentation section `required`, a reader who sees a
+  block with no words can tell that something was cut from it.
+- **A press names only what the reader is offered.** A question's `opens:`
+  names a table split. It is part of the block's words, so a trimmed block,
+  paper, a preview and a script get none. Search and the Markdown say it only
+  where the served table offers that split (`services/block-opens.ts`).
 - **What cannot be decided is left out.** When the policy tags cannot be read
   or Cerbos cannot decide them, search answers without any limited figure or the
   words of its block, logs a warning and records `figures_undecided` as the

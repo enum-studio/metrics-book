@@ -274,22 +274,30 @@ const settings = z
  * The `about:` rows of a page or a block as mb build writes them: each answer
  * with its section's id, name and origin.
  */
-const aboutRows = z
+const aboutEntry = z.strictObject({
+  section: name,
+  name,
+  origin: z.enum(["core", "project"]),
+  text: name,
+});
+const aboutRows = z.array(z.array(aboutEntry).min(1)).min(1);
+/** A block's rows, where a question may name the press it needs. */
+const blockAboutRows = z
   .array(
     z
       .array(
-        z.strictObject({
-          section: name,
-          name,
-          origin: z.enum(["core", "project"]),
-          text: name,
+        aboutEntry.extend({
+          opens: z.strictObject({ split: name }).optional(),
         }),
       )
       .min(1),
   )
   .min(1);
 /** A block's own name and questions, the same on every kind of data block. */
-const words = { title: name.optional(), about: aboutRows.optional() } as const;
+const words = {
+  title: name.optional(),
+  about: blockAboutRows.optional(),
+} as const;
 const inputs = z
   .object({
     ...hint,

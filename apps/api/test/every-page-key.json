@@ -1755,7 +1755,10 @@
                     "section": "question",
                     "name": "Question",
                     "origin": "core",
-                    "text": "What does this table show?"
+                    "text": "What does this table show?",
+                    "opens": {
+                      "split": "fct_orders_base__orders.channel"
+                    }
                   }
                 ]
               ],

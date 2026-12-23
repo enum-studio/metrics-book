@@ -326,7 +326,7 @@ A good question line:
 - Write what a colleague would type, not the metric's name. Search already knows
   the metric's name, short name and "Also called".
 - Write only what the block answers as it opens, or after pressing one of its
-  own buttons.
+  own buttons. Where that is a button of a table's `rows`, name it with `opens:`.
 - Leave out another word for a metric or a value, such as Facebook for Meta. It
   belongs in the definition, where every block gets it.
 - State no figure. It will be wrong next month.

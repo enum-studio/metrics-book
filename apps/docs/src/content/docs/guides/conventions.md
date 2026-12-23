@@ -287,3 +287,8 @@ documentation:
   have every section asked for. It weighs as much as one of the page's own
   sections. The score the app shows counts no blocks, so that it tells nobody of
   a block they may not see.
+- `mb quality --questions --url <mb dev address>` shows whether search can tell
+  your blocks apart. It asks every block's own questions of the search of `mb
+  dev` on your machine, never of a deployed stack, and says where each block
+  came. It asks once per question, against the limit of 60 queries a minute, so a
+  large project takes a few minutes.

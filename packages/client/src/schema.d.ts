@@ -29459,6 +29459,11 @@ export interface operations {
               labels?: string[];
               name: string;
               not_the_same_as?: string;
+              /** @description The press the asked question needs on a block: the table split by `split`, held in `filters` and the page's address under `key`. */
+              opens?: {
+                key: string;
+                split: string;
+              };
               /** @description The page a block is on; only blocks carry it. */
               page?: {
                 path: string;

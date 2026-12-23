@@ -394,6 +394,7 @@ ops.write_uncertain
 page.many_queries
 page.too_many_queries
 pages.about_missing
+pages.about_opens_not_offered
 pages.about_repeated
 pages.about_too_many
 pages.about_unknown_section
@@ -403,6 +404,8 @@ pages.area_too_long
 pages.block_about_missing
 pages.block_export_off
 pages.block_question_repeated
+pages.block_question_stale
+pages.block_questions_not_compared
 pages.block_title_missing
 pages.block_title_repeated
 pages.book_group_repeated
@@ -584,6 +587,8 @@ quality.documentation_missing
 quality.freshness_missing
 quality.manifest_unavailable
 quality.ownership_missing
+quality.questions_not_all_served
+quality.questions_not_local
 quality.response_invalid
 quality.tests_missing
 question_not_found

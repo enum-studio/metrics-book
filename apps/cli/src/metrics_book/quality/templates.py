@@ -360,6 +360,15 @@ def parse_documentation(
                     codes.CONVENTIONS_CONFLICT,
                 )
                 continue
+            if type_ == "block" and slug(name) == "opens":
+                problem(
+                    f"{target}.name",
+                    name,
+                    "A block's about: keeps opens: for the press a question needs.",
+                    "Give the section another name.",
+                    codes.CONVENTIONS_CONFLICT,
+                )
+                continue
             seen.add(name.casefold())
             required = item.get("required", False)
             applies_to = item.get("applies_to")

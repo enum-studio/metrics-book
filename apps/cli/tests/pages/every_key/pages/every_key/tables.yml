@@ -18,6 +18,7 @@ sections:
           title: A table
           about:
             - question: What does this table show?
+              opens: { split: fct_orders_base__orders.channel }
           rows:
             - dimension: dim_products_base__products.product
               button: Product
