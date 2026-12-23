@@ -292,7 +292,8 @@ export default function SentPage() {
                 : "You have not sent anything"
             }
           >
-            What an action on a page sends to another service shows here.
+            What an action sends to another service, from a page or an app,
+            shows here.
           </EmptyState>
         ) : (
           <>

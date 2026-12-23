@@ -20,13 +20,17 @@ import { meQuery } from "../api/account";
 import { ownerOf } from "../api/kept-answers";
 import { onReader } from "../api/reader";
 import { refreshMenu } from "../api/stale-menu";
+import { ActionSendStatus } from "../pages/blocks/table/action-send";
+import { useSendWatch } from "../pages/blocks/table/send-watch";
 import { shellQuery } from "../pages/data";
+import { useActionConfirm } from "../reports/action-confirm";
 import { announce } from "../shell/command-menu";
 import { Sheet } from "../shell/shell";
 import { SideSheet } from "../shell/side-sheet";
 import { ErrorState, Loading } from "../shell/states";
 import { viewingQuery } from "../shell/viewing";
 import { drawableOrigin, openedApp, shellAddress } from "./address";
+import type { AppSend } from "./calls";
 import type { ShellApp } from "./contract";
 import { AppFrame, Later, Unconfirmed } from "./frame";
 import { showAppTitle } from "./title";
@@ -178,6 +182,13 @@ function OpenApp({
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"shown" | "asking" | "refused">("shown");
   const declared = `${app.version}\n${app.origin}`;
+  // The dialog and what it started live here, so a new frame drops neither.
+  // An app's page is not reviewed in this project's git, so each action asks.
+  const { confirm, dialog } = useActionConfirm(
+    app.actions.map((action) => ({ ...action, confirm: true })),
+  );
+  const { watch, watched } = useSendWatch();
+  const [sent, setSent] = useState<AppSend>();
 
   // Another declaration, or other permissions: the frame is thrown away and
   // loaded again (its key), and the person is told, with what it cost them.
@@ -248,6 +259,11 @@ function OpenApp({
               onNotice={(text) => {
                 announce(`${app.label}: ${text}`);
               }}
+              confirm={confirm}
+              onSent={(send) => {
+                watch(send.id);
+                setSent(send);
+              }}
               onPath={(next) => {
                 const { location } = router.history;
                 const written = location.pathname + location.search;
@@ -303,6 +319,17 @@ function OpenApp({
           )}
         </div>
       </div>
+      {dialog}
+      {watched}
+      {sent && (
+        <SentPanel
+          key={sent.id}
+          sent={sent}
+          close={() => {
+            setSent(undefined);
+          }}
+        />
+      )}
       <LeaveGuard
         app={app}
         unsaved={unsaved}
@@ -311,6 +338,36 @@ function OpenApp({
         }}
       />
     </Sheet>
+  );
+}
+
+/** What came of the send the person just confirmed. */
+function SentPanel({
+  sent: { id, label, key },
+  close,
+}: {
+  sent: AppSend;
+  close: () => void;
+}) {
+  return (
+    <SideSheet
+      label={label}
+      heading={
+        <h2 className="text-heading font-semibold break-words text-ink">
+          {label}
+        </h2>
+      }
+      opener={null}
+      onClose={close}
+      width="sm:max-w-md"
+      footer={
+        <button type="button" className="mb-button w-full" onClick={close}>
+          Close
+        </button>
+      }
+    >
+      <ActionSendStatus sendId={id} confirms rows={[["For", key]]} />
+    </SideSheet>
   );
 }
 

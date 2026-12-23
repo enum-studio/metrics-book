@@ -2,7 +2,14 @@ import { api, ApiError, read as answered } from "../api/client";
 import { ANSWERED_FOR_HEADER } from "../api/reader";
 import type { operations } from "../api/schema";
 import { entityPagePath } from "../pages/filters";
-import { pageOpener, readRecords, record } from "../reports/calls";
+import {
+  pageOpener,
+  readableKey,
+  readRecords,
+  record,
+  runAction,
+  type Confirm,
+} from "../reports/calls";
 import { forbidden } from "../reports/host";
 import { appAddress } from "./address";
 import { bucket, CallRefused, type Call } from "./bridge";
@@ -34,15 +41,7 @@ export function plainText(value: unknown, max: number): string {
 }
 
 /** Calls the contract names and a later version answers. */
-const LATER = [
-  "action",
-  "actions",
-  "sent",
-  "recordList",
-  "format",
-  "change",
-  "metricName",
-] as const;
+const LATER = ["recordList", "format", "change", "metricName"] as const;
 
 const tooMany = (message: string) => new CallRefused("too_many_calls", message);
 
@@ -109,6 +108,59 @@ async function readData(
   }
 }
 
+/** A send this app's page started, for the shell to show and follow. */
+export type AppSend = { id: string; label: string; key: string };
+
+/**
+ * A frame that goes does not take the dialog or a confirmed send with it: what
+ * the person reads outside the frame is theirs to answer, and what they confirm
+ * is posted and followed.
+ */
+const standing = new AbortController().signal;
+
+const SEND_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/**
+ * The app's `mb.sent`: where a send of this person's stands, for an action the
+ * app's answer lists. The list of their own sends names the action, which the
+ * status of one send does not. Nothing else of the line crosses to the app.
+ */
+async function followed(
+  actions: ShellApp["actions"],
+  id: string,
+  signal: AbortSignal,
+  judge: (answer: Response) => void,
+) {
+  let sends;
+  try {
+    ({ sends } = await answered(
+      api
+        .GET("/api/v1/action-sends", {
+          params: { query: { limit: 100 } },
+          signal,
+        })
+        .then((answer) => {
+          judge(answer.response);
+          return answer;
+        }),
+    ));
+  } catch (error) {
+    if (signal.aborted || !(error instanceof ApiError)) throw error;
+    throw new CallRefused(error.kind, error.message);
+  }
+  const line = sends.find(
+    (send) =>
+      send.send_id === id && actions.some(({ name }) => name === send.action),
+  );
+  if (line === undefined)
+    throw new CallRefused(
+      "not_found",
+      "There is no such send of yours for an action of this app.",
+    );
+  return { id, action: line.action, status: line.status };
+}
+
 const notYet: Call = () => {
   throw new CallRefused(
     "not_available",
@@ -132,8 +184,13 @@ export function appCalls({
   onUnsaved,
   onNotice,
   token,
+  confirm = () => Promise.resolve(false),
+  onSent = () => undefined,
 }: {
-  app: Pick<ShellApp, "name" | "labels" | "pages" | "reads" | "records">;
+  app: Pick<
+    ShellApp,
+    "name" | "labels" | "pages" | "reads" | "records" | "actions"
+  >;
   /** The id of the person on the screen. */
   person: string;
   /** What the person holds now. */
@@ -147,6 +204,10 @@ export function appCalls({
   onUnsaved: (unsaved: boolean) => void;
   onNotice: (text: string) => void;
   token: Call;
+  /** The shell's own dialog. Without one, no action runs. */
+  confirm?: Confirm;
+  /** A send was queued. */
+  onSent?: (send: AppSend) => void;
 }): Readonly<Record<string, Call>> {
   const openPage = pageOpener(
     undefined,
@@ -167,7 +228,16 @@ export function appCalls({
   const mayRead = bucket(10, 2);
   // The api counts an app's reads for a person, half a second apart in the long run.
   const mayAsk = bucket(10, 0.5);
+  // Each ask after a send reads the person's sends, out of their queries.
+  const mayFollow = bucket(5, 0.2);
   const mine = answeredFor(person);
+  const asks: Confirm = async (save, signal) => {
+    if (await confirm(save, signal)) return true;
+    throw new CallRefused(
+      "cancelled",
+      "The person closed the dialog. Nothing was sent.",
+    );
+  };
   return {
     can(name) {
       if (typeof name !== "string" || !Object.hasOwn(app.labels, name))
@@ -233,6 +303,42 @@ export function appCalls({
       if (!mayAsk())
         throw tooMany("Too many reads at once. Ask for more keys in one call.");
       return readData(app, request, signal, mine);
+    },
+    actions() {
+      return app.actions.map(({ name, label }) => ({ name, label }));
+    },
+    async action(request) {
+      const action = record(request)
+        ? app.actions.find(({ name }) => name === request.name)
+        : undefined;
+      if (!record(request) || action === undefined)
+        throw forbidden(
+          "This app has no such action for you: its file does not list it, or you may not run it",
+        );
+      const { key, fields = {} } = request;
+      if (!readableKey(key))
+        throw forbidden("Pass the key of what the action is for");
+      // The body is made here, so the app names no record, hide or target.
+      const answer = await runAction(
+        [action.name],
+        { name: action.name, body: { entity_key: key, fields } },
+        standing,
+        asks,
+        () => forbidden("This action is not listed for this app"),
+        arrived,
+      );
+      const id = answer.send_id;
+      // A record write is done; a send is still on its way.
+      if (id === undefined) return { status: "done" };
+      onSent({ id, label: action.label, key });
+      return { id, status: answer.status };
+    },
+    sent(id, signal) {
+      if (typeof id !== "string" || !SEND_ID.test(id))
+        throw forbidden("Pass the id that action answered");
+      if (!mayFollow())
+        throw tooMany("Too many asks at once. Ask every few seconds.");
+      return followed(app.actions, id, signal, mine);
     },
     token(args, signal) {
       if (!maySign())

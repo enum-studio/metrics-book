@@ -216,7 +216,7 @@ export async function runAction(
 
 // The api's own bounds, so a script's list never makes an endless address.
 const MAX_KEYS = 200;
-const readableKey = (key: unknown): key is string =>
+export const readableKey = (key: unknown): key is string =>
   typeof key === "string" &&
   key.length > 0 &&
   key.length <= 1024 &&

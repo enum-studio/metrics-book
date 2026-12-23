@@ -507,6 +507,8 @@ it("says it is loading after a moment and that the app is silent after ten secon
         onToken={heard}
         onPermissions={heard}
         onFailure={heard}
+        confirm={() => Promise.resolve(false)}
+        onSent={heard}
       />,
     );
   });

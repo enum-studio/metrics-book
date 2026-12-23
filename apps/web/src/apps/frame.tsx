@@ -9,7 +9,8 @@ import { pastArrival } from "../reports/calls";
 import { Loading } from "../shell/states";
 import { shownTheme, useShownTheme } from "../shell/theme";
 import { openBridge, type Bridge } from "./bridge";
-import { appCalls } from "./calls";
+import type { Confirm } from "../reports/calls";
+import { appCalls, type AppSend } from "./calls";
 import type { ShellApp } from "./contract";
 import { framesBlocked, reloadOnce } from "./policy";
 import { tokenCall, type TokenFailure } from "./token";
@@ -128,6 +129,10 @@ export type FrameEvents = {
   /** The api says the person holds something else than the screen was told. */
   onPermissions: () => void;
   onFailure: (failure: TokenFailure) => void;
+  /** The shell's own dialog, which every action of an app asks in. */
+  confirm: Confirm;
+  /** The app queued a send. */
+  onSent: (send: AppSend) => void;
 };
 
 /** What one frame's port answers, as whoever opens the frame builds it. */
@@ -306,6 +311,10 @@ export function AppFrame({
         },
         onNotice: (text) => {
           tell().onNotice(text);
+        },
+        confirm: (save, signal) => tell().confirm(save, signal),
+        onSent: (sent) => {
+          tell().onSent(sent);
         },
         token: tokenCall({
           name: app.name,

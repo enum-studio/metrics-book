@@ -79,6 +79,7 @@ export function viewCalls({
       pages: [...(view.links ?? [])],
       reads: [],
       records: [],
+      actions: [],
     },
     person,
     permissions: () => [view.permission],

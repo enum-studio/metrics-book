@@ -31733,7 +31733,10 @@ export interface operations {
         content: {
           "application/json": {
             apps?: {
-              actions: string[];
+              actions: {
+                label: string;
+                name: string;
+              }[];
               label: string;
               labels: {
                 [key: string]: string;

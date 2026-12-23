@@ -5,7 +5,21 @@ import { tokenCall } from "./token";
 
 const signal = new AbortController().signal;
 let pressed = false;
+const ORDER = "0b9f6c1e-3a52-4f0e-9a5d-6c1f2b7e8a10";
+const OTHER = "7d2e4b90-1c83-4a6f-b2d9-0e5a9c3f1b47";
+/** The next frames, run by hand: the gate reopens once the press has lapsed. */
+let frames: (() => void)[] = [];
+const lapse = () => {
+  pressed = false;
+  for (const run of frames.splice(0)) run();
+  pressed = true;
+};
 beforeEach(() => {
+  frames = [];
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => {
+    frames.push(run);
+    return 0;
+  });
   pressed = true;
   Object.defineProperty(navigator, "userActivation", {
     configurable: true,
@@ -17,7 +31,9 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  lapse();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "userActivation");
 });
 
@@ -28,6 +44,8 @@ function calls({ arrived = true } = {}) {
     onPath: vi.fn(),
     onUnsaved: vi.fn(),
     onNotice: vi.fn(),
+    onSent: vi.fn(),
+    confirm: vi.fn(() => Promise.resolve(true)),
   };
   const made = appCalls({
     app: {
@@ -36,6 +54,7 @@ function calls({ arrived = true } = {}) {
       labels: { see_orders: "See orders", edit_orders: "Change orders" },
       pages: ["products/[product]", "products/stock"],
       records: ["product_note"],
+      actions: [{ name: "receive_order", label: "Receive order" }],
     },
     person: "p-1",
     permissions: () => ["see_orders"],
@@ -148,10 +167,112 @@ it("takes true or false for unsaved, and nothing that reads as one", async () =>
 
 it("answers every call of a later version with one code", async () => {
   const { run } = calls();
-  for (const name of ["action", "actions", "sent"])
-    await expect(run(name, { name: "approve_order" })).rejects.toEqual(
-      refused("not_available"),
-    );
+  for (const name of ["recordList", "format", "change", "metricName"])
+    await expect(run(name, {})).rejects.toEqual(refused("not_available"));
+});
+
+const queued = () =>
+  vi.spyOn(api, "POST").mockResolvedValue({
+    data: { status: "pending", send_id: ORDER, record: null },
+    response: new Response(null),
+  });
+const receive = { name: "receive_order", key: "PO-1042" };
+
+it("runs a listed action only on a press and after the shell's dialog", async () => {
+  const post = queued();
+  const { run, confirm, onSent } = calls();
+  await expect(run("actions")).resolves.toEqual([
+    { name: "receive_order", label: "Receive order" },
+  ]);
+  for (const request of [
+    { name: "approve_order", key: "PO-1042" },
+    { name: "receive_order" },
+    { name: "receive_order", key: "" },
+    { name: "receive_order", key: "PO-1042", fields: "all" },
+    "receive_order",
+  ])
+    await expect(run("action", request)).rejects.toEqual(refused("forbidden"));
+  pressed = false;
+  await expect(run("action", receive)).rejects.toThrow("user activation");
+  pressed = true;
+  await expect(
+    calls({ arrived: false }).run("action", receive),
+  ).rejects.toThrow("user activation");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+
+  // The app names no record, hide or confirmation of its own.
+  await expect(
+    run("action", { ...receive, record_id: "r1", hide: true, confirm: "x" }),
+  ).resolves.toEqual({ id: ORDER, status: "pending" });
+  expect(confirm).toHaveBeenCalledWith(
+    { name: "receive_order", body: { entity_key: "PO-1042", fields: {} } },
+    expect.any(AbortSignal),
+  );
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
+    body: {
+      entity_key: "PO-1042",
+      fields: {},
+      press_id: expect.any(String) as unknown,
+    },
+  });
+  expect(post.mock.calls[0]?.[1]).not.toHaveProperty("body.record_id");
+  expect(onSent).toHaveBeenCalledWith({
+    id: ORDER,
+    label: "Receive order",
+    key: "PO-1042",
+  });
+  // The same press opens no second dialog.
+  await expect(run("action", receive)).rejects.toThrow("user activation");
+  expect(confirm).toHaveBeenCalledTimes(1);
+});
+
+it("sends nothing when the person closes the dialog, and says so", async () => {
+  const post = queued();
+  const { run, confirm, onSent } = calls();
+  confirm.mockResolvedValueOnce(false);
+  await expect(run("action", receive)).rejects.toEqual(refused("cancelled"));
+  expect(post).not.toHaveBeenCalled();
+  expect(onSent).not.toHaveBeenCalled();
+});
+
+it("says a record write is done", async () => {
+  vi.spyOn(api, "POST").mockResolvedValue({
+    data: { status: "done", record: { id: "r1", version: 1 } },
+    response: new Response(null),
+  });
+  const { run, onSent } = calls();
+  await expect(run("action", receive)).resolves.toEqual({ status: "done" });
+  expect(onSent).not.toHaveBeenCalled();
+});
+
+it("follows a send of a listed action, and hands over nothing from the destination", async () => {
+  const line = {
+    send_id: ORDER,
+    action: "receive_order",
+    status: "failed",
+    message: "Order PO-1042 is closed",
+    advice: "Look at it",
+    reason: "request_refused",
+  };
+  vi.spyOn(api, "GET").mockResolvedValue({
+    data: {
+      sends: [line, { ...line, send_id: OTHER, action: "approve_order" }],
+    },
+    response: new Response(null, {
+      headers: { "x-answered-for": "person:p-1:v1" },
+    }),
+  } as never);
+  const { run } = calls();
+  await expect(run("sent", ORDER)).resolves.toEqual({
+    id: ORDER,
+    action: "receive_order",
+    status: "failed",
+  });
+  // Another action's send, and one that is not in the person's list.
+  for (const id of [OTHER, "11111111-2222-4333-8444-555555555555"])
+    await expect(run("sent", id)).rejects.toEqual(refused("not_found"));
+  await expect(run("sent", "../sends")).rejects.toEqual(refused("forbidden"));
 });
 
 it("reads a listed record type, without values of the warehouse or an email address", async () => {
