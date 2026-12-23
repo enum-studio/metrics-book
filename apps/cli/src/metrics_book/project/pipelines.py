@@ -23,6 +23,7 @@ Column names are as the raw table names them, after dlt's snake_case
 normaliser, so a declaration reads the same as the warehouse.
 """
 
+import contextlib
 import math
 import re
 from collections.abc import Mapping
@@ -40,6 +41,7 @@ MAX_BYTES = 64 * 1024
 # The core secret pseudonymize hashes under; core.yml declares it.
 PSEUDONYMIZE_KEY = "PIPELINES_PSEUDONYMIZE_KEY"
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]{0,62}\Z")
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 MIB = 1024 * 1024
 
 # Each knob: its default and the range a package may set. A default of None
@@ -197,16 +199,21 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
             suggestion="Write why it is frozen, such as frozen: One-time copy of "
             "the old shop system. Remove frozen from a source that still loads.",
         )
-    copied_on = document.get("copied_on")
-    # YAML reads 2024-06-30 as a date, and a day with a time as a datetime.
-    if "copied_on" in document and type(copied_on) is not date:
-        raise PipelineSettingsError(
-            relative,
-            "copied_on",
-            str(copied_on),
-            "is the day the copy was made, as YYYY-MM-DD without quotes",
-            suggestion="Write the day, such as copied_on: 2024-06-30.",
-        )
+    copied_on = None
+    if "copied_on" in document:
+        # The strict loader leaves a day as the text it is.
+        day = document["copied_on"]
+        if isinstance(day, str) and DAY.fullmatch(day):
+            with contextlib.suppress(ValueError):  # 2024-02-31 is no day
+                copied_on = date.fromisoformat(day)
+        if copied_on is None:
+            raise PipelineSettingsError(
+                relative,
+                "copied_on",
+                day,
+                "is the day the copy was made, as YYYY-MM-DD",
+                suggestion="Write the day, such as copied_on: 2024-06-30.",
+            )
     if copied_on is not None and frozen is None:
         raise PipelineSettingsError(
             relative,

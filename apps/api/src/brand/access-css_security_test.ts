@@ -304,7 +304,9 @@ const DECISIONS: Record<string, readonly string[]> = {
     "Requested from 10.0.0.1",
     "Anyone who sent you this code gets your access.",
     DIFFERENT_NETWORK,
-    "Know who you are",
+    "Read the metrics, dimensions and data that your roles let you read",
+    "If you are an admin, also read who has access",
+    "Stay signed in without asking you again",
     "Change or delete a definition",
     "Its client ID is",
     "Deny",
@@ -415,6 +417,7 @@ describe("the access pages in Chromium", () => {
       "/rendered/device-review": deviceReviewPage(
         {
           ...access,
+          scopes: ["metrics:read", "offline_access"],
           person,
           client: { id: "cli", name: "Metrics Book CLI" },
           userCode: "BCDFGHJK",
