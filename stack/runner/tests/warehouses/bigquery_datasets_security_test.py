@@ -119,7 +119,7 @@ def test_a_dataset_somebody_else_can_reach_is_refused_before_any_is_made(
         warehouse.prepare_datasets(RUN, ["intermediate", "staging"], ["raw_shop"])
     assert caught.value.code == "publish_foreign_marts"
     assert name in str(caught.value)
-    assert "Its rows stay" in str(caught.value.suggestion)
+    assert "changes no row" in str(caught.value.suggestion)
     assert "delete" not in str(caught.value)
     assert warehouse.cloud.writes() == []
 

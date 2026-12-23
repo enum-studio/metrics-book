@@ -352,14 +352,15 @@ class CloudBuildWarehouse:
 
     def _kept_runs(self) -> set[str]:
         """The runs whose datasets stay: the served one and each one a rollback can
-        go to. Where nothing is served though runs were published, the serving
-        volume is new or not mounted, and each published run's stays until a person
-        has a run built in full and published (_to_copy)."""
+        go to. Where the server does not serve the run that was published last, its
+        volume is new, not mounted or from an older backup. A dataset may then hold
+        the only copy of rows, so each published run's stays until the next publish."""
         current, kept = self.serve.served_generations()
-        if current is not None:
-            return {current, *kept}
-        published = replay_publications(self.build.confirm_prune_locks())
-        return {*kept, *(run.run_id for run in published)}
+        published = [
+            run.run_id for run in replay_publications(self.build.confirm_prune_locks())
+        ]
+        runs = {*kept, *([] if current is None else [current])}
+        return runs if published[:1] == [current] else {*runs, *published}
 
     def fill_lake(self, context: JobContext, manifest_path: Path) -> None:
         """After dbt's tests: the lake restored from the served generation, this

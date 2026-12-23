@@ -357,6 +357,30 @@ def test_a_lost_serving_volume_never_costs_the_old_rows(
     assert not kept & shop.cloud.runs()
 
 
+def test_a_server_from_an_older_backup_drops_no_newer_run(
+    shop: Shop, tmp_path: Path
+) -> None:
+    shop.cloud.source([(1, "ann")])
+    first = shop.run()
+    for name in ("marts", "anfra_config"):
+        shutil.copytree(tmp_path / name, tmp_path / "backup" / name)
+    shop.cloud.source([(2, "bo")])
+    newest = shop.run()
+    for name in ("marts", "anfra_config"):
+        shutil.rmtree(tmp_path / name)
+        shutil.copytree(tmp_path / "backup" / name, tmp_path / name)
+    assert shop.context().warehouse.current_run() == first
+    shutil.rmtree(shop.cloud.folder / run_schema(first))
+    # Only the newest run's dataset still has order 1 and order 2.
+    shop.failed(WarehouseRefusal)
+    shop.context().warehouse.prune_published()
+    assert run_schema(newest) in shop.cloud.runs()
+    # What a person decides then is published, and clears the rest away.
+    shop.publish(shop.build(full_refresh=True))
+    shop.context().warehouse.prune_published()
+    assert run_schema(newest) not in shop.cloud.runs()
+
+
 def test_a_project_without_incremental_marts_starts_over_on_a_new_volume(
     shop: Shop, tmp_path: Path
 ) -> None:

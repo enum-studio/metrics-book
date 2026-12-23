@@ -85,7 +85,7 @@ If the served dataset has lost such a mart, or if nothing is served though runs 
 It refuses before the load where a run built the same commit before.
 A person then restores what is missing, or runs with `full_refresh`.
 The dataset of a run goes when its sealed generation does, and a failed run's goes when the next build starts.
-Where nothing is served though runs were published, as with a lost volume, their datasets stay until another run is published.
+Where the server does not serve the run published last, as with a lost volume or an older backup, every published run's dataset stays until another run is published.
 Revisit the copy when a project's kept copies cost more than its queries.
 
 ## Turn JIT off on the stack's Postgres

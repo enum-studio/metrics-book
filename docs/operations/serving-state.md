@@ -370,15 +370,16 @@ sources no longer hold would be gone.
 | `build.served_mart_missing` on `args.full_refresh`, just after the project moved from `duckdb` | BigQuery has no marts yet | Run the chain with `{"full_refresh": true}` |
 | The same, later | The table or the dataset was deleted, or the server was restored to a run whose dataset is gone | Restore the table or the dataset in BigQuery, which keeps it for seven days by default |
 | `build.served_mart_missing` on `MARTS_URI` | Nothing is served though runs were published: a volume is new or not mounted | Mount or restore the marts volume and `anfra_config`. The datasets of the published runs stay until another run is published |
-| `publish_foreign_marts`, "must hold the configured owner alone" | Somebody was added to the dataset's access list | Remove the entry in BigQuery. No row is lost |
+| `publish_foreign_marts`, "must hold the configured owner alone" | Somebody was added to the dataset's access list, or the stack got another service account | Make the configured service account the only entry, as OWNER. That changes no row. If another entry could write, look at the rows first: a changed one goes into every later number |
 
 `{"full_refresh": true}` ends the first three. A person decides it: it builds **every**
 incremental model from nothing. A mart with `full_refresh: false` in its config keeps
 its rows, so if its own table is missing, that setting has to go first.
 
-**When a volume is gone for good, save the old rows before that run.** The dataset
-`marts__<run>` of the last published run may hold the only copy, and it is dropped once
-another run is published. The refusal names the dataset and the marts. Copy those tables
+**When a volume is gone for good, or came back from an older backup, save the old rows
+before that run.** The dataset `marts__<run>` of the last published run may hold the only
+copy. It stays while the server serves another run than the one published last, and is
+dropped once another run is published. The refusal names the dataset and the marts. Copy those tables
 in BigQuery into a dataset of your own, with a name that does not start with `marts__`.
 The core never touches it. Then run with `{"full_refresh": true}`, and bring the rows
 back with a source that reads your copy.

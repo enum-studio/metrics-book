@@ -5,6 +5,7 @@ import datetime
 import os
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
@@ -145,6 +146,9 @@ def test_each_mart_is_one_bounded_query_that_names_its_columns(copier: Copier) -
     assert copier.saw["streams"] == 2
     # The table holds 1000 bytes, and BigQuery bills a query for 10 MiB or more.
     assert copier.reserved == [10 * 1024**2]
+    copier.reserved.clear()
+    copier.copy(replace(orders(0), logical_bytes=10 * 1024**2 + 7))
+    assert copier.reserved == [10 * 1024**2 + 7]
 
 
 def test_a_mart_is_never_held_whole(copier: Copier) -> None:

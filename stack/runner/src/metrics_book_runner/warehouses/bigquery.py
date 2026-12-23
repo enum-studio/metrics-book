@@ -667,8 +667,10 @@ class BigQueryWarehouse(PruningWarehouse):
             value=self.project,
             rule=f"The access list of the {dataset} dataset must hold the configured "
             "owner alone.",
-            suggestion=f"Remove every other entry from the access list of {dataset} "
-            "in BigQuery. Its rows stay as they are.",
+            suggestion=f"In BigQuery, make the configured service account the only "
+            f"entry in the access list of {dataset}, as OWNER. That changes no row. If "
+            "another entry could write, look at the rows first: a changed one goes "
+            "into every later number.",
         )
 
     def _refuse_unless_owned(

@@ -407,6 +407,9 @@ starts that the lake's disk has room for the bytes it will write.
   `prepare_lake`, before D3's copies. The prune job is a chain's last, so a chain that
   fails each night never reaches it, and each failed run would leave one more copy of
   every incremental mart.
+- **When the server is behind.** After a restore from an older backup, or with a new
+  volume, the server does not serve the run that was published last. Every published
+  run's dataset then stays until the next publish: one may hold the only copy of rows.
 - **Whose.** Today's labels and owner say "a Metrics Book run", not whose. Two stacks
   with one service account and project, such as a laptop beside production, would each
   see the other's datasets as leftovers and delete them. The labels gain an installation
@@ -729,7 +732,7 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
 - Column and policy tag lineage run their full set of cases on `duckdb` and on `bigquery`,
   because BigQuery's SQL is then what decides a tag.
 - A dataset with a foreign reader or writer is refused before anything is read from it or
-  built into it, and a raw dataset the core made can be read by the owner alone.
+  built into it, and a raw dataset the core made has the owner alone in its access list.
 - `marts_copy` has no credential in its environment, and does not start while a process of
   a project step is alive.
 - Each type of D6 with a null, and each refused one, in `mb check` and in the step.
