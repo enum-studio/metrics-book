@@ -969,16 +969,21 @@ it("opens the page of what a column names, by the key beside it", async () => {
   expect(document.querySelector("tr.link-card")).toBeNull();
 });
 
-it.each<[string, Inputs]>([
+const REGION = { name: "region", dimension: "late_orders.region", value: "n" };
+it.each<[string, typeof REGION | null, Inputs]>([
   [
-    "row",
+    "a row names",
+    null,
     {
       link: "customers/[customer]",
       columns: [{ metric: "total", dataset: "shop" }],
     },
   ],
+  // On a page of one region the rows are records, so only the column's link
+  // says they are customers: by its own key each order would be a row.
   [
-    "column",
+    "a column names, on an entity page",
+    REGION,
     {
       columns: [
         { dimension: "late_orders.customer_id", link: "customers/[customer]" },
@@ -987,8 +992,8 @@ it.each<[string, Inputs]>([
     },
   ],
 ])(
-  "opens the customer a %s names, never the order that is the primary key",
-  async (_name, inputs) => {
+  "opens the customer %s, never the order that is the primary key",
+  async (_name, parameter, inputs) => {
     const table: Inputs = { rows: "late_orders.customer_id", ...inputs };
     // The answer comes through the table's own query, which picks the key.
     const answers = vi.fn((request: Request) =>
@@ -1037,10 +1042,11 @@ it.each<[string, Inputs]>([
       vi.spyOn(api, "POST").mockImplementation(answered(POST)),
     ];
     const read = await new QueryClient()
-      .query(tableQuery(table, FILTERS, null, undefined, "person:viewer"))
+      .query(tableQuery(table, FILTERS, parameter, undefined, "person:viewer"))
       .finally(() => {
         for (const call of calls) call.mockRestore();
       });
+    expect(read.key).toBe("late_orders.customer_id");
     await showTables([table], () => ({
       ...answerOf(read.rows),
       key: read.key,

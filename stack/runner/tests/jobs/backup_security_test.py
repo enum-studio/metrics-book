@@ -2158,6 +2158,12 @@ def test_compose_hba_confines_every_login_to_its_database(server: Database) -> N
     service = yaml.safe_load((REPOSITORY / "stack/compose.yml").read_text())[
         "services"
     ]["postgres"]
+    # Compose fills in each setting's default; docker run would hand Postgres
+    # the variable's text, which it refuses to start with.
+    command = [
+        re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", part) for part in service["command"]
+    ]
+    assert not [part for part in command if "$" in part]
     name = container_name() + "_hba"
     docker(
         "run",
@@ -2173,7 +2179,7 @@ def test_compose_hba_confines_every_login_to_its_database(server: Database) -> N
         ),
         f"--volume={INIT_SCRIPTS}:/docker-entrypoint-initdb.d:ro",
         service["image"],
-        *service["command"],
+        *command,
     )
     try:
         target = Database(name, published_port(name))

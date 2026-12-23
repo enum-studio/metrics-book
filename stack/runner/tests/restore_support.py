@@ -2150,7 +2150,9 @@ def main() -> None:
                 "--ambient-caps=-all",
                 "--",
             ]
-            executable, arguments = wrapped[4], wrapped[4:]
+            # Then choom, so the kernel kills a step before the worker.
+            assert wrapped[4:8] == ["/usr/bin/choom", "-n", "1000", "--"]
+            executable, arguments = wrapped[8], wrapped[8:]
             assert private_line not in str(arguments)
             assert isinstance(environment, dict)
             assert set(environment) <= {

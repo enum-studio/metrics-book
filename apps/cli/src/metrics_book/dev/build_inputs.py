@@ -160,9 +160,13 @@ def uncommitted_inputs(
         # files, and marks that hide a changed file (skip-worktree).
         index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
 
+        # A new index holds no file times, so git must compare the contents: with
+        # this setting off, diff names every file of a clean checkout.
+        refresh = ("-c", "diff.autoRefreshIndex=true")
+
         def git(*arguments: str) -> str:
             return executor.capture(
-                ["git", "--literal-pathspecs", *arguments], root, index
+                ["git", "--literal-pathspecs", *refresh, *arguments], root, index
             )
 
         git("read-tree", commit)

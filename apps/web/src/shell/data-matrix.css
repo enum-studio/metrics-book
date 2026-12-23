@@ -61,16 +61,8 @@
     border: 0;
   }
 
-  .data-matrix tbody tr:not(:hover) {
+  .data-matrix tbody tr {
     background: var(--mb-surface);
-  }
-
-  .data-matrix tbody tr:hover {
-    background: color-mix(
-      in srgb,
-      var(--mb-ink) var(--mb-state-hover),
-      var(--mb-surface)
-    );
   }
 
   .data-matrix tbody tr > :is(th, td) {

@@ -254,6 +254,17 @@ def test_the_checkouts_own_index_is_left_as_it_was(
     assert git(project, "ls-files", "--stage") == before
 
 
+def test_a_git_that_never_refreshes_its_index_still_compares_the_contents(
+    project: Path, executor: FakeExecutor
+) -> None:
+    git(project, "config", "diff.autoRefreshIndex", "false")
+    assert build()[0] == 0
+
+    executor.calls.clear()
+    write(MODEL)(project)
+    assert refused_files(executor) == [MODEL]
+
+
 def test_a_long_list_is_cut_in_the_sentence_and_whole_in_the_details(
     project: Path, executor: FakeExecutor
 ) -> None:
