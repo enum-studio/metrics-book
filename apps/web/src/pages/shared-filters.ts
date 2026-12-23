@@ -22,8 +22,9 @@ export const SHARED_FILTERS_KEY = "mb-shared-filters";
 /**
  * Which clearing the shared filters stand after: new in localStorage each time
  * they are cleared, and in each tab's sessionStorage beside the copy it holds. A
- * tab's copy with another one is from before, and counts as not there, so one
- * sign-out clears every tab, a sleeping, restored or duplicated one too.
+ * tab's copy with another one, or where either is missing, is from before, and
+ * counts as not there, so one sign-out clears every tab, a sleeping, restored or
+ * duplicated one too.
  */
 export const SHARED_CLEARED_KEY = "mb-shared-cleared";
 /**
@@ -72,14 +73,31 @@ const clearing = (store: Store | undefined) => {
 };
 
 /** What this tab holds as stored; null when it has not looked since the last clearing. */
-const heldText = ({ tab, last }: SharedStores) =>
-  clearing(tab) === clearing(last)
+const heldText = ({ tab, last }: SharedStores) => {
+  const now = clearing(last);
+  return now !== null && clearing(tab) === now
     ? (tab?.getItem(SHARED_FILTERS_KEY) ?? null)
     : null;
+};
 
-/** Says that what the tab holds was stored after the last clearing. */
-function markHeld({ tab, last }: SharedStores) {
-  const now = clearing(last);
+/** Puts a new clearing in place and returns it; none where it does not fit. */
+function newClearing(last: Store | undefined): string | null {
+  try {
+    // Not `randomUUID`, which a site served without TLS does not have.
+    const now = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    last?.setItem(SHARED_CLEARED_KEY, now);
+    return last === undefined ? null : now;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Says after which clearing the tab's copy was read. That is taken before the
+ * copy is, so one that comes in between makes it old. With none the copy counts
+ * for nothing.
+ */
+function markHeld(tab: Store | undefined, now: string | null) {
   if (now === null) tab?.removeItem(SHARED_CLEARED_KEY);
   else tab?.setItem(SHARED_CLEARED_KEY, now);
 }
@@ -129,6 +147,7 @@ export function readShared(
 ): SharedFilters {
   if (person === undefined) return {};
   const { tab, last } = stores;
+  const now = clearing(last) ?? newClearing(last);
   let unread = true;
   try {
     const held = heldText(stores);
@@ -149,7 +168,7 @@ export function readShared(
       SHARED_FILTERS_KEY,
       none ? NONE : (last?.getItem(SHARED_FILTERS_KEY) ?? NONE),
     );
-    markHeld(stores);
+    markHeld(tab, now);
   } catch {
     // Full or blocked storage: the tab reads the last made again.
   }
@@ -199,6 +218,7 @@ export function writeShared(
   stores: SharedStores = browserStores(),
 ) {
   const { tab, last } = stores;
+  const now = clearing(last) ?? newClearing(last);
   writeEntry(SHARED_FILTERS_KEY, next, person, last);
   // Taken out first: where the new one does not fit, one from before a clearing
   // must not stand to be marked as current.
@@ -207,7 +227,7 @@ export function writeShared(
   try {
     if (person !== undefined && Object.keys(next).length === 0)
       tab?.setItem(SHARED_FILTERS_KEY, NONE);
-    markHeld(stores);
+    markHeld(tab, now);
   } catch {
     // Blocked storage: nothing was held.
   }
@@ -243,16 +263,12 @@ function writeEntry(
  * here, and its next read writes over it.
  */
 export function clearShared(stores: SharedStores = browserStores()) {
-  writeShared({}, undefined, stores);
-  try {
-    // Not `randomUUID`, which a site served without TLS does not have.
-    stores.last?.setItem(
-      SHARED_CLEARED_KEY,
-      crypto.getRandomValues(new Uint32Array(4)).join("-"),
-    );
-  } catch {
-    // Blocked storage: no tab has a last choice to start from.
-  }
+  for (const store of [stores.last, stores.tab])
+    // The clearing goes out too: where a new one does not fit, no tab's copy
+    // may stand beside the old.
+    for (const key of [SHARED_FILTERS_KEY, SHARED_CLEARED_KEY])
+      writeEntry(key, {}, undefined, store);
+  newClearing(stores.last);
   writeEntry(LAST_ENTITIES_KEY, {}, undefined, stores.last);
 }
 

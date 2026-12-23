@@ -39,12 +39,12 @@ const CODE_ID = "mb-page-code";
 
 /**
  * The shared filters the app will read here (`sharedText`): the tab's own, unless
- * they were cleared since, or the last made in any.
+ * they were cleared since or nothing says they were not, or the last made in any.
  */
 const sharedText = () => {
+  const cleared = localStorage.getItem(SHARED_CLEARED_KEY);
   const own =
-    sessionStorage.getItem(SHARED_CLEARED_KEY) ===
-    localStorage.getItem(SHARED_CLEARED_KEY)
+    cleared !== null && sessionStorage.getItem(SHARED_CLEARED_KEY) === cleared
       ? sessionStorage.getItem(SHARED_FILTERS_KEY)
       : null;
   return (own ?? localStorage.getItem(SHARED_FILTERS_KEY)) || null;

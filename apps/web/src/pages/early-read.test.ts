@@ -238,6 +238,8 @@ it.each([
   [
     "shared filters the tab alone holds",
     () => {
+      localStorage.setItem(SHARED_CLEARED_KEY, "now");
+      sessionStorage.setItem(SHARED_CLEARED_KEY, "now");
       sessionStorage.setItem(SHARED_FILTERS_KEY, '{"p-1":{}}');
     },
   ],
@@ -514,20 +516,27 @@ it.each([
       SHARED_FILTERS_KEY,
       JSON.stringify({ person: "p-1", values: { period: "last_7_days" } }),
     );
+    localStorage.setItem(SHARED_CLEARED_KEY, "now");
+    sessionStorage.setItem(SHARED_CLEARED_KEY, "now");
     sessionStorage.setItem(SHARED_FILTERS_KEY, held);
     carry();
     expect(await boot()).toMatchObject({ body: FIRST_BODY });
   },
 );
 
-it("reads no filters a tab held before they were cleared in another, as the app does", async () => {
+it.each([
+  ["before they were cleared in another", "now", "later"],
+  ["with nothing left to say when they were cleared", null, null],
+  ["where the last clearing found no room", "now", null],
+])("reads no filters a tab held %s, as the app does", async (_, held, last) => {
   window.history.replaceState(null, "", `/pages/${PATH}`);
   vi.stubGlobal("fetch", () => Promise.resolve(stream()));
   sessionStorage.setItem(
     SHARED_FILTERS_KEY,
     JSON.stringify({ person: "p-1", values: { period: "last_7_days" } }),
   );
-  localStorage.setItem(SHARED_CLEARED_KEY, "later");
+  if (held !== null) sessionStorage.setItem(SHARED_CLEARED_KEY, held);
+  if (last !== null) localStorage.setItem(SHARED_CLEARED_KEY, last);
   expect(sharedNow()).toBeNull();
   carry();
   expect(await boot()).toMatchObject({ body: FIRST_BODY });

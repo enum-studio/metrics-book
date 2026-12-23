@@ -50,6 +50,7 @@ moves to anfra 0.28.0.
 **Changed**
 
 - A filter a reader sets follows them from page to page in the same tab, and no longer changes a page open in another tab. A new tab starts from the choice made last.
+- When a session ends under an open screen, sign-in returns to the page without what its address held after the path. Someone else who signs in there no longer opens the page with the last reader's filters. The same reader gets a page's filters back; rows they had opened are closed. A shared link opened without a session keeps its filters.
 - Back opens a screen where the reader left it. A list's own scroll is put back too, so the row they opened is in view again. It opened at the top.
 - A row lights up under the pointer only where a click anywhere on it opens something. Every row did, in tables, lists and the profit and loss.
 - The rows behind a number on an entity page name the entity, such as Customer: Nordlys. They gave its key.

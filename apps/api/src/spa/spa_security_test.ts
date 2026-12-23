@@ -133,6 +133,8 @@ const SCREENS = [
   "/questions/0a1b2c3d-0000-4000-8000-000000000002",
   "/reports",
   "/reports/executive/flash",
+  // A link with filters, as one reader shares it with another.
+  "/pages/sales/overview?country=%5B%22DK%22%5D&period=last_month",
   "/book",
   "/book/areas/sales",
   "/guides",
