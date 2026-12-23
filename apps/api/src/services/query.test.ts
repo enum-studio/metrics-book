@@ -2087,7 +2087,7 @@ it("claims no missed filter where a metric lists rows beside a breakdown", async
       ).warnings.map(({ code }) => code);
     expect(await codes("")).toContain("filter_not_applied");
     const beside = await codes(
-      "dimensions { fct_orders_base__orders.shipping_country_code }",
+      "dimensions { dim_customers_base__customers.customer_country_code }",
     );
     expect(beside).toContain("warnings_not_checked");
     expect(beside).not.toContain("filter_not_applied");
