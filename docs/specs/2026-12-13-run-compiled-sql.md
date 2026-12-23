@@ -265,7 +265,8 @@ Each `compiled_sql` row carries an HMAC-SHA256, as `kept_answer` does
   past keys. The MAC is checked before any `memory.set` from Postgres: the
   boot preload, a read on a miss, and anything `keptUnread` feeds. A row
   whose MAC fails is a miss: it is deleted, never proved, and the api
-  compiles afresh. Without a masking key no row is read back at all.
+  compiles afresh. The delete names the row version it read (`xmin`), so one
+  that lands late cannot take the row written since. Without a masking key no row is read back at all.
 - **Writes.** The `on conflict` upsert also sets `mac`, `columns` and
   `data_source`, and `api_rw`'s column `UPDATE` grant widens to match.
 - **Migration.** `mac`, `data_source` and `columns` on `compiled_sql`. Old
