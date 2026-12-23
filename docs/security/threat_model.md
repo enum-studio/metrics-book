@@ -9172,9 +9172,11 @@ core design approval supplies no project recipient approval.
   refused and the lock keeps every pin. The diff in a terminal shows control,
   format and invisible characters as escapes, and only a newline ends a line;
   `--json` escapes them itself, and a refusal escapes a name from the archive.
-  An archive with two names that a Mac would store as one is refused. A file
-  that is neither Markdown nor UTF-8 text is named as a binary file that
-  differs, without its content.
+  An archive with two names that a Mac would store as one is refused, and so is
+  a skill whose links a copy would follow in a circle or past the size limit of
+  an archive. A file with a byte that is not UTF-8 is shown with that byte as
+  an escape. Only a file that also holds a NUL byte, and is not Markdown, is
+  named as a binary file to open before the pin, without its content.
 - `mb check --all` runs gitleaks (secrets, tree and history), osv-scanner
   (every lockfile format in the pinned scanner's lockfile preset, and
   `pipelines/requirements.lock` read as requirements), trivy (`trivy config .`

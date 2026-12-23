@@ -165,15 +165,30 @@ def test_a_skill_that_cannot_be_copied_is_refused_by_its_name(
         diff_against_newest(lock.sources[0], placements, upstream)
 
 
-def test_a_markdown_file_that_is_not_text_is_still_shown(
-    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("SKILL.md", b"\xffhidden\n"),
+        ("SKILL.md", b"\x00\xffhidden\n"),
+        ("run.sh", b"\xffhidden\n"),
+        ("run.sh", b"\x00hidden\n"),
+        ("notes.mdx", b"\xffhidden\n"),
+    ],
+)
+def test_a_text_file_with_a_stray_byte_is_still_shown(
+    upstream: LocalUpstream,
+    lock: Lock,
+    placements: list[Placement],
+    name: str,
+    content: bytes,
 ) -> None:
-    (upstream.base / REPO / SKILL / "SKILL.md").write_bytes(b"run\n\xffhidden\n")
+    (upstream.base / REPO / SKILL / name).write_bytes(content)
     upstream.commit(REPO, {})
 
     result = diff_against_newest(lock.sources[0], placements, upstream)
 
-    assert "+\\xffhidden\n" in result.diff
+    assert "hidden\n" in result.diff
+    assert "Binary file" not in result.diff
 
 
 def test_only_a_newline_ends_a_line_of_the_diff_and_a_file_name_stays_on_one(
@@ -201,7 +216,10 @@ def test_a_file_that_is_not_text_is_reported_as_differing(
 
     result = diff_against_newest(lock.sources[0], placements, upstream)
 
-    assert f"Binary file {INSTALLED}/logo.bin differs\n" in result.diff
+    assert (
+        f"Binary file {INSTALLED}/logo.bin differs: open it before you pin\n"
+        in result.diff
+    )
 
 
 def test_a_skill_the_newest_commit_no_longer_has_stops_the_update(

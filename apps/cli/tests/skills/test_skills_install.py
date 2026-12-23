@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from skills_support import CraftedUpstream, LocalUpstream, link, write_archive
 
+from metrics_book.skills import install as skills_install
 from metrics_book.skills.errors import LockError, SkillsError, UnsafeArchiveError
 from metrics_book.skills.install import install, plan_placements
 from metrics_book.skills.lock import Lock, parse_lock
@@ -180,6 +181,63 @@ def test_a_link_leading_out_of_its_skill_is_refused_naming_skill_and_link(
         install(plan_placements(locked(upstream), "core"), root, crafted)
 
     assert not (root / ".claude/skills/query").exists()
+
+
+@pytest.mark.parametrize(
+    "links",
+    [
+        {"a": "."},
+        {"deep/a": ".."},
+        {"one/a": "../two", "two/b": "../one"},
+        {"one/a": "../two", "one/b": "../two", "two/a": "../three"},
+    ],
+    ids=["its own folder", "a folder above", "each other", "a chain"],
+)
+def test_links_a_copy_would_follow_again_are_refused(
+    upstream: LocalUpstream, root: Path, tmp_path: Path, links: dict[str, str]
+) -> None:
+    crafted = CraftedUpstream(
+        write_archive(
+            tmp_path / "evil.tar.gz",
+            {
+                "repo-abc/skills/query/SKILL.md": "fine\n",
+                "repo-abc/skills/query/three/c.md": "fine\n",
+                **{
+                    f"repo-abc/skills/query/{name}": link(tarfile.SYMTYPE, target)
+                    for name, target in links.items()
+                },
+            },
+            commit=upstream.newest_sha(DUCKDB),
+        )
+    )
+
+    with pytest.raises(UnsafeArchiveError, match="itself holds a link to a folder"):
+        install(plan_placements(locked(upstream), "core"), root, crafted)
+
+    assert not (root / ".claude/skills/query").exists()
+
+
+def test_a_skill_that_grows_past_the_limit_when_copied_is_refused(
+    upstream: LocalUpstream,
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(skills_install, "MAX_UNPACKED_BYTES", 40_000)
+    members = {
+        f"repo-abc/skills/query/{index}.md": link(tarfile.SYMTYPE, "SKILL.md")
+        for index in range(4)
+    }
+    crafted = CraftedUpstream(
+        write_archive(
+            tmp_path / "evil.tar.gz",
+            {"repo-abc/skills/query/SKILL.md": "x" * 9_000, **members},
+            commit=upstream.newest_sha(DUCKDB),
+        )
+    )
+
+    with pytest.raises(UnsafeArchiveError, match="with its links followed"):
+        install(plan_placements(locked(upstream), "core"), root, crafted)
 
 
 def test_a_refusal_shows_a_name_from_the_archive_with_its_control_characters_escaped(

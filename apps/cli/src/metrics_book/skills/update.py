@@ -81,12 +81,10 @@ def _diff_folders(pinned: Path, fresh: Path, label: Path) -> str:
             change = "removed" if new is None else "added"
             diff.append(f"Empty file {shown} is {change}\n")
             continue
-        try:
-            old_lines = _lines(old, name)
-            new_lines = _lines(new, name)
-        except UnicodeDecodeError:
-            diff.append(f"Binary file {shown} differs\n")
+        if _is_binary(old, name) or _is_binary(new, name):
+            diff.append(f"Binary file {shown} differs: open it before you pin\n")
             continue
+        old_lines, new_lines = _lines(old), _lines(new)
         if old_lines == new_lines:
             diff.append(f"{shown} differs in bytes that are not text\n")
         diff.extend(
@@ -112,12 +110,25 @@ def _files(folder: Path) -> dict[str, tuple[bytes, bool]]:
     }
 
 
-def _lines(content: bytes | None, name: str) -> list[str]:
-    # An agent reads a Markdown file whatever its bytes, so it is always shown.
-    errors = "backslashreplace" if name.lower().endswith(".md") else "strict"
+def _is_binary(content: bytes | None, name: str) -> bool:
+    """Whether a file is named and not shown: only one that is no kind of text.
+
+    A script runs with a stray byte in it and an agent reads Markdown whatever
+    its bytes, so neither may leave the review for one.
+    """
+    if not content or b"\0" not in content or name.lower().endswith(".md"):
+        return False
+    try:
+        content.decode()
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def _lines(content: bytes | None) -> list[str]:
     # Only a newline ends a line: str.splitlines also splits at a carriage return
     # and at Unicode's separators, which would hide them from the reader.
-    text = "" if content is None else content.decode(errors=errors)
+    text = "" if content is None else content.decode(errors="backslashreplace")
     lines = [f"{line}\n" for line in text.split("\n")]
     lines[-1] = lines[-1][:-1]
     if not lines[-1]:
