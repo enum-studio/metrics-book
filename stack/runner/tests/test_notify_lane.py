@@ -134,6 +134,14 @@ def test_work_names_the_app_the_title_and_its_day_with_the_way_to_it() -> None:
     assert "Due" not in slack
 
 
+def test_work_takes_no_place_from_an_alert_however_the_items_come() -> None:
+    long = WORK | {"title": "x" * 140, "label": "L" * 200}
+    notice = {"withheld": True, "link": "/catalog/metrics/shop/sales"}
+    text, _ = message([long] * 15 + [notice], "https://metrics.example")
+    assert text.startswith("open Metrics Book to see it\n")
+    assert "more notifications in this digest." in text
+
+
 def test_work_goes_without_a_link_while_the_apps_are_not_served() -> None:
     text, _ = message(
         [WORK],

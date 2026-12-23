@@ -96,6 +96,23 @@ begin
   return jsonb_build_object('batch_id',handle,'count',claimed);
 end $$;
 --> statement-breakpoint
+create or replace function public.notification_delivery_approve(handle uuid, permitted uuid[]) returns void
+language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
+begin
+  -- NULL abandons a failed policy or audit decision. An empty array approves links only.
+  if cardinality(permitted)>16 or exists (
+    select id from unnest(permitted) id group by id having id is null or count(*)<>1
+  ) or exists (
+    select unnest(permitted) except select notification_id from (
+      select notification_id from public.notification_delivery
+      where batch_id=handle and status='sending' order by notification_id limit 16
+    ) detail
+  ) then raise exception 'notification authority outside batch'; end if;
+  update public.notification_delivery set review_pending=false,allowed_ids=permitted
+    where batch_id=handle and review_pending and status='sending'
+      and attempted_at>clock_timestamp()-interval '10 seconds';
+end $$;
+--> statement-breakpoint
 create or replace function public.notification_delivery_release(handle uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare anchor public.notification_delivery; setting public.notification_setting; address text; items jsonb; reviewed_ids uuid[]; eligible_count bigint; current_revision bigint; observed timestamptz=clock_timestamp();
@@ -215,7 +232,7 @@ begin
     'items',coalesce(items,'[]'::jsonb),'count',eligible_count);
 end $$;
 --> statement-breakpoint
-DROP FUNCTION public.app_work_tell(uuid,text,text,text[],text[],integer,uuid);
+DROP FUNCTION public.app_work_tell(uuid,boolean,text,text,text[],text[],integer,integer,uuid);
 --> statement-breakpoint
 DROP FUNCTION public.app_work_waiting(text,jsonb);
 --> statement-breakpoint

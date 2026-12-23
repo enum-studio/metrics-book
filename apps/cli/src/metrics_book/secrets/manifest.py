@@ -246,6 +246,7 @@ PROJECT_RESERVED_NAMES = (
     "MB_APP_SERVER_READS_PER_MINUTE",
     # What an app's work may take, likewise: calls, open pieces and messages.
     *("MB_APP_WORK_PER_MINUTE", "MB_APP_OPEN_WORK", "MB_APP_MESSAGES_PER_DAY"),
+    "MB_APP_MESSAGES_PER_DAY_TOTAL",
     # The operator's caps on a public demo's reads, set the same way.
     *("MB_DEMO_PAGE_READS", "MB_DEMO_REQUESTS_PER_MINUTE"),
     "MB_DEMO_QUERIES_PER_MINUTE",

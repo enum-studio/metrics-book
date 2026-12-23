@@ -113,6 +113,7 @@ NOT_SECRETS = {
     "MB_APP_WORK_PER_MINUTE": "how many pieces of work one app may set or end",
     "MB_APP_OPEN_WORK": "how many pieces of work one app may have open",
     "MB_APP_MESSAGES_PER_DAY": "how many messages a day one person gets from one app",
+    "MB_APP_MESSAGES_PER_DAY_TOTAL": "how many messages a day one app sends in all",
     "ANONYMOUS_DISK_PATH": "the filesystem sampled by anonymous admission",
     "DOCS_DIR": "the folder the api serves bundled documentation from",
     "ANFRA_URL": "anfra's address on the internal query network",

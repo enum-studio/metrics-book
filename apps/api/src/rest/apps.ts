@@ -181,15 +181,38 @@ function workRoutes(
     return credentialRefusal(c, principal) ?? crossSite(c) ?? next();
   };
   const noStore = { "cache-control": "no-store" };
+  // Stands before every check of what was sent, so a malformed call is counted too.
+  const counted =
+    (operation: "set_app_work" | "end_app_work" | "list_app_people") =>
+    async (c: Context<RestEnv>, next: () => Promise<void>) => {
+      const { name = "", work: kind = "", key = "" } = c.req.param();
+      try {
+        await work.admit(
+          c.get("principal"),
+          c.get("requestId"),
+          operation,
+          name,
+          operation === "list_app_people"
+            ? { permission: c.req.query("permission") ?? "" }
+            : { work: kind, key },
+        );
+      } catch (refused) {
+        return answer(c, () => {
+          throw refused;
+        });
+      }
+      return next();
+    };
   routes.put(
     "/apps/:name/work/:work/:key",
     signedIn,
+    counted("set_app_work"),
     describe(
       "set_app_work",
       {
         summary: "Say that something waits for an app's people",
         description:
-          "For the app's own server, with the key of the service account apps/<name>.yml names. The key is the app's own name for the piece, such as an order's number; setting an open one again updates it. for is up to 50 people by id, or everyone who holds a permission, narrowed by where to those whose assigned values match. A person sees it only if they also hold the permission of what it opens and of the screen its work stands on. The answer never says whether a named person exists. 409 app_work_limit means the app has too many open pieces.",
+          "For the app's own server, with the key of the service account apps/<name>.yml names. The key is the app's own name for the piece, such as an order's number; setting an open one again updates it. for is up to 50 people by id, or everyone who holds a permission, narrowed by where to those whose assigned values match. A person sees it only if they also hold the permission of what it opens and of the screen its work stands on. The title is one line of plain text without a web address. The answer never says whether a named person exists. 409 app_work_limit means the app has too many open pieces.",
       },
       appWorkAnswer,
     ),
@@ -219,6 +242,7 @@ function workRoutes(
   routes.delete(
     "/apps/:name/work/:work/:key",
     signedIn,
+    counted("end_app_work"),
     describe(
       "end_app_work",
       {
@@ -249,6 +273,7 @@ function workRoutes(
   routes.get(
     "/apps/:name/people",
     signedIn,
+    counted("list_app_people"),
     describe(
       "list_app_people",
       {

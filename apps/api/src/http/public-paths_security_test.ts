@@ -128,6 +128,7 @@ const deps = {
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
   appReads: { read: unreachable },
   appWork: {
+    admit: unreachable,
     set: unreachable,
     end: unreachable,
     people: unreachable,

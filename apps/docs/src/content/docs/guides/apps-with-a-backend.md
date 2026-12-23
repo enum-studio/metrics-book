@@ -289,6 +289,8 @@ This writes the dbt source, a staging model, a mart with a contract, the semanti
 
 A true or false column gets `is_` in front, a day ends in `_date`, and a moment ends in `_timestamp` and is in UTC. The key becomes text. The dataset starts with one metric, the number of rows. Which columns add up is something only you know: a total does, a price or a share does not. Add those metrics yourself, or ask your agent to, then run `mb check`.
 
+A feed or a column named after a word of SQL, such as `order`, `group` or `user`, is refused. Rename it in the app and in its file.
+
 The command never changes a file that is there. When the app gets another feed later, `mb apps feed purchasing --domain supply --feed suppliers` writes that one beside the first.
 
 ## Tell people what waits
@@ -320,7 +322,7 @@ await waiting.done("order_to_approve", "PO-1042");
 const { people, complete } = await waiting.people("edit_orders");
 ```
 
-`PO-1042` is your own key: set it again to change it, and end it when nobody has to act. `for` is a permission, or up to 50 `people` by id. A person sees a piece only if it is for them and they hold the permission of what it opens and of the screen in the file. `people` gives the id, the name and the permissions of those who hold one, never an address. `complete` is false when more people have access to Metrics Book than were looked at.
+`PO-1042` is your own key: set it again to change it, and end it when nobody has to act. The title is one line of at most 140 characters and holds no web address: `://` and `www.` are refused, since `open` is the way to the piece. `for` is a permission, or up to 50 `people` by id. A person sees a piece only if it is for them and they hold the permission of what it opens and of the screen in the file. `people` gives the id, the name and the permissions of those who hold one, never an address. `complete` is false when more people have access to Metrics Book than were looked at.
 
 ## Check who is asking, on every request
 

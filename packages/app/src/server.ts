@@ -641,7 +641,7 @@ export type Work = {
         /** Only those whose assigned values hold one of these, by a name under `attributes`. */
         where?: Readonly<Record<string, readonly string[]>>;
       };
-  /** Plain text of one line, at most 140 characters. */
+  /** Plain text of one line, at most 140 characters, without a web address (:// or www.). */
   title: string;
   /** A name under `opens` in the app's file, and the key when its path has one. */
   open: { name: string; key?: string };

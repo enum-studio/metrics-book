@@ -271,7 +271,9 @@ def message(
     served = default_ui(ui)
     count = len(items) if total is None else total
     parts: list[str] = []
-    for item in items:
+    # An app writes what its work says, so it comes last and takes none of the text
+    # limit from an alert or a question.
+    for item in sorted(items, key=lambda each: each.get("kind") == "work"):
         question = item.get("kind") == "question"
         work = item.get("kind") == "work"
         if work:
@@ -1148,6 +1150,9 @@ def _next_batch(
             release = result[0]
             if not isinstance(release, dict):
                 raise ValueError("notification_release")
+            if release.get("send") is False:
+                # Every message of it was refused; the database already ended them.
+                return True
             channel, address, items = (
                 release["channel"],
                 release["email"],

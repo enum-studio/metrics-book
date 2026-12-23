@@ -504,17 +504,21 @@ in each person's own settings, and its removal everywhere when it is done.
 - **`for`** is up to 50 people by id, or everyone who holds a permission. `where`
   narrows that to people whose assigned values match, so a title about one market
   does not reach another. A person with no value for it does not match, and `where`
-  takes only attributes the app's file lists. The core works it out when it shows it: someone who joins
+  takes only attributes the app's file lists, all together at most 2 KiB. The core works it out when it shows it: someone who joins
   the team sees what waits, and someone who left does not.
 - **`open`** names one of the app's own entries, never an address.
-- **The title** is plain text, at most 140 characters, always beside the app's name,
+- **The title** is plain text, at most 140 characters, without `://` or `www.`, always beside
+  the app's name,
   and is shown, counted and sent only to a person who holds the permission
   of the entry it opens and the permission of the screen its `work` entry names.
 - **Limits:** 10,000 open pieces of work for an app, and 20 messages a day to one
-  person from one app, counted across pieces that were ended and set again. Past that
-  the count still moves and no message goes out. Both are settings.
+  person from one app and 2,000 to all its people together, counted across pieces that were
+  ended and set again. Past that the count still moves and no message goes out. All three
+  are settings.
 - **A message** goes out once, when a piece is new, to the people it is for at that moment who
-  have email or Slack on for it, under the rule `work:<app>/<work>` in their settings. An update sends none.
+  have email or Slack on for it, under the rule `work:<app>/<work>` in their settings. An update sends none,
+  and ends what still waits for a person the piece is no longer for. In a digest work stands
+  after alerts and questions, so it takes no place from them.
   It is decided again when it leaves: a piece that ended or is no longer theirs is not sent. It is
   not an inbox entry of its own, since the list holds the work. One piece is one message of the
   20, on the UTC day it was set, also when it goes by both email and Slack.

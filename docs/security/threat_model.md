@@ -2800,7 +2800,7 @@ Ops reports, request inspection and job writes each use their own two-connection
 pool with statement and client deadlines. Separate credential and query-evidence
 pools keep reads from occupying authentication, revocation, rollback or evidence
 connections. API-key checks keep ten credential connections. One API process
-can open at most 68 connections, 72 with syncs, keeps an idle one five
+can open at most 71 connections, 75 with syncs, keeps an idle one five
 minutes and holds as many of the audit, rate-limit and main pools open as it has anfra query slots (2 to 6 each) while it runs; the shared Postgres budget is recorded in
 `docs/decisions/postgres_connections.md`. An exhausted credential pool answers
 503 without database details. The existing
@@ -15053,12 +15053,16 @@ reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
   does anybody once the file no longer lists it. `GET /api/v1/me/work` answers a person's own
   browser session alone.
 - **What a piece can say.** One line of plain text, at most 140 characters, without control
-  characters or marks that turn the direction of text, beside the app's name. It names an entry of the app's
+  characters, marks that turn the direction of text, `://` or `www.`, beside the app's name. It names an entry of the app's
   `opens` and a key, never an address. Our link is built from the reviewed path. A
   key that could leave that path, however often it is decoded, is refused.
 - **How much.** 10,000 open pieces an app (`MB_APP_OPEN_WORK`), held by one lock an app, 600
   sets and ends a minute (`MB_APP_WORK_PER_MINUTE`) and 60 reads of the people. Refused calls
-  count too. Cerbos is asked about at most 1,000 people, 8 at a time, once a minute an app.
+  count too, and are counted before what they sent is read. `where` holds at most 2 KiB. Cerbos is asked about at most 1,000 people, 8 at a time, once a minute an app.
+- **Its own connections.** Sets wait for each other on that lock, so this work has a pool of
+  three connections with 30 calls waiting at most (`appWorkPool`). Past that it answers 503. The
+  rate limits, the check of revoked tokens and the decision on a message that leaves are on
+  another pool and do not wait for it.
 - **The table.** `app_work` is read and written through three functions alone; the api's role
   has no right on the table. It is in the backup. An ended piece is removed 30 days later, by
   a later set of any app.
@@ -15066,12 +15070,17 @@ reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
   chose that channel. Whether each may see it is decided again when the message leaves, by the
   same function as their list, and audited. A piece that ended, a person who left or is
   suspended, or an access change in between ends the message: nothing is sent, not even a line
-  without the title, and a digest does not count it. The message is never in the inbox.
+  without the title, and a digest does not count it. The message is never in the inbox. An
+  update that changes whom a piece is for ends the messages still waiting for the others, and a
+  release with nothing left frees the sender at once, so refused messages do not hold the queue.
+- **Beside other messages.** In a digest an app's work comes after alerts and questions, in the
+  sixteen items the api decides, in what is released and in the text. It takes no place of theirs.
 - **What a message holds.** The app's label and the work's from the reviewed file, the title, the
   day it is due and our own link. The database refuses any link outside `/apps/<that app>`, the
   lane checks its form again, and the title is escaped as every item field is.
 - **How many messages.** 20 a UTC day to one person from one app (`MB_APP_MESSAGES_PER_DAY`), counted
   in `query_rate` apart from the pieces, so ending one and setting it again starts no new count.
+  Everyone together gets 2,000 a day from one app (`MB_APP_MESSAGES_PER_DAY_TOTAL`), counted the same way.
   An update sends none. A piece is counted on the day it is set, on however many channels it goes.
 - **The audit.** Every set, end and read of the people is recorded for the account, before
   it is done and with its outcome, with the app and the work. The key is the app's own text,
@@ -15082,9 +15091,12 @@ Residual risks:
 - An app that is taken over can put up to 10,000 lines of its own text in the lists of people who
   may open it, under its own name, and learns the names of those people.
 - Such an app can also send each of those people 20 lines of its own text a day by email or Slack,
-  under its label. A mail client may turn an address in a title into a link. The messages share a
-  queue with digests and question events, which then wait behind them. A person can turn the
+  under its label, 2,000 in all. A title with `://` or `www.` is refused, but a mail client may still
+  turn a bare name such as `example.com` into a link. The messages share a queue with digests and
+  question events, which can wait behind that day's 2,000. A person can turn the
   work's messages off, and removing the app's file ends them at the next deploy.
+- A burst of one app's sets can make other calls about apps' work, a person's own list of what
+  waits included, answer 503 for some seconds. No other request waits for it.
 - A person who lost a permission can be in an app's list of people for up to a minute. Their
   own list of work follows at once.
 - An app can guess at what a person's values are only from what its own people tell it: no

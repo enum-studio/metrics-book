@@ -159,18 +159,23 @@ PUT /api/v1/apps/purchasing/work/order_to_approve/PO-1042
 updates it. The path holds a name under `work` and the app's own key.
 
 - `for` is `{"people": [ids]}`, at most 50, or a `permission` with an optional `where` over
-  names in the file's `attributes`. `open` names an entry of `opens`.
+  names in the file's `attributes`, all together at most 2 KiB. `open` names an entry of
+  `opens`.
+- `title` is one line of at most 140 characters with no web address: `://` and `www.` are
+  refused.
 - A person sees the title and is counted only if it is for them and they hold the
   permission of what it opens and of the `work` entry's `screen`.
 - `GET /api/v1/apps/purchasing/people?permission=edit_orders` answers the `id`, `name` and
   `permissions` of those who hold it, up to a minute old. It never holds an address; a
   person without a name of their own is `Unnamed person`.
 - A new piece is sent once, by email or Slack, to those it is for who have that channel on. An
-  update sends nothing, and neither does a piece that ended before its message left. A person
-  chooses for each kind: `mb notifications set --rule work:purchasing/order_to_approve=email`.
-- Limits: 10,000 open pieces an app, or `app_work_limit`, 600 sets and ends a minute, and 20
-  messages a day to one person from one app, also when a piece is ended and set again.
-  The operator sets `MB_APP_OPEN_WORK`, `MB_APP_WORK_PER_MINUTE` and `MB_APP_MESSAGES_PER_DAY`.
+  update sends nothing, and ends what still waits for people it is no longer for. A piece that
+  ended before its message left sends nothing either. A person chooses for each kind: `mb notifications set --rule work:purchasing/order_to_approve=email`.
+- Limits: 10,000 open pieces an app, or `app_work_limit`, 600 sets and ends a minute, and in
+  a day 20 messages from one app to one person and 2,000 to everyone together, also when a
+  piece is ended and set again. Past them the work is still listed. The operator sets
+  `MB_APP_OPEN_WORK`, `MB_APP_WORK_PER_MINUTE`, `MB_APP_MESSAGES_PER_DAY` and
+  `MB_APP_MESSAGES_PER_DAY_TOTAL`. Send calls one after another: a burst answers 503.
 
 `work()` of `@metrics-book/app/server` makes the calls. A refused one throws `WorkRefused`:
 
@@ -233,7 +238,8 @@ sorted, added up and compared as every other number is.
    domain is one of `access/domains.yml` and decides who reads the numbers: ask a person.
    `received` becomes `is_received`, `expected` becomes `expected_date`, and a timestamp
    ends in `_timestamp`, in UTC. `--dry-run` shows it. It never changes a file that is
-   there; for a feed declared later add `--feed <name>`.
+   there; for a feed declared later add `--feed <name>`. A feed or column named after a
+   word of SQL, such as `order` or `user`, is refused: rename it in the app and its file.
 5. The dataset has one metric, the number of rows. Add what else the business asks for in
    the dataset, as for any other mart, then run `mb check`.
 

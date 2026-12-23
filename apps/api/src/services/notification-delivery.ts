@@ -241,8 +241,9 @@ export function createNotificationDelivery(deps: {
         `select n.id,n.kind,n.question_id,n.work_id,n.metric,n.withheld,n.catalog_sync_id,n.semantic_source_digest,n.unmasked_tags,
                 n.personal_rule_id is not null as personal
            from (
-           select notification_id from notification_delivery where batch_id=$1 and status='sending'
-           order by notification_id limit 16
+           -- As notification_delivery_release orders them: an app's work after the rest.
+           select o.notification_id from notification_delivery o join notification m on m.id=o.notification_id
+           where o.batch_id=$1 and o.status='sending' order by m.kind='work',o.notification_id limit 16
          ) d join notification n on n.id=d.notification_id`,
         [claim.batch_id],
       );

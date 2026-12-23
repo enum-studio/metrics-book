@@ -80,12 +80,15 @@ export function deadlinedPool(
   connectionString: string,
   deadlineMs = STATEMENT_DEADLINE_MS,
   clientDeadlineMs = CLIENT_DEADLINE_MS,
+  /** The most connections; pg's own default is ten. */
+  max?: number,
 ): DeadlinedPool {
   const pool = databasePool({
     connectionString,
     connectionTimeoutMillis: 2_000,
     statement_timeout: deadlineMs,
     query_timeout: clientDeadlineMs,
+    ...(max !== undefined && { max }),
   });
   return Object.assign(pool, { [DEADLINED]: true as const });
 }

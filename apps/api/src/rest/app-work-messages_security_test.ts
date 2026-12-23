@@ -1,6 +1,6 @@
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { superuserUrl } from "../../test/database.js";
+import { roleUrl, superuserUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import {
   authorizer,
@@ -21,12 +21,14 @@ import { createAppHolders } from "../services/app-holders.js";
 import {
   appPeopleLimiter,
   appWorkLimiter,
+  appWorkPool,
   createAppWork,
   workVisibleTo,
 } from "../services/app-work.js";
 import { createNotifications } from "../services/alert-checks.js";
 import { createApps } from "../services/apps.js";
 import { createNotificationDelivery } from "../services/notification-delivery.js";
+import { STATEMENT_DEADLINE_MS } from "../services/deadlined-pool.js";
 import { createNotificationSettings } from "../services/notification-settings.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 import { DEFAULT_UI } from "../services/ui.js";
@@ -59,7 +61,9 @@ let ahead = 0;
 
 type Person = { cookie: string; id: string };
 
-function served(over: { messages?: number; channels?: string[] } = {}): Built {
+function served(
+  over: { messages?: number; total?: number; channels?: string[] } = {},
+): Built {
   return build([account.declared], {}, logger, {
     apps: createApps({
       apps: [purchasing],
@@ -83,6 +87,7 @@ function served(over: { messages?: number; channels?: string[] } = {}): Built {
       peopleLimiter: appPeopleLimiter(pool),
       channels: over.channels ?? ["inbox", "email", "slack"],
       ...(over.messages !== undefined && { messages: over.messages }),
+      ...(over.total !== undefined && { messagesTotal: over.total }),
     }),
   });
 }
@@ -229,7 +234,9 @@ const take = async () =>
       "select public.notification_delivery_take() as claim",
     )
   ).rows[0]?.claim ?? null;
-/** One turn of the lane. `between` runs after the api decided, `before` before it does. */
+/**
+ * One turn of the lane, null when nothing was left to send. Then the release says so at
+ * once: without an answer the lane would wait its eight seconds. `between` runs after the api decided, `before` before it does. */
 async function deliver({
   before,
   between,
@@ -242,14 +249,19 @@ async function deliver({
   await before?.();
   await deliveries().review();
   await between?.();
-  const { rows } = await consumer.query<{ release: Release | null }>(
-    "select public.notification_delivery_release($1) as release",
-    [claim.batch_id],
-  );
+  const { rows } = await consumer.query<{
+    release: Release | { send: false } | null;
+  }>("select public.notification_delivery_release($1) as release", [
+    claim.batch_id,
+  ]);
   await consumer.query("select public.notification_delivery_finish($1,'ok')", [
     claim.batch_id,
   ]);
-  return rows[0]?.release ?? null;
+  const release = rows[0]?.release;
+  if (!release) throw new Error("The lane would have waited for this release");
+  if (!("send" in release)) return release;
+  expect(release).toEqual({ send: false });
+  return null;
 }
 const loses = (who: Person) =>
   migrator.query(
@@ -288,10 +300,19 @@ describe("a new piece of work", () => {
     expect(await take()).toBeNull();
     // Both channels are one message of the day's limit.
     const { rows } = await migrator.query(
-      "select principal_id,count from query_rate where bucket='app_work_message'",
+      "select principal_kind,principal_id,count from query_rate where bucket='app_work_message' order by 1",
     );
     expect(rows).toEqual([
-      { principal_id: `purchasing:${buyer.id}`, count: 1 },
+      {
+        principal_kind: "person",
+        principal_id: `purchasing:${buyer.id}`,
+        count: 1,
+      },
+      {
+        principal_kind: "service_account",
+        principal_id: "purchasing",
+        count: 1,
+      },
     ]);
     expect(
       events.filter(({ action }) => action === "notification_delivery_work"),
@@ -389,6 +410,30 @@ describe("a new piece of work", () => {
     expect(await queued(buyer)).toHaveLength(1);
   });
 
+  it("ends what waits for a person it is no longer for, and leaves the others theirs", async () => {
+    const stays = await person(["buyer"], ["email"], { markets: ["DK"] });
+    const leaves = await person(["buyer"], ["email"], { markets: ["SE"] });
+    await set("PO-1");
+    await set("PO-2");
+    const forDanes = {
+      for: { permission: "edit_orders", where: { markets: ["DK"] } },
+    };
+    await set("PO-1", forDanes);
+    const ended = { status: "failed", reason: "recipient_unavailable" };
+    expect(await queued(stays)).toMatchObject([
+      { status: "pending" },
+      { status: "pending" },
+    ]);
+    expect(await queued(leaves)).toMatchObject([ended, { status: "pending" }]);
+    // Still for them, but it opens what neither may see.
+    await set("PO-2", { open: { name: "cost", key: "7" } });
+    expect(await queued(stays)).toMatchObject([{ status: "pending" }, ended]);
+    expect(await pending(leaves)).toBe(0);
+    // Theirs again: an update tells nobody.
+    await set("PO-1");
+    expect(await pending(leaves)).toBe(0);
+  });
+
   it("is not set at all when it cannot be told, so the app can send it again", async () => {
     const buyer = await person(["buyer"], ["email"]);
     const failing = build([account.declared], {}, logger, {
@@ -426,24 +471,26 @@ describe("a new piece of work", () => {
 });
 
 describe("a message that waits", () => {
-  it("is not sent to someone who left: before the lane takes it, while it is decided, and after", async () => {
-    for (const when of ["queued", "before", "between"] as const) {
-      const leaver = await person(["buyer"], ["email"]);
-      ahead += 61_000;
-      await set(`PO-${when}`);
-      expect(await pending(leaver)).toBe(1);
-      if (when === "queued") await loses(leaver);
-      expect(
-        await deliver({
-          ...(when === "before" && { before: () => loses(leaver) }),
-          ...(when === "between" && { between: () => loses(leaver) }),
-        }),
-        when,
-      ).toBeNull();
-      expect(await queued(leaver), when).toMatchObject([
-        { status: "failed", reason: "recipient_unavailable" },
-      ]);
-    }
+  // One test each: a sign-in writes every person's roles again, so a second person's
+  // would give the first theirs back.
+  it.each([
+    ["before the lane takes it", "queued"],
+    ["while it is decided", "before"],
+    ["after it was decided", "between"],
+  ] as const)("is not sent to someone who left %s", async (_, when) => {
+    const leaver = await person(["buyer"], ["email"]);
+    await set("PO-1");
+    expect(await pending(leaver)).toBe(1);
+    if (when === "queued") await loses(leaver);
+    expect(
+      await deliver({
+        ...(when === "before" && { before: () => loses(leaver) }),
+        ...(when === "between" && { between: () => loses(leaver) }),
+      }),
+    ).toBeNull();
+    expect(await queued(leaver)).toMatchObject([
+      { status: "failed", reason: "recipient_unavailable" },
+    ]);
   });
 
   it("is not sent to someone suspended", async () => {
@@ -531,7 +578,79 @@ describe("a message that waits", () => {
   });
 });
 
+it("leaves an alert its place in a digest, whatever work was queued before it", async () => {
+  const buyer = await person(["buyer"], ["email"]);
+  await migrator.query(
+    "update notification_setting set digest='daily' where user_id=$1",
+    [buyer.id],
+  );
+  for (let piece = 1; piece <= 17; piece += 1) await set(`PO-${String(piece)}`);
+  // The last id of all, so by its id it would stand past the sixteen.
+  const alert = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+  await migrator.query(
+    `insert into notification(id,recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+      values($1,$2,'sales_down','warning','shop.sales',current_date,'{}',true,'/catalog/metrics/shop/sales')`,
+    [alert, buyer.id],
+  );
+  await migrator.query(
+    "insert into notification_delivery(notification_id,channel,due_at,batch_key) values($1,'email',now(),'alert')",
+    [alert],
+  );
+  await migrator.query(
+    "update notification_delivery set due_at=clock_timestamp()-interval '1 minute' where status='pending'",
+  );
+  const release = await deliver();
+  expect(release?.count).toBe(16);
+  expect(release?.items).toHaveLength(16);
+  expect(release?.items[0]).toEqual({
+    withheld: true,
+    link: "/catalog/metrics/shop/sales",
+  });
+  expect(release?.items.slice(1).every(({ kind }) => kind === "work")).toBe(
+    true,
+  );
+  expect(await pending(buyer)).toBe(2);
+});
+
 describe("the messages of a day", () => {
+  it("are held to the app's own total too, over all its people, two sets at once included", async () => {
+    const one = await person(["buyer"], ["email"]);
+    const two = await person(["buyer"], ["email"]);
+    const target = served({ total: 3 });
+    const sent = async () =>
+      (await queued(one)).length + (await queued(two)).length;
+    await Promise.all(
+      ["PO-1", "PO-2", "PO-3"].map((id) => set(id, {}, { target })),
+    );
+    expect(await sent()).toBe(3);
+    await end("PO-1");
+    await set("PO-1", {}, { target });
+    expect(await sent()).toBe(3);
+    // What is not sent takes nothing of a person's own count.
+    const { rows } = await migrator.query<{ kind: string; count: number }>(
+      `select principal_kind as kind,sum(count)::int as count from query_rate
+        where bucket='app_work_message' group by 1 order by 1`,
+    );
+    expect(rows).toEqual([
+      { kind: "person", count: 3 },
+      { kind: "service_account", count: 3 },
+    ]);
+    // The work itself still waits for them.
+    const mine = await body(
+      await from(target.app, "/api/v1/me/work", {
+        headers: { cookie: one.cookie },
+      }),
+    );
+    expect(mine.counts).toEqual([
+      { app: "purchasing", screen: "orders", count: 3 },
+    ]);
+    await migrator.query(
+      "update query_rate set window_start=window_start-interval '1 day' where bucket='app_work_message'",
+    );
+    await set("PO-next", {}, { target });
+    expect(await sent()).toBe(5);
+  });
+
   it("are held to the limit for one person from one app, across end and set again", async () => {
     const buyer = await person(["buyer"], ["email"]);
     const other = await person(["buyer"], ["inbox"]);
@@ -576,23 +695,29 @@ describe("the messages of a day", () => {
 });
 
 describe("the database", () => {
-  it("tells a thousand people in one call, refuses more, and refuses an address outside the app", async () => {
+  it("tells a thousand people within the api's statement limit, refuses more, and refuses an address outside the app", async () => {
+    // As main.ts makes it, so its statement deadline is the one that holds here.
+    const own = appWorkPool(roleUrl("api_rw"));
     await migrator.query(
       `insert into "user"(id,name,email,provider,email_verified_at_sign_in,updated_at)
         select 'awm_'||i,'Person '||i,'awm_'||i||'@example.com','dev',true,now() from generate_series(1,1000) i`,
     );
     try {
       await migrator.query(
-        "insert into notification_setting(user_id,channels) select 'awm_'||i,'{email}' from generate_series(1,1000) i",
+        "insert into notification_setting(user_id,channels) select 'awm_'||i,'{email,slack}' from generate_series(1,1000) i",
       );
       await set("PO-1", { for: { people: ["nobody_has_this_id"] } });
       const tell = (address: string, extra = 0) =>
-        pool.query<{ told: number }>(
-          `select app_work_tell(w,'Purchasing: Orders',$1,array(select 'awm_'||i from generate_series(1,1000+$2::int) i),
-              '{inbox,email}',20,gen_random_uuid()) as told
+        own.query<{ told: number }>(
+          `select app_work_tell(w,true,'Purchasing: Orders',$1,array(select 'awm_'||i from generate_series(1,1000+$2::int) i),
+              '{inbox,email,slack}',20,2000,gen_random_uuid()) as told
             from app_work_set('purchasing','order_to_approve','PO-1',array['x'],null,'{}','t','order','PO-1',null,10) p(w,created)`,
           [address, extra],
         );
+      expect(own.options).toMatchObject({
+        max: 3,
+        statement_timeout: STATEMENT_DEADLINE_MS,
+      });
       expect((await tell("/apps/purchasing/orders/PO-1")).rows).toEqual([
         { told: 1000 },
       ]);
@@ -612,6 +737,7 @@ describe("the database", () => {
           constraint: "notification_link",
         });
     } finally {
+      await own.end();
       await migrator.query(`delete from "user" where id like 'awm\\_%'`);
     }
   }, 60_000);

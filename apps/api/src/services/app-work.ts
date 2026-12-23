@@ -21,10 +21,13 @@ import {
 } from "./apps.js";
 import { invalidName, sha256 } from "./audit-name.js";
 import { auditedRead } from "./audited-read.js";
+import { AdmissionFull } from "./bounded-pool.js";
 import { count, unrecorded } from "./counted.js";
+import { type DeadlinedPool, deadlinedPool } from "./deadlined-pool.js";
 import { constraintOf } from "./pins.js";
 import {
   APP_MESSAGE_LIMIT,
+  APP_MESSAGE_TOTAL_LIMIT,
   APP_OPEN_WORK_LIMIT,
   APP_PEOPLE_RATE_LIMIT,
   APP_WORK_LIMIT,
@@ -51,6 +54,45 @@ export const MY_WORK_MAX = 200;
 const MAX_ADDRESS = 2048;
 /** The longest link a message carries, as the notification_link check has it. */
 const MAX_MESSAGE_LINK = 800;
+
+/**
+ * The connections of app work alone. Its sets wait for each other on one lock an app, so
+ * on a pool it shares, one app's burst would hold up the rate limits and the check of
+ * revoked tokens that every request needs. Here the sets that find no place are refused.
+ */
+export const APP_WORK_CONNECTIONS = 3;
+const APP_WORK_WAITING = 30;
+export function appWorkPool(databaseUrl: string): DeadlinedPool {
+  const pool = deadlinedPool(
+    databaseUrl,
+    undefined,
+    undefined,
+    APP_WORK_CONNECTIONS,
+  );
+  pool.maxWaiting = APP_WORK_WAITING;
+  return pool;
+}
+
+/** Whether a call got no connection: too many waited, or it waited too long (pg's own words). */
+const gotNoConnection = (cause: unknown): boolean =>
+  cause instanceof AdmissionFull ||
+  (cause instanceof Error &&
+    (cause.message === "timeout exceeded when trying to connect" ||
+      (cause instanceof ServiceError && gotNoConnection(cause.cause))));
+
+const tooManyAtOnce = (cause: unknown) =>
+  new ServiceError(
+    503,
+    "unavailable",
+    "Too many calls about apps' work are running at once. Nothing was changed. Retry in 5 s.",
+    5,
+    {
+      field: "request",
+      rule: `At most ${String(APP_WORK_CONNECTIONS)} calls about apps' work run at once and ${String(APP_WORK_WAITING)} wait.`,
+      suggestion: "Send them one after another, and this one again in 5 s.",
+      cause,
+    },
+  );
 
 /** The limiter of sets and ends; `perMinute` is MB_APP_WORK_PER_MINUTE. */
 export const appWorkLimiter = (
@@ -201,7 +243,7 @@ const refusedBy = (constraint: string, most: number): ServiceError | null => {
       return invalid(
         "for.where",
         "There are too many values in where.",
-        "All names and values of where hold at most 64 KiB.",
+        "All names and values of where hold at most 2 KiB together.",
         "Send fewer values, or use a permission that fewer people hold.",
       );
     case "app_work_key_check":
@@ -213,8 +255,8 @@ const refusedBy = (constraint: string, most: number): ServiceError | null => {
       return invalid(
         "body",
         "A text of this piece cannot be kept.",
-        "A key holds 1 to 200 characters and a title 1 to 140, with no control characters.",
-        "Send plain text of one line.",
+        "A key holds 1 to 200 characters and a title 1 to 140, with no control characters. A title holds no web address.",
+        "Send plain text of one line, without :// or www. in the title.",
       );
     default:
       return null;
@@ -291,6 +333,7 @@ export type AppWorkDeps = {
   authorizer: Authorizer;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
+  /** Not the pool the limiters count on (appWorkPool). */
   pool: Pick<Pool, "query">;
   /** Who holds what in an app (app-holders.ts). */
   holders: HoldersOf;
@@ -304,6 +347,8 @@ export type AppWorkDeps = {
   channels?: readonly string[];
   /** MB_APP_MESSAGES_PER_DAY: the messages one person may get from one app in a day. */
   messages?: number;
+  /** MB_APP_MESSAGES_PER_DAY_TOTAL: the messages everyone together may get from one app in a day. */
+  messagesTotal?: number;
 };
 
 type Call = {
@@ -313,6 +358,8 @@ type Call = {
   audited: "set_app_work" | "end_app_work" | "list_app_people";
   detail: Record<string, string>;
 };
+/** What a call's path and query name, before anything of it is checked. */
+type Named = { work: string; key: string } | { permission: string };
 
 export function createAppWork({
   apps,
@@ -325,51 +372,59 @@ export function createAppWork({
   most = APP_OPEN_WORK_LIMIT.default,
   channels = [],
   messages = APP_MESSAGE_LIMIT.default,
+  messagesTotal = APP_MESSAGE_TOTAL_LIMIT.default,
 }: AppWorkDeps) {
   const sends = channels.some((channel) => channel !== "inbox");
   const byName = new Map(apps.map((app) => [app.name, app]));
-  const workName = (app: string, work: string) =>
-    Object.hasOwn(byName.get(app)?.work ?? {}, work) ? work : invalidName(work);
+  const declared = (entries: object | undefined, name: string) =>
+    Object.hasOwn(entries ?? {}, name) ? name : invalidName(name);
+  /** The audit row's words for what a call names. The key is the app's own text, so its digest. */
+  const detailOf = (app: string, named: Named): Record<string, string> =>
+    "work" in named
+      ? {
+          work: declared(byName.get(app)?.work, named.work),
+          key: sha256(named.key),
+        }
+      : {
+          permission: declared(byName.get(app)?.permissions, named.permission),
+        };
+  const recordOf = (
+    { caller, requestId, name, audited, detail }: Call,
+    allowed: boolean,
+    status: string,
+    rows?: number,
+  ) =>
+    audit.record({
+      principal: caller,
+      requestId,
+      action: audited,
+      // A name the project does not declare could be anything (audit-name.ts).
+      resource: {
+        kind: "app",
+        id: byName.has(name) ? name : invalidName(name),
+      },
+      decision: allowed ? "allow" : "deny",
+      status,
+      ...(rows !== undefined && { rows }),
+      reason: JSON.stringify(detail),
+    });
 
   /**
    * Runs a call of the app's own service account, and of nobody else: another
    * account and an app that does not exist answer alike. It is recorded before
    * the work and with its outcome, so nothing unrecorded is done or answered.
+   * The route counted it first (admit).
    */
   async function asAccount<T>(
-    { caller, requestId, name, audited, detail }: Call,
+    call: Call,
     work: (
       app: ProjectApp,
       decided: () => Promise<void>,
     ) => Promise<{ answer: T; rows?: number }>,
   ): Promise<T> {
+    const { caller, name, audited } = call;
     let allowed = false;
-    const record = (status: string, rows?: number) =>
-      audit.record({
-        principal: caller,
-        requestId,
-        action: audited,
-        // A name the project does not declare could be anything (audit-name.ts).
-        resource: {
-          kind: "app",
-          id: byName.has(name) ? name : invalidName(name),
-        },
-        decision: allowed ? "allow" : "deny",
-        status,
-        ...(rows !== undefined && { rows }),
-        reason: JSON.stringify(detail),
-      });
     try {
-      const people = audited === "list_app_people";
-      // Before the app is looked at, so a refused call is counted too.
-      await count(
-        people ? peopleLimiter : limiter,
-        caller,
-        `${people ? "app_people" : "app_work"}:${caller.id}`,
-        people
-          ? "Too many reads of an app's people this minute."
-          : "Too much work set or ended this minute.",
-      );
       if (!holdsAccount(caller))
         throw new ServiceError(
           403,
@@ -389,28 +444,67 @@ export function createAppWork({
           authorizer,
           caller,
           app,
-          people ? "list_people" : "set_work",
+          audited === "list_app_people" ? "list_people" : "set_work",
         ))
       )
         throw notFound("app_not_found");
       const { answer, rows } = await work(app, async () => {
         allowed = true;
-        await record("decided");
+        await recordOf(call, allowed, "decided");
       });
-      await record("ok", rows);
+      await recordOf(call, allowed, "ok", rows);
       return answer;
     } catch (cause) {
-      const refused =
-        cause instanceof ServiceError ? cause : unavailable(cause);
-      if (!unrecorded.has(refused)) await record(refused.code);
+      const refused = gotNoConnection(cause)
+        ? tooManyAtOnce(cause)
+        : cause instanceof ServiceError
+          ? cause
+          : unavailable(cause);
+      await recordOf(call, allowed, refused.code);
       throw refused;
     }
   }
 
   return {
     /**
+     * Counts a call against its account before anything of it is read, so a body the
+     * route refuses, another account's call and one for no app are all counted. Of a
+     * minute's refusals the first is recorded.
+     */
+    async admit(
+      caller: Principal,
+      requestId: string,
+      audited: Call["audited"],
+      name: string,
+      named: Named,
+    ): Promise<void> {
+      const people = audited === "list_app_people";
+      try {
+        await count(
+          people ? peopleLimiter : limiter,
+          caller,
+          `${people ? "app_people" : "app_work"}:${caller.id}`,
+          people
+            ? "Too many reads of an app's people this minute."
+            : "Too much work set or ended this minute.",
+        );
+      } catch (cause) {
+        const refused =
+          cause instanceof ServiceError ? cause : unavailable(cause);
+        if (!unrecorded.has(refused))
+          await recordOf(
+            { caller, requestId, name, audited, detail: detailOf(name, named) },
+            false,
+            refused.code,
+          );
+        throw refused;
+      }
+    },
+
+    /**
      * Sets a piece by the app's own key; an open one is updated. Those a new one is for
-     * are told in the same statement, so a set that failed can be sent again.
+     * are told in the same statement, so a set that failed can be sent again. An update
+     * tells nobody, and ends the messages still waiting for people it is no longer for.
      */
     set: (
       caller: Principal,
@@ -426,8 +520,7 @@ export function createAppWork({
           requestId,
           name,
           audited: "set_app_work",
-          // The key is the app's own text, so the log keeps its digest.
-          detail: { work: workName(name, work), key: sha256(key) },
+          detail: detailOf(name, { work, key }),
         },
         async (app, decided) => {
           checkNames(app, work, input);
@@ -440,7 +533,7 @@ export function createAppWork({
             : [];
           await pool
             .query(
-              `select app_work_tell(piece.id,$12,$13,case when piece.created then $14::text[] else '{}' end,$15,$16,$17)
+              `select app_work_tell(piece.id,piece.created,$12,$13,$14,$15,$16,$17,$18)
                 from app_work_set($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) piece`,
               [
                 app.name,
@@ -461,6 +554,7 @@ export function createAppWork({
                 told,
                 channels,
                 messages,
+                messagesTotal,
                 requestId,
               ],
             )
@@ -488,7 +582,7 @@ export function createAppWork({
           requestId,
           name,
           audited: "end_app_work",
-          detail: { work: workName(name, work), key: sha256(key) },
+          detail: detailOf(name, { work, key }),
         },
         async (app, decided) => {
           await decided();
@@ -514,14 +608,7 @@ export function createAppWork({
           requestId,
           name,
           audited: "list_app_people",
-          detail: {
-            permission: Object.hasOwn(
-              byName.get(name)?.permissions ?? {},
-              permission,
-            )
-              ? permission
-              : invalidName(permission),
-          },
+          detail: detailOf(name, { permission }),
         },
         async (app, decided) => {
           const names = Object.keys(app.permissions);

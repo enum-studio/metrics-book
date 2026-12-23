@@ -2411,7 +2411,7 @@
         },
         "app_work_title_check": {
           "name": "app_work_title_check",
-          "value": "char_length(\"app_work\".\"title\") >= 1 and char_length(\"app_work\".\"title\") <= 140 and \"app_work\".\"title\" !~ '[[:cntrl:]]'"
+          "value": "char_length(\"app_work\".\"title\") >= 1 and char_length(\"app_work\".\"title\") <= 140 and \"app_work\".\"title\" !~ '[[:cntrl:]]' and \"app_work\".\"title\" !~* '://|www[.]'"
         },
         "app_work_open_key_check": {
           "name": "app_work_open_key_check",
@@ -2427,7 +2427,7 @@
         },
         "app_work_where_check": {
           "name": "app_work_where_check",
-          "value": "jsonb_typeof(\"app_work\".\"where_values\") = 'object' and octet_length(\"app_work\".\"where_values\"::text) <= 65536 and (\"app_work\".\"for_permission\" is not null or \"app_work\".\"where_values\" = '{}'::jsonb)"
+          "value": "jsonb_typeof(\"app_work\".\"where_values\") = 'object' and octet_length(\"app_work\".\"where_values\"::text) <= 2048 and (\"app_work\".\"for_permission\" is not null or \"app_work\".\"where_values\" = '{}'::jsonb)"
         },
         "app_work_due_check": {
           "name": "app_work_due_check",

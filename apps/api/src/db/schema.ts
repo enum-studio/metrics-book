@@ -3702,7 +3702,7 @@ export const appWork = pgTable(
     ),
     check(
       "app_work_title_check",
-      sql`char_length(${t.title}) >= 1 and char_length(${t.title}) <= 140 and ${t.title} !~ '[[:cntrl:]]'`,
+      sql`char_length(${t.title}) >= 1 and char_length(${t.title}) <= 140 and ${t.title} !~ '[[:cntrl:]]' and ${t.title} !~* '://|www[.]'`,
     ),
     check(
       "app_work_open_key_check",
@@ -3718,7 +3718,7 @@ export const appWork = pgTable(
     ),
     check(
       "app_work_where_check",
-      sql`jsonb_typeof(${t.whereValues}) = 'object' and octet_length(${t.whereValues}::text) <= 65536 and (${t.forPermission} is not null or ${t.whereValues} = '{}'::jsonb)`,
+      sql`jsonb_typeof(${t.whereValues}) = 'object' and octet_length(${t.whereValues}::text) <= 2048 and (${t.forPermission} is not null or ${t.whereValues} = '{}'::jsonb)`,
     ),
     check("app_work_due_check", sql`${t.due} is null or isfinite(${t.due})`),
     uniqueIndex("app_work_open_idx")

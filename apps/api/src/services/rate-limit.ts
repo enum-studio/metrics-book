@@ -130,6 +130,16 @@ export const APP_WORK_LIMIT = { default: 600, min: 60, max: 6000 } as const;
  * MB_APP_MESSAGES_PER_DAY.
  */
 export const APP_MESSAGE_LIMIT = { default: 20, min: 1, max: 200 } as const;
+/**
+ * The same messages to everyone one app tells, together: the sender takes them one at a
+ * time, in one queue with digests and question events. The operator sets it with
+ * MB_APP_MESSAGES_PER_DAY_TOTAL.
+ */
+export const APP_MESSAGE_TOTAL_LIMIT = {
+  default: 2000,
+  min: 1,
+  max: 20_000,
+} as const;
 /** Reads of an app's people its server may make in a minute: an answer is kept for one. */
 export const APP_PEOPLE_RATE_LIMIT: RateLimit = {
   limit: 60,

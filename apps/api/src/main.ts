@@ -155,6 +155,7 @@ import { createAppHolders } from "./services/app-holders.js";
 import {
   appPeopleLimiter,
   appWorkLimiter,
+  appWorkPool,
   createAppWork,
   workVisibleTo,
 } from "./services/app-work.js";
@@ -260,6 +261,13 @@ limiterPool.on("error", (error) => {
   logger.error("rate-limit connection failed", { error: String(error) });
 });
 timeMethods(limiterPool, "db", ["query", "connect"]);
+
+// App work waits on a lock of its own, so it has connections of its own.
+const workPool = appWorkPool(config.databaseUrl);
+workPool.on("error", (error) => {
+  logger.error("app work connection failed", { error: String(error) });
+});
+timeMethods(workPool, "db", ["query", "connect"]);
 
 const previewPool = createReportPreviewPool(config.databaseUrl);
 previewPool.on("error", (error) => {
@@ -655,6 +663,8 @@ const notificationDelivery = createNotificationDelivery({
   workVisibleTo: workVisibleTo({
     apps: servedApps(pages),
     authorizer,
+    // Not app work's own pool: a burst there must not fail a message's decision,
+    // which one digest shares with its alerts. The review asks one query at a time.
     pool: limiterPool,
   }),
   pages,
@@ -989,13 +999,14 @@ const app = createApp({
       apps: servedApps(pages),
       authorizer,
       audit,
-      pool: limiterPool,
-      holders: createAppHolders({ pool: limiterPool, authorizer }),
+      pool: workPool,
+      holders: createAppHolders({ pool: workPool, authorizer }),
       limiter: appWorkLimiter(limiterPool, config.appWorkPerMinute),
       peopleLimiter: appPeopleLimiter(limiterPool),
       most: config.appOpenWork,
       channels: enabledNotifications,
       messages: config.appMessagesPerDay,
+      messagesTotal: config.appMessagesPerDayTotal,
     }),
   }),
   syncReview: sync.review,
@@ -1400,6 +1411,7 @@ function shutDown(signal: NodeJS.Signals): void {
           queryResultPool.end(),
           auditPool.end(),
           limiterPool.end(),
+          workPool.end(),
           countPool.end(),
           previewPool.end(),
           metricsPool.end(),

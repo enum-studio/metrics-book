@@ -2,6 +2,13 @@ import pg from "pg";
 
 type Connected = Parameters<pg.Pool["connect"]>[0];
 
+/** Every connection is in use and as many calls wait for one as may. */
+export class AdmissionFull extends Error {
+  constructor() {
+    super("Database admission is full");
+  }
+}
+
 export class BoundedPool extends pg.Pool {
   maxWaiting = Infinity;
   override connect(): Promise<pg.PoolClient>;
@@ -9,7 +16,7 @@ export class BoundedPool extends pg.Pool {
   override connect(callback?: Connected): Promise<pg.PoolClient> | void {
     const queued = this.idleCount === 0 && this.totalCount >= this.options.max;
     if (queued && this.waitingCount >= this.maxWaiting) {
-      const error = new Error("Database admission is full");
+      const error = new AdmissionFull();
       if (callback) {
         queueMicrotask(() => {
           callback(error, undefined, () => {

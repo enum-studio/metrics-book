@@ -15,11 +15,11 @@ CREATE TABLE "app_work" (
 	"ended_at" timestamp with time zone,
 	CONSTRAINT "app_work_names_check" CHECK ("app_work"."app" ~ '^[a-z][a-z0-9_]{0,62}$' and "app_work"."work" ~ '^[a-z][a-z0-9_]{0,62}$' and "app_work"."open_name" ~ '^[a-z][a-z0-9_]{0,62}$'),
 	CONSTRAINT "app_work_key_check" CHECK (char_length("app_work"."key") >= 1 and char_length("app_work"."key") <= 200 and "app_work"."key" !~ '[[:cntrl:]]'),
-	CONSTRAINT "app_work_title_check" CHECK (char_length("app_work"."title") >= 1 and char_length("app_work"."title") <= 140 and "app_work"."title" !~ '[[:cntrl:]]'),
+	CONSTRAINT "app_work_title_check" CHECK (char_length("app_work"."title") >= 1 and char_length("app_work"."title") <= 140 and "app_work"."title" !~ '[[:cntrl:]]' and "app_work"."title" !~* '://|www[.]'),
 	CONSTRAINT "app_work_open_key_check" CHECK ("app_work"."open_key" is null or (char_length("app_work"."open_key") >= 1 and char_length("app_work"."open_key") <= 200 and "app_work"."open_key" !~ '[[:cntrl:]]')),
 	CONSTRAINT "app_work_for_check" CHECK (("app_work"."for_people" is null) <> ("app_work"."for_permission" is null)),
 	CONSTRAINT "app_work_people_check" CHECK ("app_work"."for_people" is null or (cardinality("app_work"."for_people") >= 1 and cardinality("app_work"."for_people") <= 50 and array_position("app_work"."for_people", null) is null)),
-	CONSTRAINT "app_work_where_check" CHECK (jsonb_typeof("app_work"."where_values") = 'object' and octet_length("app_work"."where_values"::text) <= 65536 and ("app_work"."for_permission" is not null or "app_work"."where_values" = '{}'::jsonb)),
+	CONSTRAINT "app_work_where_check" CHECK (jsonb_typeof("app_work"."where_values") = 'object' and octet_length("app_work"."where_values"::text) <= 2048 and ("app_work"."for_permission" is not null or "app_work"."where_values" = '{}'::jsonb)),
 	CONSTRAINT "app_work_due_check" CHECK ("app_work"."due" is null or isfinite("app_work"."due"))
 );
 --> statement-breakpoint
@@ -242,6 +242,25 @@ begin
   return jsonb_build_object('batch_id',handle,'count',claimed);
 end $$;
 --> statement-breakpoint
+-- The sixteen the api decides are the sixteen a release shows, and work comes after
+-- everything else in both, so an app's messages push no alert or question out of a digest.
+create or replace function public.notification_delivery_approve(handle uuid, permitted uuid[]) returns void
+language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
+begin
+  -- NULL abandons a failed policy or audit decision. An empty array approves links only.
+  if cardinality(permitted)>16 or exists (
+    select id from unnest(permitted) id group by id having id is null or count(*)<>1
+  ) or exists (
+    select unnest(permitted) except select notification_id from (
+      select d.notification_id from public.notification_delivery d join public.notification n on n.id=d.notification_id
+      where d.batch_id=handle and d.status='sending' order by n.kind='work',d.notification_id limit 16
+    ) detail
+  ) then raise exception 'notification authority outside batch'; end if;
+  update public.notification_delivery set review_pending=false,allowed_ids=permitted
+    where batch_id=handle and review_pending and status='sending'
+      and attempted_at>clock_timestamp()-interval '10 seconds';
+end $$;
+--> statement-breakpoint
 create or replace function public.notification_delivery_release(handle uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare anchor public.notification_delivery; setting public.notification_setting; address text; items jsonb; reviewed_ids uuid[]; considered uuid[]; eligible_count bigint; current_revision bigint; observed timestamptz=clock_timestamp();
@@ -252,8 +271,8 @@ begin
       and attempted_at>observed-interval '10 seconds' for update;
   if not found then return null; end if;
   -- What the api was shown of this batch, before anything below leaves it.
-  select array(select notification_id from public.notification_delivery
-    where batch_id=handle and status='sending' order by notification_id limit 16) into considered;
+  select array(select d.notification_id from public.notification_delivery d join public.notification n on n.id=d.notification_id
+    where d.batch_id=handle and d.status='sending' order by n.kind='work',d.notification_id limit 16) into considered;
   update public.notification_delivery set allowed_ids=null
     where notification_id=anchor.notification_id and channel=anchor.channel;
   -- Lock the definitions before settings so a concurrent pause or delete
@@ -283,8 +302,8 @@ begin
   setting.digest='off';
   if public.notification_due(setting,observed)<>observed then return null; end if;
   -- Keep the same bounded group that the API considered for authorization.
-  select array(select notification_id from public.notification_delivery
-    where batch_id=handle and status='sending' order by notification_id limit 16)
+  select array(select d.notification_id from public.notification_delivery d join public.notification n on n.id=d.notification_id
+    where d.batch_id=handle and d.status='sending' order by n.kind='work',d.notification_id limit 16)
     into reviewed_ids;
   -- A digest may contain multiple rules. Recheck every item, including the
   -- anchor, and still release the other items if the anchor was muted.
@@ -367,7 +386,7 @@ begin
     then jsonb_build_object('rule',coalesce(n.team_alert_label,n.personal_alert_label,n.rule),'severity',n.severity,'metric',n.metric,'period',n.period,
       'group',n."group",'value',n.value::text,'change',n.change::text,'withheld',false,'link',n.link)
     else jsonb_build_object('withheld',true,'link',case when octet_length(n.link)<=512 then n.link else '/inbox' end)
-    end order by n.id) filter (where d.notification_id=any(reviewed_ids)),
+    end order by n.kind='work',n.id) filter (where d.notification_id=any(reviewed_ids)),
     count(*) into items,eligible_count
     from public.notification_delivery d
     join public.notification n on n.id=d.notification_id
@@ -376,7 +395,8 @@ begin
     left join published_catalog on true
     where d.batch_id=handle and d.status='sending'
       and not exists (select from rejected_personal r where r.notification_id=d.notification_id);
-  if eligible_count=0 then return null; end if;
+  -- Nothing of it is left, so the lane stops here and does not wait for a decision.
+  if eligible_count=0 then return jsonb_build_object('send',false); end if;
   -- Events outside the reviewed window contribute to the count only.
   return jsonb_build_object('email',address,'channel',anchor.channel,
     'items',coalesce(items,'[]'::jsonb),'count',eligible_count);
@@ -385,26 +405,41 @@ end $$;
 -- Tells these people of a piece that was just set, by email or Slack as each chose for its
 -- rule `work:<app>/<work>`. The api names those it is for; whether each may still see it is
 -- decided again when the message leaves. `most` is how many messages one person gets from one
--- app in a UTC day. The count stands apart from the pieces, so ending one and setting it again
--- starts no new count. A person with neither channel on is not counted. A message that has
--- not left yet follows the piece to its new address, which is all an update does.
-CREATE FUNCTION public.app_work_tell(piece uuid,shown text,address text,recipients text[],enabled text[],most integer,
-  request uuid) RETURNS integer
+-- app in a UTC day and `most_total` how many everyone together gets. Both counts stand apart
+-- from the pieces, so ending one and setting it again starts no new count. A person with
+-- neither channel on is not counted. An update (`fresh` is false) tells nobody: a message that
+-- has not left yet follows the piece to its new address, or ends where the piece is no longer
+-- for its person.
+CREATE FUNCTION public.app_work_tell(piece uuid,fresh boolean,shown text,address text,recipients text[],enabled text[],
+  most integer,most_total integer,request uuid) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE held public.app_work; rule_name text; person text; made uuid; total integer=0;
+DECLARE held public.app_work; rule_name text; person text; made uuid; total integer=0; used integer;
   today timestamptz=date_trunc('day',clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
 BEGIN
-  IF recipients IS NULL OR cardinality(recipients)>1000 OR (most>=1) IS NOT TRUE THEN
-    RAISE 'Name at most 1000 recipients and a limit' USING errcode='22023';
+  IF recipients IS NULL OR cardinality(recipients)>1000 OR (most>=1 AND most_total>=1) IS NOT TRUE THEN
+    RAISE 'Name at most 1000 recipients and both limits' USING errcode='22023';
   END IF;
+  -- The lock app_work_set takes, and before the piece's row as there: of two calls at once the
+  -- second counts what the first told.
+  PERFORM pg_advisory_xact_lock(hashtextextended('app_work:'||w.app,0)) FROM public.app_work w WHERE w.id=piece;
   SELECT * INTO held FROM public.app_work w WHERE w.id=piece AND w.ended_at IS NULL FOR SHARE;
   IF NOT FOUND THEN RETURN 0; END IF;
   IF (address ~ ('^/apps/'||held.app||'([/?]|$)')) IS NOT TRUE THEN
     RAISE check_violation USING CONSTRAINT='notification_link';
   END IF;
   rule_name='work:'||held.app||'/'||held.work;
-  UPDATE public.notification n SET link=address,work_label=shown
-    WHERE n.work_id=piece AND (n.link,n.work_label) IS DISTINCT FROM (address,shown);
+  IF fresh IS NOT TRUE THEN
+    UPDATE public.notification n SET link=address,work_label=shown
+      WHERE n.work_id=piece AND (n.link,n.work_label) IS DISTINCT FROM (address,shown);
+    -- One the lane holds at this moment is skipped, never waited for: its release refuses it.
+    UPDATE public.notification_delivery d SET status='failed',reason='recipient_unavailable'
+      WHERE d.status='pending' AND (d.notification_id,d.channel) IN (
+        SELECT p.notification_id,p.channel FROM public.notification_delivery p JOIN public.notification n ON n.id=p.notification_id
+          WHERE n.work_id=piece AND p.status='pending' AND NOT (n.recipient_user_id=ANY(recipients)) FOR UPDATE OF p SKIP LOCKED);
+    RETURN 0;
+  END IF;
+  SELECT coalesce(max(r.count),0) INTO used FROM public.query_rate r
+    WHERE r.bucket='app_work_message' AND r.principal_kind='service_account' AND r.principal_id=held.app AND r.window_start=today;
   FOR person IN
     SELECT u.id FROM public."user" u JOIN public.notification_setting s ON s.user_id=u.id
       WHERE u.id=ANY(recipients) AND u.banned IS DISTINCT FROM true
@@ -412,6 +447,7 @@ BEGIN
           WHERE c.name IN ('email','slack') AND c.name=ANY(enabled))
       ORDER BY u.id
   LOOP
+    EXIT WHEN used+total>=most_total;
     INSERT INTO public.query_rate AS r(bucket,principal_kind,principal_id,window_start,count)
       VALUES('app_work_message','person',held.app||':'||person,today,1)
       ON CONFLICT(bucket,principal_kind,principal_id,window_start) DO UPDATE SET count=r.count+1 WHERE r.count<most;
@@ -423,9 +459,14 @@ BEGIN
       VALUES('person',person,'{}','api',request,'notify','notification',made::text,'allow','ok');
     total=total+1;
   END LOOP;
+  IF total>0 THEN
+    INSERT INTO public.query_rate AS r(bucket,principal_kind,principal_id,window_start,count)
+      VALUES('app_work_message','service_account',held.app,today,total)
+      ON CONFLICT(bucket,principal_kind,principal_id,window_start) DO UPDATE SET count=r.count+excluded.count;
+  END IF;
   RETURN total;
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.app_work_tell(uuid,text,text,text[],text[],integer,uuid) FROM public;
+REVOKE ALL ON FUNCTION public.app_work_tell(uuid,boolean,text,text,text[],text[],integer,integer,uuid) FROM public;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.app_work_tell(uuid,text,text,text[],text[],integer,uuid) TO api_rw;
+GRANT EXECUTE ON FUNCTION public.app_work_tell(uuid,boolean,text,text,text[],text[],integer,integer,uuid) TO api_rw;

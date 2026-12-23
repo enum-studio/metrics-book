@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import {
   authorizer,
@@ -26,6 +27,7 @@ import { createAppHolders } from "../services/app-holders.js";
 import {
   appPeopleLimiter,
   appWorkLimiter,
+  appWorkPool,
   createAppWork,
   MY_WORK_MAX,
   openAddress,
@@ -61,6 +63,8 @@ function served(
     perMinute?: number;
     apps?: ProjectApp[];
     mostHolders?: number;
+    /** Its connections, where a test has them full. */
+    own?: typeof pool;
   } = {},
 ): Built {
   const apps = over.apps ?? [purchasing, payroll];
@@ -74,9 +78,9 @@ function served(
     apps,
     authorizer,
     audit,
-    pool,
+    pool: over.own ?? pool,
     holders: createAppHolders({
-      pool,
+      pool: over.own ?? pool,
       authorizer,
       now: () => Date.now() + ahead,
       ...(over.mostHolders !== undefined && { most: over.mostHolders }),
@@ -505,6 +509,8 @@ describe("the app's own account", () => {
       { ...EVERY_BUYER, title: "x".repeat(141) },
       { ...EVERY_BUYER, title: "two\nlines" },
       { ...EVERY_BUYER, title: "turned \u202e round" },
+      { ...EVERY_BUYER, title: "See https://example.com/pay" },
+      { ...EVERY_BUYER, title: "Pay at WWW.example.com" },
       { ...EVERY_BUYER, for: { people: [] } },
       {
         ...EVERY_BUYER,
@@ -523,6 +529,33 @@ describe("the app's own account", () => {
     for (const sent of shapes)
       expect((await set("1", sent)).status, JSON.stringify(sent)).toBe(400);
     expect((await set("x".repeat(201))).status).toBe(400);
+    const linked = await body(
+      await set("1", { ...EVERY_BUYER, title: "See www.example.com" }),
+    );
+    expect(linked).toMatchObject({ field: "title" });
+    expect(linked.rule).toMatch(/out of the title\. .* open names\.$/u);
+    // The database holds the same line for a caller that is not this route.
+    await expect(
+      pool.query(
+        "select app_work_set('purchasing','order_to_approve','1',array['x'],null,'{}','ftp://example.com','order','1',null,10)",
+      ),
+    ).rejects.toMatchObject({ constraint: "app_work_title_check" });
+    const where = (values: number) => ({
+      ...EVERY_BUYER,
+      for: {
+        permission: "edit_orders",
+        where: {
+          markets: Array.from({ length: values }, (_, value) =>
+            String(value).padStart(96, "x"),
+          ),
+        },
+      },
+    });
+    expect(await refused(await set("1", where(21)))).toEqual([
+      400,
+      "invalid_body",
+      "for.where",
+    ]);
     expect(
       (await migrator.query("select 1 from app_work where app='purchasing'"))
         .rowCount,
@@ -562,6 +595,55 @@ describe("the app's own account", () => {
     expect(limited.length).toBeGreaterThan(0);
     // The people have a count of their own.
     expect((await people()).status).toBe(200);
+  });
+
+  it("counts a call that is refused for its shape, before its shape is looked at", async () => {
+    built = served({ perMinute: 2 });
+    await migrator.query("delete from query_rate where principal_id=$1", [
+      `app_work:${account.declared.name}`,
+    ]);
+    const malformed = [
+      () => set("1", { title: 7 }),
+      () => set("x".repeat(201)),
+      () =>
+        from(built.app, at("1"), {
+          method: "PUT",
+          headers: { "content-type": "application/json", ...byKey() },
+          body: "{",
+        }),
+      () => end("x".repeat(201)),
+    ];
+    const statuses: number[] = [];
+    // Two windows at most, so eight calls hold at least four refusals for the count.
+    for (const call of [...malformed, ...malformed])
+      statuses.push((await call()).status);
+    expect(new Set(statuses)).toEqual(new Set([400, 429]));
+    expect(statuses.filter((status) => status === 400).length).toBeLessThan(5);
+  });
+
+  it("is refused clearly when its own few connections are taken, and nothing else waits for them", async () => {
+    const own = appWorkPool(roleUrl("api_rw"));
+    own.maxWaiting = 1;
+    const holding = await Promise.all([1, 2, 3].map(() => own.connect()));
+    try {
+      built = served({ own });
+      const [waits, full] = await Promise.all([set("1"), set("2")]);
+      for (const each of [waits, full]) {
+        expect(each.headers.get("retry-after")).toBe("5");
+        expect(await body(each)).toMatchObject({
+          error: "unavailable",
+          message: expect.stringContaining(
+            "Too many calls about apps' work",
+          ) as string,
+        });
+      }
+      // A person's other requests go on.
+      const buyer = await person(["buyer"]);
+      expect(buyer.id).not.toBe("");
+    } finally {
+      for (const each of holding) each.release();
+      await own.end();
+    }
   });
 
   it("spends none of its key's count for other requests, and only on these routes", async () => {
@@ -727,7 +809,17 @@ describe("an app's people", () => {
     ]);
     await person(["buyer"], {}, "One Example");
     await person(["buyer"], {}, "Two Example");
-    const { answer } = await list("edit_orders", served({ mostHolders: 1 }));
+    // Only buyers have a role this file names, so the one person asked about is a buyer.
+    const buyersOnly = {
+      ...purchasing,
+      permissions: {
+        edit_orders: { label: "Change orders", roles: ["buyer"], writes: true },
+      },
+    };
+    const { answer } = await list(
+      "edit_orders",
+      served({ mostHolders: 1, apps: [buyersOnly] }),
+    );
     expect(answer.complete).toBe(false);
     expect(answer.people).toHaveLength(1);
   });

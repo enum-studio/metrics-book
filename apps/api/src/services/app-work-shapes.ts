@@ -36,11 +36,17 @@ export const appWorkInput = z.strictObject({
     }),
   ]),
   /** Plain text, shown beside the app's name. */
-  title: line(140).refine(
-    // Marks that turn the direction of text would reorder the words around it.
-    (value) => !/[\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(value),
-    "Use one line, without marks that turn the direction of text.",
-  ),
+  title: line(140)
+    .refine(
+      // Marks that turn the direction of text would reorder the words around it.
+      (value) => !/[\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(value),
+      "Use one line, without marks that turn the direction of text.",
+    )
+    .refine(
+      // A mail client makes a link of one, under our own name.
+      (value) => !/:\/\/|www\./iu.test(value),
+      "Take the web address (:// or www.) out of the title. The way to the piece is what open names.",
+    ),
   /** What it opens: a name under the app's `opens`, and the key that goes in its path. */
   open: z.strictObject({ name: line(256), key: line(200).optional() }),
   /** The day it is due. */

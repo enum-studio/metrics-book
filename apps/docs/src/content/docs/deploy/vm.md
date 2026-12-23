@@ -427,7 +427,9 @@ it may set or end in a minute: default 600, from 60 to 6000. `MB_APP_OPEN_WORK` 
 pieces one app may have open at once: default 10000, from 1 to 100000. Past it a new piece is
 refused with `app_work_limit` until one is ended. `MB_APP_MESSAGES_PER_DAY` says how many messages
 one person gets from one app in a UTC day, by email and Slack together: default 20, from 1 to 200.
-Past it the work is still listed and no message is sent. An API key's work and people calls are not
+`MB_APP_MESSAGES_PER_DAY_TOTAL` says how many everyone together gets from that app in the day:
+default 2000, from 1 to 20000. They leave one at a time, in one queue with digests and question
+messages. Past either the work is still listed and no message is sent. An API key's work and people calls are not
 among its 120 a minute: they stop at ten times `MB_APP_WORK_PER_MINUTE`, counted apart from its
 reads. The operator owns them. Set them the same way.
 
