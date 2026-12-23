@@ -458,8 +458,8 @@ export const metricAnswer = z.object({
   /**
    * How many pages this reader may see name the metric, and how many reports
    * use it. The reports count stops at 50, as the reports list does. `apps`
-   * names the apps this person may open whose file reads it, and is left out
-   * without one.
+   * names the apps whose file reads it, to a person's own browser session that
+   * may open them, and is left out without one.
    */
   used_on: z
     .object({

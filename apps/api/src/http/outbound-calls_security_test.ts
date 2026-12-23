@@ -95,6 +95,8 @@ const FILE_IMPORTS = new Set(
     // short-value.ts is number formatting and imports only page-queries.ts.
     ["@metrics-book/charts/page-filters", "services/app-reads.ts", "pageFilters"],
     ["@metrics-book/charts/page-filters", "services/app-read-shapes.ts", "PERIODS"],
+    ["@metrics-book/charts/page-queries", "services/app-reads.ts", "checkTableJoinKeys"],
+    ["@metrics-book/charts/page-queries", "services/app-reads.ts", "TableJoinError"],
     ["@metrics-book/charts/page-queries", "services/app-reads.ts", "figureRanges"],
     ["@metrics-book/charts/page-queries", "services/app-reads.ts", "joinTableRows"],
     ["@metrics-book/charts/page-queries", "services/app-reads.ts", "partNames"],

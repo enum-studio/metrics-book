@@ -42,7 +42,7 @@ export type Config = {
   appTokensPerMinute: number;
   /** MB_RECORD_READS_PER_MINUTE: the record reads a person's browser may make in a minute. */
   recordReadsPerMinute: number;
-  /** MB_APP_READS_PER_MINUTE: the reads one app may make for one person in a minute. */
+  /** MB_APP_READS_PER_MINUTE: the queries one app's reads may run for one person in a minute. */
   appReadsPerMinute: number;
   /** MB_APP_READ_KEYS: the keys one app read may name. */
   appReadKeys: number;

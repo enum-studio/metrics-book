@@ -661,6 +661,17 @@ def _read_problems(app: AppFile, project: _Known) -> Iterator[AppFileProblem]:
             for index, dimension in enumerate(read.get("filters", ()))
         ]
         if "rows" in read:
+            rows = project.dimensions.get(read["rows"])
+            if rows is not None and rows.hidden:
+                yield AppFileProblem(
+                    app.path,
+                    ("reads", name, "rows"),
+                    codes.APPS_UNKNOWN_DIMENSION,
+                    read["rows"],
+                    "A read's rows are a dimension a table can show, and this "
+                    "one is hidden: true",
+                    "Use a dimension that is not hidden",
+                )
             dimensions.append((("reads", name, "rows"), read["rows"]))
         for where, dimension in dimensions:
             if dimension not in project.dimensions:

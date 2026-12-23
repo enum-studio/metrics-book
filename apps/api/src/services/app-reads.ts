@@ -1,4 +1,5 @@
 import {
+  formatResultCell,
   formatValue,
   isDecimal,
   type NumberBrand,
@@ -9,9 +10,11 @@ import {
   type QueryInput as PageInput,
 } from "@metrics-book/charts/page-filters";
 import {
+  checkTableJoinKeys,
   figureRanges,
   joinTableRows,
   partNames,
+  TableJoinError,
   tableColumnsQuery,
   tableParts,
   tableTotalQuery,
@@ -85,17 +88,54 @@ export type AppReadsDeps = {
   verify: AppTokenVerifier;
   /** A person as their roles and values stand now; null for one who may not sign in. */
   person: (id: string) => Promise<Principal | null>;
-  /** Counts the reads of one app for one person (appReadLimiter). */
+  /** Counts the queries one app makes for one person (appReadLimiter). */
   limiter: Pick<RateLimiter, "take">;
+  /** Counts every call of one caller, refused ones too (appReadCallLimiter). */
+  calls: Pick<RateLimiter, "take">;
   limits: AppReadLimits;
   now?: () => Date;
 };
 
-/** The limiter of the reads route; `perMinute` is MB_APP_READS_PER_MINUTE. */
+/** The limiter of an app's queries; `perMinute` is MB_APP_READS_PER_MINUTE. */
 export const appReadLimiter = (
   pool: Pool,
   perMinute: number = APP_READ_LIMIT.default,
 ) => createRateLimiter(pool, { limit: perMinute, windowSeconds: 60 });
+
+/**
+ * The limiter of the calls themselves: ten times the reads, so only a loop of
+ * refused calls meets it. It bounds the Cerbos questions and audit rows one
+ * caller can cause.
+ */
+export const appReadCallLimiter = (
+  pool: Pool,
+  perMinute: number = APP_READ_LIMIT.default,
+) => createRateLimiter(pool, { limit: perMinute * 10, windowSeconds: 60 });
+
+/** Refusals past a window's first, which a loop would fill the log with. */
+const unrecorded = new WeakSet<ServiceError>();
+
+/** Takes `tokens` from the bucket `id` names, or refuses. */
+async function count(
+  limiter: Pick<RateLimiter, "take">,
+  principal: Principal,
+  id: string,
+  message: string,
+  tokens = 1,
+) {
+  for (let taken = 0; taken < tokens; taken += 1) {
+    const answer = await limiter.take({ ...principal, id }, true);
+    if (answer.allowed) continue;
+    const refusal = new ServiceError(
+      429,
+      "rate_limited",
+      `${message} Retry after ${String(answer.retryAfter)} s.`,
+      answer.retryAfter,
+    );
+    if (answer.first !== true) unrecorded.add(refusal);
+    throw refusal;
+  }
+}
 
 /** Who the numbers are for, and who asked for them. */
 type Asker = {
@@ -155,6 +195,10 @@ function rowsOf(
 }
 
 type Read = NonNullable<ProjectApp["reads"]>[string];
+
+/** Whether the warehouse has rows this answer does not hold. */
+const cut = (answer: QueryAnswer<string | null>) =>
+  answer.has_more || answer.next_cursor !== null;
 
 /** What a read's queries come to, before the words and the formats. */
 type Numbers = {
@@ -398,9 +442,12 @@ export function createAppReads(deps: AppReadsDeps) {
         const metrics = open
           .filter((each) => each.dataset === dataset)
           .map(({ metric }) => metric);
+        // A dataset's period is its first declared metric's date, withheld or
+        // not, so every reader's figures cover the same days, as on a page.
         const date = await lookups.date({
           dataset,
-          metric: metrics[0] ?? "",
+          metric:
+            columns.find((each) => each.dataset === dataset)?.metric ?? "",
         });
         dated ||= date !== null;
         const { aql, fields } = tableTotalQuery(metrics, {
@@ -459,7 +506,7 @@ export function createAppReads(deps: AppReadsDeps) {
     );
     if (main === undefined) throw new Error("A read answered nothing");
     answered(main, layout.fields);
-    const joined = others.map((answer, index) => {
+    const besides = others.map((answer, index) => {
       const ask = rest[index];
       const part = parts.find(
         (each) => ask?.part === partNames.tableColumns(each.dataset),
@@ -472,19 +519,10 @@ export function createAppReads(deps: AppReadsDeps) {
         range: filters.range,
       });
       answered(answer, fields);
-      return {
-        dataset: part.dataset,
-        metrics: part.metrics,
-        rows: rowsOf(answer, fields),
-        limit: deps.limits.rows,
-      };
+      return { part, fields, answer };
     });
     return {
-      rows: joinTableRows(
-        layout.key,
-        rowsOf(main, layout.fields),
-        joined,
-      ) as Row[],
+      rows: joined(layout, main, besides),
       names: [
         read.rows,
         ...columns.flatMap(({ metric }) => (gone.has(metric) ? [] : [metric])),
@@ -496,16 +534,62 @@ export function createAppReads(deps: AppReadsDeps) {
         code: error.code,
         message: error.message,
       })),
-      complete: [main, ...others].every((answer) => !answer.has_more),
+      complete: [main, ...others].every((answer) => !cut(answer)),
       // The main query is the one whose period decides the rows.
       dated: await Promise.all(
-        parts.map(({ dataset, dated: metric }) =>
-          metric === undefined
-            ? Promise.resolve(null)
-            : lookups.date({ dataset, metric }),
+        tableParts({ rows: read.rows, columns }, layout.dataset).map(
+          ({ dataset, dated: metric }) =>
+            metric === undefined
+              ? Promise.resolve(null)
+              : lookups.date({ dataset, metric }),
         ),
       ).then((dates) => dates.some((date) => date !== null)),
     };
+  }
+
+  /**
+   * Each other dataset's metrics on the main rows with the same key, refused
+   * where a table would refuse: a key masked so rows share it, or an answer cut
+   * short, so no number ever lands on another row.
+   */
+  function joined(
+    layout: TableLayout,
+    main: QueryAnswer<string | null>,
+    besides: readonly {
+      part: { dataset: string; metrics: readonly string[] };
+      fields: readonly { name: string; alias: string }[];
+      answer: QueryAnswer<string | null>;
+    }[],
+  ): Row[] {
+    const rows = rowsOf(main, layout.fields);
+    if (besides.length === 0) return rows;
+    try {
+      checkTableJoinKeys(layout.key, [
+        { fields: layout.fields, answer: main },
+        ...besides,
+      ]);
+      return joinTableRows(
+        layout.key,
+        rows,
+        besides.map(({ part, fields, answer }) => {
+          const beside = rowsOf(answer, fields);
+          return {
+            dataset: part.dataset,
+            metrics: part.metrics,
+            rows: beside,
+            // A cut answer may not lack a key of the main one.
+            limit: cut(answer) ? beside.length : deps.limits.rows,
+          };
+        }),
+      ) as Row[];
+    } catch (error) {
+      if (!(error instanceof TableJoinError)) throw error;
+      throw new ServiceError(400, "invalid_query", error.message, undefined, {
+        field: "request",
+        suggestion:
+          "Narrow the call with keys or filters, or read each dataset's metrics in a read of its own.",
+      });
+    }
   }
 
   /** Each column's governed words, and each value as a table writes it. */
@@ -572,7 +656,9 @@ export function createAppReads(deps: AppReadsDeps) {
         return (value: QueryValue): AppReadCell => {
           const raw = asText(value);
           const shown = named && value !== null;
-          const text = shown ? valueName(raw, column.name, names) : raw;
+          const text = shown
+            ? valueName(raw, column.name, names)
+            : formatResultCell(raw, { semantic_type: type });
           return { value: asStored(value), short: text, full: text };
         };
       }
@@ -581,9 +667,18 @@ export function createAppReads(deps: AppReadsDeps) {
         numbers.rows.map((row) => row[column.name]),
       );
       return (value: QueryValue): AppReadCell => {
-        if (value === null) return { value: null, short: "", full: "" };
+        if (value === null) {
+          const none = formatValue(null, column.format, deps.brand);
+          return { value: null, short: none, full: none };
+        }
         const raw = asText(value);
-        if (!isDecimal(raw)) return { value: raw, short: raw, full: raw };
+        if (!isDecimal(raw)) {
+          // A text or date metric reads as text.
+          const text = formatResultCell(raw, {
+            semantic_type: numbers.types.get(column.name),
+          });
+          return { value: raw, short: text, full: text };
+        }
         const full = formatValue(raw, column.format, deps.brand);
         return {
           value: raw,
@@ -607,23 +702,6 @@ export function createAppReads(deps: AppReadsDeps) {
       ),
       freshness: freshness ?? null,
     };
-  }
-
-  async function admit(reader: Principal, app: string) {
-    // A count of its own, a person and an app: an app that is taken over gets
-    // no more of one person than this, whatever else they may ask. Each query
-    // of the read is counted against the person's own query rate besides.
-    const taken = await deps.limiter.take(
-      { ...reader, id: `app_read:${app}:${reader.id}` },
-      true,
-    );
-    if (taken.allowed) return;
-    throw new ServiceError(
-      429,
-      "rate_limited",
-      `This app has read too much for you this minute. Retry after ${String(taken.retryAfter)} s.`,
-      taken.retryAfter,
-    );
   }
 
   return {
@@ -662,6 +740,12 @@ export function createAppReads(deps: AppReadsDeps) {
           }),
         });
       try {
+        await count(
+          deps.calls,
+          caller,
+          `app_read_call:${caller.id}`,
+          "Too many reads asked for this minute.",
+        );
         const found = await asker(caller, name, token, (reader) => {
           subject = reader;
           account = caller.id;
@@ -669,7 +753,16 @@ export function createAppReads(deps: AppReadsDeps) {
         subject = found.reader;
         account = found.account;
         const read = declared(found, readName);
-        await admit(found.reader, found.app.name);
+        // A count of its own, a person and an app, by query: an app that is
+        // taken over gets no more of one person than this. A read runs a query
+        // a dataset, each counted against the person's query rate besides.
+        await count(
+          deps.limiter,
+          found.reader,
+          `app_read:${found.app.name}:${found.reader.id}`,
+          "This app has read too much for you this minute.",
+          new Set(read.metrics.map(({ dataset }) => dataset)).size,
+        );
         const principal: Principal = {
           ...found.reader,
           app_read: {
@@ -724,7 +817,7 @@ export function createAppReads(deps: AppReadsDeps) {
       } catch (cause) {
         const refused =
           cause instanceof ServiceError ? cause : unavailable(cause);
-        await record(refused.code);
+        if (!unrecorded.has(refused)) await record(refused.code);
         throw refused;
       }
     },

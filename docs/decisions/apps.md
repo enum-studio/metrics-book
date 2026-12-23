@@ -114,12 +114,16 @@ checked and not run.
 - **The server's key alone answers as the service account.** A night's job needs numbers
   and has no person. The answer says whose numbers it holds, in `for`, and the SDK refuses
   another's for a person.
-- **A read of its own limit, counted a person and an app.** 30 a minute, under the person's
-  query rate, so one app cannot use all of a person's queries.
+- **A limit of its own, a person and an app, counted by query.** 30 a minute, half the
+  person's query rate, so one app cannot use all of it. A read of metrics from two datasets
+  counts twice. Two apps together can still use it all.
+- **Refused calls are counted too,** at ten times that limit, and a minute's first refusal
+  is recorded and no later one. So a loop cannot fill the audit log.
 - **`mb check` holds a read to a table's rules.** Every name exists, and each metric's
   dataset holds the rows and filters. It does not compile the AQL: a definition anfra
   refuses is refused where every other definition is.
-- **A metric's page names the apps that read it,** to a person who may open them.
+- **A metric's page names the apps that read it,** to who the shell shows an app: a person's
+  own browser session. An agent reads the files in git.
 
 ## Left for a later step
 

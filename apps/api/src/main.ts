@@ -151,7 +151,11 @@ import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
 import { deployedApps } from "./access/app-origins.js";
 import { appTokenLimiter, createApps, servedApps } from "./services/apps.js";
-import { appReadLimiter, createAppReads } from "./services/app-reads.js";
+import {
+  appReadCallLimiter,
+  appReadLimiter,
+  createAppReads,
+} from "./services/app-reads.js";
 import { appTokenVerifier } from "./auth/app-token.js";
 import { publishedKeys, statedPerson } from "./auth/authenticate.js";
 import { createPageService } from "./services/pages.js";
@@ -942,6 +946,7 @@ const app = createApp({
       verify: appTokenVerifier(config.publicBaseUrl, publishedKeys(auth)),
       person: (id) => statedPerson(limiterPool, id),
       limiter: appReadLimiter(limiterPool, config.appReadsPerMinute),
+      calls: appReadCallLimiter(limiterPool, config.appReadsPerMinute),
       limits: { keys: config.appReadKeys, rows: config.appReadRows },
     }),
   }),

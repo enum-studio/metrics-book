@@ -38,7 +38,7 @@ export type AppReadInput = z.infer<typeof appReadInput>;
 const cell = z.object({
   /** As stored, or as masked. A number is a decimal string; null where there is none. */
   value: z.union([z.string(), z.boolean()]).nullable(),
-  /** As a table draws it. */
+  /** As a table draws it, except that a date stays YYYY-MM-DD. */
   short: z.string(),
   /** In full, as a table says it on hover. */
   full: z.string(),

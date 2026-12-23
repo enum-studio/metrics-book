@@ -416,8 +416,8 @@ session, so row rules, masks, the audit row and the cache are the page read's ow
   decides. The same holds for the columns an action reads, and for the service
   account. A masked column cannot be a key, a filter or a sort either, since the rows
   that come back would tell its value. `mb.records` follows the same rules and limits.
-- **A read has limits:** 200 keys, 1,000 rows and 30 reads a person an app a minute, beside
-  the person's query rate, so an app that is taken over cannot copy the warehouse through the one
+- **A read has limits:** 200 keys, 1,000 rows and 30 queries a person an app a minute,
+  one a dataset a read, beside the person's query rate, so an app that is taken over cannot copy the warehouse through the one
   person who may see most. The numbers are settings with those defaults.
 - `mb check` holds each read to a table's rules: its metrics, dimensions and tags exist,
   each metric is named once and each metric's dataset holds the rows and filters. So a

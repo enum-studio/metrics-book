@@ -63,7 +63,7 @@ export type ReadAsk = {
   keys?: readonly ReadValue[];
   /** By a dimension the read lists under `filters`: rows holding one of the values. */
   filters?: Readonly<Record<string, readonly ReadValue[]>>;
-  /** A period of the project's filter bar, such as `ytd`. */
+  /** A period of the project's filter bar, such as `year_to_date`. */
   period?: string;
 };
 
@@ -85,7 +85,7 @@ export type ReadColumn = {
 export type ReadCell = {
   /** As stored, or as masked. A number is a decimal string; null where there is none. */
   value: string | boolean | null;
-  /** As a table draws it. */
+  /** As a table draws it, except that a date stays YYYY-MM-DD. */
   short: string;
   /** In full. */
   full: string;

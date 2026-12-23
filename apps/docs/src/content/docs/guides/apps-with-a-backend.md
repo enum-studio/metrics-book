@@ -127,7 +127,9 @@ const stock = await mb.read("stock", { keys: ["A-1", "A-2"] });
 
 The answer is what a table on a page would show this person: their rows and masks, each value as a short and a full text, the metric's name, unit and direction, what is left out and how fresh it is. `mb.read` takes `keys`, `filters` and a `period`. It takes no query, so the app can show only what its file names, and the file is reviewed in git. A metric's page lists the apps that read it.
 
-A tagged column is masked, even for a person who may see it, because the values leave for the app's origin. A read that lists the tag under `unmask` leaves it to the person's own right.
+A tagged column is masked, even for a person who may see it, because the values leave for the app's origin. A read that lists the tag under `unmask` leaves it to the person's own right. A tagged `rows` or filter dimension needs that listing, or `mb check` refuses it.
+
+A date stays `YYYY-MM-DD`, and the app words it. A read over two datasets whose rows do not fit its limit is refused: send `keys` or filters, or split the read.
 
 ### The app's server
 
@@ -146,7 +148,7 @@ const stock = await figures.for(who).read("stock", { keys: ["A-1"] });
 
 The answer is the person's. Both are needed: the key alone answers with the service account's own numbers, for work no person waits for, and the token alone is refused. Ask again on the server for any number it acts on, since a browser can change what a page sends.
 
-A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. Every query of a read also counts against the person's query rate. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
+A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
 
 ## Check who is asking, on every request
 

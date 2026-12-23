@@ -40,7 +40,7 @@ import {
   uncataloguedJoins,
 } from "./catalog-shapes.js";
 import type { PageNames } from "./page-metric-names.js";
-import { appsReading, decideApps, servedApps } from "./apps.js";
+import { appsReading, openApps, servedApps } from "./apps.js";
 import { invalidName } from "./audit-name.js";
 import {
   type CatalogTreeWithDates,
@@ -2148,19 +2148,15 @@ function catalogService(
             let appsNamed: { name: string; label: string }[] = [];
             if (deps.pages !== undefined && row.dataset !== null) {
               try {
-                // Only a person opens an app, so only one is told its name.
-                if (principal.kind === "person")
-                  appsNamed = (
-                    await decideApps(
-                      authorizer,
-                      principal,
-                      appsReading(
-                        servedApps(deps.pages),
-                        row.dataset,
-                        row.name,
-                      ),
-                    )
-                  ).map(({ app }) => ({ name: app.name, label: app.label }));
+                // Named to who the shell shows an app: a person's own
+                // browser session, for an app they may open (openApps).
+                appsNamed = (
+                  await openApps(
+                    authorizer,
+                    principal,
+                    appsReading(servedApps(deps.pages), row.dataset, row.name),
+                  )
+                ).map(({ app }) => ({ name: app.name, label: app.label }));
                 const naming = await pagesNaming(
                   { pages: deps.pages, authorizer, catalog: deps.catalog },
                   principal,

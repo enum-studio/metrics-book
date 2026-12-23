@@ -14397,7 +14397,8 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   the app either.
 - **What it holds.** The person's id, address and name, the permissions they hold, and only
   those assigned values the app's file asks for. It lives 60 seconds and names one origin.
-- **What it opens here.** Nothing. Its header type is `mb-app+jwt` and its issuer is the base
+- **What it opens here.** Alone, nothing. Beside the app's service account key it opens that
+  app's declared reads for the person (below). Its header type is `mb-app+jwt` and its issuer is the base
   URL. `/api/v1` and `/api/mcp` take only `at+jwt` tokens of the issuer
   `<base URL>/api/auth` that name them as the audience. An app that checks the type takes
   no access token.
@@ -14454,9 +14455,11 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
 - **Tags.** A policy tag stays masked unless the read lists it under `unmask`, also for a
   person who may see it (`decideTags` in `apps/api/src/access/policy-tags.ts`). A masked
   column is no key and no filter, as for any reader.
-- **How much.** 30 reads a person an app a minute, 200 keys and 1000 rows
-  (`MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS`, `MB_APP_READ_ROWS`). Each query also
-  counts against the person's query rate.
+- **How much.** 30 queries a person an app a minute, 200 keys and 1000 rows
+  (`MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS`, `MB_APP_READ_ROWS`). A read counts once
+  for each dataset it reads, and each query also counts against the person's query rate.
+  Every call, refused ones too, is counted for its caller at ten times the limit, before the
+  app is looked at. A minute's first refusal is recorded and no later one.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the
   outcome. Each query has its own row besides.
@@ -14467,7 +14470,12 @@ Residual risks:
   show that person. It can keep it. The limits slow a copy and do not stop one.
 - A server holding the key can spend a person's token on another of the app's reads within
   its minute. The person's permission is checked on each.
-- A token is good for more than one read within its minute. There is no list of spent ones.
+- A token is good for more than one read while it lives, up to 65 seconds with the clock
+  leeway. There is no list of spent ones.
+- Signing out does not end a token already given. The person's roles, values and ban are read
+  again on each read, their session is not.
+- A person who may open an app can tell a read they may not use from one that does not exist:
+  the first answers 403 with the permission's words.
 - The service account's own numbers follow its roles. Give it the roles the app needs.
 
 Tests: `vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
-import { alertFixture, NOW } from "../../test/alerts-fixture.js";
+import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import {
   fixtureSemanticDigest,
   warmAnfraFixture,
@@ -21,10 +21,13 @@ import {
   withApiKeys,
 } from "../../test/service-account.js";
 import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
+import { anonymousPrincipal } from "../access/anonymous.js";
+import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
 import { appTokenVerifier } from "../auth/app-token.js";
 import { publishedKeys, statedPerson } from "../auth/authenticate.js";
 import {
+  appReadCallLimiter,
   appReadLimiter,
   createAppReads,
   type AppReadLimits,
@@ -49,12 +52,21 @@ const DATASET = "ecommerce_sales";
 const ORDERS = "fct_orders_base__orders";
 const CHANNEL = `${ORDERS}.channel`;
 const CUSTOMER = `${ORDERS}.customer_id`;
+const COUNTRY_FIELD = `${ORDERS}.shipping_country_code`;
+const PROFIT = "ecommerce_profit";
 const GROSS = { dataset: DATASET, metric: "total_gross_sales_excl_vat" };
+// The fixture dates these two, and cost stands in the finance dataset.
+const NET = RULE.metric;
+const COGS = { dataset: PROFIT, metric: "total_cost_of_goods_sold_excl_vat" };
 const METRIC_NODE = `metric:${DATASET}.${GROSS.metric}`;
 const TAGGED = `dbt_column:${CUSTOMER}`;
-const DIMENSION = `dimension:${CUSTOMER}`;
+const DIMENSIONS: [string, string[]][] = [
+  [CUSTOMER, [DATASET]],
+  [CHANNEL, [DATASET, PROFIT]],
+  [COUNTRY_FIELD, [DATASET, PROFIT]],
+];
 const COUNTRY: RowRule = {
-  field: `${ORDERS}.shipping_country_code`,
+  field: COUNTRY_FIELD,
   attribute: "markets",
   table: "marts.fct_orders_base__orders",
   column: "shipping_country_code",
@@ -70,8 +82,10 @@ const JOINS: RowJoin[] = [
 const MARKETS = ["DK", "SE", "NO", "DE", "GB", "NL"];
 
 let account: Awaited<ReturnType<typeof withApiKeys>>;
+let other: Awaited<ReturnType<typeof withApiKeys>>;
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
 let key: string;
+let otherKey: string;
 let built: Built;
 let purchasing: ProjectApp;
 let payroll: ProjectApp;
@@ -121,7 +135,7 @@ function served(
     },
   };
   const shared = { apps: servedApps(pages), authorizer, audit };
-  made.built = build([account.declared], {}, logger, {
+  made.built = build([account.declared, other.declared], {}, logger, {
     pages,
     apps: createApps({
       ...shared,
@@ -129,25 +143,40 @@ function served(
       limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 60 }),
       sign: (statement) => running().auth.api.signAppToken({ body: statement }),
     }),
-    appReads: createAppReads({
-      ...shared,
-      catalog: fixture.catalog,
-      datasets: fixture.datasets,
-      queries,
-      pages,
-      brand: DEFAULT_NUMBER_BRAND,
-      verify: (token, of) =>
-        appTokenVerifier(new URL(BASE), publishedKeys(running().auth))(
-          token,
-          of,
-        ),
-      person: (id) => statedPerson(pool, id),
-      limiter: appReadLimiter(pool, perMinute),
-      limits,
-      now: () => NOW,
-    }),
+    appReads: createAppReads(
+      readsDeps({
+        audit,
+        verify: (token, of) =>
+          appTokenVerifier(new URL(BASE), publishedKeys(running().auth))(
+            token,
+            of,
+          ),
+        limiter: appReadLimiter(pool, perMinute),
+        calls: appReadCallLimiter(pool, perMinute),
+        limits,
+      }),
+    ),
   });
   return made.built;
+}
+
+type ReadsDeps = Parameters<typeof createAppReads>[0];
+
+function readsDeps(
+  over: Pick<ReadsDeps, "audit" | "verify" | "limiter" | "calls" | "limits">,
+): ReadsDeps {
+  return {
+    apps: servedApps(pages),
+    authorizer,
+    catalog: fixture.catalog,
+    datasets: fixture.datasets,
+    queries,
+    pages,
+    brand: DEFAULT_NUMBER_BRAND,
+    person: (id) => statedPerson(pool, id),
+    now: () => NOW,
+    ...over,
+  };
 }
 
 const signedIn = async (
@@ -164,11 +193,12 @@ const signedIn = async (
 beforeAll(async () => {
   fixture = await alertFixture();
   const { engine } = await warmAnfraFixture();
+  // One market, where the people who read hold them all.
   account = await withApiKeys({
     roles: ["viewer"],
-    attributes: { markets: MARKETS },
+    attributes: { markets: ["DK"] },
   });
-  ({ key } = await account.make());
+  other = await withApiKeys({ roles: ["viewer"] });
   await migrator.query(
     "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
     [`dataset:${DATASET}`],
@@ -184,11 +214,15 @@ beforeAll(async () => {
      values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$2])`,
     [TAGGED, DATASET],
   );
-  await migrator.query(
-    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
-     values ($1, 'dimension', 'semantic', $2, '{}'::jsonb, array[$3])`,
-    [DIMENSION, CUSTOMER, DATASET],
-  );
+  // Each dimension a table groups or scopes by is listed, or it takes every
+  // tag of its model.
+  for (const [field, datasets] of DIMENSIONS)
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dimension', 'semantic', $2, '{}'::jsonb, $3::text[])
+       on conflict (id) do nothing`,
+      [`dimension:${field}`, field, datasets],
+    );
   queries = createQueryService({
     ui: DEFAULT_UI,
     pool,
@@ -226,6 +260,8 @@ beforeAll(async () => {
       customers: read("see_orders", { rows: CUSTOMER }),
       named: read("see_orders", { rows: CUSTOMER, unmask: ["pii"] }),
       cost: read("see_cost", {}),
+      dated: read("see_orders", { rows: CHANNEL, metrics: [NET] }),
+      both: read("see_orders", { rows: CHANNEL, metrics: [NET, COGS] }),
     },
   });
   payroll = app("payroll", {});
@@ -260,6 +296,8 @@ beforeAll(async () => {
   };
   built = served();
   await built.sync();
+  ({ key } = await account.make());
+  ({ key: otherKey } = await other.make());
   buyer = await signedIn(["viewer"], { markets: MARKETS });
   reader = await signedIn(["viewer", "pii_reader"], { markets: MARKETS });
   outsider = await signedIn(["no_permissions"], {});
@@ -267,7 +305,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
-    [TAGGED, DIMENSION, METRIC_NODE],
+    [TAGGED, METRIC_NODE, ...DIMENSIONS.map(([field]) => `dimension:${field}`)],
   ]);
   await fixture.close();
 });
@@ -318,6 +356,7 @@ type Answer = {
   rows: Record<string, { value: string | null; short: string }>[];
   masked: { name: string; tag: string }[];
   complete: boolean;
+  period: { name: string; from: string; to: string } | null;
 };
 const answered = async (response: Response) => {
   const text = await response.text();
@@ -403,6 +442,46 @@ describe("a declared read", () => {
       kind: "service_account",
       id: account.declared.name,
     });
+    // Its own markets scope them, and never the person's of another call.
+    expect(pairs(answer)).not.toEqual(await drawn(buyer));
+  });
+
+  it("answers the period and the filter asked for", async () => {
+    const week = await answered(
+      await post("dated", inBrowser(buyer), { period: "last_7_days" }),
+    );
+    expect(week.period?.name).toBe("last_7_days");
+    const all = await answered(await post("channels", inBrowser(buyer)));
+    const first = String(all.rows[0]?.[CHANNEL]?.value);
+    const one = await answered(
+      await post("channels", inBrowser(buyer), {
+        filters: { [CHANNEL]: [first] },
+      }),
+    );
+    expect(one.rows.map((row) => row[CHANNEL]?.value)).toEqual([first]);
+  });
+
+  it("joins two datasets' metrics on the same rows, as a table does", async () => {
+    const finance = await signedIn(["viewer", "finance_viewer"], {
+      markets: MARKETS,
+    });
+    const net = (answer: Answer) =>
+      answer.rows
+        .map(
+          (row) =>
+            `${String(row[CHANNEL]?.value)}=${String(row[NET.metric]?.value)}`,
+        )
+        .sort();
+    const one = await answered(await post("dated", inBrowser(finance)));
+    const both = await answered(await post("both", inBrowser(finance)));
+    expect(net(both)).toEqual(net(one));
+    expect(both.rows.some((row) => row[COGS.metric]?.value !== null)).toBe(
+      true,
+    );
+    // Without the right to the second dataset there is no answer to join.
+    expect(
+      (await post("both", inBrowser(buyer))).status,
+    ).toBeGreaterThanOrEqual(400);
   });
 
   it("masks a tagged column unless the read lists the tag, and then asks the person's own right", async () => {
@@ -414,6 +493,8 @@ describe("a declared read", () => {
       [reader, "customers", true],
       [buyer, "named", true],
       [reader, "named", false],
+      // Masked again after an answer in the clear was cached.
+      [reader, "customers", true],
     ] as const) {
       const answer = await answered(await post(name, inBrowser(person)));
       expect(values(answer).length).toBeGreaterThan(0);
@@ -532,13 +613,99 @@ describe("a declared read", () => {
   });
 
   it("is for the app's own account alone", async () => {
-    const other = await withApiKeys({ roles: ["viewer"] });
-    const made = await other.make();
+    const credential = { authorization: `Bearer ${otherKey}` };
+    for (const headers of [
+      credential,
+      { ...credential, "metrics-book-person": await tokenFor(buyer) },
+    ])
+      expect(await refused(await post("channels", headers))).toEqual([
+        404,
+        "app_not_found",
+      ]);
+  });
+
+  it("is refused for a person banned since the token was made", async () => {
+    const person = await signedIn(["viewer"], { markets: MARKETS });
+    const token = await tokenFor(person);
+    await migrator.query(
+      `update "user" set banned = true, ban_reason = 'Test suspension' where id = $1`,
+      [person.id],
+    );
+    expect(await refused(await post("channels", forPerson(token)))).toEqual([
+      404,
+      "app_not_found",
+    ]);
+  });
+
+  it("refuses a page of another origin, an assistant, the command line, view-as and a demo visitor", async () => {
     expect(
-      await refused(
-        await post("channels", { authorization: `Bearer ${made.key}` }),
-      ),
-    ).not.toEqual([200, undefined]);
+      (
+        await post("channels", {
+          ...inBrowser(buyer),
+          "sec-fetch-site": "same-site",
+        })
+      ).status,
+    ).toBe(403);
+    const stated = await statedPerson(pool, buyer.id);
+    if (stated === null) throw new Error("no such person");
+    const session: Principal = {
+      ...stated,
+      via: "browser",
+      connection: { kind: "session", id: "s1" },
+    };
+    const oauth = {
+      kind: "oauth" as const,
+      id: "client",
+      sessionId: "s1",
+      issuedAt: 0,
+      expiresAt: 1,
+    };
+    const callers: Principal[] = [
+      { ...session, via: "mcp", connection: oauth },
+      { ...session, via: "api", connection: oauth },
+      {
+        ...session,
+        impersonation: {
+          id: "i1",
+          actor_person_id: "admin",
+          actor_session_id: "s2",
+          expires_at: "2026-12-23T12:00:00Z",
+        },
+      },
+      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "browser"),
+    ];
+    const unlimited = {
+      take: () => Promise.resolve({ allowed: true as const }),
+    };
+    const service = createAppReads(
+      readsDeps({
+        audit: { record: () => Promise.resolve() },
+        verify: () => Promise.resolve(null),
+        limiter: unlimited,
+        calls: unlimited,
+        limits: { keys: 3, rows: 1000 },
+      }),
+    );
+    for (const caller of callers)
+      await expect(
+        service.read(caller, randomUUID(), "purchasing", "channels", {}),
+      ).rejects.toMatchObject({ status: 403, code: "forbidden" });
+  });
+
+  it("counts refused calls too, and records a minute's first refusal once", async () => {
+    const tight = served(undefined, 1);
+    const person = await signedIn(["viewer"], { markets: MARKETS });
+    events.length = 0;
+    const statuses = [];
+    for (let each = 0; each < 13; each += 1)
+      statuses.push(
+        (await post("channels", inBrowser(person), {}, tight, "nothing"))
+          .status,
+      );
+    expect(statuses).toEqual([...Array<number>(10).fill(404), 429, 429, 429]);
+    expect(
+      events.filter(({ status }) => status === "rate_limited"),
+    ).toHaveLength(1);
   });
 
   it("counts a person's reads of an app, and refuses past the limit", async () => {

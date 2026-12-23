@@ -105,7 +105,7 @@ reads:
 
 ```ts
 // The page: the person's own rows and masks.
-const stock = await mb.read("stock", { keys: ["A-1"], period: "l30d" });
+const stock = await mb.read("stock", { keys: ["A-1"], period: "last_30_days" });
 // The server, for a person: both the account's key and their token are needed.
 const figures = numbers({ stack, app: "purchasing", key: process.env.METRICS_BOOK_KEY! });
 await figures.for(who).read("stock", { keys: ["A-1"] });
@@ -114,20 +114,25 @@ await figures.read("stock"); // the service account's own numbers, at night
 
 The answer has `columns` (label, unit, direction), `rows` (each value as stored,
 `short` and `full`), `period`, `withheld`, `masked`, `complete`, `freshness` and
-`for`, which names whose numbers they are. Over HTTP it is
+`for`, which names whose numbers they are. A date stays `YYYY-MM-DD`. `period` is one of
+`today`, `yesterday`, `week_to_date`, `month_to_date`, `quarter_to_date`, `year_to_date`,
+`last_7_days`, `last_30_days`, `last_month`, `last_quarter` or `last_year`. Over HTTP it is
 `POST /api/v1/apps/<app>/reads/<read>` with `{}` or `keys`, `filters` and `period`, and
 for a person the header `metrics-book-person` with their token.
 
 - A policy tag is masked, also for a person who may see it, unless the read lists it
-  under `unmask`. Then the person's own right decides.
+  under `unmask`. Then the person's own right decides. A tagged `rows` or filter
+  dimension needs that listing, or `mb check` refuses it.
 - A read's metrics are each named once, and every metric's dataset holds its `rows`
   and `filters`, as for a table on a page. `mb check` refuses otherwise.
 - A number your server acts on is one it read itself: a browser can change what a page
   hands over.
 - Limits: 30 reads a person an app a minute, 200 keys and 1000 rows. The operator sets
   `MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS` and `MB_APP_READ_ROWS`. Every query
-  of a read also counts against the person's query rate. `complete: false` says there
-  were more rows.
+  of a read also counts against the person's query rate. A read of two datasets counts
+  twice. `complete: false` says the answer reached the row limit, so there may be more.
+- A read over two datasets whose rows do not fit is refused with `invalid_query`: send
+  `keys` or filters, or split it.
 - Over HTTP, `app_token_refused` means the token is old or of another app. Read with
   the one that came with the page's call, within its minute.
 

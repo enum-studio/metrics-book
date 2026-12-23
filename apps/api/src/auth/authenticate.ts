@@ -881,6 +881,18 @@ function headerKid(token: string): string | null {
  * an older read can never overwrite a newer one.
  */
 export function publishedKeys(auth: Auth) {
+  // One set a provider: the authenticator keeps it fresh for an open demo, and
+  // the check of an app's token reads the same one.
+  const known = keySets.get(auth);
+  if (known !== undefined) return known;
+  const made = readPublishedKeys(auth);
+  keySets.set(auth, made);
+  return made;
+}
+
+const keySets = new WeakMap<Auth, ReturnType<typeof readPublishedKeys>>();
+
+function readPublishedKeys(auth: Auth) {
   type Loaded = { at: number; kids: Set<string>; keys: JWTVerifyGetKey };
   let loaded: Loaded | null = null;
 
