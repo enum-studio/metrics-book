@@ -13,7 +13,9 @@ match by meaning. Include templates when looking for something to reuse.
 The kind `page` finds reports by title and by the question they answer. The kind
 `entity` finds one partner, store or client by name: `get_page` opens it by its id
 without `entity:`. `unsearched` lists what could not be searched by name, so a name
-missing there may still exist.
+missing there may still exist. The kind `block` is a chart or table a page
+already shows: read the page at its `page.path` with `get_page` before you write
+a query of your own.
 
 Read details with `get_metric` and `get_term` by search name, alias or id,
 and `get_dataset` by dataset name. Use dataset-qualified metric names to
