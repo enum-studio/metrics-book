@@ -38,7 +38,8 @@ def diff_against_newest(
 
     Both sides are laid out as an install lays them out. The folders installed
     now are not read: Git ignores them, so they can hold another commit. A skill
-    the newest commit no longer has stops the update with an error naming it.
+    the pinned commit does not have shows as all new. One the newest commit no
+    longer has stops the update with an error naming it.
     """
     newest = upstream.newest_sha(source.repo)
     if newest == source.sha:
@@ -53,22 +54,26 @@ def diff_against_newest(
         for index, placement in enumerate(placements):
             if placement.source != source or not placement.directories:
                 continue
-            old, new = (Path(work, side, str(index)) for side in ("old", "new"))
-            replace_directory(locate_skill(pinned, source, placement.skill), old)
-            replace_directory(locate_skill(fresh, moved, placement.skill), new)
+            skill = placement.skill
+            old, new = (Path(work, str(index), at, skill.name) for at in ("old", "new"))
+            if (pinned / skill.path / "SKILL.md").is_file():
+                replace_directory(locate_skill(pinned, source, skill), old)
+            replace_directory(locate_skill(fresh, moved, skill), new)
             diffs.append(_diff_folders(old, new, placement.directories[0]))
     return SourceUpdate(source, newest, "".join(diffs))
 
 
 def _diff_folders(pinned: Path, fresh: Path, label: Path) -> str:
     diff = []
-    for name in sorted(_files(pinned) | _files(fresh)):
+    before, after = _files(pinned), _files(fresh)
+    for name in sorted({*before, *after}):
         # A name is one line of the diff, whatever characters it holds.
         shown = visible(str(label / name), keep="")
-        old = _read(pinned / name)
-        new = _read(fresh / name)
-        if new is not None and _runs(pinned / name) != _runs(fresh / name):
-            now = "now" if _runs(fresh / name) else "no longer"
+        # Looked up in the listing: a Mac's disk answers to a name in another case.
+        old, ran = before.get(name, (None, False))
+        new, runs = after.get(name, (None, False))
+        if new is not None and ran != runs:
+            now = "now" if runs else "no longer"
             diff.append(f"{shown} is {now} executable\n")
         if old == new:
             continue
@@ -82,6 +87,8 @@ def _diff_folders(pinned: Path, fresh: Path, label: Path) -> str:
         except UnicodeDecodeError:
             diff.append(f"Binary file {shown} differs\n")
             continue
+        if old_lines == new_lines:
+            diff.append(f"{shown} differs in bytes that are not text\n")
         diff.extend(
             difflib.unified_diff(
                 old_lines,
@@ -93,22 +100,16 @@ def _diff_folders(pinned: Path, fresh: Path, label: Path) -> str:
     return "".join(diff)
 
 
-def _files(folder: Path) -> set[str]:
-    if not folder.is_dir():
-        return set()
+def _files(folder: Path) -> dict[str, tuple[bytes, bool]]:
+    """Each file's content and whether it may be executed, by its path in folder."""
     return {
-        path.relative_to(folder).as_posix()
+        path.relative_to(folder).as_posix(): (
+            path.read_bytes(),
+            bool(path.stat().st_mode & stat.S_IXUSR),
+        )
         for path in folder.rglob("*")
         if path.is_file()
     }
-
-
-def _read(path: Path) -> bytes | None:
-    return path.read_bytes() if path.is_file() else None
-
-
-def _runs(path: Path) -> bool:
-    return path.is_file() and bool(path.stat().st_mode & stat.S_IXUSR)
 
 
 def _lines(content: bytes | None, name: str) -> list[str]:

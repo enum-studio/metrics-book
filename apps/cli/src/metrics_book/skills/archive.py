@@ -89,8 +89,9 @@ def check_members(members: list[tarfile.TarInfo]) -> str:
 def _check_name(names: dict[str, PurePosixPath], path: PurePosixPath) -> None:
     # A Mac keeps one of two such files and Linux both, so a person reviewing on
     # one would not see what is installed on the other.
-    key = unicodedata.normalize("NFC", str(path)).casefold()
-    other = names.setdefault(unicodedata.normalize("NFC", key), path)
+    # Decomposed first, as Unicode's caseless match asks for.
+    key = unicodedata.normalize("NFD", str(path)).casefold()
+    other = names.setdefault(unicodedata.normalize("NFD", key), path)
     if other != path:
         raise UnsafeArchiveError(
             f"{str(other)!r} and {str(path)!r} are one name on some systems"

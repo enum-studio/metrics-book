@@ -93,6 +93,7 @@ def test_an_unsafe_archive_is_refused_with_the_reason(
         ("repo-abc/a/SKILL.md", "repo-abc/a/skill.md"),
         ("repo-abc/Scripts/one.sh", "repo-abc/scripts/two.sh"),
         ("repo-abc/caf\u00e9.md", "repo-abc/cafe\u0301.md"),
+        ("repo-abc/\u1fb7.md", "repo-abc/\u0391\u0342\u0345.md"),
     ],
 )
 def test_two_names_that_are_one_name_on_a_mac_are_refused(

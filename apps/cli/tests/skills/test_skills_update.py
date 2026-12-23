@@ -6,8 +6,8 @@ from skills_support import LocalUpstream
 
 from metrics_book.skills.errors import LockError
 from metrics_book.skills.install import Placement, install, plan_placements
-from metrics_book.skills.lock import Lock, parse_lock
-from metrics_book.skills.update import diff_against_newest
+from metrics_book.skills.lock import Lock, Skill, parse_lock
+from metrics_book.skills.update import _diff_folders, diff_against_newest
 
 REPO = "dbt-labs/dbt-agent-skills"
 SKILL = "skills/dbt/skills/running"
@@ -64,7 +64,7 @@ def test_a_source_that_has_not_moved_has_no_diff(
     assert upstream.downloads == []
 
 
-def test_the_diff_shows_changed_added_and_removed_files_against_what_is_installed(
+def test_the_diff_shows_changed_added_and_removed_files_against_the_pinned_commit(
     upstream: LocalUpstream, lock: Lock, placements: list[Placement]
 ) -> None:
     (upstream.base / REPO / SKILL / "old.md").unlink()
@@ -116,6 +116,32 @@ def test_the_diff_shows_every_change_an_install_would_make(
     assert f"+++ b/{INSTALLED}/real/a.md\n" in diff
     assert f"Empty file {INSTALLED}/empty is added\n" in diff
     assert f"{INSTALLED}/old.md is now executable\n" in diff
+
+
+def test_a_skill_the_pinned_commit_does_not_have_shows_as_all_new(
+    upstream: LocalUpstream, lock: Lock
+) -> None:
+    moved = Skill("skills/moved/running", "transform")
+    source = replace(lock.sources[0], skills=(moved,))
+    upstream.commit(REPO, {f"{moved.path}/SKILL.md": "run\n"})
+
+    placements = plan_placements(Lock((source,)), "core")
+    result = diff_against_newest(source, placements, upstream)
+
+    assert f"--- /dev/null\n+++ b/{INSTALLED}/SKILL.md\n" in result.diff
+    assert "+run\n" in result.diff
+
+
+def test_a_rename_that_changes_only_the_case_is_shown(tmp_path: Path) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    for folder, name in ((old, "agents.md"), (new, "AGENTS.md")):
+        folder.mkdir()
+        (folder / name).write_text("same\n")
+
+    diff = _diff_folders(old, new, Path("skill"))
+
+    assert "+++ b/skill/AGENTS.md\n" in diff
+    assert "--- a/skill/agents.md\n" in diff
 
 
 def test_a_markdown_file_that_is_not_text_is_still_shown(

@@ -184,7 +184,8 @@ def _reviewed(expect: list[str], *, yes: bool) -> list[str]:
 def _refuse_unreviewed(updates: Sequence[SourceUpdate], reviewed: list[str]) -> None:
     left = list(reviewed)
     refusals = []
-    for each in updates:
+    # A source that moves takes its commit before one that is already there.
+    for each in sorted(updates, key=lambda update: not update.moved):
         if each.newest_sha in left:
             left.remove(each.newest_sha)
         elif each.moved:

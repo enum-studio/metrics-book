@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -246,6 +247,9 @@ def test_one_expected_commit_pins_one_source(core: Repository) -> None:
 
     assert [each.value for each in refused.value.refusals] == [HONO]
     skills_command._refuse_unreviewed(updates, [new, new])
+    pinned = replace(updates[0].source, sha=new)
+    updates[0] = SourceUpdate(pinned, new, "")
+    skills_command._refuse_unreviewed(updates, [new])
 
 
 def test_an_expected_commit_no_source_is_at_is_refused(
