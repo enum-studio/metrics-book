@@ -92,7 +92,9 @@ mb quality --questions --url <mb dev address>
 Sign in there with `mb login` as someone who sees every page. For each question it says where its own block came, or that it is not in the top 5. It asks no deployed stack.
 
 A table that offers several `rows` often answers a question only after one
-press. Name it:
+press, and a question per button and column: average order value by country is
+one, and the same by new or returning customer another. Write the ones a reader
+would ask, and name the press:
 
 ```yaml
 - table:
