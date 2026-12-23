@@ -476,7 +476,7 @@ export function createApp(
       deps.docs?.contentSecurityPolicy,
       reportFramePolicy(deps.auth.baseUrl),
       deps.apps?.origins,
-      navFramePolicy(deps.auth.baseUrl),
+      navFramePolicy(deps.auth.baseUrl, deps.brand ?? DEFAULT_BRAND),
     ),
   );
   if (deps.auth.baseUrl.protocol === "https:") app.use(clearOldCookies());
@@ -1327,7 +1327,7 @@ export function createApp(
     ),
   );
   app.route("/", reportFrameRoutes(deps.auth, ui));
-  app.route("/", navFrameRoutes(deps.auth));
+  app.route("/", navFrameRoutes(deps.auth, brand));
   app.route(
     "/",
     reportPreviewHostRoutes(

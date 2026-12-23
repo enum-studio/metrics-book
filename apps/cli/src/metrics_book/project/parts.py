@@ -169,6 +169,8 @@ Drawn by the host whatever the template: {", ".join(definition["outside"])}.
 
 {script["fallback"]}
 
+{script["loop"]}
+
 {script["keys"]}
 
 {example}

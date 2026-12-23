@@ -5,22 +5,64 @@
  */
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
+import { z } from "zod";
 import type { Auth } from "../auth/auth.js";
 import { sessionCookieName } from "../auth/auth.js";
 import { sessionPerson } from "../auth/authenticate.js";
+import type { Brand } from "../brand/load.js";
 
-export const NAV_FRAME_POLICY =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src https://cdn.jsdelivr.net 'unsafe-inline'; font-src https://cdn.jsdelivr.net data:; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+/**
+ * The stylesheet `mb brand` pins for a fontsource face: one package at one
+ * version (web/src/pages/blocks/custom/look.ts holds the frame to the same).
+ */
+const PINNED_FONT =
+  /^(https:\/\/cdn\.jsdelivr\.net\/npm\/@fontsource(?:-variable)?\/[a-z0-9]+(?:-[a-z0-9]+)*@\d+\.\d+\.\d+\/)index\.css$/;
 
-export function navFramePolicy(origin: URL): string {
-  return NAV_FRAME_POLICY.replace(
-    "font-src ",
-    `font-src ${origin.origin}/brand/fonts/ `,
+const LOOK = z.object({
+  kit: z.object({ fonts: z.array(z.object({ href: z.string() })) }),
+});
+
+/**
+ * The folder of each font the brand pins, slash and all. jsDelivr publishes what
+ * each package is asked for, so naming the host would let a drawing write to a
+ * package of its author's.
+ */
+export function pinnedFontFolders(brand: Brand): string[] {
+  const json = brand.files.get("brand.json");
+  if (json === undefined) return [];
+  const read = LOOK.safeParse(
+    JSON.parse(Buffer.from(json.body).toString("utf8")),
   );
+  if (!read.success) return [];
+  return [
+    ...new Set(
+      read.data.kit.fonts.flatMap(
+        ({ href }) => PINNED_FONT.exec(href)?.[1] ?? [],
+      ),
+    ),
+  ];
 }
 
-export function navFrameRoutes(auth: Auth) {
+export function navFramePolicy(origin: URL, brand: Brand): string {
+  const pinned = pinnedFontFolders(brand);
+  return [
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    ["style-src", "'unsafe-inline'", ...pinned].join(" "),
+    ["font-src", `${origin.origin}/brand/fonts/`, "data:", ...pinned].join(" "),
+    "img-src data:",
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'self'",
+  ].join("; ");
+}
+
+export function navFrameRoutes(auth: Auth, brand: Brand) {
   const routes = new Hono();
+  const policy = navFramePolicy(auth.baseUrl, brand);
   routes.get("/nav-frame", async (c) => {
     c.header("Cache-Control", "no-store");
     const anonymous =
@@ -33,7 +75,7 @@ export function navFrameRoutes(auth: Auth) {
       if (person === "removed") return c.json({ error: "forbidden" }, 403);
     }
     return c.html("<!doctype html><title>Navigation</title>", 200, {
-      "Content-Security-Policy": navFramePolicy(auth.baseUrl),
+      "Content-Security-Policy": policy,
       "X-Frame-Options": "SAMEORIGIN",
     });
   });

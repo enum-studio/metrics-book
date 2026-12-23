@@ -1,6 +1,5 @@
 import type { MiddlewareHandler } from "hono";
 import { REPORT_FRAME_POLICY } from "../spa/report-frame.js";
-import { NAV_FRAME_POLICY } from "../spa/nav-frame.js";
 
 /**
  * What the SPA may load: itself, and nothing that runs from elsewhere. No
@@ -65,7 +64,7 @@ export function securityHeaders(
   framePolicy = REPORT_FRAME_POLICY,
   /** The origins of the project's apps, the only ones a page may ever frame. */
   appOrigins: readonly string[] = [],
-  navPolicy = NAV_FRAME_POLICY,
+  navPolicy?: string,
 ): MiddlewareHandler {
   const declared = new Set(appOrigins);
   return async (c, next) => {
@@ -78,7 +77,10 @@ export function securityHeaders(
       c.res.status === 200 &&
       own === framePolicy;
     const navFrame =
-      c.req.path === "/nav-frame" && c.res.status === 200 && own === navPolicy;
+      c.req.path === "/nav-frame" &&
+      c.res.status === 200 &&
+      own !== null &&
+      own === navPolicy;
     const framed = reportFrame || navFrame;
     const docs =
       c.req.path.startsWith("/docs/") &&

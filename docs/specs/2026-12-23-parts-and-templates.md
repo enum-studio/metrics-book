@@ -203,13 +203,16 @@ and `size` always filled in. A project without a script gets the answer it got b
 | The script gets | The script may ask |
 |---|---|
 | `Anfra.nav`: the object of D2, which says `place` (`side`, `top` or `menu`) and `compact`, and `settings` (`place`, `size`, `hide`, `order`) | `mb.go(id)`: open an entry |
-| `mb.onNav(draw)`: called now and again when any of it changes | `mb.tool(name)`: open search, alerts or help, or make a new section |
+| `mb.onNav(draw)`: called now and again when any of it changes | `mb.tool(name)`: open search, alerts, help, Settings or New section, or switch light and dark |
 | `mb.width` and `mb.height` | `mb.fold(id, open)`, `mb.compact(bool)`, `mb.team(id)`: remembered for the person |
 | `mb.icon(name)`: an SVG element for an icon the object names | |
 
 - **It asks by `id`.** The five calls on the right act only after a fresh press inside
   that frame, one act for one press, and only on an id, tool or team in the object last
   sent.
+- **A tool only opens or shows something.** After a real press the script chooses which
+  act follows, so nothing that writes, signs out or changes access is ever a tool.
+  The names are a closed list in `nav.yml`, and a test fails when one is added.
 - **The runtime makes the links.** The script marks an element with
   `data-mb-entry="<id>"`, and the runtime gives it the address, its place in the Tab
   order, Enter, `aria-current`, and a new tab on a middle or a modified click, which the
@@ -228,21 +231,44 @@ and `size` always filled in. A project without a script gets the answer it got b
   puts ours of the same place, `side` or `top`, in its place and the person goes on
   working, until the script, person, access or view changes. The timer does not run
   while the page or the frame is hidden. Drawn means the body holds something with a
-  size. Whether an endless loop in the frame can freeze our page depends on the browser.
-  That is not measured yet.
+  size. An administrator then reads one line: the project's navigation did not start,
+  ours is shown, and `mb shell preview` says why. Everyone else just sees ours.
+- **An endless loop can freeze the tab.** In Chrome the frame runs apart and the page
+  goes on; in Safari's engine the whole page freezes, timers and all. So the host notes
+  in the browser that a script is starting, and clears the note when it has drawn or the
+  person leaves the page. A note still there on the next load means the last start hung:
+  ours is drawn until the script changes. A loop that starts later, in a handler, freezes
+  the tab each time.
 - **It is made again** when the person, their access, viewing as someone or the
   script's hash changes, so nothing of one person's navigation is left for the next.
 - **Its own document, `GET /nav-frame`, with a tighter policy than a report's:** no
   script from a CDN, no `unsafe-eval`, no data call and no record call. It takes the
   credentials `/report-frame` takes, and its whole policy is `default-src 'none';
-  script-src 'unsafe-inline'; style-src https://cdn.jsdelivr.net 'unsafe-inline';
-  font-src <origin>/brand/fonts/ https://cdn.jsdelivr.net data:; img-src data:;
-  connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none';
-  base-uri 'none'; frame-ancestors 'self'`. A browser has one way out of such a
-  frame that no policy closes, a WebRTC lookup, which [the reports
-  decision](../decisions/reports.md) measured. The frame knows the
-  names and counts of private apps, so they could leave that way too. The file is reviewed
-  with the project, and the threat model names it.
+  script-src 'unsafe-inline'; style-src 'unsafe-inline' <pinned>; font-src
+  <origin>/brand/fonts/ data: <pinned>; img-src data:; connect-src 'none'; frame-src
+  'none'; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors
+  'self'`. `<pinned>` is nothing unless the brand pins a fontsource font, and then that
+  package's folder at its version, such as
+  `https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.1.0/`. The CDN publishes
+  what each package is asked for, so naming its host would let a script write to a
+  package of its author's.
+- **What can still leave.** The frame knows the names and counts of private apps. The
+  file is reviewed with the project, and the threat model names what follows.
+  Measured on 23 December 2026 in Chrome 159 and in Safari's engine on macOS 27, each
+  way also without the policy to show that it was seen. Firefox is not measured.
+
+  | What a script tries | Chrome | Safari's engine |
+  |---|---|---|
+  | A request with data in its path or query: fetch, XHR, beacon, socket, image, style, script, frame, `a ping`, `import()` | nothing arrives | nothing arrives |
+  | Sending its own frame elsewhere: `location`, meta refresh, a link | nothing arrives, but the host name is looked up and a connection opened | nothing arrives |
+  | A new window, `target`, a form, `top` or `parent` | refused by the sandbox | refused by the sandbox; a `_blank` link opens a connection |
+  | `preconnect` | a connection opened | a connection opened |
+  | `dns-prefetch` | the name is looked up, also with `X-DNS-Prefetch-Control: off` | not observed |
+  | A WebRTC lookup, as [measured for reports](../decisions/reports.md) | leaves | not measured |
+
+  So a script can send what it knows out in a host name it chooses, in small pieces.
+  No policy or sandbox flag closes that, as none closes WebRTC. A browser matches a
+  path with an encoded slash against a pinned folder; jsDelivr answers 403 to it.
 - **Speed.** The host keeps the space from the first paint, so nothing moves. A drawing
   has the drawn block's budgets, and the frame stays while the person moves around.
 

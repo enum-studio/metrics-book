@@ -116,7 +116,11 @@ script:
     side or top, matching place, until the script, person, access or view changes.
     Drawn means the body holds something with a size. The frame is made again when
     the person, their access, viewing as someone or the script changes, so keep
-    nothing you cannot draw again.
+    nothing you cannot draw again. An administrator reads one line saying ours
+    is shown.
+  loop: >-
+    Never loop without an end. Chrome keeps the page alive; in Safari the whole
+    tab freezes. The next load then draws ours, until the script changes.
   keys: >-
     The keys /, [, Cmd or Ctrl+K and Escape pressed in the frame reach the host.
     After mb.go the focus goes to the new screen. Give what you press a real
@@ -137,7 +141,9 @@ runtime:
   - call: mb.go(id)
     says: Opens an entry.
   - call: mb.tool(name)
-    says: Opens search, alerts, help or new_section.
+    says: >-
+      Opens search, alerts, help, settings or new_section, or switches light and
+      dark (theme). A tool only opens or shows something.
   - call: mb.fold(id, open)
     says: Folds or unfolds a group, remembered for the person.
   - call: mb.compact(bool)
