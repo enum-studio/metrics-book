@@ -56,7 +56,10 @@ def export_pdf(
     image_render_child,
     page: str,
     filters: dict[str, list[str]] | None = None,
+    opened_as: str | None = None,
 ) -> bytes:
+    """The PDF of `page`; `opened_as` is a key, as stored, that takes the place
+    of the page's own once the export is queued."""
     import httpx
     import psycopg
 
@@ -90,6 +93,20 @@ def export_pdf(
         )
         assert queued.status_code == 202, queued.text
         export_id = str(queued.json()["export_id"])
+        if opened_as is not None:
+            _, own = page.split("/", 1)
+            # As the app writes a key in a path (page-filters.ts, keySegment).
+            segment = opened_as.replace("%", "%25").replace("/", "%2F")
+            with psycopg.connect(
+                f"postgresql://migrator:migrator_test@{database}", autocommit=True
+            ) as owner:
+                changed = owner.execute(
+                    "update page_export set page=replace(page,%s,%s),"
+                    "parameter=replace(parameter,%s,%s),required_filters="
+                    "replace(required_filters::text,%s,%s)::jsonb where id=%s",
+                    (own, segment, own, opened_as, own, opened_as, export_id),
+                )
+                assert changed.rowcount == 1
         page_exports.run(
             SimpleNamespace(
                 args={"export_id": export_id},
@@ -175,11 +192,17 @@ def test_a_dashboard_pdf_keeps_the_table_with_its_heading_and_omits_csv(
 def test_an_entity_prints_under_a_key_that_holds_a_slash_and_a_percent_sign(
     preview_stack, monkeypatch, image_render_child
 ) -> None:
-    # The path as the app writes it for the key `AE:50% 1/2` (page-filters.ts,
-    # keySegment). It passes the export's route, its stored page, the renderer's
-    # request list and the render credential's, each of which decodes it.
-    page = "key_probe/AE:50%25 1%2F2"
-    pdf = export_pdf(preview_stack, monkeypatch, image_render_child, page)
+    # The stored page, the renderer's request list and the render credential's
+    # each decode the key. The sample shop has no key with these characters, and
+    # the api queues no export for a key no row has, so the export is queued for
+    # a real product and takes this key before it is drawn.
+    pdf = export_pdf(
+        preview_stack,
+        monkeypatch,
+        image_render_child,
+        "key_probe/prd_0222",
+        opened_as="AE:50% 1/2",
+    )
     text = squash("".join("".join(runs) for runs in pdf_text(pdf)))
     assert "AE:50%1/2" in text, text
     # No order has this key, and a print leaves out a section that read nothing.
