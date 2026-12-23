@@ -153,6 +153,10 @@ export type NavObject = {
   compact: boolean;
   place: NavPlace;
   panel?: NavPanel;
+  /** The project lists pages or apps in groups, also when the person sees none. */
+  grouped?: true;
+  /** The person's own space is shown, also while it holds nothing. */
+  own_space?: true;
 };
 
 /** Each field of a type and whether it may be left out, checked by the compiler. */
@@ -178,6 +182,8 @@ export const FIELDS = {
     compact: "required",
     place: "required",
     panel: "optional",
+    grouped: "optional",
+    own_space: "optional",
   } satisfies Fields<NavObject>,
   brand: {
     name: "required",

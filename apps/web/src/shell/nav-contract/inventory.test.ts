@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RESOURCE_SECTIONS } from "../section";
-import { count, flat, input } from "./fixture";
+import { count, flat, input, SHELL } from "./fixture";
 import { navObject, type NavInput } from "./nav-object";
 import type { NavObject, NavPanelId, NavToolId } from "./types";
 import { WORDS } from "./words";
@@ -200,6 +200,21 @@ const INVENTORY: Row[] = [
     { compact: true },
   ],
   ["New section", tool("new_section")],
+  [
+    "the person's own space, also while it holds nothing",
+    field((made) => made.own_space, true),
+    { space: { folders: [], items: [] } },
+  ],
+  [
+    "no space of their own under a team",
+    field((made) => made.own_space, undefined),
+    supply,
+  ],
+  [
+    "the groups' place, also when the person sees none",
+    field((made) => made.grouped, true),
+    { shell: { ...SHELL, groups: [] } },
+  ],
   [
     "no New section in compact mode",
     field(toolIds, ["search", "alerts"]),

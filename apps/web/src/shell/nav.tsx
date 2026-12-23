@@ -10,33 +10,20 @@ import { DemoNotice } from "./demo-notice";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft,
-  Book,
-  BookMarked,
-  BookOpen,
-  ChevronRight,
-  FileCode2,
-  House,
-  Layers,
   Menu,
   ChevronsLeft,
   ChevronsRight,
   Search,
   Settings,
-  Sigma,
-  Database,
-  Send,
-  Tags,
   UserRound,
   X,
 } from "lucide-react";
 import {
   type FocusEvent,
   type KeyboardEvent,
-  type MouseEvent,
   type PointerEvent,
   type ReactNode,
   useCallback,
-  useId,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -47,7 +34,7 @@ import { ThemeChoice as ThemeChoiceControl } from "../settings/theme-choice";
 import { Select } from "./page";
 import { api, read } from "../api/client";
 import { takeProfile } from "../api/kept-answers";
-import { brandFile, type Brand } from "./brand";
+import type { Brand } from "./brand";
 import {
   chooseTheme,
   meQuery,
@@ -56,36 +43,32 @@ import {
   useShownTheme,
 } from "./theme";
 import { HelpLink } from "../guides/help-link";
-import { GUIDES_TITLE, useGuidesPlace } from "../guides/place";
+import { useGuidesPlace } from "../guides/place";
 import { appAt } from "../apps/contract";
 import { useAppTitle } from "../apps/title";
 import { shellQuery } from "../pages/data";
-import { ShellPages, TeamMenu, useRailPreference } from "../pages/rail";
 import { CatalogTree, NAV_HEADING, ReportsTree } from "./tree";
 import { PolicyTagsNav } from "../catalog/policy-tags/nav";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
 import { ModelFoldersNav } from "../catalog/models/folder-tree";
 import { useViewing } from "./viewing";
-import { pathOn, sectionOn, useGroupsOn, useSectionOn, useUi } from "./ui";
+import { pathOn, useSectionOn, useUi } from "./ui";
 import { isSettingsPath, settingsGroups } from "../settings/navigation";
 import { AlertsBell } from "./alerts-bell";
 import { TopBarActions } from "./page-actions";
 import {
-  RESOURCE_SECTIONS,
-  type ResourceSection,
-  resourceSection,
-  sectionOf,
-  sourceLineageNode,
-} from "./section";
+  focusCurrentSearch,
+  HostLink,
+  ShowTabs,
+  useDarkRail,
+  useNavigation,
+} from "./nav-host";
+import { brandOf } from "./nav-contract/nav-object";
+import { BrandLink } from "./nav-templates/brand";
+import { CONTROL, ICON_ONLY, ITEM } from "./nav-templates/classes";
+import { Side } from "./nav-templates/side";
+import { resourceSection, sectionOf, sourceLineageNode } from "./section";
 
-// `nav-item` marks the rail's own items, whose selected one the look's nav_item style draws.
-const CONTROL =
-  "nav-item flex h-8 min-w-0 items-center gap-2.5 rounded-nav-item px-2 text-ink-secondary hover:bg-state-hover hover:text-ink pointer-coarse:h-(--tap)";
-const ITEM =
-  CONTROL +
-  " aria-[current=page]:bg-nav-highlight aria-[current=page]:font-medium aria-[current=page]:text-ink";
-// `nav-icon` marks an item that is only its icon, which a brand's large items never pad.
-const ICON_ONLY = "nav-icon w-8 justify-center px-0 pointer-coarse:w-(--tap)";
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 480;
 const WIDTH_KEY = "mb-nav-width";
@@ -209,93 +192,18 @@ function ResizeHandle() {
   );
 }
 
-const readDarkRail = () => document.documentElement.dataset.rail === "dark";
-function subscribeRail(listener: () => void) {
-  const observer = new MutationObserver(listener);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-rail"],
-  });
-  return () => {
-    observer.disconnect();
-  };
-}
-const useDarkRail = () => useSyncExternalStore(subscribeRail, readDarkRail);
-
-function Logo({
-  brand,
-  compact,
-  phone = false,
-}: {
-  brand: Brand;
-  compact: boolean;
-  /** In the top bar: below 480 px only the mark, so the section and buttons fit. */
-  phone?: boolean;
-}) {
-  const darkRail = useDarkRail();
-  const dark = useShownTheme() === "dark" || darkRail;
-  const logo = brandFile(brand, "logo", dark);
-  const mark = brandFile(brand, "mark", dark);
-  const full = phone ? "max-[30rem]:hidden" : "";
-  const small = phone ? "hidden max-[30rem]:inline" : "";
-  const homeOn = useSectionOn("home");
-  // In the column the logo gives way, so its buttons stay inside at any width.
-  const className = `flex h-8 min-w-0 items-center text-ink ${compact ? "rail-head justify-center" : ""} ${phone ? "topbar-logo shrink-0" : ""}`;
-  const frame = (children: ReactNode) =>
-    homeOn ? (
-      <Link to="/" aria-label={`${brand.name} home`} className={className}>
-        {children}
-      </Link>
-    ) : (
-      <span className={className}>{children}</span>
-    );
-  return frame(
-    <>
-      {logo === undefined || mark === undefined ? (
-        compact ? (
-          <span className="truncate font-semibold">{brand.name.charAt(0)}</span>
-        ) : (
-          <>
-            <span className={`truncate font-semibold ${full}`}>
-              {brand.name}
-            </span>
-            {phone && (
-              <span className={`font-semibold ${small}`}>
-                {brand.name.charAt(0)}
-              </span>
-            )}
-          </>
-        )
-      ) : compact ? (
-        <img src={mark} alt={brand.name} className="size-6" />
-      ) : (
-        <>
-          <img
-            src={logo}
-            alt={brand.name}
-            className={`h-(--logo-height) w-auto min-w-0 object-contain object-left ${full}`}
-          />
-          {phone && <img src={mark} alt="" className={`size-6 ${small}`} />}
-        </>
-      )}
-    </>,
-  );
-}
-
+/** One row of the Settings menu. */
 function NavItem({
   icon: Icon,
   label,
   compact,
   current,
-  shortcut,
   children,
 }: {
   icon: LucideIcon;
   label: string;
   compact: boolean;
   current: boolean;
-  /** The key that opens this page from anywhere. */
-  shortcut?: string;
   children: (props: {
     className: string;
     title: string | undefined;
@@ -306,7 +214,7 @@ function NavItem({
 }) {
   return children({
     // A named row of the column: `nav-item` is what a brand's large items size.
-    className: `${shortcut ? CONTROL : ITEM} ${compact ? ICON_ONLY : shortcut ? "" : "nav-item"}`,
+    className: `${ITEM} ${compact ? ICON_ONLY : "nav-item"}`,
     title: compact ? label : undefined,
     "aria-label": compact ? label : undefined,
     "aria-current": current ? "page" : undefined,
@@ -319,137 +227,9 @@ function NavItem({
           className="shrink-0"
         />
         {!compact && <span className="min-w-0 flex-1 truncate">{label}</span>}
-        {!compact && shortcut !== undefined && (
-          <kbd className="kbd nav-key pointer-coarse:hidden">{shortcut}</kbd>
-        )}
       </>
     ),
   });
-}
-
-const SECTION_ICONS = {
-  "/catalog": BookOpen,
-  "/catalog/metrics": Sigma,
-  "/catalog/datasets": Layers,
-  "/catalog/models": FileCode2,
-  "/catalog/data-sources": Database,
-  "/catalog/reverse-etl": Send,
-  "/catalog/terms": BookMarked,
-  "/catalog/policy-tags": Tags,
-} satisfies Record<ResourceSection["to"], LucideIcon>;
-
-const workspaceLinks = RESOURCE_SECTIONS.map((section) => ({
-  ...section,
-  icon: SECTION_ICONS[section.to],
-}));
-
-/** Open unless the reader closed it; remembered in this browser, or for the session when storage fails. */
-function useResourcesOpen() {
-  const [value, save] = useRailPreference("resources");
-  return [
-    value !== "closed",
-    (open: boolean) => {
-      save(open ? "" : "closed");
-    },
-  ] as const;
-}
-
-/** The project's resources: a group the reader can fold away, like the Pages groups. */
-function PrimaryLinks({ compact }: { compact: boolean }) {
-  const { node } = useParams({ strict: false });
-  const active = useLocation({
-    select: ({ pathname }) => resourceSection(pathname, node)?.to,
-  });
-  const [openInColumn, setOpen] = useResourcesOpen();
-  const list = useId();
-  const guides = useGuidesPlace();
-  const ui = useUi();
-  const catalogOn = sectionOn(ui, "catalog");
-  // The core's guides always exist, so Guides shows in every project that
-  // serves pages: every guide is a page.
-  const guidesOn = sectionOn(ui, "pages");
-  // As with page groups, the fold lives in the open column only: the rail
-  // shows every resource under a line and keeps the fold for later.
-  const open = compact || openInColumn;
-  if (!catalogOn && !guidesOn) return null;
-  const guidesItem = (
-    <li key="/guides">
-      <NavItem
-        icon={Book}
-        label={GUIDES_TITLE}
-        compact={compact}
-        current={guides.path === "/guides"}
-      >
-        {({ content, ...props }) => (
-          <Link
-            to="/guides"
-            activeOptions={{ exact: true, includeSearch: false }}
-            activeProps={{}}
-            {...props}
-            aria-current={
-              props["aria-current"] ?? (guides.inGuides ? "true" : undefined)
-            }
-            className={`${props.className} aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "aria-[current=true]:bg-sunken" : ""}`}
-          >
-            {content}
-          </Link>
-        )}
-      </NavItem>
-    </li>
-  );
-  return (
-    <nav
-      aria-label="Main"
-      className={compact ? "mt-1.5 border-t border-border pt-3" : undefined}
-    >
-      {!compact && (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={list}
-          className={`${NAV_HEADING} flex w-full cursor-pointer items-center justify-between gap-2 rounded-nav-item text-left hover:text-ink pointer-coarse:min-h-(--tap)`}
-          onClick={() => {
-            setOpen(!open);
-          }}
-        >
-          <span className="min-w-0 truncate">Resources</span>
-          <ChevronRight
-            size={16}
-            strokeWidth={1.75}
-            aria-hidden="true"
-            className={open ? "shrink-0 rotate-90" : "shrink-0"}
-          />
-        </button>
-      )}
-      <ul id={list} hidden={!open} className="flex flex-col gap-0.5">
-        {open &&
-          (catalogOn ? workspaceLinks : []).flatMap((item) => [
-            <li key={item.to}>
-              <NavItem
-                icon={item.icon}
-                label={item.label}
-                compact={compact}
-                current={active === item.to}
-              >
-                {({ content, ...props }) => (
-                  <Link
-                    to={item.to}
-                    activeOptions={{ exact: true }}
-                    activeProps={{}}
-                    {...props}
-                  >
-                    {content}
-                  </Link>
-                )}
-              </NavItem>
-            </li>,
-            // Guides, which holds the Metrics Book, comes right after Terms.
-            item.to === "/catalog/terms" && guidesOn && guidesItem,
-          ])}
-        {open && !catalogOn && guidesOn && guidesItem}
-      </ul>
-    </nav>
-  );
 }
 
 /**
@@ -718,15 +498,6 @@ function Account({
 }
 
 /** The whole column's contents: from laptop width beside the page, on a tablet or phone in the drawer. */
-function focusCurrentSearch(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const field = document.getElementById("catalog-search-query");
-  if (!field) return;
-  event.preventDefault();
-  event.currentTarget.closest("dialog")?.close();
-  field.focus();
-}
-
 function NavContent({
   brand,
   compact,
@@ -741,100 +512,30 @@ function NavContent({
   const inSettings = useLocation({
     select: ({ pathname }) => isSettingsPath(pathname),
   });
-  const section = useLocation({
-    select: (location) => location.pathname.split("/")[1],
-  });
-  const ui = useUi();
-  const withGroups = useGroupsOn();
+  const { nav, mb, show } = useNavigation(
+    brand,
+    compact,
+    desktop ? "side" : "menu",
+  );
   return (
     <div
       className={`flex h-full min-h-0 flex-col ${compact ? "items-center" : ""}`}
     >
-      <div
-        className={`flex shrink-0 items-center gap-2 px-2 pt-[calc(var(--space-2)+var(--safe-top))] pb-3 ${compact ? "flex-col" : "justify-between pl-4"}`}
-      >
-        <Logo brand={brand} compact={compact} />
-        <div
-          className={`flex shrink-0 items-center gap-1 ${compact ? "flex-col" : "ml-auto"}`}
-        >
-          {desktop && (
-            <AlertsBell
-              className={`${ITEM} ${ICON_ONLY} rail-head text-ink-secondary`}
-            />
-          )}
-          {edge}
-        </div>
-      </div>
-      {desktop && inSettings ? (
-        <SettingsRail compact={compact} />
-      ) : (
-        <>
-          {sectionOn(ui, "search") && (
-            <div className="shrink-0 px-2 pb-2">
-              <NavItem
-                icon={Search}
-                label="Search"
-                compact={compact}
-                current={section === "search"}
-                shortcut="/"
-              >
-                {({ content, ...props }) => (
-                  <Link
-                    to="/search"
-                    onClick={focusCurrentSearch}
-                    activeProps={{}}
-                    {...props}
-                    className={`${props.className} nav-search rail-head ${compact ? "" : "border border-border bg-surface"} ${desktop ? "" : "drawer-search"}`}
-                  >
-                    {content}
-                  </Link>
-                )}
-              </NavItem>
-            </div>
-          )}
-          <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2">
-            {withGroups && (
-              <div className="pt-2 empty:hidden">
-                <TeamMenu compact={compact} />
-              </div>
-            )}
-            <ul className="flex flex-col pt-2">
-              {sectionOn(ui, "home") && (
-                <li>
-                  <NavItem
-                    icon={House}
-                    label="Home"
-                    compact={compact}
-                    current={section === ""}
-                  >
-                    {({ content, ...props }) => (
-                      <Link
-                        to="/"
-                        activeOptions={{ exact: true, includeSearch: false }}
-                        activeProps={{}}
-                        {...props}
-                      >
-                        {content}
-                      </Link>
-                    )}
-                  </NavItem>
-                </li>
-              )}
-            </ul>
-            {withGroups && (
-              <div className="flex flex-col gap-2 py-2">
-                <ShellPages compact={compact} />
-              </div>
-            )}
-            <PrimaryLinks compact={compact} />
-            {!compact && (
-              <div className="mt-2 border-t border-border pt-2 pb-3 empty:hidden">
-                <SectionNav />
-              </div>
-            )}
-          </div>
-        </>
-      )}
+      <ShowTabs value={show}>
+        <Side
+          nav={nav}
+          mb={mb}
+          edge={edge}
+          // The host's own panel of the open screen: no template draws one.
+          panel={
+            nav.panel?.replaces_entries === true ? (
+              <SettingsRail compact={compact} />
+            ) : (
+              <SectionNav />
+            )
+          }
+        />
+      </ShowTabs>
       <div className="shrink-0 border-t border-border px-2 pt-2 pb-[calc(var(--space-2)+var(--safe-bottom))]">
         <Account
           compact={compact}
@@ -1069,6 +770,8 @@ export function PhoneBar({ brand }: { brand: Brand }) {
   const search = useLocation({ select: (location) => location.searchStr });
   const hash = useLocation({ select: (location) => location.hash });
   const searchOn = useSectionOn("search");
+  const homeOn = useSectionOn("home");
+  const dark = useShownTheme() === "dark";
   useEffect(() => {
     setOpen(false);
   }, [path, search, hash]);
@@ -1092,7 +795,12 @@ export function PhoneBar({ brand }: { brand: Brand }) {
         >
           <Menu size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
-        <Logo brand={brand} compact={false} phone />
+        <BrandLink
+          brand={brandOf(brand, homeOn)}
+          compact={false}
+          phone
+          mb={{ Link: HostLink, dark: dark || darkRail }}
+        />
         <TopBarSection />
         <DemoNotice placement="mobile" />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">

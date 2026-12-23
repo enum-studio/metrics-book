@@ -3,11 +3,12 @@ import { useLocation } from "@tanstack/react-router";
 import { pagesOf } from "../apps/contract";
 import { shellQuery, type ShellPage } from "../pages/data";
 import { useTeamChoice } from "../pages/rail";
+import { WORDS } from "../shell/nav-contract/words";
 import { pageAddress } from "../shell/sub-pages";
 import { sectionOn, useUi } from "../shell/ui";
 import { type GuidePage, type GuideSection, guidesOf } from "./types";
 
-export const GUIDES_TITLE = "Guides";
+export const GUIDES_TITLE = WORDS.guides;
 export const BOOK_TITLE = "Metrics Book";
 /** Where the core's app guides live: `help/<slug>`, opened at `/pages/help/<slug>`. */
 const HELP = /^\/pages\/help(?:\/|$)/u;
