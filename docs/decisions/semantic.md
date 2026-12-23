@@ -713,7 +713,8 @@ The query service tells a caller when a filter or breakdown field does not do
 what it reads as doing. The numbers do not change. REST, MCP and CLI receive the
 same warnings from this one service.
 
-Each field is decided by metric and field alone, without a compile.
+Each field is decided from definitions alone, without a compile. The query's other
+filters matter only to a metric that lists rows, below.
 `filterReaches` reads the metric's definition from anfra's show answer, which the
 service already holds, and finds the models it aggregates, following nested
 metrics and measures. It then walks the catalog's active relationships from the
@@ -738,7 +739,8 @@ it. Plain conditions side by side, `where(a, b)`, are none. A list over one mode
 counts as well where a condition on another comes to it back across a join, from
 many rows to one: in `daily | where(countries.code == 'DK')`, with a two-way join
 from targets to dates, anfra lists the days from any rows that connect dates and
-countries. A one-to-one join carries a filter both ways, whatever direction is
+countries. The query's other filters, its breakdowns and the dataset's row rules
+count as such conditions. A one-to-one join carries a filter both ways, whatever direction is
 written.
 
 The rule never sees the query's literal, so it needs no special case for another
@@ -774,8 +776,8 @@ How a metric switches its joins, each read as anfra 0.28.0 compiles it
 
 - `a.x > b.y`, a join's name in quotes, or `relationship(...)` around either with
   `true` or `false` and, if written, `'one_way'` or `'two_way'`. Without a
-  direction the dataset's own holds. After outer switches that
-  gave it another one and turned the join off, it is undecided.
+  direction the dataset's own holds. After outer switches that gave it another
+  one and turned the join off, it is undecided.
 - Of two `with_relationships`, one inside the other or one after the other in a
   pipe, the inner or earlier one wins.
 - A pipe applies to the arguments of the pipes before it, `select` included, and

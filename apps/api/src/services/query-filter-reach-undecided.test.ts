@@ -684,8 +684,9 @@ describe("a list that a condition outside it narrows", () => {
     definition: string,
     direction: "one_way" | "two_way",
     open: UncataloguedJoinState[] = [],
+    beside: string[] = [],
   ) =>
-    filterReaches(
+    filterCheck(
       shown({
         m: definition,
         daily: "unique(dates.month) | select(a: returns.cost) | avg(a)",
@@ -697,10 +698,9 @@ describe("a list that a condition outside it narrows", () => {
         join("returns", "dates", direction),
       ],
       dimensions,
-      "m",
-      "orders.channel",
       open,
-    );
+      beside,
+    ).reaches("m", "orders.channel");
 
   it.each([
     "daily | where(rates.rate > 1)",
@@ -718,6 +718,14 @@ describe("a list that a condition outside it narrows", () => {
     ];
     const definition = "daily | where(rates.rate > 1)";
     expect(reaches(definition, "one_way", open)).toBeUndefined();
+  });
+
+  it("counts the query's other filters as such a condition", () => {
+    // Compiled on anfra 0.28.0: the second filter makes the first one count.
+    const both = ["orders.channel", "rates.rate"];
+    expect(reaches("daily", "two_way", [], both)).toBeUndefined();
+    expect(reaches("daily", "one_way", [], both)).toBe(false);
+    expect(reaches("returns.cost", "two_way", [], both)).toBe(false);
   });
 
   it("is decided without a condition, and without a list", () => {
@@ -745,7 +753,7 @@ describe("the work of one check", () => {
     { name: "open_on", models: ["rates", "dates"], active: false },
   ];
   const check = (budget: WorkBudget) =>
-    filterCheck(definition, relationships, dimensions, off, budget);
+    filterCheck(definition, relationships, dimensions, off, [], budget);
 
   it("tells nothing past its limit, and never that a filter does nothing", () => {
     const whole = new Counted(1_000_000);

@@ -2452,14 +2452,20 @@ export function queryLists(
  * Which filters reach which metrics of one query or page, from the definitions
  * anfra showed and the relationships the catalog holds. All its answers draw on
  * one budget; once that is spent, every answer left is that nobody can tell.
+ * `beside` are the fields all of it is narrowed by, as a condition around each
+ * metric would.
  */
 export function filterCheck(
   definition: ShowDataset,
   relationships: JoinState[],
   dimensions: ReadonlyMap<string, boolean | null>,
   uncatalogued: UncataloguedJoinState[] = [],
+  beside: readonly string[] = [],
   budget = new WorkBudget(FILTERS_WORK),
 ) {
+  const narrowing = new Set(
+    beside.map((field) => field.slice(0, field.indexOf("."))),
+  );
   let spent = false;
   /** What `work` finds, or `otherwise` where the budget does not cover it. */
   const within = <T>(work: () => T, otherwise: T): T => {
@@ -2496,7 +2502,7 @@ export function filterCheck(
         excluded,
         acrossModels:
           listed.size > 1 ||
-          narrowsList(listed, compared, [
+          narrowsList(listed, new Set([...compared, ...narrowing]), [
             { relationships, uncatalogued },
             ...leaves.values(),
           ]),
@@ -3198,6 +3204,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         relationships.value,
         relationships.fields ?? new Map(),
         relationships.uncatalogued,
+        [...fields, ...narrowedBy(undefined, catalog.rowRules?.(dataset))],
       );
     const answers = new Map<string, Map<string, boolean | undefined>>();
     const decided = (metric: string, field: string) => {
@@ -3867,6 +3874,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         joins,
         dimensions,
         relationships.uncatalogued,
+        [...fields, ...narrowedBy(undefined, catalog.rowRules?.(dataset))],
       );
       const reaches = new Map(
         metrics.map((metric) => [
