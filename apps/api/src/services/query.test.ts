@@ -1836,7 +1836,12 @@ it("leaves a filter unchecked where it meets a join the catalog leaves out", asy
       [undefined, "warnings_not_checked"],
       [null, "warnings_not_checked"],
       [[], "filter_not_applied"],
-      [[["fct_orders_base__returns", "rates"]], "warnings_not_checked"],
+      [
+        [["fct_orders_base__order_lines", "fct_orders_base__returns"]],
+        "warnings_not_checked",
+      ],
+      // Even taken both ways, this join leads the filter to no order.
+      [[["fct_orders_base__returns", "rates"]], "filter_not_applied"],
     ] as const) {
       await migrator.query(DATASET_NODE, [
         JSON.stringify(
@@ -1849,6 +1854,82 @@ it("leaves a filter unchecked where it meets a join the catalog leaves out", asy
     }
   } finally {
     await migrator.query(DATASET_NODE, [JSON.stringify(seeded.attrs)]);
+    fixture.close();
+  }
+}, 300_000);
+
+it("reads whether a join the catalog leaves out is on", async () => {
+  // Off in the dataset, as the catalog job writes it, the join carries nothing.
+  const fixture = queryFixture();
+  const models = ["fct_orders_base__returns", "fct_orders_base__order_lines"];
+  const mark = (pairs: string[][], states: unknown[]) =>
+    migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('uncatalogued_joins', $1::jsonb, 'uncatalogued_join_states', $2::jsonb) where id = 'dataset:ecommerce_profit'",
+      [JSON.stringify(pairs), JSON.stringify(states)],
+    );
+  try {
+    for (const [active, code] of [
+      [true, "warnings_not_checked"],
+      [false, "filter_not_applied"],
+    ] as const) {
+      await mark([models.toSorted()], [{ name: "in_force", models, active }]);
+      expect(
+        (
+          await completedQuery(service(fixture.engine), RETURNS_FILTER)
+        ).warnings.map((w) => w.code),
+      ).toEqual([code]);
+    }
+  } finally {
+    await mark([], []);
+    fixture.close();
+  }
+}, 300_000);
+
+it("claims no missed filter where metrics with other joins share a query", async () => {
+  // Through a range join, anfra can hand one metric the days a filter chose
+  // for the other. Orders reach new customers and miss active ones.
+  const fixture = queryFixture();
+  const NEW = "number_of_new_customers";
+  const ACTIVE = "number_of_active_customers";
+  const CHANNEL = "fct_orders_base__orders.sales_channel";
+  const mark = (pairs: string[][]) =>
+    migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('uncatalogued_joins', $1::jsonb) where id = 'dataset:ecommerce_customers'",
+      [JSON.stringify(pairs)],
+    );
+  const missed = async (...metrics: string[]) => {
+    const queries = service(fixture.engine);
+    const { warnings } = await completedQuery(queries, {
+      dataset: "ecommerce_customers",
+      aql: `explore { measures { ${metrics.join(", ")} } filters { ${CHANNEL} == 'web' } }`,
+    });
+    const page = await queries.fieldsMissed?.(
+      person(["admin"]),
+      "ecommerce_customers",
+      metrics,
+      [CHANNEL],
+      AbortSignal.timeout(30_000),
+    );
+    return {
+      query: warnings.flatMap((each) =>
+        each.code === "filter_not_applied" ? [each.metric] : [],
+      ),
+      unchecked: warnings.some((each) => each.code === "warnings_not_checked"),
+      page: page?.map((each) => each.metric),
+    };
+  };
+  const claimed = { query: [ACTIVE], unchecked: false, page: [ACTIVE] };
+  try {
+    expect(await missed(NEW, ACTIVE)).toEqual(claimed);
+    await mark([["rates", "tariffs"]]);
+    expect(await missed(NEW, ACTIVE)).toEqual({
+      query: [],
+      unchecked: true,
+      page: [],
+    });
+    expect(await missed(ACTIVE)).toEqual(claimed);
+  } finally {
+    await mark([]);
     fixture.close();
   }
 }, 300_000);
@@ -1874,7 +1955,9 @@ it("reads relationships again once a later catalog sync passes", async () => {
   try {
     await passed();
     expect(await codes()).toEqual(["filter_not_applied"]);
-    await marker([["fct_orders_base__returns", "rates"]]);
+    await marker([
+      ["fct_orders_base__order_lines", "fct_orders_base__returns"],
+    ]);
     // Within one sync the cached read stands.
     expect(await codes()).toEqual(["filter_not_applied"]);
     await passed();
@@ -1884,7 +1967,7 @@ it("reads relationships again once a later catalog sync passes", async () => {
     expect(unchecked?.code).toBe("warnings_not_checked");
     // The join is named apart from the definitions the api cannot read.
     expect(unchecked?.suggestion).toContain(
-      "(such as keep_grains, dimensionalize or of_all of a whole model), a field near a many-to-many join,",
+      "(such as keep_grains, dimensionalize or of_all of a whole model), a field that could reach a metric only through a many-to-many join,",
     );
   } finally {
     await marker([]);

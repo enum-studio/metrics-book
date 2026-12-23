@@ -403,7 +403,7 @@ def read_semantic(
 
 
 def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
-    """Two markers on the dataset, for a reader that walks the relationships.
+    """Three markers on the dataset, for a reader that walks the relationships.
 
     uncatalogued_joins: the model pairs of joins that are no catalog relationship,
     active or not, so the reader knows where its walk is incomplete. Always
@@ -413,12 +413,23 @@ def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
     interval_joins: the pairs among them that a many_to_many alone joins, each with
     whether one is active. anfra ranks a way over one below every other, except
     beside a join of the same two models, where it takes the one written first. A
-    pair that another operator joins too is not among them."""
+    pair that another operator joins too is not among them.
+
+    uncatalogued_join_states: each of those joins on its own, with the name of its
+    Relationship block, null for an inline join, its models from and to, as AML
+    writes them, and whether it is active. A
+    metric switches one on or off by that name, so the reader can tell which are
+    on for it."""
+    names = {detail.index: detail.name for detail in block.join_details}
+    states: list[dict[str, object]] = []
     operators: dict[tuple[str, ...], set[str]] = {}
     active: dict[tuple[str, ...], bool] = {}
-    for left, _, right, _, on, _, operator in block.relationships:
+    for index, (left, _, right, _, on, _, operator) in enumerate(block.relationships):
         if operator not in (">", "-"):
             pair = tuple(sorted((left, right)))
+            states.append(
+                {"name": names.get(index), "models": [left, right], "active": on}
+            )
             operators.setdefault(pair, set()).add(operator)
             active[pair] = active.get(pair, False) or on
     return {
@@ -428,6 +439,7 @@ def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
             for pair in sorted(operators)
             if operators[pair] == {"many_to_many"}
         ],
+        "uncatalogued_join_states": states,
     }
 
 

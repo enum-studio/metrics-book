@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
-import type { RelationshipAnswer } from "./catalog-shapes.js";
+import type {
+  RelationshipAnswer,
+  UncataloguedJoinState,
+} from "./catalog-shapes.js";
+import type { JoinState } from "./dataset-joins.js";
 import { expectLinearCost } from "../../test/linear-cost.js";
-import { filterReaches, metricLeaves, picksDays } from "./query.js";
+import {
+  filterReaches,
+  mayShareDays,
+  metricLeaves,
+  picksDays,
+} from "./query.js";
 
 // filterReaches answers undefined, which settles as warnings_not_checked,
 // wherever its reading of a definition could differ from anfra's compile.
@@ -85,7 +94,11 @@ const decide = (
     dimensions,
     "m",
     filter,
-    uncatalogued,
+    uncatalogued.map(([a = "", b = ""]) => ({
+      name: null,
+      models: [a, b],
+      active: true,
+    })),
   );
 
 it("decides a plain measure, so each undecided case below is its guard's", () => {
@@ -163,6 +176,247 @@ describe("leaves undecided", () => {
     expect(decide("orders.amount", "dates.month", [["returns", "rates"]])).toBe(
       true,
     );
+  });
+});
+
+describe("a metric that switches its joins", () => {
+  const RETURNED = "orders.date_id > dates.date_id";
+  const joins = [
+    { ...relationships[0], name: "order_day" },
+    {
+      from: { model: "returns", field: "order_id" },
+      to: { model: "orders", field: "order_id" },
+      cardinality: "many_to_one",
+      active: false,
+      direction: "one_way",
+    },
+  ] as JoinState[];
+  const inForce = {
+    name: "in_force",
+    models: ["rates", "dates"],
+    active: true,
+  };
+  const states = [inForce] as UncataloguedJoinState[];
+  const says = (definition: string, filter: string, open = states) =>
+    filterReaches(
+      shown({ m: definition }),
+      joins,
+      dimensions,
+      "m",
+      filter,
+      open,
+    );
+  const off = `with_relationships(relationship(${RETURNED}, false))`;
+
+  it.each([
+    ["off by its fields", off, false],
+    [
+      "off by its name",
+      "with_relationships(relationship('order_day', false))",
+      false,
+    ],
+    [
+      "on, without a direction",
+      `with_relationships(relationship(${RETURNED}, true))`,
+      true,
+    ],
+    [
+      "off inside, on outside: the inner one wins",
+      `${off} | with_relationships(relationship(${RETURNED}, true))`,
+      false,
+    ],
+  ])("reads a join switched %s", (_, pipes, reaches) => {
+    expect(says(`orders.amount | ${pipes}`, "dates.month", [])).toBe(reaches);
+  });
+
+  it("applies a pipe to the arguments of the pipes before it", () => {
+    const list = `dates | group(dates.month) | select(a: orders.amount) | sum(a) | ${off}`;
+    expect(
+      metricLeaves(shown({ m: list }), "m", joins, states)?.every((leaf) =>
+        leaf.relationships.every(({ active }) => !active),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "the same join twice",
+      `orders.amount | with_relationships(relationship(${RETURNED}, true), relationship('order_day', false))`,
+    ],
+    [
+      "the join written the other way round",
+      "orders.amount | with_relationships(dates.date_id < orders.date_id)",
+    ],
+    [
+      "a name no join has",
+      "orders.amount | with_relationships(relationship('nowhere', false))",
+    ],
+    [
+      "a flag that is no true or false",
+      `orders.amount | with_relationships(relationship(${RETURNED}, maybe))`,
+    ],
+    [
+      "a direction it does not know",
+      `orders.amount | with_relationships(relationship(${RETURNED}, true, 'both'))`,
+    ],
+  ])("leaves %s undecided", (_, definition) => {
+    expect(says(definition, "orders.channel")).toBeUndefined();
+  });
+
+  it("decides past a range join only where it is off, or leads nowhere", () => {
+    // rates reach orders only through the range join to dates.
+    expect(says("orders.amount", "rates.rate")).toBeUndefined();
+    expect(
+      says(
+        "orders.amount | with_relationships(relationship('in_force', false))",
+        "rates.rate",
+      ),
+    ).toBe(false);
+    // Even open both ways it leads no returns filter to an order.
+    expect(says("orders.amount", "returns.reason")).toBe(false);
+    // Off in the dataset and on for the metric is as open as on.
+    expect(
+      says("orders.amount | with_relationships('in_force')", "rates.rate", [
+        { ...inForce, active: false } as UncataloguedJoinState,
+      ]),
+    ).toBeUndefined();
+  });
+
+  it.each<[string, string, string]>([
+    // The rows of a bare model decide what is listed, so a filter on them counts.
+    [
+      "a model whose rows are grouped",
+      "orders | group(dates.month) | select(c: returns.cost) | sum(c)",
+      "orders.channel",
+    ],
+    ["a model in a count", "returns.cost + count(orders)", "orders.channel"],
+    [
+      "a model in a condition",
+      "returns.cost | where(returns.cost > count(orders))",
+      "orders.channel",
+    ],
+    // A switch handed to another function, or with nothing to switch.
+    [
+      "a switch by name handed to a function",
+      "eval(orders.amount, with_relationships('order_day', 'in_force'))",
+      "returns.reason",
+    ],
+    [
+      "a switch with a flag handed to a function",
+      `orders.amount | eval(with_relationships(relationship(${RETURNED}, false), 'in_force'))`,
+      "returns.reason",
+    ],
+    [
+      "a switch by its fields handed to a function",
+      `eval(orders.amount, with_relationships(${RETURNED}, 'in_force'))`,
+      "returns.reason",
+    ],
+    ...[
+      '"order_day"',
+      "('order_day')",
+      `(${RETURNED})`,
+      `(relationship(${RETURNED}, true))`,
+      '"order_day" | relationship(true)',
+    ].map(
+      (join) =>
+        [
+          `a switch written ${join} and handed to a function`,
+          `eval(orders.amount, with_relationships(${join}, 'in_force'))`,
+          "returns.reason",
+        ] as [string, string, string],
+    ),
+    [
+      "an exclusion handed to a function",
+      "eval(returns.cost, of_all(dates.month))",
+      "dates.month",
+    ],
+    // A pipe after a comparison applies to its right side alone.
+    [
+      "a switch after a comparison",
+      `case(when: orders.amount > returns.cost | ${off}, then: 1, else: 0)`,
+      "dates.month",
+    ],
+    [
+      "an exclusion after a comparison",
+      "case(when: orders.amount > returns.cost | of_all(dates.month), then: 1, else: 0)",
+      "dates.month",
+    ],
+    [
+      "a switch after an and",
+      `case(when: orders.amount > 1 and returns.cost | ${off}, then: 1, else: 0)`,
+      "dates.month",
+    ],
+    [
+      "a switch without a metric",
+      "orders.amount + with_relationships('order_day')",
+      "returns.reason",
+    ],
+    [
+      "a field of a model the dataset lacks",
+      "orders.amount + count(elsewhere.id)",
+      "returns.reason",
+    ],
+    ["a metric that reads no model", "1", "orders.channel"],
+    // Whether the pipe after it governs a condition is not modelled.
+    [
+      "a condition under joins switched later",
+      `returns.cost | where(returns.reason == max(orders.date_id)) | ${off}`,
+      "dates.month",
+    ],
+    [
+      "a condition under a later of_all",
+      "returns.cost | where(returns.reason == max(orders.date_id)) | of_all(orders.channel)",
+      "orders.channel",
+    ],
+    [
+      "a field with a space at its dot",
+      "count(orders . date_id) + returns.cost",
+      "orders.channel",
+    ],
+    [
+      "a one-to-one sign for a many-to-one join",
+      "orders.amount | with_relationships(relationship(orders.date_id - dates.date_id, false))",
+      "dates.month",
+    ],
+  ])("claims no missed filter for %s", (_, definition, filter) => {
+    expect(says(definition, filter, [])).toBeUndefined();
+  });
+
+  it("does not trust an exclusion beside an open range join", () => {
+    const without = "count(rates.rate) | of_all(dates.month)";
+    expect(says(without, "dates.month", [])).toBe(false);
+    expect(says(without, "dates.month")).toBeUndefined();
+  });
+
+  it("tells metrics that may share a filter's days", () => {
+    const metrics = {
+      plain: "orders.amount",
+      other: "returns.cost",
+      switched: `orders.amount | ${off}`,
+      both: `orders.amount | with_relationships(relationship(${RETURNED}, true, 'two_way'))`,
+      without: "orders.amount | of_all(dates.month)",
+      // Each reads one part under the dataset's joins and one under others.
+      ratio: `orders.amount / (returns.cost | ${off})`,
+      mirrored: `returns.cost / (orders.amount | ${off})`,
+      unread: "orders.amount | keep_grains(orders.channel)",
+    };
+    const share = (names: (keyof typeof metrics)[], open = states) =>
+      mayShareDays(shown(metrics), joins, names, open);
+    expect(share(["plain", "other"])).toBe(false);
+    expect(share(["switched"])).toBe(false);
+    expect(share(["ratio", "mirrored"])).toBe(true);
+    for (const each of ["switched", "both", "without", "unread"] as const) {
+      expect(share(["plain", each]), each).toBe(true);
+      // Without a range join anfra keeps them apart.
+      expect(share(["plain", each], []), each).toBe(false);
+    }
+  });
+
+  it("claims nothing for rows read only to pick a condition's value", () => {
+    const last = "returns.cost | where(returns.reason == max(dates.month))";
+    expect(says(last, "dates.date_id", [])).toBeUndefined();
+    expect(says(last, "returns.reason", [])).toBe(true);
+    expect(says(last, "rates.rate", [])).toBe(false);
   });
 });
 

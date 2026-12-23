@@ -30,7 +30,10 @@ import {
   spendRowScopeCheck,
 } from "./row-scope.js";
 import type { RowRule, RowJoin, RowScopeCheck } from "./row-scope.js";
-import type { MetricDocumentation } from "./catalog-shapes.js";
+import type {
+  MetricDocumentation,
+  UncataloguedJoinState,
+} from "./catalog-shapes.js";
 import { validateQueryRows } from "../semantic/parse.js";
 import type { CalendarGrain } from "@metrics-book/charts";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -147,11 +150,11 @@ export {
   type RefusalDetail,
 } from "./service-error.js";
 import { invalidName, sha256 } from "./audit-name.js";
+import { createDatasetJoins, type JoinState } from "./dataset-joins.js";
 import {
   isOneDatasetsDimension,
   type NodeAttrs,
   nodeAttrs,
-  relationshipAnswer,
   type RelationshipAnswer,
 } from "./catalog-shapes.js";
 import {
@@ -1019,6 +1022,7 @@ function scanWarningText(text: string) {
   const rootFrame = { kind: "", root: false, start: 0 };
   const stack = [rootFrame];
   const masked: string[] = [];
+  const literals: [number, number][] = [];
   const word = /\w+(?:\.\w+)?/y;
   const date = /@[0-9][0-9TtWwZz:.+\-]*/y;
   const freshFilter = () => ({
@@ -1071,6 +1075,7 @@ function scanWarningText(text: string) {
           }
         }
         at = Math.min(at, text.length);
+        literals.push([start, at]);
       }
       masked.push(text.slice(copied, start), " ".repeat(at - start));
       copied = at;
@@ -1128,6 +1133,7 @@ function scanWarningText(text: string) {
   const source = masked.join("");
   return {
     source,
+    literals,
     filters,
     breakdowns,
     explores,
@@ -1138,15 +1144,6 @@ function scanWarningText(text: string) {
       .filter(Boolean),
   };
 }
-
-/** What failed, for the log: never its message, which may carry the query. */
-const failureFields = (error: unknown) => ({
-  error: error instanceof Error ? error.name : typeof error,
-  ...(error instanceof AnfraError && {
-    status: error.status,
-    code: error.code,
-  }),
-});
 
 export function warningPlan(aql: string, input?: QueryTransforms) {
   const fields = input ? fieldFilters(input).map(({ filter }) => filter) : [];
@@ -1377,12 +1374,50 @@ const UNMODELLED_CONTEXT = new Set([
   "running_total_all",
 ]);
 const EXCLUDES = new Set(["of_all", "exclude_grains"]);
+/** Functions whose effect on the metric they wrap is read. */
+const CONTEXT_CHANGES = new Set([...EXCLUDES, "with_relationships"]);
+/** Functions of one row: in a condition they read no rows of their own. */
+const ROW_FUNCTIONS = new Set([
+  "abs",
+  "case",
+  "cast",
+  "ceil",
+  "coalesce",
+  "concat",
+  "date_diff",
+  "date_trunc",
+  "day",
+  "floor",
+  "greatest",
+  "hour",
+  "least",
+  "lower",
+  "month",
+  "nullif",
+  "quarter",
+  "round",
+  "safe_divide",
+  "trim",
+  "upper",
+  "week",
+  "year",
+]);
 
 /** One model a metric aggregates, and the filter context it is read under. */
 export type ReachLeaf = {
   model: string;
   excluded: ReadonlySet<string>;
-  relationships: RelationshipAnswer[];
+  relationships: JoinState[];
+  /** With the direction a metric wrote for one; the catalog names none. */
+  uncatalogued: (UncataloguedJoinState & {
+    direction?: RelationshipAnswer["direction"];
+  })[];
+  /**
+   * Read only to pick the rows of other leaves: inside a `where` condition, as
+   * max(dates.day) is in `where(dates.day == max(dates.day))`, or as a bare
+   * model, as in `orders | group(dates.day) | select(...)`.
+   */
+  condition: boolean;
 };
 type ReachContext = Omit<ReachLeaf, "model">;
 
@@ -1390,15 +1425,17 @@ type ReachContext = Omit<ReachLeaf, "model">;
  * The models `metric` aggregates, read from the definitions anfra showed, or
  * undefined when its definition uses something this reading does not model.
  * A pipe applies to all before it in its bracket or argument, and a function
- * form to its first argument. `where` conditions select a leaf's rows and add
- * no leaf. `of_all` excludes the fields it names unless it keeps filters,
- * and a bare model name is not read; `with_relationships` activates a declared relationship for what it
- * wraps.
+ * form to its first argument. `where` conditions select a leaf's rows: a field
+ * compared there adds no leaf, and what a call or a metric reads there adds one
+ * marked `condition`. `of_all` excludes the fields it names unless it keeps filters,
+ * and a bare model name is not read; `with_relationships` switches the joins it
+ * names, on or off, for what it wraps (`switched`).
  */
 export function metricLeaves(
   definition: ShowDataset,
   metric: string,
-  relationships: RelationshipAnswer[],
+  relationships: JoinState[],
+  uncatalogued: UncataloguedJoinState[] = [],
 ): ReachLeaf[] | undefined {
   const definitions = new Map([
     ...(definition.metrics ?? []).map(
@@ -1434,6 +1471,11 @@ export function metricLeaves(
           }
           return each;
         }),
+        context.uncatalogued.map(({ active, direction }) => [
+          active,
+          direction,
+        ]),
+        context.condition,
       ]);
       keys.set(context, key);
     }
@@ -1443,10 +1485,25 @@ export function metricLeaves(
   /** Leaves found so far, which a walk under way records for its word. */
   let recording: Map<string, ReachLeaf> | undefined;
   let unknown = false as boolean;
-  const tokensOf = (text: string) =>
-    scanWarningText(text).source.match(
-      /[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:]|[^\s\w(),|:]+|\d\w*/g,
-    ) ?? [];
+  const tokensOf = (text: string) => {
+    const { source, literals } = scanWarningText(text);
+    // A space beside the dot of a field would hide its model.
+    if (/\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source))
+      unknown = true;
+    // A join's name and direction are written in quotes, which the scan
+    // blanks in place: a literal of one word is kept as a token of its own.
+    let kept = source;
+    for (const [start, end] of literals) {
+      const literal = text.slice(start, end);
+      if (/^'\w+'$/.test(literal))
+        kept = kept.slice(0, start) + literal + kept.slice(end);
+    }
+    return (
+      kept.match(
+        /'\w+'|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?|[(),|:]|[^\s\w(),|:']+|\d\w*/g,
+      ) ?? []
+    );
+  };
   /** The index of the bracket closing the one opened at `open`. */
   const closing = (tokens: string[], open: number) => {
     let depth = 0;
@@ -1502,36 +1559,96 @@ export function metricLeaves(
       return keepFilters ? context : { ...context, excluded };
     }
     if (name !== "with_relationships") return undefined;
-    const active = [...context.relationships];
+    if (argumentRanges.length === 0) unknown = true;
+    let next = context;
+    const seen = new Set<number>();
     for (const [start, end] of argumentRanges) {
-      const [left = "", operator = "", right = ""] = tokens.slice(start, end);
-      const declared =
-        end - start === 3 && [">", "<", "-"].includes(operator)
-          ? relationships.find(({ from, to }) => {
-              const ends = [
-                `${from.model}.${from.field}`,
-                `${to.model}.${to.field}`,
-              ];
-              return (
-                left !== right && ends.includes(left) && ends.includes(right)
-              );
-            })
-          : undefined;
-      if (declared) active.push({ ...declared, active: true });
+      const after = switched(tokens, start, end, next, seen);
+      if (after) next = after;
       else unknown = true;
     }
-    return { ...context, relationships: active };
+    return next;
+  };
+  /**
+   * The context after one entry of with_relationships, or undefined for a form
+   * this reading does not know: `a.x > b.y` or a join's name in quotes, which
+   * switch it on, and `relationship(...)` around either with a flag and, if
+   * written, a direction.
+   */
+  const switched = (
+    tokens: string[],
+    start: number,
+    end: number,
+    context: ReachContext,
+    seen: Set<number>,
+  ): ReachContext | undefined => {
+    let what: [number, number] = [start, end],
+      active = true,
+      direction: RelationshipAnswer["direction"] | undefined;
+    if (tokens[start] === "relationship" && tokens[start + 1] === "(") {
+      if (closing(tokens, start + 1) !== end - 1) return undefined;
+      const [join, ...rest] = split(tokens, start + 2, end - 1, ",");
+      const [flag, way, ...more] = rest.map(([from, to]) =>
+        to - from === 1 ? tokens[from] : undefined,
+      );
+      if (!join || more.length || (flag !== "true" && flag !== "false"))
+        return undefined;
+      if (rest.length === 2 && way !== "'one_way'" && way !== "'two_way'")
+        return undefined;
+      what = join;
+      active = flag === "true";
+      if (way) direction = way === "'one_way'" ? "one_way" : "two_way";
+    }
+    const [left = "", operator = "", right = ""] = tokens.slice(...what);
+    const length = what[1] - what[0];
+    const named = length === 1 && /^'\w+'$/.test(left) && left.slice(1, -1);
+    const found = context.relationships.filter(
+      ({ name, from, to, cardinality }) =>
+        named
+          ? name === named
+          : length === 3 &&
+            operator === (cardinality === "many_to_one" ? ">" : "-") &&
+            left === `${from.model}.${from.field}` &&
+            right === `${to.model}.${to.field}`,
+    );
+    const leftOut = named
+      ? context.uncatalogued.filter(({ name }) => name === named)
+      : [];
+    if (found.length + leftOut.length !== 1) return undefined;
+    // One call naming a join twice: which entry anfra takes is not modelled.
+    const at = found[0]
+      ? context.relationships.indexOf(found[0])
+      : -1 - context.uncatalogued.findIndex((each) => each === leftOut[0]);
+    if (seen.has(at)) return undefined;
+    seen.add(at);
+    return {
+      ...context,
+      relationships: context.relationships.map((each) =>
+        each === found[0]
+          ? { ...each, active, direction: direction ?? each.direction }
+          : each,
+      ),
+      uncatalogued: context.uncatalogued.map((each) =>
+        each === leftOut[0]
+          ? { ...each, active, ...(direction && { direction }) }
+          : each,
+      ),
+    };
   };
   const reference = (word: string, context: ReachContext) => {
     const text = definitions.get(word);
     if (text === undefined) {
-      const model = word.slice(0, word.indexOf("."));
-      if (word.includes(".") && models.has(model)) {
-        const key = `${model}\0${contextKey(context)}`;
-        const leaf = leaves.get(key) ?? { model, ...context };
+      const [model = "", column] = word.split(".");
+      if (models.has(model)) {
+        const read =
+          column === undefined && !context.condition
+            ? { ...context, condition: true }
+            : context;
+        const key = `${model}\0${contextKey(read)}`;
+        const leaf = leaves.get(key) ?? { model, ...read };
         leaves.set(key, leaf);
         recording?.set(key, leaf);
-      }
+      } else if (column !== undefined) unknown = true;
       return;
     }
     if (visiting.has(word)) {
@@ -1558,6 +1675,38 @@ export function metricLeaves(
     walked.set(key, found);
     visiting.delete(word);
   };
+  const isCall = (tokens: string[], at: number) =>
+    tokens[at + 1] === "(" && /^[a-zA-Z_]\w*$/.test(tokens[at] ?? "");
+  /** Whether a metric, a measure or a call stands anywhere in this stretch. */
+  const holdsMetric = (tokens: string[], start: number, end: number) => {
+    for (let at = start; at < end; at++)
+      if (
+        definitions.get(tokens[at] ?? "") !== undefined ||
+        (isCall(tokens, at) && tokens[at] !== "relationship")
+      )
+        return true;
+    return false;
+  };
+  /**
+   * Whether a pipe after this stretch applies to all of it. A pipe binds more
+   * loosely than arithmetic and more tightly than a comparison, `and` or `or`:
+   * in `a > b | f()` it applies to b alone. So only arithmetic counts.
+   */
+  const isArithmetic = (tokens: string[], start: number, end: number) => {
+    for (let at = start; at < end; at++) {
+      const token = tokens[at] ?? "";
+      if (token === "(") at = closing(tokens, at);
+      else if (isCall(tokens, at)) at = closing(tokens, at + 1);
+      else if (tokens[at + 1] === ":") at++;
+      else if (
+        !/^(?:[+\-*/%.]+|\d\w*|\w+\.\w+)$/.test(token) &&
+        definitions.get(token) === undefined &&
+        !models.has(token)
+      )
+        return false;
+    }
+    return true;
+  };
   /** The call at `at` walked under `context`; returns the index after it. */
   const call = (tokens: string[], at: number, context: ReachContext) => {
     const name = tokens[at] ?? "";
@@ -1565,15 +1714,55 @@ export function metricLeaves(
     const argumentRanges = split(tokens, at + 2, close, ",");
     if (UNMODELLED_CONTEXT.has(name)) unknown = true;
     const [first, ...rest] = argumentRanges;
+    // The function form is read only around a metric. Without one the call is an
+    // argument of a function that applies it, which this reading does not model.
+    if (
+      CONTEXT_CHANGES.has(name) &&
+      !(first && holdsMetric(tokens, first[0], first[1]))
+    )
+      unknown = true;
     const inner = first && modified(name, tokens, rest, context);
-    if (first && (inner || name === "where"))
+    if (first && (inner || name === "where")) {
       segment(tokens, first[0], first[1], inner || context);
-    else
+      if (name === "where")
+        for (const range of rest) condition(tokens, range, context);
+    } else
       for (const [start, end] of argumentRanges)
         segment(tokens, start, end, context);
     return close + 1;
   };
-  /** An argument or a bracket: each pipe applies to all before it. */
+  /**
+   * A `where` condition: a field it compares only selects rows, but a call
+   * that is no function of one row, as max(dates.day), or a metric reads rows
+   * of its own.
+   */
+  const condition = (
+    tokens: string[],
+    [start, end]: [number, number],
+    context: ReachContext,
+  ) => {
+    const inside = { ...context, condition: true };
+    if (split(tokens, start, end, "|").length > 1) {
+      segment(tokens, start, end, inside);
+      return;
+    }
+    for (let at = start; at < end; at++) {
+      const token = tokens[at] ?? "";
+      const called = tokens[at + 1] === "(" && /^[a-zA-Z_]\w*$/.test(token);
+      if (called && !ROW_FUNCTIONS.has(token))
+        at = call(tokens, at, inside) - 1;
+      else if (called || token === "(") {
+        const open = called ? at + 1 : at;
+        at = closing(tokens, open);
+        for (const range of split(tokens, open + 1, at, ","))
+          condition(tokens, range, context);
+      } else if (definitions.get(token) !== undefined) reference(token, inside);
+    }
+  };
+  /**
+   * An argument or a bracket. Each pipe applies to all before it, the
+   * arguments of the pipes before it too, so the last one is read first.
+   */
   const segment = (
     tokens: string[],
     start: number,
@@ -1582,7 +1771,7 @@ export function metricLeaves(
   ) => {
     const [operand, ...pipes] = split(tokens, start, end, "|");
     let inner = context;
-    for (const [from, to] of pipes) {
+    for (const [from, to] of pipes.reverse()) {
       const name = tokens[from] ?? "";
       const close = closing(tokens, from + 1);
       if (tokens[from + 1] !== "(" || close + 1 !== to) {
@@ -1590,12 +1779,19 @@ export function metricLeaves(
         continue;
       }
       if (UNMODELLED_CONTEXT.has(name)) unknown = true;
+      if (
+        CONTEXT_CHANGES.has(name) &&
+        operand &&
+        !isArithmetic(tokens, operand[0], operand[1])
+      )
+        unknown = true;
       const argumentRanges = split(tokens, from + 2, close, ",");
       const next = modified(name, tokens, argumentRanges, inner);
       if (next) inner = next;
-      else if (name !== "where")
-        for (const [first, last] of argumentRanges)
-          segment(tokens, first, last, inner);
+      else
+        for (const range of argumentRanges)
+          if (name === "where") condition(tokens, range, inner);
+          else segment(tokens, range[0], range[1], inner);
     }
     if (!operand) return;
     for (let at = operand[0]; at < operand[1];) {
@@ -1613,24 +1809,30 @@ export function metricLeaves(
       }
     }
   };
-  reference(metric, { excluded: new Set(), relationships });
+  reference(metric, {
+    excluded: new Set(),
+    relationships,
+    uncatalogued,
+    condition: false,
+  });
   return unknown ? undefined : [...leaves.values()];
 }
 
 /**
  * Whether a filter on `field` reaches `metric`, from the definitions anfra
  * showed and the relationships the catalog holds. Undefined when the field is
- * no dimension of the dataset, the metric's definition cannot be read, or a
- * join the catalog leaves out (`uncatalogued`, model pairs) touches a model
- * the field reaches, since anfra may carry the filter on through it.
+ * no dimension of the dataset, the metric's definition cannot be read, or the
+ * filter could reach a model only through a join the catalog leaves out
+ * (`uncatalogued`): how anfra carries a filter through one is not modelled.
+ * Such a join that is off for the metric carries nothing.
  */
 export function filterReaches(
   definition: ShowDataset,
-  relationships: RelationshipAnswer[],
+  relationships: JoinState[],
   dimensions: ReadonlyMap<string, boolean | null>,
   metric: string,
   field: string,
-  uncatalogued: readonly (readonly string[])[] = [],
+  uncatalogued: UncataloguedJoinState[] = [],
 ) {
   const model = field.slice(0, field.indexOf("."));
   const shown = definition.models?.find((each) => each.name === model);
@@ -1639,21 +1841,84 @@ export function filterReaches(
     (each) => each.name === field.slice(model.length + 1),
   )?.role;
   if (role ? role !== "dimension" : !dimensions.has(field)) return undefined;
-  const leaves = metricLeaves(definition, metric, relationships);
+  const leaves = metricLeaves(definition, metric, relationships, uncatalogued);
   if (!leaves) return undefined;
-  const reached = leaves.map((leaf) =>
-    reachableModels(leaf.relationships, model),
-  );
-  // A walk stops where the first uncatalogued join leaves what it reached.
-  if (
-    uncatalogued.some((pair) =>
-      reached.some((models) => pair.some((each) => models.has(each))),
-    )
-  )
-    return undefined;
-  return leaves.some(
-    (leaf, at) => !leaf.excluded.has(field) && reached[at]?.has(leaf.model),
-  );
+  const under = (
+    leaf: ReachLeaf,
+    { excluded, relationships, uncatalogued }: Omit<ReachContext, "condition">,
+  ) => {
+    const reached = reachableModels(relationships, model);
+    const open = uncatalogued.filter(({ active }) => active);
+    if (!open.some(({ models }) => models.some((each) => reached.has(each))))
+      return !excluded.has(field) && reached.has(leaf.model);
+    // Open both ways is more than anfra carries: what the filter does not
+    // reach even so, it does not reach.
+    const widest = reachableModels(
+      [
+        ...relationships,
+        ...open.map(({ models: [from, to] }) => ({
+          from: { model: from, field: "" },
+          to: { model: to, field: "" },
+          cardinality: "many_to_one" as const,
+          active: true,
+          direction: "two_way" as const,
+        })),
+      ],
+      model,
+    );
+    return widest.has(leaf.model) ? undefined : false;
+  };
+  const dataset = { excluded: new Set<string>(), relationships, uncatalogued };
+  const decided = leaves.map((leaf) => {
+    const reaches = under(leaf, leaf);
+    // Which joins and exclusions anfra picks rows under is not modelled, nor
+    // whether rows picked otherwise change the number.
+    return leaf.condition &&
+      (reaches !== false || under(leaf, dataset) !== false)
+      ? undefined
+      : reaches;
+  });
+  if (decided.includes(true)) return true;
+  return decided.length === 0 || decided.includes(undefined)
+    ? undefined
+    : false;
+}
+
+/**
+ * Whether anfra may hand one of `metrics` the days a filter chose for another.
+ * anfra 0.28.0 works a filter's days out once per query, so where a range join
+ * is among the joins, metrics read under different ones can share them, and a
+ * filter changes a metric it has no path to.
+ */
+export function mayShareDays(
+  definition: ShowDataset,
+  relationships: JoinState[],
+  metrics: readonly string[],
+  uncatalogued: UncataloguedJoinState[] = [],
+) {
+  if (uncatalogued.length === 0 || metrics.length < 2) return false;
+  // Over all of them: two ratios may each read one part under other joins.
+  const contexts = new Set<string>();
+  for (const metric of metrics) {
+    const leaves = metricLeaves(
+      definition,
+      metric,
+      relationships,
+      uncatalogued,
+    );
+    if (!leaves) return true;
+    for (const leaf of leaves)
+      contexts.add(
+        JSON.stringify([
+          [...leaf.excluded].sort(),
+          leaf.relationships.map(
+            ({ active, direction }) => active && direction,
+          ),
+          leaf.uncatalogued.map(({ active, direction }) => [active, direction]),
+        ]),
+      );
+  }
+  return contexts.size > 1;
 }
 
 /**
@@ -1912,23 +2177,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
   >();
   let definitionsWarmed: readonly string[] = [];
   const definitionsStopped = new AbortController();
-  // The catalog job writes these after each publish. An api that starts first
-  // sees none, and a catalog an older runner wrote names no uncatalogued joins,
-  // so such a read stays out of the cache and the next query retries. A cached
-  // read holds for its catalog sync: a later passed sync reads again.
-  type RelationshipEntry = {
-    done: Promise<void>;
-    value?: RelationshipAnswer[];
-    fields?: Map<string, boolean | null>;
-    /** Model pairs of joins the catalog has no relationship for. */
-    uncatalogued?: string[][];
-    /** The passed catalog sync the read was taken under, null for none. */
-    sync?: string | null;
-    finished?: boolean;
-  };
-  const relationshipReads = new Map<string, RelationshipEntry>();
-  const LATEST_SYNC =
-    "select id from catalog_sync where status = 'passed' order by finished_at desc nulls last, started_at desc limit 1";
+  const datasetJoins = createDatasetJoins({ pool, logger });
+  const { latestSync } = datasetJoins;
   /**
    * Whether the published catalog's row policy of a dataset matches the
    * one this api was built with (publishedRowPolicies).
@@ -1959,9 +2209,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
       return reading;
     };
   };
-  /** The latest passed catalog sync, null for none. */
-  const latestSync = async () =>
-    (await pool.query<{ id: string }>(LATEST_SYNC)).rows[0]?.id ?? null;
   /**
    * One read's latest passed sync, read when its first query asks and
    * shared by the rest, as the read's runs in force are: the caches it
@@ -1983,73 +2230,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
       return reading;
     };
   };
-  function datasetRelationships(
-    dataset: string,
-    sync: () => Promise<string | null> = latestSync,
-  ) {
-    const cached = relationshipReads.get(dataset);
-    if (cached && !cached.finished) return cached;
-    const entry: RelationshipEntry = { done: Promise.resolve() };
-    relationshipReads.set(dataset, entry);
-    entry.done = (async () => {
-      try {
-        if (cached) {
-          if ((await sync()) === cached.sync) {
-            Object.assign(entry, {
-              value: cached.value,
-              fields: cached.fields,
-              uncatalogued: cached.uncatalogued,
-              sync: cached.sync,
-            });
-            return;
-          }
-        }
-        // One statement, so the sync it names is never older than its rows.
-        const { rows } = await pool.query<{
-          kind: string;
-          id: string;
-          attrs: unknown;
-          declared: unknown;
-          sync: string | null;
-        }>(
-          `select kind, id, case when kind = 'relationship' then attrs end as attrs, case when kind = 'dataset' then attrs->'uncatalogued_joins' else attrs->'defined_in_dataset' end as declared, (${LATEST_SYNC}) as sync from catalog_node where (kind = 'relationship' and dataset = $1) or (kind = 'dimension' and $1 = any(datasets)) or (kind = 'dataset' and id = 'dataset:' || $1)`,
-          [dataset],
-        );
-        entry.sync = rows[0]?.sync ?? null;
-        // Null where the dataset node or its marker is missing: unread.
-        const marker = rows.find((r) => r.kind === "dataset")?.declared ?? null;
-        entry.uncatalogued =
-          z
-            .array(z.tuple([z.string(), z.string()]))
-            .nullable()
-            .parse(marker) ?? undefined;
-        entry.fields = new Map(
-          rows
-            .filter((r) => r.kind === "dimension")
-            .map((r) => [
-              r.id.slice("dimension:".length),
-              z.boolean().nullable().parse(r.declared),
-            ]),
-        );
-        entry.value = rows
-          .filter((r) => r.kind === "relationship")
-          .map(({ attrs }) => relationshipAnswer.parse(attrs));
-        if (!entry.uncatalogued || !rows.some((r) => r.kind !== "dataset")) {
-          entry.value = undefined;
-          relationshipReads.delete(dataset);
-        }
-      } catch (error) {
-        relationshipReads.delete(dataset);
-        logger.warn("Could not read relationships for query warnings", {
-          dataset,
-          ...failureFields(error),
-        });
-      } finally {
-        entry.finished = true;
-      }
-    })();
-    return entry;
-  }
 
   /**
    * What anfra shows of a dataset now, under the sync the caller read. One
@@ -2165,7 +2345,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     const fields = new Set([...plan.filters, ...plan.breakdowns]);
     const relationships =
       requested.length && fields.size
-        ? datasetRelationships(dataset, sync)
+        ? datasetJoins.read(dataset, sync)
         : undefined;
     if (relationships && !relationships.finished) {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -2192,17 +2372,46 @@ export function createQueryService(deps: QueryDeps): QueryService {
     const incomplete = !!relationships && !relationships.finished;
     let scoped = !!relationships?.finished && !relationships.value;
     const state = { refused: false };
-    // Decided from definitions and relationships alone: no compile reaches anfra.
-    const decided = (metric: string, field: string) => {
-      if (!relationships?.value) return undefined;
-      const reaches = filterReaches(
+    const adhocMeasures = plan.measures.some(
+      (measure) => !metricNames.has(measure.replace(/^\w+\s*:\s*/, "")),
+    );
+    // A filter that misses this metric may still change it through another one
+    // here (`mayShareDays`), if it reaches that one. A breakdown is not
+    // concerned: its warning rests on the values the answer holds.
+    let shared: boolean | undefined;
+    const daysShared = (field: string) => {
+      if (!relationships?.value || !relationships.uncatalogued?.length)
+        return false;
+      if (adhocMeasures) return true;
+      const names = requested.map(({ fieldName }) => fieldName);
+      shared ??= mayShareDays(
         definition,
         relationships.value,
-        relationships.fields ?? new Map(),
-        metric,
-        field,
+        names,
         relationships.uncatalogued,
       );
+      return (
+        shared && names.some((name) => decided(name, field)?.reaches !== false)
+      );
+    };
+    // Decided from definitions and relationships alone: no compile reaches anfra.
+    const answers = new Map<string, boolean | undefined>();
+    const decided = (metric: string, field: string) => {
+      if (!relationships?.value) return undefined;
+      const key = `${metric}\0${field}`;
+      if (!answers.has(key))
+        answers.set(
+          key,
+          filterReaches(
+            definition,
+            relationships.value,
+            relationships.fields ?? new Map(),
+            metric,
+            field,
+            relationships.uncatalogued,
+          ),
+        );
+      const reaches = answers.get(key);
       if (reaches === undefined) state.refused = true;
       return reaches === undefined ? undefined : { reaches };
     };
@@ -2238,6 +2447,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
           }
           continue;
         }
+        if (daysShared(field)) {
+          scoped = true;
+          continue;
+        }
         add({
           code: "filter_not_applied",
           field,
@@ -2268,15 +2481,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
     if (scoped)
       answer.push(
         notChecked(
-          "Combined-field expressions, metric definitions the api cannot read (such as keep_grains, dimensionalize or of_all of a whole model), a field near a many-to-many join, dataset-defined dimensions, missing dependency metadata and overridden relationship paths are not checked.",
+          "Combined-field expressions, metric definitions the api cannot read (such as keep_grains, dimensionalize or of_all of a whole model), a field that could reach a metric only through a many-to-many join, metrics with different joins in one query, dataset-defined dimensions, missing dependency metadata and overridden relationship paths are not checked.",
         ),
       );
-    if (
-      fields.size &&
-      plan.measures.some(
-        (measure) => !metricNames.has(measure.replace(/^\w+\s*:\s*/, "")),
-      )
-    )
+    if (fields.size && adhocMeasures)
       answer.push(
         notChecked(
           "Only dataset metrics requested by name are checked for filters and breakdowns that miss them. Ad hoc expressions and model measures are not.",
@@ -2815,7 +3023,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     },
     async fieldsMissed(principal, dataset, metrics, fields, signal) {
       if (metrics.length === 0 || fields.length === 0) return [];
-      const relationships = datasetRelationships(dataset);
+      const relationships = datasetJoins.read(dataset);
       const [{ definition }] = await Promise.all([
         governedMetricNames(dataset, signal),
         untilAborted(relationships.done, signal),
@@ -2828,20 +3036,38 @@ export function createQueryService(deps: QueryDeps): QueryService {
         return [];
       }
       const dimensions = relationships.fields ?? new Map<string, null>();
-      const missed = metrics.flatMap((metric) =>
-        fields
-          .filter((field) => {
-            const reaches = filterReaches(
+      const reaches = new Map(
+        metrics.map((metric) => [
+          metric,
+          fields.map((field) =>
+            filterReaches(
               definition,
               joins,
               dimensions,
               metric,
               field,
               relationships.uncatalogued,
-            );
+            ),
+          ),
+        ]),
+      );
+      // Two of the page's figures may share a query, and with it their days.
+      const shared = mayShareDays(
+        definition,
+        joins,
+        metrics,
+        relationships.uncatalogued,
+      );
+      const missesAll = fields.map(
+        (_, at) => ![...reaches.values()].some((each) => each[at] !== false),
+      );
+      const missed = metrics.flatMap((metric) =>
+        fields
+          .filter((field, at) => {
+            const reached = reaches.get(metric)?.[at];
             return (
-              reaches === false ||
-              (reaches === true &&
+              (reached === false && (!shared || missesAll[at])) ||
+              (reached === true &&
                 picksDays(definition, joins, dimensions, metric, field))
             );
           })

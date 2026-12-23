@@ -68,8 +68,9 @@ Filter clauses are checked only when each names one distinct field. Comma-separa
 clauses and same-field `and` are checked; multi-field `and` or `or`, spaced dots,
 unknown field words, structured aggregate filters and multiple explores are not.
 A metric definition the api cannot read (`keep_grains`, `dimensionalize`,
-`of_all` of a whole model) or a field near a `many_to_many` join settles as
-not checked. An expression
+`of_all` of a whole model) settles as not checked. So does a field that could
+reach the metric only through a `many_to_many` join, or one that reaches another
+metric of the query where the two switch different joins beside such a join. An expression
 such as `x: some_metric * 1` is not covered; select the named metric directly.
 
 `mb check` and `mb build` refuse a missing or unowned `.github/CODEOWNERS`
