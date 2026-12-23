@@ -3,6 +3,7 @@ import type { Authorizer } from "../access/authorize.js";
 import type { CatalogPage } from "../access/page-catalog.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
+import type { Logger } from "../log.js";
 import type { ReadPool } from "./catalog.js";
 import type { GraphNode } from "./catalog-graph.js";
 import type { Queryable } from "./freshness.js";
@@ -12,7 +13,6 @@ import { visibleSections } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import type { PageHits } from "./search-pages.js";
 import type { SearchAnchor } from "./search-shapes.js";
-import { ServiceError } from "./service-error.js";
 import { blockKey, blockKind, blockLabel } from "./space-blocks.js";
 
 // Finds the chart or table a page already shows
@@ -63,6 +63,7 @@ export async function readerBlocks(
     pool: ReadPool & Queryable;
     authorizer: Authorizer;
     catalog: DatasetCatalog;
+    logger?: Logger;
   },
   principal: Principal,
   {
@@ -77,7 +78,12 @@ export async function readerBlocks(
     queryable: ReadonlySet<string>;
     labels: readonly string[] | undefined;
   },
-): Promise<{ blocks: SeenBlock[]; masking?: MaskingAudit }> {
+): Promise<{
+  blocks: SeenBlock[];
+  masking?: MaskingAudit;
+  /** Whether the limited figures could not be decided, and so are all left out. */
+  undecided?: true;
+}> {
   const searched = visible.filter(
     (page) =>
       page.kind !== "guide" &&
@@ -90,15 +96,25 @@ export async function readerBlocks(
     visibleSections(page.sections, datasets, queryable),
   );
   // A figure limited to a field the reader sees masked is no part of their view.
-  const { pages, masking } = await readableFigures(
+  const { pages, masking, undecided } = await readableFigures(
     deps,
     principal,
     projected,
-  ).catch((error: unknown) => {
-    if (!(error instanceof ServiceError && error.status === 503)) throw error;
-    // Not decided: every limited figure is left out, never shown.
-    return { pages: wholeFigures(projected), masking: undefined };
-  });
+  )
+    .then((read) => ({ ...read, undecided: undefined }))
+    .catch((error: unknown) => {
+      // Not decided, whether Cerbos or the tag read failed: every limited figure
+      // is left out, never shown, and the log and the audit row say so.
+      const cause = error instanceof Error ? (error.cause ?? error) : error;
+      deps.logger?.warn("limited figures left out of search", {
+        error: cause instanceof Error ? cause.message : "unknown",
+      });
+      return {
+        pages: wholeFigures(projected),
+        masking: undefined,
+        undecided: true as const,
+      };
+    });
   const blocks = searched.flatMap((page, at) =>
     (pages[at] ?? []).flatMap((section, s) =>
       section.blocks.flatMap((block, b) =>
@@ -119,7 +135,11 @@ export async function readerBlocks(
       ),
     ),
   );
-  return { blocks, ...(masking && { masking }) };
+  return {
+    blocks,
+    ...(masking && { masking }),
+    ...(undecided && { undecided }),
+  };
 }
 
 /** A block's inputs that say how it is drawn or served, not what it shows. */

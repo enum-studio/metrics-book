@@ -4,7 +4,7 @@ import { roleUrl } from "../../test/database.js";
 import { asks, blockPage, NODES } from "../../test/search-block-pages.js";
 import type { CatalogPage } from "../access/page-catalog.js";
 import type { Authorizer } from "../access/authorize.js";
-import { readableFigures } from "./page-figures.js";
+import { readableFigures, wholeFigures } from "./page-figures.js";
 import { visibleSections } from "./pages.js";
 import { readerBlocks, searchBlocks } from "./search-blocks.js";
 import { blockAt, blockKey } from "./space-blocks.js";
@@ -112,6 +112,83 @@ describe("a block's words reach only a reader who sees it whole", () => {
     expect(
       visibleSections(SECTIONS, ALL, ALL)[1]?.blocks[0]?.table?.title,
     ).toBe("Margin by market");
+  });
+
+  it("looks in no guide, no page kept from search and no entity page", async () => {
+    const shown = (path: string, rest: Partial<CatalogPage> = {}) =>
+      blockPage(path, "Markets", [MARKETS], rest);
+    const { blocks } = await readerBlocks(
+      { pool: db, authorizer: {} as never, catalog: {} as never },
+      {} as never,
+      {
+        visible: [
+          shown("markets"),
+          shown("guides/markets", { kind: "guide" }),
+          shown("hidden", { search: false }),
+          shown("products/[product]", {
+            parameter: "product",
+            dimension: "sales.product",
+          }),
+        ],
+        datasets: ALL,
+        queryable: ALL,
+        labels: undefined,
+      },
+    );
+    expect([...new Set(blocks.map(({ page }) => page.path))]).toEqual([
+      "markets",
+    ]);
+  });
+
+  it("serves a map without its heat layer without its words", async () => {
+    const map = {
+      map: {
+        title: "Surcharge by place",
+        about: asks("Where does the surcharge bite?"),
+        dataset: "sales",
+        metric: sales,
+        heat: { metric: margin },
+      },
+    } as CatalogPage["sections"][number]["blocks"][number];
+    const sections: CatalogPage["sections"] = [
+      { title: "Places", blocks: [map] },
+    ];
+    const cut = visibleSections(sections, SOME, SOME)[0]?.blocks[0]?.map;
+    expect(cut).not.toHaveProperty("heat");
+    expect(cut).not.toHaveProperty("title");
+    expect(cut).not.toHaveProperty("about");
+    expect(visibleSections(sections, ALL, ALL)).toEqual(sections);
+    const page = blockPage("places", "Places", sections);
+    expect((await search(page, SOME, "surcharge")).anchors).toEqual([]);
+    expect((await search(page, ALL, "surcharge")).anchors[0]?.name).toBe(
+      "Surcharge by place",
+    );
+  });
+
+  it("drops the words of a tile block that loses what a tile applies to", () => {
+    const tiles = {
+      kpi_tiles: {
+        title: "Stores with parking",
+        about: asks("How do stores with parking do?"),
+        metrics: [
+          {
+            ...sales,
+            applies_when: {
+              field: "stores.has_parking",
+              values: [true],
+              source: "finance",
+            },
+          },
+        ],
+      },
+    };
+    const sections: CatalogPage["sections"] = [{ blocks: [tiles] }];
+    const cut = visibleSections(sections, SOME, SOME)[0]?.blocks[0]?.kpi_tiles;
+    expect(cut?.metrics).toEqual([sales]);
+    expect(cut).not.toHaveProperty("title");
+    expect(cut).not.toHaveProperty("about");
+    expect(visibleSections(sections, ALL, ALL)).toEqual(sections);
+    expect(wholeFigures([sections])[0]?.[0]?.blocks[0]?.kpi_tiles).toEqual(cut);
   });
 
   it("drops the words of a block that loses a limited figure", async () => {
