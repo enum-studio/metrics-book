@@ -903,6 +903,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/team-alerts/:id/mute",
   "/api/v1/me/views",
   "/api/v1/me/views/:id",
+  "/api/v1/me/work",
   "/api/v1/metrics/:dataset/:metric/bridge",
   "/api/v1/metrics/:dataset/:metric/drivers",
   "/api/v1/metrics/:name",

@@ -16,6 +16,7 @@ import {
 import type { ProjectApp } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
+import { API_KEY_RATE_LIMIT, isAppCall } from "../auth/api-keys.js";
 import { createAppHolders } from "../services/app-holders.js";
 import {
   appPeopleLimiter,
@@ -556,6 +557,32 @@ describe("the app's own account", () => {
     expect(limited.length).toBeGreaterThan(0);
     // The people have a count of their own.
     expect((await people()).status).toBe(200);
+  });
+
+  it("spends none of its key's count for other requests, and only on these routes", async () => {
+    const spent = async () =>
+      (
+        await migrator.query<{ spent: number }>(
+          `select coalesce(sum(count),0)::int as spent from query_rate
+            where principal_id in (select 'api_key:'||id from service_account_api_key where account=$1)`,
+          [account.declared.name],
+        )
+      ).rows[0]?.spent;
+    const before = await spent();
+    await ok(await set("PO/1"));
+    await ok(await end("PO/1"));
+    await ok(await people());
+    expect(await spent()).toBe(before);
+    expect(API_KEY_RATE_LIMIT.limit).toBe(120);
+    for (const [method, path] of [
+      ["POST", "/api/v1/apps/purchasing/work/a/1"],
+      ["GET", "/api/v1/apps/purchasing/work/a/1"],
+      ["PUT", "/api/v1/apps/purchasing/work/a/1/2"],
+      ["GET", "/api/v1/apps/purchasing/people/1"],
+      ["GET", "/api/v1/me/work"],
+      ["POST", "/api/v1/apps/purchasing/token"],
+    ] as const)
+      expect(isAppCall(method, path), `${method} ${path}`).toBe(false);
   });
 
   it("is in the log for every set, end and read of the people, without the key or a name nobody declared", async () => {
