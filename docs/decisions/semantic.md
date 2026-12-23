@@ -753,8 +753,9 @@ How a metric switches its joins, each read as anfra 0.28.0 compiles it
   pipe, the inner or earlier one wins.
 - A pipe applies to the arguments of the pipes before it, `select` included.
 - One call that names a join twice, a join written the other way round or with
-  the other sign, one the dataset does not have, and a switch handed to `eval`
-  leave the metric undecided.
+  the other sign, one the dataset does not have, and a switch handed to another
+  function, as in `eval(orders.amount, with_relationships('order_day'))`, leave
+  the metric undecided.
 
 The catalog leaves out a `many_to_many` join and an inline join written with
 `<`, `=`, `==`, `>=`, `<=` or `!=` (anfra 0.24.0 reads each as one_to_one, and
