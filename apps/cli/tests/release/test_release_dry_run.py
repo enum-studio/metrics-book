@@ -304,22 +304,24 @@ def test_the_image_scan_fetches_its_own_vulnerability_list(
     tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scans = tmp_path / "scans"
-    kept: list[str] = []
 
-    def run(argv: list[str], *, env: dict[str, str] | None = None, **_: object) -> str:
+    def run(argv: list[str], **_: object) -> str:
         if "--metadata-file" in argv:
             Path(argv[argv.index("--metadata-file") + 1]).write_text(
                 '{"containerimage.digest": "sha256:ab"}'
             )
-        if "metrics_book.checks.image_scan" in argv:
-            assert env is not None
-            kept.append(env["RUNNER_TEMP"])
-            listed = scans / "mb/trivy/db/metadata.json"
-            listed.parent.mkdir(parents=True)
-            listed.write_text('{"UpdatedAt": "2026-12-23T06:00:00Z"}')
         return ""
 
+    def scan(argv: list[str], *, env: dict[str, str], **_: object) -> object:
+        assert "metrics_book.checks.image_scan" in argv
+        listed = Path(env["RUNNER_TEMP"]) / "mb/trivy/db/metadata.json"
+        assert not listed.exists()
+        listed.parent.mkdir(parents=True)
+        listed.write_text('{"UpdatedAt": "2026-12-23T06:00:00Z"}')
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
     monkeypatch.setattr(release_dry_run, "run", run)
+    monkeypatch.setattr(release_dry_run.subprocess, "run", scan)
     monkeypatch.setattr(
         release_dry_run, "docker_json", lambda _: {"digest": "sha256:ab"}
     )
@@ -329,8 +331,30 @@ def test_the_image_scan_fetches_its_own_vulnerability_list(
         "api", "1.2.3", ["linux/amd64"], "abc123", tmp_path, scans
     )
 
-    assert kept == [str(scans)]
+    assert (scans / "mb/trivy/db/metadata.json").exists()
     assert built["vulnerability_list"] == "2026-12-23T06:00:00Z"
+
+
+def test_a_refused_image_scan_names_what_refuses_it(
+    tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [
+        "Trivy scanned an image",
+        json.dumps({"level": "warning", "what": "CVE-1: dpkg -> no fix"}),
+        json.dumps({"level": "error", "what": "CVE-2: a library 1.0 -> 1.1"}),
+    ]
+    monkeypatch.setattr(
+        release_dry_run.subprocess,
+        "run",
+        lambda argv, **_: subprocess.CompletedProcess(argv, 1, "\n".join(lines), ""),
+    )
+
+    with pytest.raises(release_dry_run.DryRunError) as error:
+        release_dry_run.scan_image("an-image", tmp_path)
+
+    assert error.value.result["code"] == release_dry_run.CHECK_FAILED
+    assert error.value.result["field"] == "image_scan"
+    assert error.value.result["value"] == ["CVE-2: a library 1.0 -> 1.1"]
 
 
 @pytest.mark.parametrize("failing", ["registry", "builder"])

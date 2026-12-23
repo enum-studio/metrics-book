@@ -285,6 +285,36 @@ def start_builder(work: Path, owned: dict[str, bool]) -> None:
         ) from error
 
 
+def scan_image(tag: str, scans: Path) -> None:
+    """Scan with the list kept under `scans`, and name every finding that refuses."""
+    scan = [sys.executable, "-m", "metrics_book.checks.image_scan", "--require-images"]
+    done = subprocess.run(
+        [*scan, tag],
+        check=False,
+        cwd=ROOT,
+        # The scanner keeps its list under RUNNER_TEMP when that is set.
+        env={**os.environ, "RUNNER_TEMP": str(scans)},
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        found = []
+        for line in done.stdout.splitlines():
+            try:
+                finding = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(finding, dict) and finding.get("level") != "warning":
+                found.append(finding.get("what") or finding)
+        raise DryRunError(
+            CHECK_FAILED,
+            "image_scan",
+            found or dict(exit_code=done.returncode, stderr=done.stderr[-400:]),
+            "The release refuses an image with a fixable HIGH or CRITICAL finding.",
+            "Move the package to the fixed version and run the dry run again.",
+        )
+
+
 def build_image(
     name: str,
     version: str,
@@ -314,17 +344,7 @@ def build_image(
         )
         digest = json.loads(metadata.read_text())["containerimage.digest"]
         try:
-            run(
-                [
-                    sys.executable,
-                    "-m",
-                    "metrics_book.checks.image_scan",
-                    "--require-images",
-                    tag,
-                ],
-                # The scanner keeps its list under RUNNER_TEMP when that is set.
-                env={"RUNNER_TEMP": str(scans)},
-            )
+            scan_image(tag, scans)
             run(["docker", "push", tag])
             pushed_digest = docker_json([tag, "--format", "{{json .Manifest}}"])[
                 "digest"
