@@ -89,7 +89,7 @@ To see whether search can tell your blocks apart, try the questions on `mb dev` 
 mb quality --questions --url <mb dev address>
 ```
 
-Sign in there with `mb login` as someone who sees every page. For each question it says where its own block came, or that it is not in the top 5. It asks no deployed stack, and it says whether search matched by meaning or by words only, which depends on an embedding key.
+Sign in there with `mb login` as someone who sees every page. For each question it says where its own block came, or that it is not in the top 5. It asks no deployed stack.
 
 A table that offers several `rows` often answers a question only after one
 press. Name it:

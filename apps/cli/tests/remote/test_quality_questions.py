@@ -13,7 +13,7 @@ from transport_security_test import listener, send
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
-from metrics_book.remote.store import LoginToken, write_login
+from metrics_book.remote.store import LoginToken, active_origin, write_login
 
 FOUND = "Where do our orders come from?"
 MISSED = "Who sells the most?"
@@ -128,7 +128,6 @@ def test_each_question_says_where_its_block_came(project: Path) -> None:
     assert "Asking search 2 questions." in result.stderr
     document = json.loads(result.stdout)
     assert (document["asked"], document["found"]) == (2, 1)
-    assert document["searched_by"] == "words"
     where = {"page": "sales", "block": "0.1", "name": "Countries"}
     assert document["results"] == [
         {**where, "question": FOUND, "rank": 1},
@@ -141,6 +140,37 @@ def test_each_question_says_where_its_block_came(project: Path) -> None:
     ]
     assert [each["q"] for each in asked] == [[FOUND], [MISSED]]
     assert asked[0]["kinds"] == ["block"] and asked[0]["limit"] == ["5"]
+
+
+def test_a_sign_in_while_it_runs_moves_no_question(project: Path) -> None:
+    """Without --url the address is the active sign-in's, read once: the next
+    `mb login` must not send the rest of the questions to that stack."""
+    asked: list[str] = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        if request.path.startswith("/api/v1/pages/"):
+            send(request, json.dumps(served(FOUND, MISSED)).encode())
+            return
+        asked.append(request.path)
+        other = secrets.token_urlsafe(32)
+        write_login(
+            "https://bi.example.com",
+            LoginToken(other, other, 4_000_000_000, "metrics:read"),
+        )
+        answer = {"anchors": [], "mode": "words", "truncated": False}
+        send(request, json.dumps(answer).encode())
+
+    with listener(respond) as origin:
+        token = secrets.token_urlsafe(32)
+        write_login(
+            origin,
+            LoginToken(token, secrets.token_urlsafe(32), 4_000_000_000, "metrics:read"),
+        )
+        result = CliRunner().invoke(app, ["quality", "--questions", "--json"])
+
+    assert result.exit_code == 0, result.stdout
+    assert active_origin() == "https://bi.example.com"
+    assert len(asked) == 2
 
 
 @pytest.mark.parametrize("missing", ["page", "question"])

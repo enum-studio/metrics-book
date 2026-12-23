@@ -297,11 +297,10 @@ def command(
     apart. It asks only a stack on this machine, mb dev: run mb dev up, sign in
     there with mb login, and pass --url. Sign in as someone who sees every page;
     it refuses where a question is not served to you. It asks every question
-    with kinds=block, says for each where its own block came (1 to 5, or not in
-    the top 5), and whether search matched by meaning or by words only, as it
-    does without an embedding key. It makes one search per question, so it
-    waits where the api says to. It prints and stores nothing else, and the
-    score is as it was. A pass does not show that people ask that way.
+    with kinds=block and says for each where its own block came (1 to 5, or not
+    in the top 5). It makes one search per question, so it waits where the api
+    says to. It prints and stores nothing else, and the score is as it was. A
+    pass does not show that people ask that way.
 
     Example: mb quality --fixable --type metric --json
     """

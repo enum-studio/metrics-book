@@ -46,7 +46,9 @@ def _read(operation: str, **request: Any) -> Any:
     return execute_read(operation, **request).details["data"]
 
 
-def _this_machine(url: str | None) -> None:
+def _this_machine(url: str | None) -> str:
+    """The stack asked, refused unless it is on this machine. Every request goes
+    to this address: a `mb login` while the command waits moves none of them."""
     origin = resolve_origin(url)
     if urlsplit(origin).hostname not in LOCAL_HOSTS:
         raise refuse(
@@ -61,6 +63,7 @@ def _this_machine(url: str | None) -> None:
             "<address>.",
             exit_code=2,
         )
+    return origin
 
 
 def _searched(page: Page) -> bool:
@@ -89,7 +92,7 @@ def _questions(answer: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     return found
 
 
-def _served(root: Path, url: str | None) -> list[tuple[str, str, str, str]]:
+def _served(root: Path, url: str) -> list[tuple[str, str, str, str]]:
     """Every question of the working tree as the stack serves it: the page, the
     block's place and name, and the text. Refuses where one is not served: a
     block the reader does not get would read as one that search cannot find."""
@@ -129,18 +132,16 @@ def _served(root: Path, url: str | None) -> list[tuple[str, str, str, str]]:
 
 
 def ask_questions(root: Path, url: str | None) -> Result:
-    _this_machine(url)
-    questions = _served(root, url)
+    origin = _this_machine(url)
+    questions = _served(root, origin)
     typer.echo(f"Asking search {len(questions)} questions.", err=True)
-    modes: set[str] = set()
     results: list[dict[str, Any]] = []
     for path, place, name, question in questions:
         reply = _read(
             "search",
-            url=url,
+            url=origin,
             parameters={"q": question, "kinds": "block", "limit": str(TOP)},
         )
-        modes.add(reply["mode"])
         hits = [anchor["id"] for anchor in reply["anchors"]]
         own = f"block:{path}/{place}-"
         rank = next((n for n, hit in enumerate(hits, 1) if hit.startswith(own)), None)
@@ -159,8 +160,6 @@ def ask_questions(root: Path, url: str | None) -> Result:
             "mode": "questions",
             "asked": len(results),
             "found": sum(each["rank"] is not None for each in results),
-            # "words", "hybrid" (by meaning too), or both where it changed.
-            "searched_by": " and ".join(sorted(modes)),
             "results": results,
         }
     )
@@ -168,14 +167,9 @@ def ask_questions(root: Path, url: str | None) -> Result:
 
 def questions_text(result: Result) -> str:
     data: dict[str, Any] = result.details
-    how = {
-        "": "nothing",
-        "words": "words only",
-        "hybrid": "meaning and words",
-    }.get(data["searched_by"], "meaning for some questions, words only for others")
     lines = [
         f"{data['found']} of {data['asked']} questions bring their own block "
-        f"to the top {TOP}. Search matched by {how}."
+        f"to the top {TOP}."
     ]
     lines += [
         f"  {each['page']} {each['block']} {each['name']}: {each['question']} "
