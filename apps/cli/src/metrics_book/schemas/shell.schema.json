@@ -35,6 +35,22 @@
                 {
                   "type": "object",
                   "additionalProperties": false,
+                  "description": "An app declared in apps/<name>.yml: every screen the reader may open, or the one screen it names.",
+                  "properties": {
+                    "app": {
+                      "type": "string",
+                      "pattern": "^(?!goals$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+                    },
+                    "screen": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+                    }
+                  },
+                  "required": ["app"]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
                   "properties": {
                     "page": {
                       "type": "string",

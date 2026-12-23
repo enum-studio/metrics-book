@@ -417,6 +417,9 @@ def load_project(start: Path | None = None) -> Project:
 
     load_shell(root)
     load_pages(root)
+    from metrics_book.project.app_files import load_app_files
+
+    load_app_files(root)
     from metrics_book.project.labels import load_labels
 
     load_labels(root)

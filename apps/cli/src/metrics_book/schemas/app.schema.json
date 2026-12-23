@@ -1,0 +1,491 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "apps/<name>.yml, project format 4",
+  "description": "An app with its own backend, and the contracts around it. The project's own frontends, which sign people in with OAuth, are access/apps.yml instead.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "label",
+    "owner",
+    "contract",
+    "origin",
+    "permissions",
+    "screens"
+  ],
+  "properties": {
+    "label": {
+      "description": "The app's name as people read it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "description": {
+      "description": "What the app is for, in one or two sentences.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "owner": {
+      "description": "Who answers for the app.",
+      "type": "string",
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+      "patternErrorMessage": "an owner is an email address, like supply@example.com"
+    },
+    "contract": {
+      "description": "The version of the contract the app is written for, such as trial-1.",
+      "type": ["string", "integer"],
+      "minimum": 1,
+      "pattern": "^(?:trial-)?[1-9][0-9]*$",
+      "patternErrorMessage": "a contract is written like trial-1",
+      "suggestion": "Use contract: trial-1."
+    },
+    "origin": {
+      "description": "The production origin: https, a host name and nothing after it.",
+      "type": "string",
+      "minLength": 1
+    },
+    "service_account": {
+      "description": "The account in access/service_accounts.yml the app's backend signs in as. It serves this app alone.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "permissions": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label"],
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "What a person can do, in a manager's words."
+          },
+          "roles": {
+            "description": "The roles that hold it. Without any, nobody does, admin included.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "patternErrorMessage": "a role is named in snake_case, like finance_viewer"
+            }
+          },
+          "writes": {
+            "type": "boolean",
+            "description": "Whether it changes something."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "Whether it shows what most colleagues should not see."
+          }
+        }
+      },
+      "minProperties": 1,
+      "errorMessage": "permissions names at least one thing a person can do in the app",
+      "description": "What a person can do in the app. Nobody holds one that names no role."
+    },
+    "attributes": {
+      "description": "The assigned row values the app receives about the person, like [markets].",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      }
+    },
+    "screens": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "path", "permission"],
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "path": {
+            "$ref": "#/$defs/path"
+          },
+          "icon": {
+            "type": "string",
+            "minLength": 1
+          },
+          "permission": {
+            "$ref": "#/$defs/name"
+          }
+        }
+      },
+      "minProperties": 1,
+      "errorMessage": "screens names at least one screen of the app",
+      "description": "The app's screens, in the order the sidebar shows them."
+    },
+    "opens": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "permission"],
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/keyed_path"
+          },
+          "permission": {
+            "$ref": "#/$defs/name"
+          },
+          "entity": {
+            "$ref": "#/$defs/field"
+          },
+          "unmask": {
+            "description": "Policy tags whose columns may leave for the app unmasked, for a person who may see them. Without it a tagged column is refused as a key or a filter.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        }
+      },
+      "description": "What a page or another app may open here, by name."
+    },
+    "operations": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "object", "permission"],
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/path"
+          },
+          "object": {
+            "$ref": "#/$defs/name"
+          },
+          "permission": {
+            "$ref": "#/$defs/name"
+          }
+        }
+      },
+      "description": "What the app's backend accepts from an action."
+    },
+    "actions": {
+      "description": "The actions in actions/ the app's page may ask for.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      }
+    },
+    "records": {
+      "description": "The record types in records/ the app's page may read.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      }
+    },
+    "links": {
+      "description": "The pages under pages/ the app's page may open.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "reads": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["permission", "metrics"],
+        "properties": {
+          "permission": {
+            "$ref": "#/$defs/name"
+          },
+          "rows": {
+            "$ref": "#/$defs/field"
+          },
+          "metrics": {
+            "description": "Metrics by name, or as dataset.metric.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "filters": {
+            "description": "The dimensions the app may filter by.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/field"
+            }
+          },
+          "unmask": {
+            "description": "Policy tags whose columns may leave for the app unmasked, for a person who may see them. Without it a tagged column is refused as a key or a filter.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        }
+      },
+      "description": "Governed numbers the app's page may ask for."
+    },
+    "provides": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "permission", "columns"],
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/path"
+          },
+          "by": {
+            "$ref": "#/$defs/field"
+          },
+          "permission": {
+            "$ref": "#/$defs/name"
+          },
+          "columns": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/name"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "label"],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "text",
+                    "integer",
+                    "decimal",
+                    "bool",
+                    "date",
+                    "timestamp"
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "unit": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "minProperties": 1
+          },
+          "unmask": {
+            "description": "Policy tags whose columns may leave for the app unmasked, for a person who may see them. Without it a tagged column is refused as a key or a filter.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        }
+      },
+      "description": "What a page of the project may show live from the app."
+    },
+    "views": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "permission"],
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/keyed_path"
+          },
+          "entity": {
+            "$ref": "#/$defs/field"
+          },
+          "permission": {
+            "$ref": "#/$defs/name"
+          },
+          "takes": {
+            "description": "What the view takes from the page beside the key: period, or a filter's name.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "unmask": {
+            "description": "Policy tags whose columns may leave for the app unmasked, for a person who may see them. Without it a tagged column is refused as a key or a filter.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        }
+      },
+      "description": "Pieces of the app's own screens a page may hold as a block."
+    },
+    "feeds": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "key", "columns"],
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/path"
+          },
+          "key": {
+            "$ref": "#/$defs/name"
+          },
+          "full": {
+            "description": "How often the whole table is read again.",
+            "enum": ["daily", "weekly", "monthly"],
+            "default": "weekly"
+          },
+          "columns": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/name"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "description"],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "text",
+                    "integer",
+                    "decimal",
+                    "bool",
+                    "date",
+                    "timestamp"
+                  ]
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "unit": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "options": {
+                  "description": "The values a text column can take.",
+                  "type": "array",
+                  "uniqueItems": true,
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "policy_tags": {
+                  "description": "The policy tags the column carries. An empty list says it holds nothing personal.",
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "$ref": "#/$defs/name"
+                  }
+                }
+              }
+            },
+            "minProperties": 1
+          }
+        }
+      },
+      "description": "Tables the app gives back to the warehouse."
+    },
+    "work": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "screen"],
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "screen": {
+            "$ref": "#/$defs/name"
+          }
+        }
+      },
+      "description": "What waits for a person in the app, and the screen that shows it."
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+      "patternErrorMessage": "a name is in snake_case, like see_orders"
+    },
+    "field": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "patternErrorMessage": "a field is a dimension written as model.field, like products.product_sku"
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^/(?:(?!\\.{1,2}(?:/|\\?|$))[A-Za-z0-9._~-]+(?:/(?!\\.{1,2}(?:/|\\?|$))[A-Za-z0-9._~-]+)*)?$",
+      "patternErrorMessage": "a path starts with one / and holds letters, digits, - _ . and ~ only: no dot segments, double slashes, backslashes, query or encoded characters",
+      "suggestion": "Write it like /orders/new."
+    },
+    "keyed_path": {
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^/(?:(?:(?!\\.{1,2}(?:/|\\?|$))[A-Za-z0-9._~-]+|\\{key\\})(?:/(?:(?!\\.{1,2}(?:/|\\?|$))[A-Za-z0-9._~-]+|\\{key\\}))*)?(?:\\?[A-Za-z0-9._~-]+=(?:[A-Za-z0-9._~-]*|\\{key\\})(?:&[A-Za-z0-9._~-]+=(?:[A-Za-z0-9._~-]*|\\{key\\}))*)?$",
+      "patternErrorMessage": "a path starts with one / and holds letters, digits, - _ . ~ and {key}, with an optional query like ?sku={key}: no dot segments, double slashes, backslashes or encoded characters",
+      "suggestion": "Write it like /orders/{key}."
+    }
+  }
+}

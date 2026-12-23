@@ -6,6 +6,10 @@
 /secrets/ {{owner}}
 /stack.yml {{owner}}
 /alerts/ {{owner}}
+/apps/ {{owner}}
+/handlers/ {{owner}}
+/actions/ {{owner}}
+/connections/ {{owner}}
 /conventions.yml {{owner}}
 /standards/ {{owner}}
 /compose.yml {{owner}}

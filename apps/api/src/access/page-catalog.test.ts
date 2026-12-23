@@ -156,6 +156,119 @@ it("takes each way a connection signs in, by name and never with a value", () =>
     rmSync(root, { recursive: true, force: true });
   }
 });
+const app = {
+  name: "purchasing",
+  label: "Purchasing",
+  owner: "supply@example.com",
+  contract: "trial-1",
+  origin: "https://purchasing.example.com",
+  permissions: {
+    see_orders: { label: "See purchase orders", roles: ["viewer"] },
+    configure: { label: "Change the settings", roles: [] },
+  },
+  screens: {
+    orders: {
+      label: "Purchase orders",
+      path: "/orders",
+      permission: "see_orders",
+    },
+  },
+  feeds: {
+    purchase_orders: {
+      path: "/feeds/purchase_orders",
+      key: "order_id",
+      columns: {
+        order_id: {
+          type: "text",
+          description: "The order's number.",
+          policy_tags: [],
+        },
+      },
+    },
+  },
+};
+it("keeps the project's apps, and reads a catalog without any as before", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_apps_catalog_"));
+  const load = (catalog: object) => {
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, ...catalog }),
+    );
+    return loadPageCatalog(root);
+  };
+  try {
+    mkdirSync(join(root, "catalog"));
+    expect(load({})).not.toHaveProperty("apps");
+    expect(load({ apps: [app] }).apps).toEqual([app]);
+    for (const refused of [
+      { ...app, surprise: true },
+      { ...app, origin: "http://purchasing.example.com" },
+      {
+        ...app,
+        permissions: { see_orders: { label: "See", roles: "viewer" } },
+      },
+      { ...app, permissions: { see_orders: { label: "See" } } },
+      {
+        ...app,
+        screens: {
+          orders: { ...app.screens.orders, permission: "constructor" },
+        },
+      },
+      {
+        ...app,
+        screens: {
+          orders: { ...app.screens.orders, path: "//evil.example.com" },
+        },
+      },
+    ])
+      expect(() => load({ apps: [refused] })).toThrow("rebuild the api image");
+    expect(() => load({ apps: [app, app] })).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+it("leaves an app's entries out of the shell until something serves them", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_apps_shell_"));
+  const load = (pages: unknown[]) => {
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({
+        ...empty,
+        shell: { ...empty.shell, groups: [{ name: "Supply", pages }] },
+        apps: [app],
+      }),
+    );
+    return loadPageCatalog(root).shell.groups;
+  };
+  try {
+    mkdirSync(join(root, "catalog"));
+    expect(
+      load([
+        "stock",
+        { app: "purchasing" },
+        { app: "goals" },
+        { app: "purchasing", screen: "orders" },
+        { page: "orders" },
+      ]),
+    ).toEqual([
+      {
+        name: "Supply",
+        pages: ["stock", { app: "goals" }, { page: "orders" }],
+      },
+    ]);
+    for (const refused of [
+      { app: "receiving" },
+      { app: "purchasing", screen: "suppliers" },
+      { app: "purchasing", screen: "constructor" },
+    ])
+      expect(() => load([refused])).toThrow("rebuild the api image");
+    expect(() => load([{ app: "goals", screen: "orders" }])).toThrow(
+      "rebuild the api image",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 it("takes a custom block's settings as pairs of plain values, never as a map", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_settings_catalog_"));
   const load = (settings: unknown) => {

@@ -1,0 +1,66 @@
+---
+title: Apps with their own backend
+description: Declare a tool that has its own backend, who may use it and what each role can do there.
+---
+
+A company also needs tools to act on its numbers, such as one to order stock or approve an invoice. You declare such a tool in one file, `apps/<name>.yml`. The file says which screens the app has, what a person can do there and which roles may.
+
+This version checks the file, compiles it and shows it with `mb apps`. It does not open an app yet: nothing appears in the sidebar, and no token or number reaches the app.
+
+## Declare an app
+
+```yaml
+# apps/purchasing.yml
+label: Purchasing
+owner: supply@example.com
+contract: trial-1
+origin: https://purchasing.example.com
+
+permissions:
+  see_orders:
+    label: See purchase orders
+    roles: [viewer]
+  edit_orders:
+    label: Create and change purchase orders
+    roles: [buyer]
+    writes: true
+
+screens:
+  orders: {label: Purchase orders, path: /orders, icon: shopping-cart, permission: see_orders}
+```
+
+`mb help apps` explains every other key: what the app may read, the actions it accepts, the live columns it gives a page and the tables it gives back.
+
+## Decide who can do what
+
+A permission is something a person can do, in words a manager would use.
+
+- Only the roles in `roles` hold it. An administrator does not hold it by being one. Name `admin` where admins should.
+- A permission without `roles` is held by nobody, and `mb check` warns.
+- `writes: true` marks a permission that changes something.
+- `sensitive: true` marks one that shows what most colleagues should not see. `mb check` refuses it for `viewer`, the role everyone has.
+
+A person who holds none of an app's permissions cannot open it. [Access policies](/docs/guides/access-policies/) decide this in Cerbos, with the policies `app.yaml`, `app_permission.yaml` and `app_service.yaml`.
+
+## See what you declared
+
+```bash
+mb apps list
+mb apps show purchasing
+```
+
+`mb apps show` lists each permission with its roles, then each part of the file. It marks what this version does not serve yet.
+
+## Add it to an existing project
+
+A new project from `mb init` has all of this. In an older one:
+
+1. Add an owner for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to `.github/CODEOWNERS`. `mb check` refuses files in `apps/` or `handlers/` without one (`apps.owner_missing`).
+2. Run `mb access policies sync --dry-run`, read the diff, then run it without `--dry-run`. Without the three policies every app is denied, and `mb check` says so (`apps.policies_outdated`).
+
+A project without `apps/` and `handlers/` needs neither.
+
+## Not the same as
+
+- A [frontend of your own](/docs/guides/build-your-own-frontend/) is a site outside Metrics Book that signs people in with OAuth. It is declared in `access/apps.yml`.
+- An HTML app is a file under `semantic/apps/` with no backend.

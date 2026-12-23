@@ -11,6 +11,8 @@
     "actions",
     "records",
     "connections",
+    "apps",
+    "handlers",
     "alerts",
     "goals"
   ],
@@ -45,6 +47,8 @@
     "actions": ["*.yml"],
     "records": ["*.yml"],
     "connections": ["*.yml"],
+    "apps": ["*.yml"],
+    "handlers": ["*.py"],
     "alerts": ["*.yml"],
     "goals": ["**/*.yml", "**/*.yaml"]
   }

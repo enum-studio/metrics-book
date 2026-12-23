@@ -315,6 +315,8 @@ def check_root(root: Path) -> list[dict[str, object]]:
             "actions",
             "records",
             "connections",
+            "apps",
+            "handlers",
             "alerts",
             # The names, owners and descriptions the catalogs show.
             LABELS_BLOCK.file,

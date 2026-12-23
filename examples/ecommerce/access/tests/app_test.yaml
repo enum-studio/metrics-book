@@ -1,0 +1,81 @@
+name: AppOpens
+description: An app is opened by the people who hold one of its permissions. Admin is not exempt.
+principals:
+  buyer:
+    id: buyer
+    roles: [viewer, buyer]
+    attr: { principal_kind: person }
+  buyer_service:
+    id: buyer_service
+    roles: [buyer]
+    attr: { principal_kind: service_account }
+  buyer_without_kind:
+    id: buyer_without_kind
+    roles: [buyer]
+resources:
+  purchasing:
+    kind: app
+    id: purchasing
+    attr: { app: purchasing, roles: [buyer, finance_lead] }
+  string_roles:
+    kind: app
+    id: string_roles
+    attr: { app: string_roles, roles: buyer }
+  map_roles:
+    kind: app
+    id: map_roles
+    attr: { app: map_roles, roles: { buyer: true } }
+  null_roles:
+    kind: app
+    id: null_roles
+    attr: { app: null_roles, roles: null }
+  empty_roles:
+    kind: app
+    id: empty_roles
+    attr: { app: empty_roles, roles: [] }
+  no_roles:
+    kind: app
+    id: no_roles
+    attr: { app: no_roles }
+tests:
+  - name: A person who holds one of its permissions opens the app, and nobody else does
+    input:
+      principals:
+        [
+          buyer,
+          buyer_service,
+          buyer_without_kind,
+          admin,
+          admin_service,
+          viewer,
+          stranger,
+        ]
+      resources: [purchasing]
+      actions: [open]
+    expected:
+      - principals: [buyer]
+        resources: [purchasing]
+        actions:
+          open: EFFECT_ALLOW
+      - principals:
+          [
+            buyer_service,
+            buyer_without_kind,
+            admin,
+            admin_service,
+            viewer,
+            stranger,
+          ]
+        resources: [purchasing]
+        actions:
+          open: EFFECT_DENY
+  - name: An app whose roles are missing, empty or not a list is opened by no one, admin included
+    input:
+      principals: [buyer, admin, viewer]
+      resources: [string_roles, map_roles, null_roles, empty_roles, no_roles]
+      actions: [open]
+    expected:
+      - principals: [buyer, admin, viewer]
+        resources: [string_roles, map_roles, null_roles, empty_roles, no_roles]
+        actions:
+          open: EFFECT_DENY

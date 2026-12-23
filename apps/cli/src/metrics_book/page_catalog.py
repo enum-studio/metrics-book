@@ -15,6 +15,11 @@ from metrics_book.layouts import resolve_layout
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.project.app_files import (
+    app_file_problems,
+    compiled_app,
+    load_app_files,
+)
 from metrics_book.project.connection_operations import operation_digest
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import definition_inputs, require_project_files
@@ -208,6 +213,13 @@ def page_catalog_json(project_root: Path) -> str:
                 for p in problems
             ]
         )
+    apps = load_app_files(project_root)
+    if refused := [
+        Refusal(p.code, f"{p.path.name}:{p.field}", p.value, p.rule, p.suggestion)
+        for p in app_file_problems(project_root, apps, blocks)
+        if p.severity == "error"
+    ]:
+        raise RefusalError(refused)
     metrics: dict[str, list[str]] = {}
     dimensions: dict[str, list[str]] = {}
     field_labels: dict[str, str] = {}
@@ -880,6 +892,9 @@ def page_catalog_json(project_root: Path) -> str:
         )
     if goals:
         catalog["goals"] = goals
+    # Kept as written: a later step resolves what each contract reads.
+    if apps:
+        catalog["apps"] = [compiled_app(app) for app in apps]
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
 
 

@@ -14,6 +14,7 @@ A test fails when this table and that folder differ.
 
 | Topic | Title |
 |---|---|
+| `apps` | Apps with their own backend |
 | `aql` | Writing AQL for a Metrics Book project |
 | `brand` | Brand colours: one theme for light and dark |
 | `components` | Design kit components: the thirteen parts every report is built from |

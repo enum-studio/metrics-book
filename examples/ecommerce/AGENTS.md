@@ -80,6 +80,7 @@ The rest of what mb knows is in `.metrics_book/agents/`, one file per topic. The
 | add or change a `map`, `pivot`, `waterfall` or `profit_and_loss` block | `.metrics_book/agents/page-maps-and-charts.md` |
 | write a `draw` script or a `custom` block, add a page `header`, or link to an entity page | `.metrics_book/agents/page-scripts.md` |
 | add a record type, an action, a connection, an alert rule or a budget, or run an action | `.metrics_book/agents/actions-and-records.md` |
+| add or change an app with its own backend in `apps/`, or list one in `shell.yml` | `.metrics_book/agents/apps.md` |
 | change a goal plan under `goals/` or read goals | `.metrics_book/agents/goals.md` |
 | answer a question from governed data through MCP: search, query, warnings, pages and reports; or set up CODEOWNERS and review of secret changes | `.metrics_book/agents/connector.md` |
 | read sources, metrics, rows, queries, lineage or reports with `mb`, or save items to a folder | `.metrics_book/agents/cli-reads.md` |
@@ -217,6 +218,7 @@ encrypted file; `--dry-run` previews names only.
 | models | `transform/` (dbt) |
 | metrics, dimensions, datasets | `semantic/` (AML) |
 | a report | `semantic/apps/`, listed in `semantic/apps/_meta.yaml` with its `audience` and `owner`, with a description in its HTML head |
+| an app with its own backend | `apps/<name>.yml`, with an owner for `/apps/` in `.github/CODEOWNERS` (`mb help apps`) |
 | a term with no field behind it | `terms/<term_name>.md`, with `domain: <name>.<folder>` for its place on the Terms page |
 | who may sign in, and what they see | `access/` |
 | a job of the project's own | `jobs/`, scheduled in `stack.yml` |

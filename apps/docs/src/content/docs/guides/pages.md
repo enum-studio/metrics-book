@@ -471,7 +471,7 @@ The sidebar shows the page's title and keeps it marked on every product. Opened 
 
 The list shows each product's display name, with its key behind it. It takes the name from the block that already gives one: the `label` of a `statement` on the page or its tabs, else the `label` of a table of products there, else the `label` of the table or map that links to the page. Without one it shows keys. `mb page list --json` gives the dimension as `entity_label`. The list is an ordinary governed query, so dataset access, row rules and masking apply. A masked name shows the key, and a masked key offers nothing. The list is read when it opens. An entity opened from a link has its name read once the page is idle. A list of more than 1,000 shows 1,000 of them and searches the rest by name or exact key. A key of only dots, or one that holds a backslash or a control character, has no address, so it is not offered and gets no link.
 
-Use `{app: goals}` as a group entry to link the Goals page, as the ecommerce template does after `management/overview`. It is an app screen, not a page file, so it has no `pages/` definition. The sidebar shows it only while a goal plan (`goals/<year>.yml`) is deployed and hides it otherwise.
+Use `{app: goals}` as a group entry to link the Goals page, as the ecommerce template does after `management/overview`. It is an app screen, not a page file, so it has no `pages/` definition. The sidebar shows it only while a goal plan (`goals/<year>.yml`) is deployed and hides it otherwise. `{app: <name>}` and `{app: <name>, screen: <screen>}` name an [app with its own backend](/docs/guides/apps-with-a-backend/); `mb check` reads them, and the sidebar leaves them out until apps are served.
 
 ## Choose the home's key numbers
 

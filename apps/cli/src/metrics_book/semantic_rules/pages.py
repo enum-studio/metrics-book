@@ -4055,6 +4055,8 @@ def book_problems(
         i, group = book[0]
         tenths: dict[str, int] = {}
         for entry in group["pages"]:
+            if isinstance(entry, dict) and "app" in entry:
+                continue
             name = entry if isinstance(entry, str) else entry["page"]
             document = by_page.get(name)
             if document is not None and document.value.get("kind") == "guide":
