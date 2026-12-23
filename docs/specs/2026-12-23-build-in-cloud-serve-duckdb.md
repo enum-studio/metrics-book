@@ -439,9 +439,14 @@ build and serve marts. The types are `duckdb`, `bigquery` and, once built, `snow
 | Goes | Stays |
 |---|---|
 | `warehouses/postgres.py`, its extra, dbt target, profile stand-in, SQL dialect in the checks, sample builds and `mbr bench` on it | the app database, its roles, backups and restore |
-| The warehouse database and its roles in `stack/postgres/init`: owner, reader, publisher and `warehouse_export_reader`; their secrets, provisioning and `activate_sender` part | the sync grant and result roles, which live in the app database |
+| The warehouse database and its roles in `stack/postgres/init`: owner, reader, publisher, diagnostics and benchmark owner; their secrets, provisioning and `activate_sender` part | the sync grant and result roles, which live in the app database, and an empty `warehouse_export_reader`, below |
 | The Railway target: `mb build --target railway`, the baked data source, the `railway` image stages, their tests and docs | the compose, Dokploy and Coolify deployments |
 | Traits that only told `postgres` apart: `sync_reader_role`, `railway_target`, `builds_in_stack`, and the build's share of Postgres in `mb sizing` | |
+
+**One role stays as a name.** The migration `0038_reverse_etl.sql` stops unless
+`warehouse_export_reader` exists, and a historic migration is never edited. The init scripts
+keep making the role: no login, no password, no membership and no right on any database. A
+security test holds that.
 
 **Railway goes with it** because its services share no disk: its target requires
 `warehouse.type: postgres`, and DuckDB's marts are files that `jobs` writes and anfra
