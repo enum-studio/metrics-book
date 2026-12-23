@@ -52,6 +52,7 @@ import { sentence } from "./text";
 import { useShownTheme } from "./theme";
 import { groupsOn, sectionOn, useUi } from "./ui";
 import { useViewing } from "./viewing";
+import { isSettingsPath } from "../settings/navigation";
 
 const readDarkRail = () => document.documentElement.dataset.rail === "dark";
 function subscribeRail(listener: () => void) {
@@ -189,8 +190,12 @@ function useCounts(
   alerts: boolean,
 ): Record<string, NavCount> {
   const filters = usePageFilters();
+  // Numbers no one sees are not read: a narrow column shows none, and a panel
+  // that takes the entries' place covers them.
   const badged =
-    nav.compact || filters === undefined ? [] : shownBadges(nav, shell);
+    nav.compact || nav.panel?.replaces_entries === true || filters === undefined
+      ? []
+      : shownBadges(nav, shell);
   const named = new Map(
     badged.map(([, badge]) => [`${badge.dataset}.${badge.metric}`, badge]),
   );
@@ -266,7 +271,12 @@ export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
   const navigate = useNavigate();
   const own = useQuery({
     ...savedQuery,
-    enabled: ownSpace && selected === "" && groupsOn(shell),
+    enabled:
+      ownSpace &&
+      selected === "" &&
+      groupsOn(shell) &&
+      // Settings takes the whole column, so nothing behind it is read.
+      !(place === "side" && isSettingsPath(address)),
   }).data;
 
   // Each fold the object asks about, with the name it is remembered under.

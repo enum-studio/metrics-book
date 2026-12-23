@@ -8,12 +8,14 @@ import {
   BookMarked,
   BookOpen,
   ChartColumn,
+  ChartColumnIncreasing,
   CircleHelp,
   Database,
   FileCode2,
   FileText,
   Folder,
   FolderPlus,
+  Funnel,
   House,
   Layers,
   LayoutDashboard,
@@ -56,6 +58,9 @@ const own: Readonly<Record<string, LucideIcon>> = {
   "repeat-2": Repeat2,
   "user-round-plus": UserRoundPlus,
   "circle-question-mark": CircleHelp,
+  // Route guesses that shell.yml does not offer under these names.
+  funnel: Funnel,
+  "chart-column-increasing": ChartColumnIncreasing,
 };
 
 export const navIcon = (name: string): LucideIcon =>
