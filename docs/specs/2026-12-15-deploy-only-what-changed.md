@@ -113,7 +113,9 @@ These things differ from the rules above:
   it for a build that left no record.
 - **A run that built nothing leaves every row's tags as they were.** Its `dbt select` step
   recorded an empty `building` and its build passed, so the tag check needs no other record
-  of it. One that failed, was stopped or never said what it would build still locks.
+  of it. One that failed, was stopped or never said what it would build still locks, with
+  two exceptions: a run at the same commit that named some models leaves only those in
+  doubt, and a saved target's run that ended before it named any never started dbt.
 - **Seeds have no size limit** in a run's dbt steps. dbt compares one over 1 MiB by its path
   alone.
 - **The select step runs before every build** on a warehouse that takes partial builds, a

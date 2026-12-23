@@ -100,6 +100,11 @@ class History:
         )
         for name, kind, detail in steps:
             self.step(name, kind, **detail)
+        context.connection.execute(
+            "update run_step set status = 'failed' where run_id = %s "
+            "and name = 'dbt build'",
+            (context.run_id,),
+        )
         records.finish_run(
             context.connection, context.run_id, "failed", error, release_locks=False
         )
@@ -913,6 +918,25 @@ def test_a_saved_targets_run_cut_off_before_dbt_started_left_every_row_alone(
     # dbt could not say what it would build, and was started all the same.
     unknown: dict[str, object] = {"building": None}
     history.cut_off(this, error, LOADING, ("dbt select", "dbt_build", unknown))
+    assert history.unbuilt(this)[STAGING] == EVERY | held
+
+
+@CUT_OFF
+def test_a_build_step_the_stop_left_behind_changes_no_answer(
+    history: History, error: str
+) -> None:
+    """Its exit code alone: the run ended before it said what it had selected."""
+    this, held = "b" * 40, {"id": {"pii"}}
+    left: tuple[str, str, dict[str, object]] = (
+        "dbt build",
+        "dbt_build",
+        {"exit_code": -15},
+    )
+    history.build({"id": ["pii"]}, kept=())
+    history.cut_off(this, error, LOADING, selected("model.shop.another"), left)
+    assert history.unbuilt(this) == {MART: held, STAGING: held}
+    # dbt started, and nothing says what it was to build.
+    history.cut_off(this, error, LOADING, left)
     assert history.unbuilt(this)[STAGING] == EVERY | held
 
 

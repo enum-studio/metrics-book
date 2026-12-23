@@ -4659,13 +4659,16 @@ from runtime resolution to the merge.
   its run, and doubt stays on the models that run had named until a run builds
   them. The list comes from dbt in the step that also ran the project's code, as
   the baseline of a `state:` selection does; code that writes to another model's
-  table in secret is outside what this check can see, with or without the list. A
-  table this run did not build has read none of the rows other such models hold,
-  so it takes nothing from them; a view does. So does a table whose last build was
-  a selection by a core before this rule, which took the tags of what it read from
-  the files. That holds until what it read is built again: the runs then no longer
-  say what the table copied. So the release note asks for one whole chain after
-  the upgrade, with `full_refresh` where a project has incremental models. The
+  table, such as a hook, is outside what this check can see, with or without the
+  list. The same commit also stands for the same files, as it does for incremental
+  models above: a development stack that runs uncommitted edits can rename a model
+  after such a stop, and the check does not see it. A table this run did not build
+  has read none of the rows other such models hold, so it takes nothing from them;
+  a view does. So does a table whose last build was a selection by a core before
+  this rule, which took the tags of what it read from the files. That holds until
+  what it read is built again: the runs then no longer say what the table copied.
+  So the release note asks for one whole chain after the upgrade, with
+  `full_refresh` where a project has incremental models. The
   rule covers the project's own
   models, whose builds the runs record, and not its snapshots or the models of a
   package. A tag first declared after a model's last build is in no earlier

@@ -574,12 +574,12 @@ def _recorded(
 # have been served leaves rows in a mart: it published, or it recorded the
 # intent to (publish.record_intent). Any other model's table stays as the last
 # build left it. A run that stopped mid-build has no build step or no model
-# steps, so it may have built any of them. A whole build that lists no such
-# model ran a commit without it, where another model may have had its table. A
-# build without a lineage record counts as known only when a recorded one, or
-# this run, ran the same commit. A failed build's own step
-# (record_failed_build) speaks for that build alone: another run of its commit
-# may have read other tables or taken another branch.
+# steps, so it may have built any of them (but see `building` and `unstarted`
+# below). A whole build that lists no such model ran a commit without it, where
+# another model may have had its table. A build without a lineage record counts
+# as known only when a recorded one, or this run, ran the same commit. A failed
+# build's own step (record_failed_build) speaks for that build alone: another
+# run of its commit may have read other tables or taken another branch.
 #
 # A rebuild counts for the table the model has now: a model that takes over the
 # name of another finds that one's rows. Each lineage step lists every model's
@@ -664,6 +664,7 @@ with model as (
     left join lateral (
       select k.detail->'building' as building from run_step k
        where k.run_id = r.id and k.kind = 'dbt_build' and k.name = 'dbt select'
+         and (r.git_sha = %(sha)s or r.job = 'records_refresh')
        order by k.id desc limit 1) as said on true
    where r.trigger <> 'bench' and r.id <> %(run)s
      and (b.id is not null
