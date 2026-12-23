@@ -4,7 +4,8 @@ Both pass `mb check` once an action names the policy. An action that names it al
 decides what the policy reads, since `decide_on` and the policy list the same values;
 each value it compares with is then a placeholder that lets little through. Without
 one it reads none, and the rule lets in every person who passes `run`: it narrows
-nothing yet, and the command says so. Until its sentence is written, `mb check` warns.
+nothing yet, and the command says so. Until its sentence is written, `mb check` warns,
+and refuses it for an action with `roles: everyone`, which nothing else narrows.
 """
 
 import difflib
@@ -20,7 +21,12 @@ from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result
 from metrics_book.project import ProjectError, validate
 from metrics_book.project.action_policies import FOLDER, PLACEHOLDER, TESTS
-from metrics_book.project.action_questions import Asker, run_question
+from metrics_book.project.action_questions import (
+    EVERYONE,
+    Asker,
+    for_everyone,
+    run_question,
+)
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.upgrade.files import write_changes
@@ -31,7 +37,7 @@ NAME = re.compile(r"(?!default$)[a-z][a-z0-9_]{0,62}(?<!_test)")
 
 @dataclass(frozen=True)
 class Condition:
-    kind: str  # fields or row
+    kind: str  # fields, row or totals
     name: str
     comparison: str
     allowed: str | float | bool
@@ -74,6 +80,9 @@ def _conditions(root: Path, action: Mapping[str, Any]) -> list[Condition]:
             _condition("row", name.partition(".")[2], types.get(name), [])
             for name in columns
         ]
+    found += [
+        _condition("totals", name, "number", []) for name in asked.get("totals", [])
+    ]
     return found
 
 
@@ -86,6 +95,11 @@ def _json(value: object) -> str:
 def _expression(cel: str) -> str:
     """A CEL expression as one YAML string, whatever its text holds."""
     return "'" + cel.replace("'", "''") + "'"
+
+
+def _roles(action: Mapping[str, Any]) -> list[str]:
+    """Who a rule is for: any role where the action is for everyone."""
+    return ["*"] if for_everyone(action) else list(action["roles"])
 
 
 def _policy(name: str, roles: list[str], conditions: list[Condition]) -> str:
@@ -127,11 +141,17 @@ resourcePolicy:
 
 def _test(name: str, action: Mapping[str, Any], conditions: list[Condition]) -> str:
     """The question of one case allowed and one refused, as the api asks it."""
-    role = action["roles"][0] if action["roles"] != ["*"] else "viewer"
+    role = next(each if each != "*" else "viewer" for each in _roles(action))
     # One value past its limit, a number where there is one.
     past = next((c for c in conditions if isinstance(c.refused, int)), None)
     past = past or next(iter(conditions), None)
     attr = run_question(action, Asker("person", "person", [role]))["resource"]["attr"]
+    # As the api says it: the word, or the list.
+    said = (
+        EVERYONE
+        if for_everyone(action)
+        else f"[{', '.join(role if each == '*' else each for each in attr['roles'])}]"
+    )
 
     def principal(kind: str) -> str:
         return f"""\
@@ -150,10 +170,10 @@ def _test(name: str, action: Mapping[str, Any], conditions: list[Condition]) -> 
     policyVersion: {name}
     attr:
       name: {action["name"]}
-      roles: [{", ".join(role if each == "*" else each for each in attr["roles"])}]
+      roles: {said}
       target_kind: {attr["target_kind"]}
 """
-        for kind in ("fields", "row"):
+        for kind in ("fields", "row", "totals"):
             values = [each for each in conditions if each.kind == kind]
             text += f"      {kind}:\n" if values else ""
             for each in values:
@@ -231,7 +251,7 @@ def write_policy(root: Path, name: str, *, dry_run: bool) -> Result:
     # Until an action names it, whoever its roles: let in is who the rule is for.
     about = action or {"name": name, "roles": ["*"], "target": {"connection": ""}}
     contents = {
-        files[0]: _policy(name, about["roles"], conditions),
+        files[0]: _policy(name, _roles(about), conditions),
         files[1]: _test(name, about, conditions),
     }
     write_changes(
@@ -255,8 +275,11 @@ def write_policy(root: Path, name: str, *, dry_run: bool) -> Result:
             []
             if narrows
             else [
-                "The rule narrows nothing yet: every person with the role passes it, "
-                "as without a policy. Only service accounts are refused"
+                "The rule narrows nothing yet: whoever may sign in passes it, and mb "
+                "check refuses it until you write it and test that it refuses a person"
+                if for_everyone(about)
+                else "The rule narrows nothing yet: every person with the role passes "
+                "it, as without a policy. Only service accounts are refused"
             ]
         ),
         f"Write the rule and its sentence in {files[0]}, and a case on each side of "

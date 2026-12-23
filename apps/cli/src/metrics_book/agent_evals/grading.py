@@ -42,7 +42,7 @@ AGENT_CHECKS = (
     "cli_reference domains policy_tags "
     "dbt_catalog dbt_project_evaluator dbt_dialect staging_contracts "
     "template_semantics monitoring_tests monitoring_assets site_pages astro_sync "
-    "python_package_assets outbound_calls outbound_tests"
+    "python_package_assets outbound_calls outbound_tests unit_imports"
 )
 FILE_CHECKS = (
     "conventions ruff_check ruff_format sqlfmt yamllint cerbos_compile "

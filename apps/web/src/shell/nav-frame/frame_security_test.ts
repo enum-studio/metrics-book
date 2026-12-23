@@ -93,7 +93,8 @@ it("acts only on the reader's own press in the frame, one act for a press", asyn
       // A press beside the frame gives it nothing.
       await page.locator("#before").click();
       await inside.locator("body").evaluate(() => {
-        window.postMessage("ask", "*");
+        // "/" is the frame's own origin, opaque as it is.
+        window.postMessage("ask", "/");
       });
       await expect
         .poll(() => said)

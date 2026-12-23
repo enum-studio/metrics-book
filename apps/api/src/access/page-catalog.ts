@@ -6,6 +6,7 @@ import { waterfallOf } from "@metrics-book/charts/waterfall";
 import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import type { AccessResource } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
+import { EVERYONE } from "./principal.js";
 import { z } from "zod";
 import { goalPlan } from "../services/goals-shapes.js";
 import { DEFAULT_UI, type Ui, uiSchema } from "../services/ui.js";
@@ -1198,18 +1199,38 @@ const resultTable = resultName.extend({
     )
     .min(1),
 });
+/** Who a running total is of, and how far back it reaches: at most 31 days. */
+const totalSpan = {
+  per: z.enum(["person", "everyone"]),
+  within: z
+    .string()
+    .regex(
+      /^(?:(?:[1-9][0-9]?|[1-6][0-9]{2}|7[0-3][0-9]|74[0-4])h|(?:[1-9]|[12][0-9]|3[01])d)$/u,
+    ),
+};
 /**
  * An action as mb build writes it. An absent key means what an action did before
  * it had a kind: it updates the row it starts from, calls the operation in
  * `target`, checks no field against the person and gives nothing back.
  */
 const declaredAction = action.extend({
+  /**
+   * The roles that may run it. The word alone, never in a list, is every
+   * signed-in person and no service account (`closedTo` in authorize.ts), so a
+   * role somebody named `everyone` is another thing.
+   */
+  roles: z.union([z.literal(EVERYONE), action.shape.roles]),
   /** Absent for a create or a read about something the warehouse does not hold. */
   entity: name.optional(),
   fields: z.array(
     field.extend({
       /** The assigned value that must hold what is typed. */
       within: snakeName.optional(),
+      /**
+       * What a number counts: a word or a currency, or the column under
+       * `decide_on.row` that says it for each row.
+       */
+      unit: z.union([name, z.strictObject({ column: snakeName })]).optional(),
     }),
   ),
   does: z.enum(["create", "read", "delete"]).optional(),
@@ -1227,7 +1248,18 @@ const declaredAction = action.extend({
           z.string().regex(/^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/u),
         )
         .optional(),
+      totals: z.array(snakeName).optional(),
     })
+    .optional(),
+  /** Running totals, by the name its policy reads each under. */
+  totals: z
+    .record(
+      snakeName,
+      z.union([
+        z.strictObject({ sum: name, ...totalSpan }),
+        z.strictObject({ count: z.literal(true), ...totalSpan }),
+      ]),
+    )
     .optional(),
   /** Why no row rule and no `within` narrows it. */
   unscoped: name.optional(),
@@ -1309,6 +1341,12 @@ const catalog = z
           "An action names its entity, unless it creates or reads",
         )
         .refine(
+          ({ roles, policy, target }) =>
+            roles !== EVERYONE ||
+            (policy !== undefined && !("records" in target)),
+          "roles: everyone is for an action on a connection with a policy of its own",
+        )
+        .refine(
           ({ decide_on, policy }) =>
             decide_on === undefined || policy !== undefined,
           "An action has decide_on only for a policy of its own",
@@ -1317,6 +1355,30 @@ const catalog = z
           const declared = new Set(fields.map((each) => each.name));
           return (decide_on?.fields ?? []).every((each) => declared.has(each));
         }, "decide_on names the action's own fields")
+        // Neither half alone: a total nobody asks about limits nothing.
+        .refine(({ decide_on, totals }) => {
+          const declared = Object.keys(totals ?? {}).sort();
+          const asked = [...(decide_on?.totals ?? [])].sort();
+          return (
+            (totals === undefined || declared.length > 0) &&
+            declared.length === asked.length &&
+            declared.every((each, index) => each === asked[index])
+          );
+        }, "decide_on names each of the action's totals, and no other")
+        .refine(
+          ({ fields, totals }) =>
+            Object.values(totals ?? {}).every((total) => {
+              if (!("sum" in total)) return true;
+              const summed = fields.find((each) => each.name === total.sum);
+              return (
+                summed?.type === "number" &&
+                summed.required === true &&
+                summed.min !== undefined &&
+                summed.min >= 0
+              );
+            }),
+          "A total sums a number field that is required and has min: 0 or more",
+        )
         .refine(({ decide_on, entity, starts_from }) => {
           const row = decide_on?.row ?? [];
           const model = entity?.split(".")[0];
@@ -1327,7 +1389,16 @@ const catalog = z
               new Set(row.map((each) => each.split(".")[1])).size ===
                 row.length)
           );
-        }, "decide_on names columns of the row the action starts from, each once"),
+        }, "decide_on names columns of the row the action starts from, each once")
+        .refine(({ decide_on, fields }) => {
+          const columns = (decide_on?.row ?? []).map(
+            (each) => each.split(".")[1],
+          );
+          return fields.every(
+            ({ unit }) =>
+              typeof unit !== "object" || columns.includes(unit.column),
+          );
+        }, "A unit from the row names a column under decide_on.row"),
     ),
     record_types: z.array(recordType),
     connections: z.array(connection),
@@ -1598,10 +1669,16 @@ export const actionResource = (action: CatalogAction): AccessResource => ({
   id: action.name,
   attr: {
     name: action.name,
-    roles: [...action.roles],
+    roles: action.roles === EVERYONE ? EVERYONE : [...action.roles],
     target_kind: "records" in action.target ? "records" : "connection",
   },
 });
+
+/** The roles an action names. `everyone` is none: it says who may ask its policy. */
+export const rolesNamed = ({
+  roles,
+}: Pick<CatalogAction, "roles">): readonly string[] =>
+  roles === EVERYONE ? [] : roles;
 
 export const recordTypeResource = (
   type:

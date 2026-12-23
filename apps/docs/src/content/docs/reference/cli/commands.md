@@ -831,6 +831,7 @@ mb actions can [OPTIONS] NAME
 - `--number VALUE`: name=1000: an assigned value that is a number; name= for none; repeat.
 - `--field VALUE`: name=value: what they type; name= for none; repeat.
 - `--row VALUE`: name=value: a column of the row under decide_on; name= for one that is empty or masked; repeat.
+- `--total VALUE`: name=4200: what counts in a total before this press, in the unit of this row; its own amount is added; repeat.
 - `--email VALUE`: The address their sign-in verified; '' for none.
 - `--id VALUE`: Their id, for a policy that reads it.
 - `--via VALUE`: The door they come through. Default: browser, or api for a service account.
@@ -847,7 +848,7 @@ mb actions can refund --role support --attr markets=DK
 
 **Refusal codes**
 
-`actions.cerbos_unavailable`, `actions.outside_within`, `actions.policy_invalid`, `actions.policy_missing`, `actions.refused`, `actions.unknown`, `actions.value_missing`, `usage`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+`actions.cerbos_unavailable`, `actions.everyone_invalid`, `actions.outside_within`, `actions.policy_invalid`, `actions.policy_missing`, `actions.refused`, `actions.unknown`, `actions.value_missing`, `usage`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
 
 ### `mb actions list`
 
@@ -875,7 +876,7 @@ mb actions list --json
 
 ### `mb actions run`
 
-Run an action with your own sign-in and the roles it declares.
+Run an action with your own sign-in, if its roles and its policy let you.
 
 **Usage**
 
@@ -904,6 +905,33 @@ mb actions run [OPTIONS] NAME
 
 ```bash
 mb actions run add_note --entity-key P1 --field text=Called --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `actions.press_id_required`, `actions.press_reused`, `actions.outside_within`, `actions.unconfirmed`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.metric_qualified`, `records.filter_form`, `records.filter_not_choice`, `records.filter_value`, `records.find_period_type`, `records.find_needs_metric`, `records.cursor_invalid`, `records.period_overlaps`, `records.days_incomplete`, `records.replace_uncovered`, `records.period_closed`, `records.period_closed_has_target`, `usage`.
+
+### `mb actions show`
+
+Say what you may do with an action, before you try: "amount at most 1,000 EUR".
+
+**Usage**
+
+```text
+mb actions show [OPTIONS] NAME
+```
+
+**Options**
+
+- `--entity-key VALUE`: The key of one row: the limits then hold for that row.
+- `--metric VALUE`: Bare METRIC name, for an action on a metric.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb actions show refund --entity-key 1001 --json
 ```
 
 **Refusal codes**

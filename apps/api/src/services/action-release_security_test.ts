@@ -101,6 +101,92 @@ const actions: CatalogAction[] = [
   },
   {
     ...deal,
+    name: "pay_deal",
+    policy: "pay",
+    decide_on: { fields: ["amount"], row: ["deals.country", "deals.currency"] },
+    fields: [
+      {
+        name: "amount",
+        type: "number",
+        min: 1,
+        max: 5000,
+        required: true,
+        unit: { column: "currency" },
+      },
+      // Named as the column, so a typed one would show if it were ever read.
+      { name: "currency", type: "text", max: 100 },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
+    name: "tab_deal",
+    policy: "credit",
+    decide_on: { fields: ["amount"], row: ["deals.currency"] },
+    fields: [
+      {
+        name: "amount",
+        type: "number",
+        required: true,
+        unit: { column: "currency" },
+      },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
+    name: "spend_deal",
+    policy: "spend",
+    decide_on: { row: ["deals.currency"], totals: ["spent"] },
+    totals: { spent: { sum: "amount", per: "person", within: "1d" } },
+    fields: [
+      {
+        name: "amount",
+        type: "number",
+        min: 0,
+        required: true,
+        unit: { column: "currency" },
+      },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
+    name: "share_deal",
+    policy: "share",
+    decide_on: { fields: ["amount"], totals: ["shared"] },
+    totals: { shared: { sum: "amount", per: "everyone", within: "7d" } },
+    fields: [
+      { name: "amount", type: "number", min: 1, required: true, unit: "EUR" },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
+    name: "either_deal",
+    policy: "either",
+    decide_on: {
+      fields: ["amount"],
+      row: ["deals.country"],
+      totals: ["spent"],
+    },
+    totals: { spent: { sum: "amount", per: "person", within: "1d" } },
+    fields: [
+      { name: "amount", type: "number", min: 1, required: true, unit: "EUR" },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
+    name: "twice_deal",
+    policy: "twice",
+    decide_on: { totals: ["times"] },
+    totals: { times: { count: true, per: "person", within: "1d" } },
+    fields: [{ name: "amount", type: "number", required: true }],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
     name: "own_deal",
     policy: "own",
     decide_on: { row: ["deals.owner"] },
@@ -190,9 +276,10 @@ const serve = (
     catalog?: Partial<DatasetCatalog>;
     releases?: Partial<ActionReleaseDeps>;
   } = {},
+  on: pg.Pool = pool,
 ) => {
   const service = createActionService({
-    pool,
+    pool: on,
     logger,
     authorizer: by,
     audit,
@@ -350,10 +437,19 @@ const decisions = async (action = "release") =>
       [action],
     )
   ).rows;
-const requester = (change: string, id: string) =>
+const requester = (
+  change: { roles?: string[]; attributes?: Record<string, unknown> },
+  id: string,
+) =>
   migrator.query(
-    `update access_assignment a set ${change},revision=revision+1 from "user" u, action_send s where s.id=$1 and u.id=s.requested_by and a.email=u.email`,
-    [id],
+    'update access_assignment a set roles=coalesce($2::text[],a.roles),attributes=coalesce($3::jsonb,a.attributes),revision=revision+1 from "user" u, action_send s where s.id=$1 and u.id=s.requested_by and a.email=u.email',
+    [
+      id,
+      change.roles ?? null,
+      change.attributes === undefined
+        ? null
+        : JSON.stringify(change.attributes),
+    ],
   );
 
 beforeAll(async () => {
@@ -368,6 +464,23 @@ beforeAll(async () => {
       "actions/credit.yaml": policy("credit", [
         "R.attr.fields.amount <= P.attr.refund_limit",
       ]),
+      "actions/pay.yaml": policy("pay", [
+        `(R.attr.row.country == "DK" && R.attr.fields.amount <= 1000.0) || (R.attr.row.country != "DK" && R.attr.fields.amount <= 200.0)`,
+        'R.attr.row.currency in ["DKK", "EUR"]',
+      ]),
+      "actions/spend.yaml": policy("spend", [
+        "R.attr.totals.spent <= 1000.0",
+        'R.attr.row.currency in ["DKK", "EUR"]',
+      ]),
+      "actions/share.yaml": policy("share", [
+        "R.attr.fields.amount <= 800.0",
+        "R.attr.totals.shared <= 1000.0",
+      ]),
+      "actions/either.yaml": policy("either", [
+        "R.attr.fields.amount <= 800.0",
+        'R.attr.totals.spent <= 1000.0 || R.attr.row.country == "DK"',
+      ]),
+      "actions/twice.yaml": policy("twice", ["R.attr.totals.times <= 2.0"]),
       "actions/own.yaml": policy("own", [
         "R.attr.row.owner == P.attr.email",
         'P.attr.via == "browser"',
@@ -394,6 +507,7 @@ beforeAll(async () => {
   });
 }, 120_000);
 const clear = async () => {
+  await migrator.query("delete from action_total");
   await migrator.query("delete from action_send_grant");
   await migrator.query("delete from action_send");
   await migrator.query("delete from audit_event where resource_kind='action'");
@@ -857,10 +971,10 @@ describe("a send that waits", () => {
     ],
     ["the row is hidden or gone", () => (rows = [])],
     ["the column is masked now", () => (masked = ["status"])],
-    ["the role is gone", (id) => requester("roles='{viewer}'", id)],
+    ["the role is gone", (id) => requester({ roles: ["viewer"] }, id)],
     [
       "the market is gone",
-      (id) => requester(`attributes='{"markets":["SE"]}'`, id),
+      (id) => requester({ attributes: { markets: ["SE"] } }, id),
     ],
     [
       "the person is suspended",
@@ -1081,7 +1195,7 @@ describe("a send that waits", () => {
     const lost = await make();
     expect(await take(lost)).toBeNull();
     expect(await next()).toBeUndefined();
-    await requester(`attributes='{"markets":["SE"]}'`, lost);
+    await requester({ attributes: { markets: ["SE"] } }, lost);
     expect(await serve().releases.drain()).toEqual(["refused"]);
     const kept = await make();
     expect(await next()).toBeUndefined();
@@ -1121,10 +1235,10 @@ it("an action without a policy leaves unasked, while the person keeps what they 
   expect(read).not.toHaveBeenCalled();
   expect(await next()).toBe(id);
   // One market more takes nothing away.
-  await requester(`attributes='{"markets":["DK","SE","NO"]}'`, id);
+  await requester({ attributes: { markets: ["DK", "SE", "NO"] } }, id);
   expect(await take(id)).toBe(id);
   const lost = await plain();
-  await requester(`attributes='{"markets":["DK"]}'`, lost);
+  await requester({ attributes: { markets: ["DK"] } }, lost);
   expect(await take(lost)).toBeNull();
   expect(await state(lost)).toEqual({
     status: "failed",
@@ -1186,14 +1300,14 @@ describe("a limit that belongs to the person", () => {
       return id;
     };
     const lowered = await queue();
-    await requester(`attributes='{"refund_limit":500}'`, lowered);
+    await requester({ attributes: { refund_limit: 500 } }, lowered);
     expect(await serve().releases.drain()).toEqual(["refused"]);
     expect(await state(lowered)).toEqual({
       status: "failed",
       reason: "access_changed",
     });
     const raised = await queue();
-    await requester(`attributes='{"refund_limit":2000}'`, raised);
+    await requester({ attributes: { refund_limit: 2000 } }, raised);
     expect(await serve().releases.drain()).toEqual(["released"]);
     expect(await take(raised)).toBe(raised);
   });
@@ -1214,7 +1328,7 @@ describe("a limit that belongs to the person", () => {
         press_id: randomUUID(),
       }),
     );
-    await requester(`attributes='${JSON.stringify(now)}'`, id);
+    await requester({ attributes: now }, id);
     expect(await take(id)).toBe(goes ? id : null);
     expect(await state(id)).toEqual(
       goes
@@ -1231,7 +1345,7 @@ describe("a limit that belongs to the person", () => {
         press_id: randomUUID(),
       }),
     );
-    await requester(`attributes='{"markets":1000}'`, id);
+    await requester({ attributes: { markets: 1000 } }, id);
     expect(await take(id)).toBeNull();
   });
 
@@ -1250,22 +1364,26 @@ describe("a limit that belongs to the person", () => {
 });
 
 it("lets the api neither skip the flag nor lower it with a repeat", async () => {
-  const arguments20 =
-    "'refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null";
+  // The same twenty arguments, as older apis send them and with what follows.
+  const older =
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null)";
+  const unitless =
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null,true)";
+  const whole =
+    "select public.action_send_enqueue('refund_deal','crm','refund','d1','{}','person','x','{}','api',null,null,$1,'sales','[]',$2,'deals.deal',null,array['sales'],$3,null,$4::boolean,'{}') as id";
   const given = [randomUUID(), "a".repeat(64), randomUUID()];
-  await expect(
-    pool.query(`select public.action_send_enqueue(${arguments20})`, given),
-  ).rejects.toMatchObject({ code: "42501" });
-  const flags = async (flag: string) =>
-    (
-      await pool.query<{ id: string }>(
-        `select public.action_send_enqueue(${arguments20},${flag}) as id`,
-        given,
-      )
-    ).rows[0]?.id;
+  await expect(pool.query(older, given)).rejects.toMatchObject({
+    code: "42501",
+  });
+  // Nor may it leave out what the numbers count.
+  await expect(pool.query(unitless, given)).rejects.toMatchObject({
+    code: "42501",
+  });
+  const flags = async (flag: boolean | null) =>
+    (await pool.query<{ id: string }>(whole, [...given, flag])).rows[0]?.id;
   // Only a clear no leaves without a release.
-  const id = await flags("null");
-  expect(await flags("false")).toBe(id);
+  const id = await flags(null);
+  expect(await flags(false)).toBe(id);
   const { rows: held } = await migrator.query(
     "select needs_release from action_send where id=$1",
     [id],
@@ -1375,4 +1493,671 @@ it("writes no typed value, row value or address to Cerbos's log", async () => {
     users[0]?.email ?? "",
   ])
     expect(written).not.toContain(value);
+});
+
+describe("a total whose unit the row says", () => {
+  const spend = async (
+    cookie: string,
+    currency: string | null,
+    amount = 1000,
+  ) => {
+    rows = [{ deal: "d1", currency }];
+    return (await run(cookie, "spend_deal", refund(amount))).status;
+  };
+
+  it("is the whole limit in each, and one however the row writes it", async () => {
+    const cookie = await person();
+    expect(await spend(cookie, "EUR")).toBe(202);
+    expect(await spend(cookie, "DKK", 600)).toBe(202);
+    expect(await spend(cookie, " dkk ", 401)).toBe(403);
+    expect(await spend(cookie, "dkk", 400)).toBe(202);
+    expect(await spend(cookie, "eur", 1)).toBe(403);
+  });
+
+  it("is not begun on a row that says none", async () => {
+    const cookie = await person();
+    expect(await spend(cookie, null, 1)).toBe(403);
+    expect((await decisions("run"))[0]).toMatchObject({
+      reason: "unit_missing",
+      after: {
+        submitted: {
+          policy: "spend",
+          fields: [],
+          row: ["deals.currency"],
+          totals: ["spent"],
+        },
+      },
+    });
+    expect((await migrator.query("select from action_total")).rowCount).toBe(0);
+  });
+
+  it("is read for a send in the unit it was pressed in", async () => {
+    const cookie = await person();
+    expect(await spend(cookie, "EUR")).toBe(202);
+    expect(await spend(cookie, "DKK")).toBe(202);
+    await next();
+    // One of both together would be 2,000, over the limit of either.
+    const asked: unknown[] = [];
+    const { releases } = serve({
+      ...authorizer,
+      ask: ({ resource }) => {
+        asked.push(resource.attr.totals);
+        return Promise.resolve({ allowed: true, outputs: [] });
+      },
+    });
+    expect(await releases.drain()).toEqual(["refused", "released"]);
+    expect(asked).toEqual([{ spent: 1000 }, { spent: 1000 }]);
+    expect((await decisions()).map(({ reason }) => reason).sort()).toEqual([
+      null,
+      "unit_changed",
+    ]);
+  });
+});
+
+describe("the limits shown", () => {
+  const ask = (cookie: string, name: string, query = "", target = app) =>
+    from(target, `/api/v1/actions/${name}${query}`, { headers: { cookie } });
+  const limits = async (cookie: string, name: string, query = "") => {
+    const response = await ask(cookie, name, query);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return body(response);
+  };
+  const ON_ROW = "?entity_key=d1";
+  const paid = { deal: "d1", country: "DK", currency: "EUR" };
+  const pay = (amount: number, fields = {}) => ({
+    ...refund(amount),
+    fields: { amount, ...fields },
+  });
+
+  it("are another number on another row, and submit agrees at each", async () => {
+    const cookie = await person();
+    for (const [country, currency, most] of [
+      ["DK", "EUR", 1000],
+      ["SE", " dkk ", 200],
+    ] as const) {
+      rows = [{ deal: "d1", country, currency }];
+      const unit = currency.trim().toUpperCase();
+      expect(await limits(cookie, "pay_deal", ON_ROW)).toEqual({
+        action: "pay_deal",
+        allowed: true,
+        limits: [{ subject: "fields.amount", op: "<=", value: most, unit }],
+        more_rules: false,
+        fields: [
+          {
+            name: "amount",
+            unit,
+            unit_column: "currency",
+            per_press: { op: "<=", value: most },
+            left: null,
+            tighter: "per_press",
+          },
+        ],
+        presses_left: null,
+        text: `amount at most ${most === 1000 ? "1,000" : "200"} ${unit}`,
+      });
+      await queued(await run(cookie, "pay_deal", pay(most)));
+      expect((await run(cookie, "pay_deal", pay(most + 0.01))).status).toBe(
+        403,
+      );
+    }
+  });
+
+  it("are each person's own, and never a free hand without the number", async () => {
+    for (const refund_limit of [1000, 5000]) {
+      const cookie = await holding({ refund_limit });
+      const answer = await limits(cookie, "credit_deal");
+      // The field declares no unit, so the number stays out.
+      expect(answer).toMatchObject({
+        allowed: true,
+        more_rules: false,
+        limits: [{ subject: "fields.amount", op: "<=", value: null }],
+      });
+      const { service } = serve(
+        authorizer,
+        actions.map((each) => ({
+          ...each,
+          fields: each.fields.map((field) =>
+            field.type === "number" ? { ...field, unit: "EUR" } : field,
+          ),
+        })),
+      );
+      const with_unit = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: service,
+      });
+      expect(
+        await body(await ask(cookie, "credit_deal", "", with_unit)),
+      ).toMatchObject({
+        limits: [{ op: "<=", value: refund_limit, unit: "EUR" }],
+      });
+    }
+    for (const attributes of [{}, { refund_limit: ["1000"] }]) {
+      const answer = await limits(await holding(attributes), "credit_deal");
+      expect(answer.allowed === false || answer.more_rules === true).toBe(true);
+      expect(answer.limits).toEqual([]);
+    }
+  });
+
+  it("name no number where the row says the unit and none was named", async () => {
+    // Without the row the country decides too, so nothing certain is left.
+    const answer = await limits(await person(), "pay_deal");
+    expect(answer).toMatchObject({ allowed: true, more_rules: true });
+    expect(answer.fields).toEqual([]);
+    expect(answer.text).not.toMatch(/\d/u);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("say before anything is typed that this row is not for them", async () => {
+    rows = [{ deal: "d1", status: "closed", country: "DK" }];
+    expect(await limits(await person(), "refund_deal", ON_ROW)).toMatchObject({
+      allowed: false,
+      limits: [],
+      text: "You cannot run refund_deal on this row.",
+    });
+  });
+
+  it("name no number where a column the policy reads is masked, withheld or empty", async () => {
+    const cookie = await person();
+    const none = { allowed: true, more_rules: true, limits: [], fields: [] };
+    rows = [paid];
+    masked = ["country"];
+    expect(await limits(cookie, "pay_deal", ON_ROW)).toMatchObject(none);
+    masked = [];
+    denied = ["currency"];
+    expect(await limits(cookie, "pay_deal", ON_ROW)).toMatchObject(none);
+    denied = [];
+    rows = [{ ...paid, currency: " " }];
+    expect(await limits(cookie, "pay_deal", ON_ROW)).toMatchObject(none);
+    expect((await run(cookie, "pay_deal", pay(1))).status).toBe(403);
+  });
+
+  it("name nothing certain on a row whose unit is no text, as a press on it is refused", async () => {
+    const cookie = await holding({ refund_limit: 1000 });
+    types = { currency: "number" };
+    rows = [{ deal: "d1", currency: "12" }];
+    expect(await limits(cookie, "tab_deal", ON_ROW)).toMatchObject({
+      allowed: true,
+      more_rules: true,
+      limits: [],
+      fields: [],
+    });
+    expect((await run(cookie, "tab_deal", refund(1))).status).toBe(403);
+    expect((await decisions("run"))[0]).toMatchObject({
+      reason: "unit_missing",
+    });
+    types = {};
+    rows = [{ deal: "d1", currency: "EUR" }];
+    expect(await limits(cookie, "tab_deal", ON_ROW)).toMatchObject({
+      more_rules: false,
+      limits: [{ op: "<=", value: 1000, unit: "EUR" }],
+    });
+  });
+
+  it("say that a value must be one of their own, and that nobody without one may", async () => {
+    const make = (cookie: string) =>
+      run(cookie, "make_deal", {
+        fields: { market: "DK" },
+        press_id: randomUUID(),
+      });
+    const given = await person(["DK"]);
+    expect(await limits(given, "make_deal")).toMatchObject({
+      allowed: true,
+      more_rules: true,
+      limits: [],
+      text: "more rules apply",
+    });
+    await queued(await make(given));
+    for (const attributes of [{}, { markets: [] }]) {
+      const none = await holding(attributes);
+      expect(await limits(none, "make_deal")).toMatchObject({
+        allowed: false,
+        more_rules: false,
+        text: "You cannot run make_deal.",
+      });
+      expect((await make(none)).status).toBe(403);
+    }
+  });
+
+  it("read the row as the caller, and put the names on record without a value", async () => {
+    const cookie = await person();
+    const { id } = await body(
+      await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
+    );
+    rows = [paid];
+    await limits(cookie, "pay_deal", ON_ROW);
+    expect(read).toHaveBeenCalledOnce();
+    expect(read.mock.calls[0]?.[0]).toMatchObject({ id });
+    const recorded = await decisions("limits");
+    expect(recorded).toMatchObject([
+      {
+        decision: "allow",
+        status: "accepted",
+        after: {
+          submitted: {
+            policy: "pay",
+            fields: ["amount"],
+            row: ["deals.country", "deals.currency"],
+          },
+        },
+      },
+    ]);
+    expect(JSON.stringify(recorded)).not.toContain("EUR");
+    expect(await count()).toBe(0);
+  });
+
+  it("answer a hidden action, dataset or row like a missing action, and nobody without a credential", async () => {
+    const cookie = await person();
+    const missing = await ask(cookie, "absent");
+    expect(missing.status).toBe(404);
+    const said = await body(missing);
+    const hidden = await ask(await person(["DK"], ["viewer"]), "refund_deal");
+    expect(hidden.status).toBe(404);
+    expect(await body(hidden)).toEqual(said);
+    const { service } = serve(authorizer, actions, connections, {
+      catalog: { attributes: () => Promise.resolve(null) },
+    });
+    const unqueryable = createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      actionService: service,
+    });
+    // A metric it does not take is refused only to who may see the action.
+    for (const query of ["", "?metric=revenue"]) {
+      const withheld = await ask(cookie, "refund_deal", query, unqueryable);
+      expect(withheld.status).toBe(404);
+      expect(await body(withheld)).toEqual(said);
+    }
+    rows = [];
+    const gone = await ask(cookie, "refund_deal", ON_ROW);
+    expect(gone.status).toBe(404);
+    expect(await body(gone)).toEqual(said);
+    expect((await ask("", "refund_deal")).status).toBe(401);
+    expect((await ask("", "absent")).status).toBe(401);
+    expect((await decisions("limits")).map(({ reason }) => reason)).toEqual([
+      "action_not_found",
+      "run_not_allowed",
+      "dataset_not_queryable",
+      "dataset_not_queryable",
+      "row_not_queryable",
+    ]);
+  });
+
+  it("answer 503 while Cerbos is down, for an action that exists and one that does not", async () => {
+    const cookie = await person();
+    const down = () => Promise.reject(new Error("down"));
+    for (const [broken, name] of [
+      [{ authorize: down }, "refund_deal"],
+      [{ authorize: down }, "absent"],
+      [{ plan: down }, "refund_deal"],
+      [{ ask: down }, "refund_deal"],
+    ] as const) {
+      const target = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: serve({ ...authorizer, ...broken }).service,
+      });
+      expect((await ask(cookie, name, "", target)).status).toBe(503);
+    }
+  });
+
+  it("are none for an action without a policy, and refuse a row where there is none", async () => {
+    const cookie = await person();
+    expect(await limits(cookie, "plain_deal")).toEqual({
+      action: "plain_deal",
+      allowed: true,
+      limits: [],
+      more_rules: false,
+      fields: [],
+      presses_left: null,
+      text: "You may run plain_deal.",
+    });
+    for (const [name, query] of [
+      ["make_deal", ON_ROW],
+      ["plain_deal", "?metric=revenue"],
+      ["plain_deal", "?entity_key="],
+    ] as const)
+      expect((await ask(cookie, name, query)).status).toBe(400);
+  });
+
+  describe("of a total", () => {
+    const left = async (cookie: string, name: string, query = "") => {
+      const answer = await limits(cookie, name, query);
+      const [field] = answer.fields as {
+        left: { value: number } | null;
+        tighter: string | null;
+      }[];
+      return {
+        allowed: answer.allowed,
+        left: field?.left?.value ?? null,
+        tighter: field?.tighter ?? null,
+      };
+    };
+    const held = async () =>
+      (await migrator.query("select from action_total")).rowCount;
+
+    it("are what is left after each press, and submit agrees", async () => {
+      const cookie = await person();
+      const shown = await limits(cookie, "share_deal", ON_ROW);
+      expect(shown).toMatchObject({
+        allowed: true,
+        more_rules: false,
+        presses_left: null,
+        fields: [
+          {
+            name: "amount",
+            unit: "EUR",
+            per_press: { op: "<=", value: 800 },
+            left: { total: "shared", op: "<=", value: 1000, within: "7d" },
+            tighter: "per_press",
+          },
+        ],
+        text: "amount at most 800 EUR; 1,000 EUR left of shared within 7d",
+      });
+      // Asking holds nothing.
+      expect(await held()).toBe(0);
+      await queued(await run(cookie, "share_deal", refund(699.9)));
+      expect(await left(cookie, "share_deal", ON_ROW)).toEqual({
+        allowed: true,
+        left: 300.1,
+        tighter: "left",
+      });
+      expect((await run(cookie, "share_deal", refund(300.11))).status).toBe(
+        403,
+      );
+      await queued(await run(cookie, "share_deal", refund(300.1)));
+      // Nothing is left, and the field takes at least 1.
+      expect(await limits(cookie, "share_deal", ON_ROW)).toMatchObject({
+        allowed: false,
+        text: "You cannot run share_deal: nothing left of shared within 7d.",
+      });
+      expect((await run(cookie, "share_deal", refund(1))).status).toBe(403);
+    });
+
+    it("come back after a send that surely failed, and not after one nobody knows of", async () => {
+      const cookie = await person();
+      const id = await queued(await run(cookie, "share_deal", refund(800)));
+      const ended = (reason: string) =>
+        migrator.query(
+          `update action_send set status='failed',reason=$2,
+              started_at=clock_timestamp(),finished_at=clock_timestamp() where id=$1`,
+          [id, reason],
+        );
+      await ended("sender_failed");
+      expect((await left(cookie, "share_deal", ON_ROW)).left).toBe(200);
+      await ended("request_refused");
+      expect((await left(cookie, "share_deal", ON_ROW)).left).toBe(1000);
+    });
+
+    it("are of each currency on its own, and none without the row", async () => {
+      const cookie = await person();
+      rows = [{ deal: "d1", currency: "EUR" }];
+      await queued(await run(cookie, "spend_deal", refund(1000)));
+      expect(await left(cookie, "spend_deal", ON_ROW)).toMatchObject({
+        left: 0,
+      });
+      rows = [{ deal: "d1", currency: " dkk" }];
+      expect(await limits(cookie, "spend_deal", ON_ROW)).toMatchObject({
+        fields: [
+          {
+            unit: "DKK",
+            unit_column: "currency",
+            per_press: null,
+            left: { op: "<=", value: 1000 },
+            tighter: "left",
+          },
+        ],
+        text: "1,000 DKK left of spent within 1d",
+      });
+      expect(await limits(cookie, "spend_deal")).toMatchObject({
+        allowed: true,
+        fields: [{ unit: null, per_press: null, left: null, tighter: null }],
+      });
+    });
+
+    it("are one's own, or everyone's together", async () => {
+      const [one, two] = [await person(), await person()];
+      rows = [{ deal: "d1", currency: "EUR", country: "SE" }];
+      await queued(await run(one, "spend_deal", refund(400)));
+      await queued(await run(one, "share_deal", refund(400)));
+      expect((await left(one, "spend_deal", ON_ROW)).left).toBe(600);
+      expect((await left(two, "spend_deal", ON_ROW)).left).toBe(1000);
+      expect((await left(two, "share_deal", ON_ROW)).left).toBe(600);
+    });
+
+    it("are how many presses, and none left is a no", async () => {
+      const cookie = await person();
+      for (const presses_left of [2, 1]) {
+        expect(await limits(cookie, "twice_deal")).toMatchObject({
+          allowed: true,
+          presses_left,
+          fields: [],
+        });
+        await queued(await run(cookie, "twice_deal", refund(5)));
+      }
+      expect(await limits(cookie, "twice_deal")).toMatchObject({
+        allowed: false,
+        presses_left: 0,
+      });
+      expect((await run(cookie, "twice_deal", refund(5))).status).toBe(403);
+    });
+
+    it("are not said of a total in an or, nor of the field it sums", async () => {
+      const cookie = await person();
+      const open = await limits(cookie, "either_deal");
+      expect(open).toMatchObject({
+        allowed: true,
+        more_rules: true,
+        limits: [],
+        fields: [],
+        text: "more rules apply",
+      });
+      rows = [{ deal: "d1", country: "SE" }];
+      expect((await left(cookie, "either_deal", ON_ROW)).left).toBe(1000);
+      rows = [{ deal: "d1", country: "DK" }];
+      expect(await left(cookie, "either_deal", ON_ROW)).toEqual({
+        allowed: true,
+        left: null,
+        tighter: "per_press",
+      });
+    });
+
+    it("are not read for somebody the action or its row is hidden from", async () => {
+      const cookie = await person();
+      await queued(await run(cookie, "share_deal", refund(800)));
+      const sums: unknown[] = [];
+      const watched = {
+        query: (...asked: [string, unknown[]]) => {
+          if (JSON.stringify(asked).includes("action_total")) sums.push(asked);
+          return pool.query(...asked);
+        },
+        connect: () => pool.connect(),
+      } as unknown as typeof pool;
+      const target = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: serve(authorizer, actions, connections, {}, watched)
+          .service,
+      });
+      const hidden = await person(["DK"], ["viewer"]);
+      expect((await ask(hidden, "share_deal", "", target)).status).toBe(404);
+      rows = [];
+      expect((await ask(cookie, "either_deal", ON_ROW, target)).status).toBe(
+        404,
+      );
+      expect(sums).toEqual([]);
+      // Nor is everyone's before a row is named.
+      expect((await ask(cookie, "share_deal", "", target)).status).toBe(200);
+      expect(sums).toEqual([]);
+      // It does see a read where there is one.
+      rows = [{ deal: "d1", country: "DK" }];
+      expect((await ask(cookie, "share_deal", ON_ROW, target)).status).toBe(
+        200,
+      );
+      expect(sums).toHaveLength(1);
+    });
+
+    it("are of everyone's only beside a row that is named", async () => {
+      const cookie = await person();
+      await queued(await run(cookie, "share_deal", refund(800)));
+      expect(await limits(cookie, "share_deal")).toMatchObject({
+        allowed: true,
+        presses_left: null,
+        fields: [{ per_press: { value: 800 }, left: null }],
+        text: "amount at most 800 EUR; shared at most 1,000 EUR",
+      });
+      expect((await left(cookie, "share_deal", ON_ROW)).left).toBe(200);
+      // An action that starts from no row has none to name.
+      const { service } = serve(
+        authorizer,
+        actions.map((each) =>
+          each.name === "share_deal"
+            ? { ...each, starts_from: "nothing" as const }
+            : each,
+        ),
+      );
+      const target = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: service,
+      });
+      expect(
+        await body(await ask(cookie, "share_deal", "", target)),
+      ).toMatchObject({ fields: [{ left: { value: 200 } }] });
+    });
+  });
+
+  describe("a unit from the row", () => {
+    it("is never what was typed", async () => {
+      const cookie = await person();
+      rows = [paid];
+      const id = await queued(
+        await run(cookie, "pay_deal", pay(800, { currency: "DKK" })),
+      );
+      const { rows: sent } = await migrator.query(
+        "select decided_units from action_send where id=$1",
+        [id],
+      );
+      expect(sent).toEqual([{ decided_units: { amount: "EUR" } }]);
+      // A row that says none takes no press, whatever was typed.
+      rows = [{ ...paid, currency: null }];
+      const refused = await run(
+        cookie,
+        "pay_deal",
+        pay(800, { currency: "EUR" }),
+      );
+      expect(refused.status).toBe(403);
+    });
+
+    it("refuses a press the policy allows without hearing the unit", async () => {
+      rows = [{ ...paid, currency: null }];
+      const { service } = serve({
+        ...authorizer,
+        ask: () => Promise.resolve({ allowed: true, outputs: ["Fine."] }),
+      });
+      const target = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: service,
+      });
+      const refused = await from(target, "/api/v1/actions/pay_deal", {
+        method: "POST",
+        headers: {
+          origin: BASE,
+          cookie: await person(),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(pay(1)),
+      });
+      expect(refused.status).toBe(403);
+      expect(await body(refused)).toMatchObject({
+        message: "You may not run pay_deal with these values.",
+      });
+      expect((await decisions("run"))[0]).toMatchObject({
+        reason: "unit_missing",
+      });
+    });
+
+    it.each([
+      ["DKK", ["refused"]],
+      [" eur", ["released"]],
+    ])("that reads %j by the release: %j", async (currency, outcome) => {
+      rows = [paid];
+      await queued(await run(await person(), "pay_deal", pay(800)));
+      expect(await next()).toBeUndefined();
+      // The policy allows 800 of either, so the unit alone decides.
+      rows = [{ ...paid, currency }];
+      expect(await serve().releases.drain()).toEqual(outcome);
+      expect((await decisions())[0]).toMatchObject({
+        reason: outcome[0] === "refused" ? "unit_changed" : null,
+      });
+    });
+  });
+
+  it.each([
+    ["DKK", ["refused"]],
+    [undefined, ["refused"]],
+    ["EUR", ["released"]],
+  ])(
+    "a fixed unit that a deployment made %s by the release: %j",
+    async (unit, outcome) => {
+      const counting = (by: string | undefined) =>
+        serve(
+          authorizer,
+          actions.map((each) =>
+            each.name === "refund_deal"
+              ? {
+                  ...each,
+                  fields: each.fields.map((field) =>
+                    field.name === "amount" && by !== undefined
+                      ? { ...field, unit: by }
+                      : field,
+                  ),
+                }
+              : each,
+          ),
+        );
+      const pressed = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: counting("EUR").service,
+      });
+      const id = await queued(
+        await from(pressed, "/api/v1/actions/refund_deal", {
+          method: "POST",
+          headers: {
+            origin: BASE,
+            cookie: await person(),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(refund()),
+        }),
+      );
+      const { rows: kept } = await migrator.query(
+        "select decided_units from action_send where id=$1",
+        [id],
+      );
+      expect(kept).toEqual([{ decided_units: { amount: "EUR" } }]);
+      expect(await next()).toBeUndefined();
+      expect(await counting(unit).releases.drain()).toEqual(outcome);
+      expect((await decisions())[0]).toMatchObject({
+        reason: outcome[0] === "refused" ? "unit_changed" : null,
+      });
+    },
+  );
 });

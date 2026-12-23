@@ -9,13 +9,14 @@ are proven. Cerbos itself compiles the policy and runs those tests
 
 import ast
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from metrics_book.project.action_questions import EVERYONE, for_everyone
 from metrics_book.project.policy_reads import (
     CORE_ATTRIBUTES,
     POLICIES,
@@ -41,7 +42,7 @@ _LITERAL = re.compile(r"""\s*(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')\s*""")
 _RESOURCE = re.compile(r"(?<![\w.])(?:R|request\.resource)(?!\w)((?:\.\w+)*)")
 # `.R` with nothing before the dot is R itself, and `request` alone holds it.
 _LEADING_DOT = re.compile(
-    r"""(?:(?<![\w\s)\]}"])|(?<!\w)in)\s*\.\s*(?:R|request)(?!\w)"""
+    r"""(?:(?<![\w\s)\]}"])|(?<!\w)in)\s*\.\s*(?:R|P|request)(?!\w)"""
 )
 _WHOLE_REQUEST = re.compile(
     r"(?<![\w.])request(?!\w)(?!\.(?:resource|principal)(?!\w))"
@@ -50,11 +51,29 @@ _WHOLE_REQUEST = re.compile(
 _PRINCIPAL = re.compile(
     r"(?<![\w.])(?:P|request\.principal)\.(?:attr\.([A-Za-z_]\w*)|id(?!\w))"
 )
-_ASKED = r"(?:R|request\.resource)\.attr\.(?:fields|row)\.\w+"
+# The person, to hold every read of their values to one that names the value.
+_PERSON = re.compile(r"(?<![\w.])(?:P|request\.principal)(?!\w)((?:\.\w+)*)")
+_ASKED = r"(?:R|request\.resource)\.attr\.(?:fields|row|totals)\.\w+"
 _HELD = r"(?:P|request\.principal)\.attr\.(\w+)"
-# A typed value or a column against an assigned value, by which one stands first.
+# A typed value, a column or a total against an assigned value, by which one stands
+# first.
 _ASKED_FIRST = re.compile(rf"{_ASKED}\s*([<>])=?\s*{_HELD}")
+# What a rule of the shared policy asks where it lets an action for everyone run.
+EVERYONE_RULE = ('R.attr.roles == "everyone"', 'P.attr.principal_kind == "person"')
+EVERYONE_LINES = (
+    "- {actions: [run], effect: EFFECT_ALLOW, roles: ['*'], condition: {match: "
+    f"{{all: {{of: [{{expr: '{EVERYONE_RULE[0]}'}}, "
+    f"{{expr: '{EVERYONE_RULE[1]}'}}]}}}}}}}}"
+)
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
+# A column against text, where each text stands as its number in quotes. A value that
+# something is done to, by a call or a +, is not the column or the text itself.
+_COLUMN = r"(?<![\w.+])(?:R|request\.resource)\.attr\.row\.(\w+)(?![\w.(\[]|\s*\+)"
+_SAID = r""""(\d+)"(?!\s*[.+\[])"""
+_BRACKETED = re.compile(rf"(?<![\w)\]])\(\s*({_COLUMN}|{_SAID})\s*\)")
+_COLUMN_FIRST = re.compile(rf"{_COLUMN}\s*[!=]=\s*{_SAID}")
+_SAID_FIRST = re.compile(rf"{_SAID}\s*[!=]=\s*{_COLUMN}")
+_LISTED = re.compile(rf"{_COLUMN}\s*in\s*\[([^\[\]]*)\]")
 
 
 @dataclass(frozen=True)
@@ -67,11 +86,14 @@ class PolicyFault:
 
 @dataclass(frozen=True)
 class ActionPolicy:
-    # ("fields" or "row", name) for each value of the question a condition reads.
+    # ("fields", "row" or "totals", name) for each value of the question a condition
+    # reads.
     reads: frozenset[tuple[str, str]] = frozenset()
     faults: tuple[PolicyFault, ...] = ()
     # Each comparison that takes an assigned number as the least somebody may.
     minimums: tuple[str, ...] = ()
+    # Each column of the row that a condition compares with fixed text, and the text.
+    texts: frozenset[tuple[str, str]] = frozenset()
     # Whether a rule still says the sentence it was written with.
     unfinished: bool = False
 
@@ -237,10 +259,40 @@ def _minimums(policy: dict[Any, Any]) -> Iterator[str]:
                     yield part
 
 
+def _texts(expressions: Iterable[str]) -> Iterator[tuple[str, str]]:
+    """Each column of the row beside each text that ==, != or in compares it with."""
+    for expression in expressions:
+        if any(found["other"] for found in _TOKEN.finditer(expression)):
+            continue  # A fault of its own, and nothing here can be told apart.
+        said: list[str] = []
+
+        def numbered(found: re.Match[str], said: list[str] = said) -> str:
+            if found[0].startswith("//"):
+                return " "
+            said.append(found[0])
+            return f'"{len(said) - 1}"'
+
+        code = _close_dots(_TEXT.sub(numbered, expression))
+        code = _BRACKETED.sub(lambda found: f" {found[1]} ", code)
+        pairs = [(each[1], each[2]) for each in _COLUMN_FIRST.finditer(code)]
+        pairs += [(each[2], each[1]) for each in _SAID_FIRST.finditer(code)]
+        pairs += [
+            (each[1], text)
+            for each in _LISTED.finditer(code)
+            for text in re.findall(_SAID, each[2])
+        ]
+        for column, text in pairs:
+            try:
+                yield column, str(ast.literal_eval(said[int(text)]))
+            except (SyntaxError, ValueError):
+                continue  # An escape that only CEL has.
+
+
 def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]:
     """The values of the question the conditions read, and each read that names
-    none of them: the request, the resource, its attributes, or all of fields or
-    row. A form that could hide a read from this is one of those too."""
+    none of them: the request, the resource, its attributes, all of fields, row or
+    totals, or the person or their attributes whole or by index. A form that could
+    hide a read from this is one of those too."""
     reads: set[tuple[str, str]] = set()
     unnamed: list[str] = []
     for expression in expressions:
@@ -252,11 +304,14 @@ def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]
         unnamed += [found[0].strip() for found in _LEADING_DOT.finditer(spaced)]
         code = _close_dots(spaced)
         unnamed += [found[0] for found in _WHOLE_REQUEST.finditer(code)]
+        for found in _PERSON.finditer(code):
+            if found[1] in ("", ".attr"):
+                unnamed.append(found[0])
         for found in _RESOURCE.finditer(code):
             parts = found[1].split(".")[1:]
             if parts[:1] not in ([], ["attr"]):
                 continue  # R.id and R.kind say nothing of what was typed or the row.
-            if len(parts) > 1 and parts[1] not in ("fields", "row"):
+            if len(parts) > 1 and parts[1] not in ("fields", "row", "totals"):
                 continue
             if len(parts) < 3:
                 unnamed.append(found[0])
@@ -323,6 +378,14 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                 "is roles: in the action",
                 "Write actions: [submit].",
             )
+        if "everyone" in _items(rule.get("roles")):
+            fault(
+                "resourcePolicy.rules.roles",
+                "everyone",
+                "everyone is a word of roles: in the action and no role, so a rule for "
+                "it lets nobody in",
+                'Write roles: ["*"] for whoever may run the action.',
+            )
         for said in cel_expressions(rule.get("output"), True):
             unfinished = unfinished or PLACEHOLDER in said
             if not _LITERAL.fullmatch(said):
@@ -334,22 +397,85 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                     "Write the sentence as a CEL string, such as "
                     """'"Over 1,000 needs a team lead."'.""",
                 )
-    reads, unnamed = _reads(
-        [*cel_expressions(document), *cel_expressions(_imported(root, policy), True)]
-    )
+    expressions = [
+        *cel_expressions(document),
+        *cel_expressions(_imported(root, policy), True),
+    ]
+    reads, unnamed = _reads(expressions)
     for read in unnamed:
         fault(
             "condition",
             read,
             "A condition names each value it reads, so mb check can hold it to "
             "decide_on",
-            "Write R.attr.fields.<field> or R.attr.row.<column>, not the whole "
-            "request or resource, not an index and no dot in front. Write text in "
-            "plain quotes, not as a raw or triple-quoted string.",
+            "Write R.attr.fields.<field>, R.attr.row.<column>, "
+            "R.attr.totals.<total> or P.attr.<name>, not the whole request, resource "
+            "or person, not an index and no dot in front. Write text in plain quotes, "
+            "not as a raw or triple-quoted string.",
         )
     return ActionPolicy(
-        frozenset(reads), tuple(faults), tuple(_minimums(policy)), unfinished
+        frozenset(reads),
+        tuple(faults),
+        tuple(_minimums(policy)),
+        frozenset(_texts(expressions)),
+        unfinished,
     )
+
+
+def everyone_fault(name: str, action: Mapping[str, Any]) -> PolicyFault | None:
+    """Why an action may not say `roles: everyone`, as the api starts on none."""
+    if not for_everyone(action):
+        return None
+    if "records" in action["target"]:
+        return PolicyFault(
+            "roles",
+            EVERYONE,
+            "roles: everyone is for an action on a connection. The roles of an "
+            "action on a record also say who may write that record type",
+            "List the roles that may write it.",
+        )
+    if "policy" not in action:
+        return PolicyFault(
+            "roles",
+            EVERYONE,
+            "roles: everyone leaves the whole decision to the action's own policy, "
+            "and this action has none, so any signed-in person could run it",
+            f"Run mb access policies new {name} and say policy: {name}, or "
+            "list the roles that may run it.",
+        )
+    return None
+
+
+def _asks(match: dict[Any, Any]) -> set[str]:
+    """Each thing a condition needs to hold, spelled one way. An `or` stays whole."""
+    each = [match, *map(_mapping, _items(_mapping(match.get("all")).get("of")))]
+    asked = [re.sub(r"\s+", "", str(one["expr"])) for one in each if "expr" in one]
+    return {
+        part.replace("'", '"')
+        for one in asked
+        for part in ([one] if "||" in one else one.split("&&"))
+    }
+
+
+def everyone_may_run(root: Path) -> bool:
+    """Whether the policy all actions share lets a person run an action that says
+    `roles: everyone`. A rule that asks it in other words is not known here."""
+    folder = root / POLICIES
+    wanted = {each.replace(" ", "") for each in EVERYONE_RULE}
+    for path in policy_files(folder) if folder.is_dir() else []:
+        policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
+        if policy.get("resource") != "action" or policy.get("version") != "default":
+            continue
+        for rule in map(_mapping, _items(policy.get("rules"))):
+            match = _mapping(_mapping(rule.get("condition")).get("match"))
+            if (
+                rule.get("effect") == ALLOW
+                and "run" in _items(rule.get("actions"))
+                and "*" in _items(rule.get("roles"))
+                and wanted <= _asks(match)
+            ):
+                return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -377,8 +503,8 @@ def named_rules(path: Path) -> list[NamedRule]:
 
 
 def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
-    """What the rules for these roles read: ("fields", "row" or "assigned", name),
-    and ("person", "id"). A rule for other roles alone is never evaluated, so a
+    """What the rules for these roles read: ("fields", "row", "totals" or "assigned",
+    name), and ("person", "id"). A rule for other roles alone is never evaluated, so a
     value only it reads is not one the answer waits for."""
     held = set(roles)
     policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
@@ -480,8 +606,12 @@ def _named(path: Path, key: str) -> dict[Any, Any]:
     return found
 
 
-def tested_answers(root: Path, policy: str) -> set[str]:
-    """The answers to submit that a test in access/tests expects of this policy."""
+def tested_answers(
+    root: Path, policy: str, *, refused_person: bool = False
+) -> set[str]:
+    """The answers to submit that a test in access/tests expects of this policy. With
+    `refused_person` a refusal counts only of a person: an action for everyone refuses
+    a service account whatever its policy says, so that proves nothing of the rule."""
     tests = root / TESTS
     found: set[str] = set()
     for path in sorted(tests.rglob("*")):
@@ -493,13 +623,27 @@ def tested_answers(root: Path, policy: str) -> set[str]:
             continue
         resources = _named(path.parent, "resources")
         resources |= _mapping(suite.get("resources"))
-        groups = _mapping(suite.get("resourceGroups"))
+        principals = _named(path.parent, "principals")
+        principals |= _mapping(suite.get("principals"))
+        people = {
+            str(alias)
+            for alias, each in principals.items()
+            if _mapping(_mapping(each).get("attr")).get("principal_kind") == "person"
+        }
 
-        def members(names: Any, groups: dict[Any, Any] = groups) -> set[str]:
+        def named_in(
+            block: dict[Any, Any], kind: str, suite: dict[Any, Any] = suite
+        ) -> set[str]:
+            """The principals or resources a test names, one by one or by group."""
+            groups = _mapping(suite.get(f"{kind}Groups"))
             return {
-                str(each)
-                for name in _items(names)
-                for each in _items(_mapping(groups.get(name)).get("resources"))
+                *([str(block[kind])] if kind in block else []),
+                *map(str, _items(block.get(f"{kind}s"))),
+                *(
+                    str(each)
+                    for name in _items(block.get(f"{kind}Groups"))
+                    for each in _items(_mapping(groups.get(name)).get(f"{kind}s"))
+                ),
             }
 
         ours = {
@@ -512,15 +656,17 @@ def tested_answers(root: Path, policy: str) -> set[str]:
             asked = _mapping(test.get("input"))
             if test.get("skip") or "submit" not in _items(asked.get("actions")):
                 continue
-            used = ours & (
-                set(map(str, _items(asked.get("resources"))))
-                | members(asked.get("resourceGroups"))
-            )
+            used = ours & named_in(asked, "resource")
+            asking = people & named_in(asked, "principal")
             for expected in map(_mapping, _items(test.get("expected"))):
-                named = {str(expected.get("resource"))}
-                named |= set(map(str, _items(expected.get("resources"))))
-                named |= members(expected.get("resourceGroups"))
-                if used & named:
-                    answer = _mapping(expected.get("actions")).get("submit")
-                    found.add(str(answer))
+                if not used & named_in(expected, "resource"):
+                    continue
+                answer = str(_mapping(expected.get("actions")).get("submit"))
+                if (
+                    refused_person
+                    and answer == DENY
+                    and not asking & named_in(expected, "principal")
+                ):
+                    continue
+                found.add(answer)
     return found

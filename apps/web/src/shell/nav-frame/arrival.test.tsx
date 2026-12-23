@@ -5,6 +5,7 @@ import { shellQuery } from "../../pages/data";
 import { close, openAt, SHELL } from "../../pages/test-open";
 import { useDialogs } from "../dialog-test";
 import { ownParts } from "./fixture";
+import type * as Blocks from "../../pages/blocks/custom/index";
 
 /*
  * A frame, fonts or brand pictures that never arrive would leave the column
@@ -14,7 +15,7 @@ import { ownParts } from "./fixture";
 
 // The project's fonts never arrive.
 vi.mock("../../pages/blocks/custom/index", async (actual) => ({
-  ...(await actual<typeof import("../../pages/blocks/custom/index")>()),
+  ...(await actual<typeof Blocks>()),
   useFrameLook: () => ({
     brandError: null,
     look: NO_LOOK,

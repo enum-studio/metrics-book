@@ -88,6 +88,10 @@ To close Secrets to everyone, admins included, keep `secret.yaml` and change eac
 
 An action's `roles` say who sees its button. A rule such as "paid orders in your own markets, up to 1,000 EUR" is a policy of the action's own, in `access/policies/actions/`. `mb access policies new refund` writes the policy and its test, for you to change. The action names it with `policy: refund`, and `decide_on` lists the fields and columns it reads.
 
+Where no role says who may, such as "only the owner of the row", the action says `roles: everyone`. Every signed-in person may then ask, never a service account, and the policy alone decides.
+
+For a limit over time, such as 5,000 EUR a day for each person, the action declares `totals` and the policy compares `R.attr.totals.refunded`. It counts every door together, and each currency on its own: 1,000 a day is 1,000 in each.
+
 `mb actions can` then answers for one person and one set of values, with no stack running:
 
 ```bash
@@ -95,6 +99,14 @@ mb actions can refund --role support --attr markets=DK --field amount=800 --row 
 ```
 
 It asks Cerbos what the api asks and names the policy. Where you left out a value the policy reads, it names that value and gives no answer. `--field note=` says there is none. It does not check whether the person may see the row. `mb help actions` has every key and option.
+
+To see your own limit, ask the running stack:
+
+```bash
+mb actions show refund --entity-key 1001
+```
+
+It prints a line such as "amount at most 1,000 EUR; 800 EUR left of refunded within 1d". What is left is as of now, and nothing is held for you. The limit comes from the policy itself, for you and for that row, so nothing is written twice. A rule that cannot be said exactly is only said to be there. Each number a policy decides on has a `unit` in the action: a currency, a word such as `count`, or the column of the row that says it.
 
 ## Test both allowed and refused requests
 

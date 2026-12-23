@@ -219,6 +219,26 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   (`apps/cli/src/metrics_book/project/action_questions.py`), so that it needs no api.
   `apps/api/test/action-questions.json` holds both to the same cases. This stops being right
   when the api's image has a command that asks, as the tests of an action are to use.
+- **`roles: everyone` is a word, not a role.** The catalog and Cerbos get the text
+  `everyone` where another action has a list, so no role of that name can stand for it, and a
+  shared policy from before the word lets nobody in. It means a signed-in person. The shared
+  policy asks `principal_kind`, and since a project edits that file, the api also refuses
+  everyone else before it asks Cerbos (`closedTo` in `apps/api/src/access/authorize.ts`). It
+  needs a policy, or it would open the action to all. An action on a record cannot say it,
+  since its roles are also the writers of the record type. This stops being right when a
+  record type says who writes it itself.
+- **A limit is read from the policy, never declared beside it.** `GET /api/v1/actions/{name}`
+  asks Cerbos to plan the same `submit` with the fields open, and states what is left. A
+  number declared in the action would be a second copy that can differ. It is a help: a press
+  is decided as before. A number too high is worse than none, so a field that stands in a
+  form the reader does not know gets none, and each number is put to Cerbos before it is given:
+  a yes at it and a no one step past it. Where the answer says that more rules apply, only the no
+  past it is proven, since a no at it may be another rule's.
+  This stops being right when Cerbos gives such a bound itself.
+- **A number has a unit, and the row may say it.** The unit of each number the policy
+  decides on is stored with the send, by field (`decided_units`), and the release compares it:
+  the policy may allow the same number of either currency, and the row or the deployed action may
+  say another by then.
 - **It holds for a record's action too.** That one writes at once, so it is asked once. The
   policy hears what the request does: `delete` for a hide, `create` where the write can only
   add, else `update`, as for a budget, whose period may hold one. `replace` in a batch of
@@ -256,6 +276,44 @@ without a release, the assigned values compared at the send are those read as it
 a moment after the api decided.
 
 This stops being right when several lanes send: five releases at a time is counted for one.
+
+## Running totals
+
+An action may count what was done with it (`totals`), so that its policy can say "5,000 a day".
+Postgres holds the count (`action_total`), for every door together. The api reserves first and
+asks after:
+
+1. `action_total_reserve` takes one advisory lock for the total, or for the total and the person,
+   adds what this press would, and returns the total with it. That is a transaction of its own.
+2. Cerbos is asked `submit` with those totals.
+3. A yes is settled in the transaction that queues the send or writes the record. A no, a delete
+   without its confirmation and any failure take the reservation back.
+
+- **No transaction is held open over the call to Cerbos.** A lock from the question to the send
+  would do the same, and one slow answer would then hold a connection and everyone behind it.
+- **A reservation counts from the start,** so of two presses at once the second sees the first.
+  The price: a press may be refused because of one beside it that is refused a moment later.
+- **One that is never settled stops counting after five minutes,** and cannot be settled then: the
+  send or the write fails and nothing happens. Settling takes the lock of the total too, so none
+  is kept just after another press counted it out.
+- **Only what surely did nothing is left out:** a send that failed for a reason other than
+  `sender_failed`, the line its status draws between `failed` and `unknown`.
+- **Before the send leaves** the total is read as it stands for that send: what counted when it
+  was pressed, itself included. Sends that wait together would otherwise refuse each other.
+- **Each unit is a sum of its own** (`unit`). 1,000 EUR and 1,000 DKK are never added up, so a
+  limit of 1,000 a day is 1,000 in each. The unit is the summed field's, fixed or from the row as
+  the press read it, and a send is asked about again in the unit it was pressed in. A count has none.
+- **A press counts once.** Its id finds its reservation again, for the same amount and unit only.
+  A record has no such id, so each write counts.
+- **What is left is shown by the same function** that counts (`action_total_used`), less from the cap that
+  Cerbos' plan leaves. It reserves nothing, so it is true when it is read and may be gone at the press.
+- **A total that cannot be read is an error, never 0,** and a send without a part in one is refused.
+
+`action_total` is in the backup with its rows. After a restore a total lacks what was pressed
+since that backup ([restore](../operations/backup-restore.md)).
+
+This stops being right when a total must reach further back than 31 days, since older rows are
+deleted, or when so many press at once on one total that they wait for its lock.
 
 ## What is kept
 

@@ -15,6 +15,7 @@ from testkit.cerbos import Cerbos
 from typer.testing import CliRunner
 from writes_support import write
 
+from metrics_book.assets import ASSETS
 from metrics_book.checks import cerbos
 from metrics_book.checks.cerbos import compile_access
 from metrics_book.cli import app
@@ -34,6 +35,7 @@ ROOT = Path(__file__).parents[4]
 QUESTIONS = ROOT / "apps/api/test/action-questions.json"
 EXAMPLE = ROOT / "examples/ecommerce/demo/refund_order"
 DK = ("--role", "support", "--attr", "markets=DK, SE")
+PERSON = 'P.attr.principal_kind == "person"'
 OPEN = ("--row", "status=open", "--row", "orders.country=DK")
 
 type Can = Callable[..., tuple[int, dict[str, Any]]]
@@ -71,6 +73,16 @@ def edit(root: Path, path: str, old: str, new: str) -> None:
     (root / path).write_text(text.replace(old, new))
 
 
+def add_total(
+    root: Path, total: str = "{sum: amount, per: person, within: 1d}"
+) -> None:
+    edit(root, ACTION, "decide_on: {", f"totals: {{refunded: {total}}}\ndecide_on: {{")
+    edit(root, ACTION, "fields: [amount],", "fields: [amount], totals: [refunded],")
+    limit = "- expr: R.attr.fields.amount <= 1000.0"
+    total_limit = "- expr: R.attr.totals.refunded <= 5000.0"
+    edit(root, POLICY, limit, f"{limit}\n              {total_limit}")
+
+
 def problems(root: Path) -> list[Problem]:
     return check_writes(root / "semantic", read_repo(root / "semantic"))
 
@@ -92,7 +104,12 @@ def test_it_asks_the_questions_the_api_asks(case: dict[str, Any]) -> None:
     )
     assert run_question(case["action"], asker) == case["run"]
     asked = submit_question(
-        case["action"], case["does"], asker, case["typed"], case["row"]
+        case["action"],
+        case["does"],
+        asker,
+        case["typed"],
+        case["row"],
+        case.get("totals", {}),
     )
     assert asked == case["submit"]
 
@@ -120,12 +137,96 @@ def test_the_row_decides_too(refund: Path, can: Can, row: tuple[str, str]) -> No
     assert (no["allowed"], codes(no)) == (False, ["actions.refused"])
 
 
+def test_a_total_is_asked_with_this_press_in_it(refund: Path, can: Can) -> None:
+    add_total(refund)
+    press = (*DK, *OPEN, "--field", "amount=0.2")
+    code, yes = can(*press, "--total", "refunded=4999.8")
+    assert (code, yes["allowed"], yes["decided_by"]) == (0, True, "policy")
+    # Exactly the limit, where floats would add up to a little more or less.
+    assert yes["questions"][1]["resource"]["attr"]["totals"] == {"refunded": 5000.0}
+    assert "what counts in each total by now" in yes["not_asked"]
+    code, no = can(*press, "--total", "refunded=4999.81")
+    assert (code, no["allowed"], codes(no)) == (1, False, ["actions.refused"])
+
+
+def test_a_total_nobody_gave_is_missing(refund: Path, can: Can) -> None:
+    add_total(refund)
+    code, no = can(*DK, *OPEN, "--field", "amount=1")
+    assert (code, no["allowed"]) == (1, None)
+    assert no["missing"] == ["--total refunded=<sum before this press>"]
+
+
+def test_a_total_may_count(refund: Path, can: Can) -> None:
+    add_total(refund, "{count: true, per: everyone, within: 24h}")
+    press = (*DK, *OPEN, "--field", "amount=900")
+    _, yes = can(*press, "--total", "refunded=4999")
+    assert yes["allowed"] is True
+    _, no = can(*press, "--total", "refunded=5000")
+    assert no["allowed"] is False
+
+
 def test_a_role_the_action_does_not_list_is_refused_first(
     refund: Path, can: Can
 ) -> None:
     code, no = can("--role", "viewer")
     assert (code, no["allowed"], no["decided_by"]) == (1, False, "roles")
     assert codes(no) == ["actions.refused"]
+
+
+def test_everyone_is_any_person_and_no_service_account(refund: Path, can: Can) -> None:
+    shared = refund / "access/policies/actions.yaml"
+    shared.write_text((ASSETS / "project/access/policies/actions.yaml").read_text())
+    edit(refund, ACTION, "roles: [support]", "roles: everyone")
+    edit(refund, POLICY, "roles: [support]", 'roles: ["*"]')
+    visitor = ("--role", "visitor", "--attr", "markets=DK", *OPEN)
+
+    code, yes = can(*visitor, "--field", "amount=800")
+    assert (code, yes["allowed"], yes["decided_by"]) == (0, True, "policy")
+    code, no = can(*visitor, "--field", "amount=1200")
+    assert (code, no["allowed"], no["decided_by"]) == (1, False, "policy")
+
+    # Whatever the project made of the shared policy.
+    for person in ('P.attr.principal_kind == "person"', "1 == 1"):
+        edit(refund, "access/policies/actions.yaml", PERSON, person)
+        code, no = can(*visitor, "--field", "amount=800", "--service-account")
+        assert (code, no["allowed"], no["decided_by"]) == (1, False, "roles")
+        assert "never a service account" in no["refusals"][0]["rule"]
+
+
+def test_everyone_without_the_line_of_the_shared_policy_is_nobody(
+    refund: Path, can: Can
+) -> None:
+    text = (ASSETS / "project/access/policies/actions.yaml").read_text()
+    shared = refund / "access/policies/actions.yaml"
+    shared.write_text("".join(text.partition("P.roles)\n")[:2]))
+    edit(refund, ACTION, "roles: [support]", "roles: everyone")
+    for role in ("visitor", "everyone"):
+        code, no = can("--role", role, *OPEN, "--field", "amount=800")
+        assert (code, no["allowed"], no["decided_by"]) == (1, False, "roles")
+        assert no["refusals"][0]["suggestion"].startswith("Add under rules: ")
+
+
+@pytest.mark.parametrize("on_a_record", [False, True])
+def test_everyone_where_the_api_would_not_start_is_no_yes(
+    refund: Path, monkeypatch: pytest.MonkeyPatch, on_a_record: bool
+) -> None:
+    def started(*_: object) -> None:
+        raise AssertionError("Cerbos was started")
+
+    monkeypatch.setattr("metrics_book.action_answers.compile_folder", started)
+    action = yaml.safe_load((refund / ACTION).read_text())
+    del action["decide_on"], action["policy"]
+    if on_a_record:
+        action["target"] = {"records": "customer_note"}
+    write(refund, ACTION, {**action, "roles": "everyone"})
+    code, refused = ask("--role", "support", "--field", "amount=1")
+    assert (code, codes(refused)) == (1, ["actions.everyone_invalid"])
+    # The same words as mb check has for it.
+    [said] = [
+        each for each in problems(refund) if each.code == "actions.everyone_invalid"
+    ]
+    assert refused["refusals"][0]["rule"] == said.rule
+    assert refused["refusals"][0]["suggestion"] == said.suggestion
 
 
 def test_a_missing_value_is_said_to_be_missing(refund: Path, can: Can) -> None:
@@ -424,6 +525,20 @@ def test_a_new_policy_passes_once_an_action_names_it(
     assert problems(refund) == []
 
 
+def test_a_new_policy_for_everyone_is_for_any_role(refund: Path) -> None:
+    edit(refund, ACTION, "roles: [support]", "roles: everyone")
+    (refund / POLICY).unlink()
+    (refund / SUITE).unlink()
+    new("refund")
+    policy = yaml.safe_load((refund / POLICY).read_text())["resourcePolicy"]
+    assert [rule["roles"] for rule in policy["rules"]] == [["*"]]
+    # Tested with the question the api asks, where the word is no list.
+    suite = yaml.safe_load((refund / SUITE).read_text())
+    assert {each["attr"]["roles"] for each in suite["resources"].values()} == {
+        "everyone"
+    }
+
+
 @pytest.mark.parametrize(
     "option", ["late: by a day", "late #1", "late \U0001f600", "it's", 'a "b" \\ c']
 )
@@ -492,3 +607,18 @@ def test_the_refund_example_answers_as_its_readme_says(example: Path, can: Can) 
         "paid_in_own_market_up_to_the_limit",
     )
     assert can("--role", "support_lead", *given, action="refund_order")[0] == 0
+
+
+def test_a_row_that_says_no_unit_is_refused_though_the_policy_allows_it(
+    refund: Path, can: Can
+) -> None:
+    edit(refund, ACTION, "unit: EUR", "unit: {column: country}")
+    guarded = 'P.id != "" || R.attr.row.country == ""'
+    edit(refund, POLICY, "R.attr.row.country in P.attr.markets", guarded)
+    given = ("--role", "support", "--row", "status=open", "--field", "amount=1")
+    _, no = can(*given, "--id", "u1", "--row", "country=")
+    assert (no["allowed"], codes(no)) == (False, ["actions.refused"])
+    assert "says nothing" in no["refusals"][0]["rule"]
+    _, yes = can(*given, "--id", "u1", "--row", "country= dk ")
+    assert yes["allowed"] is True
+    assert yes["questions"][1]["resource"]["attr"]["row"]["country"] == "DK"

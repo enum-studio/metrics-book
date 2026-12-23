@@ -1650,7 +1650,8 @@ file and grants no read or write operation.
   next load and tries the script again on the one after; after two such starts in a
   row ours stands for a day. A loop that starts later, in a handler, freezes that tab each time.
   Where the brand pins a font, a request inside its package folder may also carry any
-  path or query to the CDN, whose logs the script's author does not read. Tests: `shell/nav-frame/mount_security_test.ts`,
+  path or query to the CDN, whose logs the script's author does not read. Tests:
+  `reports/nav-host_security_test.ts`, `shell/nav-frame/mount_security_test.ts`,
   `shell/nav-frame/frame_security_test.ts`, `shell/nav-frame/own_security_test.tsx`.
   The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
@@ -11528,7 +11529,8 @@ Extends "Period records and budget owners". The design is
   `budget-owners_security_test.ts` proves the allowed and refused roles on real
   Cerbos, and the project's policy tests pin them. The audit row names the role
   that matched.
-- **Running the action.** An action runs for the roles its file names. With
+- **Running the action.** An action on a record runs for the roles its file
+  names; `roles: everyone` is only for one on a connection. With
   `owners: true` the build adds the owner roles of the type's metrics to that
   one action; no other action on the type changes, so one kept for admin stays
   with admin. The record write still decides each metric. `can_set` in the
@@ -12380,7 +12382,8 @@ Tests:
 request body cap and the admin and curation cross-site guard, and admits no
 impersonated write. Definitions remain in git. The deployed action catalog
 supplies roles and target; caller input cannot select either. Admin and
-service accounts need a role listed by the action like everyone else.
+service accounts need a role listed by the action like everyone else. With
+`roles: everyone` any signed-in person may ask and no service account may.
 
 The service and the records reader use the same `recordDatasets` function.
 An entity type requires query permission on every dataset containing its
@@ -12588,7 +12591,25 @@ a policy of `resource: action` elsewhere that has a rule on it or a version of i
 a condition that hides which value it reads. A batch with `replace` is refused for such an
 action, since the policy is not asked about the budgets it would hide.
 
-A send of such an action, or of one with a `within` field, carries `needs_release`.
+**`roles: everyone` widens `run` to every signed-in person, and to nothing else.** It is for an
+action on a connection with a policy of its own, which then decides alone: `mb check` refuses it
+elsewhere (`actions.everyone_invalid`), and the api does not start on such a catalog. The danger
+is a caller who is no person, or a role that passes for the word. The word travels as text where
+other actions have a list, so a role named `everyone`, from an assignment or a declaration,
+matches nothing. The authorizer answers no for a service account, a visitor and a channel before
+Cerbos is asked, for `run`, `submit` and the plan behind the limits shown, so a shared policy
+that forgot `principal_kind` opens nothing. The buttons, the press, the dry run, the limits and
+the release all ask through it. A person without a role is not signed in, so suspension and
+removal refuse as before. The dataset, the row and `within` are asked as for any action. What
+remains: whoever may sign in may try, so a policy that is too wide is too wide for all of them,
+and it is the reviewed file to read. `mb check` refuses one that still has the sentence
+`mb access policies new` wrote, and one with no test that refuses a person. With a total that is
+`per: everyone`, anyone who can sign in can also see the shared sum, and hold it for a moment by
+pressing large amounts that their policy refuses. A `max:` on the summed field bounds what one
+press holds, the action allowance bounds how often, and `mb check` warns about the pair
+(`actions.everyone_total`). Proof: `services/action-everyone_security_test.ts`.
+
+A send of an action with `policy`, or of one with a `within` field, carries `needs_release`.
 `api_rw` can no longer call the enqueue that leaves the flag out, only a plain `false`
 clears it, and a repeated press does not change it. `action_send_take` keeps such a send
 pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, cannot give
@@ -12608,6 +12629,93 @@ handler runs; a send queued before the deployment that adds a policy to its acti
 an api that is taken over can release what it could also have queued.
 Proof: `services/action-release_security_test.ts`, `action_lane_security_test.py` and,
 over a whole stack's logs, `test_a_decided_action_leaves_no_value_in_any_log`.
+
+**A running total is held by the database, over every door.** For an action with `totals`, the api
+calls `action_total_reserve` after the row is found and before Cerbos is asked. Under one advisory
+lock for each total, and for each person where it is theirs, it adds the amount and returns the
+sum, so of two presses at once the second sees the first. `action_total_settle` keeps the
+reservation in the transaction that queues the send or writes the record, or fails that
+transaction. It takes the same lock, and refuses a reservation older than five minutes, one that
+another send holds and, for a send, one of another press, person or action. Both refuse any
+isolation but read committed, which could not see the press before. `api_rw` has no right on the
+table, only these functions, and cannot delete what was settled. What counts is everything but a
+send that surely failed. A batch is reserved whole before the policy is asked about its first item,
+and after every item passed the checks that need no total: the right to run, the values and the row.
+A sum is of one unit: the summed field's own, or the column of the row the press was decided with,
+trimmed and in capitals, and never something typed. So no amount is added to one in another currency,
+and a row that says no unit is refused before anything counts. What this leaves: each currency a
+person can reach gives them the whole limit once more, unless the policy names one for each.
+An amount below 0 or that is no number is refused, a total that cannot be read decides nothing, and
+a send without a part in a total its action has now is refused at the release, and so is one that
+holds another unit or amount there than its action would count for it now. The audit row names
+the totals, never an amount. What remains: an api that is taken over can leave the reservation out, as
+it can queue a send without asking. Somebody who may run an action with `per: everyone` can hold
+others up: each of their presses counts while it is decided, a batch while the policy is asked about
+each of up to 400 items and they are written, and any of them for five minutes after a crash of the
+api. The action allowance bounds how often. They can also work out the shared sum: `GET /api/v1/actions/{name}` with a row tells what is left
+of a plain cap and the cap, and so do dry runs,
+which are decided with the total in them and reserve nothing. A read (`does: read`) that failed with
+its answer lost, too large or unreadable ends as failed, so it does not count toward a `count` total
+although the service may have been asked. A person with two accounts has two totals. A deployment that makes a total sum
+another field in the same unit leaves what earlier presses added of the first field in it, until
+`within` has passed, and a waiting send in which both fields hold the same number still leaves. The
+presses are found by action, total and unit, so a deployment that turns a count into a sum or back,
+changes a fixed unit, or renames the action or the total finds none of the earlier ones, and somebody
+who used up their day starts a fresh one. `mb check` warns about it on the branch that does so
+(`actions.total_restarts`), where git has the branch it merges into; nothing holds it back. After a restore
+a total lacks what was pressed since the backup, and migration 0159 down and up again empties every
+total.
+Proof: `services/action-totals_security_test.ts`.
+
+**What a person may do is shown before they try, and never decided there.**
+`GET /api/v1/actions/{name}` takes the credentials of the POST and counts in the same
+allowance. It asks `run` and `query` first, so a hidden or unknown action, a dataset they may
+not query and a row they may not see answer like a missing one. So does a failure to look up
+its datasets, and a NUL in `metric` or `entity_key` is refused before the name is looked at.
+Whoever may run an action on a metric is told when they left the metric out. While Cerbos is down an
+unknown name gets the same 503 as a known one. Then Cerbos plans `submit` of the action's
+own policy (`PlanResources`) with the person, door and action of the real question and the
+fields left open. With `entity_key` the row's columns are read as the person, through the
+governed query of a press, with its audit row and masks. The danger is a number that is too
+high, so four things hold it. Only a plain comparison, or the loosest of upper bounds on one
+field alone, is read (`access/plan-limits.ts`), and a field that stands anywhere else in the
+condition gets none. Nothing at all is stated where a value of the person is left open, since they
+lack it, or where the policy reads what a write to a record does. Listed values are held to every
+other limit of their field. Before a number is given, `submit` is asked at it and one step past it,
+and a reading that Cerbos does not confirm states nothing. Where an `or`, a function or an
+open column leaves more rules, only the step past it can prove a number, and the answer says that
+more rules apply. A column that is empty or masked for the person leaves no number at all,
+and neither does a row whose unit is no text. A field with `within` adds that more rules apply, or that
+nothing passes for a person who was given no such value. The
+answer tells a person the policy's own limits on them, and that a column exists that the policy
+reads; it holds no value of a masked column. The audit row (`limits`) names the policy, the fields and the
+columns. `submit` with the real values still decides each press.
+What is left of a running total is shown the same way. The plan leaves the total open, and only an
+upper bound on it that must hold is its cap; one that stands anywhere else leaves no number for it
+or for the field it sums. Cerbos is asked with the total at the cap and one step past it. The sum is
+read by `action_total_used`, the function a press counts with, in the unit of the row or of the
+field, after every decision that could hide the action and never where a row is hidden. It
+reserves nothing. The answer tells a caller their own sum and, for `per: everyone`, everyone's
+together, never whose it is. A shared total is told only beside a named row, where the action starts
+from one: before that nobody knows whether the caller could press at all, so they get its cap and not
+what is left. `mb actions show` without a row does the same. An action that starts from no row has none
+to name, and tells it to whoever may run it and whom the policy does not refuse outright.
+Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
+`services/action-release_security_test.ts`.
+
+**A number counts what its row says.** A field's `unit` may be a column of the row, such as
+its currency. It is read with the row, never from what is typed, and a row that says none
+refuses the press after the policy's yes. The send keeps the unit of each number the policy
+decided on, by field and a fixed one too (`decided_units`), and the release ends one that counts
+something else by then, because its row or a deployed action says so: a policy that allows 1,000 of
+either would not notice. `api_rw` can no longer call the enqueue that leaves it out. What remains: whoever can
+change that column chooses what a limit counts. `mb check` warns where a role of the action may
+write a field of that name on a record type of the same model, and does not see a column that
+got another name on its way through the warehouse. The policy meets the unit trimmed and in capitals,
+so `!= "dkk"` would always hold: `mb check` refuses such text beside `==`, `!=` or `in`, and does not
+see one that reaches the column through a variable or a function. A press does not carry the unit its sender was
+shown, so a row whose unit changed between reading the limits and pressing is decided in its new
+unit. The `confirm` value of a delete leaves the unit out too.
 
 **What is typed is held to what was given.** For a field with `within`, the api
 refuses a value that is not among the person's assigned values, before anything

@@ -82,6 +82,7 @@ def test_every_schema_is_a_valid_json_schema() -> None:
 
     assert names == [
         "action.schema.json",
+        "action_test.schema.json",
         "alert.schema.json",
         "anonymous.schema.json",
         "app.schema.json",

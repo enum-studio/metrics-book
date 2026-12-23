@@ -5,7 +5,6 @@
  * query, no export and no record call: `mountReport` is not used for that
  * reason (`mount_security_test.ts`).
  */
-import { createHost, type Plugin } from "@holistics/anfra-sdk/host";
 import {
   HEARD_PRESSES,
   handKey,
@@ -13,7 +12,7 @@ import {
   pressIn,
 } from "../../pages/blocks/custom/bridge";
 import { frameHead, type FrameLook } from "../../pages/blocks/custom/look";
-import { reportTheme } from "../../reports/frame-theme";
+import type { Plugin } from "../../reports/host";
 import {
   ARIA_CURRENT,
   type NavEntry,
@@ -21,7 +20,6 @@ import {
   type NavTool,
   TOOL_IDS,
 } from "../nav-contract/types";
-import type { Theme } from "../theme";
 
 /** The object a script draws, `Anfra.nav`. */
 export type FrameNav = NavObject & {
@@ -497,63 +495,4 @@ export function navDocument(script: string, look: FrameLook): string {
   // after the frame has said it starts, so that word is out before a script
   // that never returns.
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy(look)}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); setTimeout(() => {const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);});})()</script></body></html>`;
-}
-
-/** The SDK takes no host without a plugin of this name. This one answers nothing. */
-const NO_DATA: Plugin = { name: "core", version: "1.0.0", host: { calls: {} } };
-
-export function mountNav(
-  /** The page's own frame, loaded from /nav-frame. */
-  outer: HTMLIFrameElement,
-  body: HTMLElement,
-  /** `navDocument`, with the project's own fonts written into it. */
-  definition: string,
-  scheme: Theme,
-  first: FrameContent,
-  asked: NavFrameHost,
-) {
-  const doc = body.ownerDocument;
-  doc.documentElement.style.cssText = "height:100%;margin:0";
-  body.style.cssText = "height:100%;margin:0";
-  const { plugin, send } = navPlugin(first, asked, outer);
-  const host = createHost({
-    plugins: [NO_DATA, plugin],
-    captureConsole: false,
-    theme: reportTheme(scheme),
-  });
-  const mounted = host.mount({
-    container: body,
-    definition,
-    datasets: {},
-    user: {
-      id: 0,
-      name: "Viewer",
-      email: "",
-      role: "",
-      timezone: "UTC",
-      permissions: { canViewGeneratedSql: false, canExportData: false },
-    },
-    title: "Navigation",
-  });
-  const { frame } = mounted;
-  frame.style.cssText = "display:block;width:100%;height:100%;border:0";
-  // Named for a screen reader without a tooltip over the whole navigation.
-  frame.setAttribute("aria-label", "Navigation");
-  frame.removeAttribute("title");
-  // A frame shows the ground behind it only in the scheme of the page around it.
-  const paint = (next: Theme) => {
-    doc.documentElement.style.colorScheme = next;
-  };
-  paint(scheme);
-  return {
-    frame,
-    send,
-    setTheme(next: Theme) {
-      paint(next);
-      host.setTheme(reportTheme(next));
-    },
-    unmount() {
-      mounted.unmount();
-    },
-  };
 }

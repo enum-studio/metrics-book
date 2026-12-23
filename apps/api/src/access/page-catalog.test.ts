@@ -200,6 +200,13 @@ it("serves every kind of action, with what it does and may call", () => {
   };
   try {
     const nothing = { starts_from: "nothing" };
+    const price = { name: "price", type: "number", min: 0, required: true };
+    const counted = {
+      fields: [price],
+      policy: "refund",
+      decide_on: { totals: ["refunded"] },
+      totals: { refunded: { sum: "price", per: "person", within: "31d" } },
+    };
     const limits = {
       timeout_seconds: 600,
       calls: 100,
@@ -264,6 +271,12 @@ it("serves every kind of action, with what it does and may call", () => {
             row: [`${base.entity.split(".")[0] ?? ""}.status`],
           },
         },
+        {
+          name: "counted",
+          ...base,
+          ...counted,
+        },
+        { name: "for_all", ...base, roles: "everyone", policy: "refund" },
       ],
       [
         { operation: "categories", method: "GET", path: "/categories" },
@@ -281,7 +294,11 @@ it("serves every kind of action, with what it does and may call", () => {
       "handled_by_two",
       "narrowed",
       "decided",
+      "counted",
+      "for_all",
     ]);
+    // The word, and not a list with a role of that name.
+    expect(served.actions.at(-1)?.roles).toBe("everyone");
     expect(served.actions[1]).toEqual({
       name: "removes",
       ...base,
@@ -306,11 +323,45 @@ it("serves every kind of action, with what it does and may call", () => {
       { ...base, does: "update" },
       { ...base, does: "purge" },
       { ...base, starts_from: "a row" },
+      // For everyone, with nothing to decide, or as who may write a record type.
+      { ...base, roles: "everyone" },
+      {
+        ...base,
+        roles: "everyone",
+        policy: "refund",
+        target: { records: "note" },
+      },
+      { ...base, roles: "support", policy: "refund" },
       // A policy whose question would be short of what it decides on.
       { ...base, policy: "default" },
       { ...base, policy: "Refund" },
       { ...base, decide_on: {} },
       { ...base, policy: "refund", decide_on: { totals: ["refunded"] } },
+      // A total that would limit nothing, or could be taken from.
+      { ...base, ...counted, policy: undefined, decide_on: undefined },
+      { ...base, ...counted, decide_on: { fields: ["price"] } },
+      { ...base, ...counted, decide_on: { totals: ["times"] } },
+      { ...base, policy: "refund", totals: {} },
+      { ...base, ...counted, fields: [{ ...price, min: -1 }] },
+      { ...base, ...counted, fields: [{ ...price, min: undefined }] },
+      { ...base, ...counted, fields: [{ ...price, required: false }] },
+      { ...base, ...counted, fields: [{ ...price, type: "text" }] },
+      ...[
+        { sum: "unknown", per: "person", within: "1d" },
+        { sum: "price", count: true, per: "person", within: "1d" },
+        { per: "person", within: "1d" },
+        { count: false, per: "person", within: "1d" },
+        { count: true, per: "team", within: "1d" },
+        { count: true, per: "person", within: "32d" },
+        { count: true, per: "person", within: "745h" },
+        { count: true, per: "person", within: "0h" },
+        { count: true, per: "person", within: "30m" },
+      ].map((refunded) => ({
+        ...base,
+        ...counted,
+        decide_on: { totals: ["refunded"] },
+        totals: { refunded },
+      })),
       { ...base, policy: "refund", decide_on: { fields: ["unknown"] } },
       { ...base, policy: "refund", decide_on: { row: ["other_model.status"] } },
       {

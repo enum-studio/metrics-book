@@ -7,15 +7,19 @@ from pathlib import Path
 import pytest
 import yaml
 from action_policy_support import ACTION, POLICY, SUITE, write_refund
-from writes_support import write
+from typer.testing import CliRunner
+from writes_support import declarations, write
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.semantic import is_semantic_input
+from metrics_book.cli import app
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project.action_policies import tested_answers
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.writes import check_writes
+
+SHARED = "access/policies/actions.yaml"
 
 
 @pytest.fixture
@@ -95,6 +99,29 @@ def test_a_policy_that_is_named_exists(refund: Path) -> None:
             'R.attr.row.status == "open"',
             """'""\"a" + R.attr.row.owner == ""\"b""\"'""",
             '"""',
+        ),
+        # A person's value read by an index or whole names no value either, and
+        # `mb actions can` would answer as for somebody without it.
+        (
+            "R.attr.row.country in P.attr.markets",
+            'R.attr.row.country in P.attr["markets"]',
+            "P.attr",
+        ),
+        ("R.attr.row.country in P.attr.markets", '"markets" in P.attr', "P.attr"),
+        (
+            "R.attr.row.country in P.attr.markets",
+            'R.attr.row.country in P["attr"].markets',
+            "P",
+        ),
+        (
+            "R.attr.row.country in P.attr.markets",
+            'R.attr.row.country in request.principal.attr["markets"]',
+            "request.principal.attr",
+        ),
+        (
+            "R.attr.row.country in P.attr.markets",
+            "R.attr.row.country in .P.attr.markets",
+            "in .P",
         ),
         ("  version: refund\n", "  version: refund\n  scope: shop\n", "shop"),
         ("resourcePolicy:\n", "disabled: true\nresourcePolicy:\n", "True"),
@@ -207,6 +234,141 @@ def test_what_is_listed_is_read(refund: Path) -> None:
         """- expr: '"R.attr.fields.amount" != "" // R.attr.fields.amount'""",
     )
     assert codes(refund) == [("actions.decide_on_unused", "amount")]
+
+
+SUM = "{sum: amount, per: person, within: 1d}"
+
+
+def with_total(root: Path, total: str = SUM, listed: str = "refunded") -> None:
+    limit = "- expr: R.attr.fields.amount <= 1000.0"
+    more = f"{limit}\n              - expr: R.attr.totals.refunded <= 5000.0"
+    edit(root, POLICY, limit, more)
+    edit(root, ACTION, "fields: [amount],", f"fields: [amount], totals: [{listed}],")
+    edit(root, ACTION, "decide_on: {", f"totals: {{refunded: {total}}}\ndecide_on: {{")
+
+
+@pytest.mark.parametrize(
+    "total",
+    [SUM, "{count: true, per: everyone, within: 744h}", SUM.replace("1d", "31d")],
+)
+def test_a_total_that_the_policy_reads_passes(refund: Path, total: str) -> None:
+    with_total(refund, total)
+    assert found(refund) == []
+
+
+def test_the_catalog_carries_totals_as_written(refund: Path) -> None:
+    # Names that mean something else in a page.
+    names = ["refunded", "settings", "ignores", "text", "split_by"]
+    count = {"count": True, "per": "everyone", "within": "24h"}
+    totals = {name: count for name in names}
+    listed = ", ".join(names)
+    edit(refund, ACTION, "fields: [amount],", f"fields: [amount], totals: [{listed}],")
+    edit(refund, ACTION, "decide_on: {", f"totals: {json.dumps(totals)}\ndecide_on: {{")
+    catalog = json.loads(page_catalog_json(refund))["actions"]
+    [action] = [each for each in catalog if each["name"] == "refund"]
+    assert action["totals"] == totals
+    assert action["decide_on"]["totals"] == names
+
+
+def test_a_total_is_declared_listed_and_read(refund: Path) -> None:
+    with_total(refund)
+    edit(refund, ACTION, ", totals: [refunded]", "")
+    assert codes(refund) == [("actions.decide_on_missing", "refunded")]
+    edit(refund, ACTION, "fields: [amount],", "fields: [amount], totals: [refundet],")
+    assert sorted(codes(refund), key=str) == [
+        ("actions.decide_on_missing", "refunded"),
+        ("actions.decide_on_unused", "refundet"),
+        ("actions.total_invalid", "refundet"),
+    ]
+    edit(refund, ACTION, "refundet", "refunded")
+    edit(refund, POLICY, "R.attr.totals.refunded <= 5000.0", "P.id != R.id")
+    assert codes(refund) == [("actions.decide_on_unused", "refunded")]
+
+
+def test_a_total_the_action_does_not_have_is_not_read(refund: Path) -> None:
+    edit(refund, POLICY, "R.attr.fields.amount <= 1000.0", "R.attr.totals.all <= 5.0")
+    assert ("actions.decide_on_missing", "all") in codes(refund)
+
+
+def test_the_totals_are_not_read_as_a_whole(refund: Path) -> None:
+    with_total(refund)
+    edit(refund, POLICY, "R.attr.totals.refunded <= 5000.0", "size(R.attr.totals) > 0")
+    assert ("actions.policy_invalid", "R.attr.totals") in codes(refund)
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("min: 0, required: true", "required: true"),
+        ("min: 0, required: true", "min: -1, required: true"),
+        ("min: 0, required: true", "min: 0"),
+        ("min: 0, required: true", "min: 0, required: false"),
+        ("sum: amount", "sum: amounts"),
+    ],
+)
+def test_nothing_typed_can_lower_a_total(refund: Path, old: str, new: str) -> None:
+    with_total(refund)
+    edit(refund, ACTION, old, new)
+    assert "actions.total_invalid" in [code for code, _ in codes(refund)]
+
+
+@pytest.mark.parametrize(
+    "total",
+    [
+        "{per: person, within: 1d}",
+        "{sum: amount, count: true, per: person, within: 1d}",
+        "{count: false, per: person, within: 1d}",
+        "{sum: amount, per: team, within: 1d}",
+        "{sum: amount, per: person}",
+        "{sum: amount, within: 1d}",
+        "{sum: amount, per: person, within: 32d}",
+        "{sum: amount, per: person, within: 745h}",
+        "{sum: amount, per: person, within: 0d}",
+        "{sum: amount, per: person, within: 30m}",
+    ],
+)
+def test_the_schema_holds_a_total_to_its_form(refund: Path, total: str) -> None:
+    with_total(refund, total)
+    assert "actions.invalid" in [code for code, _ in codes(refund)]
+
+
+def test_a_number_that_a_total_sums_has_a_unit(refund: Path) -> None:
+    with_total(refund)
+    # The policy reads the sum alone, so no rule about the number itself asks for one.
+    edit(refund, POLICY, "- expr: R.attr.fields.amount <= 1000.0\n              ", "")
+    edit(refund, ACTION, "fields: [amount], ", "")
+    assert found(refund) == []
+    edit(refund, ACTION, "required: true, unit: EUR", "required: true")
+    assert codes(refund) == [("actions.unit_missing", "missing")]
+
+
+def test_a_total_needs_a_policy(refund: Path) -> None:
+    edit(refund, ACTION, "policy: refund\n", f"totals: {{refunded: {SUM}}}\n")
+    edit(
+        refund,
+        ACTION,
+        "decide_on: {fields: [amount], row: [orders.status, orders.country]}\n",
+        "",
+    )
+    assert "actions.invalid" in [code for code, _ in codes(refund)]
+
+
+def test_budgets_sent_together_are_warned_about_without_a_total(refund: Path) -> None:
+    edit(refund, ACTION, "{connection: crm, operation: refund}", "{records: budget}")
+
+    def warnings() -> list[object]:
+        return [
+            problem.value
+            for problem in found(refund)
+            if (problem.code, problem.severity)
+            == ("actions.batch_unlimited", "warning")
+        ]
+
+    edit(refund, ACTION, ", row: [orders.status, orders.country]", "")
+    assert warnings() == ["amount"]
+    edit(refund, ACTION, "{fields: [amount]", "{fields: [amount], totals: [refunded]")
+    edit(refund, ACTION, "decide_on: {", f"totals: {{refunded: {SUM}}}\ndecide_on: {{")
+    assert warnings() == []
 
 
 LEAST = "R.attr.fields.amount >= P.attr.lowest"
@@ -496,3 +658,354 @@ def test_cerbos_keeps_no_decision_log(config: Path) -> None:
 def test_a_row_is_read_only_where_its_model_has_a_primary_key(refund: Path) -> None:
     edit(refund, "semantic/models/orders.model.aml", "    primary_key: true\n", "")
     assert ("actions.invalid", ["orders.status", "orders.country"]) in codes(refund)
+
+
+UNIT = "required: true, unit: EUR"
+BY_ROW = "required: true, unit: {column: currency}"
+CURRENCY = """  dimension currency {
+    type: 'text'
+    definition: @sql {{ #SOURCE.currency }};;
+  }
+}
+"""
+
+
+@pytest.fixture
+def by_row(refund: Path) -> Path:
+    """The refund, where each order says its currency."""
+    model = refund / "semantic/models/orders.model.aml"
+    model.write_text(model.read_text().rstrip().removesuffix("}") + CURRENCY)
+    edit(refund, ACTION, UNIT, BY_ROW)
+    edit(refund, ACTION, "orders.country]", "orders.country, orders.currency]")
+    edit(
+        refund,
+        POLICY,
+        'R.attr.row.status == "open"',
+        'R.attr.row.status == "open" && R.attr.row.currency in ["DKK", "EUR"]',
+    )
+    return refund
+
+
+def test_a_number_a_policy_decides_on_has_a_unit(refund: Path) -> None:
+    edit(refund, ACTION, UNIT, "required: true")
+    assert codes(refund) == [("actions.unit_missing", "missing")]
+
+
+@pytest.mark.parametrize("unit", ["count", "duration", "DKK"])
+def test_a_unit_is_a_word_of_a_metric_or_a_currency(refund: Path, unit: str) -> None:
+    edit(refund, ACTION, UNIT, f"required: true, unit: {unit}")
+    assert found(refund) == []
+
+
+@pytest.mark.parametrize(
+    "unit,suggested",
+    [
+        ("money", "unit: EUR"),
+        ("eur", "EUR"),
+        ("counts", "count"),
+        ("XXY", "EUR"),
+    ],
+)
+def test_another_unit_is_refused_with_one_that_would_pass(
+    refund: Path, unit: str, suggested: str
+) -> None:
+    edit(refund, ACTION, UNIT, f"required: true, unit: {unit}")
+    [problem] = found(refund)
+    assert (problem.code, problem.value) == ("actions.unit_unknown", unit)
+    assert suggested in problem.suggestion
+
+
+def test_only_a_number_has_a_unit(refund: Path) -> None:
+    edit(
+        refund,
+        ACTION,
+        "fields:\n",
+        "fields:\n  - {name: paid, type: bool, unit: EUR}\n",
+    )
+    assert [code for code, _ in codes(refund)] == ["actions.invalid"]
+
+
+def test_the_row_may_say_the_unit(by_row: Path) -> None:
+    assert found(by_row) == []
+    catalog = json.loads(page_catalog_json(by_row))["actions"]
+    [refund] = [each for each in catalog if each["name"] == "refund"]
+    assert refund["fields"][0]["unit"] == {"column": "currency"}
+
+
+IN = 'R.attr.row.currency in ["DKK", "EUR"]'
+
+
+@pytest.mark.parametrize(
+    "rule,value,right",
+    [
+        ('R.attr.row.currency != "dkk"', "dkk", "DKK"),
+        ('R.attr.row.currency == " EUR"', " EUR", "EUR"),
+        ("'eur' == request.resource.attr.row.currency", "eur", "EUR"),
+        ('!((R.attr.row . currency) == ("dkk"))', "dkk", "DKK"),
+        ('R.attr.row.currency in ["DKK", "eur"]', "eur", "EUR"),
+    ],
+)
+def test_a_unit_is_compared_with_the_form_the_policy_meets(
+    by_row: Path, rule: str, value: str, right: str
+) -> None:
+    edit(by_row, POLICY, IN, rule)
+    [problem] = found(by_row)
+    assert (problem.code, problem.value) == ("actions.unit_unknown", value)
+    assert f'Write "{right}"' in problem.suggestion
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        'R.attr.row.currency != "DKK"',
+        # Another column stands as the row writes it.
+        f'{IN} && R.attr.row.country != "dk"',
+        # Said, not compared, and changed before it is compared.
+        f"""{IN} && P.id != 'R.attr.row.currency == "dkk"'""",
+        'R.attr.row.currency.lowerAscii() == "dkk"',
+        'R.attr.row.currency == "dkk".upperAscii()',
+        'R.attr.row.currency + "x" != "dkkx"',
+    ],
+)
+def test_text_that_can_equal_a_unit_passes(by_row: Path, rule: str) -> None:
+    edit(by_row, POLICY, IN, rule)
+    assert found(by_row) == []
+
+
+def test_a_unit_is_never_a_field_somebody_types(by_row: Path) -> None:
+    edit(
+        by_row,
+        ACTION,
+        "fields:\n",
+        "fields:\n  - {name: chosen, type: choice, options: [EUR, DKK]}\n",
+    )
+    edit(by_row, ACTION, "{column: currency}", "{column: chosen}")
+    assert codes(by_row) == [("actions.unit_unknown", "chosen")]
+
+
+@pytest.mark.parametrize(
+    "roles,field,warned",
+    [
+        (["support"], "currency", True),
+        (["finance"], "currency", False),
+        (["support"], "comment", False),
+    ],
+)
+def test_a_role_that_may_write_the_unit_is_warned_about(
+    by_row: Path, roles: list[str], field: str, warned: bool
+) -> None:
+    fields = [{"name": field, "type": "text", "max": 100}]
+    about = {"entity": "orders.order_id", "fields": fields}
+    record = {**about, "key": "orders.order_id", "edit": "own"}
+    write(by_row, "records/order_detail.yml", record)
+    target = {"records": "order_detail"}
+    action = {**about, "label": "Set", "target": target, "roles": roles}
+    write(by_row, "actions/set_order_detail.yml", action)
+    problems = [each for each in found(by_row) if each.code.startswith("actions.unit")]
+    assert [(each.code, each.severity) for each in problems] == (
+        [("actions.unit_editable", "warning")] if warned else []
+    )
+
+
+@pytest.fixture
+def for_all(refund: Path) -> Path:
+    """The refund, with its policy as the only thing that decides."""
+    (refund / SHARED).write_text((ASSETS / "project" / SHARED).read_text())
+    edit(refund, ACTION, "roles: [support]", "roles: everyone")
+    edit(refund, POLICY, "roles: [support]", 'roles: ["*"]')
+    edit(
+        refund,
+        SUITE,
+        "{name: refund, roles: [support]",
+        "{name: refund, roles: everyone",
+    )
+    return refund
+
+
+def test_everyone_with_a_policy_passes_and_stays_a_word(for_all: Path) -> None:
+    assert found(for_all) == []
+    catalog = json.loads(page_catalog_json(for_all))["actions"]
+    # A list would be a role of that name.
+    assert {each["name"]: each["roles"] for each in catalog}["refund"] == "everyone"
+
+
+def test_everyone_needs_a_policy(for_all: Path) -> None:
+    text = (for_all / ACTION).read_text()
+    kept = [
+        line
+        for line in text.splitlines()
+        if not line.startswith(("policy:", "decide_on:"))
+    ]
+    (for_all / ACTION).write_text("\n".join(kept) + "\n")
+    [problem] = found(for_all)
+    assert (problem.code, problem.value) == ("actions.everyone_invalid", "everyone")
+    assert "has none" in str(problem.rule)
+    assert problem.severity == "error"
+
+
+@pytest.mark.parametrize("roles", ["[everyone]", "[everyone, support]"])
+def test_everyone_is_no_role_of_a_list(for_all: Path, roles: str) -> None:
+    edit(for_all, ACTION, "roles: everyone", f"roles: {roles}")
+    [problem] = found(for_all)
+    assert (problem.code, problem.severity) == ("actions.everyone_invalid", "error")
+    assert "Write roles: everyone" in str(problem.suggestion)
+
+
+def test_a_role_of_that_name_goes_on_without_a_policy(declared: Path) -> None:
+    action = declarations()["actions/create_task.yml"]
+    write(declared, "actions/create_task.yml", {**action, "roles": ["everyone"]})
+    assert [(each.code, each.severity) for each in found(declared)] == [
+        ("actions.everyone_invalid", "warning")
+    ]
+
+
+def test_another_word_is_no_role(for_all: Path) -> None:
+    edit(for_all, ACTION, "roles: everyone", "roles: support")
+    assert [problem.field for problem in found(for_all)] == ["roles"]
+
+
+def test_everyone_writes_no_record(for_all: Path) -> None:
+    name, action = next(
+        (path, each)
+        for path, each in declarations().items()
+        if path.startswith("actions/") and "records" in each["target"]
+    )
+    write(for_all, name, {**action, "roles": "everyone"})
+    assert ("actions.everyone_invalid", "everyone") in codes(for_all)
+
+
+def test_a_rule_for_a_role_named_everyone_is_named(for_all: Path) -> None:
+    edit(for_all, POLICY, 'roles: ["*"]', "roles: [everyone]")
+    assert codes(for_all) == [("actions.policy_invalid", "everyone")]
+
+
+def without_everyone(root: Path) -> None:
+    """The shared policy as a project had it before the word was there."""
+    text = (root / SHARED).read_text()
+    kept, marker, _ = text.partition("P.roles)\n")
+    assert marker
+    (root / SHARED).write_text(kept + marker)
+
+
+def test_a_shared_policy_without_the_line_is_named_with_it(for_all: Path) -> None:
+    without_everyone(for_all)
+    [problem] = found(for_all)
+    assert problem.code == "actions.everyone_closed"
+    assert problem.path == for_all / SHARED
+
+    # What it says to add is enough.
+    lines = str(problem.suggestion).removeprefix("Add under rules: ")
+    with (for_all / SHARED).open("a") as shared:
+        shared.write(f"    {lines}\n")
+    assert found(for_all) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('P.attr.principal_kind == "person"', "1 == 1"),
+        ('R.attr.roles == "everyone"', 'R.attr.roles == "anyone"'),
+        (
+            'P.attr.principal_kind == "person"',
+            '1 == 1 || P.attr.principal_kind == "person"',
+        ),
+    ],
+)
+def test_a_line_that_asks_something_else_is_not_the_line(
+    for_all: Path, old: str, new: str
+) -> None:
+    edit(for_all, SHARED, old, new)
+    assert codes(for_all) == [("actions.everyone_closed", "missing")]
+
+
+def test_a_project_without_the_word_keeps_its_shared_policy(refund: Path) -> None:
+    (refund / SHARED).write_text((ASSETS / "project" / SHARED).read_text())
+    without_everyone(refund)
+    assert found(refund) == []
+
+
+def test_a_rule_nobody_finished_is_refused_where_it_decides_alone(
+    refund: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (refund / SHARED).write_text((ASSETS / "project" / SHARED).read_text())
+    action = declarations()["actions/create_task.yml"]
+    open_to = {**action, "roles": "everyone", "policy": "open_task"}
+    write(refund, "actions/create_task.yml", open_to)
+    monkeypatch.chdir(refund)
+    made = CliRunner().invoke(app, ["access", "policies", "new", "open_task", "--json"])
+    assert made.exit_code == 0
+    assert "whoever may sign in passes it" in json.loads(made.stdout)["next"][0]
+    # It lets in every person, and its one refusal is of a service account.
+    problems = {each.code: each for each in found(refund)}
+    assert {code: each.severity for code, each in problems.items()} == {
+        "actions.policy_placeholder": "error",
+        "actions.policy_untested": "error",
+    }
+    assert "principal_kind: person" in str(
+        problems["actions.policy_untested"].suggestion
+    )
+
+    # The same files for a role: a warning, as before.
+    write(refund, "actions/create_task.yml", {**open_to, "roles": ["sales_viewer"]})
+    assert [(each.code, each.severity) for each in found(refund)] == [
+        ("actions.policy_placeholder", "warning")
+    ]
+
+
+def test_only_a_refused_person_tests_a_policy_for_everyone(for_all: Path) -> None:
+    edit(for_all, SUITE, "principal_kind: person", "principal_kind: service_account")
+    [problem] = found(for_all)
+    assert (problem.code, problem.value) == ("actions.policy_untested", "refund")
+    assert "EFFECT_DENY" in str(problem.suggestion)
+
+    # A person who stands in the suite and is not the one refused changes nothing.
+    suite = yaml.safe_load((for_all / SUITE).read_text())
+    person = {"id": "ida", "roles": ["viewer"], "attr": {"principal_kind": "person"}}
+    suite["principals"]["ida"] = person
+    suite["tests"][0]["input"]["principals"].append("ida")
+    write(for_all, SUITE, suite)
+    assert codes(for_all) == [("actions.policy_untested", "refund")]
+
+    refused = suite["tests"][0]["expected"][1]
+    refused["principalGroups"] = ["people"]
+    del refused["principal"]
+    suite["principalGroups"] = {"people": {"principals": ["ida"]}}
+    write(for_all, SUITE, suite)
+    assert found(for_all) == []
+
+
+def test_a_person_in_the_fixtures_counts_for_everyone(for_all: Path) -> None:
+    suite = yaml.safe_load((for_all / SUITE).read_text())
+    people = {"principals": suite.pop("principals")}
+    write(for_all, "access/tests/testdata/principals.yaml", people)
+    write(for_all, SUITE, suite)
+    assert found(for_all) == []
+
+
+@pytest.mark.parametrize(
+    ("total", "limit", "named"),
+    [
+        ("{sum: amount, per: everyone, within: 1d}", "", True),
+        ("{sum: amount, per: everyone, within: 1d}", "max: 1000, ", False),
+        ("{count: true, per: everyone, within: 1d}", "", False),
+    ],
+)
+def test_one_total_for_all_is_warned_about_where_everyone_may_ask(
+    for_all: Path, total: str, limit: str, named: bool
+) -> None:
+    with_total(for_all, total)
+    edit(for_all, ACTION, "min: 0, ", f"min: 0, {limit}")
+    [problem] = found(for_all)
+    assert (problem.code, problem.value) == ("actions.everyone_total", "refunded")
+    assert problem.severity == "warning"
+    assert ("Give amount a max:" in str(problem.suggestion)) is named
+
+
+def test_a_total_of_their_own_is_no_warning_for_everyone(for_all: Path) -> None:
+    with_total(for_all)
+    assert found(for_all) == []
+
+
+def test_one_total_for_all_is_no_warning_for_a_role(refund: Path) -> None:
+    with_total(refund, "{sum: amount, per: everyone, within: 1d}")
+    assert found(refund) == []
