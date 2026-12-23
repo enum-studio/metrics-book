@@ -2,7 +2,9 @@ import { expect, it } from "vitest";
 import {
   connectionOperation,
   connectionOperationDigest,
+  sendEffect,
   sendStatus,
+  withKept,
 } from "./action-send.js";
 
 const connections = [
@@ -49,9 +51,18 @@ it.each(["pending", "sending", "done", "failed"])(
       fields: { private: "value" },
       requested_by: "someone",
     };
-    expect(sendStatus(row)).toEqual({
+    const run = {
+      calls: [{ status: 422, ms: 3, write: true, started: true }],
+    };
+    const did = {
+      single: true,
+      reads: false,
+      run: status === "failed" ? run : undefined,
+    };
+    expect(sendStatus(row, did)).toEqual({
       send_id: "send",
       status,
+      effect: { done: "all", failed: "none" }[status] ?? null,
       reason: row.reason,
       // What to do about it: a fixed sentence for each reason, which says
       // nothing of the row, what was typed or who asked.
@@ -62,6 +73,292 @@ it.each(["pending", "sending", "done", "failed"])(
     });
   },
 );
+
+const write = (status: number | null, started = true) => ({
+  operation: "crm.create_task",
+  status,
+  ms: 3,
+  write: true,
+  started,
+});
+const read = (status: number | null) => ({ ...write(status), write: false });
+/** Refused as the handler named at the call. */
+const named = (status: number) => ({ ...write(status), expected: true });
+/** A 200 that holds a refusal, and one nobody can read for one. */
+const inside = { ...write(200), refused: true };
+const unread = { ...write(200), unclear: true };
+const old = (status: number | null) => ({
+  operation: "crm.create_task",
+  status,
+  ms: 3,
+});
+const handler = { single: false, reads: false };
+const one = { single: true, reads: false };
+
+it.each([
+  // Not ended.
+  ["pending", null, handler, undefined, null],
+  ["sending", null, handler, [write(201)], null],
+  ["sending", null, one, undefined, null],
+  // Done.
+  ["done", null, one, undefined, "all"],
+  ["done", null, handler, undefined, null],
+  ["done", null, handler, [old(201)], null],
+  ["done", null, handler, [], "all"],
+  ["done", null, handler, [read(200), read(404)], "all"],
+  ["done", null, handler, [read(500), write(201), write(204)], "all"],
+  ["done", null, handler, [write(201), write(422)], "part"],
+  ["done", null, handler, [write(201), write(502)], "part"],
+  ["done", null, handler, [write(502)], "unknown"],
+  ["done", null, handler, [write(422), write(408)], "unknown"],
+  // The sender ends this one as failed. One that is done gives nothing back.
+  ["done", null, handler, [write(422)], "unknown"],
+  // The read may have changed something, so nobody can say that nothing was.
+  ["done", null, handler, [read(500), write(422)], "unknown"],
+  ["done", null, handler, [read(408), write(422)], "unknown"],
+  // A refusal the handler named leaves no part undone, and is still a refusal.
+  ["done", null, handler, [named(409), write(200)], "all"],
+  ["done", null, handler, [write(201), named(409), named(404)], "all"],
+  ["done", null, handler, [write(201), named(409), write(422)], "part"],
+  ["done", null, handler, [write(201), named(409), write(502)], "part"],
+  ["done", null, handler, [named(409), write(502)], "unknown"],
+  // Every refusal was named, so the handler's word stands.
+  ["done", null, handler, [named(409)], "all"],
+  ["done", null, handler, [read(200), named(409), named(404)], "all"],
+  ["done", null, handler, [named(409), write(422)], "unknown"],
+  // Only a refusal can be named, whatever a record says.
+  ["done", null, handler, [write(201), named(408)], "part"],
+  ["done", null, handler, [write(201), named(500)], "part"],
+  // A 200 is not taken by itself.
+  ["done", null, handler, [write(201), inside], "part"],
+  // A handler wrote the request, so a second change in it may have been made.
+  ["done", null, handler, [inside], "unknown"],
+  ["done", null, handler, [named(409), inside], "unknown"],
+  ["done", null, handler, [write(201), unread], "part"],
+  ["done", null, handler, [unread], "unknown"],
+  // Failed.
+  ["failed", "grant_expired", one, undefined, "none"],
+  ["failed", "access_changed", handler, undefined, "none"],
+  ["failed", "destination_unavailable", one, [write(null, false)], "none"],
+  // It was refused before a call was made.
+  ["failed", "request_refused", one, [], "none"],
+  // An earlier version gave each of these after a write too, and kept no record.
+  ["failed", "destination_unavailable", one, undefined, "unknown"],
+  ["failed", "response_too_large", one, undefined, "unknown"],
+  ["failed", "request_refused", one, undefined, "unknown"],
+  ["failed", "handler_failed", handler, undefined, "none"],
+  ["failed", "handler_failed", handler, [old(404)], "none"],
+  ["failed", "handler_failed", handler, [write(422)], "none"],
+  ["failed", "request_refused", handler, [named(409), write(422)], "none"],
+  ["failed", "request_refused", handler, [named(409), inside], "unknown"],
+  ["failed", "handler_failed", handler, [write(422), read(500)], "unknown"],
+  ["failed", "destination_refused", handler, [read(404)], "none"],
+  ["failed", "destination_refused", handler, [write(422)], "none"],
+  ["failed", "destination_refused", one, [write(null, false)], "none"],
+  ["failed", "destination_refused", one, [inside], "none"],
+  ["failed", "destination_refused", handler, [named(409), inside], "unknown"],
+  // An older sender called a 408 refused as well, and it may have been done.
+  ["failed", "destination_refused", one, [write(408)], "unknown"],
+  ["failed", "destination_refused", handler, [write(408)], "unknown"],
+  ["failed", "destination_refused", handler, [old(408)], "unknown"],
+  ["failed", "destination_refused", one, undefined, "unknown"],
+  [
+    "failed",
+    "destination_refused",
+    { single: true, reads: true },
+    undefined,
+    "none",
+  ],
+  // Nobody can say how it stands.
+  ["unknown", "sender_failed", one, undefined, "unknown"],
+  ["unknown", "sender_failed", handler, undefined, "unknown"],
+  ["unknown", "sender_failed", handler, [old(404)], "unknown"],
+  ["unknown", "sender_failed", handler, [write(422), old(404)], "unknown"],
+  ["unknown", "sender_failed", handler, "not a list", "unknown"],
+  ["unknown", "sender_failed", handler, [write(201), write(null)], "part"],
+  ["unknown", "sender_failed", handler, [write(201)], "part"],
+  ["unknown", "sender_failed", handler, [write(201), write(422)], "part"],
+  ...[null, 302, 408, 500, 503].map(
+    (status) =>
+      [
+        "unknown",
+        "sender_failed",
+        handler,
+        [write(422), write(status)],
+        "unknown",
+      ] as const,
+  ),
+  ["unknown", "sender_failed", handler, [write(201), named(409)], "part"],
+  ["unknown", "sender_failed", handler, [unread], "unknown"],
+  // It holds what it took of a total, so it never reads as nothing done.
+  ["unknown", "sender_failed", handler, [], "unknown"],
+  ["unknown", "sender_failed", handler, [write(422)], "unknown"],
+  ["unknown", "sender_failed", handler, [write(422), read(null)], "unknown"],
+  ["unknown", "sender_failed", handler, [read(null)], "unknown"],
+  ["unknown", "sender_failed", handler, [write(null, false)], "unknown"],
+] as const)("says what a send did: %s, %s, %j, %j", (...row) => {
+  const [status, reason, kind, calls, effect] = row;
+  const run = calls === undefined ? undefined : { status, calls };
+  expect(sendEffect(status, reason, { ...kind, run })).toBe(effect);
+});
+
+const LOOK =
+  "It may have gone through. Check the service before doing it again.";
+it.each([
+  ["sender_failed", undefined, LOOK],
+  [
+    "sender_failed",
+    [write(201), write(null)],
+    "Part of it was done. Check the service before doing the rest.",
+  ],
+  ["sender_failed", [write(422)], LOOK],
+  ["sender_failed", [read(null)], LOOK],
+  // Of a handler this proves nothing.
+  ["destination_refused", [inside], LOOK],
+  ["destination_refused", [read(404)], "The service refused it."],
+  // An older send, which has no record, may have been done.
+  ["destination_unavailable", undefined, LOOK],
+  ["response_too_large", undefined, LOOK],
+  ["destination_refused", [write(408)], LOOK],
+  ["destination_refused", undefined, LOOK],
+  ["destination_refused", [write(422)], "The service refused it."],
+  // No call was made, so the service refused nothing.
+  ["destination_refused", [], "It stopped before anything was changed."],
+  [
+    "destination_refused",
+    [write(null, false)],
+    "It stopped before anything was changed.",
+  ],
+  [
+    "handler_failed",
+    [write(422)],
+    "The action's code failed. Nothing was changed.",
+  ],
+  ["destination_unavailable", [], "It stopped before anything was changed."],
+  [
+    "destination_unavailable",
+    [read(200)],
+    "It stopped before anything was changed.",
+  ],
+  [
+    "destination_unavailable",
+    [write(null, false)],
+    "The service was not reached, or its answer was lost. Nothing was changed.",
+  ],
+] as const)(
+  "advises what its effect bears out: %s, %j",
+  (reason, calls, advice) => {
+    const at = new Date("2026-11-25T00:00:00Z");
+    const row = {
+      id: "send",
+      status: "failed",
+      reason,
+      requested_at: at,
+      started_at: at,
+      finished_at: at,
+    };
+    const run = calls === undefined ? undefined : { calls };
+    expect(sendStatus(row, { ...handler, run }).advice).toBe(advice);
+  },
+);
+
+it.each([
+  [
+    [write(201), write(422)],
+    "part",
+    "Part of it was done. Check the service before doing the rest.",
+  ],
+  [[write(502)], "unknown", LOOK],
+  [[write(201)], "all", null],
+] as const)("advises on a done run as well: %j", (calls, effect, advice) => {
+  const at = new Date("2026-11-25T00:00:00Z");
+  const row = {
+    id: "send",
+    status: "done",
+    reason: null,
+    requested_at: at,
+    started_at: at,
+    finished_at: at,
+  };
+  expect(sendStatus(row, { ...handler, run: { calls } })).toMatchObject({
+    status: "done",
+    effect,
+    advice,
+  });
+});
+
+it("does not say that the service refused what a read was told", () => {
+  const at = new Date("2026-11-25T00:00:00Z");
+  const row = {
+    id: "send",
+    status: "failed",
+    reason: "destination_refused",
+    requested_at: at,
+    started_at: at,
+    finished_at: at,
+  };
+  const did = { single: false, reads: true, run: { calls: [read(500)] } };
+  expect(sendStatus(row, did)).toMatchObject({
+    effect: "none",
+    advice: "It stopped before anything was changed.",
+  });
+});
+
+it.each([
+  ["failed", "destination_refused", [write(422)], "none"],
+  ["done", null, [write(201), write(422)], "part"],
+  ["done", null, [write(502)], "unknown"],
+  // Its record cannot be read, so nothing bears out what it said.
+  ["done", null, [old(201)], null],
+] as const)(
+  "keeps what the handler said beside its calls: %s, %s, %j",
+  (status, reason, calls, effect) => {
+    const at = new Date("2026-11-25T00:00:00Z");
+    const ran = {
+      status: status === "done" ? ("done" as const) : ("failed" as const),
+      cause: null,
+      message: null,
+      error: null,
+      calls: [...calls],
+    };
+    const answer = sendStatus(
+      {
+        id: "send",
+        status,
+        reason,
+        requested_at: at,
+        started_at: at,
+        finished_at: at,
+      },
+      { ...handler, run: ran },
+    );
+    const said = { note: "Refunded" };
+    const shown = withKept(answer, { result: said, masked: [], run: ran });
+    expect(shown).toEqual({
+      ...answer,
+      effect,
+      run: { ...ran, result: said, masked: [] },
+    });
+    // Without the run there is no place for it, and it goes.
+    expect(withKept(answer, { result: said })).toEqual(answer);
+  },
+);
+
+it("gives the result of a run that did all", () => {
+  const at = new Date("2026-11-25T00:00:00Z");
+  const row = {
+    id: "send",
+    status: "done",
+    reason: null,
+    requested_at: at,
+    started_at: at,
+    finished_at: at,
+  };
+  const run = { calls: [named(409), write(200)] };
+  const answer = sendStatus(row, { ...handler, run });
+  const result = { note: "Refunded" };
+  expect(withKept(answer, { result })).toEqual({ ...answer, result });
+});
 
 it("binds queued operations to the deployed origin, method, path and credential name", () => {
   const target = { connection: "crm", operation: "create_task" };

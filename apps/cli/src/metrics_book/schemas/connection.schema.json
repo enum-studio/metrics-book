@@ -278,6 +278,19 @@
             "description": "The operation only reads although it is a POST, as a GraphQL query does. A GET reads without it.",
             "const": true,
             "suggestion": "Write reads: true, or leave reads out."
+          },
+          "refused_at": {
+            "description": "Where a refusal stands in a 2xx answer, for a service that refuses inside a 200. Each is names joined by dots. The last must be empty: missing, null, an empty list or an empty object, and anything else there means that nothing was done. Where a name before it is missing or null, nobody can tell. Send one mutation in a document and no alias, and never name a bulk mutation that reports a partial success: its errors stand beside changes it made.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*)*$"
+            },
+            "suggestion": "refused_at: [data.productCreate.userErrors]"
           }
         },
         "required": ["operation", "method"],

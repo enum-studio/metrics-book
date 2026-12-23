@@ -212,6 +212,8 @@ HUGE = "x" * 65536
         (500, "", {}, "sender_failed", "destination_refused"),
         (503, HUGE, {}, "sender_failed", "response_too_large"),
         (200, HUGE, {}, "sender_failed", "response_too_large"),
+        # The service gave up waiting, and may have done it.
+        (408, "", {}, "sender_failed", "destination_refused"),
         # Often the answer to a write that was done: "see it there".
         (303, "", {"Location": "/tasks/1"}, "sender_failed", "destination_refused"),
         # The service says that it did nothing, whatever else is wrong with the page.
@@ -248,6 +250,125 @@ def test_only_a_4xx_says_that_a_write_was_not_done(
     reason = reads if does == "read" else writes
     assert delivered(database, root, CREDENTIALS) == ("failed", reason)
     assert len(transport.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "status,reason", [(408, "sender_failed"), (422, "destination_refused")]
+)
+def test_a_refused_write_keeps_the_status_that_tells_a_408_from_a_refusal(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    reason: str,
+) -> None:
+    answer_with(monkeypatch, "POST", "", status)
+    root = operation_project(tmp_path / "project")
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, descriptor.digest)
+        assert deliver_pending(connection, root, send_id, CREDENTIALS)
+        row = connection.execute(
+            "select s.status,s.reason,r.result,r.run from action_send s "
+            "left join action_send_result r on r.send_id=s.id where s.id=%s",
+            (send_id,),
+        ).fetchone()
+    assert row is not None and row[:3] == ("failed", reason, None)
+    if status == 408:
+        # The reason says it now, and without a record it reads as unknown.
+        assert row[3] is None
+        return
+    [call] = row[3]["calls"]
+    assert row[3].keys() == {"calls"} and isinstance(call.pop("ms"), int)
+    assert call == {
+        "operation": "crm.create_task",
+        "status": status,
+        "write": True,
+        "started": True,
+        "expected": False,
+        "refused": False,
+        "unclear": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "answer,writes,reads",
+    [
+        ({"errors": []}, None, None),
+        ({}, None, None),
+        ({"errors": ["Ida has it"]}, "destination_refused", "destination_refused"),
+        # Nobody can read it, so the write may have been done.
+        ("Ida has it", "sender_failed", "answer_refused"),
+        ({"errors": ""}, "sender_failed", "answer_refused"),
+    ],
+)
+@pytest.mark.parametrize("does", ["update", "read"])
+def test_a_refusal_inside_a_200_is_never_taken_for_done(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    answer: object,
+    writes: str | None,
+    reads: str | None,
+    does: str,
+) -> None:
+    answer_with(monkeypatch, "POST", answer)
+    root = operation_project(tmp_path / "project")
+    entry = {"operation": "create_task", "method": "POST", "path": "/tasks"}
+    allow(root, {**entry, "reads": True, "refused_at": ["errors"]})
+    declare_action(root, does=does)
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, descriptor.digest)
+        assert deliver_pending(connection, root, send_id, CREDENTIALS)
+        row = connection.execute(
+            "select s.status,s.reason,r.result,r.run from action_send s "
+            "left join action_send_result r on r.send_id=s.id where s.id=%s",
+            (send_id,),
+        ).fetchone()
+    assert row is not None
+    reason = reads if does == "read" else writes
+    assert row[:3] == ("done" if reason is None else "failed", reason, None)
+    if reason == "destination_refused":
+        assert [each["refused"] for each in row[3]["calls"]] == [True]
+    assert "Ida" not in json.dumps(row[3])
+    assert "Ida" not in "".join(capfd.readouterr())
+    assert len(transport.requests) == 1
+
+
+def test_a_send_that_never_left_keeps_the_record_that_says_so(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An earlier version gave these reasons after a write too. So the api takes one
+    without a record for unknown."""
+
+    async def unreached(*_: Any, **__: Any) -> sync_sender.SendResult:
+        return sync_sender.SendResult("network", None, 0, 0, 0)
+
+    monkeypatch.setattr(sync_sender.SyncSender, "send", unreached)
+    root = operation_project(tmp_path / "project")
+    digest = load_connection_operation(root, "crm", "create_task").digest
+    rows = []
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        for entity_key in ("entity", None):
+            send_id = enqueue(connection, digest, entity_key=entity_key)
+            assert deliver_pending(connection, root, send_id, CREDENTIALS)
+            rows += connection.execute(
+                "select s.reason,r.run from action_send s "
+                "join action_send_result r on r.send_id=s.id where s.id=%s",
+                (send_id,),
+            ).fetchall()
+    [(unavailable, tried), (refused, none)] = rows
+    assert unavailable == "destination_unavailable"
+    assert [(call["status"], call["started"]) for call in tried["calls"]] == [
+        (None, False)
+    ]
+    # No row where the action needs one: no call was made at all.
+    assert (refused, none) == ("request_refused", {"calls": []})
+    assert transport.requests == []
 
 
 def test_a_body_too_large_to_send_is_not_a_lost_answer(

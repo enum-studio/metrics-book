@@ -501,6 +501,7 @@ it("reauthorizes an action send status against the current dataset and row rules
   expect(await body(await status(app, id))).toEqual({
     send_id: id,
     status: "pending",
+    effect: null,
     reason: null,
     advice: null,
     requested_at: requested,

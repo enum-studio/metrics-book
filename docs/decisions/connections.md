@@ -123,12 +123,13 @@ file, checked and written to the page catalog, and the sender holds an action to
   each be a new type, and an answer may gain keys. No handler of today changes for them.
 - **A handler says `does` and `uses`.** One operation's method cannot tell what several
   calls do.
-- **Done, failed or unknown.** A run that made a call which writes, and did not reach its
-  own `done` or `fail`, is unknown. So is one that ends with `fail` after such a call was
-  answered with anything but a 4xx: the handler reads that answer and may still end with
-  `done`, but nobody can say that the service did nothing. An update's `GET` counts as such
-  a call only where its answer was neither a 2xx nor a 4xx. A run that broke before any
-  call that writes reads as failed (`handler_failed`). In today's columns unknown is
+- **Done, failed or unknown.** A run that does not reach its own `done` is failed only where
+  its record proves that nothing was written: no call that writes was made, or the service
+  refused every one with a 4xx other than 408. Then what it held
+  of a total is given back. Any other is unknown and holds it: the handler reads the answer and
+  may still end with `done`, but nobody can say that the service did nothing. An update's `GET`
+  counts as a call that writes only where its answer was neither a 2xx nor such a refusal. A run
+  whose own code broke with nothing written has the reason `handler_failed`. In today's columns unknown is
   `failed` with `sender_failed`, whose words say to check the destination.
 - **A secret is looked for in what an answer spells, too.** The sender reads off backslash,
   HTML and percent escapes a layer at a time before it asks, and keeps nothing of a text
@@ -152,7 +153,7 @@ lane serves syncs, sends and handlers in turn, so a long run holds the others up
 
 - `action.entity_key`, `action.fields`, `action.person` (id, email and roles) and
   `action.id` (usable as an idempotency key). Later `action.state`, with `again`.
-- `call(operation, path=, query=, json= or form=)`: one declared operation. It
+- `call(operation, path=, query=, json= or form=, expect=)`: one declared operation. It
   returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
   handler reads, not a failure.
 - `action.done(...)`, `action.fail(message)` and, not built, `action.again(seconds=, ...)`.
@@ -188,6 +189,31 @@ the caller, and the database holds one send per requester and press:
   it is refused. A send without a press is refused, so no caller can leave it out.
 - A send that may have gone through reads as `unknown`, with "check the service
   first", never as a plain failure to try again.
+- `effect` says what it did there. The sender writes down each call before it leaves,
+  with whether the connection declares it a read, and the api decides `none`, `part`,
+  `all` or `unknown` from that. The record is stored when the run ends, so a sender that
+  is killed leaves none, and that reads `unknown`. Where a write may have gone through,
+  it is never `none`. "Nothing was done" and giving back a held amount ask for the same
+  proof, so a send whose status is `unknown` never reads `none`. Four reasons alone are no
+  proof, since earlier senders gave them after a write as well: `destination_refused`,
+  `destination_unavailable`, `request_refused` and `response_too_large`. The sender keeps the
+  call beside each, and without that record the effect is `unknown`.
+- A handler names the refusals it reckons with at the call (`expect=[409]`), so a finished
+  run with one is not `part`. Where it named every refusal and said done, its word stands: the
+  effect is `all` and the amount counts, also where no write was taken. Where it did not name
+  one, nothing was taken and each was a 4xx other than 408, the host ends the run as failed
+  (`refusal_unnamed`) and the amount is given back.
+- **What a handler says never stands against the calls.** Where it said done and the send
+  failed, or the effect is `part` or `unknown`, the api gives no `result`. What it said is in
+  `run.result`, for whoever asked, so the missing name is easy to find.
+- A service may refuse inside a 200. The connection says where (`refused_at`), since the
+  handler must not judge what was done, and the sender reads it from the deployed file. It is
+  outside the operation digest, as `reads` is. An answer that cannot be read there is unclear,
+  and so is one that lacks what would hold the refusal, as a GraphQL answer with `errors` alone.
+- Such a refusal proves that nothing was done only for an action without a handler, whose
+  body the core builds. A handler writes the request, and a second mutation or an alias in it
+  can be done while the first reads as refused. There it is noted and `.ok` is false, and the
+  amount stays held.
 - The api holds `within` and a delete's confirmation, so no door can skip them. A
   delete is refused with the text of what goes and a value that stands for exactly
   those values; a screen or an agent shows the text and sends the value back.
@@ -390,11 +416,12 @@ host that needs more than those 3 seconds to start Python can still cut a call o
 and that send says to check the destination. The specs' 15 seconds
 for each need that limit raised first.
 
-**A lost answer is not "could not be reached", and only a 4xx is a refusal.** Once the
-request is being written, a timeout, a broken connection, a 5xx, a redirect, or an answer
+**A lost answer is not "could not be reached", and a refusal is a 4xx other than 408 or, for
+an action without a handler, one that stands inside a 2xx where the connection says so.** Once the
+request is being written, a timeout, a broken connection, a 408, a 5xx, a redirect, or an answer
 that does not read or is too large says "check the destination before trying again". A
 service may answer each of them after it did the work. So does a 2xx whose result cannot
-be read or kept. A 4xx says that the service refused, and stays "the destination refused".
+be read or kept. Any other 4xx says that the service refused, and stays "the destination refused".
 Before the request is written, nothing was sent, and the person may simply try again. The
 one exception is an action with `does: read`: it changes nothing, so a lost answer is
 "could not be reached". The action decides that, never the method or `reads: true`, because

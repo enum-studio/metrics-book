@@ -131,14 +131,18 @@ const REASONS = [
 ] as const;
 type Reason = (typeof REASONS)[number];
 
-/** What to do about each way a send can end without being done. */
+/**
+ * What to do about each way a send can end without being done, where nothing the
+ * record says makes it untrue (`sendAdvice`).
+ */
 const ADVICE: Record<Reason, string> = {
   grant_expired: "Nothing was sent: it waited too long for the sender.",
   access_changed:
     "Nothing was sent: it was no longer allowed when it was about to be sent.",
   connection_changed: "Nothing was sent: the connection changed first.",
   destination_refused: "The service refused it.",
-  destination_unavailable: "The service could not be reached.",
+  destination_unavailable:
+    "The service was not reached, or its answer was lost. Nothing was changed.",
   request_refused: "The request did not pass the checks before sending.",
   response_too_large: "The service's answer was too large to read.",
   sender_failed:
@@ -147,7 +151,7 @@ const ADVICE: Record<Reason, string> = {
   token_refused: "The service refused the connection's sign-in.",
   token_changes:
     "The service gives a new refresh token at each use, which a connection cannot keep yet.",
-  handler_failed: "The action's code failed before it made a call that writes.",
+  handler_failed: "The action's code failed. Nothing was changed.",
 };
 
 export const sendRun = z.object({
@@ -162,14 +166,154 @@ export const sendRun = z.object({
       operation: z.string(),
       status: z.number().int().nullable(),
       ms: z.number().int(),
+      /** Not a read, by the connection's declaration. A run kept before this has none. */
+      write: z.boolean().optional(),
+      /** Refused with a status the handler named when it made the call. */
+      expected: z.boolean().optional(),
+      /** The answer is a 2xx that holds a refusal. */
+      refused: z.boolean().optional(),
+      /** The answer is a 2xx that could not be read for a refusal. */
+      unclear: z.boolean().optional(),
     }),
   ),
 });
+
+const maskedColumns = z.array(
+  z.object({
+    result: z.string(),
+    column: z.string(),
+    tag: z.string(),
+    mask: z.string(),
+  }),
+);
+
+/** The calls as the sender wrote them down. One without its flags is not read. */
+const recordedCalls = z.object({
+  calls: z.array(
+    z.object({
+      status: z.number().int().nullable(),
+      write: z.boolean(),
+      /** False only where the sender knows that the call never left. */
+      started: z.boolean(),
+      expected: z.boolean().default(false),
+      /** A 2xx by itself says nothing where one of these two is set. */
+      refused: z.boolean().default(false),
+      unclear: z.boolean().default(false),
+    }),
+  ),
+});
+type Call = z.infer<typeof recordedCalls>["calls"][number];
+
+const EFFECTS = ["none", "part", "all", "unknown"] as const;
+type Effect = (typeof EFFECTS)[number];
+/** What decides a send's effect, beside its status and reason. */
+type Did = {
+  /** One operation, where false is a handler. */
+  single: boolean;
+  /** The action only reads, and the sender lets it make no other call. */
+  reads: boolean;
+  /** The run's record as stored. Undefined where none is left. */
+  run: unknown;
+};
+
+/** Without a record these prove nothing: an earlier version gave each after a write too. */
+const MAY_HAVE_WRITTEN: readonly (Reason | null)[] = [
+  "destination_refused",
+  "destination_unavailable",
+  "request_refused",
+  "response_too_large",
+];
+
+const answered = (call: Call) =>
+  call.status !== null && call.status >= 200 && call.status < 300;
+const took = (call: Call) => answered(call) && !call.refused && !call.unclear;
+/** A status that says nothing was done. A 408 is none: it may be done and answered late. */
+const refusal = (call: Call) =>
+  call.status !== null &&
+  call.status >= 400 &&
+  call.status < 500 &&
+  call.status !== 408;
+const wasRefused = (call: Call) =>
+  refusal(call) || (answered(call) && call.refused);
+
+/**
+ * What a send did at the service. Where a write may have gone through it is never
+ * `none`: a wrong "nothing was done" makes a person do it a second time. So `none`
+ * asks for the proof that gives back what the send held of a total, and a send that is
+ * done or whose status is unknown gives nothing back.
+ */
+export function sendEffect(
+  status: SendAnswer["status"],
+  reason: Reason | null,
+  { single, reads, run }: Did,
+): Effect | null {
+  if (status === "pending" || status === "sending") return null;
+  if (status === "done" && single) return "all";
+  const record = recordedCalls.safeParse(run);
+  if (!record.success) {
+    if (status === "done") return null;
+    return status === "failed" && (reads || !MAY_HAVE_WRITTEN.includes(reason))
+      ? "none"
+      : "unknown";
+  }
+  const { calls } = record.data;
+  const writes = calls.filter((call) => call.write && call.started);
+  // A refusal the handler named is no part left undone, once it ended well.
+  if (
+    status === "done" &&
+    writes.every((call) => took(call) || (call.expected && refusal(call)))
+  )
+    return "all";
+  if (writes.some(took)) return "part";
+  // A handler wrote its request, so a refusal inside a 2xx may stand beside a change
+  // that was made. The one operation of an action has the body the core built.
+  const nothing = (call: Call) =>
+    !call.started ||
+    refusal(call) ||
+    (answered(call) && (!call.write || (single && call.refused)));
+  return status === "failed" && (reads || calls.every(nothing))
+    ? "none"
+    : "unknown";
+}
+
+/** What to do about a send that was not done, in a sentence its effect bears out. */
+function sendAdvice(
+  reason: Reason | null,
+  effect: Effect | null,
+  run: unknown,
+): string | null {
+  if (effect === "part")
+    return "Part of it was done. Check the service before doing the rest.";
+  if (effect === "unknown") return ADVICE.sender_failed;
+  if (reason === null) return null;
+  const record = recordedCalls.safeParse(run);
+  const calls = record.success ? record.data.calls : undefined;
+  const stopped = "It stopped before anything was changed.";
+  switch (reason) {
+    case "destination_refused":
+      if (calls === undefined) return "It was refused. Nothing was changed.";
+      // An address the sender refused, or a handler that stopped by itself.
+      return calls.some(wasRefused) ? ADVICE.destination_refused : stopped;
+    case "destination_unavailable":
+      // The time ran out between two calls, or before the first.
+      return calls !== undefined && calls.at(-1)?.status !== null
+        ? stopped
+        : ADVICE.destination_unavailable;
+    default:
+      return ADVICE[reason];
+  }
+}
 
 export const sendAnswer = z.object({
   send_id: z.string(),
   /** `unknown`: it may have gone through, so it is not to be done again blindly. */
   status: z.enum(["pending", "sending", "done", "failed", "unknown"]),
+  /**
+   * What it did at the service: `none` nothing, `part` some of it, `all` all of it,
+   * `unknown` nobody can tell. Null before it ended, and for a handler's done run
+   * whose record is gone.
+   */
+  effect: z.enum(EFFECTS).nullable(),
   reason: z.enum(REASONS).nullable(),
   advice: z.string().nullable(),
   requested_at: z.string(),
@@ -178,38 +322,67 @@ export const sendAnswer = z.object({
   /** What it gave back, by name, for 24 hours and only to whoever asked. */
   result: z.record(z.string(), z.json()).optional(),
   /** The result's columns a policy tag masks for this reader. */
-  masked: z
-    .array(
-      z.object({
-        result: z.string(),
-        column: z.string(),
-        tag: z.string(),
-        mask: z.string(),
-      }),
-    )
-    .optional(),
+  masked: maskedColumns.optional(),
   /** How a handler's run went, for 24 hours and only to whoever asked. */
-  run: sendRun.optional(),
+  run: sendRun
+    .extend({
+      /**
+       * What the handler said it gave back, where its calls do not bear out that all
+       * was done. It is never in `result` then, so nobody reads it as what happened.
+       */
+      result: z.record(z.string(), z.json()).optional(),
+      /** The columns of that result a policy tag masks for this reader. */
+      masked: maskedColumns.optional(),
+    })
+    .optional(),
 });
 export type SendAnswer = z.infer<typeof sendAnswer>;
 
-export function sendStatus(row: {
-  id: string;
-  status: string;
-  reason: string | null;
-  requested_at: Date;
-  started_at: Date | null;
-  finished_at: Date | null;
-}): SendAnswer {
+/**
+ * The status with what the send kept for whoever asked. Where a handler ended with
+ * `done` and the send failed, or did only a part, or nobody can tell, the api's words
+ * stand alone: what the handler said moves beside its calls.
+ */
+export function withKept(
+  answer: SendAnswer,
+  kept: Pick<SendAnswer, "masked"> & {
+    result?: Record<string, unknown>;
+    run?: z.infer<typeof sendRun>;
+  },
+) {
+  const borneOut = answer.status === "done" && answer.effect === "all";
+  if (borneOut || kept.result === undefined) return { ...answer, ...kept };
+  const { result, masked, run } = kept;
+  return {
+    ...answer,
+    ...(run && { run: { ...run, result, ...(masked && { masked }) } }),
+  };
+}
+
+export function sendStatus(
+  row: {
+    id: string;
+    status: string;
+    reason: string | null;
+    requested_at: Date;
+    started_at: Date | null;
+    finished_at: Date | null;
+  },
+  did: Did,
+): SendAnswer {
   const reason = z.enum(REASONS).nullable().parse(row.reason);
+  const status = sendAnswer.shape.status.parse(
+    row.status === "failed" && reason === "sender_failed"
+      ? "unknown"
+      : row.status,
+  );
+  const effect = sendEffect(status, reason, did);
   return sendAnswer.parse({
     send_id: row.id,
-    status:
-      row.status === "failed" && reason === "sender_failed"
-        ? "unknown"
-        : row.status,
+    status,
+    effect,
     reason,
-    advice: reason === null ? null : ADVICE[reason],
+    advice: sendAdvice(reason, effect, did.run),
     requested_at: row.requested_at.toISOString(),
     started_at: row.started_at?.toISOString() ?? null,
     finished_at: row.finished_at?.toISOString() ?? null,
