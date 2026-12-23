@@ -194,9 +194,14 @@ UTC, and writes all marts in one transaction.
 
 **Its environment.** It is a step of kind `dbt_build`, as the lake steps are, so the
 recorded kinds do not change. A step of that kind receives every `DBT_ENV_SECRET_*` the
-project declares, except where its name starts with `lake_`. `marts_copy` becomes the
-second exception, by name: it gets the owner credential and nothing else that is
-secret. The `lake_` steps still get none.
+project declares, except where its name starts with `lake_`. `marts_copy` gets a complete
+list of its own instead, so a secret added later does not reach it. The `lake_` steps
+still get none.
+
+It reads the owner credential from a pipe, as the sync worker does, and never from its
+environment: it runs as the same user as dbt and dlt, and a project process left behind
+could read that. The supervisor ends every process of the step identity before it
+restores the lake, and refuses to go on if one is left.
 
 **The daily allowance.** `monitor_child` follows dbt and dlt by the jobs they submit,
 and refuses any other program. The new object asks for no monitor on `lake_*` and
@@ -509,9 +514,16 @@ BigQuery first. That is not in this branch.
   files, as on `duckdb`.
 - One service account remains, the owner's, and only `jobs` holds it. It needs one project
   role, BigQuery User: it creates datasets, owns the ones it creates, runs queries and
-  opens read sessions, and reads nobody else's data. That role alone loaded, built, copied
-  and dropped everything in the trial. A dataset it did not create needs BigQuery Data
-  Viewer on that dataset.
+  opens read sessions. That role alone loaded, built, copied and dropped everything in the
+  trial. It reads no rows in a dataset it did not create, which needs BigQuery Data Viewer
+  on that dataset. It does see the names of every dataset and table in the project, so the
+  guide asks for a Google Cloud project that holds nothing else.
+- The core creates every dataset it uses, dlt's raw ones and dbt's `staging` and
+  `intermediate` included, with an access list that names only the owner. A dataset made
+  without one can be read by every Viewer of the project, and raw data holds personal data
+  before any mask. Before it copies from a dataset or builds into one, the core compares
+  the whole access list. Today's `dataset_owned` compares only the `OWNER` entries, so a
+  foreign reader or writer passes.
 - `jobs` already has a route out. The copy adds the host `bigquerystorage.googleapis.com`.
 - The rule that a cloud warehouse cannot start with the `env` or `infisical` provider
   exists because no launcher injects anfra's reader credential
@@ -655,7 +667,12 @@ there: `publish()` gets a `replace_served` argument in every adapter.
 - That a policy tag or masked column behaves as on `duckdb`: lineage reads BigQuery's
   SQL, and the masking proofs read DuckDB's.
 - `docs/security/threat_model.md` and the outbound list in `docs/security/agents.md`
-  name the copy.
+  name the copy, and two risks that stay:
+  - Whoever can write a kept run dataset can change a later number. D5 compares the lake
+    with BigQuery by row counts, so a value changed between runs is not noticed, and is
+    served when its partition is next read.
+  - A query's result stays in a temporary table for about a day, with the values of masked
+    columns in it. Only the owner's account can read it.
 
 ## Tests
 
@@ -682,7 +699,10 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
 - A server clock and `TZ` outside UTC change nothing.
 - Column and policy tag lineage run their full set of cases on `duckdb` and on `bigquery`,
   because BigQuery's SQL is then what decides a tag.
-- A run dataset that a reader was granted on keeps no foreign grant after the core takes it.
+- A dataset with a foreign reader or writer is refused before anything is read from it or
+  built into it, and a raw dataset the core made can be read by the owner alone.
+- `marts_copy` has no credential in its environment, and does not start while a process of
+  a project step is alive.
 - Each type of D6 with a null, and each refused one, in `mb check` and in the step.
 - `copy.over_limit`, `copy.rows_differ` and a spent daily limit refuse before anything is
   published, the first and the last before a row is read.
