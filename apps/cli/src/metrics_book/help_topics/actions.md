@@ -813,7 +813,9 @@ counts as a call that may have written.
 | `request_bytes` | 32768 | 1048576 |
 
 Syncs and other sends wait while a handler runs, so keep it short. An answer is at most
-1 MiB. Longer work belongs in a job.
+1 MiB, also in a test, where `json:` is measured as `mb` writes it: a service may write the
+same answer longer or shorter, so give `text:` where the exact bytes matter. Longer work
+belongs in a job.
 
 **Read a handler before you run its test.** On Linux the kernel keeps it from files and
 the network. On another system `mb actions test` runs it on your computer with only the
@@ -866,7 +868,8 @@ covers, `policy_tags`, as declared in `access/policy_tags.yml`.
 The service answers with a list of objects, or with an object that holds the list under
 the result's name. The whole answer is refused where a row has a column that is not
 declared, a value has another type, there are more than 1,000 rows, or the answer is over
-64 KiB. A list with many columns reaches 64 KiB first. A missing value is empty. A `decimal` may be a number or exact text. A `timestamp` says its offset. Secrets
+64 KiB. A list with many columns reaches 64 KiB first. A test's `json:` is measured as
+`mb` writes it, so give `text:` where the exact bytes matter. A missing value is empty. A `decimal` may be a number or exact text. A `timestamp` says its offset. Secrets
 and tokens are taken out before anything is kept.
 
 ## Deleting

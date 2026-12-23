@@ -16,11 +16,13 @@ from urllib.parse import urlsplit
 from metrics_book.secrets import written_redactor
 
 MAX_ROWS = 1000
-# Of the result as it is kept, in UTF-8. The sender takes no answer over 64 KiB, and a
-# row without its empty columns is shorter there than here.
+# Of the result as it is kept, in UTF-8. Without a handler the sender takes no answer
+# over 64 KiB, and a row without its empty columns is shorter there than here.
 MAX_RESULT_BYTES = 1024 * 1024
-# What the sender reads of one answer (sync_sender.py).
+# What the sender reads of one answer: of an action without a handler
+# (sync_sender.py), and of each call a handler makes (handler_lane.py).
 MAX_ANSWER_BYTES = 64 * 1024
+MAX_HANDLER_ANSWER_BYTES = 1024 * 1024
 _MAX_DIGITS = 38
 _DECIMAL = re.compile(r"-?[0-9]{1,38}(?:\.[0-9]{1,38})?")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")

@@ -23,6 +23,7 @@ from urllib.parse import quote
 import pytest
 
 from metrics_book.project.sync_adapters import AdapterDescriptor
+from metrics_book_runner import handler_lane
 from metrics_book_runner import sync_sender as sender
 
 ADDRESSES = json.loads(
@@ -656,3 +657,8 @@ def sender_deadlines(monkeypatch: pytest.MonkeyPatch) -> list[asyncio.Timeout]:
 
     monkeypatch.setattr(asyncio, "timeout", observed_timeout)
     return deadlines
+
+
+def test_an_answer_is_read_up_to_64_kib_and_a_handlers_up_to_1_mib() -> None:
+    # Both are shared with the test of an action, which may not widen them here.
+    assert (sender._RESPONSE_BYTES, handler_lane.ANSWER_BYTES) == (65536, 1048576)

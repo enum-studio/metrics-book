@@ -878,3 +878,17 @@ def test_mb_actions_test_reads_a_refusal_as_the_sender_does(declared: Path) -> N
         "cause": "call_refused",
         "detail": "call_expect",
     }
+
+
+@pytest.mark.parametrize("size,ends", [(1048576, "done"), (1048577, "unknown")])
+def test_a_tests_answer_is_held_to_the_size_the_sender_reads(
+    declared: Path, size: int, ends: str
+) -> None:
+    handler_action(declared, "call('create_task', json={})")
+    test_file(
+        declared,
+        responses=[{"operation": "create_task", "text": "x" * size}],
+        expect={"requests": [{"operation": "create_task", "json": {}}], "result": {}},
+    )
+    [test] = run_action_tests(declared, NAME)
+    assert test.status == ends
