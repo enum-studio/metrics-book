@@ -62,12 +62,11 @@ warehouse:
     max_bytes_billed_per_query: 107374182400
     max_chain_runs_per_day: 4
     max_copy_bytes_per_run: 53687091200   # optional, D8
-    export_bucket: example-copies         # optional, D7
 ```
 
 Two settings go: `reader_service_account` and `extra_outbound_hosts`. Nothing reads
-BigQuery for a page any more. `max_copy_bytes_per_run`, `export_bucket` and the `duckdb` warehouse's
-`export_max_bytes` are new here, all optional.
+BigQuery for a page any more. `max_copy_bytes_per_run` and the `duckdb` warehouse's `export_max_bytes` are
+new here, both optional.
 
 There is no `served_by` setting or trait: with `postgres` gone (D15) the answer is always
 DuckDB. Every reader of `warehouse.type` that means "where anfra reads" stops asking and
@@ -294,73 +293,78 @@ anything, naming the column and the cast to use. The step refuses them again.
 `BIGNUMERIC` has to be refused and not converted: DuckDB 1.5.6 cannot read its 256-bit
 form at all, so the cast belongs in the model.
 
-### D7. Query results by default, a bucket for large copies
+### D7. One query per mart, its result streamed
 
-There are four ways to get a table out of BigQuery, and they are billed differently. The
-prices are from Google's pages for
-[BigQuery](https://cloud.google.com/bigquery/pricing) and
-[Cloud Storage](https://cloud.google.com/storage/pricing), for a server outside Google
-Cloud in Europe or North America:
+**Decision.** Each mart is read with one query. Google's Python client then streams the
+result table through the Storage Read API as Arrow batches, compressed, and DuckDB writes
+them into the lake. The query names the columns, and for a mart with changed partitions
+the days: `where <partition column> in (...)`. There is one route, with no bucket and no
+setting that chooses between routes.
 
-| Route | Reading | Leaving Google | Limits |
-|---|---|---|---|
-| **Query results** over the BigQuery API | $6.25 per TiB scanned, 1 TiB a month free | not charged | 3.7 GB a minute per project, 7.5 GB in the `eu` and `us` multi-regions; 10 GB compressed per result; JSON on the wire |
-| **Extract job** to a Cloud Storage bucket, then download | free, up to 50 TiB a day | $0.12 per GiB of the file | a bucket in the dataset's location; no `JSON` columns in Parquet |
-| **Storage Read API** | $1.10 per TiB after 300 TiB a month free | $0.12 per GiB | Google points here for more throughput than the quota above; Arrow, which can be compressed |
-| **`tabledata.list`** | not a query | the pages do not say | the same quota as query results |
+**What was measured**, on 23 December 2026, with the e-commerce example built in BigQuery
+and read from a laptop in Europe into a fresh DuckLake. The first table is four marts,
+1.1 million rows and 143 MiB, four at a time (the extension reads one after another):
 
-Google's words on the first are: "You are not charged for data extraction or data
-transfer when accessing query results in the Google Cloud console, BigQuery API, or any
-other clients". Some third-party pages say otherwise and cite nothing, so the trial below
-reads it from a real bill.
-
-For 50 GiB of logical data copied each night, 1,500 GiB in a month:
-
-| Route | As logical bytes | If files are a quarter of that |
+| Route | Time | Peak memory |
 |---|---:|---:|
-| Query results | $9 | $9 |
-| Extract job and download | not sent this way | $45 |
-| Storage Read API | $175 | $45 |
+| Storage Read API on the table | 2.4 s | 491 MiB |
+| the same, written by dlt | 3.8 s | 643 MiB |
+| extract job to a bucket, then download | 4.0 s | 391 MiB |
+| **query, result through the Storage Read API** | **4.8 s** | **538 MiB** |
+| DuckDB's community `bigquery` extension | 5.3 s | 493 MiB |
+| `tabledata.list` | 22.5 s | 1,566 MiB |
+| query, result over the REST API | 32.8 s | 983 MiB |
 
-The quarter is an assumption to show the effect of compression, not a measurement.
+The second is one mart of 83,000 rows in 1,096 day partitions. This is the shape D5 asks
+projects to use:
 
-**Decision:**
+| Route | Time |
+|---|---:|
+| Storage Read API on the table | 20 to 36 s: one stream however many are asked for, one small batch per day |
+| extract job to a bucket | 4.8 s, and then 1,096 files to download |
+| **query, result through the Storage Read API** | **2.8 to 4.1 s** |
 
-- **Query results are the default.** They are the cheapest by far, and need no bucket and
-  no extra permission. Each changed partition is one query with the columns named, so
-  BigQuery scans only that partition. The rows arrive as Arrow batches from Google's
-  client and go straight into DuckDB.
-- **`export_bucket` is an optional setting** for large copies: a first load, a full
-  rebuild, or a mart whose result passes 10 GB compressed. With it, reads over 10 GiB in a
-  run go through an extract job to Parquet with ZSTD, and the server downloads the files.
-  A `JSON` column makes that mart use `EXPORT DATA`, which is billed as a query. The step
-  deletes its files after the copy, and the docs set a one-day lifecycle rule on the
-  bucket for what a crash leaves. Without the setting, a result that is too large refuses
-  with `copy.needs_bucket`.
-- **The Storage Read API is not used.** It pays for the transfer without needing less of
-  it, and a large copy has the bucket.
+Reading the table itself wins the first race and loses the second badly. The query is
+close to the fastest in both. All 29 marts, 4.3 million rows and 668 MiB, took 17.9
+seconds and 1,072 MiB of memory. These are single runs on a shared laptop: they rank the
+routes, and phase 5 measures the chosen one on a server.
 
-**This is measured before it is built.** The first thing done in the real account is to
-read the same tables through all four routes from a server outside Google Cloud, and to
-record time, bytes sent, memory and the billed SKUs. The default is the cheapest route
-that copies 10 GiB in under 15 minutes. If the bill shows a transfer charge for query
-results, the bucket becomes the default.
+**What it costs.** Google's [pricing page](https://cloud.google.com/bigquery/pricing), read
+the same day:
 
-A stack that runs inside Google Cloud, in the dataset's location, pays for no transfer on
-any route.
+- The query is billed like any other: $6.25 per TiB scanned, 1 TiB a month free. 50 GiB a
+  night is about $3 a month after the free part, or $9 without it.
+- "Bytes scanned as part of reads from temporary tables are free", and a query's result is
+  a temporary table.
+- "You are not charged for data extraction or data transfer when accessing query results
+  in the Google Cloud console, BigQuery API, or any other clients".
 
-**Not with dlt.** The marts spec expected dlt here. Version 1.31.0 cannot replace one
-partition by D5's comparison, and its DuckLake destination adds
-dlt's own tables to the marts' lake. dlt still loads every source.
+The page's table for the Storage Read API also lists transfer from result tables as free,
+but under the heading "within Google Cloud". Whether that holds for a server elsewhere is
+read from the trial's bill. If it does not, transfer is about $0.12 per GiB sent, and the
+rows were sent at a quarter of their logical size.
+
+**The other routes** cost more or do less. Reading tables directly pays for transfer. A
+bucket needs a second permission, a lifecycle rule and cleanup, and refuses `JSON` columns
+in Parquet. The extension is not Google's or DuckDB's own and would run in the step that
+holds the credential.
+
+**Not with dlt.** dlt loads every source into BigQuery, and it could write the lake too: all
+marts took 20.7 seconds with parallel reads. It was tried for D5's changed days, with
+`merge` and the date as `merge_key`. A day whose rows were all deleted in BigQuery sends no
+rows, so dlt left that day's 162 orders in the lake. The same days, deleted and inserted
+in one transaction, were right. dlt also writes tables of its own and a staging schema
+into the lake that publish checks, and commits each table by itself.
+
+A stack that runs inside Google Cloud, in the dataset's location, pays for no transfer.
 
 ### D8. A limit on what one run copies
 
 `max_copy_bytes_per_run` counts the logical bytes of the partitions and tables the run
 is about to read, from table metadata, before it reads a row. Over it, the step refuses
 with `copy.over_limit`, naming the largest marts and their bytes. The default is
-50 GiB, the bounds are 1 GiB and 10 TiB, and `stack.yml` owns it. The trial of D7 checks
-the default: at the quota above, 50 GiB of query results take at least 7 minutes in a
-multi-region and 14 in a region.
+50 GiB, the bounds are 1 GiB and 10 TiB, and `stack.yml` owns it. At the speed D7 measured,
+50 GiB takes about 23 minutes.
 
 The bytes that copy queries scan are billed like dbt's own.
 `max_bytes_billed_per_query` bounds each of them, and the project's daily limit counts
@@ -503,11 +507,12 @@ BigQuery first. That is not in this branch.
 
 - anfra gets no cloud credential, no gateway, no relay and no route out. It reads
   files, as on `duckdb`.
-- One service account remains, the owner's, and only `jobs` holds it. It needs the
-  project roles BigQuery Data Editor and BigQuery Job User, and with `export_bucket`,
-  Storage Object Admin on that one bucket.
-- `jobs` already has a route out. With `export_bucket` the copy adds the host
-  `storage.googleapis.com`.
+- One service account remains, the owner's, and only `jobs` holds it. It needs one project
+  role, BigQuery User: it creates datasets, owns the ones it creates, runs queries and
+  opens read sessions, and reads nobody else's data. That role alone loaded, built, copied
+  and dropped everything in the trial. A dataset it did not create needs BigQuery Data
+  Viewer on that dataset.
+- `jobs` already has a route out. The copy adds the host `bigquerystorage.googleapis.com`.
 - The rule that a cloud warehouse cannot start with the `env` or `infisical` provider
   exists because no launcher injects anfra's reader credential
   (`docs/decisions/anfra.md`). That credential is gone, and so is the rule.
@@ -571,17 +576,34 @@ DuckDB 1.5.6, its `ducklake` extension and pyarrow 26.0.1, with made-up rows, on
   other two kept their names, and no delete file was left. Rows and sums were right.
 - A connection closed in the middle of a replacement left the table as it was.
 
-Prices, quotas and API behaviour are from Google's pages, read the same day. They also say
-that a table copy within a location is free, and that it keeps partitioning and
-clustering.
+In a real BigQuery project, the same day, with the e-commerce example at its full size:
+
+- dlt loaded 829,679 rows in 89 seconds. dbt then built and tested the project, 506 nodes,
+  in about a minute. It did not at first. What was wrong is fixed in the template:
+  - `date_trunc` by week starts on a Sunday in BigQuery and a Monday in DuckDB, which gave
+    a wrong unit cost without an error until a unit test compared it;
+  - dividing `NUMERIC` keeps nine decimals, so a sum divided and multiplied again was off;
+  - staging contracts named DuckDB's types, and three unit tests its casts.
+- All 29 marts had the same row counts as the DuckDB build, and 21 were equal in every
+  value. In eight, money differed in the last decimals: by at most 0.0007 on a row in the
+  four compared row by row, and by 0.07 on a total of 12 million,
+  because BigQuery's `NUMERIC` keeps nine decimals and DuckDB's contract four. D16's
+  `--compare` therefore compares money at the contract's scale, with a tolerance.
+- A table copy took 2 seconds and kept partitioning and clustering. The copy's partitions
+  get a new modified time, so D5's second reading has to be taken after the copy.
+- `INFORMATION_SCHEMA.PARTITIONS` showed every change: an updated row and a rewritten
+  partition in the modified time alone, a deleted or added row in all three values, and
+  a deleted day as a missing partition. A `merge` that matched nothing added an empty
+  `__NULL__` partition and changed no other. Each reading is billed as 10 MiB.
+
+Prices and quotas are from Google's pages, read the same day.
 
 ## What only a real account can prove
 
 - Login, dlt load, dbt build and the copy, from end to end.
-- That D5's comparison sees each of dbt's strategies (`merge`, `insert_overwrite`,
-  `microbatch`), a delete alone, and nothing on an untouched partition.
-- D7's prices, on a bill, and its four routes compared.
-- The roles in D11, and no more than them.
+- D7's price, on a bill, and its speed from a server.
+- dbt's own `merge`, `insert_overwrite` and `microbatch` in D5's comparison. The trial ran
+  the statements they send, not dbt.
 
 The tests' emulator, `bigquery-emulator`, documents the Storage Read API for Python
 clients. Whether version 0.8.1 also has copy jobs and `INFORMATION_SCHEMA.PARTITIONS`
@@ -609,9 +631,8 @@ Each phase is reviewed on the feature branch before the next one starts.
 7. **The move to DuckDB alone**, D16.
 8. **The merge.** One pull request to `main`, when a maintainer says so.
 
-The parts of phase 5 that need no code come first, as soon as an account exists: D7's four
-routes, and what copy jobs and `INFORMATION_SCHEMA.PARTITIONS` do. Phase 2 is
-built on what they show.
+The parts of phase 5 that need no code came first ("What was tried"), and phase 2 is built
+on what they showed.
 
 Snowflake's half is not in this branch.
 
@@ -673,10 +694,10 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
 
 - A project's marts no longer fit the server's disk, or a night's changes no longer
   copy in time. Then read an open table format in place, or grow the serving side.
-- dlt copies tables between destinations by partition. Then the step can go.
+- dlt replaces a partition that has become empty. Then the step can go.
 - A project changes a few rows in many partitions each night. Then D5 reads changed rows.
-- Google starts to charge for the transfer of query results. Then the bucket is the
-  default.
+- Google charges for the transfer of query results, and it costs a project more than a
+  bucket would. Then an extract job to a bucket is worth its setup.
 - BigQuery lifts the limit on clone chains. Then D3 clones and stores less.
 - anfra or DuckDB reads BigQuery storage directly at a price that does not grow with
   the number of questions.

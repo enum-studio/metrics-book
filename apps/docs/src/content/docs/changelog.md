@@ -28,6 +28,8 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 **Changed**
 
 - Syncs work on every project that runs.
+- The shop template builds in BigQuery as it does in DuckDB. Models that need the first day of a week use the new macro `monday_of_week`, because BigQuery starts a week on a Sunday.
+- These refusal codes are gone with what raised them: `build.target_requires_env`, `build.target_requires_postgres`, `dialect_golden_compile`, `image_build_holds_credential`, `warehouse_type_invalid`.
 
 ## 0.5.35 (2026-12-23)
 

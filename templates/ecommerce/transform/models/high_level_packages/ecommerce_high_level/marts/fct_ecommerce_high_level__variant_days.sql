@@ -150,9 +150,8 @@ with
         from variant_days_with_in_stock_sales
     ),
 
-    -- Numbers each stock-out, and prices its demand: average daily units over the
-    -- in-stock days times average net price, nothing with no in-stock day or no
-    -- unit sold.
+    -- Numbers each stock-out, and prices its demand: net sales per in-stock
+    -- day, nothing with no in-stock day or no unit sold.
     variant_days_with_stock_out_numbers as (
         select
             *,
@@ -162,13 +161,12 @@ with
                 rows between unbounded preceding and current row
             ) as stock_out_number,
             coalesce(
-                (
-                    cast(in_stock_units_sold_in_28_days_before as {{ currency }})
-                    / nullif(in_stock_days_in_28_days_before, 0)
-                ) * (
-                    in_stock_net_sales_in_28_days_before_excl_vat_eur
-                    / nullif(in_stock_units_sold_in_28_days_before, 0)
-                ),
+                case
+                    when in_stock_units_sold_in_28_days_before != 0
+                    then
+                        in_stock_net_sales_in_28_days_before_excl_vat_eur
+                        / nullif(in_stock_days_in_28_days_before, 0)
+                end,
                 0
             ) as demand_in_28_days_before_excl_vat_eur
         from variant_days_with_stock_out_starts

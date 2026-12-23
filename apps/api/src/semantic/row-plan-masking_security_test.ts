@@ -1651,8 +1651,8 @@ describe("a column reference, bound as the warehouse binds it (docs/decisions/ma
         "memory.marts.dim_other",
       ],
       [
-        "select phone as x from marts__staged__1.dim_other",
-        "marts__staged__1.dim_other",
+        "select phone as x from marts__other__1.dim_other",
+        "marts__other__1.dim_other",
       ],
     ] as const)
       expect(await bound(sql)).toEqual({ reason: "relation", column });

@@ -473,6 +473,7 @@ next option:
 | Task | Expression |
 |---|---|
 | month containing a stock receipt | `{{ dbt.date_trunc("month", "stock_received_date") }}` |
+| Monday of a stock receipt's week | `{{ monday_of_week("stock_received_date") }}`, because a week starts on a Sunday in BigQuery |
 | date a week after receipt | `{{ dbt.dateadd("day", 7, "stock_received_date") }}` |
 | hours between ordering and fulfillment | `{{ dbt.datediff("order_created_timestamp", "fulfillment_created_timestamp", "hour") }}` |
 | month-end for a receipt | `{{ dbt.last_day("stock_received_date", "month") }}` |

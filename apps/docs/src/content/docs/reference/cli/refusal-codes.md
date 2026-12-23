@@ -452,7 +452,7 @@ and add a line under Changes. Do not delete the row.
 | `host_metrics.path_invalid` | current |
 | `host_metrics.project_invalid` | current |
 | `host_metrics.systemd_failed` | current |
-| `image_build_holds_credential` | current |
+| `image_build_holds_credential` | removed |
 | `image_format` | current |
 | `image_missing` | current |
 | `init.code_owner_invalid` | current |
@@ -1266,7 +1266,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   from DuckDB is ready. `warehouse_type_invalid` removed with the Postgres
   warehouse. `build.target_requires_postgres` and `build.target_requires_env`
   removed with that build target. `dialect_golden_compile` removed with the
-  anfra check of a cloud dialect.
+  anfra check of a cloud dialect. `image_build_holds_credential` removed with
+  anfra's credential file.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.

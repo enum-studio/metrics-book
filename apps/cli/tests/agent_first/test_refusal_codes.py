@@ -66,7 +66,6 @@ def test_runner_refusal_codes_are_registered() -> None:
     assert {
         "lane.arguments_invalid",
         "serving_retirement_unreadable",
-        "image_build_holds_credential",
         "sync_warehouse_unsupported",
         "local_uri_invalid",
         "serving_directory_unsafe",
