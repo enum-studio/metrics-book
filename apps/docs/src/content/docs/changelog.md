@@ -7,7 +7,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**To upgrade**
+
+1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
+
+**Changed**
+
 - The list of people a shared alert can go to (`mb alerts recipients`, `GET /me/alert-recipients`) now gives names. Only admins get email addresses, as in the list of people. Until now every signed-in person's browser session and `mb` got the addresses
+- `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. With `--json` the command is `pin_command`. The diff starts from the pinned commit, not from the folders installed now, and names empty files and files that become executable. In a terminal it shows control and invisible characters as escapes. A source with two file names that differ only in case is refused.
+- The text output of `mb questions`, `mb saved` and `mb usage` is laid out differently, so a script that reads it needs a look; `--json` is unchanged. In `mb questions` the status or the verified mark comes first on its line, what people typed stands behind `> `, and names are in quotes. In all three a list keeps one row per item, and on a terminal a line that is too wide is folded under itself.
 
 ## 0.5.35 (2026-12-23)
 
