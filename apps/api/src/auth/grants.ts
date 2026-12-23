@@ -1,0 +1,219 @@
+import { ACCESS_WRITE_SCOPE, DATA_SCOPE, OPS_WRITE_SCOPE } from "./scopes.js";
+import { SECRETS_READ_SCOPE } from "./client-ids.js";
+import {
+  PERSONAL_ALERTS_WRITE_SCOPE,
+  QUESTIONS_WRITE_SCOPE,
+} from "./requested-scope.js";
+
+/**
+ * What a person grants when they approve a sign-in, in the words the approval
+ * page shows. Every line names what it stands for: the API operations a
+ * command line sign-in may call, or the MCP tools a connected app may use.
+ *
+ * grants_security_test.ts holds the two together. It takes the operations and
+ * the scope each needs from the published contract, and fails when a scope
+ * opens one that no line here names. So an operation that changes something, or
+ * reads what only an admin may, is added to a line, and the line's words must
+ * still say it.
+ */
+export type GrantLine = {
+  text: string;
+  /** What the line stands for: operation ids, or tool names for an app. */
+  opens: readonly string[];
+};
+
+/** A sign-in of the command line (`mb`), approved on the device page. */
+export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
+  [DATA_SCOPE]: [
+    {
+      text: "Read the metrics, dimensions and data that your roles let you read, and download pages as files",
+      opens: [
+        "access_test",
+        "export_page",
+        "list_metric_rows",
+        "open_prefetched_page",
+        "preview_alert",
+        "query",
+        "read_page",
+        "request_model_profile",
+        "test_alert",
+      ],
+    },
+    {
+      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, and the audit log",
+      opens: [
+        "get_person_access",
+        "get_usage_report",
+        "list_access_assignments",
+        "list_access_invitations",
+        "list_access_roles",
+        "list_people",
+        "list_policy_tag_people",
+        "list_service_accounts",
+        "read_audit",
+      ],
+    },
+    {
+      text: "Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system",
+      opens: ["run_action"],
+    },
+    {
+      text: "Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may",
+      opens: [
+        "answer_question",
+        "ask_question",
+        "close_question_docs",
+        "delete_answer",
+        "delete_question",
+        "edit_answer",
+        "edit_question",
+        "request_question_docs",
+        "unverify_answer",
+        "verify_answer",
+      ],
+    },
+    {
+      text: "Create, change and remove your own alerts, and the alerts of teams where you may edit them",
+      opens: [
+        "create_personal_alert",
+        "create_team_alert",
+        "delete_team_alert",
+        "mute_team_alert",
+        "remove_personal_alert",
+        "reset_personal_alert",
+        "reset_team_alert",
+        "set_personal_alert_limit",
+        "update_team_alert",
+      ],
+    },
+    {
+      text: "Change your own home, pins, saved items, followed metrics and notifications",
+      opens: [
+        "add_pin",
+        "create_saved_folder",
+        "create_saved_view",
+        "delete_saved_folder",
+        "follow_metric",
+        "read_notification",
+        "read_notifications",
+        "record_visit",
+        "remove_pin",
+        "remove_saved_item",
+        "remove_saved_view",
+        "reorder_pins",
+        "restore_saved_folder",
+        "save_block",
+        "save_item",
+        "set_home_preferences",
+        "set_notification_settings",
+        "unfollow_metric",
+        "update_saved_folder",
+        "update_saved_item",
+      ],
+    },
+  ],
+  offline_access: [
+    {
+      text: "Stay signed in without asking you again while you are signed in here, for a day at most",
+      opens: [],
+    },
+  ],
+  [ACCESS_WRITE_SCOPE]: [
+    {
+      text: "For one hour: invite people, change their roles, and suspend their access or give it back",
+      opens: ["change_access"],
+    },
+    {
+      text: "Make one-time links that set a new password for a person",
+      opens: ["issue_password_link"],
+    },
+    {
+      text: "Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it",
+      opens: [
+        "add_service_account_key",
+        "create_service_account_api_key",
+        "revoke_service_account_api_key",
+        "revoke_service_account_key",
+      ],
+    },
+    {
+      text: "See which apps and command lines everyone has connected, and disconnect them",
+      opens: ["list_connections", "revoke_connection"],
+    },
+    {
+      text: "Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles",
+      opens: [
+        "change_team_curation",
+        "set_alert_editors",
+        "set_metric_owner",
+        "set_person_title",
+        "unset_metric_owner",
+      ],
+    },
+    {
+      text: "Change the limits on how much the data warehouse may read and use each day",
+      opens: ["reset_warehouse_resources", "set_warehouse_resources"],
+    },
+  ],
+  [OPS_WRITE_SCOPE]: [
+    {
+      text: "For one hour: load all data again, rebuild it and publish the reports",
+      opens: ["ops_start_chain"],
+    },
+    {
+      text: "Run maintenance jobs, including going back to an earlier version of the published data",
+      opens: ["ops_enqueue_job"],
+    },
+    {
+      text: "Send data to the systems your project syncs to, or discard what waits to be sent",
+      opens: ["sync_discard", "sync_run"],
+    },
+  ],
+  [SECRETS_READ_SCOPE]: [
+    {
+      text: "Read the names and states of the secrets this stack uses, for one hour. It never sees a value or its last characters.",
+      opens: ["list_secrets"],
+    },
+  ],
+};
+
+/** An app or an agent a person connects, approved on the consent page. */
+export const APP_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
+  openid: [{ text: "Know who you are", opens: [] }],
+  profile: [{ text: "See your name", opens: [] }],
+  offline_access: [
+    {
+      text: "Stay connected for up to 30 days without asking you again",
+      opens: [],
+    },
+  ],
+  [DATA_SCOPE]: [
+    {
+      text: "Read the metrics, dimensions and data that your roles let you read",
+      opens: [],
+    },
+  ],
+  [PERSONAL_ALERTS_WRITE_SCOPE]: [
+    {
+      text: "Create and remove personal alerts for your account.",
+      opens: ["create_personal_alert", "remove_personal_alert"],
+    },
+  ],
+  [QUESTIONS_WRITE_SCOPE]: [
+    {
+      text: "Ask questions about metrics, datasets, pages and reports in your name.",
+      opens: ["ask_question"],
+    },
+  ],
+};
+
+/** The lines a page shows for these scopes; one nothing describes shows its own name. */
+export const grantTexts = (
+  grants: Readonly<Record<string, readonly GrantLine[]>>,
+  scopes: readonly string[],
+): string[] =>
+  scopes.flatMap((scope) =>
+    Object.hasOwn(grants, scope)
+      ? (grants[scope] ?? []).map(({ text }) => text)
+      : [scope],
+  );

@@ -4,7 +4,7 @@
 # (docker-in-docker), the Node the API ships with, the locked Codex CLI for
 # policy tests, and the tools from stack/dev/setup.sh, with Chromium's system
 # libraries for the browser tests. Commands: stack/dev/README.md.
-FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0 AS node
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
 
 FROM node AS codex_tools
 WORKDIR /opt/codex-tools

@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { vars } from "../../shell/css-vars";
 import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { usePhone } from "../../shell/phone";
 import { readable } from "../../shell/text";
@@ -39,13 +40,6 @@ const detailLink = (source: Source, failed: boolean) =>
     params: { source: source.id },
     search: failed ? { tab: "history", only: "failed" } : { tab: "history" },
   }) as const;
-
-/** Sets custom properties through the CSSOM; the CSP refuses style attributes. */
-const vars =
-  (values: Record<`--${string}`, string>) => (element: HTMLElement | null) => {
-    for (const [key, value] of Object.entries(values))
-      element?.style.setProperty(key, value);
-  };
 
 /** What a mark on the timeline says. Each has its own shape, so colour never carries it alone. */
 const MARKS = {

@@ -53,6 +53,7 @@ import {
 import { listReports } from "./tools/list-reports.js";
 import { getPage } from "./tools/get-page.js";
 import { getReport } from "./tools/get-report.js";
+import { INSTRUCTIONS } from "./server-info.js";
 
 import {
   bufferQueryAnswer,
@@ -77,6 +78,28 @@ function queryErrorFields(error: unknown) {
     ]),
   );
 }
+
+/** Every tool the endpoint serves; one whose service a deployment lacks registers nothing. */
+export const TOOL_REGISTRARS = [
+  search,
+  getMetric,
+  draftAlert,
+  personalAlertTools,
+  askQuestion,
+  getPage,
+  getDataset,
+  getTerm,
+  labelTools,
+  policyTagTools,
+  traceLineage,
+  query,
+  getQueryPage,
+  getMetricRows,
+  listReports,
+  getReport,
+  myMetrics,
+  getGoals,
+];
 
 /**
  * The transport spec: a present Origin that is not ours is a 403. Registered
@@ -138,7 +161,10 @@ export function mcpEndpoint(
       );
     let batch = false;
     const originalArguments = new Map<RequestId, { value: unknown }>();
-    const server = new McpServer("info" in services ? services.info : services);
+    const server = new McpServer(
+      "info" in services ? services.info : services,
+      { instructions: INSTRUCTIONS },
+    );
     const store = (
       result: CallToolResult,
       owner: object,
@@ -188,27 +214,7 @@ export function mcpEndpoint(
         requestId: c.get("requestId"),
         responseSignal,
       };
-      for (const register of [
-        search,
-        getMetric,
-        draftAlert,
-        personalAlertTools,
-        askQuestion,
-        getPage,
-        getDataset,
-        getTerm,
-        labelTools,
-        policyTagTools,
-        traceLineage,
-        query,
-        getQueryPage,
-        getMetricRows,
-        listReports,
-        getReport,
-        myMetrics,
-        getGoals,
-      ])
-        register(server, context);
+      for (const register of TOOL_REGISTRARS) register(server, context);
       // The SDK's default handler discards structured validation refusals.
       server.server.setRequestHandler(
         CallToolRequestSchema,

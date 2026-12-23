@@ -6818,7 +6818,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read, and for at most one hour access:write (Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.), ops:write (Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, and the audit log. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -6854,7 +6854,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.35"
+    "version": "0.5.36"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10398,7 +10398,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -23119,7 +23119,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -40788,7 +40788,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -40982,7 +40982,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -56220,7 +56220,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -56534,7 +56534,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
