@@ -80,5 +80,10 @@
   "src/services/metric-rows-joins.test.ts",
   "src/services/row-sieve.test.ts",
   "src/services/source-period.test.ts",
-  "src/services/alert-fields.test.ts"
+  "src/services/alert-fields.test.ts",
+  "src/ask/build.test.ts",
+  "src/ask/catalog.test.ts",
+  "src/ask/claude.test.ts",
+  "src/ask/list.test.ts",
+  "src/ask/words.test.ts"
 ]
