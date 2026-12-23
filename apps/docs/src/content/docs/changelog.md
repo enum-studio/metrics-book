@@ -25,12 +25,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
   table with two such columns. A metric built from two such parts is refused with
   `measure_counts_two_ways`. **What to do:** ask any answer that held two such metrics under a
   filter again.
+- An answer now says when a filter has no effect on a metric that switches its joins with `relationship(...)`. Before, it said only that this was not checked. In a dataset with a join over a range it says so once the catalog job has run on this version.
 - In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
   that target back. The run that starts again by itself used to refuse with
   `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the
   models it would build now leaves only those in doubt, for builds of the same commit. A stopped run
   that had not named them still leaves every model in doubt, unless it served a saved target and had
   not started dbt.
+- A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column of a `pivot`. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds.
 
 ## 0.5.37 (2026-12-23)
 

@@ -720,8 +720,10 @@ metrics and measures. It then walks the catalog's active relationships from the
 field's model: a filter flows from the one side to the many side, and back only
 across a two-way relationship. The field reaches the metric when it reaches one
 of those models. `of_all` and `exclude_grains` remove the fields they name
-unless they keep filters; `with_relationships` activates the relationship
-it names; a `where` condition adds no model. The rule never sees the query's
+unless they keep filters; `with_relationships` switches the joins it names, on
+or off. A field a `where` condition compares adds no model. A call or a metric in
+the condition, such as `max(dates.day)`, reads rows of its own: a filter that
+reaches only those is left undecided. The rule never sees the query's
 literal, so it needs no special case for another value or an `or`. It executes
 no SQL, compares no numbers and reads no warehouse.
 
@@ -734,13 +736,41 @@ with how to re-record when the pin in `stack/compose.yml` moves. A definition
 using something the rule does not model (`of_all_except`, `keep_grains`,
 `dimensionalize`, a period or running-total function, `of_all` or
 `exclude_grains` of a whole model, which on anfra 0.24.0 also drops filters on
-other models' fields, a pipe it cannot parse or a circular reference), a
-field whose reach meets a `many_to_many` join or an inline join written with
+other models' fields, a pipe it cannot parse, a join switched in a form below
+that it does not know or a circular reference), a field that could reach the
+metric only through a join the catalog leaves out, and a field that is no dimension of the dataset settle as
+`warnings_not_checked`. No template metric does.
+
+How a metric switches its joins, each read as anfra 0.28.0 compiles it
+(`query-filter-reach-joins.test.ts`):
+
+- `a.x > b.y`, a join's name in quotes, or `relationship(...)` around either with
+  `true` or `false` and, if written, `'one_way'` or `'two_way'`. Without a
+  direction the dataset's own holds.
+- Of two `with_relationships`, one inside the other or one after the other in a
+  pipe, the inner or earlier one wins.
+- A pipe applies to the arguments of the pipes before it, `select` included.
+- One call that names a join twice, a join written the other way round, and one
+  the dataset does not have leave the metric undecided.
+
+The catalog leaves out a `many_to_many` join and an inline join written with
 `<`, `=`, `==`, `>=`, `<=` or `!=` (anfra 0.24.0 reads each as one_to_one, and
-the reader does not assume what its condition compiles to), which the
-catalog does not walk and names on the dataset node as `uncatalogued_joins`,
-and a field that is no dimension of the dataset settle as
-`warnings_not_checked`. No template metric does. The catalog job always writes
+the reader does not assume what its condition compiles to). The dataset node
+names their models as `uncatalogued_joins`, and each of them with its name, its
+models from and to and whether it is on as `uncatalogued_join_states`. One that
+is off for the metric carries nothing. One that is on is taken both ways, which
+is more than anfra carries: a field that does not reach the metric even so has no
+effect on it, and one that reaches it only so is undecided. A catalog without the
+states, written by an older runner, counts each join as on.
+
+anfra 0.28.0 works the days a filter selects out once per query. Where a dataset
+has such a join and metrics in one query switch different joins, a metric can
+read days a filter chose for the one beside it. So `filter_not_applied` is not
+said there; the answer carries `warnings_not_checked`. `breakdown_not_applied`
+is still said, since it also rests on the values the answer holds. This stops
+being right when anfra keeps the days of two such metrics apart.
+
+The catalog job always writes
 `uncatalogued_joins`, `[]` for none, so a catalog without it, written by an
 older runner, is read as unread: every warning stays `warnings_not_checked`
 until the catalog job rewrites it, and the read is not cached. A cached read

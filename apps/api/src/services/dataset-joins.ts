@@ -78,15 +78,16 @@ export function createDatasetJoins(deps: {
         const { pairs, states } = uncataloguedMarkers.parse(
           rows.find((r) => r.kind === "dataset")?.declared ?? {},
         );
-        // An older runner's catalog names the pairs alone: each may be on, and
-        // no metric's switch is known to be one of them.
+        // An older runner's catalog names the pairs alone, each in the order of
+        // its names: each may be on, and no metric's switch is known to be one.
         entry.uncatalogued = pairs && [
           ...states,
           ...pairs
             .filter(
               ([a, b]) =>
                 !states.some(
-                  ({ models }) => models[0] === a && models[1] === b,
+                  ({ models: [from, to] }) =>
+                    (from === a && to === b) || (from === b && to === a),
                 ),
             )
             .map((models) => ({ name: null, models, active: true })),

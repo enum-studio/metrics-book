@@ -416,7 +416,8 @@ def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
     pair that another operator joins too is not among them.
 
     uncatalogued_join_states: each of those joins on its own, with the name of its
-    Relationship block, null for an inline join, and whether it is active. A
+    Relationship block, null for an inline join, its models from and to, as AML
+    writes them, and whether it is active. A
     metric switches one on or off by that name, so the reader can tell which are
     on for it."""
     names = {detail.index: detail.name for detail in block.join_details}
@@ -427,7 +428,7 @@ def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
         if operator not in (">", "-"):
             pair = tuple(sorted((left, right)))
             states.append(
-                {"name": names.get(index), "models": list(pair), "active": on}
+                {"name": names.get(index), "models": [left, right], "active": on}
             )
             operators.setdefault(pair, set()).add(operator)
             active[pair] = active.get(pair, False) or on
