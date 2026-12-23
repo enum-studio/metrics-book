@@ -1,6 +1,5 @@
 """Record exact test-owned Docker objects and refuse leftovers after teardown."""
 
-import ast
 import fcntl
 import json
 import os
@@ -11,8 +10,7 @@ from typing import Protocol
 
 import pytest
 from _pytest.mark import MarkMatcher
-from _pytest.mark.expression import Expression, Scanner
-from _pytest.mark.expression import expression as parse_expression
+from _pytest.mark.expression import Expression
 
 
 class WorkerNode(Protocol):
@@ -152,17 +150,12 @@ def docker_deselected(config: pytest.Config) -> bool:
     if not source:
         return False
     compiled = Expression.compile(source)
-    mentioned = {
-        node.id[1:]
-        for node in ast.walk(parse_expression(Scanner(source)))
-        if isinstance(node, ast.Name)
-    }
     registered = {
         marker.split(":", 1)[0].split("(", 1)[0].strip()
         for marker in config.getini("markers")
     }
     # Unmentioned markers cannot change the expression's result.
-    optional = sorted((registered & mentioned) - {"docker"})
+    optional = sorted((registered & compiled.idents()) - {"docker"})
     for combination in product((False, True), repeat=len(optional)):
         names = {"docker"} | {
             name for name, present in zip(optional, combination, strict=True) if present
