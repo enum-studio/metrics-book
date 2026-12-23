@@ -13,6 +13,7 @@ from cloud_build_support import Shop, run_schema
 from marts_copy_support import key_digest
 from warehouses_support import served_path
 
+from metrics_book_runner.artifacts import read_bundle
 from metrics_book_runner.context import is_lake_step
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.refusals import StepRefusal
@@ -185,6 +186,34 @@ def test_a_process_of_the_project_ends_before_the_copy_starts(
     after = order[order.index("ended") + 1 :]
     assert "child.py" in after
     assert "/dbt" not in after
+
+
+def test_a_mart_built_outside_the_runs_dataset_is_never_published(shop: Shop) -> None:
+    """Its old table was copied into the run's dataset before the build, so the copy
+    finds one and only this check stops old rows from being served as new ones."""
+    shop.cloud.source([(1, "ann")])
+    first = shop.run()
+    context = shop.build()
+    manifest = read_bundle(context, context.run_id)["manifest"]
+    manifest["nodes"]["model.shop.fct_orders"]["schema"] = "elsewhere"
+    with pytest.raises(WarehouseRefusal, match="elsewhere"):
+        context.warehouse.publish(context.run_id, manifest=manifest, export_models=())
+    assert shop.warehouse.current_run() == first
+
+
+def test_the_manifest_is_read_when_no_process_of_the_project_is_left(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shop.cloud.source([(1, "ann")])
+    order: list[str] = []
+    module = "metrics_book_runner.warehouses.cloud_build"
+    monkeypatch.setattr(f"{module}.end_step_processes", lambda: order.append("ended"))
+    monkeypatch.setattr(
+        f"{module}.read_json",
+        lambda path: order.append("read") or json.loads(path.read_text()),
+    )
+    shop.build()
+    assert order == ["ended", "read"]
 
 
 def test_a_copy_that_differs_serves_nothing(shop: Shop) -> None:

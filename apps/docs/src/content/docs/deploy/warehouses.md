@@ -47,7 +47,9 @@ warehouse:
 - Store its key as the one secret, `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON`, with `mb secrets set`. Only `jobs` receives it, with every secrets provider. anfra holds no cloud credential and has no route out.
 - `jobs` needs to reach BigQuery, including `bigquerystorage.googleapis.com` for the copy.
 
-The core creates every dataset it uses, with an access list that names only this account. It refuses a dataset that another account or person can access, or that this installation did not make, with `publish_foreign_marts`.
+The core creates every dataset it uses, with an access list that names only this account. It refuses a dataset with anyone else in its access list, or that this installation did not make, with `publish_foreign_marts`.
+
+**The core does not see access that Google Cloud gives on the whole project or on one table.** Someone with BigQuery Data Viewer or BigQuery Admin on the project can read every row, raw data and masked columns too. Give nobody such a role on this project.
 
 ### What a run does, in order
 
@@ -60,7 +62,17 @@ The core creates every dataset it uses, with an access list that names only this
 
 A run that fails at any step leaves the served run answering. A rollback is DuckDB's and changes nothing in BigQuery.
 
-When the served run holds an incremental mart and its BigQuery table is gone, the run refuses with `build.served_mart_missing` before anything loads. This is what a project meets when it moves from `duckdb` to `bigquery`. Run with `{"full_refresh": true}` to build the mart in full. Rows that its sources no longer hold are then gone.
+### When a run refuses to start over
+
+A run adds to the served run's incremental marts. When it cannot, it refuses with `build.served_mart_missing`, so that no old row is lost without a word. It refuses before the load, or, for a new commit, before the build.
+
+| Cause | What to do |
+|---|---|
+| The project moved from `duckdb` to `bigquery` | Run with `{"full_refresh": true}` |
+| The BigQuery table or dataset was deleted | Restore it. BigQuery keeps it for seven days by default |
+| The server's volumes are new or not mounted | Mount or restore them. The BigQuery datasets stay until another run is published |
+
+`{"full_refresh": true}` is also the last way on in the other two cases. **It builds every incremental model from nothing. Rows that the sources no longer hold are then gone.** A mart with `full_refresh: false` in its config keeps its rows, so take that setting out first if its table is the missing one.
 
 ## What works and what does not yet
 

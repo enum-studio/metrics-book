@@ -6361,7 +6361,7 @@ parameters, stage hostnames, function behavior or case folding.
   Quoted lowercase or mixed-case targets block because drops quote uppercase names.
   Real-account SHOW output and objects in other databases
   remain unproven. See [the warehouse decision](../decisions/warehouses.md).
-- Planned BigQuery prune includes hidden datasets with `include_all=True` and
+- BigQuery prune includes hidden datasets with `include_all=True` and
   reads visible view and routine definitions. It issues only `DROP TABLE IF EXISTS`
   and `DROP VIEW IF EXISTS`, with quoted relations. It keeps datasets.
   Table and view DROP statements
@@ -8429,7 +8429,11 @@ reads anywhere.
   only the owner, and a label with this installation's id. Migration 0155 makes
   the id once in the app database, and `jobs_rw` may only read it. A dataset is
   built into, copied from or dropped only when its name, its run labels, the id
-  and the whole access list are right, so a foreign reader is refused too. A
+  and the dataset's own access list are right, so a reader added there is refused
+  too. The core does not see a role on the Google Cloud project or on one table:
+  a person with BigQuery Data Viewer on the project reads every row, raw and
+  masked columns too. IAM on the project must keep such roles away, and the docs
+  say so. A
   restored copy of the app database has the same id: it must not use the same
   Google Cloud project, or each stack drops the other's runs. Labels record intent;
   they do not establish trust against a principal able to rewrite labels and ACLs.
@@ -8454,7 +8458,10 @@ reads anywhere.
   It connects to three fixed hosts: `oauth2.googleapis.com`,
   `bigquery.googleapis.com` and `bigquerystorage.googleapis.com`. `egress` does not
   hold it to them; the code does. Its bytes are bounded by
-  `max_copy_bytes_per_run` and reserved in the day's allowance before a row is read.
+  `max_copy_bytes_per_run`, counted from table metadata. Before a row is read they
+  are reserved in the day's allowance, each mart for at least the 10 MiB that
+  BigQuery bills a query for. The manifest that names the marts is read only once
+  no process that ran the project's code is left.
   Column names and types reach SQL only as quoted identifiers and through the
   core's own type table. The catalog it writes is as untrusted to the supervisor
   as the one a DuckDB build writes, and publish checks it the same way.

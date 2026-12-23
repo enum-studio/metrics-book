@@ -23,7 +23,7 @@ from metrics_book.dbt_rules.projects import conventions_root
 from metrics_book.marts import MartLayout
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
-from metrics_book.project.bigquery_types import LAKE_TYPES, lake_type
+from metrics_book.project.bigquery_types import LAKE_TYPES, cast_advice, lake_type
 from metrics_book.project.profile_settings import (
     column_profile,
     model_setting_problems,
@@ -125,6 +125,7 @@ def manifest_failures(
                 *_date_order_failures(
                     node,
                     root,
+                    adapter=adapter,
                     conventions=style,
                     exceptions=model_exceptions,
                 ),
@@ -398,7 +399,7 @@ def _copy_type_failures(
     failures = []
     for name, declared in refused.items():
         subject = f"{node['name']}.{name}"
-        suggestion = _copy_type_suggestion(name, declared)
+        suggestion = cast_advice(name, declared)
         failures.append(
             Failure(
                 _file(node, root),
@@ -417,38 +418,6 @@ def _copy_type_failures(
     return failures
 
 
-def _copy_type_suggestion(column: str, declared: str) -> str:
-    """The cast or the columns that would pass, in BigQuery's SQL."""
-    text = declared.upper().replace(" ", "").removeprefix("ARRAY<")
-    kind = re.split(r"[<(>]", text)[0]
-    if kind in ("BIGNUMERIC", "BIGDECIMAL"):
-        return (
-            f"cast it in the model to NUMERIC or NUMERIC(p, s), as in "
-            f"cast({column} as numeric)"
-        )
-    if kind in ("STRUCT", "RECORD"):
-        return (
-            "select each field as its own column of a plain type, or return the "
-            f"value as JSON with TO_JSON({column}) or as STRING with "
-            f"TO_JSON_STRING({column})"
-        )
-    if kind == "RANGE":
-        return (
-            f"select RANGE_START({column}) and RANGE_END({column}) as two columns "
-            "of plain types"
-        )
-    if kind == "INTERVAL":
-        return (
-            "select the parts you need as INT64 columns with EXTRACT, or a STRING "
-            f"with cast({column} as string)"
-        )
-    if kind == "GEOGRAPHY":
-        return f"return a STRING with ST_ASTEXT({column}) or ST_ASGEOJSON({column})"
-    if kind in ("NUMERIC", "DECIMAL"):
-        return "declare NUMERIC(p, s) with s at most 9 and p from s to s + 29"
-    return f"cast it in the model to one of {', '.join(LAKE_TYPES)}, or an ARRAY of one"
-
-
 DATE_ORDER_RULE = "models.date_ordered_prefixes"
 ORDERED_TAIL = re.compile(r"\border\s+by\b", re.IGNORECASE)
 FINAL_SELECT = re.compile(r"\bselect\b", re.IGNORECASE)
@@ -462,23 +431,32 @@ def _date_order_failures(
     node: Document,
     root: Path,
     *,
+    adapter: str | None = None,
     conventions: Conventions = DEFAULTS,
     exceptions: Exceptions | None = None,
 ) -> list[Failure]:
-    """A fact mart ends its final select ordered by its date, so the warehouse can
-    skip the rows a date window misses (docs/standards/performance.md, Storage).
-    `sorted_by` orders it instead: the served lake keeps it on every warehouse."""
+    """A fact mart is ordered by its date, so DuckDB can skip the rows a date window
+    misses (docs/standards/performance.md, Storage). `sorted_by` orders it on every
+    warehouse. Where dbt builds in the lake a final `order by` does too. The copy
+    from a cloud warehouse reads no order, and sorts by the partition or the cluster
+    columns where `sorted_by` names none."""
+    config = node.get("config", {})
+    copied = adapter is not None and not lake_marts(adapter)
     if (
         DATE_ORDER_RULE in conventions.off
         or not node["name"].startswith(conventions.date_ordered_prefixes)
         or not node["original_file_path"].endswith(".sql")
         # A view or an ephemeral model stores no rows to order.
-        or node.get("config", {}).get("materialized") in ("view", "ephemeral")
+        or config.get("materialized") in ("view", "ephemeral")
         # A manifest without the model's code says nothing about its order.
         or not isinstance(node.get("raw_code"), str)
-        or _final_select_is_ordered(node["raw_code"])
         # DuckLake keeps the order `sorted_by` names, on insert and on merge.
-        or node.get("config", {}).get("sorted_by")
+        or config.get("sorted_by")
+        or (
+            (config.get("partition_by") or config.get("cluster_by"))
+            if copied
+            else _final_select_is_ordered(node["raw_code"])
+        )
         or (exceptions is not None and exceptions.waives(DATE_ORDER_RULE, node["name"]))
     ):
         return []
@@ -486,14 +464,14 @@ def _date_order_failures(
         Failure(
             (root / node["original_file_path"]).as_posix(),
             node["name"],
-            "ends unordered; set `sorted_by: <date>` in its config, or end its "
-            "final select with `select * from final order by <date>`, where "
-            "<date> is the column the semantic layer joins to the date dimension. "
-            "A mart built in a warehouse that prunes by partition or cluster is "
-            "served sorted by those columns: there, turn "
-            "models.date_ordered_prefixes off in conventions.yml and set "
-            "partition_by or cluster_by on the date instead "
-            "(docs/standards/performance.md, Storage)",
+            "ends unordered; set `sorted_by: <date>` in its config, or "
+            + (
+                "`partition_by` or `cluster_by` on it"
+                if copied
+                else "end its final select with `select * from final order by <date>`"
+            )
+            + ", where <date> is the column the semantic layer joins to the date "
+            "dimension (docs/standards/performance.md, Storage)",
             DATE_ORDER_RULE,
         )
     ]

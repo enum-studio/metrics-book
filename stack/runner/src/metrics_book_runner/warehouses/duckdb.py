@@ -2041,7 +2041,7 @@ class DuckdbWarehouse(PruningWarehouse):
     def maintain_lake(self, context: "JobContext") -> None:
         self._lake_step("maintain", context)
 
-    def fill_lake(self, context: "JobContext", manifest: Mapping[str, object]) -> None:
+    def fill_lake(self, context: "JobContext", manifest_path: Path) -> None:
         """dbt built the marts in the lake, so what is left is to compact it."""
         self.maintain_lake(context)
 

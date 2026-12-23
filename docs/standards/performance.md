@@ -58,6 +58,9 @@ rows and when `lake_maintain` merges files:
 A final `order by` on the date still passes (the e-commerce template writes
 `{{ order_by_date("order_created_date") }}`). A final `order by` sorts only
 the rows of one insert, so on an incremental mart prefer `sorted_by`.
+A project that builds in a cloud warehouse needs `sorted_by`, or `partition_by`
+or `cluster_by` on the date: the copy into DuckDB sorts by those, and reads no
+order from the select.
 `dbt_rules`, which `mb check` runs, refuses a mart whose name starts with a
 prefix in `models.date_ordered_prefixes` (`fct_` by default) and that has
 neither `sorted_by` nor a final `order by`. A project sets

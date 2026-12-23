@@ -41,6 +41,7 @@ MAX_REPLY_BYTES = 4096
 LARGEST_NAMED = 5
 # A copy slower than this is stuck: D7 measured about four times as much.
 SLOWEST_BYTES_PER_SECOND = 10 * 1024**2
+LEAST_BILLED_BYTES = 10 * 1024**2
 # A day's change then rewrites one month's file. DuckLake's month() is the month of
 # the year alone, so the year stands before it.
 PARTITION_PARTS = {
@@ -325,7 +326,8 @@ def copy_marts(
         "credential": credential,
         "marts": marts,
     }
-    reserve(total)
+    # BigQuery bills each query for at least this much.
+    reserve(sum(max(table.logical_bytes, LEAST_BILLED_BYTES) for table in tables))
     refuse_live_steps()
     handover = Handover(json.dumps(plan).encode())
     floor_watch = FloorWatch([disk], floor)

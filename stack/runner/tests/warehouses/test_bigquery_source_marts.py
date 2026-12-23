@@ -141,14 +141,14 @@ def test_a_column_keeps_its_declared_type(
                 "fields": [{"name": "a", "type": "INTEGER"}],
             },
             "ARRAY<RECORD>",
-            "to_json(value)",
+            "array(select to_json(item) from unnest(value) as item)",
         ),
         ({"type": "GEOGRAPHY"}, "GEOGRAPHY", "st_astext(value)"),
         ({"type": "INTERVAL"}, "INTERVAL", "cast(value as string)"),
         (
             {"type": "RANGE", "rangeElementType": {"type": "DATE"}},
             "RANGE",
-            "cast(value as string)",
+            "range_start(value)",
         ),
     ],
 )

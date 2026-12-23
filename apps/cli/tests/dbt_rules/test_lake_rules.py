@@ -142,6 +142,18 @@ def test_sorted_by_passes_the_date_order_rule_on_every_warehouse(adapter: str) -
     assert rule(found, rule_id) == []
 
 
+@pytest.mark.parametrize("key", ["partition_by", "cluster_by"])
+def test_a_copied_mart_is_ordered_by_its_config_and_not_by_its_select(key: str) -> None:
+    rule_id = "models.date_ordered_prefixes"
+    ordered = "select *\nfrom final\norder by order_created_date\n"
+    (message,) = rule(manifest(code=ordered, adapter="bigquery"), rule_id)
+    assert "`cluster_by`" in message and "order by" not in message
+    config = {key: "order_created_date"}
+    assert rule(manifest(config=config, adapter="bigquery"), rule_id) == []
+    # In the lake it is the other way round: DuckLake reads neither key.
+    assert rule(manifest(code=UNORDERED, config=config), rule_id) != []
+
+
 def test_the_project_s_stack_names_the_warehouse_not_the_harness(
     tmp_path: Path,
 ) -> None:
@@ -305,12 +317,16 @@ def typed(
     [
         ("bignumeric", "NUMERIC(p, s)"),
         ("BIGDECIMAL(40, 2)", "NUMERIC(p, s)"),
-        ("struct<a int64>", "TO_JSON_STRING"),
-        ("array<struct<a int64>>", "TO_JSON_STRING"),
+        ("struct<a int64>", "to_json_string"),
+        ("array<struct<a int64>>", "to_json_string"),
+        (
+            "array<bignumeric>",
+            "array(select cast(item as numeric) from unnest(amount) as item)",
+        ),
         ("array", "INT64"),
-        ("range<date>", "RANGE_START"),
+        ("range<date>", "range_start"),
         ("interval", "EXTRACT"),
-        ("geography", "ST_ASTEXT"),
+        ("geography", "st_astext"),
         ("numeric(20, 12)", "at most 9"),
         ("varchar", "STRING"),
     ],

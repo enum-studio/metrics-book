@@ -326,7 +326,8 @@ through individual steps.
 - A fact mart then orders its rows by the date the semantic layer joins to the
   date dimension: `select * from final order by order_created_date`. The
   e-commerce template writes `{{ order_by_date("order_created_date") }}`, which
-  leaves the order out where it does not help. Why:
+  leaves the order out where it does not help. A project that builds in a cloud
+  warehouse sets `sorted_by` in the mart's config instead. Why:
   `performance.md`, Storage. `dbt_rules` refuses an unordered mart whose name
   starts with a prefix in `models.date_ordered_prefixes`, `fct_` by default.
   Unset, it follows the project's fact-mart prefix in `models.prefixes.marts`,

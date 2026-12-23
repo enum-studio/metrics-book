@@ -4,7 +4,6 @@ DuckLake, dbt's own parse and a folder for BigQuery (cloud_build_support)."""
 import inspect
 import shutil
 from pathlib import Path
-from types import SimpleNamespace
 
 import duckdb
 import pytest
@@ -13,6 +12,7 @@ from cloud_build_support import Shop, run_schema
 from warehouses_support import mart_node, served_path, write_manifest
 
 from metrics_book.output.codes import PARTIAL_BUILD_UNSUPPORTED
+from metrics_book_runner.artifacts import ArtifactError
 from metrics_book_runner.context import StepFailed
 from metrics_book_runner.jobs.serving_tables import ServesTables
 from metrics_book_runner.jobs.transform import BUILD_STEP, LAKE_FAILED
@@ -30,6 +30,7 @@ from metrics_book_runner.warehouses.cloud_build import (
     sort_keys,
 )
 
+TABLE = "materialized='table'"
 # Which half answers each method (D2 of the spec), or that both take part.
 HALVES = {
     "build": """sql_dialect dlt_loader_file_format prepare_load monitor_child
@@ -111,6 +112,23 @@ def test_full_refresh_builds_from_nothing(shop: Shop) -> None:
     shop.publish(context)
     assert shop.served() == [2]
     assert shop.cloud.copied == []
+
+
+def test_full_refresh_keeps_a_mart_that_says_not_to(shop: Shop) -> None:
+    shop.edit("marts/fct_orders.sql", "sorted_by=", "full_refresh=false, sorted_by=")
+    shop.cloud.source([(1, "ann")])
+    first = shop.run()
+    shop.cloud.source([(2, "bo")])
+    context = shop.build(full_refresh=True)
+    assert shop.step(context, PREPARE_STEP)["detail"]["marts"] == ["fct_orders"]
+    shop.publish(context)
+    assert shop.served() == [1, 2]
+    # Without its table, full_refresh alone is no way on, and the refusal says so.
+    second = context.run_id
+    assert second != first
+    (shop.cloud.folder / run_schema(second) / "fct_orders.arrow").unlink()
+    shop.failed(WarehouseRefusal, full_refresh=True)
+    assert "needs that setting taken out" in str(shop.error)
 
 
 def test_a_mart_the_served_generation_does_not_hold_is_not_copied(shop: Shop) -> None:
@@ -230,6 +248,35 @@ def test_a_missing_served_table_refuses_before_a_load(shop: Shop) -> None:
     assert shop.served() == [2]
 
 
+def test_a_commit_that_no_longer_needs_the_missing_table_is_not_stopped(
+    shop: Shop,
+) -> None:
+    shop.cloud.source([(1, "ann")])
+    first = shop.run()
+    (shop.cloud.folder / run_schema(first) / "fct_orders.arrow").unlink()
+    shop.edit("marts/fct_orders.sql", "materialized='incremental'", TABLE)
+    shop.git_sha = "f" * 40
+    context = shop.context()
+    context.warehouse.refuse_unreadable_served_generation(context)
+    shop.cloud.source([(2, "bo")])
+    shop.run()
+    assert shop.served() == [2]
+
+
+@pytest.mark.parametrize("error", [TimeoutError("step_timeout"), ArtifactError("x")])
+def test_a_copy_that_runs_out_of_time_is_marked_as_a_failed_copy(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def stop(*_: object, **__: object) -> None:
+        raise error
+
+    monkeypatch.setattr("metrics_book_runner.warehouses.marts_copy.copy_marts", stop)
+    shop.cloud.source([(1, "ann")])
+    build = shop.step(shop.failed(type(error)), BUILD_STEP)
+    assert build["detail"][LAKE_FAILED] is True
+    assert build["detail"]["artifact_sha256"]
+
+
 def test_the_served_dataset_stays_while_chains_keep_failing(shop: Shop) -> None:
     shop.cloud.source([(1, "ann")])
     first = shop.run()
@@ -260,22 +307,48 @@ def test_retention_drops_a_dataset_with_its_generation(shop: Shop) -> None:
     assert shop.cloud.runs() == {run_schema(run) for run in {runs[-1], *kept}}
 
 
-def test_a_lost_serving_volume_drops_no_published_dataset(
+def lose_the_volumes(folder: Path) -> None:
+    for name, mode in (("marts", 0o755), ("anfra_config", 0o750)):
+        shutil.rmtree(folder / name)
+        (folder / name).mkdir(mode=mode)
+
+
+def test_a_lost_serving_volume_never_costs_the_old_rows(
     shop: Shop, tmp_path: Path
 ) -> None:
     shop.cloud.source([(1, "ann")])
-    first = shop.run()
-    # What the ledger says of it, which outlives the volume.
-    shop.monkeypatch.setattr(
-        "metrics_book_runner.warehouses.cloud_build.replay_publications",
-        lambda _: [SimpleNamespace(run_id=first)],
-    )
-    shutil.rmtree(tmp_path / "marts")
-    (tmp_path / "marts").mkdir()
-    shutil.rmtree(tmp_path / "anfra_config")
-    (tmp_path / "anfra_config").mkdir(mode=0o750)
-    shop.build()
-    assert run_schema(first) in shop.cloud.runs()
+    shop.run()
+    shop.cloud.source([(2, "bo")])
+    second = shop.run()
+    kept = shop.cloud.runs()
+    lose_the_volumes(tmp_path)
+    shop.cloud.source([(3, "cy")])
+    # Before a load, since a run built this commit, and in the build itself.
+    context = shop.context()
+    with pytest.raises(WarehouseRefusal, match="not mounted") as refused:
+        context.warehouse.refuse_unreadable_served_generation(context)
+    assert refused.value.code == "build.served_mart_missing"
+    assert second in str(refused.value)
+    failed = shop.failed(WarehouseRefusal)
+    assert BUILD_STEP not in shop.step_names(failed)
+    assert kept <= shop.cloud.runs()
+    # A person says the rows may go. The old datasets stay until that is published.
+    shop.publish(shop.build(full_refresh=True))
+    assert shop.served() == [3]
+    shop.context().warehouse.prune_published()
+    assert not kept & shop.cloud.runs()
+
+
+def test_a_project_without_incremental_marts_starts_over_on_a_new_volume(
+    shop: Shop, tmp_path: Path
+) -> None:
+    shop.cloud.source([(1, "ann")])
+    shop.edit("marts/fct_orders.sql", "materialized='incremental'", TABLE)
+    shop.run()
+    lose_the_volumes(tmp_path)
+    shop.cloud.source([(2, "bo")])
+    shop.run()
+    assert shop.served() == [2]
 
 
 def test_a_copy_over_the_run_or_the_day_is_refused_before_it_is_made(
@@ -286,19 +359,14 @@ def test_a_copy_over_the_run_or_the_day_is_refused_before_it_is_made(
     failed = shop.failed(WarehouseError)
     assert "marts_copy" not in shop.step_names(failed)
     assert shop.ledger.reserved[-1] > 0
-    # What it reserved is the size BigQuery gave for the marts, and no staging.
-    dataset = run_schema(failed.run_id)
-    sizes = [
-        shop.cloud.table(dataset, mart).num_bytes  # type: ignore[union-attr]
-        for mart in ("fct_orders", "dim_customers")
-    ]
-    assert shop.ledger.reserved[-1] == sum(sizes)
+    # Two marts and no staging, each for the least that BigQuery bills a query.
+    assert shop.ledger.reserved[-1] == 2 * 10 * 1024**2
 
 
 def test_the_lake_is_never_filled_from_another_start(shop: Shop) -> None:
     context = shop.context()
     with pytest.raises(WarehouseError, match="fill_lake_unprepared"):
-        shop.warehouse.fill_lake(context, {})
+        shop.warehouse.fill_lake(context, Path("manifest.json"))
 
 
 def test_empty_views_have_the_types_of_the_copied_marts(

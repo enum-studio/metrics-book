@@ -119,6 +119,8 @@ def test_a_dataset_somebody_else_can_reach_is_refused_before_any_is_made(
         warehouse.prepare_datasets(RUN, ["intermediate", "staging"], ["raw_shop"])
     assert caught.value.code == "publish_foreign_marts"
     assert name in str(caught.value)
+    assert "Its rows stay" in str(caught.value.suggestion)
+    assert "delete" not in str(caught.value)
     assert warehouse.cloud.writes() == []
 
 
@@ -209,7 +211,11 @@ def test_a_served_dataset_that_is_absent_foreign_or_short_refuses_by_mart(
     assert refusal("fct_orders", "fct_view", "fct_gone").value == "fct_gone, fct_view"
     for access in FOREIGN_ACCESS.values():
         warehouse.cloud.add_dataset(dataset, run_labels(SERVED), access)
-        assert refusal("fct_orders").value == "fct_orders"
+        with pytest.raises(WarehouseRefusal, match="publish_foreign_marts") as shared:
+            warehouse.refuse_missing_served_marts(SERVED, ["fct_orders"])
+        # Nothing is lost here, so nothing in it says to drop or rebuild.
+        assert f"access list of {dataset}" in str(shared.value.suggestion)
+        assert "full_refresh" not in str(shared.value)
     for labels in FOREIGN_LABELS.values():
         warehouse.cloud.add_dataset(dataset, labels(SERVED), [OWNER])
         assert refusal("fct_orders").value == "fct_orders"

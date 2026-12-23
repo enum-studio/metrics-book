@@ -42,7 +42,7 @@ from metrics_book.output.codes import (
     COPY_TYPE_REFUSED,
 )
 from metrics_book.project import WarehouseConfig
-from metrics_book.project.bigquery_types import lake_type
+from metrics_book.project.bigquery_types import cast_advice, lake_type
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import (
     ChildEnvironment,
@@ -93,13 +93,6 @@ DEFAULT_COPY_BYTES = 50 * 1024**3
 COPY_POLL_SECONDS = 1.0
 INSTALLATION_LABEL = "mb_installation"
 STAGING_LAYOUT = "%s_staging"
-# How a model turns a type the lake refuses into one it takes.
-CASTS = {
-    "BIGNUMERIC": "cast({} as numeric)",
-    "GEOGRAPHY": "st_astext({})",
-    "RECORD": "to_json({})",
-    "STRUCT": "to_json({})",
-}
 SETTINGS = frozenset(
     {
         "project",
@@ -460,8 +453,10 @@ def credential_info(variable: str) -> dict[str, str]:
         ):
             raise ValueError
         service_account_info(info)
+        # The document's own token address could send the signed login elsewhere.
         return {
-            key: info[key] for key in (*DBT_KEYS, "project_id", "token_uri", "type")
+            **{key: info[key] for key in (*DBT_KEYS, "project_id", "type")},
+            "token_uri": cloud_sql.GOOGLE_TOKEN_ENDPOINT,
         }
     except (ValueError, TypeError, KeyError):
         raise WarehouseError(
@@ -593,7 +588,7 @@ class BigQueryWarehouse(PruningWarehouse):
             "keyfile_json": {
                 "type": "service_account",
                 "project_id": self.project,
-                "token_uri": "https://oauth2.googleapis.com/token",
+                "token_uri": cloud_sql.GOOGLE_TOKEN_ENDPOINT,
                 **{
                     key: "{{ env_var('DBT_ENV_SECRET_BIGQUERY_" + key.upper() + "') }}"
                     for key in DBT_KEYS
@@ -660,9 +655,29 @@ class BigQueryWarehouse(PruningWarehouse):
             value=self.project,
             rule=f"The {dataset} dataset needs this installation's Metrics Book "
             "labels and an access list with the configured owner alone.",
-            suggestion="Rename or delete the foreign dataset, or give this stack a "
-            "Google Cloud project of its own, before building.",
+            suggestion="Give this stack a Google Cloud project of its own, or delete "
+            "the dataset once you know that nobody needs its rows.",
         )
+
+    def _shared(self, dataset: str) -> WarehouseRefusal:
+        """This installation's own dataset, which somebody else was let into."""
+        return WarehouseRefusal(
+            "publish_foreign_marts",
+            field="warehouse.settings.project",
+            value=self.project,
+            rule=f"The access list of the {dataset} dataset must hold the configured "
+            "owner alone.",
+            suggestion=f"Remove every other entry from the access list of {dataset} "
+            "in BigQuery. Its rows stay as they are.",
+        )
+
+    def _refuse_unless_owned(
+        self, driver: BigQueryDriver, dataset: str, labels: Mapping[str, str]
+    ) -> None:
+        if not labels.items() <= driver.dataset_labels(dataset).items():
+            raise self._foreign(dataset)
+        if not driver.dataset_owned(dataset):
+            raise self._shared(dataset)
 
     def _installation(self) -> dict[str, str]:
         connection = self._run_connection
@@ -698,10 +713,9 @@ class BigQueryWarehouse(PruningWarehouse):
 
     def _refuse_foreign_run(self, driver: BigQueryDriver) -> str:
         dataset = run_schema(self._run_id)
-        if not driver.dataset_exists(dataset) or not self._owned(
-            driver, dataset, self._run_labels(self._run_id)
-        ):
+        if not driver.dataset_exists(dataset):
             raise self._foreign(dataset)
+        self._refuse_unless_owned(driver, dataset, self._run_labels(self._run_id))
         return dataset
 
     def prepare_datasets(
@@ -729,8 +743,8 @@ class BigQueryWarehouse(PruningWarehouse):
                 raise self._foreign(dataset)
             if not driver.dataset_exists(dataset):
                 missing.append(dataset)
-            elif not self._owned(driver, dataset, labels):
-                raise self._foreign(dataset)
+            else:
+                self._refuse_unless_owned(driver, dataset, labels)
         for dataset in missing:
             driver.create_dataset(dataset, self.location, wanted[dataset])
 
@@ -745,7 +759,11 @@ class BigQueryWarehouse(PruningWarehouse):
         driver = self._driver()
         dataset = run_schema(served_run)
         tables: frozenset[str] = frozenset()
-        if driver.dataset_exists(dataset) and self._owned(driver, dataset, labels):
+        if (
+            driver.dataset_exists(dataset)
+            and labels.items() <= driver.dataset_labels(dataset).items()
+        ):
+            self._refuse_unless_owned(driver, dataset, labels)
             tables = driver.table_names(dataset)
         if missing := sorted(set(models) - tables):
             raise WarehouseRefusal(
@@ -753,10 +771,9 @@ class BigQueryWarehouse(PruningWarehouse):
                 field="args.full_refresh",
                 value=", ".join(missing),
                 rule="A run adds to the served run's incremental marts, so each one "
-                f"must be a table in {dataset}, a dataset this installation made "
-                "and only its owner can read.",
-                suggestion='Run it with the argument {"full_refresh": true} to build '
-                "the mart in full. That drops every row its sources no longer hold.",
+                f"must be a table in {dataset}, a dataset this installation made.",
+                suggestion="Restore the table if it was deleted: BigQuery keeps one "
+                f"for seven days, by default. {cloud_sql.REBUILD}",
             )
 
     def copy_served_marts(self, served_run: str, models: Collection[str]) -> None:
@@ -947,14 +964,6 @@ def declared_type(field: bigquery.SchemaField) -> str:
     return f"ARRAY<{declared}>" if field.mode == "REPEATED" else declared
 
 
-def cast_to_use(field: bigquery.SchemaField) -> str:
-    cast = CASTS.get(field.field_type, "cast({} as string)")
-    # to_json takes an array as it is.
-    if field.mode == "REPEATED" and field.field_type not in ("RECORD", "STRUCT"):
-        return f"array(select {cast.format('item')} from unnest({field.name}) as item)"
-    return cast.format(field.name)
-
-
 def source_column(mart: str, field: bigquery.SchemaField) -> SourceColumn:
     declared = declared_type(field)
     lake = lake_type(declared)
@@ -965,7 +974,7 @@ def source_column(mart: str, field: bigquery.SchemaField) -> SourceColumn:
             value=declared,
             rule=f"The column {field.name} of {mart} is {declared}, which the marts "
             "lake cannot hold.",
-            suggestion=f"Use {cast_to_use(field)} in the model.",
+            suggestion=f"In the model, {cast_advice(field.name, declared)}.",
         )
     return SourceColumn(field.name, declared, lake)
 

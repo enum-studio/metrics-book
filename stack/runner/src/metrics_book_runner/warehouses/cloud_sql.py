@@ -3,6 +3,15 @@ from typing import LiteralString
 
 from metrics_book_runner.warehouses import WarehouseRefusal
 
+# Where Google signs a service account in, whatever a key's document names.
+GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
+# The last way on from a run that lacks the rows it would add to.
+REBUILD = (
+    'Only if you can lose old rows, run it with the argument {"full_refresh": true}: '
+    "it builds every incremental model from nothing, which drops each row its sources "
+    "no longer hold. A mart with `full_refresh: false` needs that setting taken out "
+    "first."
+)
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*")
 
 

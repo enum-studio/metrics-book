@@ -353,9 +353,9 @@ class Warehouse(Protocol):
         did not say."""
         ...
 
-    def fill_lake(self, context: "JobContext", manifest: Mapping[str, object]) -> None:
+    def fill_lake(self, context: "JobContext", manifest_path: Path) -> None:
         """Once dbt has built and tested everything: the lake as publish seals it.
-        manifest is the build's own."""
+        manifest_path is the build's own manifest."""
         ...
 
     def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None: ...

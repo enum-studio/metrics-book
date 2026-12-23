@@ -688,10 +688,15 @@ def run(context: JobContext) -> None:
                 watch=FloorWatch(disks, floor),
             )
             dbt_passed = True
-            context.warehouse.fill_lake(
-                context, read_json(run_dir / "target" / "manifest.json")
-            )
-        except (StepFailed, StepRefusal, WarehouseError) as failed:
+            context.warehouse.fill_lake(context, run_dir / "target" / "manifest.json")
+        except (
+            StepFailed,
+            StepRefusal,
+            WarehouseError,
+            ArtifactError,
+            # A step over its time limit, a TimeoutError, is one too.
+            OSError,
+        ) as failed:
             if (
                 start is not None
                 and planned.building is None

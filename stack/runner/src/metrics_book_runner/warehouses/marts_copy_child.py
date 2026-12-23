@@ -50,7 +50,6 @@ from metrics_book_runner.warehouses import (
 
 BIGQUERY_ENDPOINT = "https://bigquery.googleapis.com"
 STORAGE_ENDPOINT = "bigquerystorage.googleapis.com"
-TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
 ROWS_DIFFER = "rows_differ"
 PLAN_REFUSED = "plan_refused"
@@ -128,7 +127,7 @@ def google_clients(
             "private_key": account["private_key"],
             "private_key_id": account["private_key_id"],
             "client_email": account["client_email"],
-            "token_uri": TOKEN_ENDPOINT,
+            "token_uri": cloud_sql.GOOGLE_TOKEN_ENDPOINT,
         }
     )
     return (

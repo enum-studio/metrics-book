@@ -233,6 +233,8 @@ class Ledger:
     def __init__(self) -> None:
         self.info = SimpleNamespace(transaction_status=TransactionStatus.IDLE)
         self.steps: list[dict[str, Any]] = []
+        # The commit of each run.
+        self.shas: dict[str, str] = {}
         self.daily_limit: int | None = None
         self.reserved: list[int] = []
         self.answer: list[Any] = []
@@ -293,7 +295,8 @@ class Ledger:
                 for step in self.steps
                 if step["name"] == "dbt build" and "artifact_sha256" in step["detail"]
             ]
-            return [(built[-1],)] if built and parameters == (GIT_SHA,) else []
+            built = [run for run in built if (self.shas.get(run),) == parameters]
+            return [(built[-1],)] if built else []
         if sql.startswith("select s.id, s.status, r.git_sha, r.status"):
             step = self.of(parameters[0], "dbt build")
             digest = step and step["detail"].get("artifact_sha256")
@@ -302,7 +305,7 @@ class Ledger:
                     (
                         step["id"],
                         step["status"],
-                        GIT_SHA,
+                        self.shas[parameters[0]],
                         "running",
                         None,
                         digest,
@@ -362,6 +365,7 @@ class Shop:
     ) -> None:
         self.cloud = LocalCloud(folder / "cloud")
         self.monkeypatch = monkeypatch
+        self.git_sha = GIT_SHA
         self.ledger: Any = connection or Ledger()
         for name in ("marts", "anfra_config"):
             (folder / name).mkdir(exist_ok=True)
@@ -408,18 +412,27 @@ class Shop:
         self.monkeypatch.setenv("PROJECT_ROOT", str(root))
         return load_project(root)
 
+    def edit(self, model: str, old: str, new: str) -> None:
+        path = self.project.root / "transform/models" / model
+        text = path.read_text()
+        assert text.count(old) == 1
+        path.write_text(text.replace(old, new))
+
     def fresh(self) -> LocalCloudBuild:
         """The warehouse as a new run of the worker loads it."""
         return LocalCloudBuild(self.project.stack.warehouse, self.cloud)
 
     def context(self, **arguments: object) -> JobContext:
         self.warehouse = self.fresh()
+        run_id = str(uuid4())
+        if isinstance(self.ledger, Ledger):
+            self.ledger.shas[run_id] = self.git_sha
         return JobContext(
             connection=self.ledger,
-            run_id=str(uuid4()),
+            run_id=run_id,
             project=self.project,
             warehouse=self.warehouse,
-            git_sha=GIT_SHA,
+            git_sha=self.git_sha,
             args=arguments,
             secret_values=secret_values(self.project, os.environ),
         )

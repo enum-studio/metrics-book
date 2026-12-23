@@ -9,7 +9,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,7 @@ from typing import Any
 import duckdb
 import pytest
 import yaml
+from bigquery_support import throwaway_service_account
 from marts_copy_support import (
     CREDENTIAL,
     MEMORY,
@@ -40,6 +41,7 @@ from metrics_book_runner.context import (
     StepFailed,
 )
 from metrics_book_runner.descendants import LaneCleanup
+from metrics_book_runner.protection import ProcessProtectionError
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     WarehouseError,
@@ -49,6 +51,7 @@ from metrics_book_runner.warehouses import (
     marts_copy,
     marts_copy_child,
 )
+from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE, credential_info
 from metrics_book_runner.warehouses.cloud_source import SourceTable
 
 HOSTILE_NAMES = (
@@ -146,7 +149,7 @@ def test_over_the_limit_nothing_is_reserved_or_started(copier: Copier) -> None:
 
 def test_a_spent_daily_limit_starts_nothing(copier: Copier) -> None:
     def spent(amount: int) -> None:
-        assert amount == 1000
+        assert amount == 10 * 1024**2
         raise WarehouseRefusal(
             "warehouse_budget_exhausted",
             field="limit",
@@ -396,6 +399,62 @@ def test_a_layout_by_a_column_the_mart_has_not_is_refused(copier: Copier) -> Non
         with pytest.raises(StepRefusal, match=r"copy\.plan_refused"):
             copier.copy(table, sorted_by=sorted_by)
     assert not copier.started
+
+
+def test_the_step_protects_itself_before_it_reads_the_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+    replies: list[Mapping[str, Any]] = []
+
+    class Pipe:
+        def __enter__(self) -> "Pipe":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            pass
+
+        def read(self) -> bytes:
+            order.append("credential")
+            return b"{}"
+
+    def leave(code: int) -> None:
+        raise SystemExit(code)
+
+    child = marts_copy_child
+    monkeypatch.setattr(child, "silence", lambda: None)
+    monkeypatch.setattr(child, "protect_process", lambda: order.append("protected"))
+    monkeypatch.setattr(child.os, "fdopen", lambda *_: Pipe())
+    monkeypatch.setattr(child, "run", lambda *_: order.append("run"))
+    monkeypatch.setattr(child, "answer", lambda _, reply: replies.append(reply))
+    monkeypatch.setattr(child.os, "_exit", leave)
+    with pytest.raises(SystemExit):
+        child.main(["3", "4"])
+    assert order == ["protected", "credential", "run"]
+    assert replies == [{"copied": True}]
+
+    def refuse() -> None:
+        raise ProcessProtectionError("cannot make runner non-dumpable")
+
+    order.clear()
+    monkeypatch.setattr(child, "protect_process", refuse)
+    with pytest.raises(SystemExit):
+        child.main(["3", "4"])
+    assert order == []
+    assert replies[-1] == {"code": child.UNEXPECTED, "mart": None}
+
+
+def test_the_supervisor_signs_in_at_google_whatever_the_key_says(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    account = throwaway_service_account() | {
+        "token_uri": "https://attacker.example.com/token",
+        "universe_domain": "attacker.example.com",
+    }
+    monkeypatch.setenv(OWNER_VARIABLE, json.dumps(account))
+    info = credential_info(OWNER_VARIABLE)
+    assert info["token_uri"] == "https://oauth2.googleapis.com/token"
+    assert "attacker" not in json.dumps(info)
 
 
 def test_the_clients_reach_fixed_hosts_whatever_the_key_says(

@@ -231,7 +231,10 @@ agent. It answers these, in writing, in the pull request:
     (`stack/runner/src/metrics_book_runner/warehouses/marts_copy_child.py`): Google's
     clients to `oauth2.googleapis.com`, `bigquery.googleapis.com` and
     `bigquerystorage.googleapis.com` alone, with the owner's credential from a pipe
-    and the bytes bounded before a row is read. No URL outside the named transports
+    and the bytes bounded before a row is read. The runner itself makes and reads
+    that project's datasets and follows its jobs (`warehouses/bigquery.py` and
+    `warehouses/bigquery_pipeline.py`), at the first two hosts alone, whatever
+    address the key's document names. No URL outside the named transports
     joins them. The sync path adds no API relay,
     network or destination credential in API. See `threat_model.md` for each scope.
 - **No SQL to anfra but its own.** `runCompiled` in

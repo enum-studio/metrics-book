@@ -356,3 +356,24 @@ was. Only a generation an earlier runner published can hold one: a step cannot
 write a sealed generation. The worker refuses to use it, but anfra waits on it, and that query never
 returns. Publish a new run: new requests go to its catalog at once. Then restart
 anfra to release what is blocked.
+
+## A project that builds in BigQuery
+
+A run starts from the served run's incremental marts, in the dataset
+`marts__<run>`. It refuses rather than build one from nothing, because the rows its
+sources no longer hold would be gone.
+
+| The run says | What happened | What to do |
+|---|---|---|
+| `build.served_mart_missing` on `args.full_refresh`, just after the project moved from `duckdb` | BigQuery has no marts yet | Run the chain with `{"full_refresh": true}` |
+| The same, later | The table or the dataset was deleted, or the server was restored to a run whose dataset is gone | Restore the table or the dataset in BigQuery, which keeps it for seven days by default |
+| `build.served_mart_missing` on `MARTS_URI` | Nothing is served though runs were published: a volume is new or not mounted | Mount or restore the marts volume and `anfra_config`. The datasets of the published runs stay until another run is published |
+| `publish_foreign_marts`, "must hold the configured owner alone" | Somebody was added to the dataset's access list | Remove the entry in BigQuery. No row is lost |
+
+`{"full_refresh": true}` ends the first three. A person decides it: it builds **every**
+incremental model from nothing. A mart with `full_refresh: false` in its config keeps
+its rows, so if its own table is missing, that setting has to go first.
+
+A restored copy of the app database has the installation id of the stack it came
+from. Never let it use the same Google Cloud project: each stack would drop the run
+datasets of the other.

@@ -212,6 +212,10 @@ same flaw could reach in the parent; a dedicated queue role is follow-up work.
 
 ## Recover on a fresh server
 
+On a project that builds in BigQuery, stop the old stack for good first, or give the
+restored one a Google Cloud project of its own. Both have the same installation id, so
+each would drop the run datasets of the other.
+
 1. Provision a new Postgres 18.7 server using the pinned pgvector image and
    `stack/postgres/init/` scripts. Give its empty data directory a new name,
    for example `metrics_book_recovery_20261103`, rather than reusing the old

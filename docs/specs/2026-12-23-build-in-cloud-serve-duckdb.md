@@ -140,23 +140,30 @@ the numbers. `duckdb` gets this by restoring the served catalog before every bui
   run's dataset, `marts__<served>`, into this run's `marts__<run>`, with a BigQuery
   copy job. dbt then finds the table and adds to it.
 - Marts that are full tables are not copied. dbt rebuilds them.
-- With `full_refresh`, with nothing served, or for a mart the served generation does not
-  hold, nothing is copied and dbt builds the mart in full.
+- With `full_refresh`, or for a mart the served generation does not hold, nothing is
+  copied and dbt builds the mart in full. A mart whose own config says
+  `full_refresh: false` is copied under `full_refresh` too, because dbt then adds to it.
+- With nothing served and no run ever published, nothing is copied. **With nothing served
+  though runs were published, the run refuses** when the project has an incremental mart:
+  a volume of the server is new or not mounted, and the datasets of the published runs
+  may hold the only copy of the old rows. They stay until another run is published.
 - **A missing table refuses.** When the served generation holds a mart that is
   `incremental` now and `marts__<served>` has no such table, the run refuses with
   `build.served_mart_missing`, naming the mart. Building it in full without a word would
   drop every row its sources no longer hold and then publish the result. The way on is a
-  person's choice: `{"full_refresh": true}`. A chain asks this before it loads
-  anything. No project is parsed by then, so it asks about the marts that were
-  incremental in the newest recorded build of this commit, or in the served run where the
-  commit has none. A mart that this commit made incremental is found only when
-  `prepare_lake` asks again with the parsed project, after the load. One that this commit
-  made a full table can refuse too early.
+  person's choice: restore the table, or `{"full_refresh": true}`, which builds every
+  incremental model from nothing. A chain asks this before it loads anything, for a commit
+  that has a recorded build. No project is parsed by then, and the served run's says
+  nothing: the new commit may be the change that no longer needs the table. So a new
+  commit loads once before `prepare_lake`, which always asks with the parsed project,
+  refuses.
+- **A dataset somebody else was let into refuses as that**, with `publish_foreign_marts`.
+  Taking the entry out loses nothing, so the refusal names no rebuild.
 - A copy job that fails stops the run before dbt starts.
 
 This refusal is what a project meets when it moves from `duckdb` to `bigquery`, when
 someone deletes a dataset, and when a server is restored to a run whose dataset is
-gone. The runbook has a line for each.
+gone. The runbook, `docs/operations/serving-state.md`, has a line for each.
 
 The schema macro, the labels, the ownership checks and the names stay as they are, so
 no project file changes.
@@ -209,9 +216,9 @@ restores the lake, and refuses to go on if one is left.
 
 **The daily allowance.** `monitor_child` follows dbt and dlt by the jobs they submit,
 and refuses any other program but the `dbt select` step's. No monitor is asked for on
-`lake_*` and `marts_copy`. `marts_copy` reserves the bytes it is about to read in the same ledger
-before it reads, so the project's daily limit covers it and refuses it with
-`warehouse_budget_exhausted`. The copy jobs of D3 process no query bytes and are not
+`lake_*` and `marts_copy`. Before `marts_copy` reads, it reserves each mart's bytes in the
+same ledger, and at least the 10 MiB that BigQuery bills a query for. So the project's
+daily limit covers it and refuses it with `warehouse_budget_exhausted`. The copy jobs of D3 process no query bytes and are not
 counted.
 
 **When the copy fails**, the run fails with a `StepRefusal` or `StepFailed`, which

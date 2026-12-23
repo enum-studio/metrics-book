@@ -19,11 +19,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from metrics_book.output.codes import COPY_TYPE_REFUSED, PROJECT_UNUSABLE
+from metrics_book.output.codes import (
+    BUILD_SERVED_MART_MISSING,
+    COPY_TYPE_REFUSED,
+    PROJECT_UNUSABLE,
+)
 from metrics_book.project import WarehouseConfig, parse_yaml
 from metrics_book.project.bigquery_types import lake_type
 from metrics_book.project.warehouse_drops import DropEntry
-from metrics_book_runner.artifacts import ArtifactError, read_bundle
+from metrics_book_runner.artifacts import ArtifactError, read_bundle, read_json
 from metrics_book_runner.context import JobContext, end_step_processes
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import (
@@ -36,6 +40,7 @@ from metrics_book_runner.warehouses import (
     WarehouseChildMonitor,
     WarehouseError,
     WarehouseRefusal,
+    cloud_sql,
     manifest_mart_nodes,
     manifest_marts,
     plain_setting,
@@ -142,6 +147,22 @@ def dbt_datasets(
     return datasets
 
 
+def keeps_rows(
+    manifest: Mapping[str, object], *, full_refresh: bool
+) -> tuple[str, ...]:
+    """The incremental marts dbt adds to. With full_refresh it builds each one from
+    nothing, but for one whose own config says `full_refresh: false`."""
+    nodes: Any = manifest["nodes"]
+    return tuple(
+        name
+        for unique_id, name in manifest_mart_nodes(
+            manifest, materialized="incremental"
+        ).items()
+        if not full_refresh
+        or (nodes[unique_id].get("config") or {}).get("full_refresh") is False
+    )
+
+
 def sort_keys(manifest: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
     """Each mart's `sorted_by`, which is a column, several with commas or a list."""
     keys = {}
@@ -202,48 +223,61 @@ class CloudBuildWarehouse:
                 self.build.prepare_datasets(self.build._run_id, (), schemas)
 
     def refuse_unreadable_served_generation(self, context: JobContext) -> None:
-        """The serve half's check, then whether the served run's dataset still holds
-        the marts a build adds to. prepare_lake asks again with the parsed project."""
+        """The serve half's check, then whether what a build adds to is still there.
+        No project is parsed yet, so it asks only about a commit that a run built
+        before. prepare_lake asks again, always, with the parsed project."""
         self.serve.refuse_unreadable_served_generation(context)
-        served = self.serve.current_run()
-        if served is None:
+        manifest = self._recorded_manifest(context)
+        if manifest is None:
             return
-        models = self._to_copy(context, served, self._recorded_manifest(context))
-        with self._asking_the_cloud():
-            self.build.refuse_missing_served_marts(served, models)
+        served = self.serve.current_run()
+        models = self._to_copy(context, served, manifest)
+        if served is not None:
+            with self._asking_the_cloud():
+                self.build.refuse_missing_served_marts(served, models)
 
     def _recorded_manifest(self, context: JobContext) -> Mapping[str, object] | None:
-        """The project as a build recorded it: the newest one of this commit, else the
-        served one's. The second can differ from the project now, and None is no
-        record of either."""
+        """The project as the newest build of this commit recorded it. Another
+        commit's says nothing: this one may be the change that a refusal asked for."""
         same = context.connection.execute(SAME_COMMIT, (context.git_sha,)).fetchone()
-        for run_id in (str(same[0]) if same else None, self.serve.current_run()):
-            if run_id is None:
-                continue
-            try:
-                manifest = read_bundle(context, run_id).get("manifest")
-            except (ArtifactError, OSError):
-                continue
-            if isinstance(manifest, Mapping):
-                return manifest
-        return None
+        if same is None:
+            return None
+        try:
+            manifest = read_bundle(context, str(same[0])).get("manifest")
+        except (ArtifactError, OSError):
+            return None
+        return manifest if isinstance(manifest, Mapping) else None
 
     def _to_copy(
         self,
         context: JobContext,
         served: str | None,
-        manifest: Mapping[str, object] | None,
+        manifest: Mapping[str, object],
     ) -> list[str]:
-        """The marts this build adds to: incremental now, and in the served
-        generation. None with full_refresh, which builds each from nothing."""
-        if (
-            served is None
-            or manifest is None
-            or context.args.get("full_refresh") is True
-        ):
-            return []
-        incremental = manifest_marts(manifest, materialized="incremental")
-        return sorted(set(incremental) & set(self.serve.served_marts(served)))
+        """The marts this build adds to: those that keep their rows, and are in the
+        served generation. Refuses where runs were published and none is served: the
+        rows are then in no generation, and maybe only in a run's dataset."""
+        keeping = keeps_rows(
+            manifest, full_refresh=context.args.get("full_refresh") is True
+        )
+        if served is not None:
+            return sorted(set(keeping) & set(self.serve.served_marts(served)))
+        published = [
+            run for run in replay_publications(context.connection) if not run.empty
+        ]
+        if keeping and published:
+            raise WarehouseRefusal(
+                BUILD_SERVED_MART_MISSING,
+                field="MARTS_URI",
+                value=", ".join(sorted(keeping)),
+                rule="A run adds to the served run's incremental marts. The server "
+                f"serves nothing, though run {published[0].run_id} was published, so "
+                "a volume of the marts or of anfra's config is new or not mounted.",
+                suggestion="Mount or restore both volumes. BigQuery keeps the "
+                "datasets of the published runs until another run is published. "
+                f"{cloud_sql.REBUILD}",
+            )
+        return []
 
     def prepare_lake(
         self,
@@ -316,17 +350,19 @@ class CloudBuildWarehouse:
     def _kept_runs(self) -> set[str]:
         """The runs whose datasets stay: the served one and each one a rollback can
         go to. Where nothing is served though runs were published, the serving
-        volume is new or not mounted, and none of theirs is a leftover."""
+        volume is new or not mounted, and each published run's stays until a person
+        has a run built in full and published (_to_copy)."""
         current, kept = self.serve.served_generations()
         if current is not None:
             return {current, *kept}
         published = replay_publications(self.build.confirm_prune_locks())
         return {*kept, *(run.run_id for run in published)}
 
-    def fill_lake(self, context: JobContext, manifest: Mapping[str, object]) -> None:
+    def fill_lake(self, context: JobContext, manifest_path: Path) -> None:
         """After dbt's tests: the lake restored from the served generation, this
         run's marts copied into it whole, and compacted. No process that ran the
-        project's code is left when the copy gets the owner's credential."""
+        project's code is left when the manifest is read, or when the copy gets the
+        owner's credential."""
         from metrics_book_runner.warehouses.bigquery import (
             OWNER_VARIABLE,
             credential_info,
@@ -341,6 +377,7 @@ class CloudBuildWarehouse:
             raise WarehouseError("fill_lake_unprepared: prepare_lake runs first")
         with self._asking_the_cloud():
             end_step_processes()
+            manifest = read_json(manifest_path)
             serve.restore_lake(context, self._start.served_run)
             copy_marts(
                 context,

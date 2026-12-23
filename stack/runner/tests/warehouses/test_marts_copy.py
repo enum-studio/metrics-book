@@ -143,7 +143,8 @@ def test_each_mart_is_one_bounded_query_that_names_its_columns(copier: Copier) -
         }
     ]
     assert copier.saw["streams"] == 2
-    assert copier.reserved == [1000]
+    # The table holds 1000 bytes, and BigQuery bills a query for 10 MiB or more.
+    assert copier.reserved == [10 * 1024**2]
 
 
 def test_a_mart_is_never_held_whole(copier: Copier) -> None:

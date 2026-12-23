@@ -44,7 +44,10 @@ def stand_in_dbt(cloud: Path, argv: list[str]) -> None:
         if name == "stg_orders":
             rows = orders = source
         elif name == "fct_orders":
-            fresh = "--full-refresh" in argv or not table.exists()
+            fresh = not table.exists() or (
+                "--full-refresh" in argv
+                and node["config"].get("full_refresh") is not False
+            )
             kept = [] if fresh else read_table(table).to_pylist()
             known = {row["order_id"] for row in kept}
             rows = [*kept, *(row for row in orders if row["order_id"] not in known)]

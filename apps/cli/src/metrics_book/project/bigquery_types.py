@@ -59,3 +59,41 @@ def lake_type(declared: str) -> str | None:
     ):
         return None
     return f"DECIMAL({precision}, {scale})"
+
+
+def cast_advice(column: str, declared: str) -> str:
+    """What to do in the model with a column the lake refuses, in BigQuery's SQL."""
+    text = declared.upper().replace(" ", "")
+    array = text.startswith("ARRAY<")
+    kind = re.split(r"[<(>]", text.removeprefix("ARRAY<"))[0]
+
+    def written(call: str) -> str:
+        if array:
+            return f"array(select {call.format('item')} from unnest({column}) as item)"
+        return call.format(column)
+
+    if kind in ("BIGNUMERIC", "BIGDECIMAL"):
+        return (
+            "cast it to NUMERIC or NUMERIC(p, s), as in "
+            f"{written('cast({} as numeric)')}"
+        )
+    if kind in ("STRUCT", "RECORD"):
+        return (
+            "select each field as its own column of a plain type, or return JSON with "
+            f"{written('to_json({})')} or a STRING with {written('to_json_string({})')}"
+        )
+    if kind == "RANGE":
+        return (
+            f"select {written('range_start({})')} and {written('range_end({})')} as "
+            "two columns"
+        )
+    if kind == "INTERVAL":
+        return (
+            "select the parts you need as INT64 columns with EXTRACT, or a STRING "
+            f"with {written('cast({} as string)')}"
+        )
+    if kind == "GEOGRAPHY":
+        return f"return a STRING with {written('st_astext({})')}"
+    if kind in ("NUMERIC", "DECIMAL"):
+        return "declare NUMERIC(p, s) with s at most 9 and p from s to s + 29"
+    return f"cast it to one of {', '.join(LAKE_TYPES)}, or an ARRAY of one"
