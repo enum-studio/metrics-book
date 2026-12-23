@@ -40,7 +40,7 @@ function cellsOf(line: RoleLine, nameOf: (role: string) => string) {
       </span>{" "}
       {/* Nobody to check the rules with, so the line says more rules apply. */}
       <span className="text-meta whitespace-nowrap text-ink-secondary">
-        {line.people === 0
+        {line.people === 0 && !line.everyone
           ? "Nobody has this role yet"
           : `${String(line.people)} ${line.people === 1 ? "person" : "people"}`}
       </span>
