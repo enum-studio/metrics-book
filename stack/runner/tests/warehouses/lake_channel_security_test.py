@@ -14,11 +14,17 @@ from typing import Any
 import pytest
 
 from metrics_book_runner.warehouses import WarehouseRefusal, lake_generation
+from metrics_book_runner.warehouses.changed_partitions import (
+    MAX_PARTITIONS,
+    Layout,
+    ServedMart,
+)
 from metrics_book_runner.warehouses.lake_steps import (
     MAX_REQUEST_BYTES,
     REFUSED,
     Served,
     Server,
+    counted_mart,
     served_generation,
 )
 
@@ -211,3 +217,83 @@ def test_the_marts_op_names_only_what_the_record_serves(
 ) -> None:
     received = conversation(generation, tmp_path, b'{"op": "marts"}\n')
     assert json.loads(received[8:]) == ["fct_orders"]
+
+
+COUNTED: dict[str, Any] = {
+    "op": "counted",
+    "mart": "fct_orders",
+    "columns": [["day", "DATE"]],
+    "partition": [["day", "year"], ["day", "month"]],
+    "sort": [["day", "ASC", "NULLS_LAST"], ['"order"', "DESC", "NULLS_LAST"]],
+    "rows": [["20260101", 5], ["__NULL__", 1]],
+}
+
+
+def test_a_counted_mart_is_kept_as_data_of_known_kinds() -> None:
+    assert counted_mart(COUNTED) == ServedMart(
+        Layout(
+            (("day", "DATE"),),
+            (("day", "year"), ("day", "month")),
+            ("day", '"order" DESC NULLS_LAST'),
+        ),
+        {"20260101": 5, "__NULL__": 1},
+    )
+    assert counted_mart({**COUNTED, "rows": None}).rows is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"extra": 1},
+        {"columns": "day"},
+        {"columns": [["day"]]},
+        {"columns": [["day", 1]]},
+        {"partition": None},
+        {"sort": [["day", "ASC"]]},
+        {"rows": {"20260101": 5}},
+        {"rows": [["20260101"]]},
+        {"rows": [["20260101", "5"]]},
+        {"rows": [["20260101", True]]},
+        {"rows": [["20260101", 0]]},
+        {"rows": [["20260101", -1]]},
+        {"rows": [["20260101", 1.0]]},
+        {"rows": [[20260101, 5]]},
+        {"rows": [["ann@example.com", 5]]},
+        {"rows": [["20260101", 5], ["20260101", 5]]},
+        {"rows": [["20260101", 5]] * (MAX_PARTITIONS + 1)},
+    ],
+    ids=str,
+)
+def test_a_counted_mart_of_another_shape_is_refused(change: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match=r"\w"):
+        counted_mart({**COUNTED, **change})
+
+
+def test_only_a_step_that_was_asked_to_count_a_mart_may_answer(
+    generation: Served, tmp_path: Path
+) -> None:
+    # A Server of prepare or maintain wants no mart.
+    line = json.dumps(COUNTED).encode() + b"\n"
+    assert conversation(generation, tmp_path, line) == REFUSED
+    supervisor, step = socket.socketpair()
+    server = Server(
+        supervisor,
+        generation,
+        catalog_limit=1 << 20,
+        folder=tmp_path,
+        floor=0,
+        wanted=[("fct_orders", "day", "day")],
+    )
+    server.start()
+    try:
+        step.settimeout(10)
+        step.sendall(line)
+        assert step.recv(8) == bytes(8)
+        assert server.counted.keys() == {"fct_orders"}
+        # Once: a second count of the same mart would replace the first.
+        step.sendall(line)
+        assert step.recv(8) == REFUSED
+    finally:
+        step.close()
+        server.stop.set()
+        server.join(timeout=10)

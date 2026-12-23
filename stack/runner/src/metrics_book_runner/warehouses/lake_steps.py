@@ -1,11 +1,14 @@
-"""The supervisor's side of `lake_prepare` and `lake_maintain` (spec D3, D6, D15).
+"""The supervisor's side of `lake_prepare`, `lake_maintain` and `lake_count` (spec
+D3, D6, D15).
 
 Each step runs as the step identity (`lake_step.py`). The supervisor stays at the
-other end of one socket and answers three requests: the served generation's
-catalog, files of the served generation by (mart, index), and a free-space check
-for a rewrite. It opens nothing by a path the step names: an index is looked up
-in the served generation's `.publication.json`, which only the supervisor wrote,
-and each file is opened beneath a descriptor the supervisor already holds.
+other end of one socket and answers its requests: the served generation's catalog,
+files of the served generation by (mart, index), a free-space check for a rewrite,
+and, for `lake_count`, the marts to count. What that step counted is only compared
+(`changed_partitions.py`): none of it reaches SQL. It opens nothing by a path the
+step names: an index is looked up in the served generation's `.publication.json`,
+which only the supervisor wrote, and each file is opened beneath a descriptor the
+supervisor already holds.
 
 Framing, in both directions: a request is one JSON line of at most 1 MiB; a reply
 is frames, an 8-byte big-endian length and that many bytes, with 2**64-1 for a
@@ -16,6 +19,7 @@ empty frame.
 
 import json
 import os
+import re
 import select
 import socket
 import stat
@@ -47,6 +51,11 @@ from metrics_book_runner.warehouses import (
     lake_generation,
     lake_step,
 )
+from metrics_book_runner.warehouses.changed_partitions import (
+    MAX_PARTITIONS,
+    Layout,
+    ServedMart,
+)
 
 CHUNK = 1024 * 1024
 REFUSED = struct.pack(">Q", 2**64 - 1)
@@ -55,6 +64,9 @@ MAX_WANTED = 1000
 # The step has this long to ask for its next thing before the channel is idle.
 POLL_SECONDS = 0.25
 STEP_TIMEOUT_SECONDS = 4 * 3600
+PARTITION_ID = re.compile(r"[0-9]{4,10}|__NULL__|__UNPARTITIONED__", re.ASCII)
+# The mart, the column it is partitioned by, and the grain.
+type Wanted = tuple[str, str, str]
 
 
 class Served:
@@ -125,6 +137,55 @@ class Served:
         return descriptor, str(entry["path"]), int(entry["size"])
 
 
+def texts(value: object, width: int) -> tuple[tuple[str, ...], ...]:
+    """A list of rows of `width` texts, or ValueError."""
+    if not isinstance(value, list) or not all(
+        isinstance(row, list)
+        and len(row) == width
+        and all(type(item) is str for item in row)
+        for row in value
+    ):
+        raise ValueError("a layout is lists of names")
+    return tuple(tuple(row) for row in value)
+
+
+def counted_mart(request: Mapping[str, Any]) -> ServedMart:
+    """What `lake_count` says of one mart, or ValueError for anything else."""
+    if set(request) != {"op", "mart", "columns", "partition", "sort", "rows"}:
+        raise ValueError("a counted mart has its layout and its rows")
+    rows = request["rows"]
+    if rows is not None:
+        if not isinstance(rows, list) or len(rows) > MAX_PARTITIONS:
+            raise ValueError("rows is a bounded list")
+        for row in rows:
+            if (
+                not isinstance(row, list)
+                or len(row) != 2
+                or type(row[0]) is not str
+                or not PARTITION_ID.fullmatch(row[0])
+                or type(row[1]) is not int
+                or row[1] <= 0
+            ):
+                raise ValueError("a partition is its id and its rows")
+        if len({row[0] for row in rows}) != len(rows):
+            raise ValueError("a partition is counted once")
+    return ServedMart(
+        Layout(
+            tuple((name, kind) for name, kind in texts(request["columns"], 2)),
+            tuple((name, part) for name, part in texts(request["partition"], 2)),
+            # The core sorts by plain columns, upwards, with nulls last. DuckLake
+            # quotes a column whose name is also a word of SQL.
+            tuple(
+                key.strip('"')
+                if (direction, nulls) == ("ASC", "NULLS_LAST")
+                else f"{key} {direction} {nulls}"
+                for key, direction, nulls in texts(request["sort"], 3)
+            ),
+        ),
+        None if rows is None else {name: count for name, count in rows},
+    )
+
+
 class Server(threading.Thread):
     """Answers one step's requests until the step ends."""
 
@@ -136,8 +197,11 @@ class Server(threading.Thread):
         catalog_limit: int,
         folder: Path,
         floor: int,
+        wanted: Sequence[Wanted] = (),
     ) -> None:
         super().__init__(daemon=True)
+        self.wanted = wanted
+        self.counted: dict[str, ServedMart] = {}
         self.channel = channel
         self.served = served
         self.catalog_limit = catalog_limit
@@ -252,6 +316,18 @@ class Server(threading.Thread):
                 if type(needed) is not int or needed < 0:
                     raise ValueError("needed is a byte count")
                 refuse_if_below(existing(self.folder), self.floor + needed)
+                self.frame(b"")
+            case "wanted":
+                self.frame(json.dumps(self.wanted).encode())
+            case "counted":
+                mart = request["mart"]
+                if (
+                    type(mart) is not str
+                    or mart in self.counted
+                    or mart not in {name for name, _, _ in self.wanted}
+                ):
+                    raise ValueError("a mart is counted when it was asked for, once")
+                self.counted[mart] = counted_mart(request)
                 self.frame(b"")
             case _:
                 raise ValueError("an unknown request")
@@ -388,8 +464,10 @@ def run_lake_step(
     memory_limit: str,
     threads: int,
     watch_paths: Sequence[Path] = (),
-) -> None:
-    """Runs `prepare` or `maintain` with the supervisor serving its channel."""
+    wanted: Sequence[Wanted] = (),
+) -> Mapping[str, ServedMart]:
+    """Runs one operation with the supervisor serving its channel. Returns what
+    `count` said of each wanted mart, and nothing for the others."""
     owner = identity.current_uid()
     floor = build_floor_bytes()
     kept = sorted(
@@ -412,6 +490,7 @@ def run_lake_step(
             catalog_limit=settings.catalog_max_bytes,
             folder=settings.folder,
             floor=floor,
+            wanted=wanted,
         )
         floor_watch = FloorWatch(paths, floor)
 
@@ -466,3 +545,10 @@ def run_lake_step(
             raise lake.lake_refused(
                 "channel", str(server.failure), "The supervisor answered every request."
             )
+        if missed := {name for name, _, _ in wanted} - server.counted.keys():
+            raise lake.lake_refused(
+                "count",
+                ", ".join(sorted(missed)),
+                "The step counts each mart asked for.",
+            )
+        return server.counted

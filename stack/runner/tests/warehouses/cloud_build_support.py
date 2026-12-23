@@ -11,12 +11,15 @@ for BigQuery, the lake steps, the DuckLake, the sealed generations and what is s
 
 import json
 import os
+import re
 import shutil
 import sys
 import textwrap
+import time
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -31,7 +34,7 @@ from bigquery_support import (
     INSTALLATION,
     throwaway_service_account,
 )
-from cloud_build_dbt import read_table
+from cloud_build_dbt import partition_id, read_table
 from google.cloud import bigquery
 from marts_copy_support import child_script
 from psycopg.pq import TransactionStatus
@@ -88,6 +91,13 @@ MODELS = {
             columns: [{name: customer, data_type: string}]
     """,
 }
+# A mart that only the tests of incremental copies add.
+VISITS = """
+    {{{{ config(materialized='incremental', unique_key='visit_id',
+              partition_by={{'field': 'visited_at', 'data_type': '{kind}',
+                            'granularity': '{grain}'}}) }}}}
+    select order_id as visit_id, visited_at, shop from {{{{ ref('stg_orders') }}}}
+"""
 # `dbt build` and `dbt docs generate`: what they leave behind, without BigQuery.
 DBT = """
 import json, sys
@@ -109,6 +119,9 @@ class LocalCloud:
         self.script()
         self.source([])
         self.copied: list[tuple[str, str]] = []
+        # Each reading of partitions, as the dataset and the marts it asked for.
+        self.readings: list[tuple[str, tuple[str, ...]]] = []
+        self.visits([])
         # Added to each count of rows BigQuery gives, for a copy that then differs.
         self.miscount = 0
 
@@ -121,6 +134,19 @@ class LocalCloud:
         (self.folder / "source.json").write_text(
             json.dumps([{"order_id": id, "customer": name} for id, name in rows])
         )
+
+    def visits(
+        self, merge: Sequence[tuple[int, str | None, str]], delete: Sequence[int] = ()
+    ) -> None:
+        """What the next build does to the mart of visits."""
+        (self.folder / "visits.json").write_text(
+            json.dumps({"merge": merge, "delete": delete})
+        )
+
+    def visit_rows(self, run_id: str) -> list[tuple[Any, ...]]:
+        """The run's own table of visits, row by row."""
+        table = read_table(self.folder / run_schema(run_id) / "fct_visits.arrow")
+        return sorted(tuple(row.values()) for row in table.to_pylist())
 
     def rows(self, dataset: str, table: str) -> list[Any]:
         found = read_table(self.folder / dataset / f"{table}.arrow").to_pylist()
@@ -169,7 +195,22 @@ class LocalCloud:
         if name not in self.table_names(dataset):
             return None
         held = read_table(self.folder / dataset / f"{name}.arrow")
-        kinds = {pa.int64(): "INTEGER", pa.string(): "STRING"}
+        kinds = {
+            pa.int64(): "INTEGER",
+            pa.string(): "STRING",
+            pa.date32(): "DATE",
+            pa.timestamp("us"): "DATETIME",
+            pa.timestamp("us", "UTC"): "TIMESTAMP",
+        }
+        partitioned: dict[str, Any] = {}
+        if marks := self.partitioned(dataset, name):
+            partitioned = {
+                "timePartitioning": {
+                    "type": marks["grain"].upper(),
+                    "field": "visited_at",
+                },
+                "requirePartitionFilter": marks["filter"],
+            }
         found: bigquery.Table = bigquery.Table.from_api_repr(
             {
                 "tableReference": {
@@ -180,6 +221,7 @@ class LocalCloud:
                 "type": "TABLE",
                 "numRows": str(held.num_rows + self.miscount),
                 "numBytes": str(held.nbytes),
+                **partitioned,
                 "schema": {
                     "fields": [
                         {"name": field.name, "type": kinds[field.type]}
@@ -194,10 +236,54 @@ class LocalCloud:
         self, name: str, source: str, destination: str, location: str
     ) -> None:
         self.copied.append((source, name))
+        if marks := self.partitioned(source, name):
+            now = time.time_ns() // 1000
+            marks["times"] = dict.fromkeys(marks["times"], now)
+            path = self.folder / destination / f"{name}.partitions.json"
+            path.write_text(json.dumps(marks))
         shutil.copyfile(
             self.folder / source / f"{name}.arrow",
             self.folder / destination / f"{name}.arrow",
         )
+
+    def partitioned(self, dataset: str, name: str) -> dict[str, Any] | None:
+        path = self.folder / dataset / f"{name}.partitions.json"
+        found: dict[str, Any] | None = (
+            json.loads(path.read_text()) if path.exists() else None
+        )
+        return found
+
+    def query(
+        self, sql: str, parameters: Sequence[Any] = (), *, most_bytes: int
+    ) -> list[tuple[Any, ...]]:
+        """INFORMATION_SCHEMA.PARTITIONS of the marts asked for, the one query."""
+        asked = re.fullmatch(
+            r"select table_name, partition_id, total_rows, total_logical_bytes, "
+            r"last_modified_time from `(\w+)`\.INFORMATION_SCHEMA\.PARTITIONS "
+            r"where table_name in unnest\(@names\) and partition_id is not null",
+            sql,
+        )
+        assert asked is not None, sql
+        (names,) = parameters
+        self.readings.append((asked[1], tuple(names.values)))
+        found = []
+        for name in names.values:
+            if marks := self.partitioned(asked[1], name):
+                table = read_table(self.folder / asked[1] / f"{name}.arrow")
+                days = table.column("visited_at").to_pylist()
+                counted = Counter(partition_id(day, marks["grain"]) for day in days)
+                found += [
+                    (
+                        name,
+                        id,
+                        rows,
+                        rows * 100,
+                        datetime(1970, 1, 1, tzinfo=UTC)
+                        + timedelta(microseconds=marks["times"][id]),
+                    )
+                    for id, rows in counted.items()
+                ]
+        return found
 
 
 class LocalBuild(BigQueryWarehouse):
@@ -418,6 +504,19 @@ class Shop:
         assert text.count(old) == 1
         path.write_text(text.replace(old, new))
 
+    def add_visits(self, kind: str = "date", grain: str = "day") -> None:
+        """A second incremental mart, which has a date to be partitioned by."""
+        models = self.project.root / "transform/models"
+        text = textwrap.dedent(VISITS.format(kind=kind, grain=grain))
+        (models / "marts/fct_visits.sql").write_text(text.strip() + "\n")
+        with (models / "schema.yml").open("a") as schema:
+            schema.write(
+                "  - name: fct_visits\n    columns:\n"
+                "      - {name: visit_id, data_type: int64}\n"
+                f"      - {{name: visited_at, data_type: {kind}}}\n"
+                "      - {name: shop, data_type: string}\n"
+            )
+
     def fresh(self) -> LocalCloudBuild:
         """The warehouse as a new run of the worker loads it."""
         return LocalCloudBuild(self.project.stack.warehouse, self.cloud)
@@ -487,6 +586,26 @@ class Shop:
             for step in self.ledger.steps
             if step["run_id"] == context.run_id
         ]
+
+    def served_visits(self) -> list[tuple[Any, ...]]:
+        """The served mart of visits, row by row, with its times in UTC."""
+        with duckdb.connect(
+            str(served_path(self.warehouse.serve)), read_only=True
+        ) as connection:
+            connection.execute("set TimeZone = 'UTC'")
+            rows = connection.sql(
+                "select visit_id, visited_at, shop from marts.fct_visits order by 1"
+            ).fetchall()
+        return rows
+
+    def visit_queries(self) -> list[dict[str, Any]]:
+        """The queries of the last copy that read the mart of visits."""
+        saw = json.loads((self.cloud.folder / "saw.json").read_text())
+        return [query for query in saw["queries"] if query["mart"] == "fct_visits"]
+
+    def visits_read(self, context: JobContext) -> dict[str, Any]:
+        """What the run's copy step says that it read of the mart of visits."""
+        return dict(self.step(context, "marts_copy")["detail"]["marts"]["fct_visits"])
 
     def served(self, mart: str = "fct_orders") -> list[Any]:
         """The served mart's rows, as anfra reads them."""

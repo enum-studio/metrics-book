@@ -4,6 +4,7 @@ docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 
 @dataclass(frozen=True)
@@ -28,3 +29,15 @@ class SourceTable:
     partition_column: str | None = None
     partition_grain: str | None = None
     clustering: tuple[str, ...] = ()
+    # The warehouse refuses a query of the table without a condition on that column.
+    filter_required: bool = False
+
+
+@dataclass(frozen=True)
+class Partition:
+    """The warehouse's own record of one partition of a mart. The copy takes two equal
+    records to say that nothing wrote the partition between them."""
+
+    rows: int
+    logical_bytes: int
+    modified: datetime

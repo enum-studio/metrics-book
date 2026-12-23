@@ -45,6 +45,7 @@ from metrics_book_runner.warehouses import (
     manifest_marts,
     plain_setting,
 )
+from metrics_book_runner.warehouses.cloud_source import Partition
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse, MartsOrigin
 from metrics_book_runner.warehouses.duckdb import warehouse as duckdb_warehouse
 from metrics_book_runner.warehouses.run_schemas import (
@@ -81,10 +82,12 @@ order by s.id desc limit 1
 
 @dataclass(frozen=True)
 class Start:
-    """The served run whose marts a run's build was started from."""
+    """The served run whose marts a run's build was started from, and the build
+    half's partitions of each one it copied, as they were before dbt."""
 
     run_id: str
     served_run: str | None
+    partitions: Mapping[str, Mapping[str, Partition]]
 
 
 def contract_type(declared: str) -> str:
@@ -348,7 +351,8 @@ class CloudBuildWarehouse:
         detail.update(served_run=served, marts=models)
         if served is not None:
             self.build.copy_served_marts(served, models)
-        self._start = Start(run_id, served)
+        # After the copies: a copied partition has a time of its own.
+        self._start = Start(run_id, served, self.build.partitions(models))
 
     def _kept_runs(self) -> set[str]:
         """The runs whose datasets stay: the served one and each one a rollback can
@@ -363,10 +367,10 @@ class CloudBuildWarehouse:
         return runs if published[:1] == [current] else {*runs, *published}
 
     def fill_lake(self, context: JobContext, manifest_path: Path) -> None:
-        """After dbt's tests: the lake restored from the served generation, this
-        run's marts copied into it whole, and compacted. No process that ran the
-        project's code is left when the manifest is read, or when the copy gets the
-        owner's credential."""
+        """After dbt's tests: the lake restored from the served generation, what
+        changed of this run's marts copied into it, and compacted. No process that ran
+        the project's code is left when the manifest is read, or when the copy gets
+        the owner's credential."""
         from metrics_book_runner.warehouses.bigquery import (
             OWNER_VARIABLE,
             credential_info,
@@ -383,11 +387,22 @@ class CloudBuildWarehouse:
             end_step_processes()
             manifest = read_json(manifest_path)
             serve.restore_lake(context, self._start.served_run)
+            tables = build.source_marts(manifest_marts(manifest))
+            before = self._start.partitions
             copy_marts(
                 context,
                 settings=serve.lake,
-                tables=build.source_marts(manifest_marts(manifest)),
+                tables=tables,
                 sorted_by=sort_keys(manifest),
+                before=before,
+                after=build.partitions(
+                    [
+                        table.name
+                        for table in tables
+                        if table.name in before and table.partition_column is not None
+                    ]
+                ),
+                count=lambda wanted: serve.count_lake(context, wanted),
                 source=BigQuerySource(
                     build.project,
                     build.location,

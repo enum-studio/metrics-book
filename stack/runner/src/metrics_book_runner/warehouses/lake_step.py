@@ -1,8 +1,10 @@
-"""The lake's two build steps, run as the step identity under `python -I`.
+"""The lake's build steps, run as the step identity under `python -I`.
 
 `prepare` starts a build from the served generation's catalog (D3, D15) and
 retires the snapshots no kept generation serves (D6). `maintain` compacts the
 lake after dbt and refuses any lake option the core did not set (D4, D17).
+`count` says how a restored lake holds the marts a cloud build may copy in part,
+and changes nothing (D5 of docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
 docs/specs/2026-12-09-ducklake-marts.md is the design; the supervisor's side of
 the channel is warehouses/lake_steps.py.
 
@@ -12,17 +14,20 @@ the served generation reaches it over one socket the supervisor serves, and it
 names a file only by (mart, index), never by a path (D15).
 
 argv: `prepare <folder> <fd> <extension dir> <memory> <threads> <kept JSON>`
-or `maintain <folder> <fd> <extension dir> <memory> <threads> <floor>`.
+or `maintain|count <folder> <fd> <extension dir> <memory> <threads> <floor>`.
 
 Channel, step to supervisor, one JSON line each (at most 1 MiB):
   {"op": "catalog"}
   {"op": "files", "wanted": [[mart, index], ...]}
   {"op": "space", "needed": bytes}
+  {"op": "wanted"}
+  {"op": "counted", "mart", "columns", "partition", "sort", "rows"}
 Supervisor to step: frames, an 8-byte big-endian length and that many bytes. A
 length of 2**64-1 is a refusal. `catalog` is answered by one frame, empty when
 nothing is served. `files` is answered, for each file asked for, by a frame of
 JSON {"mart", "index", "path", "size"} and a frame of the file's bytes.
-`space` is answered by one empty frame, or a refusal.
+`space` is answered by one empty frame, or a refusal. `wanted` is answered by a
+frame of JSON [[mart, partition column, grain], ...], and `counted` by an empty one.
 """
 
 import json
@@ -83,6 +88,11 @@ SMALL_FILE_BYTES = 128 * 1024**2
 OPTION_REFUSED = "lake.option_refused"
 PARSE_PREFIX = ".parse-"
 IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*", re.ASCII)
+# BigQuery's id of a partition, by its grain, and more ids than one table can have.
+# changed_partitions.py names the same, and a test keeps the two equal.
+PARTITION_IDS = {"hour": "%Y%m%d%H", "day": "%Y%m%d", "month": "%Y%m", "year": "%Y"}
+DATE_TYPES = ("DATE", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE")
+MAX_PARTITIONS = 20_000
 
 
 def refuse(code: str, message: str) -> NoReturn:
@@ -160,7 +170,9 @@ def drop_statement(name: str) -> str:
     return f"drop table lake.marts.{identifier(name)}"
 
 
-def attach(folder: Path, extension: str, memory: str, threads: int) -> Any:
+def attach(
+    folder: Path, extension: str, memory: str, threads: int, *, utc: bool = False
+) -> Any:
     config: dict[str, Any] = {
         "memory_limit": memory,
         "threads": threads,
@@ -172,6 +184,8 @@ def attach(folder: Path, extension: str, memory: str, threads: int) -> Any:
     }
     connection = duckdb.connect(config=config)
     connection.load_extension("ducklake")
+    if utc:
+        connection.execute("set TimeZone = 'UTC'")
     connection.execute(attach_statement(folder))
     # The extension is loaded and the lake attached: nothing this step runs may
     # change a setting, such as the folders DuckDB may read, from here on.
@@ -431,10 +445,93 @@ def maintain(arguments: list[str]) -> None:
         connection.close()
 
 
+def count_statement(mart: str, column: str, grain: str) -> str:
+    """How many rows the mart has for each partition BigQuery would put them in, in a
+    session in UTC."""
+    moment = f"cast({identifier(column)} as timestamp)"
+    return (
+        f"select case when {moment} is null then '__NULL__' "
+        f"when {moment} < timestamp '1960-01-01' "
+        f"or {moment} >= timestamp '2160-01-01' then '__UNPARTITIONED__' "
+        f"else strftime({moment}, '{PARTITION_IDS[grain]}') end, count(*) "
+        f"from lake.marts.{identifier(mart)} group by 1 limit {MAX_PARTITIONS + 1}"
+    )
+
+
+def layout(connection: Any, mart: str) -> dict[str, list[list[str]]]:
+    """The mart's columns, the parts of them that split its files, and its sort keys."""
+
+    def rows(sql: str) -> list[list[str]]:
+        found = connection.execute(sql, {"mart": mart, "schema": SCHEMA}).fetchall()
+        return [list(row) for row in found]
+
+    # One live table of a schema has the name.
+    table = (
+        "(select t.table_id from __ducklake_metadata_lake.ducklake_table t "
+        "join __ducklake_metadata_lake.ducklake_schema s using (schema_id) "
+        "where t.end_snapshot is null and s.end_snapshot is null "
+        "and s.schema_name = $schema and t.table_name = $mart)"
+    )
+    return {
+        "columns": rows(
+            "select column_name, data_type from duckdb_columns() "
+            "where database_name = 'lake' and schema_name = $schema "
+            "and table_name = $mart order by column_index"
+        ),
+        "partition": rows(
+            "select c.column_name, k.transform "
+            "from __ducklake_metadata_lake.ducklake_partition_column k "
+            "join __ducklake_metadata_lake.ducklake_partition_info i "
+            "on i.partition_id = k.partition_id and i.table_id = k.table_id "
+            "join __ducklake_metadata_lake.ducklake_column c "
+            "on c.column_id = k.column_id and c.table_id = k.table_id "
+            "where i.end_snapshot is null and c.end_snapshot is null "
+            f"and k.table_id = {table} order by k.partition_key_index"
+        ),
+        "sort": rows(
+            "select e.expression, e.sort_direction, e.null_order "
+            "from __ducklake_metadata_lake.ducklake_sort_expression e "
+            "join __ducklake_metadata_lake.ducklake_sort_info i "
+            "on i.sort_id = e.sort_id and i.table_id = e.table_id "
+            "where i.end_snapshot is null "
+            f"and e.table_id = {table} order by e.sort_key_index"
+        ),
+    }
+
+
+def count(arguments: list[str]) -> None:
+    folder, descriptor, extension, memory, threads, _ = arguments
+    folder_path = Path(folder)
+    channel = Channel(int(descriptor))
+    os.umask(0o027)
+    if not plain_file(folder_path / CATALOG):
+        refuse("lake.count_refused", "the lake was not restored")
+    plain_file(folder_path / WAL)
+    connection = attach(folder_path, extension, memory, int(threads), utc=True)
+    try:
+        channel.send({"op": "wanted"})
+        for mart, column, grain in json.loads(channel.frame(CHUNK)):
+            found = layout(connection, mart)
+            rows: list[Any] | None = None
+            # Another layout than the warehouse's is read whole, whatever it holds.
+            if any([column, kind] in found["columns"] for kind in DATE_TYPES):
+                counted = connection.execute(count_statement(mart, column, grain))
+                rows = [list(row) for row in counted.fetchall()]
+            if rows is not None and len(rows) > MAX_PARTITIONS:
+                rows = None
+            channel.send({"op": "counted", "mart": mart, **found, "rows": rows})
+            channel.frame(0)
+    finally:
+        connection.close()
+
+
+OPERATIONS = {"prepare": prepare, "maintain": maintain, "count": count}
+
+
 def main(arguments: list[str]) -> None:
-    if len(arguments) != 7 or arguments[0] not in ("prepare", "maintain"):
-        refuse("lake.usage", "prepare or maintain, then six arguments")
-    (prepare if arguments[0] == "prepare" else maintain)(arguments[1:])
+    if len(arguments) != 7 or arguments[0] not in OPERATIONS:
+        refuse("lake.usage", "prepare, maintain or count, then six arguments")
+    OPERATIONS[arguments[0]](arguments[1:])
 
 
 if __name__ == "__main__":

@@ -31,6 +31,15 @@ def bigquery_relation(dataset: str, name: str) -> str:
     return f"`{refuse_name(dataset)}`.`{refuse_name(name)}`"
 
 
+def bigquery_partitions(dataset: str) -> str:
+    return (
+        "select table_name, partition_id, total_rows, total_logical_bytes, "
+        "last_modified_time "
+        f"from `{refuse_name(dataset)}`.INFORMATION_SCHEMA.PARTITIONS "
+        "where table_name in unnest(@names) and partition_id is not null"
+    )
+
+
 def snowflake_relation(schema: str, name: str) -> str:
     return f'"{refuse_name(schema).upper()}"."{refuse_name(name).upper()}"'
 

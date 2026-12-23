@@ -467,20 +467,30 @@ class JobContext:
         watch: Callable[[], None] | None = None,
         secrets: Sequence[str] = (),
         pass_fds: Sequence[int] = (),
+        detail: Mapping[str, object] | None = None,
     ) -> StepResult:
         """run_step, for a child the worker watches and may hand secrets to.
 
         watch is called while the child runs, about every 50 ms; a
         StepRefusal it raises stops the child and is recorded by its code.
         secrets names declared jobs secrets the child receives, from
-        STEP_SECRET_NAMES for its kind."""
+        STEP_SECRET_NAMES for its kind. detail is recorded with the step, whether
+        it passes or fails."""
         if not _STEP_LOCK.acquire(blocking=False):
             raise ConcurrentStepError
         try:
             # Under the lock: a step that fails sets this before letting go of it.
             refuse_after_failure()
             return self._run_step(
-                name, kind, argv, env, timeout_seconds, watch, secrets, pass_fds
+                name,
+                kind,
+                argv,
+                env,
+                timeout_seconds,
+                watch,
+                secrets,
+                pass_fds,
+                detail or {},
             )
         finally:
             _STEP_LOCK.release()
@@ -492,9 +502,10 @@ class JobContext:
         argv: Sequence[str],
         env: Mapping[str, str] | None,
         timeout_seconds: float | None,
-        watch: Callable[[], None] | None = None,
-        secrets: Sequence[str] = (),
-        pass_fds: Sequence[int] = (),
+        watch: Callable[[], None] | None,
+        secrets: Sequence[str],
+        pass_fds: Sequence[int],
+        given_detail: Mapping[str, object],
     ) -> StepResult:
         if kind == "sync":
             raise ValueError("sync_requires_isolated_core_child")
@@ -639,7 +650,7 @@ class JobContext:
             peak_rss_bytes=usage.ru_maxrss * MAXRSS_UNIT,
             output_tail=self.redact("".join(tail)),
         )
-        detail: dict[str, object] = {"exit_code": result.exit_code}
+        detail: dict[str, object] = {**given_detail, "exit_code": result.exit_code}
         if caught is None and result.exit_code == step_memory.SIGKILL_EXIT_CODE:
             caught = step_memory.out_of_memory(
                 name,

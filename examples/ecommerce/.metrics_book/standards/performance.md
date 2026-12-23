@@ -60,7 +60,9 @@ A final `order by` on the date still passes (the e-commerce template writes
 the rows of one insert, so on an incremental mart prefer `sorted_by`.
 A project that builds in a cloud warehouse needs `sorted_by`, or `partition_by`
 or `cluster_by` on the date: the copy into DuckDB sorts by those, and reads no
-order from the select.
+order from the select. Such a mart is copied to the server whole on every run,
+unless it is `incremental` and has `partition_by` on a date or time column. Then
+only the partitions that changed are copied. Give a large fact both.
 `dbt_rules`, which `mb check` runs, refuses a mart whose name starts with a
 prefix in `models.date_ordered_prefixes` (`fct_` by default) and that has
 none of the settings above for its warehouse. A project sets
@@ -323,6 +325,11 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   date. Partition by month only once a month reaches the target file size
   (Storage, above), and run `mb check` after: a partitioned write can leave row
   groups out of date order, which it refuses.
+- **On `bigquery`, partition a large one by its own date**, with `partition_by`.
+  BigQuery records when a partition last changed, and the copy to the server reads
+  the changed ones alone. One row written reads its whole partition again, so keep
+  the rows that did not change out of the incremental select: a `merge` that writes
+  them again changes their partitions too.
 - **A sync** reads only a `table` mart. Build a small one over the fact.
 - **Prove a later run before you merge one.** A first build always looks right
   (`sql.md`, Proving an incremental model).

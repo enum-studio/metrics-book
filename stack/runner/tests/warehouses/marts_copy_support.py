@@ -6,8 +6,12 @@ environment. Only the two clients are stood in for, by the `clients` argument of
 that main. No argument, setting or environment variable of a run reaches it, so the
 stand-in is a script this module writes and a test points the supervisor at.
 
+The stand-in runs the step's own SQL, through DuckDB, over the rows a test gave it: a
+condition on a partition is what decides which rows come back.
+
 A stand-in reads Arrow files the test wrote, `<mart>.arrow` for each mart or, where
-the dataset has a folder, `<dataset>/<mart>.arrow`. It writes what it saw to saw.json.
+the dataset has a folder, `<dataset>/<mart>.arrow`. It writes what it saw to saw.json,
+and each run of the step to a saw_<number>.json of its own.
 """
 
 import hashlib
@@ -22,6 +26,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
+import duckdb
 import pyarrow as pa
 from google.cloud import bigquery
 from google.cloud.bigquery.job import QueryJob
@@ -30,8 +35,19 @@ from google.cloud.bigquery.table import RowIterator
 from metrics_book.project import Project
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.warehouses import lake, lake_step, marts_copy, marts_copy_child
-from metrics_book_runner.warehouses.cloud_source import SourceColumn, SourceTable
+from metrics_book_runner.warehouses import (
+    lake,
+    lake_step,
+    lake_steps,
+    marts_copy,
+    marts_copy_child,
+)
+from metrics_book_runner.warehouses.changed_partitions import ServedMart
+from metrics_book_runner.warehouses.cloud_source import (
+    Partition,
+    SourceColumn,
+    SourceTable,
+)
 
 SECRET_TEXT = "a-key-nobody-may-see"
 CREDENTIAL = json.dumps(
@@ -58,12 +74,17 @@ def bound(method: Any, *args: Any, **options: Any) -> dict[str, Any]:
 
 
 class StandInJob:
-    def __init__(self, stand_in: "StandIn", dataset: str, mart: str) -> None:
+    def __init__(
+        self, stand_in: "StandIn", dataset: str, mart: str, sql: str, config: Any
+    ) -> None:
         self.stand_in, self.dataset, self.mart = stand_in, dataset, mart
+        self.sql, self.parameters = sql, config.query_parameters
+        self.position = len(stand_in.saw["queries"]) - 1
 
     def result(self, **options: Any) -> "StandInJob":
         call = bound(QueryJob.result, **options)
-        self.stand_in.saw["queries"][-1]["result"] = {
+        self.stand_in.saw["events"].append(["read", self.mart])
+        self.stand_in.saw["queries"][self.position]["result"] = {
             "timeout": call["timeout"],
             "job_retry": call["job_retry"],
         }
@@ -83,12 +104,36 @@ class StandInJob:
             folder /= self.dataset
         file = folder / f"{self.mart}.arrow"
         with pa.ipc.open_stream(file.read_bytes()) as reader:
-            for index, batch in enumerate(reader):
+            for index, batch in enumerate(self.asked_for(reader)):
                 if index and self.stand_in.script.get("kill") == "during":
                     os.kill(os.getpid(), signal.SIGKILL)
                 yield batch
         if text := self.stand_in.script.get("stream_error"):
             raise RuntimeError(text)
+
+    def asked_for(self, reader: Any) -> Any:
+        """The rows BigQuery would return: all, or those the condition names."""
+        _, _, condition = self.sql.partition(" where ")
+        if not condition:
+            return reader
+        kinds = {"DATE": "date", "DATETIME": "timestamp", "TIMESTAMP": "timestamptz"}
+        with duckdb.connect() as connection:
+            # As BigQuery reads a time that has no zone.
+            connection.execute("set TimeZone = 'UTC'")
+            for parameter in self.parameters:
+                condition = re.sub(
+                    f"@{parameter.name}\\b",
+                    f"cast(${parameter.name} as {kinds[parameter.type_]})",
+                    condition,
+                )
+            connection.register("held", reader.read_all())
+            found = connection.execute(
+                "select * from held where " + condition.replace("`", '"'),
+                {each.name: each.value for each in self.parameters},
+            ).to_arrow_table()
+        self.stand_in.saw["queries"][self.position]["rows"] = found.num_rows
+        self.stand_in.write()
+        return found.cast(reader.schema).to_batches()
 
     def made(self, count: int) -> Iterator[Any]:
         """Batches of 100,000 orders, made as they are asked for, and the most
@@ -113,14 +158,18 @@ class StandIn:
         self.folder = folder
         self.script = json.loads((folder / "script.json").read_text())
         self.storage = object()
+        self.own = f"saw_{len(list(folder.glob('saw_*.json')))}.json"
         self.saw: dict[str, Any] = {
             "environment": dict(os.environ),
             "arguments": sys.orig_argv,
             "queries": [],
+            # Each job as it was submitted, and as its rows were asked for.
+            "events": [],
         }
 
     def write(self) -> None:
-        (self.folder / "saw.json").write_text(json.dumps(self.saw))
+        for name in ("saw.json", self.own):
+            (self.folder / name).write_text(json.dumps(self.saw))
 
     def clients(
         self, source: Mapping[str, Any], account: Mapping[str, str]
@@ -136,7 +185,7 @@ class StandIn:
     def query(self, sql: str, **options: Any) -> StandInJob:
         call = bound(bigquery.Client.query, sql, **options)
         config = call["job_config"]
-        found = re.search(r"`([a-z0-9_]+)`\.`([a-z0-9_]+)`$", sql)
+        found = re.search(r"`([a-z0-9_]+)`\.`([a-z0-9_]+)`(?= where |$)", sql)
         assert found is not None
         dataset, mart = found.groups()
         self.saw["queries"].append(
@@ -148,8 +197,16 @@ class StandIn:
                 "job_retry": call["job_retry"],
             }
         )
+        if config.query_parameters:
+            self.saw["queries"][-1]["parameters"] = [
+                [each.name, each.type_, str(each.value)]
+                for each in config.query_parameters
+            ]
+        self.saw["events"].append(["submitted", mart])
         self.write()
-        if reason := self.script.get("query_error"):
+        if self.script.get("failing_mart", mart) == mart and (
+            reason := self.script.get("query_error")
+        ):
             from google.api_core.exceptions import from_http_status
 
             raise from_http_status(
@@ -157,7 +214,7 @@ class StandIn:
                 f"a row said {SECRET_TEXT}",
                 errors=[{"reason": reason, "message": SECRET_TEXT}],
             )
-        return StandInJob(self, dataset, mart)
+        return StandInJob(self, dataset, mart, sql, config)
 
 
 def stand_in(folder: str) -> NoReturn:
@@ -300,15 +357,21 @@ class Copier:
         self,
         *tables: SourceTable,
         sorted_by: Mapping[str, tuple[str, ...]] | None = None,
+        before: Mapping[str, Mapping[str, Partition]] | None = None,
+        after: Mapping[str, Mapping[str, Partition]] | None = None,
         limit: int = PLENTY,
         reserve: Callable[[int], None] | None = None,
     ) -> None:
-        (self.folder / "saw.json").unlink(missing_ok=True)
+        for path in self.folder.glob("saw*.json"):
+            path.unlink()
         marts_copy.copy_marts(
             self.context,
             settings=self.settings,
             tables=tables,
             sorted_by=sorted_by or {},
+            before=before or {},
+            after=after or {},
+            count=self.count,
             source=SOURCE,
             credential=CREDENTIAL,
             reserve=reserve or self.reserved.append,
@@ -316,6 +379,27 @@ class Copier:
             memory_limit=MEMORY,
             threads=2,
         )
+
+    def count(self, wanted: Sequence[lake_steps.Wanted]) -> Mapping[str, ServedMart]:
+        """The real `lake_count` step."""
+        return lake_steps.run_lake_step(
+            "count",
+            run_step=self.context.run_watched_step,
+            settings=self.settings,
+            build_path=self.settings.folder / "build.duckdb",
+            marts=self.folder,
+            current=None,
+            kept_runs=(),
+            memory_limit=MEMORY,
+            threads=2,
+            wanted=wanted,
+        )
+
+    @property
+    def runs(self) -> list[dict[str, Any]]:
+        """What each run of the step in the last copy saw."""
+        paths = sorted(self.folder.glob("saw_*.json"))
+        return [json.loads(path.read_text()) for path in paths]
 
     @property
     def started(self) -> bool:

@@ -17,7 +17,11 @@ from metrics_book_runner.artifacts import read_bundle
 from metrics_book_runner.context import is_lake_step
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.refusals import StepRefusal
-from metrics_book_runner.warehouses import WarehouseRefusal, pipeline_child
+from metrics_book_runner.warehouses import (
+    WarehouseRefusal,
+    lake_steps,
+    pipeline_child,
+)
 from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE
 from metrics_book_runner.warehouses.cloud_build import PREPARE_STEP
 
@@ -221,3 +225,62 @@ def test_a_copy_that_differs_serves_nothing(shop: Shop) -> None:
     shop.cloud.miscount = 1
     shop.failed(StepRefusal)
     assert shop.warehouse.current_run() is None
+
+
+def test_the_step_that_counts_the_lake_gets_no_credential_and_no_monitor(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    key = json.loads(os.environ[OWNER_VARIABLE])["private_key"]
+    monkeypatch.setenv("DBT_ENV_SECRET_SHOP", key)
+    shop.add_visits()
+    shop.cloud.visits([(1, "2026-01-01", "north")])
+    shop.run()
+    started: list[tuple[list[str], str]] = []
+    original = subprocess.Popen
+
+    class Watched(original):  # type: ignore[misc,valid-type]
+        def __init__(self, args: object, *rest: object, **options: object) -> None:
+            if isinstance(args, list) and "count" in args:
+                started.append((args, json.dumps(options["env"])))
+            super().__init__(args, *rest, **options)
+
+    monkeypatch.setattr(subprocess, "Popen", Watched)
+    sent: list[bytes] = []
+    frame = lake_steps.Server.frame
+    monkeypatch.setattr(
+        lake_steps.Server,
+        "frame",
+        lambda server, data: sent.append(data) or frame(server, data),
+    )
+    shop.cloud.visits([(2, "2026-01-02", "north")])
+    shop.warehouse.local.monitored.clear()
+    context = shop.build()
+    (arguments, environment) = started[0]
+    assert len(started) == 1 and "-I" in arguments
+    assert_no_key(key, json.dumps([arguments, environment]))
+    assert OWNER_VARIABLE not in environment and "DBT_ENV" not in environment
+    # Nor does the channel carry it: only the names of what to count.
+    assert json.dumps([["fct_visits", "visited_at", "day"]]).encode() in sent
+    assert_no_key(key, b"".join(sent).decode(errors="replace"))
+    assert shop.warehouse.local.monitored == ["dbt_build", "dbt_build"]
+    names = shop.step_names(context)
+    # Before the credential is handed over, and in a lake nothing else can write.
+    order = ["lake_prepare", "lake_count", "marts_copy", "lake_maintain"]
+    assert [name for name in names if name in order] == order
+    for path in (tmp_path / "build").rglob("*"):
+        if path.is_file():
+            assert key.splitlines()[1].encode() not in path.read_bytes(), path.name
+
+
+def test_the_count_changes_nothing_in_the_lake(shop: Shop) -> None:
+    shop.add_visits()
+    shop.cloud.visits([(1, "2026-01-01", "north")])
+    context = shop.build()
+    serve = shop.warehouse.serve
+    before = serve.lake.catalog.read_bytes()
+    counted = serve.count_lake(context, [("fct_visits", "visited_at", "day")])
+    assert counted["fct_visits"].rows == {"20260101": 1}
+    # A column the lake has not is compared with its columns, and never asked for.
+    hostile = serve.count_lake(context, [("fct_visits", 'x"; drop table y', "day")])
+    assert hostile["fct_visits"].rows is None
+    assert serve.lake.catalog.read_bytes() == before

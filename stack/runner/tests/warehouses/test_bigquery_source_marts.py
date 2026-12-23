@@ -1,12 +1,18 @@
 """What BigQuery's table metadata says of a mart, in the shape the copy reads."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from bigquery_support import INSTALLATION, OWNER_EMAIL, RecordedWarehouse
 
 from metrics_book_runner.warehouses import WarehouseRefusal
-from metrics_book_runner.warehouses.cloud_source import SourceColumn, SourceTable
+from metrics_book_runner.warehouses.bigquery import PARTITION_READING_BYTES
+from metrics_book_runner.warehouses.cloud_source import (
+    Partition,
+    SourceColumn,
+    SourceTable,
+)
 from metrics_book_runner.warehouses.run_schemas import run_schema
 
 RUN = "22222222-2222-4222-8222-222222222222"
@@ -185,3 +191,93 @@ def test_a_dataset_another_can_read_is_not_described(
     )
     with pytest.raises(WarehouseRefusal, match="publish_foreign_marts"):
         warehouse.source_marts(["fct"])
+
+
+def test_a_mart_that_requires_a_filter_says_so(warehouse: RecordedWarehouse) -> None:
+    add_mart(
+        warehouse,
+        {"name": "value", "type": "DATE"},
+        timePartitioning={"type": "DAY", "field": "value"},
+        requirePartitionFilter=True,
+    )
+    (mart,) = warehouse.source_marts(["fct"])
+    assert mart.filter_required
+    add_mart(warehouse, {"name": "value", "type": "DATE"})
+    (mart,) = warehouse.source_marts(["fct"])
+    assert not mart.filter_required
+
+
+STAMP = datetime(2026, 12, 23, 3, 0, 0, 123456, tzinfo=UTC)
+
+
+def record(name: str, partition_id: str, *values: object) -> tuple[str | None, ...]:
+    return (name, partition_id, *(None if v is None else str(v) for v in values))
+
+
+def test_the_partitions_of_several_marts_are_one_capped_query(
+    warehouse: RecordedWarehouse,
+) -> None:
+    micros = (STAMP - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
+    warehouse.cloud.columns = [
+        ("table_name", "STRING"),
+        ("partition_id", "STRING"),
+        ("total_rows", "INTEGER"),
+        ("total_logical_bytes", "INTEGER"),
+        ("last_modified_time", "TIMESTAMP"),
+    ]
+    warehouse.cloud.rows = [
+        record("fct", "20260101", 5, 50, micros),
+        record("fct", "__NULL__", 0, 0, micros),
+        # One row for each storage tier.
+        record("fct", "__UNPARTITIONED__", 1, 10, micros + 1),
+        record("fct", "__UNPARTITIONED__", 2, 20, micros),
+        record("torn", "20260101", 5, 50, micros),
+        record("torn", "20260102", 5, None, micros),
+    ]
+    admitted: list[int] = []
+
+    def admit(amount: int) -> int:
+        admitted.append(amount)
+        return amount
+
+    warehouse.driver.admit_query = admit
+    warehouse.maximum_bytes_billed = 10**12
+    warehouse.driver.maximum_bytes_billed = 10**12
+    assert warehouse.partitions(["torn", "fct", "empty"]) == {
+        "fct": {
+            "20260101": Partition(5, 50, STAMP),
+            "__NULL__": Partition(0, 0, STAMP),
+            "__UNPARTITIONED__": Partition(3, 30, STAMP + timedelta(microseconds=1)),
+        },
+        # A record without a value: none of the mart's is trusted.
+        "torn": {},
+        "empty": {},
+    }
+    (body,) = warehouse.cloud.sent("POST", "/queries")
+    assert body["query"] == (
+        "select table_name, partition_id, total_rows, total_logical_bytes, "
+        f"last_modified_time from `{DATASET}`.INFORMATION_SCHEMA.PARTITIONS "
+        "where table_name in unnest(@names) and partition_id is not null"
+    )
+    (names,) = body["queryParameters"]
+    values = names["parameterValue"]["arrayValues"]
+    assert [each["value"] for each in values] == ["empty", "fct", "torn"]
+    # Not the project's cap for a query, which would spend the day's allowance.
+    assert body["maximumBytesBilled"] == str(3 * PARTITION_READING_BYTES)
+    assert admitted == [3 * PARTITION_READING_BYTES]
+    # The project's own cap still holds where it is lower.
+    warehouse.driver.maximum_bytes_billed = 7
+    warehouse.cloud.rows = []
+    warehouse.partitions(["fct"])
+    assert admitted[-1] == 7
+
+
+def test_no_partition_is_asked_of_no_mart_or_another_s_dataset(
+    warehouse: RecordedWarehouse,
+) -> None:
+    assert warehouse.partitions([]) == {}
+    assert warehouse.cloud.requests == []
+    warehouse.cloud.datasets[DATASET]["labels"]["mb_installation"] = "another"
+    with pytest.raises(WarehouseRefusal, match="publish_foreign_marts"):
+        warehouse.partitions(["fct"])
+    assert warehouse.cloud.sent("POST") == []

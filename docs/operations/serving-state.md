@@ -372,6 +372,14 @@ sources no longer hold would be gone.
 | `build.served_mart_missing` on `MARTS_URI` | Nothing is served though runs were published: a volume is new or not mounted | Mount or restore the marts volume and `anfra_config`. The datasets of the published runs stay until another run is published |
 | `publish_foreign_marts`, "must hold the configured owner alone" | Somebody was added to the dataset's access list, or the stack got another service account | Make the configured service account the only entry, as OWNER. That changes no row. If another entry could write, look at the rows first: a changed one goes into every later number |
 
+| `copy.rows_differ` | A mart on the server would not have had as many rows as in BigQuery, also after it was read whole | Look for what else writes to the run's dataset, then run the chain again. Nothing was published |
+| `copy.over_limit` | What changed, and the marts that are copied whole, are over `max_copy_bytes_per_run`. The message names the largest | Raise the setting, or make a large mart `incremental` with `partition_by` on its date |
+
+A run that passed can show a failed `marts_copy` step before one that passed. The copy
+of the changed partitions of a mart gave another number of rows, was dropped, and the
+mart was read whole. The second step says which. One such run needs nothing. If it is
+the same mart every run, look for what writes to the run's dataset.
+
 `{"full_refresh": true}` ends the first three. A person decides it: it builds **every**
 incremental model from nothing. A mart with `full_refresh: false` in its config keeps
 its rows, so if its own table is missing, that setting has to go first.

@@ -88,6 +88,18 @@ The dataset of a run goes when its sealed generation does, and a failed run's go
 Where the server does not serve the run published last, as with a lost volume or an older backup, every published run's dataset stays until another run is published.
 Revisit the copy when a project's kept copies cost more than its queries.
 
+## Copy a mart by the partitions BigQuery says have changed
+
+A mart that is `incremental` and partitioned by a date or time column is copied to the server by its changed partitions, and every other mart whole.
+A partition is read when BigQuery's record of it, its rows, logical bytes or modified time, moved between the start of the build and its end, or when the served lake holds another number of its rows.
+No column of the project decides it: a filter on `created_at` misses a later change, and one on `updated_at` misses a deleted row.
+No state is kept between runs, so a failed run or a rollback has nothing to put right.
+In doubt the mart is read whole, because reading too much costs money and reading too little serves a wrong number.
+The step that counts the lake's rows holds no credential, and runs before the limits are checked.
+Google does not say how soon `INFORMATION_SCHEMA.PARTITIONS` shows a change, and the view is in preview. A late record of an update that keeps the number of rows would serve the old value, so the real-account run has to check it.
+Revisit when a project changes a few rows in many partitions each night, which reads each of them whole, or when a warehouse without such a record builds.
+The rules are in D5 of `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`.
+
 ## Turn JIT off on the stack's Postgres
 
 The stack's Postgres runs with `jit=off`, a server flag in the postgres `command`.
@@ -103,6 +115,7 @@ No run has passed against a real account. Stand-ins, hand-written artifacts and 
 - That the contract forms run on a real warehouse, and that contract type names match what each warehouse reports.
 - The real `catalog.json` of each dbt adapter. The fixture is hand-written from dbt's documented shape.
 - BigQuery: real login, dlt load, dbt build, IAM on run datasets, server deadlines and a real `maximum_bytes_billed` refusal.
+- BigQuery: how soon `INFORMATION_SCHEMA.PARTITIONS` shows a write, and that a copy's query reads only the partitions its parameters name.
 - Snowflake: key-pair login, dlt's stage load, dbt build, session parameters, stage hostnames, SHOW output, objects in other databases and `DROP SCHEMA ... RESTRICT`.
 
 Only a maintainer runs the real-account harness because it requires a real account and spends money.

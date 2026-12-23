@@ -61,7 +61,11 @@ from metrics_book_runner.warehouses import (
     refuse_unless_run_id,
     threads,
 )
-from metrics_book_runner.warehouses.cloud_source import SourceColumn, SourceTable
+from metrics_book_runner.warehouses.cloud_source import (
+    Partition,
+    SourceColumn,
+    SourceTable,
+)
 from metrics_book_runner.warehouses.pruning import (
     Catalog,
     PruneBlockerError,
@@ -91,6 +95,10 @@ MAX_QUERY_BYTES = 2**63 - 1
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
 DEFAULT_COPY_BYTES = 50 * 1024**3
 COPY_POLL_SECONDS = 1.0
+# What reading the partitions of one mart may bill, and reserves of the day's
+# allowance. BigQuery billed 10 MiB for 29 marts together, and lists at most 10,000
+# partitions of each.
+PARTITION_READING_BYTES = 100 * 1024**2
 INSTALLATION_LABEL = "mb_installation"
 STAGING_LAYOUT = "%s_staging"
 SETTINGS = frozenset(
@@ -145,6 +153,8 @@ class BigQueryDriver(Protocol):
         parameters: Sequence[
             bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
         ] = (),
+        *,
+        most_bytes: int = MAX_QUERY_BYTES,
     ) -> list[tuple[Any, ...]]: ...
     def dry_run(self, sql: str) -> tuple[int, tuple[str, ...]]: ...
     def list_routines(self, dataset: str) -> tuple[str, ...]: ...
@@ -341,8 +351,10 @@ class GoogleBigQueryDriver:
         parameters: Sequence[
             bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
         ] = (),
+        *,
+        most_bytes: int = MAX_QUERY_BYTES,
     ) -> list[tuple[Any, ...]]:
-        cap = self.maximum_bytes_billed
+        cap = min(self.maximum_bytes_billed, most_bytes)
         if self.admit_query is not None:
             cap = self.admit_query(cap)
         config = bigquery.QueryJobConfig(
@@ -812,6 +824,35 @@ class BigQueryWarehouse(PruningWarehouse):
             marts.append(source_table(name, table))
         return tuple(marts)
 
+    def partitions(self, names: Collection[str]) -> dict[str, dict[str, Partition]]:
+        """BigQuery's record of each partition of these marts of the run, from one
+        query. A mart without a partition, or with a record that lacks a value, has
+        none here: the comparison then takes each of its partitions as changed."""
+        if not names:
+            return {}
+        driver = self._driver()
+        rows = driver.query(
+            cloud_sql.bigquery_partitions(self._refuse_foreign_run(driver)),
+            [bigquery.ArrayQueryParameter("names", "STRING", sorted(names))],
+            most_bytes=PARTITION_READING_BYTES * len(names),
+        )
+        readings: dict[str, dict[str, Partition]] = {name: {} for name in names}
+        incomplete = set()
+        for name, partition_id, count, logical_bytes, modified in rows:
+            if None in (count, logical_bytes, modified):
+                incomplete.add(name)
+                continue
+            read = Partition(count, logical_bytes, modified)
+            # The partition of out-of-range dates has a row for each storage tier.
+            if held := readings[name].get(partition_id):
+                read = Partition(
+                    held.rows + read.rows,
+                    held.logical_bytes + read.logical_bytes,
+                    max(held.modified, read.modified),
+                )
+            readings[name][partition_id] = read
+        return {**readings, **{name: {} for name in incomplete}}
+
     def drop_run_datasets(
         self, kept: Collection[str], *, dry_run: bool = False
     ) -> tuple[str, ...]:
@@ -995,6 +1036,7 @@ def source_table(name: str, table: bigquery.Table) -> SourceTable:
         partition_column=column,
         partition_grain=partitioning.type_.lower() if column else None,
         clustering=tuple(table.clustering_fields or ()),
+        filter_required=bool(table.require_partition_filter),
     )
 
 

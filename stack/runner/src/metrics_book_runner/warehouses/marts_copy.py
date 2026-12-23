@@ -1,15 +1,18 @@
 """The supervisor's side of `marts_copy`: finished marts from a cloud warehouse into
 the restored lake (D4 to D8 of docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
 
+A mart is copied whole or by the partitions that changed (changed_partitions.py).
+
 The child (marts_copy_child.py) runs as the step identity and holds the cloud
 owner's credential. It gets one JSON document over a pipe it inherits, with the plan
 and the credential, so neither its arguments nor its environment hold a secret. It
 answers over a second pipe with a word from FAILURES and the name of a mart of the
-plan. Anything else is refused as malformed and never repeated, since it could hold
-a row's values.
+plan, or with the positions in the plan of the marts whose rows differ. Anything else
+is refused as malformed and never repeated, since it could hold a row's values.
 """
 
 import json
+import logging
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -32,8 +35,19 @@ from metrics_book_runner.disk_floor import (
 )
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import cloud_sql, lake
-from metrics_book_runner.warehouses.cloud_source import SourceTable
-from metrics_book_runner.warehouses.lake_steps import STEP_TIMEOUT_SECONDS, existing
+from metrics_book_runner.warehouses.changed_partitions import (
+    ROWS_DIFFERED,
+    Layout,
+    Read,
+    ServedMart,
+    decide,
+)
+from metrics_book_runner.warehouses.cloud_source import Partition, SourceTable
+from metrics_book_runner.warehouses.lake_steps import (
+    STEP_TIMEOUT_SECONDS,
+    Wanted,
+    existing,
+)
 
 CHILD_SCRIPT = Path(__file__).with_name("marts_copy_child.py")
 # A reply is one short object, and a pipe holds this much without a reader.
@@ -42,6 +56,8 @@ LARGEST_NAMED = 5
 # A copy slower than this is stuck: D7 measured about four times as much.
 SLOWEST_BYTES_PER_SECOND = 10 * 1024**2
 LEAST_BILLED_BYTES = 10 * 1024**2
+# A mart larger than this that is copied whole gives a warning.
+LARGE_WHOLE_MART_BYTES = 1024**3
 # A day's change then rewrites one month's file. DuckLake's month() is the month of
 # the year alone, so the year stands before it.
 PARTITION_PARTS = {
@@ -197,6 +213,13 @@ def mart_plan(table: SourceTable, sorted_by: Sequence[str]) -> dict[str, Any]:
                 "its columns",
             )
         partition = [table.partition_column, parts]
+    elif table.filter_required:
+        raise plan_refusal(
+            f"{name}.require_partition_filter",
+            "true",
+            "A mart that requires a filter on its partition is partitioned by a date "
+            "or time column, so that the copy can ask for all of it",
+        )
     first = () if table.partition_column is None else (table.partition_column,)
     sort = list(dict.fromkeys(sorted_by or (*first, *table.clustering)))
     for column_name in sort:
@@ -213,11 +236,35 @@ def mart_plan(table: SourceTable, sorted_by: Sequence[str]) -> dict[str, Any]:
     }
 
 
-def refuse_over_limit(tables: Sequence[SourceTable], total: int, limit: int) -> None:
+def layout(mart: Mapping[str, Any]) -> Layout:
+    """The planned mart as the lake's own catalog would describe it."""
+    column, parts = mart["partition"] or ("", ())
+    return Layout(
+        tuple((name, kind.replace(", ", ",")) for name, kind in mart["columns"]),
+        tuple((column, part) for part in parts),
+        tuple(mart["sort"]),
+    )
+
+
+def read_plan(
+    mart: Mapping[str, Any], read: Read, table: SourceTable
+) -> dict[str, Any]:
+    """The mart as the child reads it: whole, or the changed dates as UTC text."""
+    changed = None
+    if read.whole is None:
+        changed = {
+            "ranges": [[edge.isoformat() for edge in dates] for dates in read.ranges],
+            "nulls": read.nulls,
+        }
+    return {**mart, "changed": changed, "filter_required": table.filter_required}
+
+
+def refuse_over_limit(reads: Mapping[str, Read], total: int, limit: int) -> None:
+    """total is what the run reads: these marts, and what an earlier step read."""
     if total <= limit:
         return
-    largest = sorted(tables, key=lambda table: -table.logical_bytes)[:LARGEST_NAMED]
-    named = ", ".join(f"{table.name} ({table.logical_bytes})" for table in largest)
+    largest = sorted(reads, key=lambda name: -reads[name].logical_bytes)[:LARGEST_NAMED]
+    named = ", ".join(f"{name} ({reads[name].logical_bytes})" for name in largest)
     raise StepRefusal(
         codes.COPY_OVER_LIMIT,
         field=LIMIT_SETTING,
@@ -225,7 +272,8 @@ def refuse_over_limit(tables: Sequence[SourceTable], total: int, limit: int) -> 
         rule=f"One run copies at most {limit} bytes from the warehouse. The largest "
         f"marts, in bytes: {named}",
         suggestion=f"Raise {LIMIT_SETTING} in stack.yml, or keep fewer rows or "
-        "columns in the largest marts.",
+        "columns in the largest marts. Of a mart with materialized='incremental' and "
+        "partition_by on a date or time column, a run copies only what changed.",
     )
 
 
@@ -234,16 +282,31 @@ def malformed(size: int) -> StepRefusal:
         codes.COPY_REPLY_MALFORMED,
         field=MARTS_COPY_STEP,
         value=size,
-        rule="The step answers with one known word and a mart of its plan. The value "
+        rule="The step answers with one known word and marts of its plan. The value "
         "is the reply's size in bytes; its text is not repeated",
         suggestion="Treat it as an incident: something other than the core answered.",
     )
 
 
+def rows_differ(marts: Sequence[SourceTable]) -> StepRefusal:
+    others = ", ".join(mart.name for mart in marts[1:])
+    return StepRefusal(
+        codes.COPY_ROWS_DIFFER,
+        field=marts[0].name,
+        value=marts[0].rows,
+        rule="The lake holds as many rows of a mart as the warehouse says it "
+        "has, which is the value here"
+        + (f". It also differs for {others}" * bool(others)),
+        suggestion="Look for what writes to the run's dataset while the job "
+        "runs, then run the job again. Nothing was copied.",
+    )
+
+
 def read_reply(
-    reply: bytes, failed: StepFailed | None, tables: Mapping[str, SourceTable]
-) -> None:
-    """Returns when the step says it copied every mart, and raises otherwise."""
+    reply: bytes, failed: StepFailed | None, marts: Sequence[str]
+) -> list[str]:
+    """The marts whose rows differ, of a step that then copied nothing. An empty list
+    when it says that it copied every mart. Raises for any other answer."""
     if failed is not None and not reply:
         # Killed, or ended before it could answer.
         raise failed
@@ -256,22 +319,26 @@ def read_reply(
     if failed is None:
         if document != {"copied": True}:
             raise malformed(len(reply))
-        return
-    if not isinstance(document, dict) or set(document) != {"code", "mart"}:
+        return []
+    if not isinstance(document, dict) or "code" not in document:
         raise malformed(len(reply))
-    code, mart = document["code"], document["mart"]
-    if mart is not None and (type(mart) is not str or mart not in tables):
+    code = document["code"]
+    if code == ROWS_DIFFER and set(document) == {"code", "marts"}:
+        positions = document["marts"]
+        if (
+            not isinstance(positions, list)
+            or not positions
+            or any(type(each) is not int for each in positions)
+            or positions != sorted(set(positions))
+            or not 0 <= positions[0] <= positions[-1] < len(marts)
+        ):
+            raise malformed(len(reply))
+        return [marts[each] for each in positions]
+    if set(document) != {"code", "mart"}:
         raise malformed(len(reply))
-    if code == ROWS_DIFFER and mart is not None:
-        raise StepRefusal(
-            codes.COPY_ROWS_DIFFER,
-            field=mart,
-            value=tables[mart].rows,
-            rule="The lake holds as many rows of a mart as the warehouse says it "
-            "has, which is the value here",
-            suggestion="Look for what writes to the run's dataset while the job "
-            "runs, then run the job again. Nothing was copied.",
-        )
+    mart = document["mart"]
+    if mart is not None and (type(mart) is not str or mart not in marts):
+        raise malformed(len(reply))
     if type(code) is not str or code not in FAILURES:
         raise malformed(len(reply))
     rule, suggestion = FAILURES[code]
@@ -289,12 +356,41 @@ def time_limit(total: int) -> float:
     return max(STEP_TIMEOUT_SECONDS, total / SLOWEST_BYTES_PER_SECOND)
 
 
+def step_detail(reads: Mapping[str, Read]) -> dict[str, object]:
+    """What the step's record says of each mart, one that needed no read included."""
+    marts = {}
+    for name, read in reads.items():
+        marts[name] = {
+            "read": "partitions" if read.whole is None else "whole",
+            "bytes": read.logical_bytes,
+            **({"partitions": read.partitions} if read.whole is None else {}),
+            **({} if read.whole is None else {"reason": read.whole}),
+        }
+    return {"marts": marts}
+
+
+def warn_of_large_whole_marts(reads: Mapping[str, Read]) -> None:
+    for name, read in reads.items():
+        if read.whole is not None and read.logical_bytes > LARGE_WHOLE_MART_BYTES:
+            logging.getLogger(__name__).warning(
+                "marts_copy reads all %s bytes of %s, because %s. A mart with "
+                "materialized='incremental' and partition_by on a date or time column "
+                "is copied by its changed partitions",
+                read.logical_bytes,
+                name,
+                read.whole,
+            )
+
+
 def copy_marts(
     context: JobContext,
     *,
     settings: lake.LakeSettings,
     tables: Sequence[SourceTable],
     sorted_by: Mapping[str, tuple[str, ...]],
+    before: Mapping[str, Mapping[str, Partition]],
+    after: Mapping[str, Mapping[str, Partition]],
+    count: Callable[[Sequence[Wanted]], Mapping[str, ServedMart]],
     source: BigQuerySource,
     credential: str,
     reserve: Callable[[int], None],
@@ -302,39 +398,105 @@ def copy_marts(
     memory_limit: str,
     threads: int,
 ) -> None:
-    """Copies every mart whole into the lake lake_prepare restored, in one
+    """Copies what changed of the marts into the lake lake_prepare restored, in one
     transaction. A mart of the lake that is not in tables is left alone.
 
-    reserve takes the bytes from the project's daily limit or refuses."""
-    if not tables:
-        return
+    before and after are the warehouse's partitions of the marts this run started
+    from, before dbt built and now. count says how the lake holds a mart. reserve
+    takes bytes from the project's daily limit or refuses.
+
+    When rows differ and each such mart was copied by its partitions, those marts are
+    read whole in a second step. There is never a third."""
     cloud_sql.refuse_name(source.dataset)
-    marts = [mart_plan(table, sorted_by.get(table.name, ())) for table in tables]
-    total = sum(table.logical_bytes for table in tables)
-    refuse_over_limit(tables, total, max_copy_bytes)
+    marts = {
+        table.name: mart_plan(table, sorted_by.get(table.name, ())) for table in tables
+    }
+    wanted = [
+        (table.name, table.partition_column, table.partition_grain)
+        for table in tables
+        if table.name in before
+        and table.partition_column is not None
+        and table.partition_grain is not None
+    ]
+    served = count(wanted) if wanted else {}
+    reads = {
+        table.name: decide(
+            table,
+            layout(marts[table.name]),
+            served.get(table.name),
+            before.get(table.name),
+            after.get(table.name, {}),
+        )
+        for table in tables
+    }
+    warn_of_large_whole_marts(reads)
+    by_name = {table.name: table for table in tables}
     floor = build_floor_bytes()
     disk = existing(settings.folder)
-    # The lake's compressed files are smaller than the warehouse's logical bytes.
-    # What is over covers the sort's spill, and the floor watch covers the rest.
-    refuse_if_below(disk, floor + total)
-    plan = {
-        "folder": str(settings.folder),
-        "extension": lake.extension_directory(),
-        "memory": memory_limit,
-        "threads": threads,
-        "source": asdict(source),
-        "credential": credential,
-        "marts": marts,
-    }
-    # BigQuery bills each query for at least this much.
-    reserve(sum(max(table.logical_bytes, LEAST_BILLED_BYTES) for table in tables))
-    refuse_live_steps()
-    handover = Handover(json.dumps(plan).encode())
-    floor_watch = FloorWatch([disk], floor)
+    extension = lake.extension_directory()
 
-    def watch() -> None:
+    def step(already_read: int) -> list[str]:
+        """One step over reads, and the marts whose rows differ after it."""
+        plan = [name for name in by_name if not reads[name].nothing]
+        if not plan:
+            return []
+        total = sum(read.logical_bytes for read in reads.values())
+        refuse_over_limit(reads, already_read + total, max_copy_bytes)
+        # The lake's compressed files are smaller than the warehouse's logical bytes.
+        # What is over covers the sort's spill, and the floor watch covers the rest.
+        refuse_if_below(disk, floor + total)
+        # BigQuery bills each query for at least this much.
+        reserve(
+            sum(max(reads[name].logical_bytes, LEAST_BILLED_BYTES) for name in plan)
+        )
+        refuse_live_steps()
+        return run_copy_step(
+            context,
+            {
+                "folder": str(settings.folder),
+                "extension": extension,
+                "memory": memory_limit,
+                "threads": threads,
+                "source": asdict(source),
+                "credential": credential,
+                "marts": [
+                    read_plan(marts[name], reads[name], by_name[name]) for name in plan
+                ],
+            },
+            plan,
+            watch=FloorWatch([disk], floor),
+            timeout_seconds=time_limit(total),
+            detail=step_detail(reads),
+        )
+
+    differing = step(0)
+    if differing and all(reads[name].whole is None for name in differing):
+        first = sum(read.logical_bytes for read in reads.values())
+        again = {
+            name: Read(by_name[name].logical_bytes, whole=ROWS_DIFFERED)
+            for name in differing
+        }
+        warn_of_large_whole_marts(again)
+        reads |= again
+        differing = step(first)
+    if differing:
+        raise rows_differ([by_name[name] for name in differing])
+
+
+def run_copy_step(
+    context: JobContext,
+    plan: Mapping[str, Any],
+    marts: Sequence[str],
+    *,
+    watch: Callable[[], None],
+    timeout_seconds: float,
+    detail: Mapping[str, object],
+) -> list[str]:
+    handover = Handover(json.dumps(plan).encode())
+
+    def watched() -> None:
         handover.feed()
-        floor_watch()
+        watch()
 
     failed: StepFailed | None = None
     try:
@@ -349,13 +511,14 @@ def copy_marts(
                     *(str(descriptor) for descriptor in handover.child_ends),
                 ],
                 {},
-                timeout_seconds=time_limit(total),
-                watch=watch,
+                timeout_seconds=timeout_seconds,
+                watch=watched,
                 pass_fds=handover.child_ends,
+                detail=detail,
             )
         except StepFailed as error:
             failed = error
         reply = handover.reply()
     finally:
         handover.close(*tuple(handover.open))
-    read_reply(reply, failed, {table.name: table for table in tables})
+    return read_reply(reply, failed, marts)

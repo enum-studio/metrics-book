@@ -359,6 +359,9 @@ class RecordedBigQuery(HTTPAdapter):
         self.lost_answers: list[int] = []
         self.polls_until_done = 0
         self.job_error: dict[str, str] | None = None
+        # The answer to a query: its columns' names and types, and its rows as text.
+        self.columns: list[tuple[str, str]] = []
+        self.rows: list[tuple[str | None, ...]] = []
 
     def add_dataset(
         self, name: str, labels: Mapping[str, str], access: list[dict[str, Any]]
@@ -436,6 +439,19 @@ class RecordedBigQuery(HTTPAdapter):
             case "GET", ["datasets", name, "tables", table]:
                 held = self.tables.get((name, table))
                 return missing if held is None else (200, held)
+            case "POST", ["queries"]:
+                return 200, {
+                    "jobComplete": True,
+                    "jobReference": {"projectId": "test", "jobId": body["requestId"]},
+                    "schema": {
+                        "fields": [
+                            {"name": column, "type": kind}
+                            for column, kind in self.columns
+                        ]
+                    },
+                    "totalRows": str(len(self.rows)),
+                    "rows": [{"f": [{"v": each} for each in row]} for row in self.rows],
+                }
             case "POST", ["jobs"]:
                 return self.submit(body)
             case "GET", ["jobs", key]:

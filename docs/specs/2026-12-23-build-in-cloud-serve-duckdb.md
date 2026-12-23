@@ -187,8 +187,12 @@ cost more than its queries.
 After dbt's build and tests pass, and before `policy_tag_lineage` and publish:
 
 1. `lake_prepare`, today's step, restores the lake from the served generation.
-2. `marts_copy`, a new step, writes the marts into it (D5).
-3. `lake_maintain`, today's step, compacts it.
+2. `lake_count`, a new step, counts the restored lake's rows by partition, for the marts
+   that may be copied in part (D5). It gets no credential, as the other `lake_` steps. A
+   run without such a mart does not start it.
+3. `marts_copy`, a new step, writes what changed into the lake (D5). A run in which no
+   mart changed does not start it.
+4. `lake_maintain`, today's step, compacts it.
 
 On `duckdb`, `lake_prepare` runs before dbt. Here it runs after, for two reasons: a
 failed build costs the server nothing, and no project code runs between the restore
@@ -270,6 +274,12 @@ partition, with BigQuery's modified time and logical bytes where it has them:
 2. BigQuery's table right after D3's copy job, from `INFORMATION_SCHEMA.PARTITIONS`;
 3. the same table after dbt's tests.
 
+Readings 2 and 3 are one query each, over the run's dataset, for the marts that D3 copied.
+Each may bill 100 MiB for a mart and reserves that of the day's allowance, not the
+project's cap for a query. Reading 1 also says how the lake holds the mart: its columns,
+types, partitioning and sort keys. It is taken before the limits are checked, so it cannot
+come from the step that holds the credential.
+
 A partition is read when 2 and 3 differ in any value, which means this run wrote it, or
 when 1 and 2 differ in rows, which means the lake and BigQuery had drifted apart. A mart
 with `partition_expiration_days` does that. All three values are compared because Google
@@ -281,7 +291,29 @@ For a changed partition, the lake's rows in its range are deleted and the partit
 rows inserted. For one that is gone, they are deleted. Rows with no date (`__NULL__`)
 are a partition like any other. If the partition of out-of-range dates changed
 (`__UNPARTITIONED__`), the mart is read in full. Partition bounds are UTC, as BigQuery's
-are.
+are. A partition that is empty in BigQuery and in the lake needs nothing: a `merge` that
+matches nothing leaves one.
+
+**In doubt the mart is read in full**, and the step's record says why:
+
+- it is new, built in full, or no `incremental` mart with a date partition;
+- the lake holds it with other columns, column order, types, partitioning or sort keys;
+- the partitions of reading 3 do not add up to the table's own number of rows;
+- a partition has an id the core does not know;
+- it changed in more than 500 separate ranges of dates. Neighbouring partitions are one
+  range. A query takes 1 MB of text, and a range names its column twice.
+
+The decision is one function over the three readings that reads nothing itself
+(`warehouses/changed_partitions.py`). The query's condition and the lake's `delete` are
+written from the same ranges, as `column >= start and column < end` with the edges as
+parameters.
+
+**`require_partition_filter`.** BigQuery
+[refuses a query](https://docs.cloud.google.com/bigquery/docs/querying-partitioned-tables#require_a_partition_filter_in_queries)
+of such a table without a condition on its partition column. A full read then says
+`column >= <the type's first value> or column is null`, which every row meets. A mart with
+the option that is partitioned by a number or by load time is refused with
+`copy.plan_refused` before anything is reserved.
 
 After the writes, each mart's row count in the lake must equal BigQuery's. If a mart that
 was copied by its partitions does not, it is read in full once, within D8's limit, and
@@ -289,6 +321,11 @@ those bytes are reserved before they are read. If it still does not, or if it wa
 whole, the step refuses with `copy.rows_differ` and the transaction is dropped. A second
 read of a mart that was copied whole would prove nothing: only this run writes the
 dataset.
+
+The step checks every mart and names all that differ. The full read is a second
+`marts_copy`, over the lake as it was restored, so the other marts are read again too. The
+second plan is reserved whole, and both plans together fit `max_copy_bytes_per_run`, or it
+does not start. There is no third. The first step is recorded as failed.
 
 **In the lake**, a mart that is partitioned in BigQuery is partitioned by month, or by
 year when BigQuery's is by year. Every mart is sorted by its `sorted_by`, else by its
@@ -321,7 +358,10 @@ form at all, so the cast belongs in the model.
 **Decision.** Each mart is read with one query. Google's Python client then streams the
 result table through the Storage Read API as Arrow batches, compressed, and DuckDB writes
 them into the lake. The query names the columns, and for a mart with changed partitions
-the days: `where <partition column> in (...)`. There is one route, with no bucket and no
+the ranges of days that changed (D5). BigQuery runs the queries of the next four marts
+while DuckDB writes one: a submitted job runs by itself, and none is submitted twice. After
+a failure the submitted ones end within their own deadline and byte cap, and were reserved.
+There is one route, with no bucket and no
 setting that chooses between routes.
 
 **What was measured**, on 23 December 2026, with the e-commerce example built in BigQuery
@@ -392,6 +432,8 @@ with `copy.over_limit`, naming the largest marts and their bytes. The default is
 The bytes that copy queries scan are billed like dbt's own.
 `max_bytes_billed_per_query` bounds each of them, and the project's daily limit counts
 them (D4).
+
+A mart with nothing changed counts nothing and runs no query.
 
 The step also watches the build disk floor, as the build does, and checks before it
 starts that the lake's disk has room for the bytes it will write.
@@ -648,6 +690,18 @@ Prices and quotas are from Google's pages, read the same day.
 - D7's price, on a bill, and its speed from a server.
 - dbt's own `merge`, `insert_overwrite` and `microbatch` in D5's comparison. The trial ran
   the statements they send, not dbt.
+- **How soon `INFORMATION_SCHEMA.PARTITIONS` shows a write.** The view is in preview, and
+  [Google's page](https://docs.cloud.google.com/bigquery/docs/information-schema-partitions)
+  promises nothing about it. Of its sibling `TABLE_STORAGE` it says that updates are
+  "typically delayed by a few seconds to a few minutes". A late reading 3 that misses added
+  or deleted rows does not add up to the table's rows, so the mart is read in full. One that
+  misses an update with the same number of rows would leave the old value served, with no
+  error. Read the view directly after a copy job and after each kind of statement, many
+  times, and compare it with a reading some minutes later. If it lags, D5 needs another
+  proof, such as the table's own modified time.
+- That a query with D5's ranges as parameters is billed for the partitions they name alone,
+  and that the condition of a full read satisfies `require_partition_filter`.
+- What reading the partitions of many marts bills, against its limit of 100 MiB for each.
 
 The tests' emulator, `bigquery-emulator`, documents the Storage Read API for Python
 clients. Whether version 0.8.1 also has copy jobs and `INFORMATION_SCHEMA.PARTITIONS`

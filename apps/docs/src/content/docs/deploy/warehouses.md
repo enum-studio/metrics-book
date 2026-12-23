@@ -25,8 +25,6 @@ BigQuery loads your sources and transforms them. The finished marts are copied t
 
 **Early access:** BigQuery is not yet supported. No recorded run against a real account proves this setup.
 
-**Every run copies every mart whole.** Incremental copies are not built yet, so each run reads all the rows of every mart from BigQuery, also of a mart that dbt builds incrementally.
-
 ```yaml
 warehouse:
   type: bigquery
@@ -57,10 +55,34 @@ The core creates every dataset it uses, with an access list that names only this
 2. The run makes its own dataset, `marts__<run>`, and drops the run datasets that are no longer kept.
 3. Each incremental mart of the served run is copied into the new dataset, so dbt can add to it.
 4. dbt builds and tests in BigQuery.
-5. The server's marts are restored from the served run, and every mart is copied from BigQuery into them, all of them or none.
+5. The server's marts are restored from the served run, and what changed is copied from BigQuery into them, all of it or none.
 6. Publish switches DuckDB to the new run.
 
 A run that fails at any step leaves the served run answering. A rollback is DuckDB's and changes nothing in BigQuery.
+
+### What a run copies
+
+**A mart that is `incremental` and partitioned by a date or time column is copied by its changed partitions. Every other mart is copied whole, every run.** BigQuery bills the copy's queries for the bytes they read, at least 10 MiB for each mart it reads.
+
+For a large mart, write both settings in the model:
+
+```sql
+{{ config(
+    materialized="incremental",
+    unique_key="order_id",
+    partition_by={"field": "order_date", "data_type": "date", "granularity": "day"}
+) }}
+```
+
+- **Partition by the row's own date**, such as the order date. It says where the row is stored. It does not have to say when the row changed: BigQuery records that for each partition, also when an old row is updated or deleted.
+- **One changed row reads its whole partition again.** So let the model write only rows that are new or changed. A `merge` that writes old rows again, with the same values, makes each of their partitions count as changed.
+- `hour`, `day`, `month` and `year` work, on a `DATE`, `DATETIME` or `TIMESTAMP` column. BigQuery cuts partitions in UTC.
+- A mart is read whole the first time, after `full_refresh`, and when its columns, types, partitioning or sort keys changed. It is also read whole when it changed in more than 500 separate stretches of dates, or when a row dated before 1960 or after 2159 changed.
+- `require_partition_filter: true` works on a mart with such a partition. On a mart partitioned any other way the run is refused with `copy.plan_refused`, before BigQuery bills the copy.
+
+After the copy, each mart must have as many rows on the server as in BigQuery. If a mart that was copied by its partitions has not, the run reads that mart whole, once. The run's list of steps then shows `marts_copy` twice, the first one failed. If the rows still differ, the run is refused with `copy.rows_differ` and the served run stays.
+
+The `marts_copy` step records for each mart whether it was read whole or by partitions, how many bytes, and why it was read whole. A mart over 1 GiB that is read whole also gives a warning in the log of `jobs`.
 
 ### When a run refuses to start over
 
@@ -91,7 +113,7 @@ Loading, building, testing, publishing, rollback, pruning, syncs and every page 
 
 - `max_bytes_billed_per_query` bounds each query, the copy's queries too.
 - `max_chain_runs_per_day` bounds the billable runs of a day. `mb check` refuses a schedule that plans more.
-- `max_copy_bytes_per_run` bounds what one run copies. Over it, the run is refused with `copy.over_limit` before a row is read.
+- `max_copy_bytes_per_run` bounds what one run copies: the changed partitions, and the whole of every other mart. Over it, the run is refused with `copy.over_limit` before a row is read. A second read of a mart counts too, and is refused before it starts.
 - BigQuery bills the queries that load, build and copy, and the storage of the datasets.
 
 DuckDB keeps the served run and the earlier runs a rollback can go to, as on `duckdb`. A `marts__<run>` dataset is dropped when its run is no longer one of them, and so is a failed run's. The core drops only datasets that carry this installation's id.

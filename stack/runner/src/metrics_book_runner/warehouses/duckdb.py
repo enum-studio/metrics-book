@@ -24,7 +24,14 @@ import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -119,6 +126,7 @@ from metrics_book_runner.warehouses import (
     threads,
     write_data_sources,
 )
+from metrics_book_runner.warehouses.changed_partitions import ServedMart
 from metrics_book_runner.warehouses.export import (
     CAPTURED_MARTS_RULE,
     NEW_PUBLICATION,
@@ -1943,9 +1951,10 @@ class DuckdbWarehouse(PruningWarehouse):
         operation: str,
         context: "JobContext",
         generations: tuple[str | None, list[str]] | None = None,
-    ) -> None:
+        wanted: Sequence[lake_steps.Wanted] = (),
+    ) -> Mapping[str, ServedMart]:
         current, kept = generations or self.served_generations()
-        lake_steps.run_lake_step(
+        return lake_steps.run_lake_step(
             operation,
             run_step=context.run_watched_step,
             settings=self.lake,
@@ -1955,6 +1964,7 @@ class DuckdbWarehouse(PruningWarehouse):
             kept_runs=kept,
             memory_limit=str(self.dbt_memory_limit()),
             threads=self.threads,
+            wanted=wanted,
         )
 
     def build_disks(self) -> tuple[Path, ...]:
@@ -2037,6 +2047,12 @@ class DuckdbWarehouse(PruningWarehouse):
                 "Run the chain again: it starts from what is served now.",
             )
         self._lake_step("prepare", context, (current, kept))
+
+    def count_lake(
+        self, context: "JobContext", wanted: Sequence[lake_steps.Wanted]
+    ) -> Mapping[str, ServedMart]:
+        """How the restored lake holds each mart, and its rows by partition."""
+        return self._lake_step("count", context, wanted=wanted)
 
     def maintain_lake(self, context: "JobContext") -> None:
         self._lake_step("maintain", context)

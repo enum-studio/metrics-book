@@ -8,8 +8,11 @@ supervisor's side is warehouses/marts_copy.py.
 argv: the descriptor of the plan's pipe and the descriptor of the reply's.
 
 The plan is one JSON document: the lake's folder and engine settings, the
-source, the credential and the marts. The reply is one JSON object, either
-{"copied": true} or {"code": <one of CODES>, "mart": <a mart of the plan, or null>}.
+source, the credential and the marts. A mart is read whole and its table made anew,
+or, where the plan names the dates that changed, those rows are deleted from the lake
+and read again. The reply is one JSON object: {"copied": true}, {"code": "rows_differ",
+"marts": [<positions in the plan>]} for every mart whose rows differ, or {"code": <one
+of the other CODES>, "mart": <a mart of the plan, or null>}.
 The step prints nothing: an error of the warehouse or of DuckDB can hold a row's
 values, and its output is kept in the run's log.
 """
@@ -17,9 +20,12 @@ values, and its output is kept in the run's log.
 import json
 import os
 import sys
-from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
-from itertools import chain
+from collections import deque
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from itertools import chain, pairwise
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -46,6 +52,13 @@ from metrics_book_runner.warehouses import (
     ddl,
     lake,
     lake_step,
+)
+from metrics_book_runner.warehouses.changed_partitions import (
+    DATE,
+    END,
+    FIRST,
+    MAX_RANGES,
+    Range,
 )
 
 BIGQUERY_ENDPOINT = "https://bigquery.googleapis.com"
@@ -88,6 +101,16 @@ REASON_CODES = {
     "rateLimitExceeded": QUOTA_EXCEEDED,
 }
 INCOMING = "incoming"
+# Queries submitted for the marts after the one DuckDB is writing. A submitted job
+# runs by itself, so its result is ready when its turn comes.
+QUERIES_AHEAD = 4
+# What BigQuery calls the lake's three types a mart can be partitioned by, and the
+# first value of each: a condition that every row with a date meets.
+PARTITION_TYPES = {
+    DATE: ("DATE", "date '0001-01-01'"),
+    "TIMESTAMP": ("DATETIME", "datetime '0001-01-01 00:00:00'"),
+    "TIMESTAMP WITH TIME ZONE": ("TIMESTAMP", "timestamp '0001-01-01 00:00:00+00'"),
+}
 # Neither factory has type annotations.
 service_account_info: Callable[[Mapping[str, str]], Credentials] = (
     Credentials.from_service_account_info
@@ -98,7 +121,13 @@ read_client: Callable[..., BigQueryReadClient] = BigQueryReadClient
 class CopyError(Exception):
     def __init__(self, code: str, mart: str | None = None) -> None:
         super().__init__(code)
-        self.code, self.mart = code, mart
+        self.reply: dict[str, Any] = {"code": code, "mart": mart}
+
+
+class RowsDiffer(CopyError):  # noqa: N818
+    def __init__(self, positions: Sequence[int]) -> None:
+        super().__init__(ROWS_DIFFER)
+        self.reply = {"code": ROWS_DIFFER, "marts": list(positions)}
 
 
 @dataclass(frozen=True)
@@ -110,6 +139,69 @@ class Mart:
     # A column and the parts of it that split the files, or None.
     partition: list[Any] | None
     sort: list[str]
+    # The dates to read again, as {"ranges": [[start, end], ...], "nulls": bool} with
+    # UTC edges, the end not included. None reads the mart whole.
+    changed: dict[str, Any] | None = None
+    # BigQuery refuses a query of the table without a condition on the partition.
+    filter_required: bool = False
+    # The edges of the ranges as the values both warehouses are given, by name.
+    edges: dict[str, date | datetime] = field(init=False)
+
+    def __post_init__(self) -> None:
+        edges = [] if self.changed is None else self._checked_edges(self.changed)
+        named = {f"edge_{index}": edge for index, edge in enumerate(edges)}
+        object.__setattr__(self, "edges", named)
+        if self.filter_required and self.partition is None:
+            raise CopyError(PLAN_REFUSED)
+
+    @property
+    def partition_type(self) -> str:
+        """The lake's type of the partition column, one of PARTITION_TYPES."""
+        for name, kind in self.columns:
+            if self.partition and name == self.partition[0] and kind in PARTITION_TYPES:
+                return kind
+        raise CopyError(PLAN_REFUSED)
+
+    def _checked_edges(self, changed: dict[str, Any]) -> list[date | datetime]:
+        kind = self.partition_type
+        if set(changed) != {"ranges", "nulls"} or type(changed["nulls"]) is not bool:
+            raise CopyError(PLAN_REFUSED)
+        ranges = changed["ranges"]
+        if (
+            not isinstance(ranges, list)
+            or len(ranges) > MAX_RANGES
+            or not (ranges or changed["nulls"])
+        ):
+            raise CopyError(PLAN_REFUSED)
+        read = [checked_range(each) for each in ranges]
+        if any(one[1] >= two[0] for one, two in pairwise(read)):
+            raise CopyError(PLAN_REFUSED)
+        edges = [edge for each in read for edge in each]
+        if kind == "TIMESTAMP":
+            return list(edges)
+        if kind != DATE:
+            return [edge.replace(tzinfo=UTC) for edge in edges]
+        if any(edge.hour for edge in edges):
+            raise CopyError(PLAN_REFUSED)
+        return [edge.date() for edge in edges]
+
+
+def checked_range(value: object) -> Range:
+    """Two whole hours in order, as the supervisor writes them, or a refusal."""
+    if isinstance(value, list) and all(type(text) is str for text in value):
+        with suppress(TypeError, ValueError):
+            start, end = (datetime.fromisoformat(text) for text in value)
+            hours = [
+                edge.replace(minute=0, second=0, microsecond=0) for edge in (start, end)
+            ]
+            # A time with a zone cannot be compared with these two, a TypeError.
+            if (
+                hours == [start, end]
+                and [start.isoformat(), end.isoformat()] == value
+                and FIRST <= start < end <= END
+            ):
+                return start, end
+    raise CopyError(PLAN_REFUSED)
 
 
 type Clients = Callable[[Mapping[str, Any], Mapping[str, str]], tuple[Any, Any]]
@@ -173,23 +265,42 @@ class Source:
         self.deadline = source["job_timeout_seconds"]
         self.streams = streams
         self.client, self.storage = clients(source, account)
+        self.retry = DEFAULT_RETRY.with_deadline(self.deadline)
 
-    def batches(self, mart: Mart) -> Iterator[Any]:
-        """One query's rows as Arrow batches. No job is submitted a second time,
-        since each submission is billed."""
-        retry = DEFAULT_RETRY.with_deadline(self.deadline)
-        job = self.client.query(
-            source_query(self.dataset, mart),
-            job_config=bigquery.QueryJobConfig(
-                maximum_bytes_billed=self.maximum_bytes_billed,
-                job_timeout_ms=self.deadline * 1000,
-            ),
-            job_id_prefix="mb_copy_",
-            retry=retry,
-            timeout=self.deadline,
-            job_retry=None,
-        )
-        rows = job.result(timeout=self.deadline, retry=retry, job_retry=None)
+    def submit(self, mart: Mart) -> Any:
+        """The job of the mart's one query. None is submitted a second time, since
+        each submission is billed."""
+        try:
+            return self.client.query(
+                source_query(self.dataset, mart),
+                job_config=bigquery.QueryJobConfig(
+                    maximum_bytes_billed=self.maximum_bytes_billed,
+                    job_timeout_ms=self.deadline * 1000,
+                    query_parameters=query_parameters(mart),
+                ),
+                job_id_prefix="mb_copy_",
+                retry=self.retry,
+                timeout=self.deadline,
+                job_retry=None,
+            )
+        except (CopyError, WarehouseError):
+            raise
+        except Exception as error:
+            raise read_error(error, mart.name) from None
+
+    def jobs(self, marts: Sequence[Mart]) -> Iterator[tuple[Mart, Any]]:
+        """Each mart with its job, while the next few marts' jobs already run. After a
+        failure those end by themselves, within their deadline and byte cap."""
+        waiting = iter(marts)
+        submitted: deque[tuple[Mart, Any]] = deque()
+        for _ in marts:
+            while len(submitted) <= QUERIES_AHEAD and (mart := next(waiting, None)):
+                submitted.append((mart, self.submit(mart)))
+            yield submitted.popleft()
+
+    def batches(self, job: Any) -> Iterator[Any]:
+        """The rows of a job as Arrow batches."""
+        rows = job.result(timeout=self.deadline, retry=self.retry, job_retry=None)
         # Google's client asks for LZ4 and holds one batch per stream.
         yield from rows.to_arrow_iterable(
             bqstorage_client=self.storage, max_stream_count=self.streams
@@ -207,9 +318,47 @@ def column_type(text: str) -> str:
     return text
 
 
+def changed_rows(mart: Mart, column: str, mark: str) -> str:
+    """The condition that both the query and the lake's delete get. It compares the
+    bare column with values, so BigQuery reads only those partitions."""
+    names = list(mart.edges)
+    terms = [
+        f"({column} >= {mark}{start} and {column} < {mark}{end})"
+        for start, end in zip(names[::2], names[1::2], strict=True)
+    ]
+    if mart.changed and mart.changed["nulls"]:
+        terms.append(f"{column} is null")
+    return " or ".join(terms)
+
+
 def source_query(dataset: str, mart: Mart) -> str:
     columns = ", ".join(f"`{cloud_sql.refuse_name(name)}`" for name, _ in mart.columns)
-    return f"select {columns} from {cloud_sql.bigquery_relation(dataset, mart.name)}"
+    query = f"select {columns} from {cloud_sql.bigquery_relation(dataset, mart.name)}"
+    if mart.changed is None and not mart.filter_required:
+        return query
+    assert mart.partition is not None
+    column = f"`{cloud_sql.refuse_name(mart.partition[0])}`"
+    if mart.changed is not None:
+        return f"{query} where {changed_rows(mart, column, '@')}"
+    # Every row, in a form that BigQuery takes as a filter on the partition.
+    first = PARTITION_TYPES[mart.partition_type][1]
+    return f"{query} where {column} >= {first} or {column} is null"
+
+
+def query_parameters(mart: Mart) -> list[bigquery.ScalarQueryParameter]:
+    if not mart.edges:
+        return []
+    kind = PARTITION_TYPES[mart.partition_type][0]
+    return [
+        bigquery.ScalarQueryParameter(name, kind, edge)
+        for name, edge in mart.edges.items()
+    ]
+
+
+def delete_statement(mart: Mart) -> str:
+    assert mart.partition is not None
+    rows = changed_rows(mart, quoted(mart.partition[0]), "$")
+    return f"delete from lake.marts.{quoted(mart.name)} where {rows}"
 
 
 def create_statement(mart: Mart) -> str:
@@ -303,28 +452,37 @@ def insert(connection: Any, mart: Mart, batches: Iterator[Any]) -> None:
         raise failure or CopyError(WRITE_FAILED, mart.name) from None
 
 
-def fill(connection: Any, source: Source, mart: Mart) -> None:
-    """Makes the mart's table anew from one full read. As many rows as the metadata
-    counted must arrive: only this run writes the dataset, so another count is a
-    fault that a second read of the same bytes would only repeat."""
+def fill(connection: Any, mart: Mart, batches: Iterator[Any]) -> bool:
+    """Puts what was read of the mart in the place of what the lake held of it.
+    Returns whether the lake then holds as many rows as the metadata counted: only
+    this run writes the dataset, so another count is a fault."""
     try:
-        connection.execute(create_statement(mart))
-        if mart.partition is not None:
-            connection.execute(partition_statement(mart.name, *mart.partition))
-        if mart.sort:
-            connection.execute(sort_statement(mart.name, mart.sort))
+        if mart.changed is not None:
+            connection.execute(delete_statement(mart), mart.edges)
+        else:
+            connection.execute(create_statement(mart))
+            if mart.partition is not None:
+                connection.execute(partition_statement(mart.name, *mart.partition))
+            if mart.sort:
+                connection.execute(sort_statement(mart.name, mart.sort))
     except duckdb.Error:
         raise CopyError(WRITE_FAILED, mart.name) from None
-    insert(connection, mart, source.batches(mart))
-    if connection.execute(count_statement(mart.name)).fetchone() != (mart.rows,):
-        raise CopyError(ROWS_DIFFER, mart.name)
+    insert(connection, mart, batches)
+    counted = connection.execute(count_statement(mart.name)).fetchone()
+    return bool(counted == (mart.rows,))
 
 
 def copy(connection: Any, source: Source, marts: list[Mart]) -> None:
-    """Every mart in one transaction: readers of the lake see all of them or none."""
+    """Every mart in one transaction: readers of the lake see all of them or none.
+    Each mart is read, so that the answer names every one whose rows differ."""
     connection.execute("begin transaction")
-    for mart in marts:
-        fill(connection, source, mart)
+    differing = [
+        position
+        for position, (mart, job) in enumerate(source.jobs(marts))
+        if not fill(connection, mart, source.batches(job))
+    ]
+    if differing:
+        raise RowsDiffer(differing)
     try:
         connection.execute("commit")
     except duckdb.Error:
@@ -371,7 +529,7 @@ def main(arguments: list[str], clients: Clients = google_clients) -> NoReturn:
             plan = json.loads(pipe.read())
         run(plan, clients)
     except CopyError as error:
-        reply: dict[str, Any] = {"code": error.code, "mart": error.mart}
+        reply = error.reply
     except WarehouseError:
         reply = {"code": PLAN_REFUSED, "mart": None}
     except Exception:

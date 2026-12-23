@@ -69,6 +69,20 @@ HOSTILE_NAMES = (
 )
 
 
+DATED_PLAN: dict[str, Any] = {
+    "name": "fct_orders",
+    "columns": [["order_id", "BIGINT"], ["ordered_at", "DATE"]],
+    "rows": 1,
+    "partition": ["ordered_at", ["year", "month"]],
+    "sort": [],
+    "changed": {
+        "ranges": [["2026-01-01T00:00:00", "2026-01-02T00:00:00"]],
+        "nulls": False,
+    },
+    "filter_required": False,
+}
+
+
 @pytest.fixture
 def copier(tmp_path: Path, project: Project, monkeypatch: pytest.MonkeyPatch) -> Copier:
     made = Copier(tmp_path, project, monkeypatch)
@@ -306,6 +320,20 @@ def test_a_value_that_does_not_fit_its_type_drops_the_copy(copier: Copier) -> No
         ('{"copied": true}', 1),
         ('{"copied": false}', 0),
         ('{"code": "rows_differ", "mart": "fct_orders"}', 0),
+        ('{"code": "rows_differ", "mart": "fct_orders"}', 1),
+        ('{"code": "rows_differ", "marts": [0]}', 0),
+        ('{"code": "rows_differ", "marts": []}', 1),
+        ('{"code": "rows_differ", "marts": 0}', 1),
+        ('{"code": "rows_differ", "marts": [1]}', 1),
+        ('{"code": "rows_differ", "marts": [-1]}', 1),
+        ('{"code": "rows_differ", "marts": [0, 0]}', 1),
+        ('{"code": "rows_differ", "marts": [false]}', 1),
+        ('{"code": "rows_differ", "marts": [0.0]}', 1),
+        ('{"code": "rows_differ", "marts": ["fct_orders"]}', 1),
+        ('{"code": "rows_differ", "marts": ["a-key-nobody-may-see"]}', 1),
+        ('{"code": "rows_differ", "marts": [0], "rows": 5}', 1),
+        ('{"code": "read_failed", "marts": [0]}', 1),
+        ('{"marts": [0]}', 1),
         ('{"code": "rows_differ", "mart": null}', 1),
         ('{"code": "rows_differ", "mart": "a-key-nobody-may-see"}', 1),
         ('{"code": "a-key-nobody-may-see", "mart": "fct_orders"}', 1),
@@ -342,6 +370,7 @@ def test_a_name_that_is_not_plain_reaches_neither_warehouse(
     assert copier.reserved == [] and not copier.started
     # The child checks each name again as it writes it.
     good = marts_copy_child.Mart("fct_orders", [["order_id", "BIGINT"]], 1, None, [])
+    dated = marts_copy_child.Mart(**DATED_PLAN)
     named = replace(good, name=name)
     columned = replace(good, columns=[[name, "BIGINT"]])
     writers: list[Callable[[], str]] = [
@@ -358,6 +387,7 @@ def test_a_name_that_is_not_plain_reaches_neither_warehouse(
         lambda: marts_copy_child.sort_statement(name, ["order_id"]),
         lambda: marts_copy_child.sort_statement("fct_orders", [name]),
         lambda: marts_copy_child.count_statement(name),
+        lambda: marts_copy_child.delete_statement(replace(dated, name=name)),
     ]
     for write in writers:
         with pytest.raises(WarehouseError):
@@ -388,6 +418,94 @@ def test_a_type_outside_the_lake_s_list_is_refused_on_both_sides(
     with pytest.raises(marts_copy_child.CopyError, match="plan_refused"):
         marts_copy_child.column_type(kind)
     assert not copier.started
+
+
+ONE_DAY = ["2026-01-01T00:00:00", "2026-01-02T00:00:00"]
+
+
+@pytest.mark.parametrize(
+    "ranges",
+    [
+        "all",
+        [ONE_DAY[0]],
+        [ONE_DAY[:1]],
+        [[*ONE_DAY, "2026-01-03T00:00:00"]],
+        [dict(enumerate(ONE_DAY))],
+        [[ONE_DAY[0], None]],
+        [[20260101, 20260102]],
+        # Not as the core writes a time, though Python reads each of them.
+        [["2026-01-01", "2026-01-02"]],
+        [["20260101T000000", "20260102T000000"]],
+        [["2026-01-01 00:00:00", "2026-01-02 00:00:00"]],
+        [[f"{each}Z" for each in ONE_DAY]],
+        [[f"{each}+00:00" for each in ONE_DAY]],
+        [[f"{each}+02:00" for each in ONE_DAY]],
+        [["2026-01-01T00:00:00' or true --", ONE_DAY[1]]],
+        # Not whole hours, not in order, empty, or outside BigQuery's range.
+        [["2026-01-01T00:30:00", ONE_DAY[1]]],
+        [["2026-01-01T00:00:00.000001", ONE_DAY[1]]],
+        [ONE_DAY[::-1]],
+        [[ONE_DAY[0], ONE_DAY[0]]],
+        [["1959-12-31T00:00:00", "1960-01-01T00:00:00"]],
+        [["2160-01-01T00:00:00", "2160-01-02T00:00:00"]],
+        # Two that overlap, touch or are out of order.
+        [ONE_DAY, ONE_DAY],
+        [ONE_DAY, ["2026-01-02T00:00:00", "2026-01-03T00:00:00"]],
+        [["2026-02-01T00:00:00", "2026-02-02T00:00:00"], ONE_DAY],
+        # Part of a day of a mart that holds days.
+        [["2026-01-01T00:00:00", "2026-01-01T01:00:00"]],
+        # A plan with nothing to read.
+        [],
+        [ONE_DAY] * (marts_copy_child.MAX_RANGES + 1),
+    ],
+)
+def test_a_plan_with_a_range_the_core_does_not_write_is_refused(ranges: Any) -> None:
+    refused(changed={"ranges": ranges, "nulls": False})
+
+
+def refused(**changes: Any) -> None:
+    with pytest.raises(marts_copy_child.CopyError) as raised:
+        marts_copy_child.Mart(**{**DATED_PLAN, **changes})
+    assert raised.value.reply == {"code": "plan_refused", "mart": None}
+
+
+def test_a_plan_for_part_of_a_mart_names_a_date_column_it_has() -> None:
+    good = marts_copy_child.Mart(**DATED_PLAN)
+    assert [str(edge) for edge in good.edges.values()] == ["2026-01-01", "2026-01-02"]
+    refused(partition=None)
+    refused(partition=["shipped_at", ["year", "month"]])
+    refused(partition=["order_id", ["year", "month"]])
+    refused(columns=[["order_id", "BIGINT"], ["ordered_at", "VARCHAR"]])
+    refused(changed={"ranges": [ONE_DAY]})
+    refused(changed={"ranges": [ONE_DAY], "nulls": 1})
+    refused(changed={"ranges": [ONE_DAY], "nulls": False, "where": "true"})
+    # A whole read with a filter needs that column too.
+    refused(changed=None, filter_required=True, partition=None)
+    odd = marts_copy_child.Mart(
+        **{**DATED_PLAN, "changed": None, "filter_required": True}
+        | {"partition": ["order_id", ["year"]]}
+    )
+    with pytest.raises(marts_copy_child.CopyError, match="plan_refused"):
+        marts_copy_child.source_query("marts__run", odd)
+
+
+def test_a_plan_the_child_does_not_know_opens_no_client_and_changes_nothing(
+    copier: Copier, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    honest = marts_copy.read_plan
+    for change in (
+        {"changed": {"ranges": [["2026", "2027"]], "nulls": False}},
+        {"where": "true"},
+    ):
+        monkeypatch.setattr(
+            marts_copy, "read_plan", lambda *given, c=change: {**honest(*given), **c}
+        )
+        with pytest.raises(StepRefusal) as stopped:
+            copier.copy(
+                orders(10, partition_column="ordered_at", partition_grain="day")
+            )
+        assert stopped.value.code == "copy.failed"
+        assert not copier.started and as_it_was(copier)
 
 
 def test_a_layout_by_a_column_the_mart_has_not_is_refused(copier: Copier) -> None:

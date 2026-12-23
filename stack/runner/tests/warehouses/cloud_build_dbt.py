@@ -2,7 +2,10 @@
 folder in place of BigQuery. A child process runs this, so it imports no test kit."""
 
 import json
+import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +24,80 @@ def write_table(path: Path, rows: Sequence[Mapping[str, Any]], schema: Any) -> N
 def read_table(path: Path) -> Any:
     with pa.ipc.open_stream(path.read_bytes()) as reader:
         return reader.read_all()
+
+
+def partition_id(value: Any, grain: str) -> str:
+    """BigQuery's id of the partition a date or a time is in."""
+    if value is None:
+        return "__NULL__"
+    if not 1960 <= value.year <= 2159:
+        return "__UNPARTITIONED__"
+    parts = {"year": 4, "month": 6, "day": 8, "hour": 10}
+    hour = getattr(value, "hour", 0)
+    text = f"{value.year:04}{value.month:02}{value.day:02}{hour:02}"
+    return text[: parts[grain]]
+
+
+def visit_schema(kind: str) -> Any:
+    dated = {
+        "date": pa.date32(),
+        "datetime": pa.timestamp("us"),
+        "timestamp": pa.timestamp("us", "UTC"),
+    }[kind]
+    return pa.schema(
+        [("visit_id", pa.int64()), ("visited_at", dated), ("shop", pa.string())]
+    )
+
+
+def visited_at(text: str | None, kind: str) -> date | datetime | None:
+    if text is None:
+        return None
+    if kind == "date":
+        return date.fromisoformat(text)
+    moment = datetime.fromisoformat(text)
+    return moment if kind == "datetime" else moment.replace(tzinfo=UTC)
+
+
+def write_partitions(
+    table: Path, rows: Sequence[Mapping[str, Any]], old: Sequence[Mapping[str, Any]]
+) -> None:
+    """Moves the time of each partition that got a row, or a row with another value.
+    A partition that only lost rows keeps its time, as Google says it may."""
+    path = table.with_suffix(".partitions.json")
+    held = json.loads(path.read_text())
+    grain, now = held["grain"], time.time_ns() // 1000
+    new = Counter(tuple(row.values()) for row in rows)
+    for _, value, _ in new - Counter(tuple(row.values()) for row in old):
+        held["times"][partition_id(value, grain)] = now
+    path.write_text(json.dumps(held))
+
+
+def merge_visits(cloud: Path, node: Mapping[str, Any], full: bool) -> None:
+    """The mart of visits, which the project partitions by a date: the rows of
+    visits.json over those the table has."""
+    config = node["config"]
+    kind = config["partition_by"]["data_type"]
+    table = cloud / node["schema"] / "fct_visits.arrow"
+    asked = json.loads((cloud / "visits.json").read_text())
+    old = [] if full or not table.exists() else read_table(table).to_pylist()
+    rows = {row["visit_id"]: row for row in old}
+    for id in asked["delete"]:
+        rows.pop(id, None)
+    for id, text, shop in asked["merge"]:
+        at = visited_at(text, kind)
+        rows[id] = {"visit_id": id, "visited_at": at, "shop": shop}
+    if not old:
+        table.with_suffix(".partitions.json").write_text(
+            json.dumps(
+                {
+                    "grain": config["partition_by"]["granularity"],
+                    "filter": bool(config.get("require_partition_filter")),
+                    "times": {},
+                }
+            )
+        )
+    write_table(table, list(rows.values()), visit_schema(kind))
+    write_partitions(table, list(rows.values()), old)
 
 
 def stand_in_dbt(cloud: Path, argv: list[str]) -> None:
@@ -57,6 +134,10 @@ def stand_in_dbt(cloud: Path, argv: list[str]) -> None:
         write_table(table, rows, schema)
         node["compiled_code"] = compiled(node, nodes)
         results.append(result(f"model.shop.{name}", "success"))
+    if visits := nodes.get("model.shop.fct_visits"):
+        merge_visits(cloud, visits, "--full-refresh" in argv)
+        visits["compiled_code"] = compiled(visits, nodes)
+        results.append(result("model.shop.fct_visits", "success"))
     failed = bool(script.get("fail_test"))
     for unique_id, node in nodes.items():
         if node["resource_type"] == "test":
