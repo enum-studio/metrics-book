@@ -7,8 +7,9 @@ Read it before you label a resource, declare a domain, change who reads a datase
 
 Every metric, dataset, dbt model and source has a score from 0 to 100 over
 documentation, ownership, tests and freshness, and every page one for saying
-what it is for and for its blocks saying what they answer. When you maintain the
-project,
+what it is for. Whether a page's blocks say what they answer counts only in
+`mb check` and `mb quality --local`: the api's score and its gaps count no
+blocks. When you maintain the project,
 start from `mb quality --fixable --json`: it lists the gaps a pull request can
 close, grouped by resource and ranked by what each adds to the project score.
 Each check carries `code`, `field`, `value`, `rule`, `suggestion`, the `file`

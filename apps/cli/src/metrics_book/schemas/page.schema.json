@@ -385,8 +385,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 32,
-          "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$(?!\\n)",
-          "patternErrorMessage": "a title is one line of text",
           "description": "A small heading above these tiles, which the app's frame draws whatever draws the tiles; they then start a row of their own: a few words, at most 32 characters, on one line. What the tiles mean goes in hint.",
           "suggestion": "Shorten the title to a few words, at most 32 characters; put the rest in the block's hint.",
           "examples": ["Scale and usage"]

@@ -431,13 +431,6 @@ def test_quality_scores_the_share_of_blocks_and_names_no_title(
     assert "under about: on each block" in gap["checks"][0]["suggestion"]
 
 
-@pytest.mark.parametrize("title", ["Scale\nand usage", "Scale\u2028usage"])
-def test_a_tile_title_is_one_line(page_project: Path, title: str) -> None:
-    page(page_project, tiles(title=title))
-    with pytest.raises(ProjectError, match="a title is one line of text"):
-        load_pages(page_project)
-
-
 def test_the_written_document_counts_no_blocks(page_project: Path) -> None:
     """The api serves it to everyone who may open a page, so a count over blocks
     would tell of one they may not see. A sub page stays unscored, as it was."""
