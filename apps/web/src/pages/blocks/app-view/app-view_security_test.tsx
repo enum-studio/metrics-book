@@ -253,6 +253,12 @@ it("opens a listed page on the person's press, and no other", async () => {
     configurable: true,
     value: { isActive: true },
   });
+  // A press, with the focus still outside the view.
+  expect(await port.ask("open", open)).toMatchObject({
+    ok: false,
+    error: { code: "forbidden" },
+  });
+  frame()?.focus();
   expect(
     await port.ask("open", { key: "-", page: "people/pay" }),
   ).toMatchObject({ ok: false });
@@ -352,6 +358,7 @@ it("waits until the person scrolls near it", async () => {
       await vi.advanceTimersByTimeAsync(10);
     });
   await answered(() => near?.());
+  await answered(() => undefined);
   expect(frame()).not.toBeNull();
   expect(said()).not.toContain("Loading Purchasing");
   act(() => {
@@ -439,6 +446,20 @@ it("gives the frame no address while the api signs nothing for it", async () => 
   expect(invalidated).toHaveBeenCalledWith({ queryKey: ["pages", "page"] });
 });
 
+it("goes when the api refuses the view's own token later", async () => {
+  const invalidated = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+  await show();
+  await drawn();
+  const port = greet();
+  vi.mocked(api.POST).mockImplementation((() =>
+    Promise.resolve({
+      error: { error: "forbidden", message: "You lack the permission." },
+      response: new Response(null, { status: 403 }),
+    })) as never);
+  expect(await port.ask("token")).toMatchObject({ ok: false });
+  expect(invalidated).toHaveBeenCalledWith({ queryKey: ["pages", "page"] });
+});
+
 // Last: the press on the page is remembered for a few seconds.
 it("opens nothing just after a press on the page around it", async () => {
   await show();
@@ -448,8 +469,14 @@ it("opens nothing just after a press on the page around it", async () => {
     configurable: true,
     value: { isActive: true },
   });
+  // The focus is in the view, so the press alone decides.
+  frame()?.focus();
   act(() => {
-    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    document.body.dispatchEvent(
+      Object.assign(new Event("pointerdown", { bubbles: true }), {
+        pointerType: "mouse",
+      }),
+    );
   });
   expect(
     await port.ask("open", { key: "-", page: "products/overview" }),

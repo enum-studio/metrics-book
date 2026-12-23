@@ -21,10 +21,16 @@ const heardPress = (event: Event) => {
   // Moving to the view with the keyboard is no press to act on.
   if (event instanceof KeyboardEvent && ["Tab", "Shift"].includes(event.key))
     return;
+  // A finger or a pen counts when it lifts: one that scrolls never does.
+  if (
+    event.type === "pointerdown" &&
+    (event as PointerEvent).pointerType !== "mouse"
+  )
+    return;
   pressed = performance.now();
 };
-document.addEventListener("pointerdown", heardPress, true);
-document.addEventListener("keydown", heardPress, true);
+for (const type of ["pointerdown", "pointerup", "keydown"])
+  document.addEventListener(type, heardPress, true);
 
 /** The refusal of every other call. */
 export const notInView = (call: string) =>
@@ -36,6 +42,7 @@ export const notInView = (call: string) =>
 export function viewCalls({
   view,
   person,
+  focused,
   arrived,
   onOpen,
   onNotice,
@@ -45,6 +52,8 @@ export function viewCalls({
   view: LiveView;
   /** The id of the person on the screen. */
   person: string;
+  /** Whether the person's focus is in this view's frame. */
+  focused: () => boolean;
   /** Whether the click that brought the person here has lapsed. */
   arrived: () => boolean;
   onOpen: (page: string) => void;
@@ -95,10 +104,10 @@ export function viewCalls({
   const nothing: Call = () => undefined;
   return {
     // A press anywhere lets a browser's own check pass, ours included, so a
-    // view opens nothing while the last press may have been outside it.
+    // view opens a page only with the focus in it and no late press of ours.
     ...(open && {
       open: (args: unknown, signal: AbortSignal) => {
-        if (performance.now() - pressed < PRESS_MS)
+        if (!focused() || performance.now() - pressed < PRESS_MS)
           throw forbidden("A view opens a page on a press inside the view.");
         return open(args, signal);
       },

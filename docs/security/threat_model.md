@@ -14736,9 +14736,10 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   `connect-src`, so its script may send to them. A visitor, a signed-out answer and a view
   as someone name none, and the navigation frame's and report frames' policies are
   unchanged.
-- **A view cannot act for the person.** It opens a listed page only when the last press on
-  our own page is older than a browser counts one, so a click on our page does not let it
-  move them. Its height changes seldom. Its sandbox is the one of an app's screen (D11), so
+- **A view cannot act for the person.** It opens a listed page only while the focus is in
+  its frame and the last press on our own page is older than a browser counts one, so a
+  click on our page does not let it move them. A keyboard's Tab into the view is not held
+  against it. Its height changes seldom. Its sandbox is the one of an app's screen (D11), so
   a view that is taken over can open a dialog or start a download as the person scrolls to
   it.
 - **Windows.** The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a

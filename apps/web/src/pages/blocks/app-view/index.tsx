@@ -223,7 +223,7 @@ function ViewBox({
       className="relative w-full overflow-hidden"
       style={{ height: asked ?? height }}
     >
-      {shown && granted.data === true && (
+      {shown && granted.data === true && !stale && (
         <ViewFrame
           // One frame per person, app, view and address: any change is a new one.
           key={JSON.stringify([view, address, attempt])}
@@ -243,7 +243,7 @@ function ViewBox({
           </div>
         </Later>
       )}
-      {shown && granted.isError && (
+      {shown && granted.isError && (stale || granted.data === undefined) && (
         <div className="app-cover">
           <div role="alert">
             <p className="font-medium text-ink">
@@ -296,6 +296,7 @@ function ViewFrame({
       calls: viewCalls({
         view,
         person,
+        focused: () => document.activeElement === channel.frame.current,
         arrived: pastArrival(),
         onOpen: (page) => {
           void latest.current.navigate({
