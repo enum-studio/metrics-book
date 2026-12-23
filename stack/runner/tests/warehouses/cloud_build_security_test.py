@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from bigquery_support import OWNER_EMAIL
@@ -15,6 +16,7 @@ from warehouses_support import served_path
 
 from metrics_book_runner.artifacts import read_bundle
 from metrics_book_runner.context import is_lake_step
+from metrics_book_runner.jobs import transform
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
@@ -217,7 +219,48 @@ def test_the_manifest_is_read_when_no_process_of_the_project_is_left(
         lambda path: order.append("read") or json.loads(path.read_text()),
     )
     shop.build()
-    assert order == ["ended", "read"]
+    # The manifest, and what dbt says that it built.
+    assert order == ["ended", "read", "read"]
+
+
+@pytest.mark.parametrize("arguments", [{}, {"select": "stg_orders+"}])
+@pytest.mark.parametrize("hidden", ["before", "after"])
+def test_a_mart_dbt_built_is_never_served_as_it_was_before(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, arguments: dict[str, str], hidden: str
+) -> None:
+    """A process of the project can write what dbt says it will build, and what it says
+    it built. A mart that is in one of them alone would be served with old rows and with
+    the tests, the tags and the time of this run."""
+    shop.cloud.source([(1, "ann")])
+    first = shop.run()
+    shop.cloud.source([(2, "bo")])
+    mart = "model.shop.dim_customers"
+    if hidden == "before":
+        ask = transform.ask_dbt
+
+        def asked(*args: Any, **options: Any) -> dict[str, Any]:
+            answer = ask(*args, **options)
+            building = answer["nodes"]["building"]
+            answer["nodes"]["building"] = [each for each in building if each != mart]
+            return answer
+
+        monkeypatch.setattr(transform, "ask_dbt", asked)
+    else:
+        monkeypatch.setattr(
+            "metrics_book_runner.warehouses.cloud_build.statuses",
+            lambda results: {
+                each["unique_id"]: each["status"]
+                for each in results["results"]
+                if each["unique_id"] != mart
+            },
+        )
+    shop.failed(WarehouseRefusal, **arguments)
+    assert isinstance(shop.error, WarehouseRefusal)
+    assert (shop.error.code, shop.error.value) == (
+        "project.unusable",
+        "dim_customers",
+    )
+    assert shop.warehouse.current_run() == first
 
 
 def test_a_copy_that_differs_serves_nothing(shop: Shop) -> None:

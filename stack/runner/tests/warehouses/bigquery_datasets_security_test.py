@@ -207,6 +207,7 @@ def test_a_served_dataset_that_is_absent_foreign_or_short_refuses_by_mart(
     assert refusal("fct_orders").value == "fct_orders"
     add_run(warehouse, SERVED, "fct_orders")
     warehouse.cloud.add_table(dataset, "fct_view", type="VIEW")
+    assert warehouse.views([dataset, "missing"]) == {(dataset, "fct_view")}
     warehouse.refuse_missing_served_marts(SERVED, ["fct_orders"])
     assert refusal("fct_orders", "fct_view", "fct_gone").value == "fct_gone, fct_view"
     for access in FOREIGN_ACCESS.values():

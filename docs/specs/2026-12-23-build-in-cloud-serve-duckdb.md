@@ -551,15 +551,22 @@ these points:
   that reads only such a view names that one, which stays the same, and may be left out.
 - **No run, whole or partial, has a materialized view of a mart.** dbt refreshes one that
   is there: it compares its options and never its SQL, so the view would keep the first
-  run's dataset even when it is built. Every run refuses it before dbt with
-  `project.unusable` and says to make it a view or a table. One that reads no mart is fine.
+  run's dataset even when it is built. One that reads a mart through a plain view counts
+  too. Every run refuses it before dbt with `project.unusable` and says to make it a view
+  or a table. One that reads no mart is fine.
+- **A view that the project now calls a table is a view until it is built.** So a partial
+  run asks BigQuery which of the models it leaves out are views there, and refuses one that
+  the project makes a table. The manifest of an earlier run may be missing.
+- **Two answers of dbt must agree.** The marts that dbt built, by its results, are those it
+  said it would build. The copy goes by the one, and tags, tests and freshness by the other,
+  so a run where they differ is refused before the copy, a whole run too.
 - **`state:` selectors compare a mart without its run.** dbt compares the configured schema,
   not the rendered one, so `state:modified` calls no mart changed because its dataset has
   another name. The core's own comparison does look at the name in the warehouse, so
   `baseline.py` gives the marts of an earlier manifest the dataset of this run first.
-- **Every dataset the run reads is checked**, and not only those it builds in: a staging
-  table left as it was is read as an earlier run left it, so nobody else may be able to
-  write there.
+- **Every dataset of a model, seed or snapshot that the run reads is checked**, and not only
+  those it builds in: a staging table left as it was is read as an earlier run left it, so
+  nobody else may be able to write there. A raw dataset is checked when a run loads into it.
 
 No warehouse refuses a partial build any more, so `refuse_partial_build` is gone from the
 protocol. `records_refresh` asks `refuse_build_per_save`, which refuses with the code

@@ -89,8 +89,6 @@ BUILD_STEP = "dbt build"
 # On that step, when dbt passed and its marts then did not get into the lake as
 # publish seals it. Nothing of such a run is served, though the step passed.
 LAKE_FAILED = "lake_failed"
-# How many views a refusal names before it names the selector for all of them.
-NAMED_VIEWS = 10
 # dbt projects branch on target.name; a run is production, never dev.
 TARGET_NAME = "prod"
 # Every status dbt gives a model (dbt.artifacts.schemas.results.RunStatus).
@@ -821,7 +819,9 @@ def skipped_views(
     names = [unique_id.split(".", 2)[2] for unique_id in views]
     # A list too long to copy gets the selector that holds all of them: a model that
     # was a view and is a table now is not under config.materialized:view.
-    adding = " ".join(names) if len(names) <= NAMED_VIEWS else "state:modified+"
+    adding = (
+        " ".join(names) if len(names) <= dbt_select.NAMED_VIEWS else "state:modified+"
+    )
     ways = [f"add to select: {adding}"] if "select" in chosen else []
     if "exclude" in chosen:
         ways.append("leave them out of exclude")
@@ -830,9 +830,12 @@ def skipped_views(
         if whole is None
         else f"Build everything once: {whole}"
     )
-    shown = " ".join(names[:NAMED_VIEWS]) or "dbt did not list what it would build"
-    if len(names) > NAMED_VIEWS:
-        shown += f" and {len(names) - NAMED_VIEWS} more"
+    shown = (
+        " ".join(names[: dbt_select.NAMED_VIEWS])
+        or "dbt did not list what it would build"
+    )
+    if len(names) > dbt_select.NAMED_VIEWS:
+        shown += f" and {len(names) - dbt_select.NAMED_VIEWS} more"
     return RefusalError(
         [
             Refusal(

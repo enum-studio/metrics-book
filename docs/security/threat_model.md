@@ -7899,7 +7899,12 @@ guard in Phase 7.
   BigQuery a selected run that leaves out a view or a function that reads a mart is
   refused whatever its SQL, because it names the dataset of the run that made it. A
   materialized view of a mart is refused in every run, because dbt never replaces
-  its SQL (`cloud_build.refuse_old_marts`). The
+  its SQL (`cloud_build.refuse_old_marts`). What the project makes a table and
+  BigQuery still has as a view is refused too when it is left out. These see the
+  reads that dbt records: SQL that names a mart without `ref` is reviewed code. The
+  marts a BigQuery run built, by dbt's results, must be the ones dbt said it would
+  build, or the run is refused before the copy: the copy goes by the one answer and
+  tags, tests and freshness by the other (`cloud_build.refuse_other_marts`). The
   saved manifests say what the project made, not what the warehouse has, so the
   policy tag check looks there: a model left out that is a table in the project and
   still a view in the warehouse may hold every tag (`earlier_tags`). As for every
@@ -8567,8 +8572,10 @@ reads anywhere.
   one that every Viewer of the Google Cloud project can read. A model in another
   Google Cloud project refuses before the build. SQL in a project's own hook can
   still make a dataset: that is reviewed code with the owner's credential. A build
-  of part of the project also checks the access list of each dataset its models
-  read, though it builds nothing there.
+  of part of the project also checks the access list of each dataset that holds a
+  model, seed or snapshot it reads, though it builds nothing there. A raw dataset is
+  checked when a run loads into it, so a run with `skip_load` does not notice that
+  somebody else was let into one.
 - Three risks stay with a BigQuery build. Whoever can write a retained run dataset
   can change a later number: an incremental mart of the next run, and every mart
   that a build of part of the project leaves out, starts from the served run's

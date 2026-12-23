@@ -10,7 +10,7 @@ the marts, and a sync has no cloud credential.
 
 import json
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -29,9 +29,14 @@ from metrics_book.output.codes import (
 from metrics_book.project import WarehouseConfig, parse_yaml
 from metrics_book.project.bigquery_types import lake_type
 from metrics_book.project.warehouse_drops import DropEntry
-from metrics_book_runner.artifacts import ArtifactError, read_bundle, read_json
+from metrics_book_runner.artifacts import (
+    ArtifactError,
+    read_bundle,
+    read_json,
+    statuses,
+)
 from metrics_book_runner.context import JobContext, end_step_processes
-from metrics_book_runner.dbt_select import depends_on
+from metrics_book_runner.dbt_select import NAMED_VIEWS, depends_on
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import (
     EngineLimit,
@@ -89,12 +94,13 @@ KEEPS_NO_SQL = frozenset({"table", "incremental", "ephemeral"})
 @dataclass(frozen=True)
 class Start:
     """The served run whose marts a run's build was started from, the marts the
-    build makes, and the build half's partitions of each one it adds to, and the
-    table's own time, as they were before dbt."""
+    build makes and those it leaves out. partitions and modified are the build half's,
+    of each mart the build adds to, as they were before dbt."""
 
     run_id: str
     served_run: str | None
     built: tuple[str, ...]
+    left_out: frozenset[str]
     partitions: Mapping[str, Mapping[str, Partition]]
     modified: Mapping[str, datetime | None]
 
@@ -180,6 +186,7 @@ def names_marts(manifest: Mapping[str, Any]) -> dict[str, object]:
     """What the warehouse keeps as SQL that names a mart, with how dbt makes it: a
     view, a materialized view, a function. That name has the dataset of the run that
     made it. An ephemeral model has no name, so what reads one names what it reads. A
+    materialized view keeps the rows of a view it reads, so it counts through one. A
     materialization the core does not know counts too."""
     marts = manifest_mart_nodes(manifest)
     nodes = {**manifest["nodes"], **(manifest.get("functions") or {})}
@@ -188,6 +195,9 @@ def names_marts(manifest: Mapping[str, Any]) -> dict[str, object]:
         return (nodes.get(unique_id, {}).get("config") or {}).get("materialized")
 
     def names_a_mart(unique_id: str) -> bool:
+        through = {"ephemeral"}
+        if materialized(unique_id) == "materialized_view":
+            through |= {"view", "materialized_view"}
         seen: set[str] = set()
         pending = [unique_id]
         while pending:
@@ -195,7 +205,7 @@ def names_marts(manifest: Mapping[str, Any]) -> dict[str, object]:
                 if parent in marts:
                     return True
                 seen.add(parent)
-                if materialized(parent) == "ephemeral":
+                if materialized(parent) in through:
                     pending.append(parent)
         return False
 
@@ -230,22 +240,87 @@ def refuse_old_marts(
             suggestion="Make each of these a view or a table: "
             f"{' '.join(id.split('.', 2)[2] for id in fixed)}.",
         )
-    left = [unique_id for unique_id in naming if unique_id not in building]
-    if not left:
-        return
+    if left := [unique_id for unique_id in naming if unique_id not in building]:
+        raise view_left_out(
+            left,
+            arguments,
+            "Each run builds its marts in a dataset of its own, and a view or a "
+            "function names the dataset of the run that made it. So every run builds "
+            "each one that reads a mart; left out, it would show an older run's rows.",
+            {
+                "resource_type:function"
+                if unique_id.startswith("function.")
+                else f"config.materialized:{naming[unique_id]}"
+                for unique_id in left
+            },
+        )
+
+
+def view_left_out(
+    left: Sequence[str],
+    arguments: Mapping[str, object],
+    rule: str,
+    selectors: Collection[str] = (),
+) -> WarehouseRefusal:
+    """selectors hold them all, for a list too long to copy; without any, only a build
+    of everything does."""
     names = " ".join(unique_id.split(".", 2)[2] for unique_id in left)
+    if long := len(left) > NAMED_VIEWS:
+        names = " ".join(sorted(selectors))
     ways = [f"add to select: {names}"] if "select" in arguments else []
     if "exclude" in arguments:
         ways.append("leave them out of exclude")
-    raise WarehouseRefusal(
+    return WarehouseRefusal(
         PARTIAL_BUILD_VIEW_SKIPPED,
         field="args.select" if "select" in arguments else "args.exclude",
         value=" ".join(left)[:256],
-        rule="Each run builds its marts in a dataset of its own, and a view or a "
-        "function names the dataset of the run that made it. So every run builds each "
-        "one that reads a mart; left out, it would show an older run's rows.",
-        suggestion=f"Build these in the same run: {', and '.join(ways)}.",
+        rule=rule,
+        suggestion="Run without select and exclude."
+        if long and not selectors
+        else f"Build these in the same run: {', and '.join(ways)}.",
     )
+
+
+def once_views(
+    manifest: Mapping[str, Any], building: Collection[str], project: str
+) -> dict[str, tuple[str, str]]:
+    """The dataset and name of each node a build leaves out that the project says
+    holds rows. It may have been a view before, and is one until it is built."""
+    marts = manifest_mart_nodes(manifest)
+    return {
+        unique_id: (str(node.get("schema")), str(node.get("alias")))
+        for unique_id, node in sorted(manifest["nodes"].items())
+        if node["resource_type"] in ("model", "seed", "snapshot")
+        and (node.get("config") or {}).get("materialized")
+        not in ("view", "materialized_view", "ephemeral")
+        and node.get("database") == project
+        and unique_id not in building
+        # A run's dataset gets a copy of each, which is a table.
+        and unique_id not in marts
+    }
+
+
+def refuse_other_marts(
+    start: Start, manifest: Mapping[str, object], results: Mapping[str, str]
+) -> None:
+    """Refuses unless dbt built the marts it said it would and no other. The copy, the
+    tags and the freshness of a mart each go by one of the two answers, and a process of
+    the project can write both."""
+    marts = manifest_mart_nodes(manifest)
+    built = {name for id, name in marts.items() if results.get(id) == "success"}
+    differing = (built ^ set(start.built)) | (
+        set(marts.values()) ^ {*start.built, *start.left_out}
+    )
+    if differing:
+        raise WarehouseRefusal(
+            PROJECT_UNUSABLE,
+            field="transform",
+            value=", ".join(sorted(differing))[:256],
+            rule="The marts that dbt built, by its results, are the ones it said it "
+            "would build.",
+            suggestion="Look for a hook or a package that writes in dbt's target "
+            "folder. If there is none, report it as a fault of the core.",
+        )
 
 
 def keeps_rows(
@@ -473,6 +548,17 @@ class CloudBuildWarehouse:
             self.build.project,
             store_failures=bool((settings.get("flags") or {}).get("store_failures")),
         )
+        if "select" in context.args or "exclude" in context.args:
+            once = once_views(manifest, building, self.build.project)
+            views = self.build.views({dataset for dataset, _ in once.values()})
+            if left := [unique_id for unique_id, name in once.items() if name in views]:
+                raise view_left_out(
+                    left,
+                    context.args,
+                    "The project makes each of these a table, and BigQuery still has "
+                    "the view it was before. A view may name an older run's marts, so "
+                    "a run that leaves it out would read their rows.",
+                )
         run_id = self.build._run_id
         served = self.serve.current_run()
         # It may refuse, and a run that does drops nothing.
@@ -489,6 +575,7 @@ class CloudBuildWarehouse:
             run_id,
             served,
             tuple(name for name in manifest_marts(manifest) if name not in left_out),
+            frozenset(left_out),
             self.build.partitions(added_to),
             self.build.modified(added_to),
         )
@@ -526,6 +613,11 @@ class CloudBuildWarehouse:
         with self._asking_the_cloud():
             end_step_processes()
             manifest = read_json(manifest_path)
+            refuse_other_marts(
+                self._start,
+                manifest,
+                statuses(read_json(manifest_path.with_name("run_results.json"))),
+            )
             serve.restore_lake(context, self._start.served_run)
             tables = build.source_marts(self._start.built)
             before = self._start.partitions

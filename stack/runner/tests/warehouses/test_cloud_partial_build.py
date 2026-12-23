@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from cloud_build_support import Shop, run_schema
+from cloud_build_support import Shop, lose_the_volumes, run_schema
 
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project.syncs import SyncDefinition
@@ -21,12 +21,15 @@ from metrics_book_runner.catalog.dbt import (
 )
 from metrics_book_runner.catalog.graph import Graph
 from metrics_book_runner.context import JobContext, StepFailed
+from metrics_book_runner.dbt_select import NAMED_VIEWS
+from metrics_book_runner.jobs import transform
 from metrics_book_runner.jobs.policy_tag_lineage import relation_types
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.warehouses import WarehouseRefusal
 from metrics_book_runner.warehouses.cloud_build import (
     PREPARE_STEP,
     names_marts,
+    view_left_out,
     with_upstream,
 )
 
@@ -202,7 +205,47 @@ def test_a_mart_that_was_never_served_is_refused_before_the_build(shop: Shop) ->
     refusal = refused(shop, select="dim_customers")
     assert refusal.code == "partial_build_mart_unserved"
     assert refusal.value == ["fct_totals"]
+    assert refusal.suggestion.endswith("or run without select and exclude.")
     run(shop, select="dim_customers fct_totals")
+
+
+def test_a_first_run_builds_every_mart(shop: Shop) -> None:
+    failed = shop.failed(WarehouseRefusal, select="stg_orders fct_orders")
+    assert BUILD_STEP not in shop.step_names(failed)
+    assert getattr(shop.error, "code", None) == "partial_build_mart_unserved"
+    assert getattr(shop.error, "value", None) == ["dim_customers"]
+    run(shop, select="stg_orders fct_orders dim_customers")
+
+
+def test_a_lost_volume_is_named_before_a_mart_that_is_left_out(
+    shop: Shop, tmp_path: Path
+) -> None:
+    """Its rows may be in the dataset of the last run alone."""
+    run(shop)
+    lose_the_volumes(tmp_path)
+    failed = shop.failed(WarehouseRefusal, select="dim_customers")
+    assert BUILD_STEP not in shop.step_names(failed)
+    assert getattr(shop.error, "code", None) == "build.served_mart_missing"
+    assert "fct_orders" in str(getattr(shop.error, "value", None))
+
+
+def test_many_views_of_marts_are_named_by_a_selector(shop: Shop) -> None:
+    for number in range(NAMED_VIEWS + 1):
+        shop.add(
+            f"intermediate/int_{number}",
+            "view",
+            "select * from {{ ref('fct_orders') }}",
+        )
+    run(shop)
+    refusal = refused(shop, select="dim_customers")
+    assert refusal.suggestion.endswith("add to select: config.materialized:view.")
+    run(shop, select="dim_customers config.materialized:view")
+
+
+def test_no_selector_is_named_for_many_tables_that_are_still_views() -> None:
+    left = [f"model.shop.int_{number}" for number in range(NAMED_VIEWS + 1)]
+    refusal = view_left_out(left, {"select": "dim_customers"}, "")
+    assert refusal.suggestion == "Run without select and exclude."
 
 
 def test_a_view_of_a_mart_is_built_in_every_run(shop: Shop) -> None:
@@ -244,6 +287,27 @@ def test_no_run_builds_a_materialized_view_of_a_mart(shop: Shop) -> None:
         refusal = refused(shop, **arguments)
         assert refusal.code == "project.unusable"
         assert refusal.suggestion.endswith("a view or a table: stg_kept.")
+
+
+def test_a_view_that_the_project_now_calls_a_table_is_still_a_view(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BigQuery says so, also where no earlier build is known to compare with."""
+    shop.add("intermediate/int_orders", "view", "select * from {{ ref('fct_orders') }}")
+    shop.add(
+        "marts/fct_totals", "table", "select count(*) as n from {{ ref('int_orders') }}"
+    )
+    run(shop)
+    shop.edit("intermediate/int_orders.sql", "'view'", "'table'")
+    shop.cloud.source([(2, "bo")])
+    monkeypatch.setattr(transform, "find_baseline", lambda context, chosen: None)
+    refusal = refused(shop, select="stg_orders fct_orders fct_totals")
+    assert refusal.code == "partial_build_view_skipped"
+    assert refusal.value == "model.shop.int_orders"
+    run(shop, select="stg_orders fct_orders int_orders fct_totals")
+    assert shop.served_marts()["fct_totals"] == [(2,)]
+    # It is a table now, so it may be left out.
+    run(shop, select="dim_customers")
 
 
 def test_a_view_whose_sql_changed_is_still_refused(shop: Shop) -> None:
@@ -298,6 +362,32 @@ def test_what_keeps_the_name_of_a_mart(
         dict.fromkeys(reader, materialized) if left else {}
     )
     assert with_upstream(manifest, reader) == {mart, *reader}
+
+
+def test_a_materialized_view_counts_through_a_view() -> None:
+    def node(layer: str, materialized: str, *reads: str) -> dict[str, Any]:
+        return {
+            "resource_type": "model",
+            "package_name": "shop",
+            "fqn": ["shop", layer, "x"],
+            "alias": layer,
+            "config": {"materialized": materialized},
+            "depends_on": {"nodes": [f"model.shop.{each}" for each in reads]},
+        }
+
+    manifest = {
+        "metadata": {"project_name": "shop"},
+        "nodes": {
+            "model.shop.fct": node("marts", "table"),
+            "model.shop.plain": node("staging", "view", "fct"),
+            "model.shop.kept": node("staging", "materialized_view", "plain"),
+            "model.shop.over": node("staging", "view", "plain"),
+        },
+    }
+    assert names_marts(manifest) == {
+        "model.shop.plain": "view",
+        "model.shop.kept": "materialized_view",
+    }
 
 
 def test_the_lineage_of_a_mart_left_out_is_read_in_this_runs_dataset(

@@ -116,9 +116,8 @@ These things differ from the rules above:
   of it. One that failed, was stopped or never said what it would build still locks.
 - **Seeds have no size limit** in a run's dbt steps. dbt compares one over 1 MiB by its path
   alone.
-- **The select step runs before every build** on a warehouse that takes partial builds, a
-  whole one too, so a killed run always says what it was building. A warehouse that always
-  builds everything has no use for it, and neither has a benchmark.
+- **The select step runs before every build**, a whole one too, so a killed run always says
+  what it was building. A benchmark has no use for it.
 - **A run dbt stopped before its first node**, such as on a parse error, changes nothing.
 
 ## D2. The run never chooses a full rebuild

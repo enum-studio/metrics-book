@@ -143,6 +143,7 @@ class BigQueryDriver(Protocol):
     def list_datasets(self, *, include_all: bool = False) -> tuple[str, ...]: ...
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]: ...
     def table_names(self, dataset: str) -> frozenset[str]: ...
+    def view_names(self, dataset: str) -> frozenset[str]: ...
     def table(self, dataset: str, name: str) -> bigquery.Table | None: ...
     def copy_table(
         self, name: str, source: str, destination: str, location: str
@@ -266,13 +267,20 @@ class GoogleBigQueryDriver:
 
     def table_names(self, dataset: str) -> frozenset[str]:
         """The dataset's tables, without its views, snapshots and the like."""
+        return self._names(dataset, "TABLE")
+
+    def view_names(self, dataset: str) -> frozenset[str]:
+        """The dataset's views, materialized ones too."""
+        return self._names(dataset, "VIEW", "MATERIALIZED_VIEW")
+
+    def _names(self, dataset: str, *kinds: str) -> frozenset[str]:
         cloud_sql.refuse_name(dataset)
         return frozenset(
             table.table_id
             for table in self.client.list_tables(
                 dataset, timeout=self.job_timeout_seconds, retry=self.retry
             )
-            if table.table_type == "TABLE"
+            if table.table_type in kinds
         )
 
     def _reference(self, dataset: str, name: str) -> bigquery.TableReference:
@@ -762,6 +770,16 @@ class BigQueryWarehouse(PruningWarehouse):
                 self._refuse_unless_owned(driver, dataset, labels)
         for dataset in missing:
             driver.create_dataset(dataset, self.location, wanted[dataset])
+
+    def views(self, datasets: Collection[str]) -> set[tuple[str, str]]:
+        """Each view that BigQuery has in these datasets, by dataset and name."""
+        driver = self._driver()
+        return {
+            (dataset, name)
+            for dataset in sorted(datasets)
+            if driver.dataset_exists(dataset)
+            for name in driver.view_names(dataset)
+        }
 
     def refuse_missing_served_marts(
         self,

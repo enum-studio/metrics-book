@@ -191,6 +191,10 @@ class LocalCloud:
     def table_names(self, dataset: str) -> frozenset[str]:
         return frozenset(path.stem for path in (self.folder / dataset).glob("*.arrow"))
 
+    def view_names(self, dataset: str) -> frozenset[str]:
+        views = {path.stem for path in (self.folder / dataset).glob("*.sql")}
+        return frozenset(views) - self.table_names(dataset)
+
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]:
         return tuple(
             TableInfo(name, "table", 10) for name in sorted(self.table_names(dataset))
@@ -688,3 +692,9 @@ class Shop:
         ) as connection:
             rows = connection.sql(f"select {column} from marts.{mart} order by 1")
             return [value for (value,) in rows.fetchall()]
+
+
+def lose_the_volumes(folder: Path) -> None:
+    for name, mode in (("marts", 0o755), ("anfra_config", 0o750)):
+        shutil.rmtree(folder / name)
+        (folder / name).mkdir(mode=mode)

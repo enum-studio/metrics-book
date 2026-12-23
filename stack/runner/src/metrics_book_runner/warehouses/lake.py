@@ -191,7 +191,7 @@ def mart_unserved(names: Sequence[str]) -> WarehouseRefusal:
         field="args.select",
         value=list(names),
         rule="Every mart of the manifest is a table of the lake's marts schema.",
-        suggestion=f"Select {' '.join(names)} too, or run without select.",
+        suggestion=f"Select {' '.join(names)} too, or run without select and exclude.",
     )
 
 

@@ -91,7 +91,7 @@ The `marts_copy` step records for each mart whether it was read whole or by part
 A chain with `select` or `exclude` builds part of the project, as on `duckdb`: see [Build only what changed](/docs/guides/operating/#build-only-what-changed). BigQuery bills only the models the run builds, and only the marts among them are copied to the server. A mart the run leaves out stays on the server as it was served, and no query reads it.
 
 - **Each run's dataset still holds every mart.** Before dbt starts, the run copies each served mart it leaves out into its own dataset, because a model it builds may read one, and because the next run starts from there. BigQuery's copy jobs are free. The storage is not: each kept run stores a full set of marts.
-- **Build every view and function that reads a mart in the same run.** It names the dataset of the run that made it. A run that leaves one out is refused with `partial_build_view_skipped` before dbt starts, and the message names what to add.
+- **Build every view and function that reads a mart in the same run.** It names the dataset of the run that made it. A run that leaves one out is refused with `partial_build_view_skipped` before dbt starts, and the message names what to add. With many of them, `config.materialized:view` selects every view. So is a run that leaves out a model that was a view and is a table now, until a run has built it.
 - **A mart that is served but has no table in BigQuery** refuses the run with `build.served_mart_missing`. Build that mart in the same run, or run the chain without `select` and `exclude`. For an `incremental` mart, read the next section first.
 
 ### When a run refuses to start over
@@ -113,7 +113,7 @@ Loading, building, testing, publishing, rollback, pruning, syncs and every page 
 | Not yet | What happens |
 |---|---|
 | A saved target or other record that shows at once | It shows after the next chain that loads. A build for each save would be billed |
-| A materialized view that reads a mart | Every run is refused with `project.unusable`: dbt would keep it on an older run's marts. Make it a view or a table |
+| A materialized view that reads a mart, also through a view | Every run is refused with `project.unusable`: dbt would keep it on an older run's marts. Make it a view or a table |
 | Model previews and profiles | The catalog has none |
 | `mb ops bench` | Refused. Run it on a `duckdb` copy of the project |
 | A pipeline with `store: lake` | `mb check` refuses it |

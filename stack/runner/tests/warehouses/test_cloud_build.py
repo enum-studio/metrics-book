@@ -8,7 +8,7 @@ from pathlib import Path
 import duckdb
 import pytest
 from bigquery_support import CONFIG
-from cloud_build_support import Shop, run_schema
+from cloud_build_support import Shop, lose_the_volumes, run_schema
 from warehouses_support import mart_node, served_path, write_manifest
 
 from metrics_book.output.codes import PARTIAL_BUILD_UNSUPPORTED
@@ -321,12 +321,6 @@ def test_retention_drops_a_dataset_with_its_generation(shop: Shop) -> None:
     assert set(pruned.orphans) >= before - shop.cloud.runs()
     current, kept = shop.warehouse.serve.served_generations()
     assert shop.cloud.runs() == {run_schema(run) for run in {runs[-1], *kept}}
-
-
-def lose_the_volumes(folder: Path) -> None:
-    for name, mode in (("marts", 0o755), ("anfra_config", 0o750)):
-        shutil.rmtree(folder / name)
-        (folder / name).mkdir(mode=mode)
 
 
 def test_a_lost_serving_volume_never_costs_the_old_rows(

@@ -374,10 +374,9 @@ After a save, the Targets tab asks the api's cache version every second for up
 to a minute, so it shows the new plan once the publish lands, not at its next
 minute's check.
 
-Only a warehouse that keeps the marts a build skips (`duckdb`) builds part of a
-project. On the others (`postgres`, BigQuery, Snowflake) each save would be a
-whole build outside the chain's daily limits, so the worker asks for none there
-and the next chain serves the save, as before.
+Where a build is billed, as on BigQuery, no save starts one: a person can save every
+few seconds, and those builds would be outside the chain's daily limits. The next
+chain serves the save, as before.
 
 The worker inserts the request with `jobs_rw`, which may only read
 `record_publish_change` and set `requested_version` and `served_version` up to
