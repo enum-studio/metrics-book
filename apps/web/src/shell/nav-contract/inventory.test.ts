@@ -2,28 +2,36 @@ import { describe, expect, it } from "vitest";
 import { RESOURCE_SECTIONS } from "../section";
 import { count, flat, input } from "./fixture";
 import { navObject, type NavInput } from "./nav-object";
-import type { NavObject } from "./types";
+import type { NavObject, NavPanelId, NavToolId } from "./types";
 
 /*
  * Everything the navigation draws today (nav.tsx, pages/rail.tsx,
  * sidebar-folders.tsx, space/rail.tsx and the Guides tree), and where it goes.
  * An entry, a tool or a field must be in the object. A host panel is drawn by
  * the core under or beside the entries; the object only names which one is
- * open. Outside stands outside every template.
+ * open.
  */
 
-type Row = [
-  thing: string,
-  as: "entry" | "tool" | "field" | "host panel" | "outside",
-  carried?: (made: NavObject) => unknown,
-  from?: Partial<NavInput>,
-];
+type Row = [thing: string, as: As, from?: Partial<NavInput>];
+type As =
+  | { entry: string }
+  | { tool: NavToolId }
+  | { panel: NavPanelId }
+  /** What the field reads, and what it must hold. */
+  | { field: (made: NavObject) => unknown; holds: unknown };
 
-const entry = (id: string) => (made: NavObject) =>
+const entry = (id: string): As => ({ entry: id });
+const tool = (id: NavToolId): As => ({ tool: id });
+const panel = (id: NavPanelId): As => ({ panel: id });
+const field = (read: (made: NavObject) => unknown, holds: unknown): As => ({
+  field: read,
+  holds,
+});
+const at = (made: NavObject, id: string) =>
   flat(made.entries).find((each) => each.id === id);
-const tool = (id: string) => (made: NavObject) =>
-  made.tools.find((each) => each.id === id);
-const panel = (id: string) => (made: NavObject) => made.panel?.id === id;
+const mark = (id: string, current: string) =>
+  field((made) => at(made, id)?.current, current);
+const toolIds = (made: NavObject) => made.tools.map((each) => each.id);
 
 const supply = { team: "supply" };
 const counts = {
@@ -31,22 +39,82 @@ const counts = {
   "app:purchasing/orders": count(3, "orders to approve"),
   alerts: count(2, "Alerts, 2 unread"),
 };
+const unread = { unavailable: true, says: "Number not available" } as const;
 
 const INVENTORY: Row[] = [
-  ["logo, mark, their dark files, the name", "field", (m) => m.brand.logo_dark],
-  ["the logo's link home", "field", (m) => m.brand.href],
-  ["compact mode", "field", (m) => m.compact, { compact: true }],
-  ["Home", "entry", entry("home")],
-  ["Search, with its key", "tool", (m) => tool("search")(m)?.shortcut],
-  ["team switcher", "field", (m) => m.teams.length > 0],
-  ["the choice with no team", "field", (m) => m.no_team],
-  ["shell groups", "entry", entry("group:Supply"), supply],
-  ["a group's fold", "field", (m) => entry("group:Supply")(m)?.open, supply],
-  ["pages", "entry", entry("page:products/stock"), supply],
-  ["sub pages", "entry", entry("page:products/stock/late"), supply],
+  [
+    "logo, mark, their dark files, the name",
+    field((made) => made.brand, {
+      name: "Example Shop",
+      href: "/",
+      logo: "/brand/logo.svg",
+      mark: "/brand/mark.svg",
+      logo_dark: "/brand/logo-dark.svg",
+      mark_dark: "/brand/mark-dark.svg",
+    }),
+  ],
+  ["the logo's link home", field((made) => made.brand.href, "/")],
+  ["compact mode", field((made) => made.compact, true), { compact: true }],
+  ["Home", entry("home")],
+  ["Search", tool("search")],
+  [
+    "the key that opens Search",
+    field(
+      (made) => made.tools.find(({ id }) => id === "search")?.shortcut,
+      "/",
+    ),
+  ],
+  [
+    "team switcher",
+    field((made) => made.teams, [{ id: "supply", label: "Supply chain" }]),
+  ],
+  ["the choice with no team", field((made) => made.no_team, "Your space")],
+  ["the saved team", field((made) => made.team, "supply"), supply],
+  [
+    "a team the home's address names, before the saved one",
+    field((made) => made.team, "supply"),
+    { team: "gone", askedTeam: "supply" },
+  ],
+  [
+    "an asked team that is gone, so the saved one stands",
+    field((made) => made.team, "supply"),
+    { ...supply, askedTeam: "gone" },
+  ],
+  ["shell groups", entry("group:Supply"), supply],
+  [
+    "a group's fold",
+    field((made) => at(made, "group:Supply")?.open, false),
+    { ...supply, open: { "group:Supply": false } },
+  ],
+  ["pages", entry("page:products/stock"), supply],
+  ["sub pages", entry("page:products/stock/late"), supply],
+  [
+    "the open page",
+    mark("page:products/stock/late", "page"),
+    { ...supply, path: "/pages/products/stock/late" },
+  ],
+  [
+    "a page whose tab is open",
+    mark("page:products/stock", "parent"),
+    { ...supply, path: "/pages/products/stock/late" },
+  ],
+  [
+    "a resource whose own page is open",
+    mark("resource:metrics", "page"),
+    { path: "/catalog/metrics" },
+  ],
+  [
+    "a resource while a screen below it is open",
+    mark("resource:metrics", "section"),
+    { path: "/catalog/metrics/orders/net_sales" },
+  ],
+  [
+    "Guides while one of its guides is open",
+    mark("resource:guides", "parent"),
+    { path: "/pages/help/start" },
+  ],
   [
     "an open entity's tabs",
-    "entry",
     entry("page:products/[product]/sales"),
     {
       ...supply,
@@ -56,102 +124,121 @@ const INVENTORY: Row[] = [
       },
     },
   ],
-  ["badges", "field", (m) => entry("page:products/stock")(m)?.count, supply],
+  [
+    "badges",
+    field(
+      (made) => at(made, "page:products/stock")?.count,
+      counts["page:products/stock"],
+    ),
+    supply,
+  ],
   [
     "a badge that could not be read",
-    "field",
-    (m) => entry("page:products/stock")(m)?.count,
-    {
-      ...supply,
-      counts: {
-        "page:products/stock": {
-          unavailable: true,
-          says: "Number not available",
-        },
-      },
-    },
+    field((made) => at(made, "page:products/stock")?.count, unread),
+    { ...supply, counts: { "page:products/stock": unread } },
   ],
-  ["apps", "entry", entry("app:purchasing/orders"), supply],
-  ["Goals", "entry", entry("resource:goals")],
-  ["your space's sections", "entry", entry("group:space/f1")],
-  ["what sits in no section", "entry", entry("group:space/loose")],
-  ["a section inside a section", "entry", entry("group:space/f2")],
-  ["a saved thing", "entry", entry("resource:saved/page/products/stock")],
-  ["an empty section's row", "entry", entry("group:space/f3/empty")],
-  ["New section", "tool", tool("new_section")],
-  ["the Resources group", "entry", entry("group:resources")],
+  ["apps", entry("app:purchasing/orders"), supply],
+  ["Goals", entry("resource:goals")],
+  ["your space's sections", entry("space:f1")],
+  ["what sits in no section", entry("core:loose")],
+  ["a section inside a section", entry("space:f2")],
+  ["a saved thing", entry("saved:page/products/stock")],
+  ["an empty section's row", entry("core:empty/f3")],
+  [
+    "the words of an empty section",
+    field((made) => at(made, "core:empty/f3")?.label, "Empty"),
+  ],
+  [
+    "its words in compact mode, which shows no heading",
+    field((made) => at(made, "core:empty/f3")?.label, "Later: empty"),
+    { compact: true },
+  ],
+  ["New section", tool("new_section")],
+  [
+    "no New section in compact mode",
+    field(toolIds, ["search", "alerts"]),
+    { compact: true },
+  ],
+  ["the Resources group", entry("core:resources")],
   ...RESOURCE_SECTIONS.map(({ to, label }): Row => [
     label,
-    "entry",
     entry(`resource:${to.split("/").at(-1) ?? ""}`),
   ]),
-  ["Guides", "entry", entry("resource:guides")],
-  ["a Guides section", "entry", entry("group:guides/start")],
-  ["a guide", "entry", entry("guide:help/start")],
-  ["the Metrics Book's areas", "entry", entry("guide:book/areas/sales")],
-  ["a business guide", "entry", entry("guide:book/margin")],
-  ["the alerts bell and its count", "tool", (m) => tool("alerts")(m)?.count],
+  ["Guides", entry("resource:guides")],
+  ["a Guides section", entry("guides:start")],
+  ["the first page of Guides", entry("core:guides")],
+  ["the first page of the Metrics Book", entry("core:book")],
+  ["a guide", entry("guide:help/start")],
+  ["the Metrics Book's areas", entry("area:sales")],
+  ["a business guide", entry("guide:book/margin")],
+  ["the alerts bell", tool("alerts")],
   [
-    "Help for this page",
-    "tool",
-    tool("help"),
-    { path: "/pages/products/stock" },
+    "the bell's count",
+    field(
+      (made) => made.tools.find(({ id }) => id === "alerts")?.count,
+      counts.alerts,
+    ),
   ],
-  ["settings menu", "host panel", panel("settings"), { path: "/settings" }],
-  ["Back to workspace", "host panel"],
-  ["settings picker on a phone", "host panel"],
+  ["Help for this page", tool("help"), { path: "/pages/products/stock" }],
+  ["settings menu", panel("settings"), { path: "/settings" }],
   [
-    "metrics tree",
-    "host panel",
-    panel("metrics"),
-    { path: "/catalog/metrics" },
+    "the settings menu at the side, in place of the entries",
+    field((made) => made.panel?.replaces_entries, true),
+    { path: "/settings" },
   ],
   [
-    "datasets tree",
-    "host panel",
-    panel("datasets"),
-    { path: "/catalog/datasets" },
+    "the phone's menu in Settings, which keeps the entries",
+    field((made) => made.panel?.replaces_entries, false),
+    { path: "/settings", place: "menu" },
   ],
-  ["terms tree", "host panel", panel("terms"), { path: "/catalog/terms" }],
+  ["metrics tree", panel("metrics"), { path: "/catalog/metrics" }],
+  ["datasets tree", panel("datasets"), { path: "/catalog/datasets" }],
+  ["terms tree", panel("terms"), { path: "/catalog/terms" }],
   [
     "dbt model folders",
-    "host panel",
     panel("models"),
     { path: "/catalog/lineage/dbt_model%3Ashop.orders" },
   ],
   [
     "data sources list",
-    "host panel",
     panel("data_sources"),
     { path: "/catalog/lineage/source%3Ashop" },
   ],
-  [
-    "reverse ETL list",
-    "host panel",
-    panel("reverse_etl"),
-    { path: "/catalog/reverse-etl" },
-  ],
-  [
-    "policy tag list",
-    "host panel",
-    panel("policy_tags"),
-    { path: "/catalog/policy-tags" },
-  ],
-  ["reports tree", "host panel", panel("reports"), { path: "/reports" }],
-  ["account button, settings link and theme", "outside"],
-  ["a theme that was not saved", "outside"],
-  ["sample data notice", "outside"],
-  ["viewing as someone bar", "outside"],
-  ["the phone's top bar: section, title, page buttons", "outside"],
-  ["collapse button and resize handle", "outside"],
-  ["names beside the compact icons", "outside"],
+  ["reverse ETL list", panel("reverse_etl"), { path: "/catalog/reverse-etl" }],
+  ["policy tag list", panel("policy_tags"), { path: "/catalog/policy-tags" }],
+  ["reports tree", panel("reports"), { path: "/reports" }],
 ];
 
+/**
+ * What the core draws and the object does not carry. Nothing runs these: they
+ * are the rest of the list, for whoever moves the drawing.
+ */
+export const DOCUMENTATION = {
+  "inside the settings panel": [
+    "Back to workspace",
+    "settings picker on a phone",
+  ],
+  "outside every template": [
+    "account button, settings link and theme",
+    "a theme that was not saved",
+    "sample data notice",
+    "viewing as someone bar",
+    "the phone's top bar: section, title, page buttons",
+    "collapse button and resize handle",
+    "names beside the compact icons",
+  ],
+} as const;
+
 describe("the inventory of today's navigation", () => {
-  it.each(INVENTORY.filter((row) => row[2] !== undefined))(
-    "carries %s (%s)",
-    (_thing, _as, carried, from) => {
-      expect(carried?.(navObject(input({ counts, ...from })))).toBeTruthy();
-    },
-  );
+  it.each(INVENTORY)("carries %s", (_thing, as, from) => {
+    const made = navObject(input({ counts, ...from }));
+    if ("entry" in as)
+      expect(
+        flat(made.entries).filter((each) => each.id === as.entry),
+      ).toHaveLength(1);
+    else if ("tool" in as)
+      expect(toolIds(made).filter((id) => id === as.tool)).toHaveLength(1);
+    else if ("panel" in as) expect(made.panel?.id).toBe(as.panel);
+    else expect(as.field(made)).toEqual(as.holds);
+  });
 });

@@ -40,8 +40,29 @@ export const PANEL_IDS = [
 ] as const;
 export type NavPanelId = (typeof PANEL_IDS)[number];
 
-export const CURRENT = ["page", "parent"] as const;
+export const CURRENT = [
+  /** The entry's own address is open. */
+  "page",
+  /** A screen below the entry is open, and no entry stands for that screen. */
+  "section",
+  /** It holds the entry that is marked. */
+  "parent",
+] as const;
 export type NavCurrent = (typeof CURRENT)[number];
+
+/**
+ * What a drawing writes in `aria-current`. One entry is the place a person is
+ * in, also when their screen lies below it; what holds that entry is not.
+ */
+export const ARIA_CURRENT = {
+  page: "page",
+  section: "page",
+  parent: "true",
+} as const satisfies Record<NavCurrent, "page" | "true">;
+
+/** Where a navigation is drawn: beside the screen, over it, or opened on a phone. */
+export const PLACES = ["side", "top", "menu"] as const;
+export type NavPlace = (typeof PLACES)[number];
 
 export type NavCount =
   | {
@@ -94,7 +115,10 @@ export type NavTeam = { id: string; label: string };
 
 export type NavPanel = {
   id: NavPanelId;
-  /** The panel stands in place of the entries, as the settings menu does. */
+  /**
+   * The panel stands in place of the entries, as the settings menu does at the
+   * side. On a phone the entries stay, and Settings has a picker of its own.
+   */
   replaces_entries: boolean;
 };
 

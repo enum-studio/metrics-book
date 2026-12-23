@@ -130,8 +130,12 @@ and every navigation draws that:
   never told, and cannot forget to hide it.
 - **`entries` holds everything that is a place:** pages with their sub pages and an open
   entity's tabs, guides, the person's own space, resources and apps. `current` is `page`
-  for the open one and `parent` for what holds it. A chosen team filters the groups
-  before the template sees them.
+  for the open one, `section` for one whose screen below it is open and has no entry
+  of its own, such as Metrics on a metric's page, and `parent` for what holds the marked
+  entry. The first two are `aria-current="page"` and the last is `"true"`. A chosen team
+  filters the groups before the template sees them.
+- **An `id` never clashes.** A project's own names follow a prefix (`group:`, `page:`,
+  `app:`, `guide:`), and the core's fixed rows have theirs (`core:`, `resource:`).
 - **`label`, `count` and `says` come ready.** A template writes no words of its own for
   them, so a count is never a bare number to a screen reader. The host fills counts
   after the entries, through the same governed queries as today, since a badge follows

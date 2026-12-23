@@ -21,6 +21,8 @@ export const WORDS = {
   space: SPACE_TITLE,
   loose: "Not in a section",
   empty: "Empty",
+  /** The compact column shows no heading above the row, so it says whose. */
+  emptyOf: (section: string) => `${section}: empty`,
   newSection: "New section",
   showPagesOf: (title: string) => `Show pages of ${title}`,
   countUnavailable: "Number not available",

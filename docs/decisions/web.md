@@ -96,6 +96,7 @@ answer again at once.
 The menu is the shell's, read once and never stale on its own (`staleTime:
 Infinity`), so it is the answer most likely to outlive a deploy. Three rules
 keep it from naming a page the api does not serve:
+
 - The api computes the menu against the same catalog its page routes read, so
   an entry or sub page with no page is left out and logged once at start
   (`unresolvedMenuEntries`).
@@ -116,11 +117,12 @@ keep it from naming a page the api does not serve:
   preview, or an unknown entity key) reads the menu and the version again at once, at
   most once in 10 s, and forgets the early read recorded for that address: the
   generation cannot say a page is gone for this reader (an access change).
-The version poll stays for an idle tab. This stops being right if two api
-generations can answer at once; the compose file has one `api` service on one
-bound port, so a recreate stops the old container before the new one answers.
+  The version poll stays for an idle tab. This stops being right if two api
+  generations can answer at once; the compose file has one `api` service on one
+  bound port, so a recreate stops the old container before the new one answers.
 
 Why these choices:
+
 - `sessionStorage` rather than `localStorage` or IndexedDB: it answers the
   reload and is never shared with another tab, though a browser restores it
   with a closed tab. Sign-out and the start or end of a view remove it.
@@ -149,8 +151,16 @@ It carries what the sidebar draws beyond the spec's example:
 
 - `tools` are objects, not names, since the bell has a count and each button a
   label and an address. `new_section` is one, placed after the person's space.
+- `new_section` is left out in compact mode, as today. There an empty section's
+  row also names its section, since no heading stands above it.
 - `panel` names the host panel that is open, and whether it stands in place of
-  the entries as the settings menu does.
+  the entries. The settings menu does so at the side alone. The phone's menu keeps
+  the entries, so the host says where it draws (`place`).
+- `current` has three values. `section` marks Metrics while a metric is open, which
+  is where the person is. `parent` marks Guides while a guide is open, since the guide
+  has an entry of its own. A drawing needs no list of ids to tell the two apart.
+- The core's fixed rows have prefixes of their own (`core:`, `resource:`), so a
+  project's group called "resources" is not taken for ours.
 - `no_team`, `compact`, the dark logo and mark, the kinds `space`, `item` and
   `goals`, and a count that could not be read.
 - The Guides tree hangs under the Guides entry. A template may draw the entry

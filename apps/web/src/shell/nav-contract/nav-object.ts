@@ -27,6 +27,7 @@ import {
   type NavObject,
   type NavPanel,
   type NavPanelId,
+  type NavPlace,
   type NavTool,
 } from "./types";
 import { WORDS } from "./words";
@@ -55,8 +56,10 @@ export type NavInput = {
   person: "person" | "service_account" | "anonymous" | undefined;
   /** An administrator is viewing as someone. */
   viewing: boolean;
-  /** The team the home's address names, else the saved one, else "". */
+  /** The team the person chose last, or "". */
   team: string;
+  /** The `team` search param. Only the home's address names one. */
+  askedTeam?: unknown;
   /** The person's curated home, which adds teams. */
   home?: OwnHome;
   /** Folds the person made, by entry id. */
@@ -71,6 +74,8 @@ export type NavInput = {
     parameter?: { name: string; value: string } | null;
   };
   compact: boolean;
+  /** Where this navigation is drawn. */
+  place: NavPlace;
   /** The person's saved things, undefined until read. */
   space?: {
     folders: readonly SavedFolder[];
@@ -99,7 +104,7 @@ const holding = (entries: readonly NavEntry[]) =>
   );
 
 const at = (path: string, to: string): NavCurrent | undefined =>
-  path === to ? "page" : path.startsWith(`${to}/`) ? "parent" : undefined;
+  path === to ? "page" : path.startsWith(`${to}/`) ? "section" : undefined;
 
 function counted(counts: NavInput["counts"], id: string) {
   const count = counts?.[id];
@@ -196,14 +201,14 @@ function spaceEntries(input: NavInput): NavEntry[] {
   const spaceHref = (folder: string | null) =>
     folder === null ? "/saved" : `/saved?folder=${encodeURIComponent(folder)}`;
   const section = (folder: string | null, label: string): NavEntry => {
-    const id = `group:space/${folder ?? "loose"}`;
+    const id = folder === null ? "core:loose" : `space:${folder}`;
     const rows: NavEntry[] = [
       ...itemsIn(items, folder).map((item): NavEntry => {
         // A block draws only in the space, and a link out of this origin is
         // not one the navigation opens: both open their section.
         const href = item.kind === "block" ? undefined : local(item.href);
         return {
-          id: `resource:saved/${item.kind}/${item.target}`,
+          id: `saved:${item.kind}/${item.target}`,
           kind: "item",
           label: item.label,
           icon: SAVED_ICONS[item.kind],
@@ -218,7 +223,7 @@ function spaceEntries(input: NavInput): NavEntry[] {
       }),
       ...(folder === null ? [] : foldersIn(folders, folder)).map(
         (sub): NavEntry => ({
-          id: `group:space/${sub.id}`,
+          id: `space:${sub.id}`,
           kind: "item",
           label: sub.name,
           icon: "folder",
@@ -229,9 +234,9 @@ function spaceEntries(input: NavInput): NavEntry[] {
     ];
     if (folder !== null && rows.length === 0)
       rows.push({
-        id: `${id}/empty`,
+        id: `core:empty/${folder}`,
         kind: "item",
-        label: WORDS.empty,
+        label: input.compact ? WORDS.emptyOf(label) : WORDS.empty,
         icon: "folder",
         href: spaceHref(folder),
         ...inFolder(folder),
@@ -279,17 +284,17 @@ function guidesEntry(
     (section, index): NavEntry => {
       const entries = [
         ...(index === 0
-          ? [guide("guide:overview", WORDS.overview, "/guides")]
+          ? [guide("core:guides", WORDS.overview, "/guides")]
           : []),
         ...(section.key === "book"
           ? [
               ...(book === undefined
                 ? []
-                : [guide("guide:book", WORDS.overview, "/book")]),
+                : [guide("core:book", WORDS.overview, "/book")]),
               ...(start === undefined ? [] : [page(start)]),
               ...(input.bookAreas ?? []).map((area) =>
                 guide(
-                  `guide:book/areas/${area.name}`,
+                  `area:${area.name}`,
                   area.label,
                   `/book/areas/${encodeURIComponent(area.name)}`,
                   `/book/areas/${area.name}`,
@@ -300,7 +305,7 @@ function guidesEntry(
           : []),
         ...section.pages.map(page),
       ];
-      const id = `group:guides/${section.key}`;
+      const id = `guides:${section.key}`;
       const held = holding(entries);
       return {
         id,
@@ -324,7 +329,8 @@ function guidesEntry(
       here === "/guides"
         ? "page"
         : inGuides(here, addresses)
-          ? "parent"
+          ? // An area of the book has no row until the areas are read.
+            (holding(sections).current ?? "section")
           : undefined,
     ),
     ...counted(input.counts, id),
@@ -369,7 +375,7 @@ function resourcesGroup(
               ? undefined
               : input.path === section.to
                 ? "page"
-                : "parent",
+                : "section",
           ),
           ...counted(input.counts, id),
         };
@@ -378,7 +384,7 @@ function resourcesGroup(
           ? [resource, ...guides]
           : [resource];
       });
-  const id = "group:resources";
+  const id = "core:resources";
   return {
     id,
     kind: "group",
@@ -391,7 +397,8 @@ function resourcesGroup(
 
 function panelOf(input: NavInput): NavPanel | undefined {
   const { path } = input;
-  if (isSettingsPath(path)) return { id: "settings", replaces_entries: true };
+  if (isSettingsPath(path))
+    return { id: "settings", replaces_entries: input.place === "side" };
   if (!pathOn(uiOf(input.shell), path)) return undefined;
   const panels: Partial<Record<string, NavPanelId>> = {
     "/catalog/metrics": "metrics",
@@ -435,7 +442,13 @@ function frozen<T>(value: T): T {
   return value;
 }
 
-/** The navigation as one object (D2), from what the host already knows. */
+/**
+ * The navigation as one object (D2), from what the host already knows.
+ *
+ * An id's prefix says who named the rest of it. `core:`, `resource:`, `guides:`
+ * and the bare `home` are the core's own rows, so a project's group, page or
+ * guide can never take one of their ids.
+ */
 export function navObject(input: NavInput): NavObject {
   const own = input.person === "person" && !input.viewing;
   // App entries leave before anything counts a group's pages or teams.
@@ -448,11 +461,13 @@ export function navObject(input: NavInput): NavObject {
   };
   const ui = uiOf(shell);
   const pagesOn = sectionOn(ui, "pages");
+  const section = input.path.split("/")[1] ?? "";
   const { groups, choices, selected } = teamChoice(
     shell as Shell | undefined,
     input.person === "person",
     input.home,
     input.team,
+    section === "" ? input.askedTeam : undefined,
   );
   const space = own && sectionOn(ui, "saved");
   const book = sectionOn(ui, "book")
@@ -489,7 +504,6 @@ export function navObject(input: NavInput): NavObject {
       };
     });
 
-  const section = input.path.split("/")[1] ?? "";
   const home: NavEntry = {
     id: "home",
     kind: "home",
@@ -539,7 +553,13 @@ export function navObject(input: NavInput): NavObject {
       icon: "circle-question-mark",
       href: pageHref(guide.path),
     });
-  if (pagesOn && space && selected === "" && input.space !== undefined)
+  if (
+    pagesOn &&
+    space &&
+    selected === "" &&
+    input.space !== undefined &&
+    !input.compact
+  )
     tools.push({
       id: "new_section",
       label: WORDS.newSection,

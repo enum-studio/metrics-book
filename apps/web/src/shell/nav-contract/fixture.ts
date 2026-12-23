@@ -141,6 +141,7 @@ export const input = (more: Partial<NavInput> = {}): NavInput => ({
   open: {},
   path: "/",
   compact: false,
+  place: "side",
   space: SPACE,
   bookAreas: [{ name: "sales", label: "Sales" }],
   ...more,

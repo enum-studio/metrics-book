@@ -11,6 +11,7 @@ import {
   SAVED_ICONS,
 } from "./icons";
 import { appEntry, navObject, type NavShell } from "./nav-object";
+import { ARIA_CURRENT } from "./types";
 
 const find = (id: string, more: Parameters<typeof input>[0] = {}) =>
   flat(navObject(input(more)).entries).find((entry) => entry.id === id);
@@ -49,9 +50,49 @@ describe("navObject", () => {
     expect(find("group:Supply", { ...more, team: "supply" })?.current).toBe(
       "parent",
     );
-    expect(find("resource:metrics", { path: "/catalog/metrics/a/b" })).toEqual(
-      expect.objectContaining({ current: "parent" }),
-    );
+  });
+
+  it("tells the place a person is in from what holds it", () => {
+    // Today's sidebar gives Metrics aria-current="page" on every page below
+    // it, and Guides "true" while one of its guides is open.
+    const below = { path: "/catalog/metrics/a/b" };
+    expect(find("resource:metrics", below)?.current).toBe("section");
+    expect(find("core:resources", below)?.current).toBe("parent");
+    const guide = { path: "/pages/help/start" };
+    expect(find("guide:help/start", guide)?.current).toBe("page");
+    expect(find("resource:guides", guide)?.current).toBe("parent");
+    expect(ARIA_CURRENT).toEqual({
+      page: "page",
+      section: "page",
+      parent: "true",
+    });
+    const order = {
+      path: "/apps/purchasing/orders/17",
+      team: "supply",
+    };
+    expect(find("app:purchasing/orders", order)?.current).toBe("section");
+  });
+
+  it("marks a parent only over an entry that is marked", () => {
+    for (const path of [
+      "/",
+      "/goals",
+      "/guides",
+      "/book/areas/unread",
+      "/pages/help/start",
+      "/pages/products/stock/late",
+      "/catalog/metrics/a/b",
+      "/catalog/lineage/source%3Ashop",
+    ]) {
+      const made = navObject(input({ path, team: "supply" }));
+      for (const held of flat(made.entries).filter(
+        ({ current }) => current === "parent",
+      ))
+        expect(
+          held.entries?.some(({ current }) => current !== undefined),
+          `${path} ${held.id}`,
+        ).toBe(true);
+    }
   });
 
   it("keeps a person's folds, by entry id", () => {
@@ -90,6 +131,60 @@ describe("navObject", () => {
     expect(chosen.team).toBe("supply");
     expect(chosen.teams).toEqual([{ id: "supply", label: "Supply chain" }]);
     expect(ids({ team: "gone" })).not.toContain("group:Supply");
+  });
+
+  it("prefers the team the home's address names, and only there", () => {
+    const team = (more: Parameters<typeof input>[0]) =>
+      navObject(input(more)).team;
+    const shell: NavShell = {
+      ...SHELL,
+      groups: [
+        ...SHELL.groups,
+        { name: "Buying", teams: ["buying"], pages: [page("buy", "Buy")] },
+      ],
+    };
+    const saved = { shell, team: "supply" };
+    expect(team({ ...saved, askedTeam: "buying" })).toBe("buying");
+    expect(team({ ...saved, askedTeam: "gone" })).toBe("supply");
+    expect(team({ ...saved, askedTeam: ["buying"] })).toBe("supply");
+    expect(team({ ...saved, askedTeam: "buying", path: "/goals" })).toBe(
+      "supply",
+    );
+    expect(team({ shell, team: "gone", askedTeam: "gone" })).toBe("");
+  });
+
+  it("keeps the entries on a phone while Settings is open", () => {
+    const panel = (place: "side" | "top" | "menu") =>
+      navObject(input({ path: "/settings", place })).panel;
+    expect(panel("side")).toEqual({ id: "settings", replaces_entries: true });
+    for (const place of ["top", "menu"] as const)
+      expect(panel(place)).toEqual({ id: "settings", replaces_entries: false });
+  });
+
+  it("gives no two rows one id, whatever a project names its own", () => {
+    const shell: NavShell = {
+      ...SHELL,
+      groups: [
+        ...[
+          "resources",
+          "loose",
+          "space/f1",
+          "guides/start",
+          "core:resources",
+        ].map((name) => ({ name, pages: [page(`in/${name}`, name)] })),
+        {
+          name: "Metrics Book",
+          book: true,
+          pages: ["guides", "overview", "book", "book/areas/sales"].map(
+            (path) => page(path, path, { kind: "guide" }),
+          ),
+        },
+      ],
+    };
+    const all = ids({ shell });
+    expect(all.filter((id, index) => all.indexOf(id) !== index)).toEqual([]);
+    expect(all).toContain("group:resources");
+    expect(all).toContain("core:resources");
   });
 
   it("takes app entries from a made-up shell answer", () => {
@@ -166,7 +261,7 @@ describe("navObject", () => {
     expect(ids(off("pages"))).not.toContain("page:products/stock");
     expect(ids(off("pages"))).not.toContain("resource:guides");
     expect(ids(off("book"))).not.toContain("guide:book/start");
-    expect(ids(off("saved"))).not.toContain("group:space/f1");
+    expect(ids(off("saved"))).not.toContain("space:f1");
     const tools = navObject(input(off("search", "inbox"))).tools;
     expect(tools.map((tool) => tool.id)).not.toContain("search");
     expect(tools.map((tool) => tool.id)).not.toContain("alerts");
@@ -191,7 +286,7 @@ describe("navObject", () => {
       each.href === undefined ? [] : [each.href],
     );
     for (const href of hrefs) expect(href).toMatch(/^\/(?!\/)/u);
-    expect(find("resource:saved/report/weekly")?.href).toBe("/saved?folder=f1");
+    expect(find("saved:report/weekly")?.href).toBe("/saved?folder=f1");
   });
 });
 

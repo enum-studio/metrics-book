@@ -130,7 +130,7 @@
           "pattern": "^/(?![/\\\\])"
         },
         "current": {
-          "enum": ["page", "parent"]
+          "enum": ["page", "section", "parent"]
         },
         "open": {
           "type": "boolean"

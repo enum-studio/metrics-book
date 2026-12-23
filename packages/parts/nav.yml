@@ -20,14 +20,17 @@ rules:
     says: An entry the person may not open is not in the object.
     why: A template cannot show what it was never told.
     checked_by: contract
+    test: gives no app entry or count to a demo visitor or a view as someone
   - id: nav.count_has_words
     says: A count carries the contract's words for a screen reader.
     why: A bare 3 says nothing.
     checked_by: contract
+    test: shows no number a screen reader would hear bare
   - id: nav.same_origin
     says: Every address is relative and on this origin.
     why: A navigation must not send a person to another site.
     checked_by: contract
+    test: writes only same-origin addresses
   - id: nav.every_entry_reachable
     says: Every entry and tool is reached with Tab and opened with Enter, in reading order.
     why: A person who cannot use a mouse has no other way out of a screen.

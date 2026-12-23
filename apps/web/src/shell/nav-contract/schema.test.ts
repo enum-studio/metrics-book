@@ -35,6 +35,8 @@ const rules = parse(read("packages/parts/nav.yml")) as {
     says?: string;
     why?: string;
     checked_by?: string;
+    /** The name of the contract's test that proves the rule. */
+    test?: string;
     planned?: boolean;
   }[];
 };
@@ -113,5 +115,18 @@ describe("the rules of nav.yml", () => {
       expect(file, `${id}: ${checked_by}`).toBeDefined();
       expect(existsSync(resolve(root, file ?? "")), id).toBe(true);
     }
+  });
+
+  it("name a test of the contract that exists", () => {
+    const tests = [
+      ...read(CHECKS["contract"] ?? "").matchAll(/^ {2}it\("([^"]+)"/gmu),
+    ].map(([, name]) => name);
+    const held = rules.rules.filter((rule) => rule.checked_by === "contract");
+    expect(held.length).toBeGreaterThan(0);
+    for (const { id, test } of held)
+      expect(tests, `${id}: ${String(test)}`).toContain(test);
+    for (const rule of rules.rules)
+      if (rule.checked_by !== "contract")
+        expect(rule.test, rule.id).toBeUndefined();
   });
 });
