@@ -108,8 +108,9 @@ export const appReadLimiter = (
 /**
  * The limiter of the calls themselves, refused ones too, at ten times the
  * reads. It bounds the Cerbos questions and audit rows one caller can cause.
- * A person is one caller; an app's server is one for each person it holds a
- * live token of, and one for every other call of its account.
+ * A person is one caller. An app's server is one for each person it holds a
+ * live token of, one for its calls without a token and one for its calls with a
+ * token that names nobody.
  */
 export const appReadCallLimiter = (
   pool: Pool,

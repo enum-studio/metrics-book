@@ -860,7 +860,7 @@ describe("a declared read", () => {
     const looping = await signedIn(["viewer"], { markets: MARKETS });
     const waiting = await signedIn(["viewer"], { markets: MARKETS });
     // Room for the loop, inside the tokens' minute.
-    await wholeWindow(50);
+    await wholeWindow(55);
     const headers = forPerson(await tokenFor(looping));
     const other = forPerson(await tokenFor(waiting));
     await uncounted(`app_server_read:${account.declared.name}`);

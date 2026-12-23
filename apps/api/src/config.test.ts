@@ -135,7 +135,7 @@ describe("loadConfig", () => {
       ).toThrow(
         "MB_APP_SERVER_READS_PER_MINUTE must be an integer from 120 to 12000",
       );
-    // One person's ten times must stay under half of it.
+    // One person's ten times may be half of it at most.
     for (const environment of [
       { MB_APP_SERVER_READS_PER_MINUTE: "599" },
       { MB_APP_READS_PER_MINUTE: "61" },

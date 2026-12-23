@@ -14657,8 +14657,8 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   (`MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS`, `MB_APP_READ_ROWS`). A read counts once
   for each dataset it reads, and each query also counts against the person's query rate.
   Every call, refused ones too, is counted for its caller at ten times the limit, before the
-  app is looked at. An app's server is counted for each person whose live token it holds, and
-  its other calls together. A minute's first refusal is recorded and no later one. A body or
+  app is looked at. An app's server is counted for each person whose live token it holds, its
+  calls without a token together and those with a token that names nobody together. A minute's first refusal is recorded and no later one. A body or
   header the route itself refuses reaches no count here and writes no `read_app` row; of an
   API key's such calls only the ceiling below counts.
   Two limits hold a server. Each person's: 300 calls and 30 queries a minute. The account's:
