@@ -257,7 +257,14 @@ decides through Cerbos and signs:
 
 - **It lives 60 seconds,** as Shopify's embedded apps' tokens do. Taking a role
   away reaches the app within that minute, plus a clock leeway of at most 30
-  seconds.
+  seconds. That is what the app's own code reads from the claims.
+- **What Metrics Book answers follows at once.** Every read looks the person's
+  roles, values and ban up again and asks Cerbos, so a token made before a role
+  was taken away reads nothing that role gave. Signing out does not end a token
+  already made: a server holding it can read with it for at most 65 seconds
+  from when it was made, what the person may see at that moment. A role from an
+  identity provider's group is as fresh as the person's last sign-in, as it is
+  for their session.
 - **It is not one of our access tokens.** Its header type is `mb-app+jwt` and its
   audience is the app's origin. `/api/v1` and `/api/mcp` take only `at+jwt` tokens
   made for them, so they refuse it, and an app refuses another app's.

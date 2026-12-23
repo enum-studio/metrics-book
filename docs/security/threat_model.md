@@ -14461,6 +14461,9 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   Every call, refused ones too, is counted for its caller at ten times the limit, before the
   app is looked at. An app's server is counted for each person whose live token it holds, and
   its other calls together. A minute's first refusal is recorded and no later one.
+  Over all its people, one app's server key sends at most 1200 declared reads a minute
+  (`MB_APP_KEY_READS_PER_MINUTE`, 120 to 12000), counted apart from the key's 120 for every
+  other route.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the
   outcome. Each query has its own row besides.
@@ -14473,8 +14476,12 @@ Residual risks:
   its minute. The person's permission is checked on each.
 - A token is good for more than one read while it lives, up to 65 seconds with the clock
   leeway. There is no list of spent ones.
-- Signing out does not end a token already given. The person's roles, values and ban are read
-  again on each read, their session is not.
+- Signing out does not end a token already given: a server that holds it reads with it for at
+  most 65 seconds from when it was made (60 and the api's 5 of clock leeway). The person's
+  roles, values and ban are read again on each read and Cerbos is asked again, so a person who
+  is removed, banned or loses a role reads nothing more that the loss took away. Their session
+  is not looked at. A role from an identity provider's group is as fresh as the person's last
+  sign-in, as for their session.
 - A person who may open an app can tell a read they may not use from one that does not exist:
   the first answers 403 with the permission's words.
 - The service account's own numbers follow its roles. Give it the roles the app needs.

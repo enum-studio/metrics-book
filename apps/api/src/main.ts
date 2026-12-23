@@ -388,6 +388,7 @@ const reverseEtl = loadReverseEtlCatalog(
   config.anonymous === null ? [] : catalog.syncExamples,
 );
 const ops = createOpsRuntime({
+  appKeyReadsPerMinute: config.appKeyReadsPerMinute,
   publishSetsOff: {
     alertRules: pages.alert_rules.length,
     syncs: reverseEtl.syncs.filter(

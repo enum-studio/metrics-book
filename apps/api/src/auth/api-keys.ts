@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { failureBucket } from "./client-address.js";
 import {
+  APP_KEY_READ_LIMIT,
   createRateLimiter,
   type RateLimit,
   type RateLimiter,
@@ -25,6 +26,11 @@ export const API_KEY_FAILURE_LIMIT: RateLimit = {
   limit: 600,
   windowSeconds: 60,
 };
+/** The one route a key's requests are counted apart for: an app's declared read. */
+export const isAppRead = (method: string, path: string) =>
+  method === "POST" && /^\/api\/v1\/apps\/[^/]+\/reads\/[^/]+$/.test(path);
+/** The principal id a key's app reads are counted under. */
+export const appReadKeyId = (id: string) => `api_key_app_read:${id}`;
 /** The principal id a key's requests are counted under: an account name never holds a colon. */
 export const apiKeyPrincipalId = (id: string) => `api_key:${id}`;
 /** The id an address's failures are counted under (failureBucket: an IPv6 address by its /64). */
@@ -34,7 +40,7 @@ export const failurePrincipalId = (address: string | null) =>
 /**
  * What API key authentication needs and may not borrow from the api's main
  * pool: the shared runtime's own ten-connection deadlined credential pool,
- * the lookups and the stamp on it, and the two counters. Keys
+ * the lookups and the stamp on it, and the counters. Keys
  * come in from the internet before anyone is known, so the lookups must not
  * be able to exhaust the pool the rest of the api works on.
  */
@@ -42,10 +48,22 @@ export type ApiKeyRuntime = {
   pool: Pool;
   keyLimiter: RateLimiter;
   failureLimiter: RateLimiter;
+  /** Counts a key's app reads instead of keyLimiter; `perMinute` is what a refusal says. */
+  appReads: { limiter: RateLimiter; perMinute: number };
 };
 
-export const apiKeyRuntime = (pool: Pool): ApiKeyRuntime => ({
+export const apiKeyRuntime = (
+  pool: Pool,
+  appReadsPerMinute: number = APP_KEY_READ_LIMIT.default,
+): ApiKeyRuntime => ({
   pool,
+  appReads: {
+    limiter: createRateLimiter(pool, {
+      limit: appReadsPerMinute,
+      windowSeconds: 60,
+    }),
+    perMinute: appReadsPerMinute,
+  },
   keyLimiter: createRateLimiter(pool, API_KEY_RATE_LIMIT),
   failureLimiter: createRateLimiter(pool, API_KEY_FAILURE_LIMIT),
 });

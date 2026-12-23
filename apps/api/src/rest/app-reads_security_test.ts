@@ -24,6 +24,7 @@ import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
 import { anonymousPrincipal } from "../access/anonymous.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
+import { apiKeyRuntime, type ApiKeyRuntime } from "../auth/api-keys.js";
 import { appTokenVerifier } from "../auth/app-token.js";
 import { publishedKeys, statedPerson } from "../auth/authenticate.js";
 import {
@@ -124,6 +125,7 @@ const app = (name: string, over: Partial<ProjectApp>): ProjectApp => ({
 function served(
   limits: AppReadLimits = { keys: 3, rows: 1000 },
   perMinute = 600,
+  apiKeys?: ApiKeyRuntime,
 ): Built {
   const made: { built?: Built } = {};
   const running = () => {
@@ -139,6 +141,7 @@ function served(
   const shared = { apps: servedApps(pages), authorizer, audit };
   made.built = build([account.declared, other.declared], {}, logger, {
     pages,
+    ...(apiKeys !== undefined && { apiKeys }),
     apps: createApps({
       ...shared,
       pool,
@@ -651,6 +654,22 @@ describe("a declared read", () => {
     ]);
   });
 
+  it("asks a person's roles again on every read, so a role taken away since the token was made reads nothing", async () => {
+    const person = await signedIn(["viewer", "finance_viewer"], {
+      markets: MARKETS,
+    });
+    const headers = forPerson(await tokenFor(person));
+    await answered(await post("cost", headers));
+    await migrator.query(
+      "update access_assignment set roles='{viewer}' where accepted_user_id=$1",
+      [person.id],
+    );
+    expect(await refused(await post("cost", headers))).toEqual([
+      403,
+      "forbidden",
+    ]);
+  });
+
   it("refuses a page of another origin, an assistant, the command line, view-as and a demo visitor", async () => {
     expect(
       (
@@ -741,6 +760,17 @@ describe("a declared read", () => {
         await post("margin", forPerson(await tokenFor(second)), {}, tight),
       ),
     ).toEqual([404, "app_read_not_found"]);
+  });
+
+  it("counts an app's reads apart from the key's other requests, up to the operator's limit", async () => {
+    const small = served(undefined, 600, apiKeyRuntime(pool, 2));
+    const headers = { authorization: `Bearer ${otherKey}` };
+    let status = 404;
+    for (let each = 0; each < 8 && status === 404; each += 1)
+      status = (await post("nothing", headers, {}, small)).status;
+    expect(status).toBe(429);
+    const elsewhere = await from(small.app, "/api/v1/me", { headers });
+    expect([401, 429]).not.toContain(elsewhere.status);
   });
 
   it("counts a person's reads of an app, and refuses past the limit", async () => {
