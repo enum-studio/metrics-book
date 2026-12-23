@@ -1186,8 +1186,8 @@ file and grants no read or write operation.
   stays only when its name, with space and tab trimmed, is a plain ASCII token.
   One pair of double quotes around a value of ours, which RFC 6265 allows, is
   taken off before the value is judged, so both parsers read the plain value.
-  With one of our names twice, or holding what the api never writes, all our
-  cookies go and the request is signed out. The
+  With one of our names twice, or holding what the api never writes, a broken
+  percent escape included, all our cookies go and the request is signed out. The
   known-device cookie keeps `__Secure-`, since it is for `/sign-in` alone, and
   may be there more than once: only a value the api signed counts. The
   name from before, `__Secure-better-auth.session_token`, is read by nothing,
@@ -12710,8 +12710,10 @@ consumes authority and records failure without network access, so an obsolete
 queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response. Once the child
-has begun to write the request, a timeout, a broken connection or an answer it
-cannot read is recorded as `sender_failed`, which tells the person to check the destination first.
+has begun to write the request, a timeout, a broken connection, a 5xx, a redirect, an
+answer it cannot read or finds too large, or a failure while it reads the result of a 2xx is
+recorded as `sender_failed`, which tells the person to check the destination first. Only a
+4xx is `destination_refused`.
 `destination_unavailable` means that nothing was sent; a failed token request is one. For
 an action with `does: read` it also covers a lost answer, since a repeat changes nothing.
 The action's file decides that, never the method: an update may call a GET.
@@ -12782,7 +12784,8 @@ What stands between the two, each on its own:
   child is done or the time is up, the lane stops every process of both users and checks
   that none is left. A run that hangs, floods the pipe, prints or dies is a failure. One
   that had made a call which writes is `unknown`: the person is told to check the service,
-  and nothing is sent again.
+  and nothing is sent again. So is one that says it failed after such a call was answered
+  5xx, and one whose call got no answer, unless its action has `does: read`.
 
 What it does not hold against:
 

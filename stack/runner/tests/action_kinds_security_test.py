@@ -1,5 +1,6 @@
 """The sender holds an action to its own file, also where `mb check` was skipped."""
 
+import asyncio
 import base64
 import json
 from collections.abc import Callable, Iterable, Iterator
@@ -27,7 +28,7 @@ from sync_sender_security_test import (
     transport,
 )
 
-from metrics_book.project import action_result
+from metrics_book.project import ProjectError, action_result
 from metrics_book.project.action_kinds import (
     ActionCallRefusedError,
     load_declared_action,
@@ -38,7 +39,7 @@ from metrics_book.project.action_result import (
     read_result,
 )
 from metrics_book.project.connection_operations import load_connection_operation
-from metrics_book_runner import sync_sender
+from metrics_book_runner import action_lane, sync_sender
 from metrics_book_runner.action_lane import deliver_pending
 from metrics_book_runner.credential_forms import credential_forms
 
@@ -60,7 +61,13 @@ def allow(root: Path, *entries: dict[str, Any]) -> None:
     redeclare(root, allow=list(entries))
 
 
-def answer_with(monkeypatch: pytest.MonkeyPatch, method: str, document: object) -> None:
+def answer_with(
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    document: object,
+    status: int = 200,
+    headers: dict[str, str] | None = None,
+) -> None:
     def respond(handler: Handler) -> None:
         length = int(handler.headers.get("Content-Length", "0"))
         handler.server.requests.append(
@@ -72,7 +79,9 @@ def answer_with(monkeypatch: pytest.MonkeyPatch, method: str, document: object) 
             )
         )
         body = json.dumps(document).encode()
-        handler.send_response(200)
+        handler.send_response(status)
+        for name, value in (headers or {}).items():
+            handler.send_header(name, value)
         handler.send_header("Content-Length", str(len(body)))
         handler.end_headers()
         handler.wfile.write(body)
@@ -192,6 +201,67 @@ def test_a_lost_answer_is_unreachable_only_for_an_action_that_reads(
             thread.join(timeout=60)
     # The service had the whole request, and it was sent once.
     assert [method for method, *_ in transport.requests] == [entry["method"]]
+
+
+HUGE = "x" * 65536
+
+
+@pytest.mark.parametrize(
+    "status,body,headers,writes,reads",
+    [
+        (500, "", {}, "sender_failed", "destination_refused"),
+        (503, HUGE, {}, "sender_failed", "response_too_large"),
+        (200, HUGE, {}, "sender_failed", "response_too_large"),
+        # Often the answer to a write that was done: "see it there".
+        (303, "", {"Location": "/tasks/1"}, "sender_failed", "destination_refused"),
+        # The service says that it did nothing, whatever else is wrong with the page.
+        (400, "", {}, "destination_refused", "destination_refused"),
+        (422, HUGE, {}, "destination_refused", "response_too_large"),
+        (
+            403,
+            "",
+            {"Content-Encoding": "br"},
+            "destination_refused",
+            "request_refused",
+        ),
+    ],
+)
+@pytest.mark.parametrize("does", ["update", "delete", "read"])
+def test_only_a_4xx_says_that_a_write_was_not_done(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    body: str,
+    headers: dict[str, str],
+    writes: str,
+    reads: str,
+    does: str,
+) -> None:
+    answer_with(monkeypatch, "POST", body, status, headers)
+    root = operation_project(tmp_path / "project")
+    # The operation says that it reads in each case: the action decides, not that.
+    entry = {"operation": "create_task", "method": "POST", "path": "/tasks"}
+    allow(root, {**entry, "reads": True})
+    declare_action(root, does=does, confirm=True if does == "delete" else None)
+    reason = reads if does == "read" else writes
+    assert delivered(database, root, CREDENTIALS) == ("failed", reason)
+    assert len(transport.requests) == 1
+
+
+def test_a_body_too_large_to_send_is_not_a_lost_answer(
+    tmp_path: Path, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project")
+    operation = load_connection_operation(root, "crm", "create_task")
+    sent = asyncio.run(
+        sync_sender.SyncSender(operation, operation.origin).send(
+            "", b"x" * 32769, "", fields={"note": "a"}, secrets=CREDENTIALS
+        )
+    )
+    assert (sent.reason, sent.began) == ("too_large", False)
+    assert transport.requests == []
 
 
 def test_an_action_the_files_no_longer_declare_sends_nothing(
@@ -362,6 +432,41 @@ def test_a_refused_result_is_not_kept(
     declare_action(root, does="read", result=[TABLE])
     answer_with(monkeypatch, "GET", document)
     assert result_of(keeping, root) == (("failed", reason), [])
+
+
+@pytest.mark.parametrize("does", ["update", "read"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        ResultTooLargeError("result_rows"),
+        ResultRefusedError("result_type"),
+        # Each of these read as "changed before the write was sent".
+        ValueError("synthetic"),
+        KeyError("synthetic"),
+        ProjectError("synthetic"),
+        MemoryError(),
+    ],
+)
+def test_no_failure_after_a_2xx_reads_as_one_from_before_the_call(
+    tmp_path: Path,
+    keeping,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    does: str,
+    error: Exception,
+) -> None:
+    def broken(*_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(action_lane, "read_result", broken)
+    root = operation_project(tmp_path / "project")
+    allow(root, {"operation": "create_task", "method": "GET", "path": "/items"})
+    declare_action(root, does=does, result=[TABLE])
+    answer_with(monkeypatch, "GET", [])
+    large = does == "read" and isinstance(error, ResultTooLargeError)
+    reason = "response_too_large" if large else "sender_failed"
+    assert result_of(keeping, root) == (("failed", reason), [])
+    assert len(transport.requests) == 1
 
 
 def test_a_result_nothing_can_keep_fails_and_is_not_lost_in_silence(

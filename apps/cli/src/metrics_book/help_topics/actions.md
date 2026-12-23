@@ -137,7 +137,9 @@ out of every answer before the handler reads it. It prints nothing: a `print` fa
 
 **How it can end for the person.** Done, failed, or unknown. Unknown means that a call which
 writes was made and the handler did not reach its own end, so the person is told to look at
-the service first. Nothing is ever sent again by itself. Check with a read before a
+the service first. `action.fail` after such a call was answered 5xx is unknown too, since the
+service may have done it: look with a read, and end with `action.done` if it is there. So is
+a call without an answer, unless the action has `does: read`. Nothing is ever sent again by itself. Check with a read before a
 write, so a second try does no harm.
 
 **`limits`** are the action's own, each with bounds:

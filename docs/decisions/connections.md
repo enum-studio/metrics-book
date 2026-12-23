@@ -113,7 +113,9 @@ exist. That is the safe side of a rule nothing asks yet.
 - **A handler says `does` and `uses`.** One operation's method cannot tell what several
   calls do.
 - **Done, failed or unknown.** A run that made a call which writes, and did not reach its
-  own `done` or `fail`, is unknown. In today's columns that is `failed` with
+  own `done` or `fail`, is unknown. So is one that ends with `fail` after such a call was
+  answered 5xx: the handler reads that answer and may still end with `done`, but nobody can
+  say that the service did nothing. In today's columns unknown is `failed` with
   `sender_failed`, whose words say to check the destination.
 - **A call without an answer ends the run.** The handler cannot catch it and go on, or a
   careless `except` would send the same thing twice.
@@ -216,14 +218,17 @@ host that needs more than those 3 seconds to start Python can still cut a call o
 and that send says to check the destination. The specs' 15 seconds
 for each need that limit raised first.
 
-**A lost answer is not "could not be reached".** Once the request is being written, a
-timeout, a broken connection or an answer that does not read says "check the
-destination before trying again".
-Before that, nothing was sent, and the person may simply try again. The one exception is
-an action with `does: read`: it changes nothing, so a lost answer is "could not be
-reached". The action decides that, never the method or `reads: true`, because an update
-or a delete may call a `GET` that changes something. Syncs and
-notifications keep their own reasons and retries.
+**A lost answer is not "could not be reached", and only a 4xx is a refusal.** Once the
+request is being written, a timeout, a broken connection, a 5xx, a redirect, or an answer
+that does not read or is too large says "check the destination before trying again". A
+service may answer each of them after it did the work. So does a 2xx whose result cannot
+be read or kept. A 4xx says that the service refused, and stays "the destination refused".
+Before the request is written, nothing was sent, and the person may simply try again. The
+one exception is an action with `does: read`: it changes nothing, so a lost answer is
+"could not be reached". The action decides that, never the method or `reads: true`, because
+an update or a delete may call a `GET` that changes something. The same holds for a
+handler's call without an answer. Syncs and notifications keep their own reasons and
+retries.
 
 Each secret is at most 8 KiB, a key file included, and the lane's credentials
 together stay under 16 KiB.

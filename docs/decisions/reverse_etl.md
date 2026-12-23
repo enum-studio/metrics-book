@@ -393,7 +393,8 @@ whose allow entry says `reads: true`. The lane decides that from the deployed ac
 right before the call. An action the files no longer declare sends nothing and
 records `connection_changed`; a call its file does not allow records `request_refused`.
 A lost answer to an action with `does: read` is `destination_unavailable`, since a repeat
-cannot write twice. To any other action it is `sender_failed`, also over a GET.
+cannot write twice. To any other action it is `sender_failed`, also over a GET. So is every
+other answer that is neither a 2xx nor a 4xx, and one that is too large to read.
 
 **No upgrade step for deletes.** The spec asks `mb upgrade` to handle a DELETE action with
 `confirm: false`. `mb check` has refused every DELETE action without `confirm: true` since the

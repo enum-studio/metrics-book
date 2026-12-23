@@ -19,8 +19,8 @@ it("keeps every cookie whose name is one, and trims space and tab alone", () => 
     `theme=dark; ${SESSION}=a`,
   );
   // Another program's cookies on this host are its own affair.
-  expect(plain('one="a b"; one=2; =x; bare; a=b=c')).toBe(
-    'one="a b"; one=2; a=b=c',
+  expect(plain('one="a b"; one=2; =x; bare; a=b=c; rate=5%')).toBe(
+    'one="a b"; one=2; a=b=c; rate=5%',
   );
 });
 
@@ -60,6 +60,15 @@ it("takes no cookie of ours when one is there twice or holds what we never write
     `${SESSION}=one; ${SESSION}="two"`,
     `${SESSION}=one\u00a0`,
     `${SESSION}=one\\`,
+    // decodeURIComponent throws on each, and the parsers go on differently.
+    `${SESSION}=one%`,
+    `${SESSION}=one%2`,
+    `${SESSION}=one%41%`,
+    `${SESSION}=%zz`,
+    `${SESSION}=one%FF`,
+    `${SESSION}=%ED%A0%80`,
+    `${SESSION}="one%"`,
+    `${PREFIX}.state=%; ${SESSION}=one`,
   ])
     expect(plain(`theme=dark; ${unsure}`), unsure).toBe("theme=dark");
 });

@@ -18,7 +18,8 @@ const VALUE = /^[!#-+\--:<-[\]-~]*$/u;
  * Nothing in the header says which of two cookies of one name is ours, and no
  * browser sends two of `__Host-`. So with one of our names twice, or holding
  * what we never write, every cookie of ours goes and the request is signed
- * out. One pair of quotes around a value of ours is taken off first, since the
+ * out. A broken percent escape is such a value: of `a%41%` Hono's parser reads
+ * `aA%`, and Better Auth's `a%41%`. One pair of quotes around a value of ours is taken off first, since the
  * two parsers do that by different rules. The known device's cookie alone may
  * be there more than once: password.ts reads every value and trusts only what
  * the api signed.
@@ -36,7 +37,7 @@ export function plainCookies(header: string, prefix: string): string {
     const written = trimmed(pair.slice(equals + 1));
     const value = ours ? unquoted(written) : written;
     if (ours) {
-      unsure ||= own.has(name) || !VALUE.test(value);
+      unsure ||= own.has(name) || !VALUE.test(value) || !decodes(value);
       own.add(name);
     }
     return [{ ours, pair: `${name}=${value}` }];
@@ -45,6 +46,16 @@ export function plainCookies(header: string, prefix: string): string {
     .filter(({ ours }) => !(ours && unsure))
     .map(({ pair }) => pair)
     .join("; ");
+}
+
+/** Whether its percent escapes read as UTF-8, as each value we write does. */
+function decodes(value: string): boolean {
+  try {
+    decodeURIComponent(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Without the one pair of double quotes RFC 6265 lets a value stand in. */

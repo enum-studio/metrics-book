@@ -42,8 +42,8 @@ from sync_sender_security_test import (
     transport,
 )
 
-from metrics_book.project import load_project
-from metrics_book.project.action_kinds import load_declared_action
+from metrics_book.project import ProjectError, load_project
+from metrics_book.project.action_kinds import DeclaredAction, load_declared_action
 from metrics_book.project.action_tests import handler_process
 from metrics_book.project.connection_operations import load_connection_operation
 from metrics_book.secrets.redact import redactor
@@ -439,8 +439,42 @@ def test_a_file_changed_after_the_click_sends_nothing(
             "unknown",
             1,
         ),
+        # An update may call a GET that changes something, so the action decides.
+        ("call('find')", [None], None, "unknown", 1),
+        # A write that failed at the service, whatever the handler makes of it.
+        (
+            "made = call('create', path={'list': 1}, json={})\n"
+            "return action.fail(f'Got {made.status}.')",
+            [(500, b"")],
+            None,
+            "unknown",
+            1,
+        ),
+        # The same after a second look that was answered.
+        (
+            "call('create', path={'list': 1}, json={})\ncall('find')\n"
+            "return action.fail('Not there.')",
+            [(503, b""), (404, b"")],
+            None,
+            "unknown",
+            2,
+        ),
+        # Refused, and the handler says so. Its word stands.
+        (
+            "call('create', path={'list': 1}, json={})\nreturn action.fail('No.')",
+            [(422, b"")],
+            None,
+            "failed",
+            1,
+        ),
         # Nothing was written, so nothing can be there.
-        ("call('find')", [None], "destination_unavailable", "failed", 1),
+        (
+            "call('find')\nreturn action.fail('It is down.')",
+            [(500, b"")],
+            "destination_refused",
+            "failed",
+            1,
+        ),
         ("raise ValueError", [], None, "failed", 0),
     ],
 )
@@ -464,6 +498,66 @@ def test_only_a_run_that_wrote_is_unknown(
     assert len(transport.requests) == sent
 
 
+def test_a_handler_may_end_well_after_a_5xx(
+    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path,
+        "call('create', path={'list': 1}, json={})\n"
+        "return action.done() if call('find').ok else action.fail('No.')",
+    )
+    answers(monkeypatch, (502, b""), (200, b"[1]"))
+    row, _, run = ran(keeping, root)
+    assert row == ("done", None)
+    assert run is not None and run["status"] == "done"
+
+
+def test_a_lost_answer_is_unreachable_for_a_handler_that_only_reads(
+    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path, "call('find')\nreturn action.done()", does="read", uses=["find"]
+    )
+    answers(monkeypatch, None)
+    row, _, run = ran(keeping, root)
+    assert row == ("failed", "destination_unavailable")
+    assert run is not None and run["status"] == "failed"
+
+
+@pytest.mark.parametrize("broken", ["file", "result"])
+def test_no_failure_after_a_write_reads_as_one_from_before_the_call(
+    tmp_path: Path,
+    keeping,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: str,
+) -> None:
+    root = crm(
+        tmp_path,
+        "call('create', path={'list': 1}, json={})\ncall('find')\nreturn action.done()",
+    )
+    if broken == "file":
+        checked = DeclaredAction.operation
+
+        def gone(self: DeclaredAction, connection: str, operation: str) -> Any:
+            if transport.requests:
+                raise ProjectError("synthetic")
+            return checked(self, connection, operation)
+
+        monkeypatch.setattr(DeclaredAction, "operation", gone)
+        answers(monkeypatch, (201, b""))
+    else:
+
+        def unread(*_: object) -> None:
+            raise KeyError("synthetic")
+
+        monkeypatch.setattr(handler_lane, "read_values", unread)
+        answers(monkeypatch, (201, b""), (200, b""))
+    row, _, run = ran(keeping, root)
+    assert row == ("failed", "sender_failed")
+    assert run is not None and run["status"] == "unknown"
+
+
 def test_an_answer_over_the_limit_ends_the_run(
     tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -476,6 +570,16 @@ def test_an_answer_over_the_limit_ends_the_run(
     limit = handler_lane.ANSWER_BYTES
     answers(monkeypatch, (200, b"x" * limit))
     assert ran(keeping, root)[:2] == (("done", None), {"size": str(limit)})
+    answers(monkeypatch, (200, b"x" * (limit + 1)))
+    # An update cannot know what the call did. A read did nothing.
+    assert ran(keeping, root)[0] == ("failed", "sender_failed")
+    handler(
+        root,
+        "return action.done(size=len(call('find').text))",
+        does="read",
+        uses=["find"],
+        result=[{"name": "size", "type": "number"}],
+    )
     answers(monkeypatch, (200, b"x" * (limit + 1)))
     assert ran(keeping, root)[0] == ("failed", "response_too_large")
 

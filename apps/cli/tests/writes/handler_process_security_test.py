@@ -283,7 +283,13 @@ def test_a_write_without_an_answer_is_unknown_and_never_repeated(
     ended, calls = drive(declared, answer=None)
     assert (ended.status, ended.reason) == ("unknown", "sender_failed")
     assert len(calls) == 1
+    # The action says whether it only reads: an update may call a GET that does not.
     handler_action(declared, "call('find')\nreturn action.done()")
+    ended, _ = drive(declared, answer=None)
+    assert (ended.status, ended.reason) == ("unknown", "sender_failed")
+    handler_action(
+        declared, "call('find')\nreturn action.done()", does="read", uses=["crm.find"]
+    )
     ended, _ = drive(declared, answer=None)
     assert (ended.status, ended.reason) == ("failed", "destination_unavailable")
 

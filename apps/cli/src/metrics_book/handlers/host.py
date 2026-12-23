@@ -3,7 +3,7 @@
 `run_handler` trusts nothing that comes over the pipe. It makes no call itself: the
 sender and `mb actions test` each give it a `send`. Whatever the handler does, it ends
 within the action's own time and calls, in one of three ways: done, failed, or unknown
-when a call that writes was made and nobody can say how the action stands.
+when something may have been written and nobody can say how the action stands.
 """
 
 import time
@@ -18,7 +18,6 @@ from metrics_book.handlers.protocol import (
     ProtocolError,
 )
 from metrics_book.project.action_kinds import (
-    ActionCallRefusedError,
     DeclaredAction,
 )
 from metrics_book.project.action_result import ResultRefusedError, ResultTooLargeError
@@ -172,6 +171,9 @@ def run_handler(
         raise ValueError("action_handler_missing")
     calls: list[CallRecord] = []
     wrote = False
+    # A call that writes was answered 5xx: the service may have done it all the same,
+    # and the handler that reads the answer knows no more than that.
+    unsure = False
 
     def ended(cause: Cause, reason: Reason, **more: Any) -> HandlerEnding:
         # Only a handler that ended itself can say how a written thing stands.
@@ -201,8 +203,9 @@ def run_handler(
                     return ended("call_limit", "request_refused")
                 try:
                     call = handler_call(declared, message)
-                except (ActionCallRefusedError, CallRefusedError, ValueError) as error:
-                    # A name of a rule. A file that no longer reads names itself.
+                except Exception as error:
+                    # A name of a rule. A file that no longer reads names itself. An
+                    # earlier call may have written, so nothing may leave here.
                     return ended(
                         "call_refused", "request_refused", detail=str(error)[:500]
                     )
@@ -216,12 +219,17 @@ def run_handler(
                     reply = send(call, deadline)
                     status = reply.status
                     wrote = wrote or not call.operation.reads
+                    unsure = unsure or (
+                        reply.status >= 500 and not call.operation.reads
+                    )
                 except CallUnansweredError as error:
-                    wrote = wrote or (error.began and not call.operation.reads)
+                    # The action says whether a lost call can have changed anything,
+                    # as for one without a handler: an update may call such a GET.
+                    wrote = wrote or (error.began and not declared.reads_only)
                     unanswered = error.reason
                 except Exception:
                     # Nobody can say how far it came.
-                    wrote = wrote or not call.operation.reads
+                    wrote = wrote or not declared.reads_only
                 finally:
                     calls.append(
                         CallRecord(
@@ -243,7 +251,7 @@ def run_handler(
                     return ended(
                         "result_refused", "response_too_large", detail=str(error)
                     )
-                except ValueError as error:
+                except Exception as error:
                     # The names of a rule, apart from what Python says of a value.
                     detail = str(error) if isinstance(error, ResultRefusedError) else ""
                     return ended("result_refused", "sender_failed", detail=detail)
@@ -253,7 +261,7 @@ def run_handler(
                 if not isinstance(text, str):
                     raise ProtocolError
                 return HandlerEnding(
-                    "failed",
+                    "unknown" if unsure else "failed",
                     "handler_said_so",
                     "sender_failed" if wrote else "destination_refused",
                     message=_sentence(text),

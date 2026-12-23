@@ -21,7 +21,6 @@ from metrics_book.project.action_kinds import (
     load_declared_action,
 )
 from metrics_book.project.action_result import (
-    ResultRefusedError,
     ResultTooLargeError,
     read_result,
 )
@@ -179,26 +178,28 @@ def deliver_pending(
                 )
             )
             reason = _FAILURES[sent.reason]
-            if (
-                sent.began
-                and sent.reason in ("network", "timeout", "invalid")
-                and not declared.reads_only
-            ):
-                # The answer is lost or cannot be read, not the request: a repeat
-                # could write twice. The action says whether it only reads. A GET
-                # does not: an update may well call one.
-                reason = "sender_failed"
+            if reason is not None and sent.began and not declared.reads_only:
+                # The service had the request, and only a 4xx says that it did
+                # nothing. After a 5xx, a redirect or an answer that is lost, too
+                # large or not readable, a repeat could write twice. The action says
+                # whether it only reads. A GET does not: an update may call one.
+                refused = sent.status is not None and 400 <= sent.status < 500
+                reason = "destination_refused" if refused else "sender_failed"
             if reason is None and declared.result:
-                [(answer, carried)] = answers
+                # The service did what it was asked. Nothing below undoes that, so no
+                # failure here may read as one from before the call.
                 try:
+                    [(answer, carried)] = answers
                     result = read_result(
                         declared.result[0],
                         answer,
                         [form for value in carried for form in answer_forms(value)],
                     )
                 except ResultTooLargeError:
-                    reason = "response_too_large"
-                except ResultRefusedError:
+                    reason = (
+                        "response_too_large" if declared.reads_only else "sender_failed"
+                    )
+                except Exception:
                     reason = "sender_failed"
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
