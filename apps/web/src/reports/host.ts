@@ -16,8 +16,10 @@ import {
 } from "@holistics/anfra-sdk/plugins";
 import { api, ApiError, read } from "../api/client";
 import type { Theme } from "../shell/theme";
+import { reportTheme } from "./frame-theme";
 import type { QueryInput } from "@metrics-book/charts/page-filters";
 export type { Plugin };
+export { reportTheme };
 
 export function forbidden(message: string) {
   return new DataAppError({ code: "forbidden", scope: "user", message });
@@ -450,26 +452,6 @@ export function mountReport(
     setTheme(scheme: Theme) {
       doc.documentElement.style.colorScheme = scheme;
       host.setTheme(reportTheme(scheme));
-    },
-  };
-}
-
-export function reportTheme(scheme: Theme) {
-  const styles = getComputedStyle(document.documentElement);
-  const role = (name: string) => styles.getPropertyValue(`--mb-${name}`).trim();
-  return {
-    scheme,
-    tokens: {
-      "color-bg": role("surface"),
-      "color-fg": role("ink"),
-      "color-muted": role("ink-muted"),
-      "color-border": role("border"),
-      "color-accent": role("accent"),
-      "color-bg-sunken": role("sunken"),
-      "color-fg-weak": role("ink-secondary"),
-      "color-danger": role("worse"),
-      "color-hover": role("sunken"),
-      "color-selected": role("accent-soft"),
     },
   };
 }

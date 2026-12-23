@@ -1,0 +1,177 @@
+import { act } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { shellQuery, type Shell } from "../../pages/data";
+import { close, openAt, SHELL } from "../../pages/test-open";
+import { useDialogs } from "../dialog-test";
+import { meQuery } from "../theme";
+import { viewingQuery } from "../viewing";
+import { ownParts } from "./fixture";
+
+/*
+ * The frame of a project's navigation is made for one person, one access, one
+ * view and one script, and ours stands in its place once it has failed
+ * (docs/specs/2026-12-23-parts-and-templates.md, D4).
+ */
+
+const frames = vi.hoisted(() => ({ made: 0, loaded: 0 }));
+vi.mock("./frame", async () => {
+  const { useState } = await import("react");
+  frames.loaded += 1;
+  return {
+    NavFrame: ({ onFail }: { onFail: () => void }) => {
+      const [number] = useState(() => (frames.made += 1));
+      return (
+        <button type="button" data-drawing={number} onClick={onFail}>
+          Drawing
+        </button>
+      );
+    },
+  };
+});
+
+useDialogs();
+let wide = true;
+beforeEach(() => {
+  wide = true;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("1024") && wide,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+});
+afterEach(() => {
+  close();
+  vi.unstubAllGlobals();
+  localStorage.removeItem("mb-nav-template");
+});
+
+const drawing = () =>
+  document.querySelector<HTMLElement>("[data-drawing]")?.dataset["drawing"];
+const shellWith = (parts: Shell["parts"]): Shell => ({
+  ...structuredClone(SHELL),
+  parts,
+});
+const chosen = (parts: Shell["parts"], path = "/") =>
+  openAt(path, (client) => {
+    client.setQueryData(shellQuery.queryKey, shellWith(parts));
+  });
+const change = async (run: () => unknown) => {
+  await act(async () => {
+    run();
+    await Promise.resolve();
+  });
+};
+const person = (client: QueryClient, more: object) => {
+  client.setQueryData(meQuery.queryKey, (me) =>
+    me === undefined ? me : { ...me, ...more },
+  );
+};
+
+it("loads nothing of it for a project without a drawing of its own", async () => {
+  const before = frames.loaded;
+  await chosen({ nav: { template: "side", hide: [], order: [] } });
+  expect(drawing()).toBeUndefined();
+  expect(document.querySelector("[data-nav-frame]")).toBeNull();
+  expect(frames.loaded).toBe(before);
+  expect(localStorage.getItem("mb-nav-template")).toBeNull();
+});
+
+it("makes the frame again for another person, access, view or script, and for nothing else", async () => {
+  const { client } = await chosen(ownParts());
+  await expect.poll(drawing).toBeDefined();
+  let last = drawing();
+  const again = async (run: () => unknown) => {
+    await change(run);
+    await expect.poll(drawing).not.toBe(last);
+    expect(drawing()).toBeDefined();
+    last = drawing();
+  };
+  await change(() => {
+    person(client, { theme: "dark" });
+  });
+  expect(drawing()).toBe(last);
+  await again(() => {
+    person(client, { access_version: "v2" });
+  });
+  await again(() => {
+    person(client, { id: "another" });
+  });
+  await again(() =>
+    client.setQueryData(viewingQuery.queryKey, {
+      actor: { id: "a", name: "Admin", email: "admin@example.com" },
+      target: { id: "t", name: "Target", email: "target@example.com" },
+      remaining_seconds: 600,
+    } as unknown as null),
+  );
+  // The minutes left run down on every check: that is no other view.
+  await change(() =>
+    client.setQueryData(viewingQuery.queryKey, {
+      actor: { id: "a", name: "Admin", email: "admin@example.com" },
+      target: { id: "t", name: "Target", email: "target@example.com" },
+      remaining_seconds: 570,
+    } as unknown as null),
+  );
+  expect(drawing()).toBe(last);
+  await again(() =>
+    client.setQueryData(
+      shellQuery.queryKey,
+      shellWith(ownParts({ code: { text: "1", sha256: "b".repeat(64) } })),
+    ),
+  );
+});
+
+it.each(["side", "top"] as const)(
+  "puts ours at the same place when a drawing at the %s fails, until its script changes",
+  async (place) => {
+    const { client } = await chosen(ownParts({ place }));
+    await expect.poll(drawing).toBeDefined();
+    await change(() => {
+      document.querySelector<HTMLElement>("[data-drawing]")?.click();
+    });
+    expect(drawing()).toBeUndefined();
+    const ours =
+      place === "top" ? "header.top-nav" : "aside[aria-label=Navigation]";
+    await expect
+      .poll(() => document.querySelector(`${ours} [data-settings-link]`))
+      .not.toBeNull();
+    await change(() =>
+      client.setQueryData(
+        shellQuery.queryKey,
+        shellWith(
+          ownParts({ place, code: { text: "2", sha256: "c".repeat(64) } }),
+        ),
+      ),
+    );
+    await expect.poll(drawing).toBeDefined();
+  },
+);
+
+it("draws the account button itself, beside the frame and never in it", async () => {
+  await chosen(ownParts());
+  await expect.poll(drawing).toBeDefined();
+  const column = document.querySelector("aside[aria-label=Navigation]");
+  expect(column?.querySelector("[data-settings-link]")).not.toBeNull();
+  expect(column?.querySelector("[data-help-link]")).toBeNull();
+});
+
+it("makes no frame below 1024 px until the menu is opened", async () => {
+  wide = false;
+  await chosen(ownParts());
+  expect(drawing()).toBeUndefined();
+  const menu = document.querySelector<HTMLElement>(
+    '[aria-label="Open the navigation"]',
+  );
+  await change(() => menu?.click());
+  await expect.poll(drawing).toBeDefined();
+  expect(
+    document.querySelector("dialog [aria-label='Close the navigation']"),
+  ).not.toBeNull();
+});
+
+it("keeps the space it took for the next load", async () => {
+  await chosen(ownParts({ place: "top", size: 72 }));
+  await expect
+    .poll(() => localStorage.getItem("mb-nav-template"))
+    .toBe("own:top:72");
+});

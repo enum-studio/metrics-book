@@ -10,6 +10,7 @@ import type { Brand } from "./brand";
 import { DemoNotice } from "./demo-notice";
 import { Account, SectionNav, SettingsRail } from "./nav";
 import { ShowTabs, useDarkRail, useNavigation } from "./nav-host";
+import type { NavPanel } from "./nav-contract/types";
 import { WORDS } from "./nav-contract/words";
 import { Top } from "./nav-templates/top";
 
@@ -44,19 +45,32 @@ export default function TopNav({ brand }: { brand: Brand }) {
           />
         </ShowTabs>
       </header>
-      {nav.panel !== undefined && (
-        <aside
-          className={`navigation-sidebar panel-column thin-scroll hidden w-64 flex-col overflow-y-auto pt-2 lg:flex ${darkRail ? "dark" : ""}`}
-        >
-          {nav.panel.id === "settings" ? (
-            <SettingsRail compact={false} />
-          ) : (
-            <div className="px-2 pt-2 pb-3">
-              <SectionNav />
-            </div>
-          )}
-        </aside>
-      )}
+      <PanelColumn panel={nav.panel} />
     </>
+  );
+}
+
+/** The open screen's own panel as a column beside the screen. */
+export function PanelColumn({
+  panel,
+  className = "",
+}: {
+  panel: NavPanel | undefined;
+  className?: string;
+}) {
+  const darkRail = useDarkRail();
+  if (panel === undefined) return null;
+  return (
+    <aside
+      className={`navigation-sidebar panel-column thin-scroll hidden w-64 flex-col overflow-y-auto pt-2 lg:flex ${className} ${darkRail ? "dark" : ""}`}
+    >
+      {panel.id === "settings" ? (
+        <SettingsRail compact={false} />
+      ) : (
+        <div className="px-2 pt-2 pb-3">
+          <SectionNav />
+        </div>
+      )}
+    </aside>
   );
 }
