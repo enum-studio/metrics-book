@@ -659,6 +659,9 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
   with `full_refresh`.
 - A failed copy in a project with policy tags leaves the next run no extra flags.
 - A server clock and `TZ` outside UTC change nothing.
+- Column and policy tag lineage run their full set of cases on `duckdb` and on `bigquery`,
+  because BigQuery's SQL is then what decides a tag.
+- A run dataset that a reader was granted on keeps no foreign grant after the core takes it.
 - Each type of D6 with a null, and each refused one, in `mb check` and in the step.
 - `copy.over_limit`, `copy.rows_differ` and a spent daily limit refuse before anything is
   published, the first and the last before a row is read.
