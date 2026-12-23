@@ -1,4 +1,5 @@
 import { PictureChoice } from "../block-image";
+import { FittedTable } from "../column-parts";
 import { DownloadCsv, DownloadText } from "../download-csv";
 import { NoValue } from "../no-value";
 import { Select } from "../../../shell/page";
@@ -1963,88 +1964,92 @@ function SplitTable({
             ? "print-nowrap"
             : undefined;
     const table = (
-      <table
-        className={
-          staticGrouped ? "print-table print:break-inside-avoid" : "print-table"
-        }
-        aria-label={drawing === null ? "Rows" : "Total"}
-      >
-        <thead>
-          <tr>
-            {printed.map((column) => (
-              <th key={column.name} scope="col" className={kept(column)}>
-                {heading(column, declared.indexOf(column))}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {(drawing === null ? shown : []).map((row) => {
-            const path = print === null ? rowPage(row) : null;
-            return (
-              <Fragment key={text(row[key])}>
-                <tr>
-                  {printed.map((column, index) => {
-                    const value = cell(row, column, declared.indexOf(column));
-                    return (
-                      <td key={column.name} className={kept(column)}>
-                        {index === 0 && path !== null
-                          ? rowLink(path, value)
-                          : value}
-                      </td>
-                    );
-                  })}
-                </tr>
-                {partLines(row)?.map((line) =>
-                  "part" in line ? (
-                    <tr key={line.id} className="data-part">
-                      {printed.map((column) => (
-                        <td key={column.name} className={kept(column)}>
-                          {partCell(
-                            row,
-                            line,
-                            column,
-                            declared.indexOf(column),
-                          )}
-                        </td>
-                      ))}
-                    </tr>
-                  ) : (
-                    <tr key={line.note} className="data-note">
-                      <td
-                        colSpan={printed.length}
-                        data-parts-note={line.kind}
-                        data-loading={
-                          (line.kind === "state" && folded.isPending) ||
-                          undefined
-                        }
-                      >
-                        {line.note}
-                      </td>
-                    </tr>
-                  ),
-                )}
-              </Fragment>
-            );
-          })}
-          {totals !== undefined && (
-            <tr data-table-total className="font-semibold">
+      <FittedTable>
+        <table
+          className={
+            staticGrouped
+              ? "print-table print:break-inside-avoid"
+              : "print-table"
+          }
+          aria-label={drawing === null ? "Rows" : "Total"}
+        >
+          <thead>
+            <tr>
               {printed.map((column) => (
-                <td key={column.name} className={kept(column)}>
-                  {total(column, declared.indexOf(column))}
-                </td>
+                <th key={column.name} scope="col" className={kept(column)}>
+                  {heading(column, declared.indexOf(column))}
+                </th>
               ))}
             </tr>
-          )}
-          {drawing === null && leftOut !== undefined && (
-            <tr className="data-note">
-              <td colSpan={printed.length} data-parts-left>
-                {leftOut}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {(drawing === null ? shown : []).map((row) => {
+              const path = print === null ? rowPage(row) : null;
+              return (
+                <Fragment key={text(row[key])}>
+                  <tr>
+                    {printed.map((column, index) => {
+                      const value = cell(row, column, declared.indexOf(column));
+                      return (
+                        <td key={column.name} className={kept(column)}>
+                          {index === 0 && path !== null
+                            ? rowLink(path, value)
+                            : value}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                  {partLines(row)?.map((line) =>
+                    "part" in line ? (
+                      <tr key={line.id} className="data-part">
+                        {printed.map((column) => (
+                          <td key={column.name} className={kept(column)}>
+                            {partCell(
+                              row,
+                              line,
+                              column,
+                              declared.indexOf(column),
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ) : (
+                      <tr key={line.note} className="data-note">
+                        <td
+                          colSpan={printed.length}
+                          data-parts-note={line.kind}
+                          data-loading={
+                            (line.kind === "state" && folded.isPending) ||
+                            undefined
+                          }
+                        >
+                          {line.note}
+                        </td>
+                      </tr>
+                    ),
+                  )}
+                </Fragment>
+              );
+            })}
+            {totals !== undefined && (
+              <tr data-table-total className="font-semibold">
+                {printed.map((column) => (
+                  <td key={column.name} className={kept(column)}>
+                    {total(column, declared.indexOf(column))}
+                  </td>
+                ))}
+              </tr>
+            )}
+            {drawing === null && leftOut !== undefined && (
+              <tr className="data-note">
+                <td colSpan={printed.length} data-parts-left>
+                  {leftOut}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </FittedTable>
     );
     // A drawing stands where the rows would, over the same Total row.
     if (drawing !== null)

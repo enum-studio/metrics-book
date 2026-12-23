@@ -32,7 +32,9 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                   <div data-block="trend" hidden>Hidden block</div>
                   <div data-block="table"><p data-table-dates>All dates</p>
                     <table><thead><tr>
-                    <th>Country</th><th>Total</th><th>Actions</th></tr></thead>
+                    <th>Country</th><th><span class="data-heading">Total</span>
+                    <span class="data-heading-text" hidden>Total</span></th>
+                    <th>Actions</th></tr></thead>
                     <tbody><tr><td>Denmark</td><td>12.30</td>
                     <td class="data-actions">Edit</td></tr></tbody></table>
                     <button>Next</button><a download
