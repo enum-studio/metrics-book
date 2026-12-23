@@ -21,6 +21,9 @@ desktop's, and of it only where the parts stand).
   written there. `start` stands left, `end` right, and `middle` between them
   where all of it fits, else on a line of its own. A row with nothing to show
   takes no line.
+- Below 640 the filters and the saved views are one strip, edge to edge, that
+  scrolls sideways, wherever their row stands. `scroll: wrap` does not wrap them
+  there.
 - The row `filters` stands in is the filters' bar, unless the title stands
   there too: every other part of that row is in the bar. The reset button stays
   with the chips, and freshness that closes a `middle` group ends the bar.

@@ -518,9 +518,8 @@ export default function PageScreen() {
     ) : undefined;
   // The filters' bar in the box of its row, with what else the row puts in it.
   const controls = (row: DrawnRow | undefined, slots: BarSlots) => {
-    // Below 640 the filters and the saved views are one sideways strip, unless
-    // the layout wraps them; wider, they wrap unless it scrolls them.
-    const wraps = width === "phone" && row?.sideways === false;
+    // Below 640 the filters and the saved views are one sideways strip wherever
+    // the layout puts them; wider, they wrap unless it scrolls them.
     // From 640 the wrapper is no box of its own, so the bar is the row's.
     const onBox = width === "phone";
     const barRow =
@@ -530,11 +529,7 @@ export default function PageScreen() {
     return (
       <div
         {...movable}
-        className={[
-          "page-controls",
-          !wraps && "edge-strip",
-          onBox && row?.classes,
-        ]
+        className={["page-controls", "edge-strip", onBox && row?.classes]
           .filter(Boolean)
           .join(" ")}
         data-mb-row={onBox ? row?.name : undefined}

@@ -346,15 +346,19 @@
     padding-block: 0;
   }
 
-  /* The strip paints to both edges, including when the controls fit. */
-  .page-controls:has(> [data-dashboard-filters]) {
+  /* The strip paints to both edges, including when the controls fit: first on
+     the page, or wherever a layout's rows put it under the title and tabs. */
+  .page-controls:has(> [data-dashboard-filters]),
+  :is([data-dashboard-heading], .fill-bar)
+    ~ .page-controls:has(> .page-filters) {
     margin-block: 0 var(--space-3);
     padding-block: var(--space-2);
     border-block-end: 1px solid var(--mb-border);
     background: var(--mb-surface);
   }
 
-  .page-controls > [data-dashboard-filters] {
+  .page-controls > [data-dashboard-filters],
+  :is([data-dashboard-heading], .fill-bar) ~ .page-controls > .page-filters {
     border-block-end: 0;
   }
 }

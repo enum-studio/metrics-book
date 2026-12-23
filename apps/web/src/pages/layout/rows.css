@@ -156,3 +156,24 @@
   display: block;
   min-inline-size: 0;
 }
+
+/* On a phone the filters are the same strip wherever a layout puts them. Beside
+   the title, their group takes a line of its own, the strip the window's width,
+   and so does a bar on a page that scrolls. The core's fill bar already does. */
+@media (width < 640px) {
+  [data-mb-group]:has(> .page-controls > .page-filters) {
+    float: none;
+    inline-size: auto;
+    margin-inline: 0;
+    clear: both;
+  }
+
+  [data-mb-group] > .page-controls:has(> .page-filters) {
+    flex: 0 0 calc(100% + 2 * var(--sheet-pad-x, 0px));
+    max-inline-size: none;
+  }
+
+  .fill-bar:has(.page-filters):not(.fill-page > .fill-bar) {
+    margin-inline: calc(var(--sheet-pad-x, 0px) * -1);
+  }
+}

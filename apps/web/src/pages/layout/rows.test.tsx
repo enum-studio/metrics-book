@@ -51,3 +51,20 @@ it("draws each width's rows, and again as the window is resized", async () => {
     expect(filtersFirst()).toBe(first);
   }
 });
+
+it("keeps the filters one sideways strip on a phone, though the row says wrap", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: 375 < Number(/width < (\d+)px/u.exec(query)?.[1] ?? 0),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const page = moved();
+  for (const row of page.layout_definition.widths.phone.top)
+    row.scroll = "wrap";
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, page);
+  });
+  expect(
+    document.querySelector("fieldset")?.parentElement?.className,
+  ).toContain("edge-strip");
+});
