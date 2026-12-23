@@ -11,7 +11,6 @@ sections:
   - title: Sales and pricing
     blocks:
       - kpi_tiles:
-          title: Full price and markdowns
           about:
             - question: How much of what we sell goes at full price?
             - question: How hard are we marking prices down?
@@ -23,7 +22,6 @@ sections:
             - share_of_net_sales_at_full_price
             - markdown_rate
       - kpi_tiles:
-          title: Returns by country
           about:
             - question: Which country sends back the largest share of its items?
           breakdown: country

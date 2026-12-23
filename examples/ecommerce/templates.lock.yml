@@ -36,10 +36,10 @@ templates:
       pages/operations/deliveries.yml: 5e067dcc7604fd17fb271855fae0614994f99f6e7764a9897298d066a9a610e7
       pages/operations/follow-ups.yml: 749dc2301cea9328c838dea25297bc21164dbf8730135a56be838cb0dfb54f95
       pages/operations/orders.yml: 7317f1017a9f68c060c12e2c1c66c41b22a4f0cf4c627a3b9472be5dfdd49d79
-      pages/operations/performance.yml: c8e9f2de64dc78e0e1b686d872e94539adf396c954377baaf6f9b6c754a3e104
+      pages/operations/performance.yml: 2387fd92e8254ffc5350c520f3a508bfea3b7668dcb6a6ff9787d152204147d2
       pages/products/[product].yml: 5591a1501b87d2dfa8368233292bf31907108c9b396eac545c304946190c87fb
       pages/products/inventory.yml: 36b7a876a2a615d296fe00cdbe09803e5485b31b8430e62f69766a367cfac1ea
-      pages/products/merchandising.yml: 41500375dcd98cc59a6ea82e9a424d5b0a6cbdc7a905ce2a65130243d799acd5
+      pages/products/merchandising.yml: 12e27e182a5d42f87fff594a8fdb3897e427feaadcadf3f118534b278b46c549
       pages/products/overview.yml: 14e62ad0e027a16463fefc9671b1e84e9a2f4b5ee377240e1829155e71d2d75e
       pages/products/reorder.yml: a41eff34f863bf0c6f4860be656959a1f183f5f997547d024c92506e7c37d5be
       pipelines/sample_ecommerce/README.md: e99b928e15675400398c775a982ec1f6475d7e9d467ec97744d98888c0dbae2b

@@ -11,7 +11,6 @@ sections:
   - title: Delivery and returns
     blocks:
       - kpi_tiles:
-          title: Shipping and delivery
           about:
             - question: Do orders arrive by the promised day?
             - question: Is a bigger share of deliveries failing than last year?
@@ -22,7 +21,6 @@ sections:
             - failed_delivery_rate
             - median_time_to_ship_in_hours
       - kpi_tiles:
-          title: Items sent back
           about:
             - question: How many of the items we sell come back?
             - question: Are returns going up compared with last year?

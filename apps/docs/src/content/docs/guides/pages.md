@@ -119,7 +119,7 @@ Nothing is required by default, and a project without these keys still passes. `
 | `pages.block_about_missing` | a block leaves out a section that is asked for. It refuses for a `required` section |
 | `pages.block_question_repeated` | two blocks of the project hold the same question, ignoring case and punctuation |
 | `pages.block_title_repeated` | two blocks of a page share a `title` |
-| `pages.block_title_missing` | a section holds several data blocks and one has no `title` |
+| `pages.block_title_missing` | a section holds several data blocks and one has no `title`. `kpi_tiles` blocks that share one row take none: the section's title names them, and a title would start a row of its own |
 | `pages.block_question_stale` | what a block shows changed since the merge base with `main`, and its questions did not: its metrics, datasets, columns, table rows or map points |
 | `pages.block_questions_not_compared` | that comparison could not be made, as in a shallow checkout |
 
