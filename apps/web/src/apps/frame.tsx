@@ -1,0 +1,237 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { pastArrival } from "../reports/calls";
+import { Loading } from "../shell/states";
+import { shownTheme, useShownTheme } from "../shell/theme";
+import { openBridge, type Bridge } from "./bridge";
+import { appCalls } from "./calls";
+import type { ShellApp } from "./contract";
+import { tokenCall, type TokenFailure } from "./token";
+
+/** A page that is quick to answer never flashes a loading line. */
+const LOADING_AFTER_MS = 300;
+/** No hello for this long, and the app is not answering. */
+export const SILENT_AFTER_MS = 10_000;
+
+/**
+ * What the frame may do (D11). `allow-same-origin` gives the app its own
+ * origin, never ours: `drawableOrigin` has checked that they differ. It may not
+ * move this window, nor fill the screen.
+ */
+export const SANDBOX =
+  "allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox";
+
+/** Draws what it holds once a moment has passed. */
+export function Later({ children }: { children: ReactNode }) {
+  const [due, setDue] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDue(true);
+    }, LOADING_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
+  return due ? children : null;
+}
+
+export function NotAnswering({
+  label,
+  onRetry,
+}: {
+  label: string;
+  onRetry: () => void;
+}) {
+  return (
+    <section
+      role="alert"
+      className="flex max-w-(--measure) flex-col items-start gap-2 py-6"
+    >
+      <h2 className="section-title">{label} isn't answering</h2>
+      <p className="text-ink-secondary">
+        The app runs on its own server, and no answer came from it. Everything
+        else in here works as usual.
+      </p>
+      <button type="button" className="mb-button mt-1" onClick={onRetry}>
+        Try again
+      </button>
+    </section>
+  );
+}
+
+export type FrameEvents = {
+  onTitle: (title: string) => void;
+  onPath: (address: string) => void;
+  onUnsaved: (unsaved: boolean) => void;
+  onNotice: (text: string) => void;
+  onOpen: (page: string) => void;
+  /** The api says the person holds something else than the screen was told. */
+  onPermissions: () => void;
+  onFailure: (failure: TokenFailure) => void;
+};
+
+/**
+ * One opening of an app: its frame, its port and its visit. Whoever draws it
+ * gives it a key of the person, the declaration and the attempt, so a change
+ * in any of them is a new frame and never a new `src` in the old one.
+ */
+export function AppFrame({
+  app: declared,
+  person,
+  address,
+  onRetry,
+  ...events
+}: {
+  app: ShellApp;
+  person: string;
+  /** The path and query inside the app, already judged (address.ts). */
+  address: string;
+  onRetry: () => void;
+} & FrameEvents) {
+  const [phase, setPhase] = useState<"waiting" | "open" | "silent">("waiting");
+  // What this opening was given: a new menu that says the same is no new app.
+  const [app] = useState(declared);
+  // The address the frame opened at. Later ones go over the port.
+  const [src] = useState(() => app.origin + address);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const bridge = useRef<Bridge>(undefined);
+  /** The address the app is at, as it or the shell last said. */
+  const known = useRef(address);
+  const latest = useRef({ address, events });
+  useLayoutEffect(() => {
+    latest.current = { address, events };
+  });
+
+  // Before the frame's first script can run.
+  useLayoutEffect(() => {
+    let held: readonly string[] = app.permissions;
+    const tell = () => latest.current.events;
+    const fresh = () => {
+      tell().onTitle("");
+      tell().onUnsaved(false);
+    };
+    const opened = openBridge({
+      view: () => frame.current?.contentWindow,
+      origin: app.origin,
+      hello: () => {
+        known.current = latest.current.address;
+        return {
+          theme: shownTheme(),
+          language: document.documentElement.lang,
+          path: known.current,
+          permissions: held,
+        };
+      },
+      calls: appCalls({
+        app,
+        permissions: () => held,
+        arrived: pastArrival(),
+        onOpen: (page) => {
+          tell().onOpen(page);
+        },
+        onTitle: (title) => {
+          tell().onTitle(title);
+        },
+        onPath: (next) => {
+          known.current = next;
+          tell().onPath(next);
+        },
+        onUnsaved: (unsaved) => {
+          tell().onUnsaved(unsaved);
+        },
+        onNotice: (text) => {
+          tell().onNotice(text);
+        },
+        token: tokenCall({
+          name: app.name,
+          person,
+          origin: app.origin,
+          visit: crypto.randomUUID(),
+          onPermissions: (now) => {
+            if (
+              now.length === held.length &&
+              now.every((name) => held.includes(name))
+            )
+              return;
+            held = now;
+            opened.send("permissions", now);
+            tell().onPermissions();
+          },
+          onFailure: (failure) => {
+            tell().onFailure(failure);
+          },
+        }),
+      }),
+      // Another document: what the one before it said of itself is gone.
+      onOpen: () => {
+        fresh();
+        setPhase("open");
+      },
+      onClose: () => {
+        fresh();
+        setPhase("waiting");
+      },
+    });
+    bridge.current = opened;
+    return () => {
+      bridge.current = undefined;
+      opened.close();
+    };
+  }, [app, person]);
+
+  useEffect(() => {
+    if (phase !== "waiting") return;
+    const timer = setTimeout(() => {
+      setPhase("silent");
+    }, SILENT_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [phase]);
+
+  const theme = useShownTheme();
+  useEffect(() => {
+    bridge.current?.send("theme", theme);
+  }, [theme]);
+  // The person moved with the shell; where the app moved itself, it knows.
+  useEffect(() => {
+    if (known.current === address) return;
+    known.current = address;
+    bridge.current?.send("path", address);
+  }, [address]);
+
+  return (
+    <>
+      <iframe
+        ref={frame}
+        className="app-frame"
+        title={app.label}
+        sandbox={SANDBOX}
+        allow="clipboard-write"
+        referrerPolicy="strict-origin"
+        data-silent={phase === "silent" ? "" : undefined}
+        src={src}
+        onLoad={() => {
+          bridge.current?.loaded();
+        }}
+      />
+      {phase === "waiting" && (
+        <Later>
+          <div className="app-cover">
+            <Loading what={app.label} />
+          </div>
+        </Later>
+      )}
+      {phase === "silent" && (
+        <div className="app-cover">
+          <NotAnswering label={app.label} onRetry={onRetry} />
+        </div>
+      )}
+    </>
+  );
+}

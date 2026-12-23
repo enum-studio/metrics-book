@@ -318,6 +318,16 @@ const pageRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/page")),
 });
 
+/**
+ * An app on its own origin, in a frame. `$` is the path inside the app; the
+ * screen reads it, and the query, as the address has them (apps/address.ts).
+ */
+const appRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "apps/$app/$",
+  component: lazyRouteComponent(() => import("./apps/page")),
+});
+
 const goalsRoute = createRoute({
   getParentRoute: () => wideRoute,
   path: "goals",
@@ -515,6 +525,7 @@ export const routeTree = rootRoute.addChildren([
     wideRoute.addChildren([pageRoute, goalsRoute, ...bookScreens]),
     treeRoute.addChildren(treeScreens),
     reportRoute,
+    appRoute,
   ]),
 ]);
 

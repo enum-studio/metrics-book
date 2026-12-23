@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { pagesOf } from "../apps/contract";
 import { isGuidePage, shellQuery, type ShellPage } from "../pages/data";
 import "./command-menu.css";
 import { useSideCollapsed } from "./nav";
@@ -62,7 +63,9 @@ export function useShellPages(): ShellPage[] {
   const { data: shell } = useQuery(shellQuery);
   const ui = uiOf(shell);
   return (shell?.groups ?? []).flatMap((group) =>
-    group.pages.filter((page) => group.book === true || entryOn(ui, page)),
+    pagesOf(group.pages).filter(
+      (page) => group.book === true || entryOn(ui, page),
+    ),
   );
 }
 

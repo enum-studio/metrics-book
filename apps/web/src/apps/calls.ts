@@ -1,0 +1,154 @@
+import { entityPagePath } from "../pages/filters";
+import { pageOpener, readRecords, record } from "../reports/calls";
+import { forbidden } from "../reports/host";
+import { appAddress } from "./address";
+import { bucket, CallRefused, type Call } from "./bridge";
+import type { ShellApp } from "./contract";
+
+/** The longest title and notice the shell draws; more is cut. */
+export const MAX_TITLE = 120;
+export const MAX_NOTICE = 200;
+
+/** Marks that turn the direction of the text around them, or draw nothing. */
+const UNSEEN =
+  /[\p{Cc}\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/gu;
+
+/**
+ * A string of the app's as one line of plain text. React draws it as text, so
+ * markup shows as it is written; what is left to do is keep it from reordering
+ * the shell's own words, breaking the line or running on.
+ */
+export function plainText(value: unknown, max: number): string {
+  if (typeof value !== "string") throw forbidden("Pass a text");
+  // Cut before the work: a text of megabytes costs what a short one does.
+  const line = value
+    .slice(0, max * 8)
+    .replace(UNSEEN, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const letters = Array.from(line);
+  return letters.length > max ? `${letters.slice(0, max - 1).join("")}…` : line;
+}
+
+/** Calls the contract names and a later version answers. */
+const LATER = [
+  "action",
+  "actions",
+  "sent",
+  "read",
+  "recordList",
+  "format",
+  "change",
+  "metricName",
+] as const;
+
+const notYet: Call = () => {
+  throw new CallRefused(
+    "not_available",
+    "This call is not available yet in this version of Metrics Book.",
+  );
+};
+
+/**
+ * What an app's page may ask of the shell. The app's file decides what is
+ * listed; the frame only names it. The names are an HTML app's
+ * (reports/calls.ts), and so are the rules where both have the call.
+ */
+export function appCalls({
+  app,
+  permissions,
+  arrived,
+  onOpen,
+  onTitle,
+  onPath,
+  onUnsaved,
+  onNotice,
+  token,
+}: {
+  app: Pick<ShellApp, "labels" | "pages" | "records">;
+  /** What the person holds now. */
+  permissions: () => readonly string[];
+  /** Whether the click that opened the app has lapsed (`pastArrival`). */
+  arrived: () => boolean;
+  /** Opens a page of the project by its path. */
+  onOpen: (page: string) => void;
+  onTitle: (title: string) => void;
+  onPath: (address: string) => void;
+  onUnsaved: (unsaved: boolean) => void;
+  onNotice: (text: string) => void;
+  token: Call;
+}): Readonly<Record<string, Call>> {
+  const openPage = pageOpener(
+    undefined,
+    (page) => {
+      onOpen(page);
+      return Promise.resolve();
+    },
+    app.pages,
+    "app",
+    arrived,
+  );
+  // Safari throws after 100 changes of the address in 30 seconds.
+  const mayMove = bucket(20, 2);
+  const mayNotify = bucket(5, 0.5);
+  return {
+    can(name) {
+      if (typeof name !== "string" || !Object.hasOwn(app.labels, name))
+        throw forbidden("This permission is not declared for this app");
+      return permissions().includes(name);
+    },
+    title(text) {
+      onTitle(plainText(text, MAX_TITLE));
+    },
+    path(value) {
+      const address = appAddress(value);
+      if (address === null)
+        throw forbidden("Pass a path inside this app, such as /orders/17");
+      if (!mayMove())
+        throw new CallRefused(
+          "too_many_calls",
+          "The address changes too often. Send it when the person moves.",
+        );
+      onPath(address);
+    },
+    unsaved(value) {
+      if (typeof value !== "boolean") throw forbidden("Pass true or false");
+      onUnsaved(value);
+    },
+    notice(text) {
+      const line = plainText(text, MAX_NOTICE);
+      if (line === "") throw forbidden("Pass a text");
+      if (!mayNotify())
+        throw new CallRefused("too_many_calls", "Too many notices at once.");
+      onNotice(line);
+    },
+    open(request) {
+      // A listed page that is no entity's has no key: `mb.open(null, "stock")`.
+      const plain =
+        record(request) &&
+        typeof request.page === "string" &&
+        entityPagePath(request.page, "") === request.page;
+      return openPage(plain ? { key: "-", page: request.page } : request);
+    },
+    async records(request, signal) {
+      const answer = await readRecords(app.records, request, signal, () =>
+        forbidden("This record type is not declared for this app"),
+      );
+      return {
+        ...answer,
+        // A narrow holds values of the warehouse as this person may see them.
+        // They would reach another origin, where a tagged one must arrive
+        // masked (D7), and only the api can tell which that is.
+        records: answer.records.map((each) =>
+          Object.fromEntries(
+            Object.entries(each).filter(
+              ([field]) => field !== "narrow" && field !== "masked_fields",
+            ),
+          ),
+        ),
+      };
+    },
+    token,
+    ...Object.fromEntries(LATER.map((name) => [name, notYet])),
+  };
+}

@@ -1,0 +1,439 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api, ApiError } from "../api/client";
+import { shellQuery, type Shell } from "../pages/data";
+import { close, openAt, SHELL } from "../pages/test-open";
+import { useDialogs } from "../shell/dialog-test";
+import { meQuery } from "../shell/theme";
+import { viewingQuery } from "../shell/viewing";
+import { CONTRACT } from "./bridge";
+import type { ShellApp } from "./contract";
+import { AppFrame, SILENT_AFTER_MS } from "./frame";
+
+useDialogs();
+
+const ORIGIN = "https://purchasing.example.com";
+const APP: ShellApp = {
+  name: "purchasing",
+  label: "Purchasing",
+  origin: ORIGIN,
+  version: "v1",
+  screens: [
+    { name: "orders", label: "Purchase orders", icon: null, path: "/orders" },
+    { name: "suppliers", label: "Suppliers", icon: null, path: "/suppliers" },
+  ],
+  permissions: ["see_orders"],
+  labels: { see_orders: "See orders", edit_orders: "Change orders" },
+  actions: [],
+  records: [],
+  pages: [],
+  opens: {},
+};
+const shellWith = (app: Partial<ShellApp> = {}): Shell => ({
+  ...SHELL,
+  groups: [
+    ...SHELL.groups,
+    {
+      name: "Supply",
+      pages: APP.screens.map(({ name, label, icon, path }) => ({
+        app: APP.name,
+        screen: name,
+        label,
+        icon,
+        path,
+      })),
+    },
+  ],
+  apps: [{ ...APP, ...app }],
+});
+const withApp = (client: QueryClient) => {
+  client.setQueryData(shellQuery.queryKey, shellWith());
+};
+
+const stop: (() => void)[] = [];
+beforeEach(() => {
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: false },
+  });
+});
+afterEach(() => {
+  for (const each of stop.splice(0)) each();
+  close();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  Reflect.deleteProperty(navigator, "userActivation");
+});
+
+const frame = () =>
+  document.querySelector<HTMLIFrameElement>("iframe.app-frame");
+const main = () => document.querySelector("#main")?.textContent ?? "";
+const heading = () => document.querySelector("#main h1")?.textContent;
+
+/** The app's page says hello and gets its port, as its SDK does. */
+function greet() {
+  const view = frame()?.contentWindow;
+  if (view == null) throw new Error("No frame");
+  let port: MessagePort | undefined;
+  let message: unknown;
+  vi.spyOn(view, "postMessage").mockImplementation(
+    (...sent: readonly unknown[]) => {
+      message = sent[0];
+      port = (sent[2] as MessagePort[])[0];
+    },
+  );
+  act(() => {
+    dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: view,
+        origin: ORIGIN,
+        data: { type: "mb.hello", contract: CONTRACT },
+      }),
+    );
+  });
+  const given = port;
+  if (given === undefined) throw new Error("No port");
+  stop.push(() => {
+    given.close();
+  });
+  const heard: Record<string, unknown>[] = [];
+  given.onmessage = ({ data }: MessageEvent<Record<string, unknown>>) => {
+    heard.push(data);
+  };
+  let id = 0;
+  return {
+    message,
+    heard,
+    ask: async (call: string, args?: unknown) => {
+      id += 1;
+      const mine = id;
+      await act(async () => {
+        given.postMessage({ id: mine, call, args });
+        await vi.waitFor(() => {
+          expect(heard.some((each) => each.id === mine)).toBe(true);
+        });
+      });
+      return heard.find((each) => each.id === mine);
+    },
+  };
+}
+
+it("draws the app in a frame that may not move the window or fill the screen", async () => {
+  await openAt("/apps/purchasing/orders?size=1.0", withApp);
+  expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/orders?size=1.0`);
+  expect(frame()?.getAttribute("sandbox")).toBe(
+    "allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox",
+  );
+  expect(frame()?.getAttribute("allow")).toBe("clipboard-write");
+  expect(frame()?.getAttribute("referrerpolicy")).toBe("strict-origin");
+  expect(frame()?.title).toBe("Purchasing");
+  expect(greet().message).toEqual({
+    type: "mb.port",
+    contract: "trial-1",
+    theme: "light",
+    language: document.documentElement.lang,
+    path: "/orders?size=1.0",
+    permissions: ["see_orders"],
+  });
+});
+
+it("lists the app's screens in the sidebar and marks the open one", async () => {
+  await openAt("/apps/purchasing/orders/17", withApp);
+  const links = [...document.querySelectorAll("aside a[href^='/apps/']")].map(
+    (link) => [
+      link.textContent,
+      link.getAttribute("href"),
+      link.getAttribute("aria-current"),
+    ],
+  );
+  expect(links).toEqual([
+    ["Purchase orders", "/apps/purchasing/orders", "page"],
+    ["Suppliers", "/apps/purchasing/suppliers", null],
+  ]);
+});
+
+it("keeps the frame between the app's screens and tells it the path", async () => {
+  const { router } = await openAt("/apps/purchasing/orders", withApp);
+  const first = frame();
+  const app = greet();
+  await act(async () => {
+    await router.navigate({
+      to: "/apps/$app/$",
+      params: { app: "purchasing", _splat: "suppliers" },
+    });
+  });
+  expect(frame()).toBe(first);
+  expect(first?.getAttribute("src")).toBe(`${ORIGIN}/orders`);
+  await vi.waitFor(() => {
+    expect(app.heard).toEqual([{ event: "path", value: "/suppliers" }]);
+  });
+  // The app moves itself: the address follows, and it is not told its own news.
+  await app.ask("path", "/suppliers/9?tab=1.0");
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(router.history.location.href).toBe(
+        "/apps/purchasing/suppliers/9?tab=1.0",
+      );
+    });
+  });
+  expect(app.heard.filter(({ event }) => event === "path")).toHaveLength(1);
+  expect(frame()).toBe(first);
+});
+
+it("moves nothing for an app the person has left", async () => {
+  const { router } = await openAt("/apps/purchasing/orders", withApp);
+  const app = greet();
+  router.history.push("/settings");
+  await app.ask("path", "/orders/17").catch(() => undefined);
+  expect(router.history.location.pathname).toBe("/settings");
+});
+
+it("keeps the app's own name beside any title, as text", async () => {
+  await openAt("/apps/purchasing/orders", withApp);
+  const app = greet();
+  await app.ask("title", "<img src=x onerror=alert(1)> Metrics Book sign-in");
+  expect(heading()).toBe(
+    "Purchasing / <img src=x onerror=alert(1)> Metrics Book sign-in",
+  );
+  expect(document.querySelector("#main h1 img")).toBeNull();
+  const bar = document.querySelector("header");
+  expect(bar?.querySelector("[data-topbar-section]")?.textContent).toBe(
+    "Purchasing",
+  );
+  expect(bar?.querySelector("[data-topbar-title]")?.textContent).toContain(
+    "<img src=x",
+  );
+  await app.ask("notice", "<b>Order saved</b>");
+  expect(document.querySelector(".command-notice")?.textContent).toBe(
+    "Purchasing: <b>Order saved</b>",
+  );
+});
+
+it("throws the frame away for a new version, and says what was lost", async () => {
+  const { client } = await openAt("/apps/purchasing/orders", withApp);
+  const first = frame();
+  const app = greet();
+  await app.ask("title", "Order 17");
+  await app.ask("unsaved", true);
+  act(() => {
+    client.setQueryData(
+      shellQuery.queryKey,
+      shellWith({ version: "v2", permissions: [] }),
+    );
+  });
+  expect(first?.isConnected).toBe(false);
+  expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/orders`);
+  expect(heading()).toBe("Purchasing");
+  expect(document.querySelector(".command-notice")?.textContent).toContain(
+    "without the changes you had not saved",
+  );
+});
+
+it("throws the frame away for another person", async () => {
+  const { client } = await openAt("/apps/purchasing/orders", withApp);
+  const first = frame();
+  act(() => {
+    client.setQueryData(meQuery.queryKey, (me) => me && { ...me, id: "other" });
+  });
+  expect(first?.isConnected).toBe(false);
+  expect(frame()).not.toBeNull();
+});
+
+it("never draws an app while viewing as someone, nor for a visitor", async () => {
+  await openAt("/apps/purchasing/orders", (client) => {
+    withApp(client);
+    client.setQueryData(viewingQuery.queryKey, {
+      actor: { id: "a", name: "A", email: "a@example.com" },
+      target: { id: "b", name: "B", email: "b@example.com" },
+      remaining_seconds: 600,
+    } as never);
+  });
+  expect(frame()).toBeNull();
+  expect(heading()).toBe("Apps stay closed while you impersonate someone");
+  close();
+  await openAt("/apps/purchasing/orders", (client) => {
+    withApp(client);
+    client.setQueryData(
+      meQuery.queryKey,
+      (me) => me && { ...me, kind: "anonymous" as const },
+    );
+  });
+  expect(frame()).toBeNull();
+  expect(heading()).toBe("You can't open this app");
+});
+
+it("waits until it is known that the browser views as nobody", async () => {
+  await openAt("/apps/purchasing/orders", (client) => {
+    withApp(client);
+    vi.spyOn(api, "GET").mockReturnValue(new Promise(() => undefined) as never);
+    client.removeQueries({ queryKey: viewingQuery.queryKey });
+  });
+  expect(frame()).toBeNull();
+});
+
+it("says the same of an app that is not there and one the person may not open", async () => {
+  await openAt("/apps/purchasing/orders");
+  const words = main();
+  expect(heading()).toBe("You can't open this app");
+  expect(words).toContain("access to the app purchasing");
+  close();
+  await openAt("/apps/payroll/orders", withApp);
+  expect(main()).toBe(words.replace("purchasing", "payroll"));
+  expect(frame()).toBeNull();
+});
+
+it("opens no address that could leave the app, and no app on our own host", async () => {
+  await openAt("/apps/purchasing/orders%2f..%2f..%2fadmin", withApp);
+  expect(frame()).toBeNull();
+  expect(heading()).toBe("Page not found");
+  close();
+  await openAt("/apps/purchasing/orders", (client) => {
+    client.setQueryData(
+      shellQuery.queryKey,
+      shellWith({ origin: `https://${location.hostname}:8443` }),
+    );
+  });
+  expect(frame()).toBeNull();
+  expect(heading()).toBe("Purchasing can't be opened safely");
+});
+
+it("reloads the menu once when a token is refused, then says so", async () => {
+  await openAt("/apps/purchasing/orders", withApp);
+  const first = frame();
+  // Only the view as someone else is read here: there is none.
+  vi.spyOn(api, "GET").mockResolvedValue({
+    data: null,
+    response: new Response(),
+  } as never);
+  const post = vi
+    .spyOn(api, "POST")
+    .mockRejectedValue(new ApiError(409, "app_changed", "The app changed."));
+  const ask = () => {
+    const app = greet();
+    void app.ask("token").catch(() => undefined);
+  };
+  ask();
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(first?.isConnected).toBe(false);
+      expect(frame()).not.toBeNull();
+    });
+  });
+  ask();
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(frame()).toBeNull();
+    });
+  });
+  const asked = (post.mock.calls as unknown[][]).map(([path]) => path);
+  expect(asked.filter((path) => path === "/api/v1/apps/{name}/token")).toEqual([
+    "/api/v1/apps/{name}/token",
+    "/api/v1/apps/{name}/token",
+  ]);
+  expect(document.querySelector("#main [role=alert]")?.textContent).toContain(
+    "Purchasing isn't answering",
+  );
+  act(() => {
+    document
+      .querySelector<HTMLButtonElement>("#main [role=alert] button")
+      ?.click();
+  });
+  expect(frame()).not.toBeNull();
+});
+
+it("asks before leaving what the app has not saved", async () => {
+  const { router } = await openAt("/apps/purchasing/orders", withApp);
+  const app = greet();
+  await app.ask("unsaved", true);
+  const leave = async () => {
+    await act(async () => {
+      void router.navigate({ to: "/settings" });
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector("dialog[aria-label^=Leave]"),
+        ).not.toBeNull();
+      });
+    });
+    return [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "dialog[aria-label^=Leave] button",
+      ),
+    ];
+  };
+  const named = (buttons: HTMLButtonElement[], name: string) =>
+    buttons.find(({ textContent }) => textContent === name);
+  const asked = await leave();
+  expect(document.activeElement?.textContent).toBe("Stay");
+  await act(async () => {
+    named(asked, "Stay")?.click();
+    await Promise.resolve();
+  });
+  expect(router.history.location.pathname).toBe("/apps/purchasing/orders");
+  const again = await leave();
+  await act(async () => {
+    named(again, "Leave")?.click();
+    await vi.waitFor(() => {
+      expect(router.history.location.pathname).toBe("/settings");
+    });
+  });
+});
+
+it("says it is loading after a moment and that the app is silent after ten seconds, and still takes a late hello", () => {
+  vi.useFakeTimers();
+  const place = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(place);
+  stop.push(() => {
+    act(() => {
+      root.unmount();
+    });
+  });
+  const onRetry = vi.fn();
+  const heard = vi.fn();
+  act(() => {
+    root.render(
+      <AppFrame
+        app={APP}
+        person="p-1"
+        address="/orders"
+        onRetry={onRetry}
+        onTitle={heard}
+        onPath={heard}
+        onUnsaved={heard}
+        onNotice={heard}
+        onOpen={heard}
+        onPermissions={heard}
+        onFailure={heard}
+      />,
+    );
+  });
+  const wait = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+  expect(place.textContent).toBe("");
+  wait(300);
+  expect(place.textContent).toBe("Loading Purchasing");
+  wait(SILENT_AFTER_MS);
+  expect(place.querySelector("[role=alert]")?.textContent).toContain(
+    "Purchasing isn't answering",
+  );
+  expect(frame()?.hasAttribute("data-silent")).toBe(true);
+  act(() => {
+    place.querySelector("button")?.click();
+  });
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  greet();
+  expect(place.textContent).toBe("");
+  // The frame moved to a page that says nothing: the wait starts again.
+  act(() => {
+    frame()?.dispatchEvent(new Event("load"));
+  });
+  act(() => {
+    frame()?.dispatchEvent(new Event("load"));
+  });
+  wait(300);
+  expect(place.textContent).toBe("Loading Purchasing");
+});

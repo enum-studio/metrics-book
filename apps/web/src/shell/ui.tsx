@@ -42,11 +42,12 @@ export const useSectionOn = (section: Section) => sectionOn(useUi(), section);
 
 /**
  * Whether a shell group's entry has a screen to open: Goals needs the goals
- * section, every other page the pages section. Lists of shell entries keep
- * only these, as the sidebar does.
+ * section, an app's screen the apps section, every other page the pages
+ * section. Lists of shell entries keep only these, as the sidebar does.
  */
 export function entryOn(ui: Ui, entry: { app?: string }) {
-  return sectionOn(ui, entry.app === "goals" ? "goals" : "pages");
+  if (entry.app === undefined) return sectionOn(ui, "pages");
+  return pathOn(ui, entry.app === "goals" ? "/goals" : "/apps");
 }
 
 /** The section a path belongs to: its first segment, and the home for "/". */

@@ -9,6 +9,7 @@ import {
   CircleDollarSign,
   Filter,
   LayoutDashboard,
+  LayoutGrid,
   Minus,
   Package,
   Repeat2,
@@ -33,6 +34,12 @@ import {
   useParams,
 } from "@tanstack/react-router";
 import { ownHomeQuery } from "../api/curation";
+import {
+  appHref,
+  entryCurrent,
+  isAppEntry,
+  type ShellAppEntry,
+} from "../apps/contract";
 import type { OwnHome } from "../home/data";
 import { metricQuery } from "../catalog/values/queries";
 import { brandQuery } from "../shell/brand";
@@ -92,6 +99,50 @@ export function pageIcon({ path, kind, icon }: ShellPage) {
     routeIcons.get(parts.at(-1) ?? "") ??
     routeIcons.get(parts[0] ?? "") ??
     LayoutDashboard
+  );
+}
+
+/** An app's icon as its file names it, else one that says it is an app. */
+export const appIcon = ({ icon }: ShellAppEntry) =>
+  (icon === null ? undefined : shellIcons.get(icon)) ?? LayoutGrid;
+
+/** One screen of an app: the app draws it, so it has no tabs and no badge. */
+function AppRow({
+  entry,
+  compact,
+}: {
+  entry: ShellAppEntry;
+  compact: boolean;
+}) {
+  const Icon = appIcon(entry);
+  const address = useLocation({ select: (location) => location.pathname });
+  const apps = useQuery(shellQuery).data?.apps;
+  const screens = apps?.find(({ name }) => name === entry.app)?.screens ?? [];
+  const current = entryCurrent(entry, screens, address.replace(/\/$/u, ""));
+  return (
+    <li className="flex items-center">
+      <Link
+        to="/apps/$app/$"
+        params={{ app: entry.app, _splat: entry.path.slice(1) }}
+        // Hovering a page reads it ahead; nothing of an app is asked before it opens.
+        preload={false}
+        title={compact ? entry.label : undefined}
+        className={`${NAV_ROW} flex-1 ${compact ? "justify-center" : "nav-item"}`}
+        aria-current={current === undefined ? undefined : "page"}
+        activeOptions={{ exact: true }}
+        activeProps={{}}
+      >
+        <Icon
+          size={16}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          className="shrink-0"
+        />
+        <span className={compact ? "sr-only" : "min-w-0 flex-1 truncate"}>
+          {entry.label}
+        </span>
+      </Link>
+    </li>
   );
 }
 
@@ -245,6 +296,14 @@ function PageGroup({
       >
         {expanded &&
           group.pages.map((page, index) => {
+            if (isAppEntry(page))
+              return (
+                <AppRow
+                  key={`app:${page.app}/${page.screen ?? ""}`}
+                  entry={page}
+                  compact={compact}
+                />
+              );
             if (page.app === "goals")
               return (
                 <li key="app:goals" className="flex items-center">
@@ -396,6 +455,7 @@ export type TeamDestination =
   | { to: "/"; search: { team?: string } }
   | { to: "/saved" }
   | { to: "/goals" }
+  | { to: "/apps/$app/$"; params: { app: string; _splat: string } }
   | {
       to: "/pages/$";
       params: { _splat: string };
@@ -450,10 +510,13 @@ export function teamDestination({
         group.teams === undefined ||
         group.teams.includes(team)) &&
       group.pages.some((page) =>
-        page.app === "goals"
-          ? address === "/goals"
-          : here(page.path) ||
-            page.subpages.some((subpage) => here(subpage.path)),
+        isAppEntry(page)
+          ? address === appHref(page.app, "/") ||
+            address.startsWith(`${appHref(page.app, "/")}/`)
+          : page.app === "goals"
+            ? address === "/goals"
+            : here(page.path) ||
+              page.subpages.some((subpage) => here(subpage.path)),
       ),
   );
   if (belongs) return undefined;
@@ -464,6 +527,11 @@ export function teamDestination({
     return { to: "/", search: { team } };
   const first = groups.find((group) => group.teams?.includes(team))?.pages[0];
   if (first === undefined) return undefined;
+  if (isAppEntry(first))
+    return {
+      to: "/apps/$app/$",
+      params: { app: first.app, _splat: first.path.slice(1) },
+    };
   if (first.app === "goals") return { to: "/goals" };
   return {
     to: "/pages/$",

@@ -1,5 +1,6 @@
 import { icons } from "lucide-react";
 import { describe, expect, it } from "vitest";
+import type { Shell } from "../../pages/data";
 import { pageIcon } from "../../pages/rail";
 import { KINDS } from "../../space/order";
 import { RESOURCE_SECTIONS } from "../section";
@@ -10,7 +11,7 @@ import {
   ROUTE_ICONS,
   SAVED_ICONS,
 } from "./icons";
-import { appEntry, navObject, type NavShell } from "./nav-object";
+import { appEntry, navObject } from "./nav-object";
 import { ARIA_CURRENT } from "./types";
 
 const find = (id: string, more: Parameters<typeof input>[0] = {}) =>
@@ -136,7 +137,7 @@ describe("navObject", () => {
   it("prefers the team the home's address names, and only there", () => {
     const team = (more: Parameters<typeof input>[0]) =>
       navObject(input(more)).team;
-    const shell: NavShell = {
+    const shell: Shell = {
       ...SHELL,
       groups: [
         ...SHELL.groups,
@@ -162,7 +163,7 @@ describe("navObject", () => {
   });
 
   it("gives no two rows one id, whatever a project names its own", () => {
-    const shell: NavShell = {
+    const shell: Shell = {
       ...SHELL,
       groups: [
         ...[
@@ -187,7 +188,7 @@ describe("navObject", () => {
     expect(all).toContain("core:resources");
   });
 
-  it("takes app entries from a made-up shell answer", () => {
+  it("takes app entries from the shell's answer", () => {
     const counts = {
       "app:purchasing/orders": count(3, "orders to approve"),
     };
@@ -201,14 +202,15 @@ describe("navObject", () => {
     });
     expect(
       appEntry(
-        { kind: "app", app: "a b", screen: "c", title: "C", icon: null },
+        { app: "a", screen: null, label: "C", icon: "no-such", path: "/" },
         input(),
       ),
     ).toEqual({
-      id: "app:a b/c",
+      id: "app:a",
       kind: "app",
       label: "C",
-      href: "/apps/a%20b/c",
+      icon: "layout-grid",
+      href: "/apps/a",
     });
   });
 
@@ -230,14 +232,14 @@ describe("navObject", () => {
   });
 
   it("names no team for a group that holds only an app a visitor cannot open", () => {
-    const shell: NavShell = {
+    const shell: Shell = {
       ...SHELL,
       groups: [
         {
           name: "Buying",
           teams: ["buying"],
           pages: [
-            { kind: "app", app: "p", screen: "o", title: "O", icon: null },
+            { app: "p", screen: "o", label: "O", icon: null, path: "/o" },
           ],
         },
       ],
@@ -246,7 +248,7 @@ describe("navObject", () => {
   });
 
   it("leaves out what a section that is off would open", () => {
-    const off = (...sections: NavShell["ui"]["sections"]["off"]) => ({
+    const off = (...sections: Shell["ui"]["sections"]["off"]) => ({
       shell: {
         ...SHELL,
         ui: { ...SHELL.ui, sections: { off: sections } },

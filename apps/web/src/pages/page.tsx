@@ -61,6 +61,7 @@ import {
   refreshRead,
   takeReadAhead,
 } from "./page-read";
+import { pagesOf } from "../apps/contract";
 import { endLastView, keepLastView, whenIdle } from "./last-view";
 import { watchPageTiming } from "./page-timing";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
@@ -82,7 +83,7 @@ const route = getRouteApi("/shell/wide/pages/$");
 function firstUnder(path: string, shell: Shell | undefined) {
   const folder = `${path.replace(/\/+$/u, "")}/`;
   return shell?.groups
-    .flatMap(({ pages }) => pages)
+    .flatMap(({ pages }) => pagesOf(pages))
     .flatMap((page) => [page, ...page.subpages])
     .find((page) => page.path.startsWith(folder) && !page.path.includes("["))
     ?.path;

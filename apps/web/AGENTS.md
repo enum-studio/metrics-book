@@ -48,6 +48,7 @@ own:
 | `src/catalog/policy-tags/`                          | `/catalog/policy-tags`, `/catalog/policy-tags/{name}`                                                     | none: built after phase 8 |
 | `src/search/`                                       | `/search`                                                                                                 | 15                        |
 | `src/reports/`                                      | `/reports`, `/reports/{path}`                                                                             | 16                        |
+| `src/apps/`                                         | `/apps/{app}/{path}`, an app on its own origin                                                            | apps spec, D11 to D13     |
 | None: the api renders them, in `apps/api/src/auth/` | `/sign-in`, `/consent`, `/device`                                                                         | 17                        |
 | `src/settings/`, `src/admin/` but `src/admin/ops/`  | `/settings/connections`, `/admin/access`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit` | 18                        |
 | `src/admin/ops/`                                    | `/admin/ops`                                                                                              | 19                        |
@@ -91,6 +92,10 @@ of the latest completed chain whose steps all passed. Dates are shown in UTC.
   account (sign-out, a view's start or end) calls `forgetKept()`.
 - No `dangerouslySetInnerHTML`, no inline script, no inline `style`
   attribute the CSP would refuse. Reports run in anfra's sandboxed frame.
+- An app's page (`src/apps/`) is another site in a frame. It reaches us only over
+  the port of `bridge.ts`; a new call goes in `calls.ts`, checked against the
+  app's declaration, with its refusal in `calls_security_test.ts`. Its token
+  never enters the query cache, an address or a log.
 - Each screen has its empty, loading, error and refusal states
   (`src/shell/states.tsx`), with a component test for each.
 - A technical name reads as words on screen: `sentence` and `readable` in
