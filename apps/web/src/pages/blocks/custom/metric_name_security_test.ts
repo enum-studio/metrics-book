@@ -203,6 +203,22 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
         .toBeDefined();
       return { page, said, inner, name: inner.locator("#a") };
     };
+    // The page puts its stop before a drawing once it hears that the drawing has
+    // a use for keys, a moment after the script has run. Tab counts as the
+    // reader's way in only from there, so no Tab is pressed before it stands.
+    const stopStands = (page: Page) =>
+      expect
+        .poll(async () => {
+          const stops = await Promise.all(
+            page
+              .frames()
+              .map((frame) =>
+                frame.locator('[aria-label^="Drawing. Press Tab"]').count(),
+              ),
+          );
+          return stops.reduce((all, one) => all + one, 0);
+        })
+        .toBe(1);
     const card = (page: Page) => page.locator(".hint-panel");
     const focused = (page: Page) =>
       page.evaluate(() =>
@@ -264,6 +280,7 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     // The keyboard: Tab into the drawing shows the words, Enter opens the card
     // with the focus in it, Tab reaches the link, Escape goes back to the name.
     const keys = await open({ script: "names" });
+    await stopStands(keys.page);
     for (let tab = 0; tab < 8; tab++) {
       await keys.page.keyboard.press("Tab");
       if (
@@ -391,6 +408,7 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
       { script: "saving", declared: true },
       { ready: "drawn made: saving" },
     );
+    await stopStands(saving.page);
     for (let tab = 0; tab < 8; tab++) {
       await saving.page.keyboard.press("Tab");
       if (
@@ -507,6 +525,7 @@ it("opens a metric's words under a drawn name, a card on a press, never over a d
     // The keyboard is never held: Enter on the name, Tab, Enter at once opens
     // the link (Enter on a link is a click with no count).
     const fast = await open({ script: "names" });
+    await stopStands(fast.page);
     for (let tries = 0; tries < 6; tries++) {
       await fast.page.keyboard.press("Tab");
       if (
