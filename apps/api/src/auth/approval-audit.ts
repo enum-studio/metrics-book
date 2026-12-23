@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import type { BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -28,9 +27,12 @@ type Asked = { clientId: string; scopes: string };
  *
  * The row is written before the answer takes effect, as a revocation's is. If
  * it cannot be written, the answer is refused with 503 and nothing changes: no
- * consent, no code, no session on the device code. So this plugin stands before
- * the ones that act on an answer (auth.ts). The row says what the person
+ * consent, no code, no session on the device code. The row says what the person
  * answered; the provider can still refuse the request after it.
+ *
+ * Its place among the plugins matters (oauth.ts). It stands after the provider,
+ * whose own hook refuses a query it did not sign before this one reads it, and
+ * before the guard that puts the approving session on a device code.
  *
  * An answer to a request that was never put to this person (an unsigned or
  * expired query, another person's device code, one already answered) records
@@ -52,13 +54,10 @@ export function approvalAudit(deps: {
             const session = await getSessionFromCtx(context);
             if (session === null) return;
             const { user } = session;
-            const consented = async (): Promise<Asked | null> => {
+            const consented = (): Asked | null => {
+              // The provider's hook has checked its signature and its expiry.
               const signed = field(context.body, "oauth_query");
-              if (
-                typeof signed !== "string" ||
-                !(await verifyOAuthQueryParams(signed, context.context.secret))
-              )
-                return null;
+              if (typeof signed !== "string") return null;
               const query = new URLSearchParams(signed);
               const clientId = query.get("client_id");
               return clientId === null

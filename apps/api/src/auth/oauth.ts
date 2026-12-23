@@ -187,6 +187,8 @@ export type OAuthDeps = {
   access: ProjectAccess;
   /** Time between device-grant polls; set only by test stacks (auth.ts). */
   devicePollInterval?: `${number}s`;
+  /** Records each answer to a client that asks to connect (approval-audit.ts). */
+  approvalAudit: BetterAuthPlugin;
 };
 
 /**
@@ -271,6 +273,9 @@ export function oauthPlugins(deps: OAuthDeps) {
         },
       }),
     ),
+    // After the provider, whose hook refuses a query it did not sign, and
+    // before deviceGuards, which writes the approving session on the code.
+    deps.approvalAudit,
     ...(deps.anonymous
       ? []
       : [

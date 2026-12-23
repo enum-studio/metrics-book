@@ -366,8 +366,6 @@ export function createAuth(deps: AuthDeps) {
             }),
           ]
         : []),
-      // Before the plugins that act on a person's answer to a client.
-      approvalAudit({ pool: deps.deadlinePool, audit: deps.audit }),
       ...oauthPlugins({
         anonymous: deps.anonymous !== undefined && deps.anonymous !== null,
         baseUrl: deps.baseUrl,
@@ -378,6 +376,10 @@ export function createAuth(deps: AuthDeps) {
         deadlinePool: deps.deadlinePool,
         access: deps.access,
         devicePollInterval: deps.devicePollInterval,
+        approvalAudit: approvalAudit({
+          pool: deps.deadlinePool,
+          audit: deps.audit,
+        }),
       }),
       // A declared app ends its own grant (RFC 7009); no other client does here.
       appRevocation({
