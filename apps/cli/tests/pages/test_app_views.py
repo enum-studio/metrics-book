@@ -98,9 +98,15 @@ def test_the_build_keeps_the_block_and_fills_its_height(project: Path) -> None:
 def test_a_view_that_takes_the_period_keeps_the_pages_date_control(
     project: Path,
 ) -> None:
-    write_page(project, block("purchasing.filtered"), filters=["period", "country"])
-    assert findings(project) == []
-    assert compiled_page(project)["filters"] == ["period", "country"]
+    # Beside a drawing that sets its own days, only the view can read the period.
+    (project / "blocks").mkdir(exist_ok=True)
+    (project / "blocks/own_days.js").write_text("document.body.append('x');\n")
+    own = {"custom": {"script": "own_days", "datasets": ["sales"], "period": False}}
+    listed = ["period", "country"]
+    write_page(project, own, block("purchasing.filtered"), filters=listed)
+    assert compiled_page(project)["filters"] == listed
+    write_page(project, own, block(), filters=listed)
+    assert compiled_page(project)["filters"] == ["country"]
 
 
 def test_a_view_of_one_stands_on_that_entitys_page(project: Path) -> None:
