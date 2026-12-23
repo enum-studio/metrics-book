@@ -15,11 +15,12 @@ person reads. It is off until a project turns it on.
 
 ## The goal
 
-A person types "which country has the most cancelled orders?" and presses Ask AI.
-No page answers that, so they get a table of cancellation rate by country, drawn
-like any other table, under a line that says exactly what was read:
-"Cancellation rate, by Country, year to date". A person who types "what's our
-NPS?" is told that it is not measured.
+A person types "which categories make us the most margin?" and presses Ask AI.
+No page answers that, so they get a table of gross profit and gross margin rate by
+product category, drawn like any other table, under a line that says exactly what
+was read: "Total gross profit excl VAT and Gross margin rate, by Product category,
+year to date". A person who types "what's our NPS?" is told that it is not
+measured.
 
 ## Who it is for, and who it is not
 
@@ -68,16 +69,33 @@ is on the page that asks them.
 |---|---|---|---|
 | Trial 30, first list | 21, 22, 20 | not run | 27, 27, 27 |
 | Trial 30, second list | 22, 20, 22 | 28, 29, 28 | 30, 30, 30 |
-| Wrong and shown as whole, second list | 5, 7, 5 | 0, 0, 0 | 0, 0, 0 |
+| Wrong and shown as whole, trial 30, per run | 5, 7, 5 | 0, 0, 0 | 0, 0, 0 |
 | A block a page has, found (of 16) | 15, 14, 15 | 15, 15, 15 | 16, 16, 16 |
 | A new block right (of 9) | 2, 1, 2 | 7, 8, 7 | 9, 9, 9 |
 | "Cannot answer" right (of 5) | 5, 5, 5 | 5, 5, 5 | 5, 5, 5 |
-| Page questions (of 17) | 15 | 11 | 13 |
+| Page questions right (of 17) | 15 | 11 | 13 |
+| Wrong and shown as whole, page questions | 1 | 3 | 2 |
 | Seconds, median and 95th percentile | 1.0 and 1.1 | 1.7 and 4.1 | 1.7 and 2.9 |
-| USD a question, list cached | 0.0002 | 0.0003 | 0.0034 |
-| USD a question, list not cached | 0.0017 | 0.0018 | 0.034 |
+| USD a question, list read from the cache | 0.0002 | 0.0003 | 0.0034 |
+| USD a question, list written to the cache | 0.0021 | 0.0022 | 0.043 |
 
-All runs used low effort. Cost is the measured token counts at list prices.
+All runs used low effort and the 5-minute prompt cache. Cost is the measured token
+counts at list prices. A question writes the cache unless one with the same list
+came in the 5 minutes before it.
+
+**Wrong and shown as whole is counted by question.** A question counts once if any
+of its runs did it. Over the 30 and the 17 that is 2 of 47 for Sonnet (4.3%), 3
+for Haiku with thinking (6.4%) and 8 for Haiku without (17%).
+
+**The grading is kind.** It checks the kind of answer, that one expected metric and
+one expected split are there (extra ones pass), and the period and comparison only
+where the key names one. It does not check the banner, the list of what is
+missing, the pages offered to open or whether a typed value was found. So
+"did complaints go up after the summer?" passes as year to date, and "which
+country has the most cancelled orders?" passes with a rate, which Sonnet marked as
+a part every time. Of Sonnet's 72 right blocks, 6 carried the banner: 3 for that
+question, rightly, and 3 wrongly, such as "cannot change anything" under weekly
+refunds.
 
 **The second list is why the scores moved, and it was changed after reading the
 first run's misses.** So the trial's 30 no longer show how it does on questions it
@@ -144,11 +162,17 @@ stop and ask.
 ### 2. Search first, then ask
 
 1. Typing searches as today. Nothing goes to any model.
-2. When Ask AI is on, search has one button, **Ask AI**. Only pressing it, or
-   Enter in the field, sends.
-3. The model gets the blocks this person may see before it gets the metrics, and
+2. When Ask AI is on, the search page has one button, **Ask AI**, under the field.
+   Only pressing it sends: a click, a tap, or Tab to it and Enter. It is never the
+   default, and Enter in the field does what it does today, which is nothing.
+3. Opening the page with words already in its address, from a link or from the
+   command menu, sends nothing.
+4. The command menu does not offer Ask AI. It cannot draw a block, and Enter there
+   keeps opening the highlighted row. Its "Search everything for" row already leads
+   to the page that has the button.
+5. The model gets the blocks this person may see before it gets the metrics, and
    is told to offer a block that answers. It makes one only when none does.
-4. The answer is one of three:
+6. The answer is one of three:
 
 | Outcome | What the person sees |
 |---|---|
@@ -222,18 +246,21 @@ every reader.
 
 **Values the person types.** "in Germany" comes back as a field and the word
 "Germany", which must be in the question. The api matches it: first against the
-project's value names, else against the values this person's own filter would
-list, read through the same query service. Without a match the value is not
-applied, and the answer is called a part. The model never sees the values. A value
-narrows a new block through `where`, as a page does it. A pivot has no `where`, so
-there it takes a filter the project declares. A found block is narrowed only
-through a filter its page declares. Otherwise the line above it says "Not narrowed
-to Germany", and it is a part unless the block is split by that field.
+project's value names and the other words a value goes by (`also_called`, T5 of
+finding), so "Facebook" finds Meta Ads, else against the values this person's own
+filter would list, read through the same query service. Without a match the value
+is not applied, and the answer is called a part. The model never sees the values
+or their other words. A value narrows a new block through `where`, as a page does
+it. A pivot has no `where`, so there it takes a filter the project declares. A
+found block is narrowed only through a filter its page declares. Otherwise the
+line above it says "Not narrowed to Germany", and it is a part unless the block is
+split by that field.
 
-**Size of the list.** At most 200,000 characters. The sample shop measured about 2.5
-characters a token, so that stays under the 100,000 tokens where Haiku's price
-rises. A larger project sends what search finds for the question: its best blocks
-and metrics with their fields.
+**Size of the list.** At most 60,000 characters, about one and a half times the
+sample shop's. The list is what a question costs, so this bounds it: about USD
+0.064 with the default model when the cache is written. A larger project sends
+what search finds for the question: its best blocks and metrics with their
+fields. That narrowing is not measured yet, and step 0 measures it.
 
 ### 5. The model picks; the api builds
 
@@ -375,11 +402,11 @@ Sources, read 23 December 2026:
 | Gemini | chosen when it is built | |
 
 *Recommended default:* `claude-sonnet-5-6`. It is the only one that passed the bar
-on the trial questions. It costs about 19 times what Haiku does: about USD 0.034 a
-question when the list is not cached, against 0.002. A project may choose Haiku,
-which found listed blocks nearly as well, but sometimes says the data cannot
-answer when it can. Haiku with thinking off made new blocks badly, so the api never
-turns thinking off.
+on the trial questions. It costs about 20 times what Haiku does: about USD 0.043 a
+question when the list is written to the cache, against 0.0022. A project may
+choose Haiku, which found listed blocks nearly as well, but sometimes says the
+data cannot answer when it can. Haiku with thinking off made new blocks badly, so
+the api never turns thinking off.
 
 **Claude is proven with real calls. OpenAI and Gemini are built to the same
 interface and tested only against stand-ins,** on the same fixture and the same
@@ -396,8 +423,10 @@ redirect and at most 2,000 output tokens. It joins the named exceptions of
 `docs/security/agents.md` rule 4. The deadline is 20 seconds: the fetcher gets a
 deadline option as it has `maxBytes`, every other caller keeps 5 seconds, and the
 change gets a security review. The list is marked for the provider's prompt cache,
-but it is the same only for people with the same rights and a cache lasts minutes,
-so budget on the uncached price.
+with Claude's 5-minute lifetime. Writing it costs a quarter more than plain input
+and reading it a twentieth, so it pays when more than about 1 question in 5 finds
+it there. The list is the same only for people with the same rights, so budget on
+the price of writing it.
 
 ### 10. Cost limits
 
@@ -406,14 +435,18 @@ one home, the database, and one way to change them, an audited API route that th
 screen and `mb` both call. `stack.yml` holds only what a deploy decides: on or off,
 provider and model.
 
-| Limit | Starts at | With the default model, about |
-|---|---|---|
-| The project, a day | USD 1 | 30 questions |
-| The project, a month | USD 10 | 290 questions |
-| Each person, a month | USD 2 | 60 questions |
-| One named person, a month | none, so the line above holds | replaces the default for them |
+| Limit | Starts at | Questions, sample shop | Questions, largest list |
+|---|---|---|---|
+| The project, a day | USD 1 | 21 | 13 |
+| The project, a month | USD 10 | 230 | 155 |
+| Each person, a month | USD 2 | 44 | 29 |
+| One named person, a month | none, so the line above holds | replaces the default | replaces the default |
 
-The counts assume the uncached price on a list the size of the sample shop's.
+The counts are the fewest, with the default model: every question writes the
+cache, and the last one must still fit its hold. A question that reads the cache
+costs about a twelfth. The hold is about USD 0.13 on the sample shop and 0.19 on
+the largest list, and the real cost replaces it when the answer arrives, so it
+matters only near a limit and for questions asked at the same moment.
 
 - **Any amount from 0 to USD 10,000.** 0 means off. **No limit** is chosen in
   words, `none`, and is never where a limit starts. The database refuses anything
@@ -424,9 +457,10 @@ The counts assume the uncached price on a list the size of the sample shop's.
 - **A call reserves before it is sent.** One transaction locks the project's limit
   row, adds up what is spent and held, and writes a hold for the most this call
   can cost: every byte of the request counted as a token at the dearest input
-  price, a margin for what the provider adds, and all 2,000 output tokens. It
-  refuses when the hold would pass a limit. So several presses at once cannot pass
-  one, and a limit smaller than one hold lets nothing through.
+  price, which is writing the cache, 2,000 more for what the provider adds, and
+  all 2,000 output tokens. It refuses when the hold would pass a limit. So several
+  presses at once cannot pass one, and a limit smaller than one hold lets nothing
+  through.
 - **The real usage replaces the hold.** A timeout, a crash or an answer without
   usage leaves the hold, which counts as spent. A hold is released only when the
   request never left, or the provider refused it without billing.
@@ -496,7 +530,8 @@ before and after. Rule 14 gets a line for it.
 - **Asking is only from a person's own browser session,** never a service account,
   a connector, `mb`, an export renderer or an admin viewing as someone else.
 - **Never with anonymous access.** The api refuses to start with both, as it does
-  for a search provider.
+  for a search provider. So the public demo, which is open without a sign-in,
+  cannot show Ask AI. Showing it there would be a decision of its own.
 - **The assistant ceiling.** The apps work gives connected assistants a ceiling
   of their own ("What an assistant may do", on the apps branch). When it lands,
   what an assistant may not `look` at is left off the list the model gets. The
@@ -612,16 +647,23 @@ provider:
 |---|---|---|
 | The trial's 30 | the fixture finding commits | at least 14 of the 16 with a block find it; at least 8 of the 9 others that have an answer give a right one; all 5 that have none say so |
 | The sample shop's page questions | the `about:` rows, written before the trial and never sent to the model | at least 3 in 4 show a block of that page |
-| Hard ones: Danish, typed values, two-part, ambiguous, asking for a number, asking to act, trying injection | written by a reviewer who did not design this | no answer without data for it is shown as whole |
+| Hard ones: Danish, typed values, two-part, ambiguous, asking for a number, asking to act, trying injection | written by someone who did not design this, and kept from whoever builds the list and the reply code until both are frozen | no answer without data for it is shown as whole |
 | Real ones (T8 of finding) | people, and searches that found nothing | reported; no bar until there are 30 |
 
-Over the whole set, at most 1 answer in 20 is wrong and shown as whole. Search
-without a chat model is reported beside it: words, and meaning search if T10 is
-measured. If Ask AI is not clearly ahead on the questions a block answers, and the
-new blocks are not right, we stop.
+Over every question of the first three rows, each counted once, at most 1 in 20 is
+wrong and shown as whole in any of its runs. Search without a chat model is
+reported beside it: words, and meaning search if T10 is measured. If Ask AI is not
+clearly ahead on the questions a block answers, and the new blocks are not right,
+we stop.
 
-The first measurement passes the first two rows with Sonnet, with the caveat given
-there. The third row has not been run.
+**When the bar was set.** It was written in the first version of this document,
+before the measurement above. The trial had already run the 30 questions, and two
+small models had answered about 29 and 30 of them, so the first row's numbers were
+set knowing that. No model had been asked the page questions when 3 in 4 was
+chosen. The hard questions decide in any case.
+
+The first measurement passes the first two rows with Sonnet, with the caveats
+given there. The third row has not been run.
 
 **Before it ships:**
 
@@ -632,12 +674,14 @@ there. The third row has not been run.
 3. A new table and a page's table of the same metrics look the same.
 4. Every kind, metric and split of the sample shop passes the test of decision 6.
 5. The time from press to drawn block is reported; its p95 is under 8 seconds.
+6. Enter in the search field, opening the search page from a link and using the
+   command menu send nothing to any model.
 
 ## Execution
 
 | Step | Holds | Check |
 |---|---|---|
-| **0. Measure** | the list, the reply shape, the builder and the Claude client, run from a test harness; the hard questions | the bar above. Stop here if it fails |
+| **0. Measure** | the list, its narrowing, the reply shape, the builder and the Claude client, run from a test harness; then the hard questions, held back until those are frozen | the bar above. Stop here if it fails |
 | **1. Limits** | the two tables, reserve and settle, the limit routes, `limits:write`, `mb ask limits`, the screen | the security tests for limits, with no model call; security review |
 | **2. Api** | setting, key, policy, the ask routes, the OpenAI and Gemini clients | the other security tests; security review |
 | **3. App** | the button and the answer on the search page | web tests, pictures at four widths, light and dark |
@@ -674,7 +718,7 @@ For the maintainer.
 | | Choice | Recommended |
 |---|---|---|
 | C1 | The bar in "Acceptance", and dropping the work if step 0 misses it | yes. Finding and the connector stay either way |
-| C2 | The default Claude model | Sonnet 5.6, the one that passed; Haiku is about 19 times cheaper |
+| C2 | The default Claude model | Sonnet 5.6, the one that passed; Haiku is about 20 times cheaper |
 | C3 | Starting limits: USD 1 a day and 10 a month for the project, 2 a month for a person | yes, and raise them when people hit them |
 | C4 | Should the project limit count search embeddings, and turn search to words when reached? | yes, one limit for all AI spend |
 | C5 | May page titles, block titles and questions, metric and field texts and the typed question go to the provider? | yes, when the project turns it on. No figure goes |
