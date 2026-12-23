@@ -15279,8 +15279,9 @@ Residual risks:
 - An app that is taken over can put up to 10,000 lines of its own text in the lists of people who
   may open it, under its own name, and learns the names of those people.
 - Such an app can also send each of those people 20 lines of its own text a day by email or Slack,
-  under its label, 2,000 in all. A title with `://` or `www.` is refused, but a mail client may still
-  turn a bare name such as `example.com` into a link. The messages share a queue with digests and
+  under its label, 2,000 in all. A title with `://` or `www.` is refused, and a mail holds it with a
+  zero-width space after each dot before a letter, so a bare `example.com` is no link; Slack is sent
+  `parse: none`. Both rest on how the clients read text. The messages share a queue with digests and
   question events, which can wait behind that day's 2,000. A person can turn the
   work's messages off, and removing the app's file ends them at the next deploy.
 - A burst of one app's sets can make other calls about apps' work, a person's own list of what

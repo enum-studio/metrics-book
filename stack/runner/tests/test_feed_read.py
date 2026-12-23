@@ -138,8 +138,14 @@ def test_null_is_a_value_and_a_column_left_out_is_not(read: Read) -> None:
     assert read(page([order("1", supplier=None, total=None)])).rows == 1
     row = order("1")
     del row["supplier"]
-    with pytest.raises(FeedError, match=r"feeds\.column_missing: column supplier"):
-        read(page([row]))
+    with pytest.raises(
+        FeedError, match=r"feeds\.column_missing: column supplier"
+    ) as at:
+        read(page([order("2"), row]))
+    # Which column, which row, and what to send instead.
+    assert "send null" in str(at.value)
+    assert "(page 1, row 2)" in str(at.value)
+    assert at.value.detail == {"column": "supplier", "page": 1, "row": 2}
 
 
 def test_the_last_of_a_key_wins_across_pages(read: Read, tmp_path: Path) -> None:

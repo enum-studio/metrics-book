@@ -255,6 +255,17 @@ def _group(group: object, names: ValueNames) -> str:
     return json.dumps(shown, ensure_ascii=False)
 
 
+# A dot before a letter, where a mail client may read a domain: the ideographic and
+# full width ones too, whatever stands before (a letter may be written in two parts).
+DOMAIN_DOT = re.compile(r"[.\u3002\uff0e\uff61](?=[^\W\d_])")
+
+
+def unlinked(written: str) -> str:
+    """An app's words for a mail: a zero-width space after such a dot, so no client
+    makes a link of `example.com`. It reads the same."""
+    return DOMAIN_DOT.sub("\\g<0>\u200b", written)
+
+
 def message(
     items: Sequence[Mapping[str, object]],
     base_url: str,
@@ -303,8 +314,10 @@ def message(
                 f"Sent to {cell(item['routed_to'])}",
             ]
         elif work:
-            # The app's own text, under its label in the project's file.
-            lines = [cell(item["label"]), cell(item["title"])]
+            # The app's own text, under its label in the project's file. Slack is
+            # told not to link (parse none); a mail client is not asked.
+            title = str(item["title"])
+            lines = [cell(item["label"]), cell(title if slack else unlinked(title))]
             if item["due"] is not None:
                 lines.append(f"Due {cell(item['due'])}")
         else:

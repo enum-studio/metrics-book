@@ -507,7 +507,8 @@ in each person's own settings, and its removal everywhere when it is done.
   takes only attributes the app's file lists, all together at most 2 KiB. The core works it out when it shows it: someone who joins
   the team sees what waits, and someone who left does not.
 - **`open`** names one of the app's own entries, never an address.
-- **The title** is plain text, at most 140 characters, without `://` or `www.`, always beside
+- **The title** is plain text, at most 140 characters, without `://` or `www.`, written into a
+  mail so that no client links a domain in it (and into Slack with linking off), always beside
   the app's name,
   and is shown, counted and sent only to a person who holds the permission
   of the entry it opens and the permission of the screen its `work` entry names.
