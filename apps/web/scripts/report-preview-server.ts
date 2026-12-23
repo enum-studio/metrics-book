@@ -125,10 +125,29 @@ ${filler("Dashboard introduction", 100)}${filler("Order history", 65)}  - title:
               label: Ordered on
 `,
     );
-    // A statement without a label prints the key its page was opened for.
+    // A statement without a label prints the key its page was opened for. No
+    // value of the sample shop holds a slash or a percent sign, so the orders'
+    // traffic source gets both here, before anfra reads it: a key rows do have.
+    const orders = join(
+      folder,
+      "semantic/models/templates/ecommerce/orders_base/fct_orders_base__orders.model.aml",
+    );
+    const source = "definition: @sql {{ #SOURCE.landing_utm_source }};;";
+    const model = readFileSync(orders, "utf8");
+    if (model.split(source).length !== 2)
+      throw new Error(
+        "The orders model defines landing_utm_source another way",
+      );
+    writeFileSync(
+      orders,
+      model.replace(
+        source,
+        "definition: @sql {{ #SOURCE.landing_utm_source }} || ' 50% 1/2';;",
+      ),
+    );
     mkdirSync(join(folder, "pages/key_probe"), { recursive: true });
     writeFileSync(
-      join(folder, "pages/key_probe/[product].yml"),
+      join(folder, "pages/key_probe/[landing_utm_source].yml"),
       `page: Key probe
 filters:
   - period
@@ -142,6 +161,8 @@ sections:
       - table:
           rows: fct_orders_base__orders.order
           columns:
+            - dimension: landing_utm_source
+              label: Source
             - metric: total_net_sales_excl_vat
               label: Net sales
 `,
