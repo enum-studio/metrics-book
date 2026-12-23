@@ -182,12 +182,13 @@ export function ActionDrawer({
   const unit = counted && unitOf(counted.name);
   const act =
     counted !== undefined && amount && unit !== null
-      ? `${label} ${figure(Number(amount), unit)}`
+      ? // The dot of the title: without it "order 900" reads as a number.
+        `${label} · ${figure(Number(amount), unit)}`
       : label;
 
   const sendId =
     write.data?.status === "pending" ? write.data.send_id : undefined;
-  // The services it goes to, by the connections its file declares.
+  // The services it goes to, by the labels of the connections its file declares.
   const { target } = action;
   const services = new Intl.ListFormat("en-GB").format(
     ("connections" in target
@@ -195,7 +196,7 @@ export function ActionDrawer({
       : "connection" in target
         ? [target.connection]
         : []
-    ).map((name) => sentence(name)),
+    ).map((name) => action.services?.[name] ?? sentence(name)),
   );
   const send = useQuery({
     ...actionSendQuery(sendId ?? ""),
@@ -231,17 +232,11 @@ export function ActionDrawer({
             ? sentence(value)
             : value,
     ]);
-    // Only a send that finished says when it was sent.
+    // A send that finished happened then; any other when it was asked for.
     const finished =
       state === "done" || state === "part" ? send.data?.finished_at : null;
     const when: ResultRow = [
-      state === "failed" || state === "unknown"
-        ? "Tried"
-        : state === "done" && !sends
-          ? "Saved"
-          : finished
-            ? "Sent"
-            : "Asked",
+      "When",
       dateTimeFormat("en-GB", {
         day: "numeric",
         month: "short",
@@ -317,7 +312,7 @@ export function ActionDrawer({
   };
   const footer =
     state === undefined ? (
-      <div className="flex w-full flex-col gap-3">
+      <div className="flex w-full flex-col gap-3 px-1">
         <div className="flex max-h-[30dvh] flex-col gap-2 overflow-y-auto empty:hidden">
           {lost && (
             <p role="alert" className="text-worse">
@@ -379,30 +374,33 @@ export function ActionDrawer({
         </button>
       </div>
     ) : (
-      <button
-        // One button from waiting to done, so it keeps the focus.
-        key="result"
-        type="button"
-        className="mb-button h-11 w-full"
-        onClick={(event) => {
-          // The second click of a double click would close an unseen result.
-          if (event.detail > 1) return;
-          if (state === "failed") retry();
-          else close();
-        }}
-      >
-        {state === "done"
-          ? "Done"
-          : state === "failed"
-            ? "Change and try again"
-            : "Close"}
-      </button>
+      <div key="result" className="w-full px-1">
+        <button
+          // One button from waiting to done, so it keeps the focus.
+          type="button"
+          className="mb-button h-11 w-full"
+          onClick={(event) => {
+            // The second click of a double click would close an unseen result.
+            if (event.detail > 1) return;
+            if (state === "failed") retry();
+            else close();
+          }}
+        >
+          {state === "done"
+            ? "Done"
+            : state === "failed"
+              ? "Change and try again"
+              : "Close"}
+        </button>
+      </div>
     );
   return (
     <SideSheet
       label={label}
       heading={
-        <div className="min-w-0">
+        // pl-1 and px-1 below: the sheet's head and foot pad 4px less than its
+        // body, and the panel has one left edge.
+        <div className="min-w-0 pl-1">
           <h2 className="text-heading font-semibold text-ink">
             {label} · <span className="break-all">{entityKey}</span>
           </h2>

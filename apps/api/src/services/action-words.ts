@@ -1,4 +1,5 @@
-import type { CatalogAction } from "../access/page-catalog.js";
+import { sentence } from "@metrics-book/charts";
+import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
 import type { LIMIT_OPS } from "../access/plan-limits.js";
 
 /**
@@ -11,6 +12,7 @@ import type { LIMIT_OPS } from "../access/plan-limits.js";
 type Op = (typeof LIMIT_OPS)[number];
 type Value = string | number | boolean;
 type Total = NonNullable<CatalogAction["totals"]>[string];
+type Connections = PageCatalog["connections"];
 
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
 /** The most values of a list the line of text names. */
@@ -29,6 +31,66 @@ const words = (name: string) => name.replaceAll("_", " ");
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** A field's name in words, as it starts a sentence. */
 export const fieldWords = (name: string) => capital(words(name));
+
+export const notAField = (field: string, label: string) =>
+  `${fieldWords(field)} is not a field of ${label}.`;
+
+export const fieldRequired = (field: string, label: string) =>
+  `${fieldWords(field)} is required to run ${label}.`;
+
+export const labelOf = (connections: Connections, name: string) =>
+  connections.find((each) => each.name === name)?.label;
+
+/** A connection's `label`, else its file's name written out. */
+export const serviceName = (connections: Connections, name: string) =>
+  labelOf(connections, name) ?? sentence(name);
+
+/** The labels of the connections that an action goes to, by name. */
+export function serviceLabels(
+  connections: Connections,
+  target: CatalogAction["target"],
+) {
+  const names =
+    "connections" in target
+      ? target.connections
+      : "connection" in target
+        ? [target.connection]
+        : [];
+  const found = names.flatMap((name) => {
+    const label = labelOf(connections, name);
+    return label === undefined ? [] : [[name, label] as const];
+  });
+  return found.length === 0 ? undefined : Object.fromEntries(found);
+}
+
+const together = new Intl.ListFormat("en-GB");
+
+/**
+ * What to do where a part was sent: who has it, who surely does not, and whom to
+ * check. `unsure` are those where the calls do not say either.
+ */
+export function partWords(
+  has: readonly string[],
+  lacks: readonly string[],
+  unsure: readonly string[],
+): string {
+  const check = [...lacks, ...unsure];
+  if (check.length === 0)
+    return "Check what is missing before you do the rest.";
+  const not =
+    lacks.length === 0
+      ? ""
+      : `, ${together.format(lacks)} ${lacks.length === 1 ? "does" : "do"} not`;
+  const had =
+    has.length === 0
+      ? ""
+      : `${together.format(has)} ${has.length === 1 ? "has" : "have"} it${not}. `;
+  return `${had}Check ${together.format(check)} before you do the rest.`;
+}
+
+/** What to do where nobody can tell whether it went through. */
+export const againWords = (names: readonly string[]) =>
+  `Check ${names.length === 0 ? "the service" : together.format(names)} before you do it again.`;
 
 /** A number with its unit: a currency stands beside it, and a word explains it. */
 const written = (value: number, unit: string | null): string =>

@@ -229,6 +229,43 @@ it("polls only while pending or sending", () => {
   }
 });
 
+it("asks ever more slowly through an outage, and at once a second again after an answer", () => {
+  const client = new QueryClient();
+  const options = actionSendQuery("send");
+  client.setQueryData(options.queryKey, { status: "pending" } as never);
+  const query = new QueryObserver(client, options).getCurrentQuery();
+  const interval = options.refetchInterval;
+  if (typeof interval !== "function") throw new Error("missing polling policy");
+  const failed = () => {
+    query.setState({
+      error: refusal(503),
+      status: "error",
+      errorUpdateCount: query.state.errorUpdateCount + 1,
+    });
+    return interval(query);
+  };
+  expect(interval(query)).toBe(1000);
+  expect([failed(), failed(), failed(), failed(), failed()]).toEqual([
+    1000, 2000, 5000, 15_000, 15_000,
+  ]);
+  // Asked twice about one state, it says the same.
+  expect(interval(query)).toBe(15_000);
+  client.setQueryData(options.queryKey, { status: "sending" } as never);
+  expect(interval(query)).toBe(1000);
+  expect(failed()).toBe(1000);
+  expect(failed()).toBe(2000);
+  client.clear();
+});
+
+it("names a step's service by the label the api gives", () => {
+  const markup = html({
+    status: "failed",
+    effect: "part",
+    run: run(null, [{ ...call("shop.create_tag", 201), service: "Web shop" }]),
+  });
+  expect(markup).toContain("Web shop");
+});
+
 it.each([false, true])(
   "stops polling after refusal with cached pending status %s",
   (cached) => {

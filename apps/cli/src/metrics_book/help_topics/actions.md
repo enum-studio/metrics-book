@@ -88,8 +88,14 @@ Under the heading stands the handler's own message, else the api's advice. Where
 effect is `part` or `unknown` the advice always stands, since it says where to look, the
 message below it. After `part` or `unknown` the panel has no button that sends again. For a handler, whoever sent it also
 sees the calls that write as steps, each with its operation and connection in words, for
-24 hours. The panel names the connections it goes to under its title. A connection has no
-label of its own, so its name is put in words.
+24 hours. The panel names the connections it goes to under its title. A connection is named
+by its `label` (`mb help connections`), else by its file's name put in words.
+
+The api writes the advice after `part` and `unknown` from the handler's calls, so the panel
+and `mb actions status` say the same: "Shop has it, Books does not. Check Books before you do
+the rest." and "Check Shop before you do it again." Where the calls show no service, or are
+no longer kept, it reads "Check what is missing before you do the rest." and "Check the
+service before you do it again."
 
 ## Who may do it to what
 

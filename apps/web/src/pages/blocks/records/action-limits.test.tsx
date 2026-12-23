@@ -210,7 +210,7 @@ it.each([
   expect(text()).not.toContain("too much");
   expect(text().toLowerCase()).not.toContain("no limit");
   expect(text().toLowerCase()).not.toContain("unlimited");
-  expect(button().textContent).toBe("Refund 900 DKK");
+  expect(button().textContent).toBe("Refund · 900 DKK");
 });
 
 it("says how much too much it is and still sends when pressed", async () => {
@@ -223,7 +223,7 @@ it("says how much too much it is and still sends when pressed", async () => {
   });
   await type("900");
   expect(text()).toContain("260 DKK too much");
-  expect(button().textContent).toBe("Refund 900 DKK");
+  expect(button().textContent).toBe("Refund · 900 DKK");
   expect(button().disabled).toBe(false);
   expect(button().hasAttribute("aria-disabled")).toBe(false);
   expect(button().className).not.toContain("primary");
@@ -277,11 +277,11 @@ const after: Limits = {
 it.each([
   [
     { status: "done", effect: "all", finished_at: "2026-12-23T18:43:00Z" },
-    ["Done", "Sent", ":43", "280 DKK in 7 days"],
+    ["Done", "When", ":43", "280 DKK in 7 days"],
     "Done",
   ],
   // With no time of its finish, the time shown is when it was asked.
-  [{ status: "done", effect: "all" }, ["Done", "Asked", ":42"], "Done"],
+  [{ status: "done", effect: "all" }, ["Done", "When", ":42"], "Done"],
   [
     {
       status: "failed",
@@ -289,7 +289,7 @@ it.each([
       reason: "destination_refused",
       advice: "The service refused it.",
     },
-    ["Nothing was done", "The service refused it.", "Tried"],
+    ["Nothing was done", "The service refused it.", "When"],
     "Change and try again",
   ],
   [
@@ -323,7 +323,7 @@ it.each([
   ],
   [
     { status: "pending" },
-    ["Not done yet", "Asked", "Held from your limit"],
+    ["Not done yet", "When", "Held from your limit"],
     "Close",
   ],
 ])("shows what a press came to: %o", async (send, said, next) => {
@@ -368,7 +368,7 @@ it("keeps what was typed when the row's unit comes after it", async () => {
   expect(button().textContent).toBe("Refund");
   answer(LIMITS);
   await until(() => {
-    expect(button().textContent).toBe("Refund 360 DKK");
+    expect(button().textContent).toBe("Refund · 360 DKK");
   });
   expect(input()).toBe(typedInto);
   expect(input().value).toBe("360");
@@ -445,7 +445,7 @@ it("draws no limit line and says Save after a lost answer, also where it confirm
   });
   await type("900");
   await click();
-  expect(button().textContent).toBe("Confirm Refund 900 DKK");
+  expect(button().textContent).toBe("Confirm Refund · 900 DKK");
   await click();
   await until(() => {
     expect(text()).toContain("Do not reload or close this first.");
@@ -644,7 +644,7 @@ it("takes back a delete's confirmation when Use changes the figure", async () =>
     expect(button().textContent).toBe("Delete");
   });
   await click("Use 640 DKK");
-  expect(button().textContent).toBe("Refund 640 DKK");
+  expect(button().textContent).toBe("Refund · 640 DKK");
   expect(text()).not.toContain("This removes the refund.");
 });
 

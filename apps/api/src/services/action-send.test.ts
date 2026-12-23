@@ -217,24 +217,24 @@ it.each([
   expect(sendEffect(status, reason, { ...kind, run })).toBe(effect);
 });
 
-const LOOK =
-  "It may have gone through. Check the service before doing it again.";
+const LOOK = "Check the service before you do it again.";
+const LOOK_CRM = "Check Crm before you do it again.";
 it.each([
   ["sender_failed", undefined, LOOK],
   [
     "sender_failed",
     [write(201), write(null)],
-    "Part of it was done. Check the service before doing the rest.",
+    "Check Crm before you do the rest.",
   ],
   ["sender_failed", [write(422)], LOOK],
   ["sender_failed", [read(null)], LOOK],
   // Of a handler this proves nothing.
-  ["destination_refused", [inside], LOOK],
+  ["destination_refused", [inside], LOOK_CRM],
   ["destination_refused", [read(404)], "The service refused it."],
   // An older send, which has no record, may have been done.
   ["destination_unavailable", undefined, LOOK],
   ["response_too_large", undefined, LOOK],
-  ["destination_refused", [write(408)], LOOK],
+  ["destination_refused", [write(408)], LOOK_CRM],
   ["destination_refused", undefined, LOOK],
   ["destination_refused", [write(422)], "The service refused it."],
   // No call was made, so the service refused nothing.
@@ -278,12 +278,8 @@ it.each([
 );
 
 it.each([
-  [
-    [write(201), write(422)],
-    "part",
-    "Part of it was done. Check the service before doing the rest.",
-  ],
-  [[write(502)], "unknown", LOOK],
+  [[write(201), write(422)], "part", "Check Crm before you do the rest."],
+  [[write(502)], "unknown", LOOK_CRM],
   [[write(201)], "all", null],
 ] as const)("advises on a done run as well: %j", (calls, effect, advice) => {
   const at = new Date("2026-11-25T00:00:00Z");
@@ -299,6 +295,73 @@ it.each([
     status: "done",
     effect,
     advice,
+  });
+});
+
+const at = (operation: string, status: number | null, started = true) => ({
+  ...write(status, started),
+  operation,
+});
+const shop = at("shop.tag", 201);
+/** Books by its label, the others by their file's name. */
+const labelled = connections.map((each) => ({
+  ...each,
+  name: "books",
+  label: "Business Central",
+}));
+it.each([
+  [
+    [shop, at("books.add", 422)],
+    "Shop has it, Business Central does not. Check Business Central before you do the rest.",
+  ],
+  [
+    [shop, at("books.add", null, false), at("mail.send", 400)],
+    "Shop has it, Business Central and Mail do not. Check Business Central and Mail before you do the rest.",
+  ],
+  // Nobody can say that the second does not have it.
+  [
+    [shop, at("books.add", 502)],
+    "Shop has it. Check Business Central before you do the rest.",
+  ],
+  [
+    [shop, at("mail.send", 201), at("books.add", 422)],
+    "Shop and Mail have it, Business Central does not. Check Business Central before you do the rest.",
+  ],
+  [[shop], "Check what is missing before you do the rest."],
+  // A record that names no operation names no service.
+  [
+    [shop, { status: 422, ms: 3, write: true, started: true }],
+    "Check what is missing before you do the rest.",
+  ],
+] as const)("names who has a part, and whom to check: %j", (calls, advice) => {
+  const when = new Date("2026-11-25T00:00:00Z");
+  const row = {
+    id: "send",
+    status: "done",
+    reason: null,
+    requested_at: when,
+    started_at: when,
+    finished_at: when,
+  };
+  const did = { ...handler, run: { calls }, connections: labelled };
+  expect(sendStatus(row, did)).toMatchObject({ effect: "part", advice });
+});
+
+it("names the services to check where nobody can tell", () => {
+  const when = new Date("2026-11-25T00:00:00Z");
+  const row = {
+    id: "send",
+    status: "failed",
+    reason: "sender_failed",
+    requested_at: when,
+    started_at: when,
+    finished_at: when,
+  };
+  const calls = [at("shop.tag", 422), at("books.add", null)];
+  const did = { ...handler, run: { calls }, connections: labelled };
+  expect(sendStatus(row, did)).toMatchObject({
+    effect: "unknown",
+    advice: "Check Business Central before you do it again.",
   });
 });
 

@@ -28,6 +28,7 @@ import {
   unresolvedMenuEntries,
   validPagePath,
 } from "../access/page-catalog.js";
+import { serviceLabels } from "./action-words.js";
 import { ownAbout, questionsOf } from "./page-about.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -1726,7 +1727,12 @@ export function createPageService({
               pages.actions,
               actionDecisions,
               visibleEntities,
-            ).map((action) => offeredAction.strip().parse(action)),
+            ).map((action) => {
+              const services = serviceLabels(pages.connections, action.target);
+              return offeredAction
+                .strip()
+                .parse({ ...action, ...(services && { services }) });
+            }),
             record_types: pages.record_types
               .filter(
                 (type, index) =>

@@ -930,6 +930,8 @@ To see what a connection sends, write `tests/connections/NAME.yml` with made-up 
 
 Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
 
+A connection may say the service's name as a person reads it, such as `label: Business Central`. The action panel and the advice of a send use it. Without it the file's name is written out.
+
 ## Preview a change and check what readers get
 
 1. Run `mb check`, then `mb dev up --core /absolute/path/to/metrics-book --json` to build and start the development stack with your edits. Open the returned web preview URL and test the Page with sample data. [Run the stack from source](/docs/guides/one-vm/#try-it-before-deployment)

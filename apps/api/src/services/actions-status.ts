@@ -12,6 +12,7 @@ import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
 import { actionBinding, sendRun, sendStatus, withKept } from "./action-send.js";
+import { labelOf } from "./action-words.js";
 import { maskResult } from "./action-result-mask.js";
 import { invalidName } from "./audit-name.js";
 import {
@@ -169,10 +170,16 @@ export function createActionStatus({
           );
     if (shown?.audit) decided(shown.audit);
     const run = sendRun.safeParse(row.run);
+    // Named where the file has a label; else the reader writes the name out.
+    const named = run.data?.calls.map((call) => {
+      const [name = ""] = call.operation.split(".");
+      const service = labelOf(connections, name);
+      return service === undefined ? call : { ...call, service };
+    });
     return {
       ...(shown && { result: shown.result }),
       ...(shown && shown.masked.length > 0 && { masked: shown.masked }),
-      ...(run.success && { run: run.data }),
+      ...(run.success && { run: { ...run.data, calls: named ?? [] } }),
     };
   }
 
@@ -224,6 +231,7 @@ export function createActionStatus({
               single: "operation" in action.target,
               reads: action.does === "read",
               run: await recorded(requestId, row),
+              connections,
             };
           // A result that cannot be decided is left out; the outcome is not.
           if (row !== undefined)

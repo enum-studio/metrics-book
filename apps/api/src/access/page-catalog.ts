@@ -900,6 +900,8 @@ const connectionAuth = z.strictObject({
 });
 const connection = z.strictObject({
   name,
+  /** The service's name as a person reads it. */
+  label: name.optional(),
   kind: z.literal("http"),
   origin: z.url({ protocol: /^https$/ }),
   secret_names: z.array(secretName).min(1),
@@ -1331,21 +1333,26 @@ const declaredAction = action.extend({
  * The action as a screen is given it: what it is, what to ask for and what it
  * gives back, without what only the sender and the build read.
  */
-export const offeredAction = declaredAction.pick({
-  name: true,
-  label: true,
-  summary: true,
-  done: true,
-  entity: true,
-  fields: true,
-  target: true,
-  roles: true,
-  confirm: true,
-  labels: true,
-  does: true,
-  starts_from: true,
-  result: true,
-});
+export const offeredAction = declaredAction
+  .pick({
+    name: true,
+    label: true,
+    summary: true,
+    done: true,
+    entity: true,
+    fields: true,
+    target: true,
+    roles: true,
+    confirm: true,
+    labels: true,
+    does: true,
+    starts_from: true,
+    result: true,
+  })
+  .extend({
+    /** The `label` of each connection it goes to that has one, by its name. */
+    services: z.record(z.string(), z.string()).optional(),
+  });
 
 const catalog = z
   .strictObject({

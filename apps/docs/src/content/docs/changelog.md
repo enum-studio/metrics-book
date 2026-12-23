@@ -19,6 +19,7 @@ There is a database migration, which the api applies when it starts.
 
 **Added**
 
+- A connection may have a `label:`, such as `label: Business Central`: the service's name as a person reads it, on the action panel and in a send's advice. Without it the file's name is written out, as before. After part of an action was done, or where nobody can tell, the advice names the services to check where the calls show them. A refusal for a missing or unknown field names the field in words and the action by its label; its `error` code and `field` stay
 - An action may say one line above its button: `summary:`, fixed words such as what happens and whether it can be undone. One line of at most 200 characters with no `{` or `}`. It changes no decision. The action panel, `mb actions show` and `mb actions list --json` carry it
 - An action may say what heads the result of a press that did all of it: `done:`, such as `done: Refund sent`, with the same rules as `summary`. The panel's heading now follows what the send did: done, nothing done, only part done, or not known. It names the services a press goes to, lists the steps a handler took and where each went, and shows a used-up limit before the press also where the action has no number field
 - The panel of an action says your limit under a number field before you type, puts the figure on the button, says whether a total is yours or everyone's, and shows what a press came to: done, failed with the advice, or not known

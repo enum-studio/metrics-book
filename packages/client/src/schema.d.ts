@@ -5132,6 +5132,7 @@ export interface operations {
                 ms: number;
                 operation: string;
                 refused?: boolean;
+                service?: string;
                 started?: boolean;
                 status: number | null;
                 unclear?: boolean;
@@ -25543,6 +25544,9 @@ export interface operations {
                   }
               )[];
               roles: "everyone" | string[];
+              services?: {
+                [key: string]: string;
+              };
               /** @constant */
               starts_from?: "nothing";
               summary?: string;

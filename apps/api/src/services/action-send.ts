@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
+import { againWords, partWords, serviceName } from "./action-words.js";
 import { ServiceError } from "./service-error.js";
 
 type Connections = PageCatalog["connections"];
@@ -145,8 +146,8 @@ const ADVICE: Record<Reason, string> = {
     "The service was not reached, or its answer was lost. Nothing was changed.",
   request_refused: "The request did not pass the checks before sending.",
   response_too_large: "The service's answer was too large to read.",
-  sender_failed:
-    "It may have gone through. Check the service before doing it again.",
+  // It may have gone through, and no call says where.
+  sender_failed: againWords([]),
   answer_refused: "The service's answer was not the declared result.",
   token_refused: "The service refused the connection's sign-in.",
   token_changes:
@@ -176,6 +177,8 @@ export const sendRun = z.object({
       refused: z.boolean().optional(),
       /** The answer is a 2xx that could not be read for a refusal. */
       unclear: z.boolean().optional(),
+      /** The connection's `label`, where it has one; added as the status is told. */
+      service: z.string().optional(),
     }),
   ),
 });
@@ -193,6 +196,8 @@ const maskedColumns = z.array(
 const recordedCalls = z.object({
   calls: z.array(
     z.object({
+      /** As connection.operation. */
+      operation: z.string().optional(),
       status: z.number().int().nullable(),
       write: z.boolean(),
       /** False only where the sender knows that the call never left. */
@@ -216,6 +221,8 @@ type Did = {
   reads: boolean;
   /** The run's record as stored. Undefined where none is left. */
   run: unknown;
+  /** For the services' names in the advice. */
+  connections?: Connections;
 };
 
 /** Without a record these prove nothing: an earlier version gave each after a write too. */
@@ -278,15 +285,54 @@ export function sendEffect(
     : "unknown";
 }
 
+/** The writes of a run's record, by the connection that each went to. */
+function writesByConnection(run: unknown) {
+  const record = recordedCalls.safeParse(run);
+  const found = new Map<string, Call[]>();
+  for (const call of record.success ? record.data.calls : []) {
+    // A refusal that the handler named is one it reckoned with.
+    if (!call.write || (call.expected && refusal(call))) continue;
+    if (call.operation === undefined) continue;
+    const [connection = ""] = call.operation.split(".");
+    found.set(connection, [...(found.get(connection) ?? []), call]);
+  }
+  return found;
+}
+
+/** Which services to look at, after a part was done or where nobody can tell. */
+function checkAdvice(
+  effect: "part" | "unknown",
+  run: unknown,
+  connections: Connections,
+): string {
+  const writes = [...writesByConnection(run)];
+  const named = (where: (calls: Call[]) => boolean) =>
+    writes
+      .filter(([, calls]) => where(calls))
+      .map(([name]) => serviceName(connections, name));
+  if (effect === "unknown")
+    return againWords(
+      named((calls) => calls.some((call) => call.started && !refusal(call))),
+    );
+  const has = (calls: Call[]) => calls.every(took);
+  const lacks = (calls: Call[]) =>
+    calls.every((call) => !call.started || refusal(call));
+  return partWords(
+    named(has),
+    named(lacks),
+    named((calls) => !has(calls) && !lacks(calls)),
+  );
+}
+
 /** What to do about a send that was not done, in a sentence its effect bears out. */
 function sendAdvice(
   reason: Reason | null,
   effect: Effect | null,
   run: unknown,
+  connections: Connections,
 ): string | null {
-  if (effect === "part")
-    return "Part of it was done. Check the service before doing the rest.";
-  if (effect === "unknown") return ADVICE.sender_failed;
+  if (effect === "part" || effect === "unknown")
+    return checkAdvice(effect, run, connections);
   if (reason === null) return null;
   const record = recordedCalls.safeParse(run);
   const calls = record.success ? record.data.calls : undefined;
@@ -384,7 +430,7 @@ export function sendStatus(
     status,
     effect,
     reason,
-    advice: sendAdvice(reason, effect, did.run),
+    advice: sendAdvice(reason, effect, did.run, did.connections ?? []),
     requested_at: row.requested_at.toISOString(),
     started_at: row.started_at?.toISOString() ?? null,
     finished_at: row.finished_at?.toISOString() ?? null,

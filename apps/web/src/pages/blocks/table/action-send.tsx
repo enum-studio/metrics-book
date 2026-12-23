@@ -17,6 +17,37 @@ export const gaveUp = (error: unknown) =>
   error.status >= 400 &&
   error.status < 500 &&
   error.status !== 429;
+/** The waits after one, two, three and more failures in a row. */
+const AFTER_FAILURES = [1000, 2000, 5000, 15_000] as const;
+/** By query, where its count of failures stood at its last answer. */
+const failuresSince = new WeakMap<
+  object,
+  { answers: number; errors: number }
+>();
+/**
+ * Each ask writes an audit row, so failures are asked after ever more slowly,
+ * and one a second again after an answer.
+ */
+function askAgainIn(
+  query: object,
+  state: {
+    dataUpdateCount: number;
+    errorUpdateCount: number;
+    error: Error | null;
+  },
+) {
+  let since = failuresSince.get(query) ?? { answers: 0, errors: 0 };
+  if (since.answers !== state.dataUpdateCount)
+    since = {
+      answers: state.dataUpdateCount,
+      errors: state.errorUpdateCount,
+    };
+  failuresSince.set(query, since);
+  const failed = state.errorUpdateCount - since.errors;
+  const wait = AFTER_FAILURES[failed - 1] ?? (failed > 0 ? 15_000 : 1000);
+  // Longer where a 429 names it.
+  return Math.max(wait, queryRetryDelay(0, state.error));
+}
 export const actionSendQuery = (id: string) =>
   queryOptions({
     queryKey: ["pages", "action_sends", id],
@@ -27,8 +58,7 @@ export const actionSendQuery = (id: string) =>
       !gaveUp(query.state.error) &&
       (query.state.data === undefined ||
         ["pending", "sending"].includes(query.state.data.status))
-        ? // 1 second, or the wait that a 429 names.
-          queryRetryDelay(0, query.state.error)
+        ? askAgainIn(query, query.state)
         : false,
   });
 /** A term and what it holds, such as Sent and when. */
@@ -198,7 +228,7 @@ function stepsOf(send: Send): ResultStep[] {
       (call) =>
         call.write !== false && !(send.effect === "all" && call.expected),
     )
-    .map(({ operation, status, started, refused, unclear }) => {
+    .map(({ operation, service, status, started, refused, unclear }) => {
       const [connection = "", name = ""] = operation.split(".");
       const answered = status !== null && status >= 200 && status < 300;
       // With no answer and no word on whether it left, only an effect of none
@@ -218,7 +248,7 @@ function stepsOf(send: Send): ResultStep[] {
             : "unknown";
       return {
         operation: sentence(name),
-        service: sentence(connection),
+        service: service ?? sentence(connection),
         state,
       };
     });

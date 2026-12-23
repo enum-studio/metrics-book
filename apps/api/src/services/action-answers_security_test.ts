@@ -417,16 +417,12 @@ const refused = (
     suggestion: "Send other values, or ask someone who may do it with these.",
   });
 const REFUSED = refused("void_deal", "void", "Void");
-const UNKNOWN = no(
-  "actions.field_unknown",
-  "amuont: not a field of void_deal.",
-  {
-    field: "amuont",
-    value: "amuont",
-    rule: "a field of void_deal: amount, desk, note",
-    suggestion: 'Send "amount", the nearest field.',
-  },
-);
+const UNKNOWN = no("actions.field_unknown", "Amuont is not a field of Void.", {
+  field: "amuont",
+  value: "amuont",
+  rule: "a field of void_deal: amount, desk, note",
+  suggestion: 'Send "amount", the nearest field.',
+});
 const UNAVAILABLE = no(
   "unavailable",
   "The api cannot decide or record this request right now. Retry in a few seconds.",
@@ -452,7 +448,7 @@ const failed = () =>
   Promise.reject(Object.assign(new Error("down"), { severity: "ERROR" }));
 const REQUIRED = no(
   "actions.field_required",
-  "amount: required by void_deal.",
+  "Amount is required to run Void.",
   {
     field: "amount",
     rule: "required",
@@ -1098,7 +1094,7 @@ describe.each([
   it("is refused without a field that must be theirs as without a required one, though the file calls it optional", async () => {
     const answer = no(
       "actions.field_required",
-      "desk: required by void_deal.",
+      "Desk is required to run Void.",
       {
         field: "desk",
         rule: "required",

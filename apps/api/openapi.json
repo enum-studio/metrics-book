@@ -7494,6 +7494,9 @@
                               "refused": {
                                 "type": "boolean"
                               },
+                              "service": {
+                                "type": "string"
+                              },
                               "started": {
                                 "type": "boolean"
                               },
@@ -48309,6 +48312,15 @@
                                 "type": "array"
                               }
                             ]
+                          },
+                          "services": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
                           },
                           "starts_from": {
                             "const": "nothing",

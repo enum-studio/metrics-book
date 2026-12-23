@@ -2,7 +2,7 @@ import type {
   CatalogAction,
   CatalogRecordType,
 } from "../access/page-catalog.js";
-import { outOfBounds } from "./action-words.js";
+import { fieldRequired, notAField, outOfBounds } from "./action-words.js";
 import { MAX_BUDGET_DIGITS } from "./budget-input.js";
 import { editDistance, recordRefusal } from "./record-refusal.js";
 import { ServiceError } from "./service-error.js";
@@ -27,7 +27,7 @@ export function checkFields(
     throw new ServiceError(
       400,
       "actions.field_unknown",
-      `${name}: not a field of ${action.name}.`,
+      notAField(name, action.label),
       undefined,
       {
         field: name,
@@ -48,7 +48,7 @@ export function checkFields(
       throw new ServiceError(
         400,
         "actions.field_required",
-        `${field.name}: required by ${action.name}.`,
+        fieldRequired(field.name, action.label),
         undefined,
         {
           field: field.name,

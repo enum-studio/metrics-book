@@ -19,6 +19,10 @@ allow:
   - {operation: hide_product, method: POST, path: "/products/{entity_key}/hide"}
 ```
 
+`label: Business Central` says the service's name as a person reads it, on the action panel
+and in the advice of a send. It is one line of at most 60 characters, and optional: without
+it the file's name is written out, so `shop` reads "Shop". Changing it stops no queued send.
+
 Each name is `CONNECTION__<NAME>__<SOMETHING>`, at most eight for a connection, and
 is declared in `secrets.yml` with `used_by: [jobs]`.
 
