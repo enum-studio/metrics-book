@@ -123,6 +123,11 @@ The planner turns blocks into asks and merges asks that one explore answers:
   row-plan proof accepts only a plain filtered select, so filtered measures
   are not used there; each window is its own query, as goals does.
 
+- **Measures that count the same thing by different joins do not merge.** anfra
+  would answer the second one wrong (`docs/decisions/semantic.md`, "Measures that
+  count the same thing by different joins"). The extra queries do not count
+  toward the limit of 40, and the split plan holds at most 120.
+
 A merge never crosses datasets, date fields or dimension filters, and never
 joins asks of different priority bands (D3) when that would make a top
 query larger.

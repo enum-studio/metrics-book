@@ -1858,6 +1858,141 @@ it("leaves a filter unchecked where it meets a join the catalog leaves out", asy
   }
 }, 300_000);
 
+it("sorts a dataset's measures into queries by the joins the catalog holds", async () => {
+  const fixture = queryFixture();
+  const day = "dim_ecommerce_high_level__dates.calendar_date";
+  const daysWith = (field: string) =>
+    `count_distinct(${day}) | with_relationships(relationship(${field} > ${day}, true, 'two_way'))`;
+  const sold = daysWith("fct_orders_base__order_lines.order_created_date");
+  const stocked = daysWith(
+    "fct_ecommerce_high_level__variant_days.calendar_date",
+  );
+  try {
+    const groups = await service(fixture.engine).measureGroups?.(
+      "ecommerce_inventory",
+      AbortSignal.timeout(30_000),
+    );
+    const brand = "dim_products_base__variants.brand";
+    const plain = "inventory_turnover_ratio";
+    expect(groups?.([sold, plain, stocked, sold], [day, brand])).toEqual([
+      [sold, plain],
+      [stocked],
+    ]);
+    // Without a filter past the days there is nothing to list.
+    expect(groups?.([sold, plain, stocked], [day])).toEqual([
+      [sold, plain, stocked],
+    ]);
+    // Nobody can tell where the definitions cannot be read.
+    fixture.engine.show = () => Promise.reject(new Error("anfra is away"));
+    const unknown = await service(fixture.engine).measureGroups?.(
+      "ecommerce_inventory",
+      AbortSignal.timeout(30_000),
+    );
+    expect(unknown?.([sold, plain, sold], [day])).toEqual([[sold], [plain]]);
+    // A slow read is no answer: the callers keep the measures together.
+    fixture.engine.show = () => new Promise(() => undefined);
+    await expect(
+      service(fixture.engine).measureGroups?.(
+        "ecommerce_inventory",
+        AbortSignal.timeout(500),
+      ),
+    ).rejects.toThrow();
+  } finally {
+    fixture.close();
+  }
+}, 300_000);
+
+it("refuses measures one query would answer wrong, and says when it cannot tell", async () => {
+  // Two measures that list the days of one channel's orders by different
+  // joins (shared-lists.ts). anfra never sees the made up join: the query is
+  // refused before it compiles.
+  const fixture = queryFixture();
+  const queries = service(fixture.engine);
+  const day = "dim_ecommerce_high_level__dates.calendar_date";
+  const created = `fct_orders_base__orders.order_created_date > ${day}`;
+  const placed = `count_distinct(${day}) | with_relationships(relationship(${created}, true, 'two_way'))`;
+  const open = `count_distinct(${day}) | with_relationships(relationship(${created}, false), relationship('order_open_on', true))`;
+  const ask = (measures: string, filter = "") =>
+    completedQuery(queries, {
+      dataset: "ecommerce_profit",
+      aql: `explore { measures { ${measures} } ${filter} }`,
+    });
+  const web = "filters { fct_orders_base__orders.sales_channel == 'web' }";
+  const {
+    rows: [seeded],
+  } = await migrator.query<{ attrs: Record<string, unknown> }>(
+    "select attrs from catalog_node where id = 'dataset:ecommerce_profit'",
+  );
+  if (!seeded) throw new Error("The seeded catalog has no ecommerce_profit");
+  const orders = "fct_orders_base__orders";
+  const dates = "dim_ecommerce_high_level__dates";
+  let dropped: { node: unknown }[] = [];
+  try {
+    await migrator.query(DATASET_NODE, [
+      JSON.stringify({
+        ...seeded.attrs,
+        uncatalogued_joins: [[dates, orders]],
+        uncatalogued_join_states: [
+          { name: "order_open_on", models: [orders, dates], active: false },
+        ],
+      }),
+    ]);
+    const refused = await ask(`a: ${placed}, b: ${open}`, web).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toMatchObject({
+      code: "measures_not_together",
+      status: 400,
+    });
+    // A page's reader sees the message.
+    expect((refused as ServiceError).message).toContain(
+      "a and b cannot be shown together yet. Each number is right",
+    );
+    // The next query to send is in the refusal, word for word.
+    const suggestion = (refused as ServiceError).suggestion ?? "";
+    expect(suggestion).toContain(`(1) a: ${placed}`);
+    expect(suggestion).toContain(`(2) b: ${open}`);
+    await expect(ask(`x: (${placed}) + (${open})`, web)).rejects.toMatchObject({
+      code: "measure_counts_two_ways",
+    });
+    // Each on its own runs, and so do two that need no list.
+    expect((await ask(`a: ${placed}`, web)).result.records).toHaveLength(1);
+    const plain = await ask(
+      "total_gross_profit_excl_vat, total_cost_of_goods_sold_excl_vat",
+      web,
+    );
+    expect(plain.warnings).toEqual([]);
+    // A join the catalog does not hold: anfra answers, and nobody can say
+    // whether the two may stand together.
+    ({ rows: dropped } = await migrator.query<{ node: unknown }>(
+      "delete from catalog_node where id = $1 returning to_jsonb(catalog_node) as node",
+      [
+        `relationship:ecommerce_profit/fct_orders_base__order_lines.order_id>${orders}.order_id`,
+      ],
+    ));
+    expect(dropped).toHaveLength(1);
+    const lines = `total_gross_profit_excl_vat | with_relationships(fct_orders_base__order_lines.order_id > ${orders}.order_id)`;
+    const unsure = await completedQuery(service(fixture.engine), {
+      dataset: "ecommerce_profit",
+      aql: `explore { measures { a: ${lines}, b: total_cost_of_goods_sold_excl_vat } }`,
+    });
+    expect(
+      unsure.warnings.some(
+        ({ code, suggestion }) =>
+          code === "warnings_not_checked" && suggestion.includes(lines),
+      ),
+    ).toBe(true);
+  } finally {
+    for (const { node } of dropped)
+      await migrator.query(
+        "insert into catalog_node (id, kind, layer, name, label, description, attrs, dataset, datasets, template, search_text, embedding, embedding_model, embedding_hash, synced_at) select id, kind, layer, name, label, description, attrs, dataset, datasets, template, search_text, embedding, embedding_model, embedding_hash, synced_at from jsonb_populate_record(null::catalog_node, $1::jsonb)",
+        [JSON.stringify(node)],
+      );
+    await migrator.query(DATASET_NODE, [JSON.stringify(seeded.attrs)]);
+    fixture.close();
+  }
+}, 300_000);
+
 it("reads whether a join the catalog leaves out is on", async () => {
   // Off in the dataset, as the catalog job writes it, the join carries nothing.
   const fixture = queryFixture();

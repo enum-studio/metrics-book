@@ -1311,6 +1311,106 @@ has none, so there every such pair counts as one more way until the job runs.
 When this stops being right: the test fails on a new anfra pin, or the catalog holds
 the order in which a dataset writes its joins.
 
+## Measures that count the same thing by different joins, 23 December 2026
+
+**Two measures that anfra would answer wrong beside each other do not go into one
+query.** A page's tiles, goals and the values in the guide read them in queries of
+their own. Any other query, from MCP, the CLI, a report, a table, a
+profit and loss statement or a page's own script, is refused with `measures_not_together`, and the refusal lists the
+measures of each query to send instead. The rows behind a number are then listed
+without a count beside the number.
+
+**What goes wrong.** Rent is added up over the days a rent is in force. Sales up
+to the last day pick that day. Both look at the days, through different facts.
+Under a filter on one shop, anfra 0.28.0 works out once which days are left, by
+the first measure's joins, and uses them for both:
+
+| Asked, for one shop | Rent | Sales to date |
+|---|---:|---:|
+| each alone | 150 | 2,100 |
+| sales, then rent | 60 | 2,100 |
+| rent, then sales | 150 | 600 |
+
+A shop with no sales gets no rent at all. No warning comes with it. Shops counted
+through orders and through ad spend do the same under a date filter alone. anfra
+0.29.0 gives the same wrong answers. It is reported as
+[holistics/anfra#267](https://github.com/holistics/anfra/issues/267), and the rule
+can go once a release with that fix is pinned.
+
+**The rule** (`apps/api/src/services/shared-lists.ts`). For each model that a filter,
+breakdown or row rule names, it takes the best way to what the measure counts. A
+condition counts too, for the part it stands around: one the query writes and one
+inside a definition. A filter on a field a
+measure leaves out with `of_all` does not count for it; a condition written around it
+still does, which can keep apart what anfra answers right. A dimension taken from
+another model counts as that model too.
+
+The way matters only where it goes back across a fact: from an order to its shop
+over a two-way join, or from a rent to its days over an interval join. There anfra
+lists what is left. If both measures use such a list of the same model and reach it
+by different joins, they go apart.
+
+An interval join can be written from either side, so its day is the side other
+joins name as their one. Where they do not tell, both ways count.
+
+These share a query, since anfra answers them right:
+
+- shops counted through orders beside all shops, which no filter reaches
+- a condition on one of two measures and none on the other
+- a fact joined to the same shops two ways, such as by buyer and by receiver
+- a fact by its own day beside the same fact over a range of days
+- two measures that switch no join; a dataset without a switch is not looked at
+
+These go apart although anfra answers them right today: two measures with
+different conditions on the same model, as rent for shop A beside sales for shop B.
+anfra keeps their lists apart only because the conditions are written
+differently, and the rule does not rely on that.
+
+**One measure can hold both.** Rent plus sales to date as one metric is wrong even
+alone, and no split helps. It is refused with `measure_counts_two_ways`.
+
+**A join nobody can read.** On a page, the measure gets a query of its own. So does
+every measure where the dataset's definitions cannot be read. A direct query runs, with `warnings_not_checked` naming the measure: a refusal
+would stop questions that are answered right today.
+
+The same warning comes where a query takes more than 500,000 steps to check, names
+a measure the api does not know, holds such measures in one of several explores, has a
+`relationships` block of its own, or asks for measures without an explore.
+
+**A metric used as a filter is not looked at.** anfra 0.28.0 answered
+`sales_to_date` right under `rent > 1` by shop, by town and in total, and `rent` under
+`sales_to_date > 1` by town. This was tried by hand; no test holds it.
+
+**A goal no query answers right** is shown without numbers, as unavailable with
+`measure_counts_two_ways`. The other goals keep theirs.
+
+**Queries that split for this do not count toward a page's limit of 40.** The
+author did not write them and cannot take them out. The split page holds at most
+120.
+
+**`mb check` does not say it.** anfra compiles such a query without an error, and
+the rule would need a second copy in Python. The first read of the page through
+the api shows the refusal, on a dev stack too.
+
+**A table with two such columns is refused** and shows the reason. Splitting it
+would need a name for each of a table's queries in the api, the browser and the
+exports. On one real project, none of 720 page queries was such a table, and
+the rule split one query, the one that was wrong. Of 307 pairs of its metrics
+asked under single filters, 5 were wrong, and the rule kept all 5 apart.
+
+**Not done:** adding a condition that is always true to the second measure. anfra
+then keeps two lists, but only because it compares the text of the filters. A
+later version may compare what they mean, and the wrong numbers would come back
+without a sign.
+
+`apps/api/test/shared-lists-cases.json` holds an invented shop and the cases.
+`test_shared_lists_against_anfra.py` asks the pinned anfra, and
+`shared-lists.test.ts` holds the rule to the same answers.
+
+When this stops being right: the first of those tests fails on a new anfra pin
+because the cases are answered right. Then the rule, both refusals and the
+split go.
+
 ## Answers warmed before readers ask, 11 December 2026
 
 The first read after a publish, a catalog sync, a new UTC day or a restart used
