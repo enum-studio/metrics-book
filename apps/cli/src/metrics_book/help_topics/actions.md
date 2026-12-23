@@ -287,7 +287,8 @@ A value the policy reads and you left out gives no answer, even where Cerbos sai
 it: a rule with a `has()` guard says yes only because it did not hear the value. Say that there
 is none with nothing after the `=`, as in `--field note=`, `--row country=`, `--attr markets=`
 or `--number refund_limit=`. Cerbos is then asked without it, as the api asks where there is
-none. A required field must have a value.
+none. A required field must have a value. `--attr markets=[]` is different: the person holds
+the list, and it is empty.
 
 A name that no file has is refused with the nearest one, and is never a no.
 

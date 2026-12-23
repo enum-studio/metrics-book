@@ -598,10 +598,13 @@ describe("a press", () => {
       unreadable();
       const numbered = { ...refund(), entity_key: "17" };
       expect((await run(cookie, "refund_deal", numbered)).status).toBe(503);
-      // More digits than such a column holds.
+      // A whole column of numbers holds 19 digits, and a decimal one 38.
       unreadable();
-      const long = { ...refund(), entity_key: "1".repeat(19) };
-      expect((await run(cookie, "refund_deal", long)).status).toBe(404);
+      const long = { ...refund(), entity_key: "9".repeat(19) };
+      expect((await run(cookie, "refund_deal", long)).status).toBe(503);
+      unreadable();
+      const longer = { ...refund(), entity_key: "1".repeat(39) };
+      expect((await run(cookie, "refund_deal", longer)).status).toBe(404);
       expect(await count()).toBe(0);
     } finally {
       await migrator.query(

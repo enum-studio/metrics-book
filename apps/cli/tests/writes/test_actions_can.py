@@ -203,6 +203,26 @@ def test_none_is_asked_without_the_value_as_the_api_asks(
     assert submit["resource"]["attr"]["row"] == {}
 
 
+def test_an_empty_list_is_held_and_sent_as_the_api_sends_it(
+    refund: Path, can: Can
+) -> None:
+    given = ("--role", "support", "--attr", "markets=[]", *OPEN, "--field", "amount=1")
+    _, no = can(*given)
+    assert (no["allowed"], no["missing"]) == (False, [])
+    run, submit = no["questions"]
+    assert run["principal"]["attr"]["markets"] == []
+    assert submit["principal"]["attr"]["markets"] == []
+
+
+def test_a_value_written_out_in_full_is_one_the_answer_knows(
+    refund: Path, can: Can
+) -> None:
+    edit(refund, POLICY, "P.attr.markets", "request.principal.attr.salesAreas")
+    given = ("--role", "support", *OPEN, "--field", "amount=1")
+    assert can(*given)[1]["missing"] == ["--attr salesAreas=<values>"]
+    assert can(*given, "--attr", "salesAreas=DK")[1]["allowed"] is True
+
+
 def test_a_required_field_that_was_left_out_is_named(refund: Path, can: Can) -> None:
     """The api refuses a press without it, also where no policy reads it."""
     task = "actions/create_task.yml"

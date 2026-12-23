@@ -192,8 +192,8 @@ def can(
         list[str] | None,
         typer.Option(
             "--attr",
-            help="name=a,b: an assigned value, as a list of text; name= for none; "
-            "repeat.",
+            help="name=a,b: an assigned value, as a list of text; name= for none, "
+            "name=[] for an empty list; repeat.",
         ),
     ] = None,
     number: Annotated[

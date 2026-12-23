@@ -220,7 +220,8 @@ def assigned_values(
     numbers: Mapping[str, str],
 ) -> dict[str, list[str] | float | None]:
     """The person's assigned values: --attr as lists of text, --number as numbers.
-    None where nothing follows the =: they were given none."""
+    None where nothing follows the =: they were given none. --attr name=[] is a list
+    with nothing in it, which somebody may hold and a policy can tell apart."""
     known = policy_attributes(root) | {
         each["within"] for each in action["fields"] if "within" in each
     }
@@ -246,7 +247,8 @@ def assigned_values(
                     option, name, f"{name} is a list or a number", "Give it once."
                 )
             if option == "--attr":
-                found[name] = [e.strip() for e in text.split(",") if e.strip()] or None
+                listed = [e.strip() for e in text.split(",") if e.strip()]
+                found[name] = [] if text.strip() == "[]" else listed or None
                 continue
             if text == "":
                 found[name] = None

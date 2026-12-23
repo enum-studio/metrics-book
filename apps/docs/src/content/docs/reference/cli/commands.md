@@ -827,7 +827,7 @@ mb actions can [OPTIONS] NAME
 **Options**
 
 - `--role VALUE`: A role they hold; repeat for each. Required.
-- `--attr VALUE`: name=a,b: an assigned value, as a list of text; name= for none; repeat.
+- `--attr VALUE`: name=a,b: an assigned value, as a list of text; name= for none, name=[] for an empty list; repeat.
 - `--number VALUE`: name=1000: an assigned value that is a number; name= for none; repeat.
 - `--field VALUE`: name=value: what they type; name= for none; repeat.
 - `--row VALUE`: name=value: a column of the row under decide_on; name= for one that is empty or masked; repeat.

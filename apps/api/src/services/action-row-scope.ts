@@ -30,7 +30,7 @@ export async function actionKeyDimension(
 
 /**
  * Whether the key could be one of this column's: a column of numbers holds no
- * word and no number of more than 18 digits, so a read for one fails however
+ * word and no number past a decimal's 38 digits, so a read for one fails however
  * often it is tried. Yes where that cannot be asked, since only a failed read asks.
  */
 async function keyCouldExist(
@@ -38,7 +38,7 @@ async function keyCouldExist(
   dimension: string,
   key: string,
 ): Promise<boolean> {
-  if (/^-?\d{1,18}(\.\d+)?$/.test(key)) return true;
+  if (/^-?\d{1,38}(\.\d+)?$/.test(key)) return true;
   try {
     const { rows } = await pool.query<{ type: string | null }>(
       "select attrs->>'type' as type from catalog_node where id=$1 and kind='dimension' and layer='semantic'",
