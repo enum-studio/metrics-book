@@ -1156,6 +1156,12 @@ APPS_LIVE_ORDER: Final = "apps.live_order"
 APPS_LIVE_REPEATED: Final = "apps.live_repeated"
 APPS_LIVE_SORT: Final = "apps.live_sort"
 APPS_LIVE_NO_METRIC: Final = "apps.live_no_metric"
+# A view of an app as a block on a page.
+APPS_UNKNOWN_VIEW: Final = "apps.unknown_view"
+APPS_VIEW_ENTITY: Final = "apps.view_entity"
+APPS_VIEW_KEY: Final = "apps.view_key"
+APPS_VIEW_LIMIT: Final = "apps.view_limit"
+APPS_VIEW_TAKES: Final = "apps.view_takes"
 
 ACTION_NOT_FOUND: Final = "action_not_found"
 ACTIONS_BATCH_DUPLICATE: Final = "actions.batch_duplicate"

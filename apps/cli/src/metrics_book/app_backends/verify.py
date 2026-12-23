@@ -1,9 +1,10 @@
 """`mb apps verify`: a running app against its file in git, from this machine.
 
 It changes nothing and reads: the app's manifest, the headers of its first
-screen, what one of its protected addresses says to a request without a token and
-to tokens it must refuse, and of each part under `provides` what it says to a
-browser's preflight and to a POST without a token. It holds no secret. The tokens
+screen and of each view, what one of its protected addresses says to a request
+without a token and to tokens it must refuse, and of each part under `provides`
+what it says to a browser's preflight and to a POST without a token. It holds no
+secret. The tokens
 are signed with a key made here and thrown away, so no app can take one by right.
 
 This is the CLI's one client for an address a project's file names. It sends GET,
@@ -406,12 +407,21 @@ def _part_checks(client: AppClient, app: AppFile, stack: str | None) -> Iterator
             )
 
 
+def _view_checks(client: AppClient, app: AppFile, stack: str | None) -> Iterator[Check]:
+    """Each view a page frames (views), held to what a screen is."""
+    for view in app.document.get("views", {}).values():
+        # A view of one entity is asked for one that need not exist.
+        path = str(view["path"]).replace("{key}", "verify")
+        yield _frame_check(client.get(path), path, stack)
+
+
 def verify_app(app: AppFile, origin: str, stack: str | None) -> list[Check]:
     client = AppClient(origin)
     manifest = _manifest(client)
     checks = list(_manifest_checks(app, manifest))
     screen = str(next(iter(app.document["screens"].values()))["path"])
     checks.append(_frame_check(client.get(screen), screen, stack))
+    checks.extend(_view_checks(client, app, stack))
     checks.extend(_part_checks(client, app, stack))
     protected = manifest.get("protected")
     if (

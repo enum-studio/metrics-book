@@ -104,3 +104,7 @@ sections:
           search: true
           show: 10
           draw: every_key
+      - app:
+          view: purchasing.order_timeline
+          height: 400
+          width: half
