@@ -125,7 +125,7 @@ No run has passed against a real account. Stand-ins, hand-written artifacts and 
 - BigQuery: how soon `INFORMATION_SCHEMA.PARTITIONS` shows a write, and that a copy's query reads only the partitions its parameters name.
 - Snowflake: key-pair login, dlt's stage load, dbt build, session parameters, stage hostnames, SHOW output, objects in other databases and `DROP SCHEMA ... RESTRICT`.
 
-Only a maintainer runs the real-account harness because it requires a real account and spends money.
+Only a maintainer runs the real-account tests, because they need a real account and spend money (`docs/agents/checking.md`).
 After a passing run, the reviewer records a section headed `Real account run: <name>` at level two.
 It must contain `Date: YYYY-MM-DD`, `Commit: <git sha>` and a fenced JSON object with `result: "passed"` from the run.
 The status guard requires that evidence separately for each warehouse before accepting a support claim.

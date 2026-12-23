@@ -789,9 +789,12 @@ Each phase is reviewed on the feature branch before the next one starts.
    copies, publishes, answers through anfra and rolls back.
 3. **Incremental copies**, D5.
 4. **Building part of a project**, D10. Built on 23 December 2026.
-5. **The real account.** `stack/e2e_real` is rewritten for this setup. A maintainer runs
-   it. It needs a disposable BigQuery project with billing on, a service account with
-   D11's roles, and a budget. What it disproves is fixed before the merge.
+5. **The real account.** `stack/e2e_real` is rewritten for this setup, on 23 December
+   2026, and has not run on an account yet. `test_build_and_copy.py` needs no Docker and
+   carries the detail; `test_real_account.py` runs the whole stack on a server. A
+   maintainer runs both (`docs/agents/checking.md`). They need a disposable BigQuery
+   project with billing on, a service account with D11's roles, and a budget. What they
+   disprove is fixed before the merge.
 6. **Guides, docs and sites**, D14. The reference pages are written in the phase that
    changes what they describe; the new guide, the cost page and the site come here, with
    phase 5's figures.
@@ -868,6 +871,25 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
 - Retention keeps what D9 says, runs when chains keep failing, and never drops another
   installation's dataset.
 - Security tests for each point above.
+
+On a real BigQuery account, run by a maintainer:
+
+- Every mart of the shop template, and one mart for each kind of incremental build, equals
+  the same project built on `duckdb`, by value. An amount that differs only because
+  BigQuery keeps nine decimals and DuckDB four is named in the evidence with its gap.
+- After each of the runs that follow (changed rows, no change, part of the project,
+  `state:modified+`, after a failed test, after a rollback), every served mart equals the
+  run's own dataset, by value.
+- A failed test and a left-out view of a mart change nothing that is served. A query over
+  the byte cap and a dataset with another reader are refused. Prune drops the datasets of
+  runs that are gone and no other.
+- Written down and not asserted: which marts were read by partitions and why the others
+  were not, what each step billed and took, and what a materialized view answers after the
+  view under it was replaced.
+- Through compose, the golden questions are answered without a billed byte, and neither a
+  cloud variable nor a network with a way out reaches anfra.
+
+The same steps run without an account on a stand-in, in `stack/e2e_real/test_stand_in.py`.
 
 ## When this stops being right
 

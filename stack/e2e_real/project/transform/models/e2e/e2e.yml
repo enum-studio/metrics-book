@@ -1,0 +1,14 @@
+sources:
+  - name: e2e_events
+    schema: raw_e2e_events
+    tables: [{ name: events }]
+
+models:
+  - name: fct_e2e__merged
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: shop
+        data_tests:
+          - accepted_values:
+              arguments: { values: [north, south, west] }

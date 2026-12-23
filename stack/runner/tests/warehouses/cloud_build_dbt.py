@@ -64,6 +64,21 @@ def visited_at(text: str | None, kind: str) -> date | datetime | None:
     return moment if kind == "datetime" else moment.replace(tzinfo=UTC)
 
 
+def start_partitions(table: Path, config: Mapping[str, Any]) -> None:
+    """The record of a table made anew, by its model's partition_by."""
+    table.with_suffix(".partitions.json").write_text(
+        json.dumps(
+            {
+                "field": config["partition_by"]["field"],
+                "grain": config["partition_by"]["granularity"],
+                "filter": bool(config.get("require_partition_filter")),
+                "times": {},
+                "written": 0,
+            }
+        )
+    )
+
+
 def write_partitions(
     table: Path, rows: Sequence[Mapping[str, Any]], old: Sequence[Mapping[str, Any]]
 ) -> None:
@@ -72,10 +87,17 @@ def write_partitions(
     path = table.with_suffix(".partitions.json")
     held = json.loads(path.read_text())
     grain, now = held["grain"], time.time_ns() // 1000
-    new = Counter(tuple(row.values()) for row in rows)
-    for _, value, _ in new - Counter(tuple(row.values()) for row in old):
-        held["times"][partition_id(value, grain)] = now
-    if new != Counter(tuple(row.values()) for row in old):
+
+    def counted(rows: Sequence[Mapping[str, Any]]) -> Counter[tuple[str, str]]:
+        # Each row beside its partition: a value such as a list has no hash.
+        return Counter(
+            (partition_id(row[held["field"]], grain), repr(list(row.values())))
+            for row in rows
+        )
+
+    for partition, _ in counted(rows) - counted(old):
+        held["times"][partition] = now
+    if counted(rows) != counted(old):
         held["written"] = now
     path.write_text(json.dumps(held))
 
@@ -95,16 +117,7 @@ def merge_visits(cloud: Path, node: Mapping[str, Any], full: bool) -> None:
         at = visited_at(text, kind)
         rows[id] = {"visit_id": id, "visited_at": at, "shop": shop}
     if not old:
-        table.with_suffix(".partitions.json").write_text(
-            json.dumps(
-                {
-                    "grain": config["partition_by"]["granularity"],
-                    "filter": bool(config.get("require_partition_filter")),
-                    "times": {},
-                    "written": 0,
-                }
-            )
-        )
+        start_partitions(table, config)
     write_table(table, list(rows.values()), visit_schema(kind))
     write_partitions(table, list(rows.values()), old)
 
