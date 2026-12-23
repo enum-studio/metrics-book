@@ -21,6 +21,7 @@ import { createQueryResultStore } from "./query-results-store.js";
 import { createQueryService, type DatasetCatalog } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import type { RowRule } from "./row-scope.js";
+import { ServiceError } from "./service-error.js";
 
 // What anfra is sent for a page's filter with one value, through the whole
 // query service and the pinned anfra.
@@ -200,19 +201,43 @@ describe("under a row rule", () => {
   });
 
   // anfra 0.28 indents the SQL it writes, inside a quoted text with a line end
-  // too. The proof then finds a value the rule does not hold, and refuses.
-  it("a rule's value with a line end shows no rows", async () => {
+  // too. The proof then finds a value the rule does not hold, and refuses,
+  // unless the reader's own filter keeps to a value the rule allows.
+  it("a rule's value with a line end shows no row the rule does not allow", async () => {
+    const all: QueryTransforms = { ...only(), filters: [] };
+    // Every market's rows differ from Denmark's, so one row too many shows.
+    const open = (await service().ask(all)).rows;
     await scoped(true);
     try {
-      for (const markets of [["D\nK"], ["DK", "D\nK"], ["D\r\nK", "SE"]]) {
-        const { ask, sent } = service({ ruled: true, markets });
-        for (const input of [only(), only("DK")])
-          await expect(
-            ask(input),
-            JSON.stringify(markets),
-          ).rejects.toMatchObject({ status: 403, code: "forbidden" });
-        expect(sent.length).toBeGreaterThan(0);
-      }
+      const plain = service({ ruled: true });
+      const denmark = (await plain.ask(all)).rows;
+      expect(denmark.length).toBeGreaterThan(0);
+      expect(denmark).not.toEqual(open);
+      expect((await plain.ask(only("DK"))).rows).toEqual(denmark);
+      const refused = { status: 403, code: "forbidden", field: "row_rules" };
+      const cases: [string[], QueryTransforms, "refused" | "denmark"][] = [
+        [["D\nK"], all, "refused"],
+        [["D\nK"], only("DK"), "refused"],
+        [["DK", "D\nK"], all, "refused"],
+        [["DK", "D\nK"], only("DK"), "denmark"],
+        [["DK", "D\nK"], only("SE"), "refused"],
+        [["D\r\nK", "SE"], all, "refused"],
+        [["D\r\nK", "SE"], only("DK"), "refused"],
+      ];
+      const seen: unknown[] = [];
+      for (const [markets, input] of cases)
+        try {
+          seen.push((await service({ ruled: true, markets }).ask(input)).rows);
+        } catch (error) {
+          if (!(error instanceof ServiceError)) throw error;
+          const { status, code, field } = error;
+          seen.push({ status, code, field });
+        }
+      expect(seen).toEqual(
+        cases.map(([, , outcome]) =>
+          outcome === "denmark" ? denmark : refused,
+        ),
+      );
     } finally {
       await scoped(false);
     }
