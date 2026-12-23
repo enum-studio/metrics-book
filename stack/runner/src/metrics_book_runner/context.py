@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
+from metrics_book.output import codes
 from metrics_book.project import Project
 from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book.secrets import load_manifest, redact
@@ -28,13 +29,16 @@ from metrics_book.secrets.manifest import SYNC_DESTINATION_NAME
 from metrics_book_runner import records, step_memory
 from metrics_book_runner.descendants import (
     DescendantsSurvived,
+    lane_quiet,
     refuse_after_failure,
     stop_descendants,
+    stop_other_processes,
 )
 from metrics_book_runner.identity import (
     CHILD_LOCK,
     ChildTimeout,
     child_command,
+    is_worker,
     launch_child,
     run_child,
     step_command,
@@ -79,6 +83,12 @@ STEP_SECRET_NAMES = {"dlt_pipeline": frozenset({PSEUDONYMIZE_KEY})}
 # A lake step's name starts with this (warehouses/lake_steps.py builds it), and
 # no dbt secret reaches a step so named: the lake steps hold no model (D9).
 LAKE_STEP_PREFIX = "lake_"
+# The step that copies marts from a cloud warehouse (warehouses/marts_copy.py). It
+# reads the owner's credential from a pipe, so these names are all it ever gets. None
+# is a secret, since secrets.yml refuses each of them, and HOME is not among them: a
+# client library looks there for a login or a certificate.
+MARTS_COPY_STEP = "marts_copy"
+MARTS_COPY_ENVIRONMENT = frozenset({"PATH", "LANG", "TZ", "DUCKDB_JE_MALLOC_CONF"})
 STEP_ENVIRONMENT_NAMES = {
     "sync": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}),
     "dlt_pipeline": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY", "TMPDIR"}),
@@ -105,6 +115,52 @@ _STEP_LOCK = CHILD_LOCK
 def wait_for_step_cleanup() -> None:
     with _STEP_LOCK:
         refuse_after_failure()
+
+
+# A scan of a busy container can count as busy with no step alive, so the check asks
+# again for this long.
+LIVE_STEP_WAIT_SECONDS = 2.0
+
+
+def live_step_refusal() -> StepRefusal:
+    return StepRefusal(
+        codes.COPY_STEP_ALIVE,
+        field="build_lane",
+        value="alive",
+        rule="No process of an earlier step may be alive when the step that holds "
+        "the cloud warehouse's credential starts",
+        suggestion="Run the job again; if it happens again, restart the jobs "
+        "container and look for the step that leaves a process behind.",
+    )
+
+
+def end_step_processes() -> None:
+    """Ends every process that runs as the step identity, and refuses when one is
+    still alive. A job runs one step at a time, so between steps each is a leftover.
+    Outside the jobs container a step has no identity of its own, and nothing is
+    ended."""
+    if not is_worker():
+        return
+    if not _STEP_LOCK.acquire(blocking=False):
+        raise ConcurrentStepError
+    try:
+        refuse_after_failure()
+        if not stop_other_processes().quiescent:
+            raise live_step_refusal()
+    finally:
+        _STEP_LOCK.release()
+
+
+def refuse_live_steps() -> None:
+    """Refuses while any process of the step identity is alive: it runs as the same
+    user as the next step, and could read what that step is handed."""
+    if not is_worker():
+        return
+    deadline = time.monotonic() + LIVE_STEP_WAIT_SECONDS
+    while not lane_quiet("build"):
+        if time.monotonic() >= deadline:
+            raise live_step_refusal()
+        time.sleep(0.01)
 
 
 REMOVE_AS_CHILD = (
@@ -137,6 +193,12 @@ def validate_pipeline_packages(names: Sequence[str]) -> None:
             "pipeline package names must be canonical: lowercase letters, digits "
             "and single underscores, starting with a letter"
         )
+
+
+def copies_marts(name: str, kind: str) -> bool:
+    """Whether a step is the core's marts_copy. A project may name a pipeline that,
+    and a pipeline is of another kind."""
+    return kind == "dbt_build" and name == MARTS_COPY_STEP
 
 
 @dataclass(frozen=True)
@@ -428,9 +490,12 @@ class JobContext:
             raise ValueError("sync_requires_isolated_core_child")
         environment = self._step_environment(name, kind, env, secrets)
         self._confirm_locks(name)
+        # A monitor adds names to the child's environment and follows dbt and dlt.
+        # marts_copy takes no name but its own, and reserves its bytes up front.
         monitor = (
             self.warehouse.monitor_child(kind)
             if kind in {"dlt_pipeline", "dbt_build", "lineage"}
+            and not copies_marts(name, kind)
             else None
         )
         started_at = datetime.now(UTC)
@@ -873,6 +938,14 @@ class JobContext:
             return {
                 **{key: os.environ[key] for key in names if key in os.environ},
                 **(supplied or {}),
+            }
+        if copies_marts(name, kind):
+            if supplied:
+                raise ValueError(f"{name} takes no environment from its caller")
+            return {
+                key: os.environ[key]
+                for key in MARTS_COPY_ENVIRONMENT
+                if key in os.environ
             }
         if self.benchmark_environment is not None:
             warehouse = child_environment(self.project.stack.warehouse, kind, set())

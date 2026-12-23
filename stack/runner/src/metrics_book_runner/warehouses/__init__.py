@@ -74,6 +74,8 @@ SUPPORT_MODULES = frozenset(
         "lake_generation",
         "lake_step",
         "lake_steps",
+        "marts_copy",
+        "marts_copy_child",
         "model_preview",
         "model_profile",
         "pipeline_child",

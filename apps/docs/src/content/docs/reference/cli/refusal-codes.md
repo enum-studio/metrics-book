@@ -366,7 +366,13 @@ and add a line under Changes. Do not delete the row.
 | `build.target_requires_env` | removed |
 | `build.target_requires_postgres` | removed |
 | `build.uncommitted_files` | current |
+| `copy.failed` | current |
 | `copy.mart_missing` | current |
+| `copy.over_limit` | current |
+| `copy.plan_refused` | current |
+| `copy.reply_malformed` | current |
+| `copy.rows_differ` | current |
+| `copy.step_alive` | current |
 | `check.test_image` | current |
 | `check.deadline` | current |
 | `check.duration_exceeded` | current |
@@ -1290,6 +1296,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   and refuses when one is not in that run's dataset. Its marts are described before the
   copy to DuckDB, which refuses a mart that was not built and a column type DuckDB
   cannot take, naming the cast to use.
+- 2026-12-23: `copy.over_limit`, `copy.rows_differ`, `copy.plan_refused`,
+  `copy.step_alive`, `copy.failed` and `copy.reply_malformed` added, for the step that
+  copies finished marts from BigQuery into DuckDB. It copies all of them or none, so
+  what is served stays as it was after each of these.
 - 2026-12-22: `build.uncommitted_files` added. `mb build` built uncommitted files into
   images stamped with the commit, and the worker takes that stamp for the same code.
   It now refuses them before any image is built.

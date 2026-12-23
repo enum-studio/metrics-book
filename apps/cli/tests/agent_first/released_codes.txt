@@ -224,7 +224,13 @@ conventions.invalid
 conventions.required_section_off
 conventions.stale
 conventions.unknown
+copy.failed
 copy.mart_missing
+copy.over_limit
+copy.plan_refused
+copy.reply_malformed
+copy.rows_differ
+copy.step_alive
 copy.type_refused
 curation.invalid_home
 curation.item_replaced
