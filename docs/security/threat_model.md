@@ -1833,13 +1833,16 @@ file and grants no read or write operation.
   warehouse limits (`access:write`), run jobs or syncs (`ops:write`) or read the
   names of secrets (`secrets:read`). An admin's also reads who has access, with
   email addresses, and the audit log. With a role that may read operations it
-  also reads the checks, jobs, project changes, server load and query times under
-  `/ops/`; who started a run goes to an admin alone. A declared app and a connector hold the
-  same scope and only read. The approval pages say this in
+  also reads the checks, jobs, syncs, step times and server load. That includes
+  the compiled SQL and plans of other people's queries on datasets the person may
+  query, literals included, and the names of service accounts. No read under
+  `/ops/` names who started a run: the audit log and the `ops_busy` refusal do, to
+  an admin. A declared app and a connector hold the same scope and only read; they
+  are refused everything under `/ops/`. The approval pages say this in
   `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
   `grants_security_test` fails when the contract opens an operation to a CLI
-  token that changes something or reads under `/admin/` or `/ops/`, or an MCP tool changes
-  something, that no line names.
+  token that changes something, or reads what only an admin or an operator may, or
+  an MCP tool changes something, that no line names.
   `grant-scopes_security_test` sends an admin's ordinary sign-in to every
   operation the contract keeps for `access:write` and expects the refusal.
 - A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour

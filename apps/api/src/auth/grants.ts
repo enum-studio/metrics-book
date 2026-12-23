@@ -40,10 +40,11 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       ],
     },
     {
-      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, and the audit log",
+      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, and the limits on the data warehouse",
       opens: [
         "get_person_access",
         "get_usage_report",
+        "get_warehouse_resources",
         "list_access_assignments",
         "list_access_invitations",
         "list_access_roles",
@@ -54,7 +55,7 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       ],
     },
     {
-      text: "If you may read operations, also read how the stack runs: its checks, its data loads and other jobs, what changed in the project, how busy the server is and how long queries take",
+      text: "If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by",
       opens: [
         "ops_chain",
         "ops_check",
@@ -69,6 +70,9 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
         "ops_top",
         "ops_usage",
         "ops_whoami",
+        "list_syncs",
+        "read_sync_review",
+        "sync_status",
       ],
     },
     {
