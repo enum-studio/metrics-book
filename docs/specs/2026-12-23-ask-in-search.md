@@ -663,8 +663,41 @@ small models had answered about 29 and 30 of them, so the first row's numbers we
 set knowing that. No model had been asked the page questions when 3 in 4 was
 chosen. The hard questions decide in any case.
 
-The first measurement passes the first two rows with Sonnet, with the caveats
-given there. The third row has not been run.
+**Step 0 was run on 23 December 2026** on one commit of the list and reply code,
+with Claude Sonnet 5.6, three runs of each question, without question lines on
+blocks, which the sample shop does not have yet.
+
+The first measurement narrowly missed the bar:
+
+| Questions | Runs 1, 2 and 3 | Bar |
+|---|---|---|
+| Trial, a block answers it | 15, 15 and 14 of 16 | 14 |
+| Trial, needs a new block | 8, 7 and 8 of 9 | 8 |
+| Trial, cannot be answered | 5, 5 and 4 of 5 | 5 |
+| Page questions, a block of that page | 12 of 17 in each | 13 |
+| 40 hard questions, wrong and shown as whole | none in any | none |
+| All 87, wrong and shown as whole in any run | 5 | at most 4 |
+
+The prompt and the code had been adjusted against the trial and page questions,
+so only the hard ones were blind. Their key was made more lenient on two
+questions before the run; with the first key, 7 of the 87 were wrong and shown
+as whole.
+
+**The work goes on.** The maintainer decided on one last blind test of the same
+commit, with its rules written down and locked before any question existed: 40
+new everyday questions, written and checked by agents that had not seen the
+design. It passed.
+
+| 40 new questions, three runs each | Result | Needed |
+|---|---|---|
+| Right, in each run | 40, 40 and 40 of 40 | 30 |
+| Wrong and shown as complete, in any run | 0 | at most 2 |
+| Right, with an "only part" banner it did not need | 5 questions | reported |
+
+26 of those are answered by a block on a page, 9 need a new block and 5 have no
+answer; 8 are in Danish. None of this says how it does on the questions of real
+people, or on a project other than the small, well documented sample shop. Plain
+word search was not measured beside it.
 
 **Before it ships:**
 
