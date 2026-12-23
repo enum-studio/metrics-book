@@ -21,11 +21,7 @@ import {
   createSemanticEngine,
   type SemanticEngine,
 } from "../src/semantic/engine.js";
-import {
-  databaseNetwork,
-  databasePeerUrl,
-  warehouseReaderUrl,
-} from "./database.js";
+import { databaseNetwork, databasePeerUrl, superuserUrl } from "./database.js";
 
 const CHECKOUT = fileURLToPath(new URL("../../../", import.meta.url));
 const SEMANTIC = join(CHECKOUT, "templates/ecommerce/semantic");
@@ -484,6 +480,15 @@ export async function startAnfraFixtureWithSemantics(
   }
 }
 
+/** The read-only login anfra uses on a test database; the caller grants to it. */
+export const SOURCE_READER = "anfra_source_reader";
+const SOURCE_READER_PASSWORD = "anfra_source_reader_test";
+
+export const createSourceReader = `do $$ begin
+  create role ${SOURCE_READER} login password '${SOURCE_READER_PASSWORD}';
+exception when duplicate_object then null;
+end $$`;
+
 /** Serve tables created in the caller's isolated Postgres test database. */
 export async function startPostgresWarehouseAnfraFixture(
   databaseName: string,
@@ -491,7 +496,10 @@ export async function startPostgresWarehouseAnfraFixture(
 ): Promise<AnfraFixture> {
   if (!/^api_[a-f0-9]{32}_worker_\d+$/u.test(databaseName))
     throw new Error("Requires the isolated API worker database");
-  const connection = new URL(databasePeerUrl(warehouseReaderUrl(), "postgres"));
+  const reader = new URL(superuserUrl());
+  reader.username = SOURCE_READER;
+  reader.password = SOURCE_READER_PASSWORD;
+  const connection = new URL(databasePeerUrl(reader.href, "postgres"));
   const directory = mkdtempSync(
     join(CHECKOUT, ".metrics_book/state/anfra-postgres-"),
   );
