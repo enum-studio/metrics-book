@@ -18,7 +18,7 @@ dependencies = [
   "cryptography==51.0.1",
   # The checks run these from the environment mb runs in, so a project without
   # a uv workspace has them. Exact pins: a new rule is a reviewed change.
-  "ruff==0.17.2",
+  "ruff==0.17.8",
   "shandy-sqlfmt==0.32.0",
   "sqlfluff==4.4.0",
   "yamllint==1.38.0",

@@ -47,8 +47,9 @@ def pytest_runtest_logfinish(
 
 
 def pytest_runtest_logreport(report: "pytest.TestReport") -> None:
-    # xdist reports a crashed worker's test with phase "???" and no logfinish.
-    if report.when not in ("setup", "call", "teardown"):
+    # xdist reports a crashed worker's test with phase "???" and no logfinish,
+    # which pytest's own type for the phase leaves out.
+    if str(report.when) not in ("setup", "call", "teardown"):
         _running.pop(report.nodeid, None)
 
 

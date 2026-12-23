@@ -1420,6 +1420,7 @@ it.each(
       const pages = createPageService({
         pages: { ...catalog, pages: [...catalog.pages, probe] },
         // The fixture's rows are its transaction's: the page reads them there.
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- the service calls query, which is given here
         pool: {
           ...fixture.pool,
           query: fixture.db.query.bind(fixture.db),

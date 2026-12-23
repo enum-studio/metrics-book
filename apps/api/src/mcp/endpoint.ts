@@ -342,9 +342,11 @@ export function mcpEndpoint(
     // reverse proxy passes through.
     const transport = new WebStandardStreamableHTTPServerTransport({
       enableJsonResponse: true,
+      /* eslint-disable @typescript-eslint/no-deprecated -- the SDK wants this done in front of it; it stays until our own check does the same */
       enableDnsRebindingProtection: true,
       allowedHosts: [host],
       allowedOrigins: [origin],
+      /* eslint-enable @typescript-eslint/no-deprecated */
     });
     await server.connect(transport);
     try {

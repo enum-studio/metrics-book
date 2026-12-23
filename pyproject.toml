@@ -32,8 +32,8 @@ dev = [
   "pytest-xdist==3.9.0",
   # Live progress per file on a terminal, under xdist too; off without one.
   "pytest-sugar==1.1.1",
-  "mypy==2.4.0",
-  "types-PyYAML==6.0.12.20260906",
+  "mypy==2.5.0",
+  "types-PyYAML==6.0.12.20261220",
   "zstandard==0.26.0",
   "types-defusedxml==0.7.0.20260504",
 ]
