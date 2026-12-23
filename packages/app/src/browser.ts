@@ -169,6 +169,13 @@ export type MetricsBook = {
   /** A short message, drawn by the shell under the app's name. */
   notice(text: string): Promise<void>;
   /**
+   * In a view on a page: how high its block is, a whole number from 60 to 800.
+   * A view has `token`, `fetch`, `can` (its own permission), `notice` and `open`
+   * beside it; `read`, `records` and actions refuse with `not_available`. An
+   * app's own screen has no `height`.
+   */
+  height(pixels: number): Promise<void>;
+  /**
    * Opens a page listed under `links`, written exactly as the file has it, at
    * one key; `null` for a page without one. Only on the person's own press.
    */
@@ -351,6 +358,9 @@ export function connect({
     },
     async notice(text) {
       await call("notice", text);
+    },
+    async height(pixels) {
+      await call("height", pixels);
     },
     async open(key, page) {
       await call("open", { key, page });

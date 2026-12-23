@@ -165,6 +165,26 @@ it("answers a page's live columns to a token for that part alone", async () => {
   });
 });
 
+it("answers its view to a token for that view alone", async () => {
+  const path = "/view-data/open_orders?product=Canvas%20tote";
+  for (const token of [
+    undefined,
+    holding("see_orders"),
+    signed("part:on_order", ["see_orders"]),
+  ])
+    expect((await ask(path, token)).status).toBe(401);
+  expect((await ask(path, signed("part:open_orders", []))).status).toBe(403);
+  const view = signed("part:open_orders", ["see_orders"]);
+  expect((await ask("/api/orders", view)).status).toBe(401);
+  const { orders } = (await (await ask(path, view)).json()) as {
+    orders: { product: string }[];
+  };
+  expect(orders.map(({ product }) => product)).toEqual(["Canvas tote"]);
+  expect((await ask("/views/open-orders?product=Canvas%20tote")).status).toBe(
+    200,
+  );
+});
+
 it("serves the page at each path it can show, and at no other", async () => {
   for (const path of ["/orders", "/orders/17", "/orders/17/lines"])
     expect((await ask(path)).headers.get("content-type")).toMatch(
