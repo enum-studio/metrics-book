@@ -26,6 +26,8 @@ export const WORDS = {
   newSection: "New section",
   showPagesOf: (title: string) => `Show pages of ${title}`,
   countUnavailable: "Number not available",
+  /** The hover text of the same mark. */
+  countUnavailableTitle: "This number is not available right now",
   backToWorkspace: "Back to workspace",
   settings: "Settings",
   settingsSections: "Settings sections",

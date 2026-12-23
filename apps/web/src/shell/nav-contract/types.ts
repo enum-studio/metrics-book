@@ -45,7 +45,10 @@ export const CURRENT = [
   "page",
   /** A screen below the entry is open, and no entry stands for that screen. */
   "section",
-  /** It holds the entry that is marked. */
+  /**
+   * What is open is inside it: an entry that is marked, a tab compact mode
+   * leaves out, or a guide whose row is not read yet.
+   */
   "parent",
 ] as const;
 export type NavCurrent = (typeof CURRENT)[number];
@@ -73,12 +76,19 @@ export type NavCount =
       says: string;
     }
   /** The number could not be read: a template marks the entry and says why. */
-  | { unavailable: true; says: string };
+  | {
+      unavailable: true;
+      says: string;
+      /** Hover text. */
+      title?: string;
+    };
 
 export type NavEntry = {
   id: string;
   kind: NavEntryKind;
   label: string;
+  /** Hover text, where it says more than the label: a tab's whole name. */
+  title?: string;
   /** A lucide icon's name. */
   icon?: string;
   /** Same-origin and relative. A group has none. */
@@ -86,6 +96,9 @@ export type NavEntry = {
   current?: NavCurrent;
   /** Whether what it holds is unfolded. */
   open?: boolean;
+  /** The row only says that the section above it holds nothing. */
+  empty?: true;
+  /** Absent in compact mode, which has no room for a number. */
   count?: NavCount;
   entries?: NavEntry[];
 };
@@ -116,8 +129,9 @@ export type NavTeam = { id: string; label: string };
 export type NavPanel = {
   id: NavPanelId;
   /**
-   * The panel stands in place of the entries, as the settings menu does at the
-   * side. On a phone the entries stay, and Settings has a picker of its own.
+   * The panel stands in place of the entries, Search and the team switcher, as
+   * the settings menu does at the side. The brand and the bell stay. On a phone
+   * everything stays, and Settings has a picker of its own.
    */
   replaces_entries: boolean;
 };
@@ -132,7 +146,12 @@ export type NavObject = {
   no_team: string;
   entries: NavEntry[];
   tools: NavTool[];
+  /**
+   * A narrow column of icons. The object is already resolved for it: every group
+   * is open, and tabs, counts of entries and the catalog's panels are left out.
+   */
   compact: boolean;
+  place: NavPlace;
   panel?: NavPanel;
 };
 
@@ -157,6 +176,7 @@ export const FIELDS = {
     entries: "required",
     tools: "required",
     compact: "required",
+    place: "required",
     panel: "optional",
   } satisfies Fields<NavObject>,
   brand: {
@@ -172,10 +192,12 @@ export const FIELDS = {
     id: "required",
     kind: "required",
     label: "required",
+    title: "optional",
     icon: "optional",
     href: "optional",
     current: "optional",
     open: "optional",
+    empty: "optional",
     count: "optional",
     entries: "optional",
   } satisfies Fields<NavEntry>,
@@ -197,6 +219,7 @@ export const FIELDS = {
   uncounted: {
     unavailable: "required",
     says: "required",
+    title: "optional",
   } satisfies Fields<Uncounted>,
   panel: {
     id: "required",

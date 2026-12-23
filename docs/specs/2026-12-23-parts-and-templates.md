@@ -108,21 +108,26 @@ and every navigation draws that:
 {
   "contract": "trial-1",
   "brand": {"name": "Example Shop", "logo": "/brand/logo.svg", "mark": "/brand/mark.svg"},
-  "teams": [{"id": "supply", "label": "Supply"}], "team": "supply",
+  "teams": [{"id": "supply", "label": "Supply"}], "team": "supply", "no_team": "Your space",
   "entries": [
     {"id": "home", "kind": "home", "label": "Home", "icon": "house", "href": "/"},
-    {"id": "group:supply", "kind": "group", "label": "Supply", "open": true, "entries": [
+    {"id": "group:Supply", "kind": "group", "label": "Supply", "open": true, "entries": [
       {"id": "page:products/stock", "kind": "page", "label": "Stock", "icon": "box",
        "href": "/pages/products/stock", "current": "page",
        "count": {"value": 12, "short": "12", "full": "12", "says": "products low on stock"},
        "entries": [{"id": "page:products/stock/late", "kind": "tab", "label": "Late",
-                    "href": "/pages/products/stock/late"}]},
+                    "title": "Late stock", "href": "/pages/products/stock/late"}]},
       {"id": "app:purchasing/orders", "kind": "app", "label": "Purchase orders",
        "href": "/apps/purchasing/orders",
        "count": {"value": 3, "short": "3", "full": "3", "says": "orders to approve"}}
     ]}
   ],
-  "tools": ["search", "alerts", "help"]
+  "tools": [
+    {"id": "search", "label": "Search", "icon": "search", "href": "/search", "shortcut": "/"},
+    {"id": "alerts", "label": "Alerts", "icon": "bell", "href": "/inbox"}
+  ],
+  "compact": false,
+  "place": "side"
 }
 ```
 
@@ -131,11 +136,14 @@ and every navigation draws that:
 - **`entries` holds everything that is a place:** pages with their sub pages and an open
   entity's tabs, guides, the person's own space, resources and apps. `current` is `page`
   for the open one, `section` for one whose screen below it is open and has no entry
-  of its own, such as Metrics on a metric's page, and `parent` for what holds the marked
-  entry. The first two are `aria-current="page"` and the last is `"true"`. A chosen team
+  of its own, such as Metrics on a metric's page, and `parent` for what holds the open
+  one, such as Guides while a guide is open. The first two are `aria-current="page"` and the last is `"true"`. A chosen team
   filters the groups before the template sees them.
-- **An `id` never clashes.** A project's own names follow a prefix (`group:`, `page:`,
-  `app:`, `guide:`), and the core's fixed rows have theirs (`core:`, `resource:`).
+- **An `id` never clashes.** Names from the project follow a prefix (`group:`, `page:`,
+  `app:`, `guide:`, `area:`), and so does what a person saved (`space:`, `saved:`). The
+  core's fixed rows have their own (`core:`, `resource:`, `guides:`), and Home is `home`.
+- **`compact` is resolved in the object.** In a narrow column of icons every group is
+  open, and tabs, counts of entries and the catalog's panels are left out, as today.
 - **`label`, `count` and `says` come ready.** A template writes no words of its own for
   them, so a count is never a bare number to a screen reader. The host fills counts
   after the entries, through the same governed queries as today, since a badge follows
@@ -170,7 +178,7 @@ in our own page would run with the person's session, and that rule does not chan
 
 | The script gets | The script may ask |
 |---|---|
-| `Anfra.nav`: the object of D2, with `place` (`side`, `top` or `menu`), `compact` and `settings` | `mb.go(id)`: open an entry |
+| `Anfra.nav`: the object of D2, which says `place` (`side`, `top` or `menu`) and `compact`, and the part's `settings` | `mb.go(id)`: open an entry |
 | `mb.onNav(draw)`: called again when any of it changes | `mb.tool("search")`: open search, alerts or help |
 | `width` and `height` | `mb.fold(id, open)`, `mb.compact(true)`, `mb.team(id)`: remembered for the person |
 

@@ -73,12 +73,100 @@ describe("navObject", () => {
     expect(find("app:purchasing/orders", order)?.current).toBe("section");
   });
 
+  it("marks Guides as what holds a guide that has no row", () => {
+    // Never "section": today's sidebar gives Guides "true" there as well.
+    for (const path of ["/book/areas/unread", "/pages/help/gone"]) {
+      const made = flat(navObject(input({ path })).entries);
+      expect(
+        made
+          .filter(({ current }) => current !== undefined)
+          .map(({ id, current }) => [id, current]),
+        path,
+      ).toEqual([
+        ["core:resources", "parent"],
+        ["resource:guides", "parent"],
+      ]);
+    }
+  });
+
+  it("marks a saved page whose address needs encoding", () => {
+    const saved = (href: string, path: string, kind = "page") => {
+      const space = {
+        folders: [],
+        items: [
+          {
+            kind,
+            target: "t",
+            label: "Saved",
+            folder_id: null,
+            href,
+            position: 0,
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+      } as unknown as NonNullable<Parameters<typeof input>[0]>["space"];
+      return find(`saved:${kind}/t`, { path, ...(space && { space }) })
+        ?.current;
+    };
+    // The open address is a page's own path, as `useOpenAddress` writes it.
+    const open = "/pages/products/a b";
+    expect(saved("/pages/products/a%20b", open)).toBe("page");
+    expect(saved("/pages/products/a%20b?period=year", open)).toBe("page");
+    expect(saved("/pages/products/a b", open)).toBe("page");
+    expect(saved("/pages/products/a%2520b", open)).toBeUndefined();
+    expect(saved("/pages/products/100%25", "/pages/products/100%")).toBe(
+      "page",
+    );
+    // Elsewhere the router leaves a part of the address encoded.
+    const lineage = "/catalog/lineage/dbt_model%3Ashop.orders";
+    expect(saved(lineage, lineage, "model")).toBe("page");
+  });
+
+  it("is resolved for a narrow column of icons", () => {
+    const more = {
+      team: "supply",
+      path: "/pages/products/stock/late",
+      open: { "group:Supply": false, "core:resources": false },
+      counts: {
+        home: count(1, "thing to do"),
+        "page:products/stock": count(12, "products low on stock"),
+        "app:purchasing/orders": count(3, "orders to approve"),
+        alerts: count(2, "Alerts, 2 unread"),
+      },
+    };
+    const wide = navObject(input(more));
+    const made = navObject(input({ ...more, compact: true }));
+    const drawn = flat(made.entries);
+    for (const id of ["group:Supply", "core:resources"]) {
+      expect(flat(wide.entries).find((each) => each.id === id)?.open).toBe(
+        false,
+      );
+      expect(drawn.find((each) => each.id === id)?.open, id).toBe(true);
+    }
+    expect(drawn.filter(({ kind }) => kind === "tab")).toEqual([]);
+    expect(drawn.filter(({ count: number }) => number)).toEqual([]);
+    // The page still says that what is open is inside it.
+    expect(drawn.find(({ id }) => id === "page:products/stock")?.current).toBe(
+      "parent",
+    );
+    expect(made.tools.find(({ id }) => id === "alerts")?.count).toEqual(
+      more.counts.alerts,
+    );
+    const panel = (path: string) =>
+      navObject(input({ path, compact: true })).panel;
+    expect(panel("/catalog/metrics")).toBeUndefined();
+    expect(panel("/reports")).toBeUndefined();
+    expect(panel("/settings")).toEqual({
+      id: "settings",
+      replaces_entries: true,
+    });
+  });
+
   it("marks a parent only over an entry that is marked", () => {
     for (const path of [
       "/",
       "/goals",
       "/guides",
-      "/book/areas/unread",
       "/pages/help/start",
       "/pages/products/stock/late",
       "/catalog/metrics/a/b",

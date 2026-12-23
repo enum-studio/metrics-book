@@ -3,6 +3,7 @@ import { RESOURCE_SECTIONS } from "../section";
 import { count, flat, input } from "./fixture";
 import { navObject, type NavInput } from "./nav-object";
 import type { NavObject, NavPanelId, NavToolId } from "./types";
+import { WORDS } from "./words";
 
 /*
  * Everything the navigation draws today (nav.tsx, pages/rail.tsx,
@@ -39,7 +40,11 @@ const counts = {
   "app:purchasing/orders": count(3, "orders to approve"),
   alerts: count(2, "Alerts, 2 unread"),
 };
-const unread = { unavailable: true, says: "Number not available" } as const;
+const unread = {
+  unavailable: true,
+  says: WORDS.countUnavailable,
+  title: WORDS.countUnavailableTitle,
+} as const;
 
 const INVENTORY: Row[] = [
   [
@@ -55,6 +60,27 @@ const INVENTORY: Row[] = [
   ],
   ["the logo's link home", field((made) => made.brand.href, "/")],
   ["compact mode", field((made) => made.compact, true), { compact: true }],
+  ["where it is drawn", field((made) => made.place, "menu"), { place: "menu" }],
+  [
+    "a folded group, open in compact mode",
+    field((made) => at(made, "group:Supply")?.open, true),
+    { ...supply, compact: true, open: { "group:Supply": false } },
+  ],
+  [
+    "a page without its tabs in compact mode",
+    field((made) => at(made, "page:products/stock")?.entries, undefined),
+    { ...supply, compact: true },
+  ],
+  [
+    "no badge in compact mode",
+    field((made) => at(made, "page:products/stock")?.count, undefined),
+    { ...supply, compact: true },
+  ],
+  [
+    "no metrics tree in compact mode",
+    field((made) => made.panel, undefined),
+    { compact: true, path: "/catalog/metrics" },
+  ],
   ["Home", entry("home")],
   ["Search", tool("search")],
   [
@@ -89,6 +115,11 @@ const INVENTORY: Row[] = [
   ["pages", entry("page:products/stock"), supply],
   ["sub pages", entry("page:products/stock/late"), supply],
   [
+    "a sub page's whole title on hover",
+    field((made) => at(made, "page:products/stock/late")?.title, "Late stock"),
+    supply,
+  ],
+  [
     "the open page",
     mark("page:products/stock/late", "page"),
     { ...supply, path: "/pages/products/stock/late" },
@@ -112,6 +143,11 @@ const INVENTORY: Row[] = [
     "Guides while one of its guides is open",
     mark("resource:guides", "parent"),
     { path: "/pages/help/start" },
+  ],
+  [
+    "Guides while a guide without a row is open",
+    mark("resource:guides", "parent"),
+    { path: "/book/areas/unread" },
   ],
   [
     "an open entity's tabs",
@@ -144,6 +180,16 @@ const INVENTORY: Row[] = [
   ["a section inside a section", entry("space:f2")],
   ["a saved thing", entry("saved:page/products/stock")],
   ["an empty section's row", entry("core:empty/f3")],
+  [
+    "which row only says that a section is empty",
+    field(
+      (made) =>
+        flat(made.entries)
+          .filter((each) => each.empty)
+          .map(({ id }) => id),
+      ["core:empty/f3"],
+    ),
+  ],
   [
     "the words of an empty section",
     field((made) => at(made, "core:empty/f3")?.label, "Empty"),
@@ -178,6 +224,14 @@ const INVENTORY: Row[] = [
       (made) => made.tools.find(({ id }) => id === "alerts")?.count,
       counts.alerts,
     ),
+  ],
+  [
+    "the bell's count in compact mode",
+    field(
+      (made) => made.tools.find(({ id }) => id === "alerts")?.count,
+      counts.alerts,
+    ),
+    { compact: true },
   ],
   ["Help for this page", tool("help"), { path: "/pages/products/stock" }],
   ["settings menu", panel("settings"), { path: "/settings" }],

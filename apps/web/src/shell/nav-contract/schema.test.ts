@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { input } from "./fixture";
+import { flat, input } from "./fixture";
 import { navObject } from "./nav-object";
 import {
   CONTRACT,
@@ -11,6 +11,7 @@ import {
   ENTRY_KINDS,
   FIELDS,
   PANEL_IDS,
+  PLACES,
   TOOL_IDS,
 } from "./types";
 
@@ -71,6 +72,7 @@ describe("the schema, the types and nav.yml", () => {
     expect(values("entry", "current")).toEqual([...CURRENT]);
     expect(values("tool", "id")).toEqual([...TOOL_IDS]);
     expect(values("panel", "id")).toEqual([...PANEL_IDS]);
+    expect(schema.properties["place"]?.enum).toEqual([...PLACES]);
     expect(schema.properties["contract"]?.const).toBe(CONTRACT);
     expect(rules.contract).toBe(CONTRACT);
     expect(rules).toMatchObject({
@@ -92,6 +94,34 @@ describe("the schema, the types and nav.yml", () => {
       expect(validate(made), JSON.stringify(validate.errors)).toBe(true);
       expect(validate({ ...made, more: 1 })).toBe(false);
     }
+  });
+});
+
+describe("the example in the parts spec", () => {
+  const spec = read("docs/specs/2026-12-23-parts-and-templates.md");
+  const section = /^### D2\.[\s\S]*?(?=^### )/mu.exec(spec)?.[0] ?? "";
+
+  it("is an object the schema accepts", () => {
+    const text = /```json\n([\s\S]*?)```/u.exec(section)?.[1] ?? "";
+    const example: unknown = JSON.parse(text);
+    const validate = new Ajv2020({ allErrors: true }).compile(schema);
+    expect(validate(example), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it("is followed by every prefix an id has", () => {
+    const said = /\*\*An `id` never clashes\.\*\*[\s\S]*?(?=\n- )/u.exec(
+      section,
+    );
+    const named = [...(said?.[0] ?? "").matchAll(/`([a-z]+):`/gu)].map(
+      ([, prefix]) => prefix,
+    );
+    const made = ["", "supply"].flatMap((team) =>
+      flat(navObject(input({ team })).entries).map(({ id }) => id),
+    );
+    const prefixes = new Set(
+      made.filter((id) => id !== "home").map((id) => id.split(":")[0]),
+    );
+    expect(named.toSorted()).toEqual([...prefixes].toSorted());
   });
 });
 

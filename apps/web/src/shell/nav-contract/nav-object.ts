@@ -106,6 +106,24 @@ const holding = (entries: readonly NavEntry[]) =>
 const at = (path: string, to: string): NavCurrent | undefined =>
   path === to ? "page" : path.startsWith(`${to}/`) ? "section" : undefined;
 
+const decoded = (path: string) => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+};
+
+/**
+ * Whether an address opens what is open. An address is encoded; the open one is
+ * not under /pages/, and only in part elsewhere.
+ */
+function opens(href: string, path: string) {
+  const to = decoded(href.split(/[?#]/u)[0] ?? "");
+  const here = path.replace(/(.)\/$/u, "$1");
+  return to === (here.startsWith("/pages/") ? here : decoded(here));
+}
+
 function counted(counts: NavInput["counts"], id: string) {
   const count = counts?.[id];
   // A number a screen reader would hear bare is not shown.
@@ -167,6 +185,7 @@ function pageEntry(page: ShellPage, input: NavInput): NavEntry {
       id,
       kind: "tab",
       label: tab.tab,
+      title: tab.title,
       href: pageHref(to),
       ...marked(path === pageAddress(to) ? "page" : undefined),
       ...counted(input.counts, id),
@@ -185,10 +204,11 @@ function pageEntry(page: ShellPage, input: NavInput): NavEntry {
     href: pageHref(page.path),
     ...marked(current),
     ...counted(input.counts, id),
-    ...(tabs.length > 0 && {
-      open: input.open[id] ?? current !== undefined,
-      entries: tabs,
-    }),
+    ...(tabs.length > 0 &&
+      !input.compact && {
+        open: input.open[id] ?? current !== undefined,
+        entries: tabs,
+      }),
   };
 }
 
@@ -214,10 +234,7 @@ function spaceEntries(input: NavInput): NavEntry[] {
           icon: SAVED_ICONS[item.kind],
           href: href ?? spaceHref(folder),
           ...marked(
-            href !== undefined &&
-              input.path.replace(/\/$/u, "") === href.split("?")[0]
-              ? "page"
-              : undefined,
+            href !== undefined && opens(href, input.path) ? "page" : undefined,
           ),
         };
       }),
@@ -239,6 +256,7 @@ function spaceEntries(input: NavInput): NavEntry[] {
         label: input.compact ? WORDS.emptyOf(label) : WORDS.empty,
         icon: "folder",
         href: spaceHref(folder),
+        empty: true,
         ...inFolder(folder),
       });
     return {
@@ -329,8 +347,9 @@ function guidesEntry(
       here === "/guides"
         ? "page"
         : inGuides(here, addresses)
-          ? // An area of the book has no row until the areas are read.
-            (holding(sections).current ?? "section")
+          ? // Also for a guide without a row, such as an area of the book
+            // before the areas are read: the person is in it, not in Guides.
+            "parent"
           : undefined,
     ),
     ...counted(input.counts, id),
@@ -399,7 +418,8 @@ function panelOf(input: NavInput): NavPanel | undefined {
   const { path } = input;
   if (isSettingsPath(path))
     return { id: "settings", replaces_entries: input.place === "side" };
-  if (!pathOn(uiOf(input.shell), path)) return undefined;
+  // A narrow column has no room for a list.
+  if (input.compact || !pathOn(uiOf(input.shell), path)) return undefined;
   const panels: Partial<Record<string, NavPanelId>> = {
     "/catalog/metrics": "metrics",
     "/catalog/datasets": "datasets",
@@ -449,7 +469,12 @@ function frozen<T>(value: T): T {
  * and the bare `home` are the core's own rows, so a project's group, page or
  * guide can never take one of their ids.
  */
-export function navObject(input: NavInput): NavObject {
+export function navObject(given: NavInput): NavObject {
+  // The narrow column shows every group and no number, and keeps the folds for
+  // later. Only the bell's count stays.
+  const input: NavInput = given.compact
+    ? { ...given, open: {}, counts: {} }
+    : given;
   const own = input.person === "person" && !input.viewing;
   // App entries leave before anything counts a group's pages or teams.
   const shell = input.shell && {
@@ -543,7 +568,7 @@ export function navObject(input: NavInput): NavObject {
       icon: "bell",
       href: "/inbox",
       ...(input.path === "/inbox" && { current: "page" }),
-      ...counted(input.counts, "alerts"),
+      ...counted(given.counts, "alerts"),
     });
   const guide = guideForScreen(sections, input.path, addresses);
   if (guide !== undefined)
@@ -581,6 +606,7 @@ export function navObject(input: NavInput): NavObject {
     entries,
     tools,
     compact: input.compact,
+    place: input.place,
     ...(panel !== undefined && { panel }),
   } satisfies NavObject);
 }

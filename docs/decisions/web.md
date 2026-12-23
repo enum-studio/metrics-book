@@ -151,14 +151,18 @@ It carries what the sidebar draws beyond the spec's example:
 
 - `tools` are objects, not names, since the bell has a count and each button a
   label and an address. `new_section` is one, placed after the person's space.
-- `new_section` is left out in compact mode, as today. There an empty section's
-  row also names its section, since no heading stands above it.
+- Compact mode is resolved in the object, as today's narrow column draws it. Every
+  group is open, and tabs, counts of entries, the catalog's panels and `new_section`
+  are left out. An empty section's row names its section, since no heading stands
+  above it. The bell keeps its count.
+- `empty` marks the row that only says a section holds nothing, and `title` is hover
+  text: a tab's whole name, or why a number is missing.
 - `panel` names the host panel that is open, and whether it stands in place of
-  the entries. The settings menu does so at the side alone. The phone's menu keeps
-  the entries, so the host says where it draws (`place`).
+  the entries, Search and the team switcher. The settings menu does so at the side
+  alone. The phone's menu keeps them, so the object says where it is drawn (`place`).
 - `current` has three values. `section` marks Metrics while a metric is open, which
   is where the person is. `parent` marks Guides while a guide is open, since the guide
-  has an entry of its own. A drawing needs no list of ids to tell the two apart.
+  has an entry of its own, also before that entry is read. A drawing needs no list of ids to tell the two apart.
 - The core's fixed rows have prefixes of their own (`core:`, `resource:`), so a
   project's group called "resources" is not taken for ours.
 - `no_team`, `compact`, the dark logo and mark, the kinds `space`, `item` and
