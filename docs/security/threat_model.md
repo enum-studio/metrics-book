@@ -1011,9 +1011,10 @@ file and grants no read or write operation.
 - MCP tools use the authenticated principal. Responses carry
   `Cache-Control: no-store`. Catalog and query tools read data. The shared
   alert drafting tool returns project YAML for review. Signed-in people can
-  read active user IDs to select recipients, each with an email address for a
-  person's own browser session and `mb`, and otherwise, MCP included, with the
-  name the naming rule tells, or none. This paginated,
+  read active user IDs to select recipients, each with the name the naming rule
+  tells, or none. An email address replaces the name only for a person Cerbos
+  lets read access (an admin), in their own browser session and `mb`, never over
+  MCP. A name that holds an address counts as one. This paginated,
   audited directory excludes suspended accounts, impersonation and anonymous
   sessions. Named recipients are resolved against current access at evaluation. Creating or removing a
   personal alert through MCP requires the person's consent to `alerts:write`.

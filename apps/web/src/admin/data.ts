@@ -36,7 +36,7 @@ export const alertRecipientDirectoryQuery = queryOptions({
           params: { query: { cursor } },
         }),
       );
-      // A browser session is told the addresses.
+      // An admin is told the addresses; anyone else who reads the audit log, the names.
       people.push(
         ...page.people.map(({ id, email, name }) => ({
           id,
