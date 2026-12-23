@@ -1638,17 +1638,24 @@ file and grants no read or write operation.
   person, their access, whom they view as or the script changes.
   **What remains:** the script can draw anything in its own area, a false entry
   with a field too. It can also send what it knows out in host names it chooses, a
-  little at a time: by a WebRTC lookup, which `docs/decisions/reports.md` measured,
-  by `preconnect`, and, measured in Chrome, by `dns-prefetch` or by sending its own
-  frame elsewhere, which looks the name up although the request is refused. Safari's
-  engine opens a connection for a `_blank` link. No policy or sandbox flag closes
-  these; D4 of the spec has the table. So the names, the counts and whatever a person
-  types there could leave that way. The script is reviewed with the project and
-  `shell/` has an owner; `mb check` refuses `RTCPeerConnection` in it and none of the
-  others. A script that never returns is not stopped: Chrome goes on and draws ours,
-  while Safari's engine freezes the tab, and a note in the browser draws ours on the
-  next load and tries the script again on the one after; after two such starts in a
-  row ours stands for a day. A loop that starts later, in a handler, freezes that tab each time.
+  little at a time: by a WebRTC lookup, which `docs/decisions/reports.md` measured;
+  by `preconnect`; by `dns-prefetch`, which Chrome and Firefox looked up; or by
+  sending its own frame elsewhere, which looks the name up although the request is
+  refused (in Chrome, and in Firefox for a link). Safari's engine opens a connection
+  for a `_blank` link; its lookups could not be observed. No browser's measurement
+  shows a new window, `target`, a form, `top`, `parent` or a worker leaving, apart
+  from that connection, and none can show what stops them: the run without the
+  policy has the same sandbox. In Firefox it says nothing about `a ping` or `preconnect` either. No
+  policy or sandbox flag closes what was seen; D4 of the spec has the table. So the
+  names, the counts and whatever a person types there could leave that way. A drawing
+  is reviewed code of the project's own, and this is what the review is for: `shell/`
+  has an owner; `mb check` refuses `RTCPeerConnection` in the script and none of the
+  other ways. A script that never returns is not stopped: Chrome goes on and draws
+  ours, while Safari's engine and Firefox freeze the tab. There a note in the browser
+  is meant to draw ours on the next load and try the script again on the one after,
+  and after two such starts in a row to keep ours for a day; that is tested without
+  a real browser, not after a real freeze. A loop that starts later, in a handler,
+  freezes that tab each time.
   Where the brand pins a font, a request inside its package folder may also carry any
   path or query to the CDN, whose logs the script's author does not read. Tests:
   `reports/nav-host_security_test.ts`, `shell/nav-frame/mount_security_test.ts`,
