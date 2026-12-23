@@ -17,6 +17,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- An answer now says when a filter has no effect on a metric that switches its joins with `relationship(...)`. Before, it said only that this was not checked. In a dataset with a join over a range it says so once the catalog job has run on this version.
 - In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
   that target back. The run that starts again by itself used to refuse with
   `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the

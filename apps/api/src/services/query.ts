@@ -1548,8 +1548,9 @@ export function metricLeaves(
     }
     if (name !== "with_relationships") return undefined;
     let next = context;
+    const seen = new Set<number>();
     for (const [start, end] of argumentRanges) {
-      const after = switched(tokens, start, end, next);
+      const after = switched(tokens, start, end, next, seen);
       if (after) next = after;
       else unknown = true;
     }
@@ -1566,6 +1567,7 @@ export function metricLeaves(
     start: number,
     end: number,
     context: ReachContext,
+    seen: Set<number>,
   ): ReachContext | undefined => {
     let what: [number, number] = [start, end],
       active = true,
@@ -1599,6 +1601,12 @@ export function metricLeaves(
       ? context.uncatalogued.filter(({ name }) => name === named)
       : [];
     if (found.length + leftOut.length !== 1) return undefined;
+    // One call naming a join twice: which entry anfra takes is not modelled.
+    const at = found[0]
+      ? context.relationships.indexOf(found[0])
+      : -1 - context.uncatalogued.findIndex((each) => each === leftOut[0]);
+    if (seen.has(at)) return undefined;
+    seen.add(at);
     return {
       ...context,
       relationships: context.relationships.map((each) =>
@@ -2250,6 +2258,34 @@ export function createQueryService(deps: QueryDeps): QueryService {
     const incomplete = !!relationships && !relationships.finished;
     let scoped = !!relationships?.finished && !relationships.value;
     const state = { refused: false };
+    const adhocMeasures = plan.measures.some(
+      (measure) => !metricNames.has(measure.replace(/^\w+\s*:\s*/, "")),
+    );
+    // anfra 0.28.0 works a filter's days out once per query. Through a range
+    // join, a metric that switches other joins then reads days a filter chose
+    // for the metric beside it, though the filter has no path to it.
+    let shared: boolean | undefined;
+    const daysShared = () =>
+      (shared ??= (() => {
+        if (!relationships?.value || !relationships.uncatalogued?.length)
+          return false;
+        if (requested.length < 2) return adhocMeasures;
+        const { value, uncatalogued } = relationships;
+        const used = requested.map(({ fieldName }) =>
+          metricLeaves(definition, fieldName, value, uncatalogued)
+            ?.map((leaf) =>
+              [...leaf.relationships, ...leaf.uncatalogued]
+                .map(({ active }) => (active ? "1" : "0"))
+                .join(""),
+            )
+            .sort(),
+        );
+        return (
+          adhocMeasures ||
+          used.includes(undefined) ||
+          new Set(used.map((each) => [...new Set(each)].join())).size > 1
+        );
+      })());
     // Decided from definitions and relationships alone: no compile reaches anfra.
     const decided = (metric: string, field: string) => {
       if (!relationships?.value) return undefined;
@@ -2261,8 +2297,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
         field,
         relationships.uncatalogued,
       );
-      if (reaches === undefined) state.refused = true;
-      return reaches === undefined ? undefined : { reaches };
+      if (reaches === undefined || (!reaches && daysShared())) {
+        state.refused = true;
+        return undefined;
+      }
+      return { reaches };
     };
     for (const column of requested) {
       const metric = column.fieldName;
@@ -2326,15 +2365,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
     if (scoped)
       answer.push(
         notChecked(
-          "Combined-field expressions, metric definitions the api cannot read (such as keep_grains, dimensionalize or of_all of a whole model), a field near a many-to-many join, dataset-defined dimensions, missing dependency metadata and overridden relationship paths are not checked.",
+          "Combined-field expressions, metric definitions the api cannot read (such as keep_grains, dimensionalize or of_all of a whole model), a field that could reach a metric only through a many-to-many join, metrics with different joins in one query, dataset-defined dimensions, missing dependency metadata and overridden relationship paths are not checked.",
         ),
       );
-    if (
-      fields.size &&
-      plan.measures.some(
-        (measure) => !metricNames.has(measure.replace(/^\w+\s*:\s*/, "")),
-      )
-    )
+    if (fields.size && adhocMeasures)
       answer.push(
         notChecked(
           "Only dataset metrics requested by name are checked for filters and breakdowns that miss them. Ad hoc expressions and model measures are not.",

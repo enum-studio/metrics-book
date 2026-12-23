@@ -1804,7 +1804,12 @@ it("leaves a filter unchecked where it meets a join the catalog leaves out", asy
       [undefined, "warnings_not_checked"],
       [null, "warnings_not_checked"],
       [[], "filter_not_applied"],
-      [[["fct_orders_base__returns", "rates"]], "warnings_not_checked"],
+      [
+        [["fct_orders_base__order_lines", "fct_orders_base__returns"]],
+        "warnings_not_checked",
+      ],
+      // Even taken both ways, this join leads the filter to no order.
+      [[["fct_orders_base__returns", "rates"]], "filter_not_applied"],
     ] as const) {
       await migrator.query(DATASET_NODE, [
         JSON.stringify(
@@ -1817,6 +1822,67 @@ it("leaves a filter unchecked where it meets a join the catalog leaves out", asy
     }
   } finally {
     await migrator.query(DATASET_NODE, [JSON.stringify(seeded.attrs)]);
+    fixture.close();
+  }
+}, 300_000);
+
+it("reads whether a join the catalog leaves out is on", async () => {
+  // Off in the dataset, as the catalog job writes it, the join carries nothing.
+  const fixture = queryFixture();
+  const models = ["fct_orders_base__returns", "fct_orders_base__order_lines"];
+  const mark = (pairs: string[][], states: unknown[]) =>
+    migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('uncatalogued_joins', $1::jsonb, 'uncatalogued_join_states', $2::jsonb) where id = 'dataset:ecommerce_profit'",
+      [JSON.stringify(pairs), JSON.stringify(states)],
+    );
+  try {
+    for (const [active, code] of [
+      [true, "warnings_not_checked"],
+      [false, "filter_not_applied"],
+    ] as const) {
+      await mark([models.toSorted()], [{ name: "in_force", models, active }]);
+      expect(
+        (
+          await completedQuery(service(fixture.engine), RETURNS_FILTER)
+        ).warnings.map((w) => w.code),
+      ).toEqual([code]);
+    }
+  } finally {
+    await mark([], []);
+    fixture.close();
+  }
+}, 300_000);
+
+it("claims no missed filter where metrics with other joins share a query", async () => {
+  // Through a range join, anfra can hand one metric the days of the other.
+  const fixture = queryFixture();
+  const mark = (pairs: string[][]) =>
+    migrator.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('uncatalogued_joins', $1::jsonb) where id = 'dataset:ecommerce_customers'",
+      [JSON.stringify(pairs)],
+    );
+  const codes = async (...measures: string[]) => [
+    ...new Set(
+      (
+        await completedQuery(service(fixture.engine), {
+          dataset: "ecommerce_customers",
+          aql: `explore { measures { ${measures.join(", ")} } filters { fct_ecommerce_high_level__cohort_months.cohort_month_sk != 'none' } }`,
+        })
+      ).warnings.map((w) => w.code),
+    ),
+  ];
+  const NEW = "number_of_new_customers";
+  const ACTIVE = "number_of_active_customers";
+  try {
+    expect(await codes(NEW, ACTIVE)).toEqual(["filter_not_applied"]);
+    await mark([["rates", "tariffs"]]);
+    expect(await codes(NEW, ACTIVE)).toEqual(["warnings_not_checked"]);
+    expect(await codes(NEW)).toEqual(["filter_not_applied"]);
+    expect(await codes(NEW, "number_of_ordering_customers")).toEqual([
+      "filter_not_applied",
+    ]);
+  } finally {
+    await mark([]);
     fixture.close();
   }
 }, 300_000);
@@ -1842,7 +1908,9 @@ it("reads relationships again once a later catalog sync passes", async () => {
   try {
     await passed();
     expect(await codes()).toEqual(["filter_not_applied"]);
-    await marker([["fct_orders_base__returns", "rates"]]);
+    await marker([
+      ["fct_orders_base__order_lines", "fct_orders_base__returns"],
+    ]);
     // Within one sync the cached read stands.
     expect(await codes()).toEqual(["filter_not_applied"]);
     await passed();
@@ -1852,7 +1920,7 @@ it("reads relationships again once a later catalog sync passes", async () => {
     expect(unchecked?.code).toBe("warnings_not_checked");
     // The join is named apart from the definitions the api cannot read.
     expect(unchecked?.suggestion).toContain(
-      "(such as keep_grains, dimensionalize or of_all of a whole model), a field near a many-to-many join,",
+      "(such as keep_grains, dimensionalize or of_all of a whole model), a field that could reach a metric only through a many-to-many join,",
     );
   } finally {
     await marker([]);

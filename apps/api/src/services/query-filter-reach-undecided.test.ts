@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
-import type { RelationshipAnswer } from "./catalog-shapes.js";
+import type {
+  RelationshipAnswer,
+  UncataloguedJoinState,
+} from "./catalog-shapes.js";
+import type { JoinState } from "./dataset-joins.js";
 import { expectLinearCost } from "../../test/linear-cost.js";
 import { filterReaches, metricLeaves, picksDays } from "./query.js";
 
@@ -167,6 +171,117 @@ describe("leaves undecided", () => {
     expect(decide("orders.amount", "dates.month", [["returns", "rates"]])).toBe(
       true,
     );
+  });
+});
+
+describe("a metric that switches its joins", () => {
+  const RETURNED = "orders.date_id > dates.date_id";
+  const joins = [
+    { ...relationships[0], name: "order_day" },
+    {
+      from: { model: "returns", field: "order_id" },
+      to: { model: "orders", field: "order_id" },
+      cardinality: "many_to_one",
+      active: false,
+      direction: "one_way",
+    },
+  ] as JoinState[];
+  const inForce = {
+    name: "in_force",
+    models: ["rates", "dates"],
+    active: true,
+  };
+  const states = [inForce] as UncataloguedJoinState[];
+  const says = (definition: string, filter: string, open = states) =>
+    filterReaches(
+      shown({ m: definition }),
+      joins,
+      dimensions,
+      "m",
+      filter,
+      open,
+    );
+  const off = `with_relationships(relationship(${RETURNED}, false))`;
+
+  it.each([
+    ["off by its fields", off, false],
+    [
+      "off by its name",
+      "with_relationships(relationship('order_day', false))",
+      false,
+    ],
+    [
+      "on, without a direction",
+      `with_relationships(relationship(${RETURNED}, true))`,
+      true,
+    ],
+    [
+      "off inside, on outside: the inner one wins",
+      `${off} | with_relationships(relationship(${RETURNED}, true))`,
+      false,
+    ],
+  ])("reads a join switched %s", (_, pipes, reaches) => {
+    expect(says(`orders.amount | ${pipes}`, "dates.month", [])).toBe(reaches);
+  });
+
+  it("applies a pipe to the arguments of the pipes before it", () => {
+    const list = `dates | group(dates.month) | select(a: orders.amount) | sum(a) | ${off}`;
+    expect(
+      metricLeaves(shown({ m: list }), "m", joins, states)?.every((leaf) =>
+        leaf.relationships.every(({ active }) => !active),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "the same join twice",
+      `orders.amount | with_relationships(relationship(${RETURNED}, true), relationship('order_day', false))`,
+    ],
+    [
+      "the join written the other way round",
+      "orders.amount | with_relationships(dates.date_id < orders.date_id)",
+    ],
+    [
+      "a name no join has",
+      "orders.amount | with_relationships(relationship('nowhere', false))",
+    ],
+    [
+      "a flag that is no true or false",
+      `orders.amount | with_relationships(relationship(${RETURNED}, maybe))`,
+    ],
+    [
+      "a direction it does not know",
+      `orders.amount | with_relationships(relationship(${RETURNED}, true, 'both'))`,
+    ],
+  ])("leaves %s undecided", (_, definition) => {
+    expect(says(definition, "orders.channel")).toBeUndefined();
+  });
+
+  it("decides past a range join only where it is off, or leads nowhere", () => {
+    // rates reach orders only through the range join to dates.
+    expect(says("orders.amount", "rates.rate")).toBeUndefined();
+    expect(
+      says(
+        "orders.amount | with_relationships(relationship('in_force', false))",
+        "rates.rate",
+      ),
+    ).toBe(false);
+    // Even open both ways it leads no returns filter to an order.
+    expect(says("orders.amount", "returns.reason")).toBe(false);
+    // Off in the dataset and on for the metric is as open as on.
+    expect(
+      says("orders.amount | with_relationships('in_force')", "rates.rate", [
+        { ...inForce, active: false } as UncataloguedJoinState,
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("claims nothing for rows read only to pick a condition's value", () => {
+    const last = "returns.cost | where(returns.reason == max(dates.month))";
+    expect(says(last, "dates.date_id", [])).toBeUndefined();
+    expect(says(last, "returns.reason", [])).toBe(true);
+    expect(says(last, "rates.rate", [])).toBe(false);
   });
 });
 
