@@ -15119,6 +15119,53 @@ Residual risks:
   not check the signature. It cannot find one that ignores the audience of a well signed
   token, since it holds none.
 
+### An action on an app's operation
+
+`target: {app, operation}` sends one signed request to an app's backend, for a write that
+matters. The api decides and queues it, the database lets it go, and a child process of the
+sync lane signs and sends it. None of the three trusts the one before it for all of it.
+
+- **Who may.** Cerbos: `hold` on the operation's `app_permission`. It is asked for the press,
+  a dry run, the limits, the release, the status, the Sent list and every list that offers
+  actions (`apps/api/src/access/action-runs.ts`). The compiled action has `roles: []`, so a
+  place that asked `run` by mistake would open it to nobody. `admin` is not exempt.
+- **A person alone.** The api refuses every other kind of caller in code before it asks
+  Cerbos, so no policy can let one in. The child reads the kind from the row and refuses
+  again.
+- **What the api believes of an app.** The compiled action copies the operation's permission,
+  its roles and its object. The api refuses to start when the copy differs from the app's
+  file in the same build.
+- **After the click.** `action_send_take` refuses a suspended person, a role or an assigned
+  value that is gone, another operation digest and a send older than ten minutes. The digest covers the
+  app, the operation, its path, permission, contract, origin and attributes. The child reads the
+  files again and works the digest out itself. An action with a `policy:` also waits for
+  the api's fresh answer.
+- **What is signed.** Contract, this stack's address, the app's origin, the operation, its
+  permission, the send's id, the person's id, the key and the fields, and the assigned
+  values the app's file lists. Those values are the ones the take just checked. A number is
+  never told, and neither is the address. The whole body has the sender's 32 KiB.
+- **The key.** `CONNECTION__<APP>__SIGNING_KEY`, one for each app and environment. The child gets
+  its own app's key and no other. The api, the build and the feeds worker get none. `secrets.yml` takes the
+  name only from an app that an action targets.
+- **Where it goes.** To the declared path at the origin of the file or of `APP_ORIGINS`,
+  through the send's guard: https, public addresses, no redirect. An app on a developer's
+  machine is never called. `PUBLIC_BASE_URL` and `APP_ORIGINS` reach the child in its
+  request, which takes no other name. Neither is a secret.
+- **What comes back.** A status, mapped as for a connection. The app's own words are kept as
+  for every action.
+
+Residual risks:
+
+- We cannot see whether an app checks the signature, the claims or a repeated id.
+  `@metrics-book/app/server` does. The send leaves here once; the app must refuse a copy.
+- The app decides whether this person may touch this object. We check that they hold the
+  permission, not the key they give.
+- Whoever holds an app's signing key can state any person to that app's operations.
+- A right taken away after the take, while the request is on its way, does not stop it.
+
+Proof: `services/app-actions_security_test.ts`, `access/page-catalog.test.ts`,
+`app_action_security_test.py` (CLI) and `app_action_lane_security_test.py` (runner).
+
 ### The feeds an app gives back
 
 The feeds job calls the project's apps, each hour, with a credential, and loads what they

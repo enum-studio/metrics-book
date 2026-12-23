@@ -936,7 +936,7 @@ mb actions run [OPTIONS] NAME
 
 **Options**
 
-- `--entity-key VALUE`: The row's key, for a new record or an action on a row.
+- `--entity-key VALUE`: The row's key, for a new record or an action on a row, or the object's key in an app.
 - `--metric VALUE`: Bare METRIC name for a new annotation, without its dataset.
 - `--from VALUE`: First date (YYYY-MM-DD).
 - `--to VALUE`: Last date of a range.

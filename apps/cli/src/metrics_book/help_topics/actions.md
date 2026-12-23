@@ -3,7 +3,8 @@
 `actions/<name>.yml` is one thing a person can do from Metrics Book. Its target is a
 record kept here (`target: {records: customer_note}`) or one operation of an outside
 service (`target: {connection: shop, operation: change_price}`). This topic is about
-the second. `mb help connections` explains the service's own file.
+the second. `mb help connections` explains the service's own file. A third target is an
+operation of your own app ("An operation of your own app", below).
 
 ## The four kinds
 
@@ -261,7 +262,7 @@ triple-quoted string.
 | `R.attr.row.<dimension>` | the row's column, read as the person |
 | `R.attr.totals.<name>` | a running total with this press in it, as a number |
 | `R.attr.does` | `create`, `read`, `update` or `delete`. For a record, what this request does: hiding is `delete`, and setting a budget is `update`, since its period may hold one already |
-| `R.attr.name`, `roles`, `target_kind`, `entity`, `connection` | the action itself |
+| `R.attr.name`, `roles`, `target_kind`, `entity`, `connection`, `app` | the action itself |
 | `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values: a list of text, or one number |
 | `P.attr.principal_kind` | `person` or `service_account` |
 | `P.attr.email` | a person's address, only where their sign-in verified it |
@@ -562,7 +563,7 @@ for no.
 | In the answer | What it says |
 |---|---|
 | `allowed` | `true`, `false`, or `null` where a value is missing |
-| `decided_by` | `roles` (for `roles: everyone`, that they are no person, or that `access/policies/actions.yaml` lacks the rule for it), `within` or `policy`, or `fields` where only a required field was left out |
+| `decided_by` | `permission` for an action on an app, `roles` (for `roles: everyone`, that they are no person, or that `access/policies/actions.yaml` lacks the rule for it), `within` or `policy`, or `fields` where only a required field was left out |
 | `policy`, `rules`, `says` | the policy, each rule that spoke, and the sentence the person gets. A rule is named when it has a `name` and an `output` |
 | `missing` | the options that would give what the policy reads and you left out, and each required field (`actions.value_missing`) |
 | `questions` | what Cerbos was asked, word for word |
@@ -708,6 +709,23 @@ An action that creates, updates or deletes must use at least one operation that 
 under `uses`. Where the service does change something by `GET`, say `reads: false` on that
 operation in the connection, and take `reads: true` off a `POST` that changes something. A
 lost answer then reads as `unknown`, and nothing is given back without proof.
+
+## An operation of your own app
+
+`target: {app: purchasing, operation: approve_order}` sends one signed request to the backend
+of an app in `apps/` (`mb help apps`, "A write that matters").
+
+- It has no `roles:`: who holds the operation's permission in the app's file runs it, and only
+  a person.
+- It starts from the object's key, which the app knows and the warehouse may not. Give it with
+  `--entity-key`. No row is read, so `entity`, `decide_on.row`, `uses`, `limits`, `result` and
+  `handler` are refused.
+- `fields`, `confirm`, `done`, `totals`, and `decide_on.fields` with a `policy:` work as for
+  any action. The policy hears the app's name as `R.attr.app`.
+- The app's file lists the action when it has an `actions:` list (`actions.app_unlisted`).
+- `mb actions can` asks `hold` on the permission in place of `run`, and says
+  `decided_by: permission`.
+- A test in `tests/actions/` gives `row: {key: PO-1042}` and no columns.
 
 ## Several calls: a handler
 

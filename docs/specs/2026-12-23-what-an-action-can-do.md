@@ -545,6 +545,9 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.unit_editable` | a role of the action may write the column that says the unit | warned |
 | `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned; refused where an action with `roles: everyone` names it |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |
+| `actions.unknown_app`, `actions.unknown_operation` | the target names an app or an operation that no file has | refused, with the nearest |
+| `actions.app_unlisted` | the app's file has `actions:` and leaves this one out | refused |
+| `actions.secret_undeclared` | an action targets an app whose signing key is not in `secrets.yml` | refused, with the lines to add |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |
 | `connections.auth_incomplete` | a method misses a setting | refused, with an example |
 | `connections.secret_undeclared` | a name that is not in `secrets.yml` | refused, with the lines to add |

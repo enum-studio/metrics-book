@@ -341,24 +341,28 @@ confirm: true
   order, with the attributes it is given. This is its own path through the api and the
   database, chosen by the `app` target. An action with any other target
   keeps its `entity` and row check, or says why it has none
-  ([what an action can do](2026-12-23-what-an-action-can-do.md), C1). One with an app target may
-  not have `reads:`.
+  ([what an action can do](2026-12-23-what-an-action-can-do.md), C1). One with an app target
+  has no `entity`, `reads:`, `uses:`, handler or `decide_on.row`. The object's key is always asked for.
 - **The permission is the operation's own,** named in the app's file. The action has no
   `roles:`, so a second action cannot open the same operation to more people. Cerbos is
-  asked `app_permission: hold` where it is asked `run` for another action. `decide_on` with
+  asked `app_permission: hold` where it is asked `run` for another action, in every place
+  that decides or lists one, so a policy that lets everyone `run` opens none. `decide_on` with
   typed fields and a `policy:` then work as for any action, so "approve up to 1,000" is a
   rule here too.
-- **Only a person runs one.** A service account is refused.
+- **Only a person runs one.** The api refuses a service account in code, a dry run too,
+  whatever the policies say, and the sender refuses such a send again.
 - **Checked twice.** At the click, through Cerbos. Again when the send is taken:
   the
-  database refuses it if the person is suspended, no longer holds the roles they
-  asked with, or has other attributes than those in the request. The check of roles
-  arrives with a change now in review; step 7 adds the attributes. A send that waits longer than ten minutes expires.
+  database refuses it if the person is suspended, or no longer holds a role or an
+  assigned value they asked with. The send also names a digest of what git declares of the
+  operation: app, name, path, permission, contract, origin and attributes. When a deployment
+  has changed one of them, nothing is sent. A send that waits longer than ten minutes expires.
 - **The request is signed** by the Standard Webhooks scheme, which connections
   support today, with `CONNECTION__PURCHASING__SIGNING_KEY`. Each environment has
   its own key. The signed body carries the contract version, our address, the app's
-  origin, the operation, its permission, the send's id, the person's id, email and attributes, the
-  object's key and the fields. The SDK checks every one, so a request taken from one
+  origin, the operation, its permission, the send's id, the person's id, the
+  object's key, the fields, and the assigned values the app's file lists. It carries no
+  email: the id says who it is, and the app has the address from the token of D3. The SDK checks every one, so a request taken from one
   operation or environment is refused at another.
 - **A repeat changes nothing.** The SDK takes a store for the ids it has handled and
   writes the id in the same transaction as the change. A repeat gets the first

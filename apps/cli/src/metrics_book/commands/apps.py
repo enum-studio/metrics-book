@@ -64,6 +64,8 @@ CONTRACTS = {
 # The contracts this version runs. A step that serves another one adds it here.
 SERVED = (
     "screens",
+    "operations",
+    "actions",
     "records",
     "links",
     "reads",

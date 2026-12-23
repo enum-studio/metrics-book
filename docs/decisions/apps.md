@@ -150,9 +150,8 @@ accepts is checked and not run.
 `@metrics-book/app` is not on npm until a maintainer publishes it once and sets
 `NPM_PUBLISH_APP` ([release](release.md)).
 
-An operation's signing key, `CONNECTION__<APP>__SIGNING_KEY`, is not asked for yet.
-`secrets.yml` takes a `CONNECTION__` name only from a connection, so asking for it
-now would be a refusal with no way out.
+An operation's signing key, `CONNECTION__<APP>__SIGNING_KEY`, is asked for once an action
+targets the app. An operation that no action uses needs none.
 
 ## When this stops being right
 
