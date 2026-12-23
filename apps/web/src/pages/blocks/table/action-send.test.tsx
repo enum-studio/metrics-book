@@ -8,49 +8,49 @@ import { expect, it } from "vitest";
 import { ActionSendStatus, actionSendQuery } from "./action-send";
 
 it.each([
-  ["pending", null, "Pending"],
-  ["sending", null, "Pending"],
-  ["done", null, "Done"],
+  ["pending", null, null, ["Not done yet", "It is waiting to be sent."]],
+  ["sending", null, null, ["Not done yet", "It is being sent."]],
+  ["done", null, null, ["Done", "The service has confirmed it."]],
   [
     "failed",
     "destination_refused",
-    "Failed: The destination refused the write.",
-  ],
-  [
-    "failed",
-    "grant_expired",
-    "Failed: The write was not sent before its permission expired.",
-  ],
-  [
-    "failed",
-    "access_changed",
-    "Failed: It was no longer allowed when it was about to be sent.",
+    "The service refused it.",
+    ["It did not go through", "The service refused it."],
   ],
   [
     "unknown",
     "sender_failed",
-    "Not known: It may have gone through. Check the service before doing it again.",
+    "It may have gone through. Check the service before doing it again.",
+    [
+      "We cannot tell if it went through",
+      "Check the service before doing it again.",
+    ],
   ],
-] as const)("shows %s with a reason in words", (status, reason, text) => {
-  const client = new QueryClient();
-  client.setQueryData(actionSendQuery("send").queryKey, {
-    send_id: "send",
-    status,
-    reason,
-    requested_at: "2026-11-25T00:00:00Z",
-    advice: null,
-    started_at: null,
-    finished_at: null,
-  });
-  const html = renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <ActionSendStatus sendId="send" />
-    </QueryClientProvider>,
-  );
-  expect(html).toContain(text);
-  expect(html).not.toContain("destination_refused");
-  client.clear();
-});
+] as const)(
+  "shows %s with the api's advice",
+  (status, reason, advice, said) => {
+    const client = new QueryClient();
+    client.setQueryData(actionSendQuery("send").queryKey, {
+      send_id: "send",
+      status,
+      reason,
+      advice,
+      requested_at: "2026-11-25T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ActionSendStatus sendId="send" confirms />
+      </QueryClientProvider>,
+    );
+    for (const text of said) expect(html).toContain(text);
+    if (status === "pending" || status === "sending")
+      expect(html).not.toContain(">Done<");
+    expect(html).not.toContain("destination_refused");
+    client.clear();
+  },
+);
 it("polls only while pending or sending", () => {
   const interval = actionSendQuery("send").refetchInterval;
   if (typeof interval !== "function") throw new Error("missing polling policy");

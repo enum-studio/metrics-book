@@ -1,13 +1,15 @@
+import type { ReactNode } from "react";
 import { ApiError } from "../../../api/client";
 import { Select } from "../../../shell/page";
 import { sentence } from "../../../shell/text";
 import type { Action } from "./data";
+import { isWord } from "./action-limits";
 import { isLongText, LongText, ShortText } from "./long-text";
 
 type Field = Action["fields"][number];
 
 /** A field's current value for its input: text, a number when numbers count, else empty. */
-function textOf(value: unknown, numbers: boolean): string {
+export function textOf(value: unknown, numbers: boolean): string {
   if (typeof value === "string") return value;
   if (numbers && typeof value === "number") return String(value);
   return "";
@@ -42,6 +44,8 @@ export function ActionField({
   current,
   error,
   multiline = false,
+  markOptional = false,
+  number,
 }: {
   field: Field;
   /** The value the record holds now, when it is being edited. */
@@ -49,6 +53,19 @@ export function ActionField({
   error: Error | null;
   /** Draws a box of several lines even where the field's limit is short. */
   multiline?: boolean;
+  /** Says beside the label that the field may be left empty. */
+  markOptional?: boolean;
+  /** What a number field shows beyond its declaration. */
+  number?: {
+    /** Stands inside the field. */
+    unit: string | null;
+    over: boolean;
+    /** The api's limit is drawn: it is the api's refusal that says why. */
+    capped: boolean;
+    describedBy: string | undefined;
+    onText: (text: string) => void;
+    below: ReactNode;
+  };
 }) {
   const refused =
     error instanceof ApiError && error.detail?.field === field.name ? (
@@ -62,9 +79,14 @@ export function ActionField({
         {refused}
       </LongText>
     );
-  return (
+  const labelled = (
     <label className="flex flex-col gap-1">
-      <span>{sentence(field.name)}</span>
+      <span>
+        {sentence(field.name)}
+        {markOptional && field.required !== true && field.type !== "bool" && (
+          <span className="text-ink-secondary"> optional</span>
+        )}
+      </span>
       {field.type === "choice" ? (
         <Select
           name={field.name}
@@ -80,6 +102,29 @@ export function ActionField({
         </Select>
       ) : field.type === "text" ? (
         <ShortText field={field} defaultValue={textOf(current, true)} />
+      ) : field.type === "number" && number?.unit != null ? (
+        <span className="relative flex">
+          <input
+            className={`field h-14! w-full pr-20! text-title font-semibold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${number.over ? "border-worse!" : ""}`}
+            name={field.name}
+            type="number"
+            defaultValue={textOf(current, true)}
+            required={field.required}
+            min={field.min}
+            max={number.capped ? undefined : field.max}
+            step="any"
+            placeholder="0"
+            aria-describedby={number.describedBy}
+            onChange={(event) => {
+              number.onText(event.target.value);
+            }}
+          />
+          {!isWord(number.unit) && (
+            <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink-secondary">
+              {number.unit}
+            </span>
+          )}
+        </span>
       ) : (
         <input
           className="field"
@@ -97,7 +142,13 @@ export function ActionField({
           }
           required={field.type === "bool" ? undefined : field.required}
           min={field.type === "number" ? field.min : undefined}
-          max={field.type === "number" ? field.max : undefined}
+          max={
+            field.type === "number" && number?.capped !== true
+              ? field.max
+              : undefined
+          }
+          aria-describedby={number?.describedBy}
+          onChange={(event) => number?.onText(event.target.value)}
           step={field.type === "number" ? "any" : undefined}
         />
       )}
@@ -108,5 +159,13 @@ export function ActionField({
       )}
       {refused}
     </label>
+  );
+  return number === undefined ? (
+    labelled
+  ) : (
+    <div className="flex flex-col gap-2">
+      {labelled}
+      {number.below}
+    </div>
   );
 }

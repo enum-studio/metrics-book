@@ -68,7 +68,7 @@ function show() {
 }
 const button = () => {
   const found = document.querySelector<HTMLButtonElement>(
-    "form button[type=submit]",
+    "dialog button[type=submit]",
   );
   if (!found) throw new Error("No button");
   return found;
