@@ -789,7 +789,7 @@ export function createApp(
 
   // The brand's files, public because the sign-in page shows them before a
   // session. Each path is named in public-paths.ts.
-  app.route("/", brandRoutes(brand));
+  app.route("/", brandRoutes(brand, deps.apps?.origins));
 
   const { queryLimiter } = deps;
   const metricRows =

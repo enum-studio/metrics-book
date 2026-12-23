@@ -86,7 +86,9 @@ content, so an immutable lifetime would pin a replaced file. It carries
 origin and loads fonts by CORS. `null` does not name only the report frame:
 every sandboxed or `data:` document on any site has the origin `null`, so it
 admits no less than `*` would. That costs nothing, because the fonts are
-public and need no credential. The pages draw the mark only
+public and need no credential. An app of `apps/<name>.yml` draws the look on an
+origin of its own, so a request from exactly a declared app's origin is answered
+with that origin instead, with `Vary: Origin`. The pages draw the mark only
 through `<img>`, and their policy allows images from `<origin>/brand/` alone.
 
 The brand reaches the api image through a named Docker build context that

@@ -355,3 +355,61 @@ it("serves only configured fonts and look.css with fixed types, ETags and brand 
     expect(await response.text()).toBe(await unknown.text());
   }
 });
+
+it("lets the pages of declared apps read the fonts, by exact origin, and no other site", async () => {
+  const font = "acme-400.woff2";
+  const root = bakedProject({}, brandJson({ font_files: [font] }));
+  mkdirSync(join(root, "brand/fonts"));
+  writeFileSync(join(root, "brand/fonts", font), "font bytes");
+  const declared = "https://purchasing.example.com";
+  const branded = createApp({
+    pool,
+    gitSha: "app-fonts",
+    logger,
+    auth,
+    brand: loadBrand(root),
+    apps: {
+      origins: [declared],
+      frameOrigins: () => Promise.resolve([]),
+      token: () => Promise.reject(new Error("not asked here")),
+    },
+  });
+  const ask = (path: string, headers: Record<string, string>) =>
+    branded.request(path, { headers });
+  const path = `/brand/fonts/${font}`;
+
+  const answer = await ask(path, { origin: declared });
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("access-control-allow-origin")).toBe(declared);
+  expect(answer.headers.get("access-control-allow-credentials")).toBeNull();
+  expect(answer.headers.get("vary")).toBe("Origin");
+  const unchanged = await ask(path, {
+    origin: declared,
+    "if-none-match": answer.headers.get("etag") ?? "",
+  });
+  expect(unchanged.status).toBe(304);
+  expect(unchanged.headers.get("access-control-allow-origin")).toBe(declared);
+
+  for (const origin of [
+    "https://other.example.com",
+    "http://purchasing.example.com",
+    "https://purchasing.example.com:8443",
+    "https://purchasing.example.com.example.org",
+    "https://PURCHASING.example.com",
+    `${declared}/`,
+    "null",
+    undefined,
+  ]) {
+    const other = await ask(path, origin === undefined ? {} : { origin });
+    // What the report frame is told, as before.
+    expect(other.headers.get("access-control-allow-origin")).toBe("null");
+    expect(other.headers.get("vary")).toBe("Origin");
+  }
+  // The fonts alone: a stylesheet needs no CORS, and brand.json gives none.
+  for (const file of ["/brand/brand.json", "/brand/palette.css"])
+    expect(
+      (await ask(file, { origin: declared })).headers.get(
+        "access-control-allow-origin",
+      ),
+    ).toBeNull();
+});
