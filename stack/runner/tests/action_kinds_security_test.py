@@ -1,7 +1,8 @@
 """The sender holds an action to its own file, also where `mb check` was skipped."""
 
+import base64
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ from metrics_book.project.action_kinds import (
     load_declared_action,
 )
 from metrics_book.project.connection_operations import load_connection_operation
-from metrics_book_runner import action_result
+from metrics_book_runner import action_result, sync_sender
 from metrics_book_runner.action_lane import deliver_pending
 from metrics_book_runner.action_result import (
     ResultRefusedError,
@@ -143,6 +144,53 @@ def test_a_call_outside_uses_is_refused_for_an_update_too(tmp_path: Path) -> Non
     assert action.operation("crm", "create_task").method == "POST"
     with pytest.raises(ActionCallRefusedError, match="undeclared"):
         action.operation("crm", "remove")
+
+
+@pytest.mark.parametrize(
+    "entry,changes,reason",
+    [
+        ({"method": "GET"}, {}, "sender_failed"),
+        ({"method": "GET"}, {"does": "delete", "confirm": True}, "sender_failed"),
+        ({"method": "POST", "reads": True}, {}, "sender_failed"),
+        # Only what changes nothing may be tried again without a look first.
+        ({"method": "GET"}, {"does": "read"}, "destination_unavailable"),
+        (
+            {"method": "POST", "reads": True},
+            {"does": "read"},
+            "destination_unavailable",
+        ),
+    ],
+)
+def test_a_lost_answer_is_unreachable_only_for_an_action_that_reads(
+    tmp_path: Path,
+    database,
+    transport: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    entry: dict[str, Any],
+    changes: dict[str, Any],
+    reason: str,
+) -> None:
+    def wait(handler: Handler) -> None:
+        handler.rfile.read(int(handler.headers.get("Content-Length", "0")))
+        handler.server.requests.append(
+            (handler.command, handler.path, dict(handler.headers), b"")
+        )
+        handler.close_connection = True
+        handler.server.stall()
+
+    monkeypatch.setattr(Handler, f"do_{entry['method']}", wait, raising=False)
+    monkeypatch.setattr(sync_sender, "_SEND_SECONDS", 1)
+    root = operation_project(tmp_path / "project")
+    allow(root, {"operation": "create_task", "path": "/tasks", **entry})
+    declare_action(root, **changes)
+    try:
+        assert delivered(database, root, CREDENTIALS) == ("failed", reason)
+    finally:
+        transport.peer_release.set()
+        for thread in transport.peer_threads:
+            thread.join(timeout=60)
+    # The service had the whole request, and it was sent once.
+    assert [method for method, *_ in transport.requests] == [entry["method"]]
 
 
 def test_an_action_the_files_no_longer_declare_sends_nothing(
@@ -439,6 +487,76 @@ def test_a_secret_leaves_no_cell_in_any_form_or_type() -> None:
         ("83749283", "2026-12-23"),
     )
     assert (row["stock"], row["price"], row["since"]) == (None, None, None)
+
+
+def test_the_secrets_are_looked_up_once_for_an_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[object] = []
+    real = action_result.redactor
+
+    def counted(values: Iterable[str]) -> Callable[[str], str]:
+        built.append(values)
+        return real(values)
+
+    monkeypatch.setattr(action_result, "redactor", counted)
+    rows = read([{"id": f"<{TOKEN}> {number}"} for number in range(50)], (TOKEN,))
+    assert [row["id"] for row in rows] == [f"<[redacted]> {n}" for n in range(50)]
+    # A key file has over a thousand forms: built for each cell, a full table
+    # outlives the child, which is killed and leaves a send that says nothing.
+    assert len(built) == 1
+
+
+def test_a_signing_key_leaves_no_cell_without_its_label() -> None:
+    key = base64.b64encode(b"k" * 32).decode()
+    rows = read(
+        [{"id": f"<{form}>"} for form in (f"whsec_{key}", key, key.rstrip("="))],
+        (f"whsec_{key}",),
+    )
+    assert {row["id"] for row in rows} == {"<[redacted]>"}
+
+
+@pytest.mark.parametrize(
+    "address,tokens,words",
+    [
+        (
+            "/services/T00000000/B00000000/AbCdEfGhIjKlMnOpQrStUvWx",
+            ["AbCdEfGhIjKlMnOpQrStUvWx", "T00000000"],
+            ["services"],
+        ),
+        (
+            "/bot123456:ABC-DEF1234ghIkl/sendMessage",
+            ["bot123456:ABC-DEF1234ghIkl", "ABC-DEF1234ghIkl"],
+            ["sendMessage"],
+        ),
+        (
+            "/run?sv=1.0&sig=ab%2Bcd%3D12345678",
+            ["ab%2Bcd%3D12345678", "ab+cd=12345678"],
+            ["run", "1.0"],
+        ),
+    ],
+)
+def test_the_token_in_a_secret_url_leaves_no_cell(
+    tmp_path: Path, address: str, tokens: list[str], words: list[str]
+) -> None:
+    root = operation_project(tmp_path / "project")
+    name = "CONNECTION__CRM__URL"
+    redeclare(
+        root,
+        secret_names=[name],
+        auth={"url": name},
+        allow=[{"operation": "create_task", "method": "POST"}],
+    )
+    operation = load_connection_operation(root, "crm", "create_task")
+    secrets = {name: f"https://public.test{address}"}
+    target, headers = operation.request(
+        secrets, b"", fields={}, send_id="send-1", timestamp=1700000000
+    )
+    carried = operation.sent_credentials(secrets, target, headers, None)
+    rows = read([{"id": f"<{token}>"} for token in tokens], carried)
+    assert {row["id"] for row in rows} == {"<[redacted]>"}
+    # The plain words around it are no secret.
+    assert [row["id"] for row in read([{"id": w} for w in words], carried)] == words
 
 
 def test_what_was_made_of_the_secrets_counts_as_one(tmp_path: Path) -> None:

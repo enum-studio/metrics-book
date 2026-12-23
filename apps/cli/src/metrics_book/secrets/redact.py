@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from urllib.parse import quote, quote_plus
 
 MINIMUM_LENGTH = 4
@@ -27,6 +27,11 @@ def redact(text: str, values: Iterable[str]) -> str:
     URL-encoded and JSON-escaped. Matches that overlap or touch become one
     span, so no part of either value is left beside the marker.
     """
+    return redactor(values)(text)
+
+
+def redactor(values: Iterable[str]) -> Callable[[str], str]:
+    """`redact` for many texts and the same values: its pattern is built once."""
     forms = sorted(
         {
             form
@@ -38,10 +43,14 @@ def redact(text: str, values: Iterable[str]) -> str:
         reverse=True,
     )
     if not forms:
-        return text
+        return lambda text: text
     # A lookahead matches at every position, so overlapping matches are all found;
     # longest first, each position's match is the longest form starting there.
     pattern = re.compile("(?=(" + "|".join(re.escape(form) for form in forms) + "))")
+    return lambda text: _without(pattern, text)
+
+
+def _without(pattern: re.Pattern[str], text: str) -> str:
     spans: list[tuple[int, int]] = []
     for match in pattern.finditer(text):
         start, end = match.start(), match.end(1)

@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote, unquote_plus, urlsplit
 
 from metrics_book.project import ProjectError, validate
 from metrics_book.project.connection_sign_in import (
@@ -372,6 +372,23 @@ def _url_target(origin: str, value: str) -> str:
     return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
 
 
+def _address_tokens(target: str) -> list[str]:
+    """The parts of a secret URL that can be its token, as written and decoded.
+    A plain word of the path, such as `services`, is none."""
+    path, _, query = target.partition("?")
+    parts = path.split("/")
+    parts += [each.partition("=")[2] or each for each in query.split("&")]
+    # Some services write a public id before the token: /bot123:<token>.
+    parts += [part.rpartition(":")[2] for part in parts]
+    tokens = [
+        form
+        for part in parts
+        if len(part) >= 16 or (len(part) >= 8 and re.search(r"[0-9]", part))
+        for form in (part, unquote(part), unquote_plus(part))
+    ]
+    return list(dict.fromkeys(tokens))
+
+
 @dataclass(frozen=True)
 class ConnectionOperation:
     root: Path
@@ -513,7 +530,7 @@ class ConnectionOperation:
             value.removeprefix(made[name]) for name, value in headers if name in made
         ]
         if "url" in auth:
-            found.append(target)
+            found += [target, *_address_tokens(target)]
         return tuple(found)
 
     def read_token(self, secrets: Mapping[str, str], answer: bytes) -> str:

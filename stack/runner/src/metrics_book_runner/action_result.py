@@ -7,15 +7,16 @@ answer that does not fit is refused whole: a cut list would read as the full one
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, NoReturn
 
-from metrics_book.secrets import redact
+from metrics_book.secrets import redactor
 
 MAX_ROWS = 1000
-# Of the result as it is kept, in UTF-8.
+# Of the result as it is kept, in UTF-8. The sender takes no answer over 64 KiB, and a
+# row without its empty columns is shorter there than here.
 MAX_RESULT_BYTES = 1024 * 1024
 _MAX_DIGITS = 38
 _DECIMAL = re.compile(r"-?[0-9]{1,38}(?:\.[0-9]{1,38})?")
@@ -84,11 +85,11 @@ def _cell(kind: str, value: object) -> Any:
     raise ResultRefusedError("result_type")
 
 
-def _without_secrets(kind: str, value: Any, secrets: tuple[str, ...]) -> Any:
+def _without_secrets(kind: str, value: Any, clean: Callable[[str], str]) -> Any:
     if value is None or isinstance(value, bool):
         return value
     text = str(value)
-    cleaned = redact(text, secrets)
+    cleaned = clean(text)
     if cleaned == text:
         return value
     # Only text can say that something was taken out.
@@ -118,7 +119,8 @@ def read_result(
     if len(rows) > MAX_ROWS:
         raise ResultTooLargeError("result_rows")
     columns = {column["name"]: column["type"] for column in declared["columns"]}
-    known = tuple(secrets)
+    # Once for the answer: a key file has over a thousand forms to look for.
+    clean = redactor(secrets)
     read: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict):
@@ -127,7 +129,7 @@ def read_result(
             raise ResultRefusedError("result_column_undeclared")
         read.append(
             {
-                column: _without_secrets(kind, _cell(kind, row.get(column)), known)
+                column: _without_secrets(kind, _cell(kind, row.get(column)), clean)
                 for column, kind in columns.items()
             }
         )

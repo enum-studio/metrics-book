@@ -25,6 +25,10 @@ def _credential_parts(value: str) -> tuple[str, ...]:
                 for name in ("private_key", "private_key_id", "client_email")
                 if isinstance(field := document.get(name), str) and field
             )
+        if part.startswith("whsec_") and len(part) >= 22:
+            # The key itself, which a service may show without the label.
+            signing = part.removeprefix("whsec_")
+            pending.extend((signing, signing.rstrip("=")))
         if part.lstrip().startswith("-----BEGIN "):
             pem = part.replace(r"\r\n", "\n").replace(r"\n", "\n").replace("\r\n", "\n")
             pending.append(pem)
