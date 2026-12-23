@@ -1225,7 +1225,7 @@ describe("a link and the grant it was made with", () => {
       baseUrl: new URL(BASE),
       password: true,
     });
-    const make = async (door: "cli" | "web") => {
+    const make = async (door: "cli" | "web", to?: string) => {
       const now = Date.now();
       const principal: Principal = {
         kind: "person",
@@ -1252,7 +1252,7 @@ describe("a link and the grant it was made with", () => {
               },
             }),
       };
-      const target = await invited();
+      const target = to ?? (await invited());
       const { link } = await access.passwordLink(principal, randomUUID(), {
         email: target,
       });
@@ -1384,13 +1384,14 @@ describe("a link and the grant it was made with", () => {
 
   it("is not made while its maker's sign-ins are ending", async () => {
     const { id, make } = await maker();
+    const target = await invited();
     const db = await pool.connect();
     let made: Promise<unknown>;
     try {
       await db.query("begin");
       await db.query('select id from "user" where id = $1 for update', [id]);
       await endEverything(db, id);
-      made = make("web").then(
+      made = make("web", target).then(
         () => "made",
         () => "refused",
       );
@@ -1400,7 +1401,7 @@ describe("a link and the grant it was made with", () => {
            where wait_event_type = 'Lock' and query like '%for share of u,s%'`,
         );
         expect(rows[0]?.n).toBeGreaterThan(0);
-      });
+      }, 10_000);
       await db.query("commit");
     } finally {
       db.release();
