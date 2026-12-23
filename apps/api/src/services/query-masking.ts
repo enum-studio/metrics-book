@@ -1574,7 +1574,8 @@ function fieldTags(
  * The tags a listed metric or measure takes only from columns it reads. Not
  * its own, those of its fallback or of a field it references, nor one that
  * does not fit it. None where the catalog does not publish which are its own,
- * and none for a value the query computes.
+ * for a value the query computes, and where no run in force recorded its
+ * columns: a column renamed since the sync would read as untagged.
  */
 function inheritedTags(
   catalog: TagCatalog,
@@ -1588,19 +1589,13 @@ function inheritedTags(
         (!column.adhoc || (!column.isMeasure && computed))
       : !column.adhoc && column.isMeasure && catalog.listed.has(key);
   const own = catalog.own.get(key);
-  if (!listed || own === undefined) return new Set();
+  if (!listed || own === undefined || catalog.recorded === null)
+    return new Set();
   const loose = new Set([...own, ...(catalog.fieldsUnfit.get(key) ?? [])]);
   return new Set(
     (catalog.fields.get(key) ?? []).filter((tag) => !loose.has(tag)),
   );
 }
-
-/** The tags on a column a plan reads, `<relation>.<column>`, as its proof finds them. */
-const columnTagsOf = (catalog: TagCatalog, read: string) => {
-  const [relation = "", column = ""] = splitColumn(read);
-  const columns = relationColumns(catalog, catalog.marts, { name: relation });
-  return (columns ?? catalog.byName).get(column) ?? [];
-};
 
 /**
  * The tags the conditions of a filtered metric add to the metric's own
@@ -2286,6 +2281,43 @@ async function readMasking(
       if (masked.size === 0) return;
       if (!checked || checkedWith !== masked.size) await prove(plan);
       if (!checked) throw notChecked(fields[0] ?? "aql", masked);
+      // A tag a metric took from a column it reads stays on that column: the
+      // proof above found it there, inside an aggregate the tag allows, and
+      // nowhere else in the plan. It says nothing of the metric's other
+      // columns, which the query may join on or sum.
+      const proved = checked;
+      const settled = new Map(
+        fields.map((name) => {
+          const column = fieldOf(name);
+          const output = proved.find(
+            (each) => fold(each.name) === planName(name),
+          );
+          if (!column || !output) return [name, new Set<string>()];
+          const limits = filtered.get(name);
+          const loose = new Set([
+            ...output.masked,
+            ...named.tags.keys(),
+            ...(limits
+              ? conditionTags(catalog, limits, () => [...catalog.all])
+              : []),
+          ]);
+          const inherited = inheritedTags(
+            catalog,
+            column,
+            computed(name, column),
+          );
+          return [
+            name,
+            new Set(
+              output.aggregated.filter(
+                (tag) => inherited.has(tag) && !loose.has(tag),
+              ),
+            ),
+          ];
+        }),
+      );
+      const shownTags = (name: string, column: QueryColumn) =>
+        tagsOf(name, column).filter((tag) => !settled.get(name)?.has(tag));
       // An output that decided which rows there are is one of the answer's.
       const names = new Set(fields.map(planName));
       if (checked.some((each) => each.kept && !names.has(fold(each.name))))
@@ -2308,34 +2340,11 @@ async function readMasking(
           (each) => fold(each.name) === planName(name),
         );
         if (!column || !output) continue;
-        const inherited = inheritedTags(
-          catalog,
-          column,
-          computed(name, column),
-        );
-        const limits = filtered.get(name);
-        for (const tag of [
-          ...named.tags.keys(),
-          ...(limits
-            ? conditionTags(catalog, limits, () => [...catalog.all])
-            : []),
-        ])
-          inherited.delete(tag);
+        const tags = shownTags(name, column).filter((tag) => masked.has(tag));
+        if (tags.length === 0) continue;
         // A read of a relation the catalog cannot name lands on every column
         // of that name, through byName.
         const reads = output.reads;
-        // A tag the metric took from a column it reads stays on that column,
-        // where the plan was just proved with it. It says nothing of the
-        // metric's other columns, which the query may join or sum.
-        const tags = tagsOf(name, column).filter(
-          (tag) =>
-            masked.has(tag) &&
-            !(
-              inherited.has(tag) &&
-              reads.some((read) => columnTagsOf(catalog, read).includes(tag))
-            ),
-        );
-        if (tags.length === 0) continue;
         if (reads.length === 0)
           for (const tag of tags) unattributed.set(tag, semanticField(column));
         for (const read of reads) {
@@ -2348,7 +2357,7 @@ async function readMasking(
       const found = outputMasks(
         {
           masked,
-          tagsOf,
+          tagsOf: shownTags,
           unfitOf: (name, column) => [
             ...(catalog.fieldsUnfit.get(fold(semanticField(column))) ?? []),
             ...(column.adhoc && computed(name, column) ? named.unfit : []),

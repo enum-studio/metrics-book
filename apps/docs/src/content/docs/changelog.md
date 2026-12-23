@@ -16,12 +16,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Before you upgrade, if a project uses policy tags**
 
-- More metrics are answered for readers who may not see a tag. A metric that takes a tag only from a
-  mart column it counts, such as orders per customer where the customer's id is tagged, is answered
-  wherever its parts are. It used to be refused when the query also joined, filtered or summed one of its other
-  columns. Look through the metrics that show a policy tag without being tagged themselves. One that
-  must stay hidden needs a tag of its own, `@tag('policy:<tag>')`, before you upgrade. A metric with a
-  tag of its own, and a tagged column itself, are as protected as before.
+- More metrics are answered for readers who may not see a tag. A metric can take a tag only from a
+  mart column it counts, such as orders or sales per customer where the customer's id is tagged. It
+  is now answered wherever the count is. It used to be refused when it also summed another column, or when the query joined or
+  filtered on one. This takes back a part of what 0.5.36 and earlier versions refused. The tagged column
+  itself, and a metric with a tag of its own, are as protected as before.
+- Look through the metrics that show a policy tag nobody gave them by hand. One that must stay
+  hidden needs a tag of its own. Do this before you upgrade: add `@tag('policy:<tag>')` to the metric, deploy, let the
+  chain run, and check that a reader without the tag is refused.
 
 ## 0.5.36 (2026-12-23)
 

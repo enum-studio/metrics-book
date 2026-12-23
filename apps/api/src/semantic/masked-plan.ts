@@ -64,6 +64,11 @@ export type MaskedOutput = {
   masked: string[];
   /** Aggregate functions that produced the column, through every CTE. */
   aggregates: string[];
+  /**
+   * Masked tags of the columns an aggregate their tag allows reads for this
+   * one, where this proof found each on its column.
+   */
+  aggregated: string[];
   /** The physical columns whose values reach the column, as `relation.column`. */
   reads: string[];
   /** The column is the year of a `year`-masked column, which its mask equals. */
@@ -1403,6 +1408,7 @@ export async function verifyMaskedPlan(
       name,
       masked: [...value.raw.keys()].sort(),
       aggregates: [...value.fns].sort(),
+      aggregated: [...value.agg.keys()].sort(),
       reads: [...value.cols].sort(),
       yearKey: value.raw.size > 0 && yearOnly(c, value),
       computed: value.computed,

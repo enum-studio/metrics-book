@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
   type AnfraFixture,
-  startAnfraFixtureWithDefinitions,
+  startAnfraFixtureWithSemantics,
 } from "../../test/anfra-fixture.js";
 import { eachRun } from "../../test/engine-runs.js";
+import { serveFlaggedRun } from "../../test/lineage-flags.js";
 import {
   authorizer,
   BASE,
@@ -13,7 +16,6 @@ import {
   pool,
 } from "../../test/service-account.js";
 import type { Principal } from "../access/principal.js";
-import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskingKey, type TagPolicy, tagPolicy } from "./masking.js";
 import { createQueryService } from "./query.js";
 import { createQueryResultStore } from "./query-results-store.js";
@@ -35,6 +37,9 @@ const SALES = `${orders}.order_total_incl_vat_eur`;
 
 const DAYS_EACH = `safe_divide(count(${DAY}), count_distinct(${CUSTOMER}))`;
 const SALES_EACH = `safe_divide(sum(${SALES}), count_distinct(${CUSTOMER}))`;
+const MEDIAN_EACH = `safe_divide(median(${SALES}), count_distinct(${CUSTOMER}))`;
+/** A measure of the model, as the metric zz_days_each is one of the dataset. */
+const MEASURE = "zz_days_per_customer";
 type Metric = {
   aql: string;
   type?: string;
@@ -49,24 +54,35 @@ const METRICS = {
   zz_customers: { aql: `count_distinct(${CUSTOMER})`, attrs: INHERITED },
   zz_days_each: { aql: DAYS_EACH, attrs: INHERITED },
   zz_sales_each: { aql: SALES_EACH, attrs: INHERITED },
+  // The checker names no median: it is answered as the sum is.
+  zz_median: { aql: `median(${SALES})` },
+  zz_median_each: { aql: MEDIAN_EACH, attrs: INHERITED },
+  // Shows nothing its two parts do not: how many customers a group has is
+  // answered on its own, and so are its sales.
+  zz_sales_of_two_or_more: {
+    aql: `case(when: count_distinct(${CUSTOMER}) < 2, then: null, else: sum(${SALES}))`,
+    attrs: INHERITED,
+  },
   // Tagged by hand: the same text, and the tag is the metric's own too.
   zz_days_each_own: { aql: DAYS_EACH, attrs: OWN },
   zz_sales_each_own: { aql: SALES_EACH, attrs: OWN },
   zz_sales_own: { aql: `sum(${SALES})`, attrs: OWN },
+  // These read only counts, which the tag allows anywhere: nothing but where
+  // the tag is placed refuses them.
   // Its tags came from the fallback, so none is known to sit on a column.
-  zz_sales_each_fallback: {
-    aql: SALES_EACH,
+  zz_days_each_fallback: {
+    aql: DAYS_EACH,
     attrs: { ...INHERITED, policy_tags_fallback: true },
   },
   // The catalog does not say which tags are the metric's own.
-  zz_sales_each_unsaid: { aql: SALES_EACH, attrs: { policy_tags: ["pii"] } },
+  zz_days_each_unsaid: { aql: DAYS_EACH, attrs: { policy_tags: ["pii"] } },
   // The tag's mask does not fit the metric, which denies it.
-  zz_sales_each_unfit: {
-    aql: SALES_EACH,
+  zz_days_each_unfit: {
+    aql: DAYS_EACH,
     attrs: { ...INHERITED, policy_tags_unfit: ["pii"] },
   },
   // The catalog names a column the served metric no longer reads.
-  zz_sales_elsewhere: { aql: `sum(${SALES})`, attrs: INHERITED },
+  zz_days_elsewhere: { aql: `count(${DAY})`, attrs: INHERITED },
   // The tagged column's own value, and what depends on one value of it.
   zz_first: { aql: `min(${CUSTOMER})`, type: "text", attrs: INHERITED },
   zz_last: { aql: `max(${CUSTOMER})`, type: "text", attrs: INHERITED },
@@ -117,8 +133,9 @@ const added = [
       name,
       // Listed, or its description would be trusted for nothing.
       attrs: {
-        measure_policy_tags: name === orders ? { number_of_orders: [] } : {},
-        measure_policy_tags_own: {},
+        measure_policy_tags:
+          name === orders ? { number_of_orders: [], [MEASURE]: ["pii"] } : {},
+        measure_policy_tags_own: name === orders ? { [MEASURE]: [] } : {},
       },
     },
     { id: `dbt_model:${name}`, kind: "dbt_model", name, attrs: {} },
@@ -143,10 +160,33 @@ const denied = tagPolicy("pii", "Identifies a single person.", {
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
 let serving: AnfraFixture;
+/** The served run, which recorded every column it built, as the chain does. */
+let served: Awaited<ReturnType<typeof serveFlaggedRun>>;
+
+/** Writes `aml` before the last brace of a definition file. */
+function append(root: string, name: string, aml: string) {
+  const [file] = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((each) => each.endsWith(name))
+    .map((each) => join(root, each));
+  const text = file && readFileSync(file, "utf8").trimEnd();
+  if (!file || !text?.endsWith("}")) throw new Error(`${name} has no end`);
+  writeFileSync(file, `${text.slice(0, -1)}\n${aml}\n}\n`);
+}
 
 beforeAll(async () => {
   fixture = await alertFixture();
-  serving = await startAnfraFixtureWithDefinitions(dataset, DEFINITIONS);
+  serving = await startAnfraFixtureWithSemantics((root) => {
+    append(root, `${dataset}.dataset.aml`, DEFINITIONS);
+    append(
+      root,
+      `${orders}.model.aml`,
+      `  measure ${MEASURE} {
+    label: '${MEASURE}'
+    type: 'number'
+    definition: @aql ${DAYS_EACH} ;;
+  }`,
+    );
+  });
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, datasets)
      select id, kind, 'semantic', name, attrs, array[$2]
@@ -157,9 +197,11 @@ beforeAll(async () => {
     "insert into catalog_edge (child_id, parent_id, level, edge_type) select 'model:' || name, 'dbt_model:' || name, 'column', 'reads' from unnest($1::text[]) as name",
     [models],
   );
+  served = await serveFlaggedRun(migrator);
 }, 240_000);
 afterAll(async () => {
   try {
+    await served.drop();
     await migrator.query(
       "delete from catalog_edge where child_id = any(select 'model:' || name from unnest($1::text[]) as name)",
       [models],
@@ -190,11 +232,24 @@ type Outcome = { rows?: unknown[][]; refused?: string; ran: number };
 async function outcome(
   person: Principal,
   aql: string,
-  input?: QueryTransforms,
   tag: TagPolicy = policy,
 ): Promise<Outcome> {
   let ran = 0;
-  const queries = createQueryService({
+  const queries = service(tag, () => (ran += 1));
+  try {
+    const answer = await queries.queryDataset(person, {
+      dataset,
+      aql,
+      limit: 500,
+    });
+    return { rows: answer.result.records, ran };
+  } catch (error) {
+    if (!(error instanceof ServiceError)) throw error;
+    return { refused: error.code, ran };
+  }
+}
+const service = (tag: TagPolicy, ran: () => void = () => undefined) =>
+  createQueryService({
     ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
@@ -207,7 +262,7 @@ async function outcome(
     authorizer,
     audit: fixture.audit,
     engine: eachRun(serving.engine, (run, principal, request, onBatch) => {
-      ran += 1;
+      ran();
       return run(principal, request, onBatch);
     }),
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
@@ -215,19 +270,6 @@ async function outcome(
     maskingKey: maskingKey("0f".repeat(32)),
     tagPolicies: () => Promise.resolve(new Map([[tag.tag, tag]])),
   });
-  try {
-    const answer = await queries.queryDataset(person, {
-      dataset,
-      aql,
-      limit: 500,
-      ...(input && { input }),
-    });
-    return { rows: answer.result.records, ran };
-  } catch (error) {
-    if (!(error instanceof ServiceError)) throw error;
-    return { refused: error.code, ran };
-  }
-}
 const sorted = (rows: unknown[][] | undefined) =>
   rows?.map((row) => JSON.stringify(row)).sort();
 
@@ -247,7 +289,13 @@ const asked = (z: string): Record<string, string> => ({
 });
 
 describe("a metric that takes its tag from one of the columns it reads", () => {
-  it.each<Name>(["zz_days_each", "zz_sales_each"])(
+  it.each([
+    "zz_days_each",
+    "zz_sales_each",
+    "zz_median_each",
+    "zz_sales_of_two_or_more",
+    `${orders}.${MEASURE}`,
+  ])(
     "answers %s with its real value, as it answers its parts",
     async (name) => {
       for (const [how, aql] of Object.entries(asked(name))) {
@@ -266,6 +314,8 @@ describe("a metric that takes its tag from one of the columns it reads", () => {
   it.each<[Name, Name]>([
     ["zz_days_each", "zz_days"],
     ["zz_sales_each", "zz_sales"],
+    ["zz_median_each", "zz_median"],
+    ["zz_sales_of_two_or_more", "zz_sales"],
   ])(
     "answers %s nowhere its parts are refused",
     async (ratio, part) => {
@@ -289,6 +339,20 @@ describe("a metric that takes its tag from one of the columns it reads", () => {
     },
     120_000,
   );
+
+  it("shows the targets of such a metric, and not those of a tagged one", async () => {
+    const refusal = async (name: Name) => {
+      const reading = await service(policy).metricReading?.(
+        viewer(),
+        dataset,
+        name,
+      );
+      return reading?.refusal?.code ?? null;
+    };
+    expect(await refusal("zz_sales_each")).toBeNull();
+    expect(await refusal("zz_sales_each_own")).toBe("masked_field_use");
+    expect(await refusal("zz_first")).toBe("masked_field_use");
+  });
 });
 
 describe("what the tag still refuses", () => {
@@ -298,13 +362,13 @@ describe("what the tag still refuses", () => {
   ): Promise<string[]> => {
     const answered: string[] = [];
     for (const aql of forms) {
-      const { refused, ran } = await outcome(viewer(), aql, undefined, tag);
+      const { refused, ran } = await outcome(viewer(), aql, tag);
       if (!refused?.startsWith("masked_field_") || ran > 0)
         answered.push(
           `${aql} => ${refused ?? "answered"}, ${String(ran)} runs`,
         );
       // Each is a query a reader of the tag gets an answer to.
-      const real = await outcome(reader(), aql, undefined, tag);
+      const real = await outcome(reader(), aql, tag);
       expect(real.refused, aql).toBeUndefined();
     }
     return answered;
@@ -316,9 +380,9 @@ describe("what the tag still refuses", () => {
     "zz_sales_each_own",
     "zz_sales_own",
     // A tag the catalog does not place on a column the plan reads.
-    "zz_sales_each_fallback",
-    "zz_sales_each_unsaid",
-    "zz_sales_elsewhere",
+    "zz_days_each_fallback",
+    "zz_days_each_unsaid",
+    "zz_days_elsewhere",
     // The tagged column's own value, or a filter on it.
     "zz_first",
     "zz_last",
@@ -334,9 +398,30 @@ describe("what the tag still refuses", () => {
     120_000,
   );
 
+  // Without a record a column renamed since the sync reads as untagged, so the
+  // tag stands for whatever the metric reads.
+  it.each<Name>(["zz_days_each", "zz_sales_each", "zz_sales_of_two_or_more"])(
+    "%s in a period while no served run recorded its columns",
+    async (name) => {
+      await served.drop();
+      try {
+        const forms = asked(name);
+        expect(
+          await refusedOf([
+            forms["in a period"] ?? "",
+            forms["as a tile"] ?? "",
+          ]),
+        ).toEqual([]);
+      } finally {
+        served = await serveFlaggedRun(migrator);
+      }
+    },
+    120_000,
+  );
+
   it("a metric its tag's mask does not fit", async () => {
     expect(
-      await outcome(viewer(), asked("zz_sales_each_unfit").alone ?? ""),
+      await outcome(viewer(), asked("zz_days_each_unfit").alone ?? ""),
     ).toEqual({ refused: "masked_field_denied", ran: 0 });
   });
 
@@ -386,6 +471,11 @@ describe("what the tag still refuses", () => {
         `${open}; ${asked(name)["by country"] ?? ""}`,
         `${plain}; ${steps(name)}`,
         `metric h = ${name}; ${open}; ${steps("h")}`,
+        // The metric's name on a value of the tagged column.
+        ...["min", "max"].map(
+          (pick) =>
+            `${orders} | group(${COUNTRY}) | select(p: ${COUNTRY}, ${name}: ${pick}(${CUSTOMER}))`,
+        ),
         // The tagged column's value under the name of an answered metric.
         ...["min", "max"].flatMap((pick) => [
           `${asked(name)["by country"] ?? ""}; ${steps(`${pick}(${CUSTOMER})`)}`,
