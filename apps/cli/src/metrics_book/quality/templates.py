@@ -9,6 +9,7 @@ The key holds typed literals only: section names, `required`, `applies_to` and
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from difflib import get_close_matches
 from typing import Literal
 
 from metrics_book.output import codes
@@ -235,6 +236,24 @@ def _is_applies_to(value: object) -> bool:
     return isinstance(value, str) and bool(APPLIES_TO.fullmatch(value))
 
 
+def _kinds() -> list[str]:
+    # Read here: block_about reads this module's templates.
+    from metrics_book.block_about import data_blocks
+
+    return sorted(f"block:{kind}" for kind in data_blocks())
+
+
+def unknown_kinds(applies_to: object) -> list[str]:
+    """The `block:<kind>` tags that name no data block."""
+    tags = applies_to if isinstance(applies_to, list) else [applies_to]
+    named = [tag for tag in tags if isinstance(tag, str) and tag.startswith("block:")]
+    return [tag for tag in named if tag not in _kinds()]
+
+
+def nearest_kind(tag: str) -> str:
+    return get_close_matches(tag, _kinds(), n=1, cutoff=0)[0]
+
+
 def parse_documentation(
     value: object, problem: Problem, mapping: Mapper
 ) -> Documentation:
@@ -362,6 +381,14 @@ def parse_documentation(
                     "Write each tag as key:value in lower case.",
                 )
                 applies_to = None
+            for tag in unknown_kinds(applies_to):
+                problem(
+                    f"{target}.applies_to",
+                    tag,
+                    f"No data block is of the kind {tag.removeprefix('block:')}, "
+                    "so this would apply to nothing.",
+                    f"Use {nearest_kind(tag)}.",
+                )
             existing = core.get(name.casefold())
             if existing is not None and existing.required:
                 if item.get("required") is False:

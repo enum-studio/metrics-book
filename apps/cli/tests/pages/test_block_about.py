@@ -14,6 +14,7 @@ from metrics_book.block_about import data_blocks
 from metrics_book.cli import app
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.render import render
+from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError
 from metrics_book.project.pages import block_catalog, load_pages
@@ -249,6 +250,21 @@ def test_applies_to_a_block_kind_and_a_required_section_refuses(
     page(page_project, table(about=[ASKS], draw="mine"))
     [problem] = findings(page_project)
     assert problem.value == ["table at sections[0].blocks[0]: data_owner"]
+
+
+def test_applies_to_a_kind_no_block_has_is_refused(page_project: Path) -> None:
+    """It would apply nowhere, so a required section would ask nothing."""
+    template(
+        page_project,
+        sections=[
+            {"name": "Data owner", "required": True, "applies_to": "block:tables"}
+        ],
+    )
+    with pytest.raises(RefusalError) as refused:
+        load_conventions(page_project)
+    [refusal] = refused.value.refusals
+    assert refusal.value == "block:tables"
+    assert refusal.suggestion == "Use block:table."
 
 
 def test_off_ends_the_request_and_keeps_the_key(page_project: Path) -> None:
