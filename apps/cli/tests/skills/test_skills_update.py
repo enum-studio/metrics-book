@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from skills_support import LocalUpstream
 
-from metrics_book.skills.errors import LockError
+from metrics_book.skills.errors import LockError, SkillsError
 from metrics_book.skills.install import Placement, install, plan_placements
 from metrics_book.skills.lock import Lock, Skill, parse_lock
 from metrics_book.skills.update import _diff_folders, diff_against_newest
@@ -142,6 +142,27 @@ def test_a_rename_that_changes_only_the_case_is_shown(tmp_path: Path) -> None:
 
     assert "+++ b/skill/AGENTS.md\n" in diff
     assert "--- a/skill/agents.md\n" in diff
+
+
+def test_a_change_of_bytes_that_reads_the_same_is_still_named(tmp_path: Path) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    for folder, content in ((old, b"\xff\n"), (new, b"\\xff\n")):
+        folder.mkdir()
+        (folder / "a.md").write_bytes(content)
+
+    diff = _diff_folders(old, new, Path("skill"))
+
+    assert diff == "skill/a.md differs in bytes that are not text\n"
+
+
+def test_a_skill_that_cannot_be_copied_is_refused_by_its_name(
+    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
+) -> None:
+    (upstream.base / REPO / SKILL / "gone").symlink_to("missing.md")
+    upstream.commit(REPO, {})
+
+    with pytest.raises(SkillsError, match="could not install running into"):
+        diff_against_newest(lock.sources[0], placements, upstream)
 
 
 def test_a_markdown_file_that_is_not_text_is_still_shown(
