@@ -135,7 +135,7 @@ whole and missing
   - not_split_by: the metric cannot be split or filtered by what was asked. Give "metric" and "field".
   - no_forecast: the question asks what will happen.
   - cannot_change: the question asks you to change, set, send, export or create something. Asking to see, show or chart a number is not this.
-  - will_not_list_people: the question asks for names, emails or a list of persons.
+  - will_not_list_people: the question asks for names, emails or a list of persons, and no listed block already holds what it asks for. Opening a listed block is not listing people.
   - value_not_found: a named value matches no field.
   - something_else: none of the above.
 

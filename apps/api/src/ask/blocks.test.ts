@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SeenBlock } from "../services/search-blocks.js";
 import { listBlocks } from "./blocks.js";
+import { renderList } from "./list.js";
 
 const seen: SeenBlock[] = [
   {
@@ -69,5 +70,10 @@ describe("listBlocks", () => {
       filters: ["orders.channel"],
     });
     expect(block?.splitBy).not.toContain("Email");
+  });
+
+  it("puts a block's own question on its line of the list", () => {
+    const list = renderList(listBlocks(seen, pages, new Map()), []);
+    expect(list.text).toContain("answers: Where do we sell?");
   });
 });

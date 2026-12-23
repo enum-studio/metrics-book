@@ -64,6 +64,21 @@ describe("narrowList", () => {
     );
   });
 
+  it("finds a block by the question written on it", async () => {
+    const asked = {
+      ...block("stock", "sales.parcel_0"),
+      questions: ["Which shelves empty first?"],
+    };
+    const list = await narrowList(
+      db,
+      "which shelves are emptying?",
+      [...blocks, asked],
+      metrics,
+      4000,
+    );
+    expect(list.text).toContain("answers: Which shelves empty first?");
+  });
+
   it("still fills the list when no word matches", async () => {
     const list = await narrowList(db, "hvad så?", blocks, metrics, 4000);
     expect(list.refs.metrics.size).toBeGreaterThan(5);
