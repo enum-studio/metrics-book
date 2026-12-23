@@ -1018,7 +1018,14 @@ file and grants no read or write operation.
   lets read access (an admin), in their own browser session and `mb`, never over
   MCP. A name that holds an address counts as one. This paginated,
   audited directory excludes suspended accounts, impersonation and anonymous
-  sessions. Named recipients are resolved against current access at evaluation. Creating or removing a
+  sessions. A signed-in person who already has somebody's whole address can ask
+  who it belongs to (`POST /me/alert-recipients`, `email` in
+  `list_alert_recipients`) and gets the id and the same name, or nobody, for a
+  suspended person too. So they can learn whether an address has access here. Each
+  such look-up takes ten queries from the person's allowance, six look-ups a
+  minute by default, and leaves an audit row that names who was found and never
+  the address asked for. The address travels in the body, never in a URL. Named
+  recipients are resolved against current access at evaluation. Creating or removing a
   personal alert through MCP requires the person's consent to `alerts:write`.
   A personal alert belongs to its creator and can deliver only to that person.
   A saved view belongs to its owner alone and has no MCP tool; see Saved views.

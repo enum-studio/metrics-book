@@ -215,6 +215,7 @@ const deps = {
   personalAlerts: {
     admit: unreachable,
     recipients: unreachable,
+    findRecipient: unreachable,
     list: unreachable,
     create: unreachable,
     setLimit: unreachable,

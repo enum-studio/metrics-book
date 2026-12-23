@@ -13,6 +13,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A rollback goes to the chain before the served one, however many targets were saved since. On DuckDB
   the run that serves a saved target takes the place of the run it was built on. Until the
   first chain after the upgrade, a rollback can still go to a run that served a saved target.
+- `mb alerts recipients --email ADDRESS` finds the person a whole email address belongs to, so you can send them a shared alert. It answers with their name or with nobody, never with an address. The MCP tool `list_alert_recipients` takes `email` too, and the API has `POST /me/alert-recipients`. Each look-up takes 10 queries from your allowance. A signed-in person can learn this way whether an address has access. The page where you connect an app now says that the app sees the names of people and can find who an address belongs to
+- The audit log now has a row for each browser session that somebody ends: signing out (`sign_out`), and ending one or more sessions (`end_session`). It says who ended it and which session it was. A session that runs out by itself writes nothing. If the row cannot be written, a sign-out still goes through and the api's log says so. Only an admin's sign-out while viewing as another person waits for its row
+- A command line sign-in for an hour (`access:write`, `ops:write` or `secrets:read`) now shows in the admin's list of connected apps and under My connected apps, with its scopes and when it ends. Disconnect it there to end it sooner. That also ends the other `mb` sign-ins approved in the same browser session
+- The page where you approve a command line sign-in now also says what it reads for someone who may read operations: how the stack runs, and the SQL other people ran on data they may read, with the values they filtered by. What a sign-in may do has not changed
+- When two readers ask at the same moment for a query result that was never finished, both are now told to run the query again (`result_publication_failed`). One of them used to be told to try again shortly
+- A tile whose metric has no date stays on a partner's, store's or client's page and says "No value". It used to be listed under "Doesn't apply here"
+- Ending all sessions of a person with more than a hundred old ones now ends every live one. It used to look at a hundred only
 
 ## 0.5.36 (2026-12-23)
 
