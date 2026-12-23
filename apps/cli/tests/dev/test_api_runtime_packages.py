@@ -7,22 +7,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 
 
-def test_api_runtime_resolves_every_shared_chart_export(tmp_path: Path) -> None:
+def runtime_manifest(repository: Path) -> subprocess.CompletedProcess[str]:
+    """Run the api Dockerfile's own step that writes the charts package's manifest."""
     dockerfile = (ROOT / "apps/api/Dockerfile").read_text()
-    declaration = re.search(
-        r"COPY <<EOF packages/charts/package.json\n(.*?)\nEOF", dockerfile, re.S
+    [script] = re.findall(
+        r"^RUN node -e '([^'\n]*package\.runtime\.json[^'\n]*)'$", dockerfile, re.M
     )
-    assert declaration is not None
-    runtime_manifest = json.loads(declaration[1])
-    source_manifest = json.loads((ROOT / "packages/charts/package.json").read_text())
-    expected = {
-        name: value["default"].replace("./src/", "./dist/").removesuffix(".ts") + ".js"
-        for name, value in source_manifest["exports"].items()
-    }
-    assert runtime_manifest["exports"] == expected
-    package = tmp_path / "node_modules/@metrics-book/charts"
+    built = "COPY --from=build /repo/packages/charts/dist"
+    assert f"{built} packages/charts/dist\n" in dockerfile
+    assert f"{built}/package.runtime.json packages/charts/package.json\n" in dockerfile
+    return subprocess.run(
+        ["node", "-e", script],
+        cwd=repository,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_api_runtime_resolves_every_shared_chart_export(tmp_path: Path) -> None:
+    source = ROOT / "packages/charts/package.json"
+    package = tmp_path / "repository/packages/charts"
     package.mkdir(parents=True)
-    (package / "package.json").write_text(json.dumps(runtime_manifest))
+    shutil.copyfile(source, package / "package.json")
     subprocess.run(
         [
             "node",
@@ -36,25 +43,40 @@ def test_api_runtime_resolves_every_shared_chart_export(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
     )
+
+    written = runtime_manifest(tmp_path / "repository")
+
+    assert written.returncode == 0, written.stderr
+    exports = json.loads((package / "dist/package.runtime.json").read_text())["exports"]
+    assert set(exports) == set(json.loads(source.read_text())["exports"])
+    # As in the image: only dist, under the manifest the step wrote.
+    installed = tmp_path / "app/node_modules/@metrics-book/charts"
+    shutil.copytree(package / "dist", installed / "dist")
+    shutil.copyfile(package / "dist/package.runtime.json", installed / "package.json")
     subprocess.run(
         [
             "node",
             "--input-type=module",
             "-e",
             "import assert from 'node:assert/strict'; "
-            "const exports = JSON.parse(process.argv[1]); "
-            "for (const path of Object.keys(exports)) { "
+            "for (const path of JSON.parse(process.argv[1])) { "
             "const name = '@metrics-book/charts' "
             "+ (path === '.' ? '' : path.slice(1)); "
             "const module = await import(name); "
             "assert.ok(Object.keys(module).length > 0, name); }",
-            json.dumps(expected),
+            json.dumps(list(exports)),
         ],
-        cwd=tmp_path,
+        cwd=tmp_path / "app",
         check=True,
         capture_output=True,
         text=True,
     )
+
+    lost = next(path for path in exports if path != ".")
+    (package / exports[lost]).unlink()
+    refused = runtime_manifest(tmp_path / "repository")
+    assert refused.returncode == 1
+    assert f"charts: {lost} has no {exports[lost]}" in refused.stderr
 
 
 def test_api_runtime_excludes_build_tools(tmp_path: Path) -> None:
