@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Fixed**
+
+- A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
 
 ## 0.5.36 (2026-12-23)
 

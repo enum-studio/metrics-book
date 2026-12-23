@@ -13,11 +13,12 @@ import subprocess
 import sys
 import time
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from urllib.parse import unquote
 
 import psycopg
 
@@ -25,6 +26,7 @@ from metrics_book.project import Project
 from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book.secrets import load_manifest, redact
 from metrics_book.secrets.manifest import SYNC_DESTINATION_NAME
+from metrics_book.secrets.redact import MINIMUM_LENGTH
 from metrics_book_runner import records, step_memory
 from metrics_book_runner.descendants import (
     DescendantsSurvived,
@@ -243,6 +245,29 @@ class ConcurrentStepError(RuntimeError):
         super().__init__("concurrent_run_step: a job runs one step at a time")
 
 
+# The password in scheme://user:password@host, as SQLAlchemy reads it (anything up
+# to the first @) and as a URL defines it (up to the last @ before the path). One to
+# five digits and a slash after a colon are a port and a path.
+URL_PASSWORDS = (
+    re.compile(r"://[^:/?#@\[\s]*:(?!\d{1,5}/)([^@]*)@"),
+    re.compile(r"://[^:/?#\[\s]*:([^/?#]*)@"),
+)
+# A build record that holds a secret value is refused, so a password that may be
+# part of its text, such as a model's name, would stop every build. It stays hidden
+# inside its URL.
+NAME_LIKE = re.compile(r"[a-z0-9_]{1,11}")
+
+
+def _url_passwords(text: str) -> Iterator[str]:
+    for pattern in URL_PASSWORDS:
+        for written in pattern.findall(text):
+            for password in (written, unquote(written)):
+                if len(password) >= MINIMUM_LENGTH and not NAME_LIKE.fullmatch(
+                    password
+                ):
+                    yield password
+
+
 def _credential_parts(value: str) -> tuple[str, ...]:
     pending = deque([value])
     parts: dict[str, None] = {}
@@ -278,6 +303,8 @@ def _credential_parts(value: str) -> tuple[str, ...]:
             continue  # Opaque values are not necessarily base64 text.
         if decoded:
             pending.append(decoded)
+    for part in tuple(parts):
+        parts.update(dict.fromkeys(_url_passwords(part)))
     return tuple(parts)
 
 

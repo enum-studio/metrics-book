@@ -17,6 +17,7 @@ from testkit import runner
 from testkit.postgres import Database
 
 from metrics_book.project import Project
+from metrics_book.secrets import redact
 from metrics_book_runner.cli import execute, take_and_run
 from metrics_book_runner.context import JobContext, StepFailed, secret_values
 
@@ -92,6 +93,60 @@ def test_the_values_secrets_yml_names_are_the_ones_redacted(project: Project) ->
 
     assert secret_values(project, environment) == expected_encoded_tuple(SECRET_VALUE)
     assert secret_values(project, {}) == ()
+
+
+@pytest.mark.parametrize(
+    ("written", "password"),
+    [
+        ("pg-Secret9", "pg-Secret9"),
+        # As a person encodes it, in lowercase, and as Python would not.
+        ("p%40ss%2fw%c3%b8rd%21", "p@ss/w\u00f8rd!"),
+        # SQLAlchemy reads these up to the @, and libpq the first one.
+        ("pa?ss#Word", "pa?ss#Word"),
+        ("pa/ss/Word", "pa/ss/Word"),
+        ("/abcDEF123xyz", "/abcDEF123xyz"),
+        ("0123456789abcdef", "0123456789abcdef"),
+    ],
+)
+@pytest.mark.parametrize("encoded", [False, True])
+def test_the_password_in_a_connection_url_is_redacted_by_itself(
+    project: Project, written: str, password: str, encoded: bool
+) -> None:
+    url = f"postgresql://loader:{written}@db.example.com:5432/shop?sslmode=require"
+    value = base64.b64encode(url.encode()).decode() if encoded else url
+    values = secret_values(project, {SECRET_NAME: value})
+    line = f"login failed: {written} | {password} | {quote(password, safe='')} | {url}"
+    assert redact(line, values) == (
+        "login failed: [redacted] | [redacted] | [redacted] | [redacted]"
+    )
+
+
+@pytest.mark.parametrize("password", ["", "x", "X-1", "first", "warehouse"])
+def test_a_url_password_that_may_be_part_of_a_name_is_hidden_in_its_url_alone(
+    project: Project, password: str
+) -> None:
+    # A build record that holds a secret value is refused, so a password a
+    # model's name can contain would stop every build.
+    url = f"postgresql://loader:{password}@db.example.com/shop"
+    values = secret_values(project, {SECRET_NAME: url})
+    assert password not in values
+    assert redact(f"cannot reach {url}", values) == "cannot reach [redacted]"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://shop.example.com/a:part-b@c",
+        "https://shop.example.com:443/part-b@c",
+        "https://[2001:db8::1]:443/part-b@c",
+        "postgresql://loader@db.example.com/shop",
+    ],
+)
+def test_a_url_without_a_password_adds_no_part_of_itself(
+    project: Project, url: str
+) -> None:
+    values = secret_values(project, {SECRET_NAME: url})
+    assert [value for value in values if value != url and value in url] == []
 
 
 def test_pem_lines_are_redacted_without_json(project: Project) -> None:
