@@ -496,7 +496,7 @@ def test_a_saved_target_never_publishes_over_an_unrecorded_rollback(
             admin.execute("delete from publish_intent")
     served = c if left == "intent" else b
     assert runs.warehouse.current_run() == served
-    with pytest.raises(ValueError, match="the next chain serves the save"):
+    with pytest.raises(ValueError, match="the next chain that loads serves the save"):
         refresh()
     assert runs.warehouse.current_run() == served
 
