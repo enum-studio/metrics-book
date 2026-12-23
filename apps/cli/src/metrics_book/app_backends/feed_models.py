@@ -55,6 +55,25 @@ UPPER = frozenset({"id", "vat", "utm", "sku", "url", "eur", "usd", "gbp", "dkk",
 MOMENT = re.compile(r"_(?:at|on|date|time|timestamp)$")
 # dbt renders a description, and AML ends a text at three quotes.
 UNWRITABLE = re.compile(r"\{\{|\{%|\{#|'''|[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+# Words that DuckDB or Postgres keeps for itself: neither reads one as a column's or a
+# table's name without quotes. The models write names without, so one of these would
+# stop the build and with it every table of the project.
+RESERVED = frozenset(
+    """
+    all analyse analyze and anti any array as asc asof asymmetric at authorization
+    binary both by case cast check collate collation column concurrently constraint
+    create cross current_catalog current_date current_role current_schema
+    current_time current_timestamp current_user default deferrable desc describe
+    distinct do else end except false fetch for foreign freeze from full glob grant
+    group having ilike in initially inner intersect into is isnull join lambda
+    lateral leading left like limit localtime localtimestamp natural not notnull
+    null offset on only or order outer overlaps pivot pivot_longer pivot_wider
+    placing positional primary qualify references returning right select semi
+    session_user show similar some summarize symmetric system_user table tablesample
+    then to trailing true union unique unpack unpivot user using variadic verbose
+    when where window with
+    """.split()  # noqa: SIM905
+)
 FRESHNESS = """\
     # Fresh is what dlt's own record of its loads says. The feeds job reads the app
     # each hour, and one it cannot read keeps the last good table: a day is slack.
@@ -126,12 +145,25 @@ def _column_name(name: str, kind: str, style: Conventions) -> str:
     return MOMENT.sub("", name) + suffix
 
 
+def _not_reserved(name: str, where: str, what: str) -> None:
+    if name.lower() in RESERVED:
+        raise refuse(
+            codes.APPS_INVALID,
+            f"{name} is a word of SQL, so no model can use it as a {what}'s name",
+            field=where,
+            value=name,
+            suggestion=f"Rename the {what} in the app and in its file, such as to "
+            f"{name}_{what}.",
+        )
+
+
 def _columns(
     app: AppFile, name: str, feed: Mapping[str, Any], style: Conventions
 ) -> tuple[Column, ...]:
     columns: dict[str, Column] = {}
     for source, spec in feed["columns"].items():
         where = f"{FOLDER}/{app.name}.yml: feeds.{name}.columns.{source}"
+        _not_reserved(source, where, "column")
         options = [str(each) for each in spec.get("options", ())]
         said = [str(spec["description"]).strip()]
         if options:
@@ -188,6 +220,7 @@ def _model_name(app: AppFile, feed: str, *names: str) -> str:
 
 
 def _models(app: AppFile, feed: str, style: Conventions) -> FeedModels:
+    _not_reserved(feed, f"{FOLDER}/{app.name}.yml: feeds.{feed}", "feed")
     declared = app.document["feeds"][feed]
     columns = _columns(app, feed, declared, style)
     moments = [

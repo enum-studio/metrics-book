@@ -6,10 +6,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
 import yaml
 from typer.testing import CliRunner
 
+from metrics_book.app_backends.feed_models import RESERVED
 from metrics_book.cli import app
 from metrics_book.output import codes
 from metrics_book.project import FORMAT
@@ -100,6 +102,41 @@ def feed(*arguments: str, exit_code: int = 0) -> dict[str, Any]:
     assert result.exit_code == exit_code, result.output
     document: dict[str, Any] = json.loads(result.stdout)
     return document
+
+
+@pytest.mark.parametrize("word", ["order", "group", "end", "default", "user"])
+def test_a_word_of_sql_is_refused_as_a_column_and_as_a_feed(
+    root: Path, word: str
+) -> None:
+    column = {"type": "timestamp", "description": "A word of SQL."}
+    declare(
+        root, {"orders": {**ORDERS, "columns": {**COLUMNS, word: column}}, word: ORDERS}
+    )
+    for feed_name, field in (
+        ("orders", f"apps/purchasing.yml: feeds.orders.columns.{word}"),
+        (word, f"apps/purchasing.yml: feeds.{word}"),
+    ):
+        refused = feed("--domain", "supply", "--feed", feed_name, exit_code=1)
+        [error] = refused["errors"]
+        assert error["code"] == codes.APPS_INVALID
+        assert (error["field"], error["value"]) == (field, word)
+        assert "Rename the" in error["suggestion"]
+    assert written(root) == set()
+
+
+def test_every_word_duckdb_cannot_read_as_a_name_is_refused() -> None:
+    with duckdb.connect() as connection:
+        words = connection.sql("select keyword_name from duckdb_keywords()").fetchall()
+        for (word,) in words:
+            if word in RESERVED:
+                continue
+            # The shapes the staging model and the mart write a name in.
+            connection.execute(
+                f'with made_here as (select now() as "{word}"), {word} as '
+                f"(select {word}, {word} at time zone 'UTC' as moment from made_here), "
+                f"final as (select {word} from {word}) "
+                f"select cast({word} as varchar) as {word} from final order by {word}"
+            ).fetchall()
 
 
 def written(root: Path) -> set[str]:

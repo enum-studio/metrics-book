@@ -34,7 +34,7 @@ from runner_support import wait_until
 from metrics_book.app_backends.feed_models import feed_files, write_feed
 from metrics_book.project import Project
 from metrics_book.project.domains import groups_text, load_domains
-from metrics_book_runner import records
+from metrics_book_runner import records, sync_sender
 from metrics_book_runner.catalog.freshness import _ingestions
 from metrics_book_runner.catalog.graph import Graph, Node
 from metrics_book_runner.catalog.sources import read_sources
@@ -366,9 +366,21 @@ def test_a_declared_type_that_changed_is_refused_and_the_table_stays(
 
 
 def test_the_chain_publishes_while_every_feed_hangs(
-    fed: Project, app: FeedApp, warehouse: Warehouse, tmp_path: Path
+    fed: Project,
+    app: FeedApp,
+    warehouse: Warehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app.answer = app.hang
+    # Neither the reader nor the app gives up before the chain is done: a chain may take
+    # longer than the 30 seconds a request has.
+    monkeypatch.setattr(sync_sender, "FEED_SECONDS", 600.0)
+
+    def hang(path: str, after: str | None) -> Answer:
+        app.released.wait(600)
+        return page([])
+
+    app.answer = hang
     ended: list[Outcome] = []
     waiting = threading.Thread(target=lambda: ended.append(run(fed)))
     waiting.start()

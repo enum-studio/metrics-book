@@ -34,8 +34,8 @@ app = typer.Typer(
         "Declare an app with its own backend, start one from a working example, "
         "show who can do what in it, and check a running one. An app opens in the "
         "web app's sidebar, shows governed numbers, puts live columns on pages, and "
-        "gives its tables to the warehouse. Actions and work are checked and not "
-        "shown yet."
+        "gives its tables to the warehouse and says what waits for its people. "
+        "Actions are checked and not run yet."
     )
 )
 CODES = (
@@ -429,7 +429,8 @@ def feed(
     _timestamp, in UTC. The key becomes text.
 
     All of it is written, or nothing, and never over a file that is there. For a feed
-    declared later, name it with --feed.
+    declared later, name it with --feed. A feed or column named after a word of SQL,
+    such as order or user, is refused: rename it in the app.
 
     Example: mb apps feed purchasing --domain supply --dry-run --json
     """

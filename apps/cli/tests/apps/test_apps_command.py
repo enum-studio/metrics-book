@@ -137,7 +137,7 @@ def test_a_feed_is_served_and_named_with_its_columns(root: Path) -> None:
         yaml.safe_dump({**APP, "feeds": {"orders": feed}}, sort_keys=False)
     )
 
-    assert run("show", "purchasing")["not_served"] == ["work"]
+    assert run("show", "purchasing")["not_served"] == []
     text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
     assert "Gives the warehouse:\n  orders: /metrics-book/feeds/orders" in text
 
@@ -153,7 +153,7 @@ def test_live_columns_for_a_page_are_served(root: Path) -> None:
         yaml.safe_dump({**APP, "provides": {"on_order": part}}, sort_keys=False)
     )
 
-    assert run("show", "purchasing")["not_served"] == ["work"]
+    assert run("show", "purchasing")["not_served"] == []
     text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
     assert "Live values for pages:" in text
     assert "needs see_orders; not served yet" not in text
@@ -165,7 +165,7 @@ def test_live_columns_for_a_page_are_served(root: Path) -> None:
     )
     text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
     assert "needs see_orders; not served yet" not in text
-    assert run("show", "purchasing")["not_served"] == ["work"]
+    assert run("show", "purchasing")["not_served"] == []
 
 
 def test_show_refuses_an_unknown_app_with_the_nearest(root: Path) -> None:
