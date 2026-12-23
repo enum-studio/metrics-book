@@ -26,7 +26,7 @@ mb apps new purchasing --starter ../purchasing \
   --origin https://purchasing.example.com --owner supply@example.com
 ```
 
-This writes `apps/purchasing.yml`, with each key explained, and a small working app to a folder of its own. The app has one screen, one button that needs a permission, a server that checks the person on every request, and tests. It is written in TypeScript and runs on Node 24. The answer lists what is left to do. `--dry-run` shows every file and writes none. Without `--starter` you get the file alone, for an app you have already.
+This writes `apps/purchasing.yml`, with each key explained, and a small working app to a folder of its own. The app has one screen, one button that needs a permission, a server that checks the person on every request, and tests. Take the `#` away from `reads` in `apps/purchasing.yml`, name metrics your project has, and the screen shows their figures above the app's own list. It is written in TypeScript and runs on Node 24. The answer lists what is left to do. `--dry-run` shows every file and writes none. Without `--starter` you get the file alone, for an app you have already.
 
 The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) uses the package `@metrics-book/app`. It has the check for your server and the calls for your page. The package is not on npm yet. The app takes it from a file you make once from Metrics Book's repository, as the starter's README says under [Get the package](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter#get-the-package).
 
@@ -150,7 +150,7 @@ const stock = await figures.for(who).read("stock", { keys: ["A-1"] });
 
 The answer is the person's. Both are needed: the key alone answers with the service account's own numbers, for work no person waits for, and the token alone is refused. Ask again on the server for any number it acts on, since a browser can change what a page sends.
 
-A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The server's API key takes 120 requests a minute, for all people together. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
+A person may make 30 reads of one app a minute, and a read answers at most 1000 rows for at most 200 keys. A read of two datasets runs two queries and counts twice. Every query of a read also counts against the person's query rate. The app's server sends at most 1200 calls a minute, for all people together, and one person's loop stops at their own limit first. The operator can [change the limits](/docs/deploy/vm/#app-read-allowance).
 
 ## Check who is asking, on every request
 

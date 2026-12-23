@@ -131,9 +131,10 @@ for a person the header `metrics-book-person` with their token.
 - A number your server acts on is one it read itself: a browser can change what a page
   hands over.
 - Limits: 30 reads a person an app a minute, 200 keys and 1000 rows. The operator sets
-  `MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS` and `MB_APP_READ_ROWS`. Every query
+  `MB_APP_READS_PER_MINUTE`, `MB_APP_SERVER_READS_PER_MINUTE`,
+  `MB_APP_READ_KEYS` and `MB_APP_READ_ROWS`. Every query
   of a read also counts against the person's query rate. A read of two datasets counts
-  twice. The server's API key takes 120 requests a minute, for all people together.
+  twice. The app's server sends at most 1200 calls a minute, for all people together.
   `complete: false` says the answer reached the row limit, so there may be more.
 - A read over two datasets whose rows do not fit is refused with `invalid_query`: send
   `keys` or filters, or split it.

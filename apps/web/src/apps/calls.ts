@@ -76,12 +76,15 @@ async function readData(
   signal: AbortSignal,
   judge: (answer: Response) => void,
 ) {
-  if (
-    !record(request) ||
-    typeof request.read !== "string" ||
-    !app.reads.includes(request.read)
-  )
-    throw forbidden("This read is not declared for this app");
+  if (!record(request) || typeof request.read !== "string")
+    throw forbidden("Pass the read's name");
+  // The shell knows the reads this person may ask, not every one the file
+  // names, so one answer covers both: a page leaves such a panel out.
+  if (!app.reads.includes(request.read))
+    throw new CallRefused(
+      "app_read_not_found",
+      "This app has no such read for you: its file does not name it, or you lack its permission",
+    );
   const { read, keys, filters, period } = request;
   try {
     return await answered(

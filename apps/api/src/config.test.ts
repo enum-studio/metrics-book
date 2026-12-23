@@ -9,6 +9,7 @@ import {
   loadConfig,
   readAnfraUrl,
   readAlertPreviewMultiple,
+  readAppServerReadsPerMinute,
   readAppReadKeys,
   readAppReadRows,
   readAppReadsPerMinute,
@@ -127,6 +128,27 @@ describe("loadConfig", () => {
     expect(readAppReadsPerMinute({ MB_APP_READS_PER_MINUTE: "600" })).toBe(600);
     expect(readAppReadKeys({ MB_APP_READ_KEYS: "1000" })).toBe(1000);
     expect(readAppReadRows({ MB_APP_READ_ROWS: "1" })).toBe(1);
+    expect(readAppServerReadsPerMinute({})).toBe(1200);
+    for (const value of ["119", "12001"])
+      expect(() =>
+        readAppServerReadsPerMinute({ MB_APP_SERVER_READS_PER_MINUTE: value }),
+      ).toThrow(
+        "MB_APP_SERVER_READS_PER_MINUTE must be an integer from 120 to 12000",
+      );
+    // One person's ten times may be half of it at most.
+    for (const environment of [
+      { MB_APP_SERVER_READS_PER_MINUTE: "599" },
+      { MB_APP_READS_PER_MINUTE: "61" },
+    ])
+      expect(() => readAppServerReadsPerMinute(environment)).toThrow(
+        "twenty times MB_APP_READS_PER_MINUTE",
+      );
+    expect(
+      readAppServerReadsPerMinute({
+        MB_APP_READS_PER_MINUTE: "600",
+        MB_APP_SERVER_READS_PER_MINUTE: "12000",
+      }),
+    ).toBe(12000);
     for (const value of ["", "0", "-1", "1.5", "1001"]) {
       expect(() => readAppReadKeys({ MB_APP_READ_KEYS: value })).toThrow(
         "MB_APP_READ_KEYS must be an integer from 1 to 1000",

@@ -198,9 +198,14 @@ it("asks a declared read with the person's session, and hands over no one else's
       response: new Response(null, { headers: { "x-answered-for": reader } }),
     });
   const { run } = calls();
-  for (const asked of [{ read: "margin" }, { read: "toString" }, {}, "stock"])
+  for (const [asked, code] of [
+    [{ read: "margin" }, "app_read_not_found"],
+    [{ read: "toString" }, "app_read_not_found"],
+    [{}, "forbidden"],
+    ["stock", "forbidden"],
+  ] as const)
     await expect(run("read", asked), JSON.stringify(asked)).rejects.toEqual(
-      refused("forbidden"),
+      refused(code),
     );
   expect(post).not.toHaveBeenCalled();
   answered("person:p-1:v1");

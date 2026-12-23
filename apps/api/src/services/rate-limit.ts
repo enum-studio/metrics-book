@@ -86,6 +86,17 @@ export const RECORD_READ_LIMIT = { default: 600, min: 60, max: 6000 } as const;
  * MB_APP_READS_PER_MINUTE.
  */
 export const APP_READ_LIMIT = { default: 30, min: 1, max: 600 } as const;
+/**
+ * Declared reads one app's server may send in a minute, for all its people
+ * together, whether it signs in with a key or a key pair (services/app-reads.ts).
+ * Each person's own count (APP_READ_LIMIT) is taken first, so one person's loop
+ * stops there. The operator sets it with MB_APP_SERVER_READS_PER_MINUTE.
+ */
+export const APP_SERVER_READ_LIMIT = {
+  default: 1200,
+  min: 120,
+  max: 12000,
+} as const;
 /** Keys one read may name. The operator sets it with MB_APP_READ_KEYS. */
 export const APP_READ_KEY_LIMIT = { default: 200, min: 1, max: 1000 } as const;
 /**

@@ -23,6 +23,16 @@ screens:
   orders:
     { label: Orders, path: /orders, icon: package, permission: see_orders }
 
+# Numbers from your project on the screen, beside the app's own. Take the # away
+# and name metrics your project has: mb help apps says what a read may ask for.
+# Until then the screen shows the orders alone.
+# reads:
+#   sales:
+#     permission: see_orders
+#     metrics:
+#       - { dataset: ecommerce_sales, metric: total_gross_sales_excl_vat }
+#       - { dataset: ecommerce_sales, metric: number_of_orders }
+
 # What else the app may ask for. Take the # away and name what your project has.
 # attributes: [markets]            # row values the server gets about the person
 # records: [product_note]          # record types the page may read

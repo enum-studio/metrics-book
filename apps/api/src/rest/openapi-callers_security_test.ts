@@ -81,6 +81,7 @@ const extra = {
     audit,
     limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
     calls: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+    server: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
   } as unknown as Parameters<typeof createAppReads>[0]),
   goals: createGoalsService({
     audit,
