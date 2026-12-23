@@ -7,18 +7,36 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.35 (2026-12-23)
+
+Project format 4. To upgrade: `mb upgrade 0.5.35`.
+
+Search that finds a partner, a store or a client by name, red, amber and green marks on the values
+you name, and builds that stop when an image would hold files no commit has. The semantic engine
+moves to anfra 0.28.0.
+
 **To upgrade**
 
-1. A deploy that runs `mb build` in a folder with changes that are not committed now stops with
+1. Run `mb check` with this version before you deploy. It refuses two things it used to pass:
+   - A filter that reaches a metric only by picking days (`pages.filter_unreached`,
+     `pages.rows_unreached`). Move the metric to another block, add the join, or write `ignores` on the
+     block when picking days is meant.
+   - A link whose key carries a policy tag, wherever the key is written
+     (`policy_tags.entity_key_tagged`). Link by a key without a tag, or remove the link.
+2. A deploy that runs `mb build` in a folder with changes that are not committed now stops with
    `build.uncommitted_files`. Commit them first, or remove them. Files git ignores count when an image
    would hold them.
-2. Run `mb upgrade` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
-3. Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
-4. To go back, go back to the earlier core version whole, never the anfra image alone.
-5. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
+3. Run `mb upgrade 0.5.35` and commit the result. It rewrites `compose.yml` for the new anfra image. There is no database migration.
+4. Deploy the api and anfra together. An api of 0.5.34 or older reports anfra 0.28.0 as down, and this api reports anfra 0.26.0 as down. `mb check` refuses a `compose.yml` with another core's anfra image.
+5. To go back, go back to the earlier core version whole, never the anfra image alone.
+6. A chain started with `select` or `exclude` that leaves out a view whose SQL changed now stops with
    `partial_build_view_skipped`. Add the views it names, or build everything once if it gives that
    command. Nightly runs of the whole project and `state:modified+` are not affected.
-6. Upgrade `mb` together with the deployment: an older `mb search` refuses the new kind `entity`.
+7. Let the first chain after the upgrade build the whole project, not named models. `skip_load` is
+   fine. A build of an older version did not record which views it left with their old SQL.
+8. Upgrade `mb` together with the deployment: an older `mb search` refuses the new kind `entity`.
 
 **Added**
 
@@ -52,9 +70,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The semantic engine is anfra 0.28.0, and its report SDK 0.28.0. The sample shop's metrics and golden answers are the same as on 0.26.0. Each anfra process still compiles one query at a time ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
 - anfra now holds a report to the datasets it lists in `<meta name="anfra-datasets" content="...">` when anfra serves the report itself. Metrics Book serves reports through its api, so no report stops working. Add the line, naming the datasets the report queries, only if you also open it in anfra's own console.
 - `mb ops health` says when anfra may be down because its image is another core version's.
+- On Postgres, BigQuery and Snowflake each dbt call of a chain parses the whole project again, about 10 seconds on the sample shop. The worker kept dbt's parse from the build, and a model's SQL could have changed that file. It now keeps the parse of a step that runs no SQL, which only DuckDB has.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).
 - When a live input of a metric is not shown to the reader, `data_freshness` says so with `live_input_withheld: true`, never which input or its date. The metric page, its dataset, lineage and the Page's freshness list say it in words. The Targets tab then compares a period that is over only once the metric has numbers from after it.
 - In the core's own repository, `pnpm install` refuses a package version published with weaker trust than an earlier release of the same package. lefthook moves from 2.2.2 to 2.2.4 for this.
+- A trend no longer opens as one or two points on an empty chart. Where the Page's period gives its step fewer than three points, such as "Last 7 days" by month, it opens on the finest step in its menu that gives three or more. The step you wrote stays in the menu. A trend with a `window`, `grain_switch: false` or `draw` keeps its step ([#1059](https://github.com/enum-studio/metrics-book/pull/1059)).
 
 **Fixed**
 
@@ -80,6 +100,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A `link` on a table column, and a `filter` on one of a table's splits, no longer stop the api from starting. `mb check` allowed both, and the api refused the page: the column since 0.5.34, the split since 0.5.32.
 - `mb check` refuses a link on a table, a column or a map whose key carries a policy tag wherever the key is written, not only under `entity_keys` (`policy_tags.entity_key_tagged`). A key written without its model counts, and so does one that is worked out from a field with a tag. `value_order`, `value_names`, value descriptions, `narrow_by` and channel alerts read tags in the same way, so a dimension worked out from a field with a tag can be refused there too. A masked key opens no page from a table's row or a map's point, as from a column. A project that links by a tagged key uses a key without a tag, or removes the link.
 - The agent evals no longer run Python that an agent puts in a dbt macro while the grader compiles its project. The grader locked DuckDB for that step, and dbt ran the Python beside it, where it could read the grader's files. Only scores were at risk: the grader has no network and no key. A project's own dbt runs do not change.
+- Two security tests of the core pass again. Both had failed since 0.5.32 without anyone seeing it, because the tests had not followed a change. One proves which program sees a key or a database login during a restore, the other that each Postgres login reaches only its own database. So neither was proven for 0.5.32, 0.5.33 and 0.5.34. The login rules themselves are the same as in 0.5.31.
+
+**Known limits**
+
+- anfra can run out of memory when a project publishes several times within an hour or so. It keeps a data file open for more than an hour after its last query, and each publish adds one. On DuckDB a saved target starts a small publish of its own, so targets saved over an hour count too; saves within seconds of each other share one. In one test run with a small model and steady readers, eight publishes 75 seconds apart, anfra was killed for memory at the third and the sixth, and 177 of 4,539 reads failed. A run on 0.26.0 was killed at the same two, so the upgrade neither causes nor cures this. Leave an hour and a half between publishes where you can ([upgrade_0_28.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/anfra/upgrade_0_28.md)).
+- `mb sizing show` and `mb sizing apply` count every container that runs beside the stack at that moment, a short test run too. Applied during one, it can give the stack far less memory than it had, and the smaller sizes stay until the next `apply`. Run it when no temporary container is up, or set `MB_STACK_MEMORY` and `MB_STACK_CPUS` first ([#1068](https://github.com/enum-studio/metrics-book/issues/1068)).
+- `mb build` compares the files with the commit once, before the first image. Files ignored inside a git submodule are not compared.
+- A Page can say that a figure does not follow the period when the filter is on another table's own date. `mb check` does not refuse such a Page.
 
 ## 0.5.34 (2026-12-22)
 

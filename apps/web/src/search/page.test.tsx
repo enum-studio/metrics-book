@@ -348,14 +348,14 @@ it("puts what carries the name first, linked to its page, and no other top resul
   expect(groups()[0]).toBe("By name2");
   expect(text()).not.toContain("Top result");
   expect(text()).toContain("Partner · QA:3");
-  // It found names: what it could not look through is no news.
-  expect(text()).not.toContain("Not searched by name");
+  // The name sought may still stand in the list it left out.
+  expect(text()).toContain("Not searched by name: Order.");
   expect(
     document.querySelector('main a[href="/pages/partners/AE%3A12"]'),
   ).not.toBeNull();
 });
 
-it("says what it could not search by name when it found none", async () => {
+it("says what it could not search by name when it found nothing", async () => {
   await open({ ...answer, anchors: [], unsearched: ["Order"] });
   await tick();
   expect(text()).toContain("Not searched by name: Order.");

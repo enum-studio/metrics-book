@@ -27,6 +27,11 @@ export function search(server: McpServer, context: ToolContext) {
       inputSchema: input,
       annotations: ANNOTATIONS,
     },
-    (input) => context.services.search.search(context.principal, input),
+    (input) =>
+      context.services.search.search(
+        context.principal,
+        input,
+        context.responseSignal,
+      ),
   );
 }

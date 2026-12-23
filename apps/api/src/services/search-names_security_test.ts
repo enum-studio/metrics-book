@@ -154,8 +154,8 @@ function application(
     queries,
     warm,
     runs: () => runs,
-    find: (principal: Principal, query: string) =>
-      service.search(principal, { query, kinds: ["entity"] }),
+    find: (principal: Principal, query: string, signal?: AbortSignal) =>
+      service.search(principal, { query, kinds: ["entity"] }, signal),
   };
 }
 
@@ -521,9 +521,10 @@ it("refuses the search where a list's own audit row cannot be written", async ()
   expect(lost).toHaveBeenCalled();
 });
 
-it("searches the most lists there are for a visitor of a public demo, inside its limits", async () => {
+/** As many lists as one search reads, each of its own field. */
+const mostLists = () => {
   const orders = "fct_orders_base__orders";
-  const { find, runs } = application([
+  return [
     product(),
     ...[
       `${PRODUCTS}.product_title`,
@@ -543,20 +544,58 @@ it("searches the most lists there are for a visitor of a public demo, inside its
         entity_label: { dimension, dataset: SALES, datasets: [SALES] },
       }),
     ),
-  ]);
-  const visitor = caller(["viewer"], {}, "anonymous");
+  ];
+};
+/** The public demo's own limits, open. */
+async function demo() {
   const limits = createAnonymousLimits(ANONYMOUS_LIMITS, () =>
     Promise.resolve({ bavail: 900, blocks: 1000 }),
   );
+  undo.push(() => {
+    limits.close();
+    return Promise.resolve();
+  });
   // The disk sample starts closed and opens on its first reading.
   await new Promise((resolve) => setTimeout(resolve, 10));
-  const found = await limits
-    .run("192.0.2.1", false, new AbortController().signal, () =>
-      find(visitor, "a"),
-    )
-    .finally(() => {
-      limits.close();
-    });
+  return limits;
+}
+
+it("searches the most lists there are for a visitor of a public demo, inside its limits", async () => {
+  const { find, runs } = application(mostLists());
+  const visitor = caller(["viewer"], {}, "anonymous");
+  const limits = await demo();
+  const found = await limits.run(
+    "192.0.2.1",
+    false,
+    new AbortController().signal,
+    () => find(visitor, "a"),
+  );
   expect(found.unsearched).toBeUndefined();
   expect(runs()).toBe(LISTS_MAX);
+});
+
+it("gives a visitor's slot back when they leave, and asks no more lists", async () => {
+  const { find, runs } = application(mostLists());
+  const visitor = caller(["viewer"], {}, "anonymous");
+  const limits = await demo();
+  const gone = new AbortController();
+  const searching = limits.run("192.0.2.2", false, gone.signal, () =>
+    find(visitor, "a", gone.signal),
+  );
+  await vi.waitFor(
+    () => {
+      expect(runs()).toBe(2);
+    },
+    { timeout: 10_000, interval: 1 },
+  );
+  gone.abort();
+  // Nobody reads the answer, and no error stands in the api's log for it.
+  expect((await searching).unsearched?.length).toBeGreaterThanOrEqual(
+    LISTS_MAX - 2,
+  );
+  expect(runs()).toBe(2);
+  const slots = Array.from({ length: ANONYMOUS_LIMITS.slotsPerAddress }, () =>
+    limits.tryHold("192.0.2.2"),
+  );
+  expect(slots.every((free) => free !== undefined)).toBe(true);
 });
