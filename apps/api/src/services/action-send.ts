@@ -223,6 +223,8 @@ type Did = {
   run: unknown;
   /** For the services' names in the advice. */
   connections?: Connections;
+  /** The one connection of an action that is one operation. */
+  connection?: string | undefined;
 };
 
 /** Without a record these prove nothing: an earlier version gave each after a write too. */
@@ -304,16 +306,24 @@ function checkAdvice(
   effect: "part" | "unknown",
   run: unknown,
   connections: Connections,
+  only: string | undefined,
 ): string {
   const writes = [...writesByConnection(run)];
   const named = (where: (calls: Call[]) => boolean) =>
     writes
       .filter(([, calls]) => where(calls))
       .map(([name]) => serviceName(connections, name));
-  if (effect === "unknown")
-    return againWords(
-      named((calls) => calls.some((call) => call.started && !refusal(call))),
+  if (effect === "unknown") {
+    const open = named((calls) =>
+      calls.some((call) => call.started && !refusal(call)),
     );
+    // One operation that left no record still went to one service.
+    return againWords(
+      open.length === 0 && only !== undefined
+        ? [serviceName(connections, only)]
+        : open,
+    );
+  }
   const has = (calls: Call[]) => calls.every(took);
   const lacks = (calls: Call[]) =>
     calls.every((call) => !call.started || refusal(call));
@@ -330,9 +340,10 @@ function sendAdvice(
   effect: Effect | null,
   run: unknown,
   connections: Connections,
+  only: string | undefined,
 ): string | null {
   if (effect === "part" || effect === "unknown")
-    return checkAdvice(effect, run, connections);
+    return checkAdvice(effect, run, connections, only);
   if (reason === null) return null;
   const record = recordedCalls.safeParse(run);
   const calls = record.success ? record.data.calls : undefined;
@@ -430,7 +441,13 @@ export function sendStatus(
     status,
     effect,
     reason,
-    advice: sendAdvice(reason, effect, did.run, did.connections ?? []),
+    advice: sendAdvice(
+      reason,
+      effect,
+      did.run,
+      did.connections ?? [],
+      did.connection,
+    ),
     requested_at: row.requested_at.toISOString(),
     started_at: row.started_at?.toISOString() ?? null,
     finished_at: row.finished_at?.toISOString() ?? null,

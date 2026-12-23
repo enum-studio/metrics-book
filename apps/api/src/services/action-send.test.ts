@@ -219,6 +219,20 @@ it.each([
 
 const LOOK = "Check the service before you do it again.";
 const LOOK_CRM = "Check Crm before you do it again.";
+it("names the service of one operation that left no record", () => {
+  const at = new Date();
+  const row = {
+    id: "00000000-0000-4000-8000-000000000001",
+    status: "failed",
+    reason: "sender_failed",
+    requested_at: at,
+    started_at: at,
+    finished_at: at,
+  };
+  const did = { single: true, reads: false, run: undefined };
+  expect(sendStatus(row, { ...did, connection: "crm" }).advice).toBe(LOOK_CRM);
+  expect(sendStatus(row, did).advice).toBe(LOOK);
+});
 it.each([
   ["sender_failed", undefined, LOOK],
   [

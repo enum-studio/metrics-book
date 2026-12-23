@@ -229,6 +229,10 @@ export function createActionStatus({
           if (row !== undefined)
             did = {
               single: "operation" in action.target,
+              connection:
+                "operation" in action.target
+                  ? action.target.connection
+                  : undefined,
               reads: action.does === "read",
               run: await recorded(requestId, row),
               connections,
