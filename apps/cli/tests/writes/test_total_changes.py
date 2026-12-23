@@ -121,6 +121,24 @@ def test_a_new_action_with_a_total_is_not_named(merged: Path) -> None:
     assert said(merged) == []
 
 
+@pytest.mark.parametrize(
+    "broken",
+    [
+        b"name: [",
+        b"\xff\xfe",
+        b"fields: [{name: [a]}]\ntotals: {refunded: {sum: [b]}}\n",
+    ],
+)
+def test_a_broken_file_at_the_base_does_not_stop_its_repair(
+    merged: Path, broken: bytes
+) -> None:
+    (merged / ACTION).write_bytes(broken)
+    git(merged, "commit", "--quiet", "--all", "--message", "Break it")
+    git(merged, "branch", "--force", "main", "HEAD")
+    write(merged, ACTION, refund(refunded=SUM))
+    assert all(sentence for _, sentence, _ in said(merged))
+
+
 def test_a_project_without_a_branch_to_compare_with_is_told_nothing(
     tmp_path: Path,
 ) -> None:

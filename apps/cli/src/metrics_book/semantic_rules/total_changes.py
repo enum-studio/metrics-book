@@ -36,13 +36,13 @@ def _counted(document: Any) -> dict[str, str]:
     action = _mapping(document)
     fields = action.get("fields")
     units = {
-        field.get("name"): field.get("unit")
+        str(field.get("name")): field.get("unit")
         for field in map(_mapping, fields if isinstance(fields, list) else [])
     }
     found = {}
     for name, total in _mapping(action.get("totals")).items():
         if "sum" in _mapping(total):
-            unit = units.get(total["sum"])
+            unit = units.get(str(total["sum"]))
             found[str(name)] = unit if isinstance(unit, str) else BY_ROW
         else:
             found[str(name)] = "how many"
@@ -65,7 +65,8 @@ def _before(project: Path, base: str) -> dict[str, dict[str, str] | None]:
             continue
         try:
             document = parse_yaml(path, _git(project, "show", f"{base}:./{path}") or "")
-        except ProjectError:
+        except (ProjectError, UnicodeDecodeError):
+            # A broken file at the base must not stop the change that repairs it.
             continue
         found[Path(path).stem] = _counted(document)
     return found
