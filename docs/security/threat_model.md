@@ -13228,6 +13228,11 @@ What stands between the two, each on its own:
   an amount back by its word: `action.fail` is weighed by the same record. A run that ended with
   `done` holds it, unless every write was refused by such a 4xx and the handler did not name
   each: then the child ends it as failed. By naming one a handler can only keep an amount held.
+- **A handler's read-marked POST proves nothing.** The handler writes its body, so a 2xx
+  of a `POST` with `reads: true` counts as a call that may have written: a run that then
+  fails is `unknown` and keeps what it held. An action that only reads is trusted as
+  declared: its handler could write through such a `POST`, which is a reviewed handler's
+  misuse of a reviewed connection.
 - **What was done is never understated.** The trusted host notes each call before it
   leaves, with whether the connection declares it a read; the handler has no say. A sender
   that is killed stores no record, which reads as the effect `unknown`. `none` needs a

@@ -338,13 +338,14 @@ def run_handler(
                     if 200 <= status < 300:
                         said = call.operation.verdict(reply.body)
                     # A GET of an action that changes something may change it too.
-                    # Only a 2xx or a 4xx says that it did not. A refusal inside a 2xx
-                    # proves nothing of a write: the handler wrote the request, so a
-                    # second change in it may be done and this one refused.
+                    # Only a 2xx or a 4xx says that it did not. A 2xx of any other call
+                    # proves nothing of a write, also where it is marked as a read or
+                    # holds a refusal: the handler wrote the request, so it may hold a
+                    # change the connection's file knows nothing of.
                     wrote = wrote or not (
                         declared.reads_only
                         or is_refusal(status)
-                        or (call.operation.reads and said is not None)
+                        or (call.operation.method == "GET" and said is not None)
                     )
                 except CallUnansweredError as error:
                     # The action says whether a lost call can have changed anything,
