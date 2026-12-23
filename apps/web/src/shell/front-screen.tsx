@@ -50,6 +50,31 @@ export function screenTarget(screen: NonNullable<Screen>) {
 /** Kept while the project replaces a section's front, to wait next time. */
 const replacedKey = (section: Section) => `mb-front:${section}`;
 
+/** A blocked or full store costs only the wait, so it breaks nothing. */
+function sawReplaced(section: Section) {
+  try {
+    return localStorage.getItem(replacedKey(section)) !== null;
+  } catch {
+    return false;
+  }
+}
+function keepReplaced(section: Section, replaced: boolean) {
+  try {
+    if (replaced) localStorage.setItem(replacedKey(section), "1");
+    else localStorage.removeItem(replacedKey(section));
+  } catch {
+    // Nothing to keep it in.
+  }
+}
+
+/**
+ * Only a read's first answer is waited for. Ours mounting on a failed read asks
+ * it again, which makes it pending; waiting for that too would unmount ours and
+ * start the read over, round after round.
+ */
+const unanswered = (query: { isPending: boolean; errorUpdatedAt: number }) =>
+  query.isPending && query.errorUpdatedAt === 0;
+
 /**
  * Whether the team a person chose is known: it is remembered under their id,
  * and a team of curation alone comes with their own home.
@@ -58,7 +83,7 @@ function useTeamSettled() {
   const me = useQuery(meQuery);
   const person = me.data?.kind === "person";
   const own = useQuery({ ...ownHomeQuery, ...(!person && { enabled: false }) });
-  return !me.isPending && (!person || !own.isPending);
+  return !unanswered(me) && (!person || !unanswered(own));
 }
 
 function Front({ section, Ours }: { section: Section; Ours: RouteComponent }) {
@@ -76,19 +101,13 @@ function Front({ section, Ours }: { section: Section; Ours: RouteComponent }) {
       : chosen;
   const replaced = screen !== undefined;
   useEffect(() => {
-    if (shell.data === undefined || !front) return;
-    if (replaced) localStorage.setItem(replacedKey(section), "1");
-    else localStorage.removeItem(replacedKey(section));
+    if (shell.data !== undefined && front) keepReplaced(section, replaced);
   }, [shell.data, front, replaced, section]);
   // Ours draws at once, as it did before the shell answers. Only where this
   // browser saw the front replaced does it wait, to start no read of ours.
   const waiting = <Loading what="this screen" />;
-  if (shell.isPending)
-    return front && localStorage.getItem(replacedKey(section)) !== null ? (
-      waiting
-    ) : (
-      <Ours />
-    );
+  if (unanswered(shell))
+    return front && sawReplaced(section) ? waiting : <Ours />;
   if (screen === undefined) return <Ours />;
   // A team's home stays ours: choosing a team opens its numbers and its list.
   if (section === "home") {

@@ -1,9 +1,12 @@
-import { afterEach, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { ownHomeQuery } from "../api/curation";
 import { shellQuery, type Shell } from "../pages/data";
 import { close, openAt, SHELL } from "../pages/test-open";
 
 afterEach(() => {
   close();
+  vi.unstubAllGlobals();
   for (const key of Object.keys(localStorage))
     if (/^mb-(page-rail:|front:|nav-template)/u.test(key))
       localStorage.removeItem(key);
@@ -52,6 +55,26 @@ it("keeps a team's home ours, asked for in the address or remembered", async () 
   const remembered = await chosen(home);
   await expect.poll(title).toBe("Home");
   expect(remembered.router.state.location.pathname).toBe("/");
+});
+
+it("keeps our home, and stops asking, when the read it waits for fails", async () => {
+  let asked = 0;
+  vi.stubGlobal("fetch", (request: Request) => {
+    if (request.url.includes("/api/v1/me/home")) asked += 1;
+    return Promise.resolve(new Response("{}", { status: 400 }));
+  });
+  localStorage.setItem("mb-page-rail:team:person:viewer", "finance");
+  const { router } = await openAt("/", (client) => {
+    client.setQueryData(shellQuery.queryKey, shellWith(home));
+    client.removeQueries({ queryKey: ownHomeQuery.queryKey });
+    client.setQueryDefaults(ownHomeQuery.queryKey, { retry: false });
+  });
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+
+  expect(title()).toBe("Home");
+  expect(router.state.location.pathname).toBe("/");
+  // Once when it is first read, once more as our home mounts on the failure.
+  expect(asked).toBeLessThan(4);
 });
 
 it("keeps an area of the catalog ours", async () => {
