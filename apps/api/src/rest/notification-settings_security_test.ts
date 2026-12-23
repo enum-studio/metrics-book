@@ -559,30 +559,65 @@ it.each(["done", "failed", "sending"] as const)(
   },
 );
 
-it("lists only active recipient IDs and email addresses for signed-in people", async () => {
+it("lists active recipients by name, with addresses only for a person who may read access", async () => {
+  const admin = await signIn(built, ["admin"]);
   const owner = await signIn(built, ["viewer"]);
+  const unnamed = await signIn(built, ["viewer"]);
   const hidden = await signIn(built, ["viewer"]);
   const session = (cookie: string) =>
     built.auth.api.getSession({ headers: new Headers({ cookie }) });
   const active = (await session(owner))?.user;
+  const nameless = (await session(unnamed))?.user;
   const banned = (await session(hidden))?.user;
-  if (!active || !banned)
-    throw new Error("Expected both test sign-ins to have a session");
+  if (!active || !nameless || !banned)
+    throw new Error("Expected the test sign-ins to have a session");
+  await migrator.query('update "user" set name=$2 where id=$1', [
+    active.id,
+    "Mia Holm",
+  ]);
+  // A sign-in without a name of its own stores its address as the name.
+  await migrator.query('update "user" set name=email where id=$1', [
+    nameless.id,
+  ]);
   await migrator.query(
     'update "user" set banned=true,ban_reason=$2 where id=$1',
     [banned.id, "test suspension"],
   );
   const route = "/api/v1/me/alert-recipients";
   expect((await from(app, route)).status).toBe(401);
-  const reply = await from(app, route, { headers: { cookie: owner } });
-  expect(reply.status).toBe(200);
-  const { people } = z
-    .object({
-      people: z.array(z.strictObject({ id: z.string(), email: z.string() })),
-    })
-    .parse(await reply.json());
-  expect(people).toContainEqual({ id: active.id, email: active.email });
-  expect(people.map((person) => person.id)).not.toContain(banned.id);
+  /** Every page of the list, as this person reads it. */
+  const listed = async (cookie: string) => {
+    const people: Record<string, unknown>[] = [];
+    let cursor: string | null = null;
+    do {
+      const reply = await from(
+        app,
+        cursor === null ? route : `${route}?cursor=${cursor}`,
+        { headers: { cookie } },
+      );
+      expect(reply.status).toBe(200);
+      const page = z
+        .object({
+          people: z.array(z.record(z.string(), z.unknown())),
+          next_cursor: z.string().nullable(),
+        })
+        .parse(await reply.json());
+      people.push(...page.people);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return people;
+  };
+  const named = await listed(owner);
+  expect(named).toContainEqual({ id: active.id, name: "Mia Holm" });
+  expect(named).toContainEqual({ id: nameless.id, name: null });
+  expect(JSON.stringify(named)).not.toContain("@");
+  const addressed = await listed(admin);
+  expect(addressed).toContainEqual({ id: active.id, email: active.email });
+  // Both read the same people; only what tells them apart differs.
+  expect(addressed.map((person) => person.id)).toEqual(
+    named.map((person) => person.id),
+  );
+  expect(named.map((person) => person.id)).not.toContain(banned.id);
 });
 /** What a list says about an alert that was just saved. */
 const unchecked = {
