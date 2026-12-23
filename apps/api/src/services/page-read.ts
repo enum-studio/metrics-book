@@ -1,4 +1,3 @@
-import { narrowedBy } from "./shared-lists.js";
 import { z } from "zod";
 import {
   pageFilters,
@@ -38,6 +37,7 @@ import {
   type PageLookups,
   type RefusedPart,
 } from "./page-asks.js";
+import { GROUPS_WAIT_MS, narrowedBy } from "./shared-lists.js";
 import {
   partAnswer,
   type PageAsk,
@@ -416,14 +416,13 @@ const UNAPPLIED_WAIT_MS = 2_000;
 /** A KPI tile's weekly points, drawn and never written. */
 const SPARK_PART = /:(?:spark|previous_spark)$/u;
 
-/** How long a plan waits to learn which figures may share a query. */
-const GROUPS_WAIT_MS = 5_000;
-
 export function createPageRead(deps: Deps) {
   /**
    * The plan's `apart`: figures that count the same thing by different joins
-   * read in queries of their own, as they do where nobody can tell. Only a
-   * dataset the page asks two figures of is looked up.
+   * read in queries of their own, as do those whose joins nobody can read. Only
+   * a dataset the page asks two figures of is looked up. Where the lookup
+   * itself fails they stay together: the query service checks each query
+   * again and refuses it rather than answer wrong.
    */
   async function measuresKeptApart(
     asks: readonly PageAsk[],
@@ -446,10 +445,7 @@ export function createPageRead(deps: Deps) {
             async ([dataset]) =>
               [
                 dataset,
-                await read(dataset, signal).catch(
-                  () => (measures: readonly string[]) =>
-                    [...new Set(measures)].map((each) => [each]),
-                ),
+                await read(dataset, signal).catch(() => undefined),
               ] as const,
           ),
       ),
@@ -461,10 +457,7 @@ export function createPageRead(deps: Deps) {
         if (!first || !grouping) return [[...group]];
         return grouping(
           group.map((ask) => ask.metric),
-          [
-            first.date,
-            ...narrowedBy(first.input, deps.datasets.rowRules?.(first.dataset)),
-          ],
+          [first.date, ...narrowedBy(first.input)],
         ).map((metrics) => group.filter((ask) => metrics.includes(ask.metric)));
       },
     };

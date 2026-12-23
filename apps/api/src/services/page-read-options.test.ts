@@ -244,7 +244,7 @@ describe("measures kept apart", () => {
   const measured = (sent: { aql: string }[]) =>
     sent
       .map(({ aql }) => aql)
-      .filter((aql) => !aql.includes("bucket"))
+      .filter((aql) => !aql.includes("dimensions"))
       .map((aql) =>
         ["net_sales", "orders"].filter((each) => aql.includes(each)),
       )
@@ -272,14 +272,14 @@ describe("measures kept apart", () => {
     expect(fields.every((names) => names.includes(DATE))).toBe(true);
   });
 
-  it("reads each on its own when nobody can tell", async () => {
+  it("leaves them together when the lookup fails: the query service decides again", async () => {
     const reading = read(
       reader,
       {},
       { measureGroups: () => Promise.reject(new Error("anfra is away")) },
     );
     await reading.run();
-    expect(measured(reading.sent)).toStrictEqual([["net_sales"], ["orders"]]);
+    expect(measured(reading.sent)).toStrictEqual([["net_sales", "orders"]]);
   });
 });
 

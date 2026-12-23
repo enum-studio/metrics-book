@@ -16,7 +16,21 @@ export type ListedModel = {
   model: string;
   relationships: readonly JoinState[];
   uncatalogued: readonly UncataloguedJoinState[];
+  /** The fields whose filters and breakdowns do not reach it (`of_all`). */
+  excluded: ReadonlySet<string>;
+  /** The fields that conditions around it name, as in `metric | where(...)`. */
+  narrowed?: ReadonlySet<string>;
 };
+
+/** The work left for one query's check: past it nobody can tell. */
+export class WorkBudget {
+  constructor(private left: number) {}
+  spend(steps: number) {
+    this.left -= steps;
+    if (this.left < 0) throw new WorkSpent();
+  }
+}
+export class WorkSpent extends Error {}
 
 /**
  * How a measure reaches what it counts: for each model a filter or breakdown
@@ -37,7 +51,10 @@ type Step = {
 
 function stepsOf({ relationships, uncatalogued }: ListedModel): Step[] {
   const steps: Step[] = [];
+  /** The models some join names as its one side, on or off. */
+  const ones = new Set<string>();
   for (const { from, to, active, cardinality, direction } of relationships) {
+    if (cardinality === "many_to_one") ones.add(to.model);
     if (!active) continue;
     const join = `${from.model}.${from.field}>${to.model}.${to.field}`;
     const step = { join, interval: false };
@@ -52,13 +69,16 @@ function stepsOf({ relationships, uncatalogued }: ListedModel): Step[] {
   }
   // A join the catalog has no relationship for, such as a rent in force on a
   // day, matches many rows on both sides. From the day to the rents it is
-  // right for every measure; from the rents back to the days it lists.
+  // right for every measure; from the rents back to the days it lists. Which
+  // side is written first says nothing, so the day is the side that other
+  // joins name as their one; where that does not tell, both ways list.
   for (const { name, models, active } of uncatalogued) {
     if (!active) continue;
-    const [many, one] = models;
-    const step = { join: name ?? `${many}-${one}`, interval: true };
-    steps.push({ from: one, to: many, ...step, back: false });
-    steps.push({ from: many, to: one, ...step, back: true });
+    const [a, b] = models;
+    const step = { join: name ?? [a, b].sort().join("-"), interval: true };
+    const [oneA, oneB] = [ones.has(a), ones.has(b)];
+    steps.push({ from: a, to: b, ...step, back: oneB || !oneA });
+    steps.push({ from: b, to: a, ...step, back: oneA || !oneB });
   }
   return steps;
 }
@@ -83,13 +103,14 @@ function union<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): ReadonlySet<T> {
  * an interval join below every other, and one back across a fact below one that
  * is not; of equally good ways all count, since nothing here says which it takes.
  */
-function waysFrom(source: string, steps: readonly Step[]) {
+function waysFrom(source: string, steps: readonly Step[], budget: WorkBudget) {
   const best = new Map<string, Way>([
     [source, { cost: [0, 0, 0], joins: new Set(), lists: new Map() }],
   ]);
   // Settled once a round changes nothing: every step only adds to a cost.
   for (let changed = true; changed;) {
     changed = false;
+    budget.spend(steps.length);
     for (const { from, to, join, back, interval } of steps) {
       const before = best.get(from);
       if (before === undefined) continue;
@@ -124,42 +145,64 @@ function waysFrom(source: string, steps: readonly Step[]) {
   return best;
 }
 
-/** The ways of a measure's leaves from every model in `sources`. */
-export function listWays(
-  leaves: readonly ListedModel[] | undefined,
-  sources: ReadonlySet<string>,
-): ListWays {
-  if (leaves === undefined) return undefined;
-  const ways = new Map<string, Set<string>>();
-  for (const leaf of leaves) {
-    const steps = stepsOf(leaf);
-    for (const source of sources)
-      for (const [model, joins] of waysFrom(source, steps).get(leaf.model)
-        ?.lists ?? []) {
-        const key = `${source}\0${model}`;
-        const found = ways.get(key) ?? new Set<string>();
-        ways.set(key, found.add([...joins].sort().join(" ")));
+const modelOf = (field: string) => field.slice(0, field.indexOf("."));
+
+/**
+ * Reads the ways of one query's measures: `shared` are the fields that narrow
+ * or break down all of them. Measures under the same joins are walked once.
+ */
+export function listReader(shared: ReadonlySet<string>, budget: WorkBudget) {
+  type Joins = {
+    steps: Step[];
+    from: Map<string, ReturnType<typeof waysFrom>>;
+  };
+  const byJoins = new Map<string, Joins>();
+  const known = new WeakMap<object, WeakMap<object, Joins>>();
+  const joinsOf = (leaf: ListedModel) => {
+    let inner = known.get(leaf.relationships);
+    if (!inner) known.set(leaf.relationships, (inner = new WeakMap()));
+    let joins = inner.get(leaf.uncatalogued);
+    if (!joins) {
+      const steps = stepsOf(leaf);
+      budget.spend(steps.length);
+      const key = JSON.stringify(steps);
+      joins = byJoins.get(key) ?? { steps, from: new Map() };
+      byJoins.set(key, joins);
+      inner.set(leaf.uncatalogued, joins);
+    }
+    return joins;
+  };
+  return (leaves: readonly ListedModel[] | undefined): ListWays => {
+    if (leaves === undefined) return undefined;
+    const ways = new Map<string, Set<string>>();
+    for (const leaf of leaves) {
+      const joins = joinsOf(leaf);
+      const sources = new Set(
+        [...shared].filter((field) => !leaf.excluded.has(field)).map(modelOf),
+      );
+      for (const field of leaf.narrowed ?? []) sources.add(modelOf(field));
+      budget.spend(shared.size + sources.size);
+      for (const source of sources) {
+        let reached = joins.from.get(source);
+        if (!reached) {
+          reached = waysFrom(source, joins.steps, budget);
+          joins.from.set(source, reached);
+        }
+        for (const [model, path] of reached.get(leaf.model)?.lists ?? []) {
+          budget.spend(path.size);
+          const key = `${source}\0${model}`;
+          const found = ways.get(key) ?? new Set<string>();
+          ways.set(key, found.add([...path].sort().join(" ")));
+        }
       }
-  }
-  return ways;
+    }
+    return ways;
+  };
 }
 
-/** Whether one explore answers both right. Unread, nobody knows: undefined. */
-export function shareLists(a: ListWays, b: ListWays): boolean | undefined {
-  if (a === undefined || b === undefined) return undefined;
-  for (const [key, found] of a) {
-    const other = b.get(key);
-    if (other && new Set([...found, ...other]).size > 1) return false;
-  }
-  return true;
-}
-
-/** What a measure counts by two ways of its own: no explore answers it right. */
-export function mixedList(ways: ListWays): string | undefined {
-  for (const [key, found] of ways ?? [])
-    if (found.size > 1) return key.slice(key.indexOf("\0") + 1);
-  return undefined;
-}
+/** Whether a measure counts something two ways of its own: no explore answers it right. */
+export const mixedLists = (ways: ListWays): boolean =>
+  [...(ways?.values() ?? [])].some((found) => found.size > 1);
 
 /**
  * The measures in as few groups as go together, in their order, each group one
@@ -170,32 +213,49 @@ export function listGroups<T>(
   measures: readonly T[],
   waysOf: (measure: T) => ListWays,
   unread: "apart" | "together",
+  budget: WorkBudget,
 ): T[][] {
-  const groups: { measures: T[]; ways: ListWays[] }[] = [];
+  // The members of a group agree on every list, so one entry each stands for all.
+  const groups: { measures: T[]; lists: Map<string, string>; open: boolean }[] =
+    [];
   for (const measure of measures) {
     const ways = waysOf(measure);
-    const group = groups.find((each) =>
-      each.ways.every(
-        (other) => shareLists(other, ways) ?? unread === "together",
-      ),
+    const alone =
+      mixedLists(ways) || (ways === undefined && unread === "apart");
+    const lists = [...(ways ?? [])].flatMap(([key, found]) =>
+      [...found].map((joins) => [key, joins] as const),
     );
+    const group = alone
+      ? undefined
+      : groups.find((each) => {
+          budget.spend(1 + lists.length);
+          return (
+            each.open &&
+            lists.every(
+              ([key, joins]) => (each.lists.get(key) ?? joins) === joins,
+            )
+          );
+        });
     if (group) {
       group.measures.push(measure);
-      group.ways.push(ways);
-    } else groups.push({ measures: [measure], ways: [ways] });
+      for (const [key, joins] of lists) group.lists.set(key, joins);
+    } else
+      groups.push({ measures: [measure], lists: new Map(lists), open: !alone });
   }
   return groups.map((each) => each.measures);
 }
 
-/** The models of `model.field` words in a text, of those the dataset has. */
-export function modelsNamed(
+/** The `model.field` words of texts without quotes, of the models the dataset has. */
+export function fieldsNamed(
   texts: Iterable<string>,
   models: ReadonlySet<string>,
 ): Set<string> {
   const named = new Set<string>();
   for (const text of texts)
-    for (const [, model = ""] of text.matchAll(/\b([a-zA-Z_]\w*)\.[a-zA-Z_]/g))
-      if (models.has(model)) named.add(model);
+    for (const [field, model = ""] of text.matchAll(
+      /\b([a-zA-Z_]\w*)\.[a-zA-Z_]\w*/g,
+    ))
+      if (models.has(model)) named.add(field);
   return named;
 }
 
@@ -211,18 +271,12 @@ export const narrowedBy = (
   ...rules.map(({ field }) => field),
 ];
 
-/** The conditions a measure writes itself, as in `metric | where(...)`. */
-export const measureConditions = (measure: string): string[] =>
-  [...measure.matchAll(/\bwhere\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g)].map(
-    ([, condition = ""]) => condition,
-  );
-
 export type SharedLists =
-  /** One measure counts `model` two ways by itself. */
-  | { kind: "mixed"; measure: string; model: string }
+  /** One measure counts something two ways by itself. */
+  | { kind: "mixed"; measure: string }
   /** These groups are each right as a query of their own. */
   | { kind: "apart"; groups: string[][] }
-  /** Nobody could read the joins of these, beside others. */
+  /** Nobody could read these beside others; none where that is all of them. */
   | { kind: "unread"; measures: string[] }
   | undefined;
 
@@ -230,17 +284,57 @@ export type SharedLists =
 export function sharedLists(
   measures: readonly string[],
   waysOf: (measure: string) => ListWays,
+  budget: WorkBudget,
 ): SharedLists {
   const ways = new Map(measures.map((each) => [each, waysOf(each)]));
-  for (const [measure, each] of ways) {
-    const model = mixedList(each);
-    if (model !== undefined) return { kind: "mixed", measure, model };
-  }
+  for (const [measure, each] of ways)
+    if (mixedLists(each)) return { kind: "mixed", measure };
   const distinct = [...ways.keys()];
-  const groups = listGroups(distinct, (each) => ways.get(each), "together");
+  const groups = listGroups(
+    distinct,
+    (each) => ways.get(each),
+    "together",
+    budget,
+  );
   if (groups.length > 1) return { kind: "apart", groups };
   const unread = distinct.filter((each) => ways.get(each) === undefined);
   return distinct.length > 1 && unread.length > 0
     ? { kind: "unread", measures: unread }
     : undefined;
+}
+
+/** Sorts a dataset's metrics into queries (`measureGroups` of the query service). */
+export type MeasureGroups = (
+  dataset: string,
+  signal: AbortSignal,
+) => Promise<
+  (measures: readonly string[], fields: readonly string[]) => string[][]
+>;
+
+/** How long a reader waits to learn which figures may share a query. */
+export const GROUPS_WAIT_MS = 5_000;
+
+/**
+ * Metrics of one dataset, narrowed by `fields`, in the queries that answer them
+ * right. All stay together where the lookup fails: the query service checks
+ * each query again and refuses one it would answer wrong.
+ */
+export async function metricsTogether(
+  read: MeasureGroups | undefined,
+  dataset: string,
+  metrics: readonly string[],
+  fields: readonly string[],
+  stop?: AbortSignal,
+): Promise<string[][]> {
+  if (read === undefined || new Set(metrics).size < 2) return [[...metrics]];
+  const wait = AbortSignal.timeout(GROUPS_WAIT_MS);
+  try {
+    const sorted = await read(
+      dataset,
+      stop ? AbortSignal.any([stop, wait]) : wait,
+    );
+    return sorted(metrics, fields);
+  } catch {
+    return [[...metrics]];
+  }
 }

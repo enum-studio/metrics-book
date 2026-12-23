@@ -1826,6 +1826,35 @@ it("leaves a filter unchecked where it meets a join the catalog leaves out", asy
   }
 }, 300_000);
 
+it("sorts a dataset's measures into queries by the joins the catalog holds", async () => {
+  const fixture = queryFixture();
+  const day = "dim_ecommerce_high_level__dates.calendar_date";
+  const daysWith = (field: string) =>
+    `count_distinct(${day}) | with_relationships(relationship(${field} > ${day}, true, 'two_way'))`;
+  const sold = daysWith("fct_orders_base__order_lines.order_created_date");
+  const stocked = daysWith(
+    "fct_ecommerce_high_level__variant_days.calendar_date",
+  );
+  try {
+    const groups = await service(fixture.engine).measureGroups?.(
+      "ecommerce_inventory",
+      AbortSignal.timeout(30_000),
+    );
+    const brand = "dim_products_base__variants.brand";
+    const plain = "inventory_turnover_ratio";
+    expect(groups?.([sold, plain, stocked, sold], [day, brand])).toEqual([
+      [sold, plain],
+      [stocked],
+    ]);
+    // Without a filter past the days there is nothing to list.
+    expect(groups?.([sold, plain, stocked], [day])).toEqual([
+      [sold, plain, stocked],
+    ]);
+  } finally {
+    fixture.close();
+  }
+}, 300_000);
+
 it("refuses measures one query would answer wrong, and says when it cannot tell", async () => {
   // Two measures that list the days of one channel's orders by different
   // joins (shared-lists.ts). anfra never sees the made up join: the query is
@@ -1870,8 +1899,8 @@ it("refuses measures one query would answer wrong, and says when it cannot tell"
     });
     // The next query to send is in the refusal, word for word.
     const suggestion = (refused as ServiceError).suggestion ?? "";
-    expect(suggestion).toContain(`(1) ${placed}`);
-    expect(suggestion).toContain(`(2) ${open}`);
+    expect(suggestion).toContain(`(1) a: ${placed}`);
+    expect(suggestion).toContain(`(2) b: ${open}`);
     await expect(ask(`x: (${placed}) + (${open})`, web)).rejects.toMatchObject({
       code: "measure_counts_two_ways",
     });

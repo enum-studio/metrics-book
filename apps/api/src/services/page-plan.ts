@@ -16,6 +16,8 @@ import { ServiceError } from "./service-error.js";
 
 /** Most queries one page read may run. */
 export const MAX_PAGE_QUERIES = 40;
+/** Most once figures that cannot share a query are split (`options.apart`). */
+export const MAX_SPLIT_QUERIES = 120;
 /** The blocks of the first screen: their asks never merge with later ones. */
 export const FIRST_SCREEN_BLOCKS = 4;
 
@@ -142,8 +144,8 @@ export function planPage(
     deferKpiComparisons?: boolean;
   },
 ): PlannedQuery[] {
-  // The bound is on what the page asks, which its author can change: queries
-  // that only split because anfra cannot share them do not count.
+  // The bound is on what the page asks, which its author can change. Queries
+  // that only split because anfra cannot share them have a bound of their own.
   const whole = mergedQueries(asks, { ...options, apart: undefined });
   const max = options.maxQueries ?? MAX_PAGE_QUERIES;
   if (whole.length > max) throw tooManyQueries(whole, max);
@@ -151,9 +153,11 @@ export function planPage(
     options.deferKpiComparisons === true
       ? asks.filter((ask) => ask.kind !== "own" || !ask.onKpiInspection)
       : asks;
-  return read === asks && options.apart === undefined
-    ? whole
-    : mergedQueries(read, options);
+  if (read === asks && options.apart === undefined) return whole;
+  const planned = mergedQueries(read, options);
+  const most = Math.max(max, MAX_SPLIT_QUERIES);
+  if (planned.length > most) throw tooManyQueries(planned, most);
+  return planned;
 }
 
 type PlanOptions = {
@@ -235,17 +239,19 @@ function mergedQueries(
   }
   for (const group of groups.values()) {
     const first = group[0];
+    const split = options.apart?.(group) ?? [group];
     if (!first || !options.waterfall?.(first)) {
-      for (const together of options.apart?.(group) ?? [group])
+      for (const together of split)
         planned.push(scalarQuery(together, options.ruled));
       continue;
     }
     // One query for the visible measures sharing a block, field, range and
     // filters. The export reader rebuilds its AQL from the grant before use.
-    planned.push({
-      ...scalarQuery(group, () => true),
-      exportWaterfall: [...new Set(group.map((ask) => ask.metric))],
-    });
+    for (const together of split)
+      planned.push({
+        ...scalarQuery(together, () => true),
+        exportWaterfall: [...new Set(together.map((ask) => ask.metric))],
+      });
   }
   for (const group of seriesGroups.values())
     planned.push(...seriesQueries(group));

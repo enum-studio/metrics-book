@@ -184,7 +184,9 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
 - `measures_not_together`: these measures count the same thing, such as days or
   shops, by different joins, and one query would answer some of them wrong. Send
   the queries `suggestion` lists, with the same filters and breakdowns, and join
-  their rows yourself.
+  their rows yourself. Two conditions written differently, such as
+  `a | where(shops.shop == 'A')` beside `b | where(shops.shop == 'B')`, are refused
+  too.
 - `measure_counts_two_ways`: one measure is built from two such parts. Ask for
   the metrics it is built from, each in a query of its own, and combine them.
 - `masked_field_filter`: a policy tag hides this field from you, so you cannot

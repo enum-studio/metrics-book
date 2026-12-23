@@ -6,6 +6,7 @@ import { MAX_GOAL_LOOKUPS } from "./goals-data.js";
 import { createGoalsService } from "./goals.js";
 import { openPrepaidRead, payPrepaidBatch } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
+import type { MeasureGroups } from "./shared-lists.js";
 import { goalsAnswer } from "../../test/goals-answers.js";
 
 const ROOT = "sales.total_net";
@@ -61,7 +62,11 @@ function slowLimiter() {
   return { limiter, taken };
 }
 
-function service(maxQueries: number, limiter: RateLimiter) {
+function service(
+  maxQueries: number,
+  limiter: RateLimiter,
+  more: { date?: string; measureGroups?: MeasureGroups } = {},
+) {
   const aqls: string[] = [];
   const goals = createGoalsService({
     pages: { goals: [plan], record_types: [] } as never,
@@ -75,7 +80,7 @@ function service(maxQueries: number, limiter: RateLimiter) {
             tags: [],
             dataset: "sales",
             values: {
-              date: DATES[name],
+              date: more.date ?? DATES[name],
               matures_after_days: 0,
               breakdowns: {},
             },
@@ -92,6 +97,7 @@ function service(maxQueries: number, limiter: RateLimiter) {
     } as never,
     audit: { record: () => Promise.resolve() },
     queries: {
+      ...(more.measureGroups && { measureGroups: more.measureGroups }),
       queryDataset: (_: Principal, input: { aql: string }) => {
         aqls.push(input.aql);
         return Promise.resolve(goalsAnswer(input.aql, "2026-11-20"));
@@ -125,6 +131,31 @@ it("runs no more than maxQueries queries when sibling goals query at once", asyn
   await later();
   await later();
   expect(aqls.length).toBeLessThanOrEqual(cap);
+});
+
+it("reads goals apart that one query would answer wrong, with the same answer", async () => {
+  const { limiter } = slowLimiter();
+  const together = service(1000, limiter, { date: "day" });
+  const whole = await together.goals(caller, { year: 2026 });
+  const both = (aql: string) =>
+    aql.includes("left_total") && aql.includes("right_total");
+  expect(together.aqls.some(both)).toBe(true);
+  const fields = new Set<string>();
+  const apart = service(1000, limiter, {
+    date: "day",
+    measureGroups: () =>
+      Promise.resolve((measures, narrowed) => {
+        for (const field of narrowed) fields.add(field);
+        return [
+          measures.filter((each) => each !== "right_total"),
+          measures.filter((each) => each === "right_total"),
+        ].filter((group) => group.length > 0);
+      }),
+  });
+  expect(await apart.goals(caller, { year: 2026 })).toStrictEqual(whole);
+  expect(apart.aqls.some(both)).toBe(false);
+  expect(apart.aqls.some((aql) => aql.includes("right_total"))).toBe(true);
+  expect([...fields]).toStrictEqual(["day"]);
 });
 
 it("takes one token for the first queries of a batch, however many start together", async () => {

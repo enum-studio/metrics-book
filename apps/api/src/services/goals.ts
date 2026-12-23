@@ -42,6 +42,7 @@ import { csvLine, type ResultColumn } from "./query-results-store.js";
 import type { RecordService } from "./records.js";
 import type { createMetricOwnerReader } from "./metric-owners.js";
 import { visibleDatasets } from "./visibility.js";
+import { metricsTogether } from "./shared-lists.js";
 
 export { goalsAnswer, goalsInput } from "./goals-shapes.js";
 const MAX_ROWS = 1000;
@@ -117,7 +118,10 @@ export function createGoalsService(deps: {
   datasets: DatasetCatalog;
   authorizer: Authorizer;
   audit: AuditLog;
-  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">;
+  queries: Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "measureGroups"
+  >;
   limiter: RateLimiter;
   records: Pick<RecordService, "listByAttachment">;
   owners?: Pick<ReturnType<typeof createMetricOwnerReader>, "ownerOf">;
@@ -439,6 +443,60 @@ export function createGoalsService(deps: {
          * first refusal.
          */
         async function windowsOf(
+          group: QueryGroup,
+          parts: Part[],
+          dimension: string | null,
+          probe: boolean,
+        ): Promise<{ rows: Windows | null; through: unknown }> {
+          const keys = new Map(
+            parts.flatMap(({ fields }) =>
+              fields.map((key) => [fieldOf(key), key] as const),
+            ),
+          );
+          // Goals that count the same thing by different joins are read apart.
+          const [first = [], ...others] = await metricsTogether(
+            deps.queries.measureGroups?.bind(deps.queries),
+            group.dataset,
+            [...keys.keys()],
+            [group.date, ...(dimension === null ? [] : [dimension])],
+            responseSignal,
+          );
+          const only = (metrics: readonly string[]) =>
+            parts.map((part) => ({
+              ...part,
+              fields: part.fields.filter((key) =>
+                metrics.includes(fieldOf(key)),
+              ),
+            }));
+          if (others.length === 0)
+            return windowsTogether(group, parts, dimension, probe);
+          const read = await windowsTogether(
+            group,
+            only(first),
+            dimension,
+            probe,
+          );
+          for (const metrics of others) {
+            if (read.rows === null) break;
+            const more = await windowsTogether(
+              group,
+              only(metrics),
+              dimension,
+              false,
+            );
+            if (more.rows === null) return { ...read, rows: null };
+            for (const name of WINDOWS)
+              for (const [member, values] of more.rows[name]) {
+                const into = read.rows[name].get(member);
+                if (into)
+                  for (const [key, value] of values) into.set(key, value);
+                else read.rows[name].set(member, values);
+              }
+          }
+          return read;
+        }
+        /** `windowsOf` for goals that may share a query. */
+        async function windowsTogether(
           group: QueryGroup,
           parts: Part[],
           dimension: string | null,

@@ -4,6 +4,13 @@ import { z } from "zod";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { DatasetJoins } from "./dataset-joins.js";
 import { queryLists } from "./query.js";
+import {
+  fieldsNamed,
+  listGroups,
+  metricsTogether,
+  WorkBudget,
+  WorkSpent,
+} from "./shared-lists.js";
 
 // The cases the pinned anfra is held to in
 // apps/cli/tests/semantic_rules/test_shared_lists_against_anfra.py: the rule
@@ -30,6 +37,7 @@ const shop = z
         filter: z.string().nullable(),
         breakdown: z.string().nullable(),
         together: z.boolean(),
+        cautious: z.boolean().optional(),
       }),
     ),
     mixed: z.object({ measure: z.string(), filter: z.string() }),
@@ -91,6 +99,8 @@ const joins: Pick<DatasetJoins, "value" | "uncatalogued"> = {
       : [{ name, models: [end(from).model, end(to).model], active }],
   ),
 };
+/** A measure without the name the query gives it. */
+const bare = (measure: string) => measure.replace(/^\w+: /, "");
 const asked = (
   measures: readonly string[],
   filter: string | null,
@@ -104,22 +114,27 @@ const asked = (
 
 it.each(shop.cases)(
   "$why: together $together",
-  ({ measures, filter, breakdown, together }) => {
+  ({ measures, filter, breakdown, together, cautious }) => {
     const found = queryLists(
       definition(),
       joins,
       asked(measures, filter, breakdown),
       [],
     );
-    if (together) expect(found).toBeUndefined();
+    if (together && !cautious) expect(found).toBeUndefined();
     else {
       expect(found?.kind).toBe("apart");
       // Each group is then right on its own.
       const groups = found?.kind === "apart" ? found.groups : [];
-      expect(groups.flat().sort()).toEqual([...measures].sort());
+      expect(groups.flat().map(bare).sort()).toEqual([...measures].sort());
       for (const group of groups)
         expect(
-          queryLists(definition(), joins, asked(group, filter, breakdown), []),
+          queryLists(
+            definition(),
+            joins,
+            asked(group.map(bare), filter, breakdown),
+            [],
+          ),
         ).toBeUndefined();
     }
   },
@@ -129,7 +144,17 @@ it("names a measure whose own parts count one thing two ways", () => {
   const { measure, filter } = shop.mixed;
   expect(
     queryLists(definition(), joins, asked([measure], filter), []),
-  ).toStrictEqual({ kind: "mixed", measure, model: "dates" });
+  ).toStrictEqual({ kind: "mixed", measure });
+  // A condition of its own does it too, and one beside it does not.
+  const one = "shops.shop == 'A'";
+  expect(
+    queryLists(
+      definition(),
+      joins,
+      asked([`${measure} | where(${one})`], null),
+      [],
+    )?.kind,
+  ).toBe("mixed");
 });
 
 it("counts a structured filter and a row rule like a filter in the text", () => {
@@ -152,7 +177,7 @@ it("reads a measure's own condition, and a window its caller gives it", () => {
     ),
   ).toStrictEqual({
     kind: "apart",
-    groups: [[`sales_to_date | ${window}`], [`rent | ${window}`]],
+    groups: [[`a: sales_to_date | ${window}`], [`b: rent | ${window}`]],
   });
 });
 
@@ -177,4 +202,140 @@ it("does not guess which of several explores a measure is in", () => {
       [],
     )?.kind,
   ).toBe("unread");
+});
+
+it("reads a join over a range the same whichever side is written first", () => {
+  const turned = {
+    ...joins,
+    uncatalogued: joins.uncatalogued?.map(({ models: [a, b], ...rest }) => ({
+      ...rest,
+      models: [b, a] as [string, string],
+    })),
+  };
+  for (const { measures, filter, breakdown } of shop.cases) {
+    const aql = asked(measures, filter, breakdown);
+    expect(queryLists(definition(), turned, aql, [])).toStrictEqual(
+      queryLists(definition(), joins, aql, []),
+    );
+  }
+});
+
+it("does not take a word in quotes for a field", () => {
+  const aql = `explore { measures { a: rent, b: sales_to_date } filters { dates.day >= @2026-11-01, ad_spend.shop == 'shops.shop' } }`;
+  expect(queryLists(definition(), joins, aql, [])?.kind).toBeUndefined();
+  expect(
+    queryLists(definition(), joins, asked(["rent", "sales_to_date"], null), [
+      "dates.is_past and ad_spend.shop == 'shops.shop'",
+    ]),
+  ).toBeUndefined();
+});
+
+it("reads the metrics a query defines for itself", () => {
+  const explore = `explore { measures { a, b } filters { shops.shop == 'A' } }`;
+  expect(
+    queryLists(
+      definition(),
+      joins,
+      `metric a = rent; metric b = sales_to_date; ${explore}`,
+      [],
+    ),
+  ).toStrictEqual({ kind: "apart", groups: [["a"], ["b"]] });
+  // A name nobody defines is not taken for a measure without joins.
+  expect(queryLists(definition(), joins, explore, [])).toStrictEqual({
+    kind: "unread",
+    measures: ["a", "b"],
+  });
+});
+
+it("asks for no joins where no measure switches one", () => {
+  const unread = {};
+  const { filter } = shop.cases[0] ?? { filter: null };
+  expect(
+    queryLists(definition(), unread, asked(["spend", "sales"], filter), []),
+  ).toBeUndefined();
+  expect(
+    queryLists(definition(), unread, asked(["spend", "rent"], filter), []),
+  ).toStrictEqual({ kind: "unread", measures: ["rent"] });
+});
+
+// Work, not time: the check runs on the event loop, on text a caller writes.
+const LONG = 60 * 1024;
+const long = (each: (at: number) => string) => {
+  let text = "";
+  for (let at = 0; text.length < LONG; at++) text += each(at);
+  return text;
+};
+it.each([
+  [
+    "many measures",
+    `explore { measures { ${long((at) => `rent+${String(at)}, `)}rent } filters { shops.shop == 'A', dates.is_past, orders.shop == 'A' } }`,
+  ],
+  [
+    "many switches",
+    `explore { measures { ${long((at) => `rent | with_relationships(relationship(orders.shop > shops.shop, ${String(at % 2 === 0)})) | where(shops.shop == '${String(at)}'), `)}rent } }`,
+  ],
+  [
+    "metrics on metrics",
+    `metric a0 = rent; ${long((at) => `metric a${String(at + 1)} = a${String(at)} + rent; `)}explore { measures { a2000, a9 } }`,
+  ],
+  [
+    "deep brackets",
+    `explore { measures { rent, ${"(".repeat(LONG / 2)}1${")".repeat(LONG / 2)} } }`,
+  ],
+])("gives up on %s within its budget", (_, aql) => {
+  let spent = 0;
+  class Counted extends WorkBudget {
+    override spend(steps: number) {
+      spent += steps;
+      super.spend(steps);
+    }
+  }
+  const limit = 100_000;
+  const found = queryLists(definition(), joins, aql, [], new Counted(limit));
+  expect(found?.kind).toBe("unread");
+  // One step past the limit ends it, and no step is larger than the text.
+  expect(spent).toBeLessThan(limit + aql.length);
+});
+
+it("keeps a group's lists as one, whatever its size", () => {
+  const budget = new WorkBudget(10_000);
+  const same = new Map([["shops\0dates", new Set(["rent"])]]);
+  const other = new Map([["shops\0dates", new Set(["orders"])]]);
+  const measures = Array.from({ length: 2_000 }, (_, at) => at);
+  expect(
+    listGroups(measures, (at) => (at === 7 ? other : same), "apart", budget),
+  ).toHaveLength(2);
+  expect(() =>
+    listGroups(
+      measures,
+      (at) => new Map([["shops\0dates", new Set([String(at)])]]),
+      "apart",
+      budget,
+    ),
+  ).toThrow(WorkSpent);
+});
+
+it("names only fields of models the dataset has", () => {
+  expect([
+    ...fieldsNamed(["shops.shop == 1 and other.x == 2.5"], new Set(["shops"])),
+  ]).toStrictEqual(["shops.shop"]);
+});
+
+it("leaves metrics together where nobody can be asked", async () => {
+  const failing = () => Promise.reject(new Error("anfra is away"));
+  const apart = () =>
+    Promise.resolve((measures: readonly string[]) =>
+      measures.map((each) => [each]),
+    );
+  const metrics = ["rent", "sales"];
+  expect(await metricsTogether(undefined, "shop", metrics, [])).toStrictEqual([
+    metrics,
+  ]);
+  expect(await metricsTogether(failing, "shop", metrics, [])).toStrictEqual([
+    metrics,
+  ]);
+  expect(await metricsTogether(apart, "shop", metrics, [])).toStrictEqual([
+    ["rent"],
+    ["sales"],
+  ]);
 });

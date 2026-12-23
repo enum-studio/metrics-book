@@ -5,8 +5,10 @@ import { pageAsks, type PageReadContext } from "./page-asks.js";
 import { ServiceError } from "./service-error.js";
 import {
   MAX_PAGE_QUERIES,
+  MAX_SPLIT_QUERIES,
   type OwnAsk,
   partAnswer,
+  periodScalarAql,
   planPage,
   type ScalarAsk,
 } from "./page-plan.js";
@@ -86,6 +88,33 @@ describe("planPage", () => {
       [`sales:${current.start}`, `sales:${prior.start}`],
     ]);
     expect(planPage(asks, open)).toHaveLength(1);
+  });
+
+  it("splits an export's waterfall the same way, each part under its grant", () => {
+    const plan = planPage([scalar("a", 0, "rent"), scalar("a", 0, "sales")], {
+      ...open,
+      apart,
+      waterfall: () => true,
+    });
+    expect(
+      plan.map(({ exportWaterfall, aql }) => [exportWaterfall, aql]),
+    ).toStrictEqual([
+      [["rent"], periodScalarAql(["rent"], date, current)],
+      [["sales"], periodScalarAql(["sales"], date, current)],
+    ]);
+  });
+
+  it("holds the split plan to a bound of its own", () => {
+    const asks = Array.from({ length: MAX_SPLIT_QUERIES + 1 }, (_, at) =>
+      scalar("a", 0, `metric_${String(at)}`),
+    );
+    const each = (group: readonly ScalarAsk[]) => group.map((ask) => [ask]);
+    expect(planPage(asks.slice(1), { ...open, apart: each })).toHaveLength(
+      MAX_SPLIT_QUERIES,
+    );
+    expect(() => planPage(asks, { ...open, apart: each })).toThrow(
+      ServiceError,
+    );
   });
 
   it("does not count the split toward the page's limit", () => {

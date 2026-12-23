@@ -1308,11 +1308,11 @@ the order in which a dataset writes its joins.
 
 ## Measures that count the same thing by different joins, 23 December 2026
 
-**The api never sends anfra two measures that it would answer wrong beside each
-other.** A page reads them in queries of their own. A direct query, from MCP,
-the CLI, a report or a page's own script, is refused with
-`measures_not_together`, and the refusal names the measures of each query to
-send instead.
+**Two measures that anfra would answer wrong beside each other do not go into one
+query.** A page's tiles, goals and the values in the guide read them in queries of
+their own. Any other query, from MCP, the CLI, a report, a table or a page's own
+script, is refused with `measures_not_together`, and the refusal lists the
+measures of each query to send instead.
 
 **What goes wrong.** Rent is added up over the days a rent is in force. Sales up
 to the last day pick that day. Both look at the days, through different facts.
@@ -1329,16 +1329,30 @@ A shop with no sales gets no rent at all. No warning comes with it. Shops counte
 through orders and through ad spend do the same under a date filter alone.
 
 **The rule** (`apps/api/src/services/shared-lists.ts`). For each model that a filter,
-breakdown or row rule names, it takes the best way to what the measure counts. The way matters only where it goes back across a fact: from an
-order to its shop over a two-way join, or from a rent to its days over an interval
-join. There anfra lists what is left. If both measures use such a list of the same
-model and reach it by different joins, they go apart. These share a query, since
-anfra answers them right:
+breakdown or row rule names, it takes the best way to what the measure counts. A
+condition counts too, for the part it stands around: one the query writes and one
+inside a definition. A field a measure leaves out with `of_all` does not count for it.
+
+The way matters only where it goes back across a fact: from an order to its shop
+over a two-way join, or from a rent to its days over an interval join. There anfra
+lists what is left. If both measures use such a list of the same model and reach it
+by different joins, they go apart.
+
+An interval join can be written from either side, so its day is the side other
+joins name as their one. Where they do not tell, both ways count.
+
+These share a query, since anfra answers them right:
 
 - shops counted through orders beside all shops, which no filter reaches
+- a condition on one of two measures and none on the other
 - a fact joined to the same shops two ways, such as by buyer and by receiver
 - a fact by its own day beside the same fact over a range of days
-- two measures that switch no join
+- two measures that switch no join; a dataset without a switch is not looked at
+
+These go apart although anfra answers them right today: two measures with
+different conditions on the same model, as rent for shop A beside sales for shop B.
+anfra keeps their lists apart only because the conditions are written
+differently, and the rule does not rely on that.
 
 **One measure can hold both.** Rent plus sales to date as one metric is wrong even
 alone, and no split helps. It is refused with `measure_counts_two_ways`.
@@ -1347,13 +1361,22 @@ alone, and no split helps. It is refused with `measure_counts_two_ways`.
 direct query runs, with `warnings_not_checked` naming the measure: a refusal
 would stop questions that are answered right today.
 
+The same warning comes where a query takes more than 400,000 steps to check, defines
+a measure the api does not know, holds several explores, or asks for measures without one.
+
 **Queries that split for this do not count toward a page's limit of 40.** The
-author did not write them and cannot take them out.
+author did not write them and cannot take them out. The split page holds at most
+120.
+
+**`mb check` does not say it.** anfra compiles such a query without an error, and
+the rule would need a second copy in Python. The first read of the page through
+the api shows the refusal, on a dev stack too.
 
 **A table with two such columns is refused** and shows the reason. Splitting it
 would need a name for each of a table's queries in the api, the browser and the
 exports. On one real project, none of 720 page queries was such a table, and
-the rule split one query, the one that was wrong.
+the rule split one query, the one that was wrong. Of 307 pairs of its metrics
+asked under single filters, 5 were wrong, and the rule kept all 5 apart.
 
 **Not done:** adding a condition that is always true to the second measure. anfra
 then keeps two lists, but only because it compares the text of the filters. A

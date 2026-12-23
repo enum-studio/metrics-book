@@ -16,6 +16,7 @@ from typing import Any
 
 import duckdb
 import httpx
+import pytest
 
 from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
 
@@ -40,8 +41,11 @@ def model(name: str, declared: dict[str, Any]) -> str:
     )
 
 
-def repository(root: Path) -> Path:
+def repository(root: Path, day_first: bool) -> Path:
+    """The shop, its joins over a range written from the day or from the fact."""
     named = [join for join in SHOP["joins"] if "name" in join]
+    if day_first:
+        named = [{**join, "from": join["to"], "to": join["from"]} for join in named]
     blocks = "".join(
         f"Relationship {join['name']} {{\n  type: 'many_to_many'\n"
         f"  from: r({join['from']})\n  to: r({join['to']})\n"
@@ -123,11 +127,12 @@ def answers(
     }
 
 
+@pytest.mark.parametrize("day_first", [False, True])
 def test_anfra_shares_a_list_between_measures_as_the_api_expects(
-    tmp_path: Path,
+    tmp_path: Path, day_first: bool
 ) -> None:
     unexpected = {}
-    with anfra_client(repository(tmp_path / "repo")) as client:
+    with anfra_client(repository(tmp_path / "repo", day_first)) as client:
         valid = client.post("/api/core.validate", json={}).json()
         assert valid["valid"], json.dumps(valid, indent=1)
         for case in SHOP["cases"]:
