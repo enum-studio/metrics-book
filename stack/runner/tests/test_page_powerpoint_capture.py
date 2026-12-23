@@ -37,13 +37,17 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                     <td class="data-actions">Edit</td></tr></tbody></table>
                     <button>Next</button><a download
                     href="/api/v1/query-results/stored.csv">CSV</a>
+                    <p data-live-note>Live columns from Suppliers are not in
+                    this file.</p>
                   </div>
                   <div data-block="kpi_tiles"><h3 data-kpi-title>Scale</h3>
                   <div data-kpi-tile><p>Orders</p>
                     <p data-kpi-value>42</p><p data-kpi-change>↑ 2</p></div>
                   <p data-tiles-left-out>Doesn't apply here: Visits</p>
                   <div data-reach-note><p>Orders is not filtered by Country.</p>
-                    <p>Visits is not limited to the period.</p></div></div>
+                    <p>Visits is not limited to the period.</p></div>
+                  <p data-live-note>Live columns from Ads are not in this file.</p>
+                  </div>
                   <div data-block="trend"
                     style="width:200px;height:100px;background:#cc4422">Trend</div>
                 </div></section></div></div></div></main></body></html>""")
@@ -62,12 +66,14 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             assert table.more_rows
             assert table.title == "All dates"
             assert table.csv == "/api/v1/query-results/stored.csv"
+            assert table.note == "Live columns from Suppliers are not in this file."
             assert tiles.tiles == (Tile("Orders", "42", "↑ 2"),)
             assert tiles.title == "Scale"
             assert tiles.note == (
                 "Doesn't apply here: Visits\n"
                 "Orders is not filtered by Country.\n"
-                "Visits is not limited to the period."
+                "Visits is not limited to the period.\n"
+                "Live columns from Ads are not in this file."
             )
             assert table.note == ""
             assert table.png == tiles.png == b""

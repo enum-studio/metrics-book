@@ -116,8 +116,10 @@ TABLE_DRAWING = {
     },
     "column_fields": {
         "name": "the key the rows hold the column's cells under",
-        "kind": "dimension, metric, change, record or live",
-        "live": "for an app's live column, the app's label (from 1.8)",
+        "kind": "dimension, metric, change or record; from 1.8 also live, an app's "
+        "column, which also has type, unit where declared and live (the app's "
+        "label): a row holds no value under its name until the app answers, and "
+        "null where the app has none",
         "heading": "the name the table writes above the column",
         "full_name": "the governed name in full, for hover",
         "format": "a metric's number format, or null",

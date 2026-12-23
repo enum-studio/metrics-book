@@ -142,6 +142,12 @@ export function keepLastView(
   const owner = ownerOf(me);
   const copy = root.cloneNode(true) as HTMLElement;
   inert(copy);
+  // What an app answered stays in this tab's memory alone (D17): the copy
+  // keeps each place and none of the words.
+  for (const cell of copy.querySelectorAll("[data-live-cell]")) {
+    cell.textContent = "";
+    cell.removeAttribute("title");
+  }
   const view: View = {
     html: copy.innerHTML,
     sheets: [

@@ -59,8 +59,9 @@ export function useLiveTiles(
   const isMasked = (part: LivePart) =>
     part.by !== undefined && entity?.data?.masked === true;
   const drawn = found.filter(({ part }) => !lacksKey(part) && !isMasked(part));
-  // Without `by` there is one figure, under the empty key. No key leaves
-  // before the entity's read has said it is not masked.
+  // Without `by` there is one figure, under the empty key. A key waits for the
+  // entity's read, which says whether it came masked where the page lists its
+  // entities; what may leave at all is the api's to decide.
   const keysOf = (part: LivePart): string[] => {
     if (part.by === undefined) return [""];
     return opened === undefined || entity?.data === undefined

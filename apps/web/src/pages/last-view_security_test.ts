@@ -475,3 +475,13 @@ it("keeps nothing once the page definition the HTML carried was read for someone
   });
   expect(leave()).toBeNull();
 });
+
+it("keeps no value an app answered", () => {
+  kept(
+    '<span data-live-cell title="Held back">Held back</span><span>Sales 20</span>',
+  );
+  const stored = sessionStorage.getItem(LAST_VIEW_KEY) ?? "";
+  expect(stored).toContain("Sales 20");
+  expect(stored).toContain("data-live-cell");
+  expect(stored).not.toContain("Held back");
+});

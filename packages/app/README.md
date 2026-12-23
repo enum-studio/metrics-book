@@ -39,7 +39,7 @@ A refusal is JSON with one shape: `{"error", "message", "permission"}`, the last
 
 ### Columns on a page of the project
 
-A part under `provides` in the app's file is a few live columns that a table of a page shows beside its numbers. The person's browser asks your app for them, from your Metrics Book's origin, with a token for that one part. `provides` answers the whole request: the browser's preflight, the headers, the token, at most 200 keys.
+A part under `provides` in the app's file is a few live columns that a table of a page shows beside its numbers. The person's browser asks your app for them, from your Metrics Book's origin, with a token for that one part. `provides` answers the whole request: the browser's preflight, the headers, the token, at most 200 keys. A part without `by` is one figure for a tile: `keys` is `[""]`, and the answer is `{"": {today: 1250}}` under `rows`.
 
 ```ts
 const { provides } = metricsBook({ stack, origin });

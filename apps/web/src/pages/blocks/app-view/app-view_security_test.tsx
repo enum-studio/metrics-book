@@ -446,7 +446,7 @@ it("gives the frame no address while the api signs nothing for it", async () => 
   expect(invalidated).toHaveBeenCalledWith({ queryKey: ["pages", "page"] });
 });
 
-it("goes when the api refuses the view's own token later", async () => {
+it("reads the page again when the api refuses the view's own token later", async () => {
   const invalidated = vi.spyOn(QueryClient.prototype, "invalidateQueries");
   await show();
   await drawn();
@@ -458,6 +458,32 @@ it("goes when the api refuses the view's own token later", async () => {
     })) as never);
   expect(await port.ask("token")).toMatchObject({ ok: false });
   expect(invalidated).toHaveBeenCalledWith({ queryKey: ["pages", "page"] });
+});
+
+it("keeps its frame when asking again fails, and drops it when refused", async () => {
+  const { client } = await show();
+  await drawn();
+  const first = frame();
+  const answers = (status: number) =>
+    vi.mocked(api.POST).mockImplementation((() =>
+      Promise.resolve({
+        error: { error: "unavailable", message: "Not now." },
+        response: new Response(null, { status }),
+      })) as never);
+  const again = () =>
+    change(() => {
+      void client.invalidateQueries({ queryKey: ["view-grant"] });
+    });
+  answers(500);
+  await again();
+  await change();
+  expect(frame()).toBe(first);
+  expect(said()).not.toContain("Not now.");
+  answers(403);
+  await again();
+  await shows(() => {
+    expect(frame()).toBeNull();
+  });
 });
 
 // Last: the press on the page is remembered for a few seconds.

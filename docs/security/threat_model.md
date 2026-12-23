@@ -14755,8 +14755,7 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   unchanged.
 - **A view cannot act for the person.** It opens a listed page only while the focus is in
   its frame and the last press on our own page is older than a browser counts one, so a
-  click on our page does not let it move them. A keyboard's Tab into the view is not held
-  against it. Its height changes seldom. Its sandbox is the one of an app's screen (D11), so
+  click on our page does not let it move them. A keyboard's Tab is not counted as a press, so a keyboard user can open a link in a view they tabbed into; in turn a view that takes the focus by script just after a Tab on our page can open a listed page. Its height changes seldom. Its sandbox is the one of an app's screen (D11), so
   a view that is taken over can open a dialog or start a download as the person scrolls to
   it.
 - **Windows.** The web app's screens send `Cross-Origin-Opener-Policy: same-origin`, so a
