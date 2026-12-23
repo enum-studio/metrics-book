@@ -7,11 +7,12 @@ import type {
 import type { JoinState } from "./dataset-joins.js";
 import { expectLinearCost } from "../../test/linear-cost.js";
 import {
+  filterCheck,
   filterReaches,
-  mayShareDays,
   metricLeaves,
   picksDays,
 } from "./query.js";
+import { WorkBudget } from "./shared-lists.js";
 
 // filterReaches answers undefined, which settles as warnings_not_checked,
 // wherever its reading of a definition could differ from anfra's compile.
@@ -578,7 +579,7 @@ describe("a metric that switches its joins", () => {
       unread: "orders.amount | keep_grains(orders.channel)",
     };
     const share = (names: (keyof typeof metrics)[], open = states) =>
-      mayShareDays(shown(metrics), joins, names, open);
+      filterCheck(shown(metrics), joins, new Map(), open).mayShareDays(names);
     expect(share(["plain", "other"])).toBe(false);
     expect(share(["switched"])).toBe(false);
     expect(share(["ratio", "mirrored"])).toBe(true);
@@ -628,6 +629,52 @@ describe("a ratio of ratios", () => {
     expect(decideAt("orders.channel")).toBe(true);
     expect(decideAt("dates.month")).toBe(true);
     expect(decideAt("rates.rate")).toBe(false);
+  });
+});
+
+describe("the work of one check", () => {
+  /** Counts what a check spends, and still stops at its limit. */
+  class Counted extends WorkBudget {
+    spent = 0;
+    override spend(steps: number) {
+      this.spent += steps;
+      super.spend(steps);
+    }
+  }
+  const definition = shown({
+    a: "orders.amount / returns.cost",
+    b: "a | of_all(orders.channel)",
+  });
+  const off: UncataloguedJoinState[] = [
+    { name: "open_on", models: ["rates", "dates"], active: false },
+  ];
+  const check = (budget: WorkBudget) =>
+    filterCheck(definition, relationships, dimensions, off, budget);
+
+  it("tells nothing past its limit, and never that a filter does nothing", () => {
+    const whole = new Counted(1_000_000);
+    expect(check(whole).reaches("a", "rates.rate")).toBe(false);
+    const short = check(new WorkBudget(whole.spent - 1));
+    expect(short.reaches("a", "rates.rate")).toBeUndefined();
+    // Nor for a pair that would have been cheap.
+    expect(short.reaches("a", "orders.channel")).toBeUndefined();
+    expect(short.mayShareDays(["a", "b"])).toBe(true);
+  });
+
+  it("reads a metric once, however many filters ask", () => {
+    const budget = new Counted(1_000_000);
+    const many = check(budget);
+    many.reaches("a", "returns.reason");
+    const first = budget.spent;
+    for (let each = 0; each < 100; each++) many.reaches("a", "returns.reason");
+    expect(budget.spent - first).toBe(100);
+  });
+
+  it("keeps a field a metric excludes apart from its model's others", () => {
+    const both = check(new WorkBudget(1_000_000));
+    expect(both.reaches("b", "orders.date_id")).toBe(true);
+    expect(both.reaches("b", "orders.channel")).not.toBe(true);
+    expect(both.reaches("a", "orders.channel")).toBe(true);
   });
 });
 

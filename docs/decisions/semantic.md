@@ -757,6 +757,12 @@ metric only through a join the catalog leaves out, and a field that is no
 dimension of the dataset settle as `warnings_not_checked`. No template metric
 does.
 
+One check covers all metrics and filters of a query or a page. It reads each
+definition once and counts its steps, and past a fixed limit (`FILTERS_WORK`)
+every pair left settles as `warnings_not_checked` too. The limit holds the api
+for about a tenth of a second, and 64 metrics under 300 filters stay below half
+of it.
+
 How a metric switches its joins, each read as anfra 0.28.0 compiles it
 (`query-filter-reach-joins.test.ts`):
 
