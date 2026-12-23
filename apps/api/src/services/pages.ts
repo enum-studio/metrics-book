@@ -181,6 +181,7 @@ export type PageAnswer = Omit<
   live_views?: LiveColumns["live_views"];
   live_left_out?: LiveColumns["live_left_out"];
   live_tagged?: LiveColumns["live_tagged"];
+  live_unchecked?: LiveColumns["live_unchecked"];
   header?: ReaderHeader;
   family: PageFamily | null;
   actions: PageCatalog["actions"];
@@ -1683,6 +1684,7 @@ export function createPageService({
                       pool,
                       filters: pages.shell.filters,
                       mayOpen: mayOpen(principal),
+                      logger,
                     },
                     principal,
                     servedApps(pages),

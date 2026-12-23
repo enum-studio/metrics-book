@@ -582,7 +582,9 @@ starts from:
 - **Each side keeps its own access.** The metrics follow the person's rows and masks. The app
   decides on the token. Who lacks the app's permission sees the page without that part, and
   one line that says what is left out. What is tagged does not leave without `unmask:`, as in
-  D7: not as a key, in a view's address, in `takes` or in `opens`.
+  D7: not as a key, in a view's address, in `takes` or in `opens`. Where the api cannot check
+  what names a part or a view, it is left out too and the line says so: the page itself
+  still comes.
 - **One side failing leaves the other.** "Purchasing isn't answering" stands in its column or
   block after 10 seconds, with Try again.
 - **Files, Present and assistants.** A PDF, a CSV, a scheduled message and `get_page` hold the

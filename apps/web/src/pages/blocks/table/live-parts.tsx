@@ -249,8 +249,15 @@ export function liveNotes({
         page?.live_parts === undefined || !Object.hasOwn(page.live_parts, from),
     );
   const tagged = absent.filter((from) => page?.live_tagged?.includes(from));
+  const unchecked = absent.filter((from) =>
+    page?.live_unchecked?.includes(from),
+  );
   return [
-    ...labels(absent.filter((from) => !tagged.includes(from))).map((label) =>
+    ...labels(
+      absent.filter(
+        (from) => !tagged.includes(from) && !unchecked.includes(from),
+      ),
+    ).map((label) =>
       line(
         `permission ${label}`,
         `Columns from ${label} are left out: you lack its permission.`,
@@ -260,6 +267,12 @@ export function liveNotes({
       line(
         `tagged ${label}`,
         `Columns from ${label} are left out: what names these rows is tagged.`,
+      ),
+    ),
+    ...labels(unchecked).map((label) =>
+      line(
+        `unchecked ${label}`,
+        `Columns from ${label} are left out: what names these rows could not be checked. Reload the page to try again.`,
       ),
     ),
     ...(unasked === undefined ? [] : labels(unasked.froms)).map((label) =>

@@ -14843,7 +14843,10 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   after the build, so the api asks the catalog again before it names a part and before it
   signs its token (`apps/api/src/services/part-keys.ts`): every tag the column carries then
   is listed and is one the person sees in the clear, and a column the lineage step flags
-  never leaves. The web app sends no masked key and no row's empty key. A token already
+  never leaves. A check that fails on the page read names no address either: the part is
+  listed in `live_unchecked`, the log names the part and the error, and the page still
+  answers. The token route
+  refuses then. The web app sends no masked key and no row's empty key. A token already
   held lasts its 60 seconds, so a new tag or a right taken away counts from the next one. What the app answers is data:
   it is drawn as text and stored in no query cache. The call is the one browser `fetch`
   outside the guards (`apps/web/src/pages/blocks/table/live-ask.ts`): that origin alone, no

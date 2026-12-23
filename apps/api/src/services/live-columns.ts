@@ -1,6 +1,7 @@
 import type { Authorizer } from "../access/authorize.js";
 import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import type { Logger } from "../log.js";
 import { type OpenedApp, openApps } from "./apps.js";
 import type { ReadPool } from "./catalog.js";
 import { keysMayLeave, viewMayLeave } from "./part-keys.js";
@@ -45,6 +46,8 @@ export type LiveColumns = {
   live_left_out?: { app: string; label: string }[];
   /** The `app.part` and `app.view` left out because what names them is tagged. */
   live_tagged?: string[];
+  /** The `app.part` and `app.view` left out because the api could not check what names them. */
+  live_unchecked?: string[];
 };
 
 /**
@@ -108,6 +111,8 @@ function viewOf(
  * while what names it may leave (keysMayLeave, viewMayLeave); everyone else is
  * told only which apps are left out. No key of these is there for a page
  * without either, or while the project's apps are off (`apps` is then empty).
+ * A tag check that fails leaves that part or view out and says so, so the
+ * page's own numbers still come.
  */
 export async function liveColumns(
   {
@@ -115,12 +120,14 @@ export async function liveColumns(
     pool,
     filters,
     mayOpen,
+    logger,
   }: {
     authorizer: Authorizer;
     pool: ReadPool;
     filters: PageCatalog["shell"]["filters"];
     /** Which of these pages this reader may open (a view's `links`). */
     mayOpen: (paths: readonly string[]) => Promise<ReadonlySet<string>>;
+    logger?: Logger | undefined;
   },
   principal: Principal,
   apps: readonly ProjectApp[],
@@ -149,6 +156,29 @@ export async function liveColumns(
   const parts: Record<string, LivePart> = {};
   const leftOut = new Map<string, string>();
   const tagged: string[] = [];
+  const unchecked: string[] = [];
+  /** A check that fails names no address, as one that says no. */
+  const mayLeave = async (from: string, check: () => Promise<boolean>) => {
+    try {
+      if (await check()) return true;
+      tagged.push(from);
+    } catch (error) {
+      // A 503 wraps what failed: its code or name, never its own message.
+      const cause = error instanceof Error ? error.cause : undefined;
+      logger?.warn("what names a live part is not checked", {
+        from,
+        error: error instanceof Error ? error.message : "failed",
+        cause:
+          cause instanceof Error
+            ? "code" in cause
+              ? String(cause.code)
+              : cause.name
+            : undefined,
+      });
+      unchecked.push(from);
+    }
+    return false;
+  };
   for (const { from, app, part, columns, inTable } of refs) {
     const declared = Object.hasOwn(app.provides ?? {}, part)
       ? app.provides?.[part]
@@ -163,9 +193,9 @@ export async function liveColumns(
       leftOut.set(app.name, app.label);
       continue;
     }
-    if (!(await keysMayLeave({ pool, authorizer }, principal, declared))) {
+    const keys = () => keysMayLeave({ pool, authorizer }, principal, declared);
+    if (!(await mayLeave(from, keys))) {
       leftOut.set(app.name, app.label);
-      tagged.push(from);
       continue;
     }
     parts[from] = {
@@ -199,11 +229,10 @@ export async function liveColumns(
       leftOut.set(app.name, app.label);
       continue;
     }
-    if (
-      !(await viewMayLeave({ pool, authorizer }, principal, declared, filters))
-    ) {
+    const address = () =>
+      viewMayLeave({ pool, authorizer }, principal, declared, filters);
+    if (!(await mayLeave(from, address))) {
       leftOut.set(app.name, app.label);
-      tagged.push(from);
       continue;
     }
     granted.push({ from, opened: held, view, declared });
@@ -224,5 +253,6 @@ export async function liveColumns(
       live_left_out: [...leftOut].map(([app, label]) => ({ app, label })),
     }),
     ...(tagged.length > 0 && { live_tagged: tagged }),
+    ...(unchecked.length > 0 && { live_unchecked: unchecked }),
   };
 }

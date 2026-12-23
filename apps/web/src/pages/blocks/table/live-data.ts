@@ -30,6 +30,7 @@ export type LivePage = {
   live_left_out?: readonly { app: string; label: string }[];
   /** The `app.part` left out because what names its rows is tagged. */
   live_tagged?: readonly string[];
+  live_unchecked?: readonly string[];
 };
 
 /** One `live` entry of a table or a tile block: `from` is `<app>.<part>`. */

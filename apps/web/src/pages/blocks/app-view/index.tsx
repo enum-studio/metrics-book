@@ -76,7 +76,9 @@ export default function AppView({ inputs, filters, parameter }: BlockProps) {
     return said(
       page?.live_tagged?.includes(from)
         ? `A view from ${label} is left out: what names this page is tagged.`
-        : `A view from ${label} is left out: you lack its permission.`,
+        : page?.live_unchecked?.includes(from)
+          ? `A view from ${label} is left out: what names this page could not be checked. Reload the page to try again.`
+          : `A view from ${label} is left out: you lack its permission.`,
     );
   const address = drawableOrigin(view.origin, window.location)
     ? viewAddress(view, parameter, filters)
