@@ -76,11 +76,13 @@ def test_production_timeouts_reach_metadata_updates_and_table_reads(
         assert driver.dataset_exists("source")
         assert driver.list_datasets()
         assert driver.list_tables("source")
+        assert driver.table_names("source") == {"fct"}
+        assert driver.table("source", "fct") is not None
         assert driver.query(cloud_sql.bigquery_read("source", "fct")) == []
         assert driver.dataset_owned("marts")
         driver.delete_dataset("marts")
         driver.delete_dataset("source")
-    assert len(timeouts) >= 11
+    assert len(timeouts) >= 13
     assert all(timeout == 2 for timeout in timeouts), timeouts
 
 
@@ -131,6 +133,10 @@ CALLS = [
     "delete_dataset('marts')",
     "list_datasets()",
     "list_tables('marts')",
+    "table_names('marts')",
+    "table('marts', 'fct')",
+    "copy_table('fct', 'marts', 'other', 'EU')",
+    "conflict:copy_table('fct', 'marts', 'other', 'EU')",
     "dataset_owned('marts')",
     "dry_run('select 1')",
     "list_routines('marts')",

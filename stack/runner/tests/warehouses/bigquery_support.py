@@ -1,9 +1,11 @@
+import json
 import os
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -16,6 +18,8 @@ from google.cloud.bigquery import (
     SchemaField,
     Table,
 )
+from requests import PreparedRequest, Response
+from requests.adapters import HTTPAdapter
 from testkit.dbt import run_dbt
 from testkit.postgres import container_name, docker
 
@@ -222,7 +226,7 @@ def build(warehouse: EmulatedWarehouse, run_id: str, value: int, *names: str) ->
     from metrics_book_runner.warehouses.run_schemas import run_schema
 
     schema = run_schema(run_id)
-    warehouse.create_run_dataset(run_id)
+    warehouse.prepare_datasets(run_id, (), ())
     for name in names:
         table = Table(f"test.{schema}.{name}", schema=[SchemaField("value", "INT64")])
         warehouse.client.delete_table(table, not_found_ok=True, timeout=10)
@@ -303,3 +307,195 @@ class EffectDriver:
             return result
 
         return call
+
+
+INSTALLATION = "11111111-1111-4111-8111-111111111111"
+
+
+class AppDatabase:
+    """The app database's answers to a warehouse that needs no container: the
+    installation's id, the publishes and whether the run holds its locks."""
+
+    def __init__(self) -> None:
+        self.installation: str | None = INSTALLATION
+        self.locked = True
+        self.published: list[str] = []
+
+    def execute(self, statement: str, parameters: object = None) -> "AppDatabase":
+        if "public.installation" in statement:
+            self.rows = [(self.installation,)] if self.installation else []
+        elif "from run_step" in statement:
+            self.rows = [
+                (number, "publish", {"run_id": run_id})
+                for number, run_id in enumerate(self.published)
+            ]
+        elif "pg_locks" in statement:
+            self.rows = [(self.locked,)]
+        else:
+            raise AssertionError(f"unexpected statement: {statement}")
+        return self
+
+    def fetchone(self) -> Any:
+        return self.rows[0] if self.rows else None
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self.rows)
+
+
+class RecordedBigQuery(HTTPAdapter):
+    """The dataset, table and copy job part of BigQuery's REST API, in memory, so
+    the production driver runs against exact requests without the emulator."""
+
+    ROOT = "/bigquery/v2/projects/test"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.datasets: dict[str, dict[str, Any]] = {}
+        self.tables: dict[tuple[str, str], dict[str, Any]] = {}
+        self.jobs: dict[str, dict[str, Any]] = {}
+        self.requests: list[tuple[str, str, Any]] = []
+        self.timeouts: list[object] = []
+        # Statuses to answer the next job submissions with after taking the job.
+        self.lost_answers: list[int] = []
+        self.polls_until_done = 0
+        self.job_error: dict[str, str] | None = None
+
+    def add_dataset(
+        self, name: str, labels: Mapping[str, str], access: list[dict[str, Any]]
+    ) -> None:
+        self.datasets[name] = {
+            "datasetReference": {"projectId": "test", "datasetId": name},
+            "labels": dict(labels),
+            "access": access,
+        }
+
+    def add_table(self, dataset: str, name: str, **metadata: Any) -> None:
+        self.tables[dataset, name] = {
+            "tableReference": {
+                "projectId": "test",
+                "datasetId": dataset,
+                "tableId": name,
+            },
+            "type": "TABLE",
+            "numRows": "3",
+            "numBytes": "24",
+            "schema": {"fields": [{"name": "value", "type": "INTEGER"}]},
+            **metadata,
+        }
+
+    def sent(self, method: str, suffix: str = "") -> list[Any]:
+        return [
+            body
+            for verb, path, body in self.requests
+            if verb == method and path.endswith(suffix)
+        ]
+
+    def writes(self) -> list[tuple[str, str]]:
+        return [(verb, path) for verb, path, _ in self.requests if verb != "GET"]
+
+    def send(self, request: PreparedRequest, *args: Any, **kwargs: Any) -> Response:
+        target = urlsplit(str(request.url))
+        path = target.path.removeprefix(self.ROOT)
+        body = json.loads(request.body) if request.body else None
+        method = str(request.method)
+        self.requests.append((method, path, body))
+        self.timeouts.append(kwargs.get("timeout"))
+        status, answer = self.answer(method, path, body, parse_qs(target.query))
+        response = Response()
+        response.status_code, response.request = status, request
+        response.url = str(request.url)
+        response.headers["Content-Type"] = "application/json"
+        response._content = json.dumps(answer).encode()
+        return response
+
+    def answer(
+        self, method: str, path: str, body: Any, query: Mapping[str, list[str]]
+    ) -> tuple[int, Any]:
+        missing = 404, {"error": {"code": 404, "message": f"Not found: {path}"}}
+        match method, path.strip("/").split("/"):
+            case "GET", ["datasets"]:
+                return 200, {"datasets": list(self.datasets.values())}
+            case "POST", ["datasets"]:
+                name = body["datasetReference"]["datasetId"]
+                self.datasets[name] = body
+                return 200, body
+            case "GET", ["datasets", name]:
+                found = self.datasets.get(name)
+                return missing if found is None else (200, found)
+            case "DELETE", ["datasets", name]:
+                assert query["deleteContents"] == ["true"]
+                return (200, {}) if self.datasets.pop(name, None) else missing
+            case "GET", ["datasets", name, "tables"]:
+                return 200, {
+                    "tables": [
+                        table
+                        for (dataset, _), table in self.tables.items()
+                        if dataset == name
+                    ]
+                }
+            case "GET", ["datasets", name, "tables", table]:
+                held = self.tables.get((name, table))
+                return missing if held is None else (200, held)
+            case "POST", ["jobs"]:
+                return self.submit(body)
+            case "GET", ["jobs", key]:
+                return 200, self.poll(key)
+            case "POST", ["jobs", key, "cancel"]:
+                return 200, {"job": self.jobs[key]}
+        raise AssertionError(f"unexpected request: {method} {path}")
+
+    def submit(self, body: Any) -> tuple[int, Any]:
+        key = body["jobReference"]["jobId"]
+        if key in self.jobs:
+            return 409, {"error": {"code": 409, "message": "Already Exists: Job"}}
+        self.jobs[key] = {**body, "status": {"state": "RUNNING"}}
+        if self.lost_answers:
+            status = self.lost_answers.pop()
+            error = {"reason": "backendError", "message": "lost"}
+            return status, {
+                "error": {"code": status, "message": "lost", "errors": [error]}
+            }
+        return 200, self.jobs[key]
+
+    def poll(self, key: str) -> Any:
+        job = self.jobs[key]
+        if self.polls_until_done:
+            self.polls_until_done -= 1
+            return job
+        job["status"] = {"state": "DONE"}
+        copied = job["configuration"]["copy"]
+        if self.job_error:
+            job["status"]["errorResult"] = self.job_error
+        else:
+            source, target = copied["sourceTables"][0], copied["destinationTable"]
+            held = self.tables[source["datasetId"], source["tableId"]]
+            self.tables[target["datasetId"], target["tableId"]] = {
+                **held,
+                "tableReference": target,
+            }
+        return job
+
+
+class RecordedWarehouse(BigQueryWarehouse):
+    """The production warehouse and driver on RecordedBigQuery and AppDatabase."""
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(CONFIG)
+        self.app: Any = AppDatabase()
+        self.bind_run(self.app, run_id)
+        self.cloud = RecordedBigQuery()
+        client = Client(
+            project="test",
+            credentials=AnonymousCredentials(),
+            client_options=ClientOptions(api_endpoint="http://127.0.0.1:1"),
+        )
+        client._http.mount("http://", self.cloud)
+        self.driver = GoogleBigQueryDriver(
+            client,
+            maximum_bytes_billed=self.maximum_bytes_billed,
+            owner_email=OWNER_EMAIL,
+            job_timeout_seconds=self.job_timeout_seconds,
+        )
+
+    def _driver(self) -> BigQueryDriver:
+        return self.driver

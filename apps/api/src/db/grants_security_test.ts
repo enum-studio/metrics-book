@@ -1669,6 +1669,39 @@ describe("catalog_dbt_test and dbt_test_result", () => {
     ]);
   });
 
+  // The id that says which cloud datasets are this stack's to drop.
+  it("lets jobs_rw read the installation id and no role write it", async () => {
+    expect(await rights("installation")).toEqual([
+      "backup_reader SELECT",
+      "jobs_rw SELECT",
+    ]);
+    await asRole("jobs_rw", async (session) => {
+      expect(
+        (await session.query("select id from installation")).rows,
+      ).toHaveLength(1);
+      for (const statement of [
+        "insert into installation default values",
+        "update installation set id = gen_random_uuid()",
+        "delete from installation",
+        "truncate installation",
+      ])
+        expect(await refused(session, statement), statement).toMatchObject(
+          INSUFFICIENT_PRIVILEGE,
+        );
+    });
+    await asRole("migrator", async (session) => {
+      expect(
+        await refused(session, "insert into installation default values"),
+      ).toMatchObject({ code: "23505" });
+      expect(
+        await refused(
+          session,
+          "insert into installation(singleton) values (false)",
+        ),
+      ).toMatchObject({ code: "23514" });
+    });
+  });
+
   it("finds a right a role is given beyond those, by table or by column", async () => {
     const found = await asRole("migrator", async (session) => {
       await session.query(

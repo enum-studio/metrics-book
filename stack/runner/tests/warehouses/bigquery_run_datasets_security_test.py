@@ -1,5 +1,6 @@
 """A run's dataset carries only the owner's login, and is deleted only when its
-name, its labels and its owner all say that this core made it.
+name, its labels, the installation's id and its whole access list say that this
+stack made it.
 
 The pinned emulator accepts ACL updates but does not persist them, so the ACL
 cases prove the exact requests sent.
@@ -36,10 +37,13 @@ from metrics_book_runner.warehouses.bigquery import (
     OWNER_VARIABLE,
     BigQueryWarehouse,
     GoogleBigQueryDriver,
+    installation_id,
 )
 from metrics_book_runner.warehouses.run_schemas import run_schema
 
 OWNER = AccessEntry("OWNER", "userByEmail", OWNER_EMAIL)
+FOREIGN_OWNER = AccessEntry("OWNER", "userByEmail", "finance@evil.example")
+READER = AccessEntry("READER", "specialGroup", "projectReaders")
 
 
 @pytest.fixture
@@ -76,12 +80,15 @@ def acl_requests(emulator: Client) -> Iterator[dict[str, list[list[AccessEntry]]
 
 
 def foreign_dataset(
-    emulator: Client, dataset: str, labels: dict[str, str], owner: AccessEntry = OWNER
+    emulator: Client,
+    dataset: str,
+    labels: dict[str, str],
+    access: tuple[AccessEntry, ...] = (OWNER,),
 ) -> None:
     """A dataset with a run dataset's name that holds somebody's ledger."""
     target = Dataset(f"test.{dataset}")
     target.location, target.labels = "EU", labels
-    target.access_entries = [owner]
+    target.access_entries = list(access)
     emulator.create_dataset(target)
     table = emulator.create_table(
         Table(f"test.{dataset}.ledger", schema=[SchemaField("value", "INT64")])
@@ -105,6 +112,7 @@ def test_dbt_prepares_a_run_dataset_only_the_owner_can_read(
     assert warehouse._driver().dataset_labels(dataset) == {
         "mb_run": "true",
         "mb_run_id": context.run_id,
+        "mb_installation": installation_id(context.connection),
     }
     assert acl_requests == {dataset: [[OWNER]]}
 
@@ -146,10 +154,14 @@ def test_only_the_runs_the_caller_names_are_kept(warehouse: EmulatedWarehouse) -
         "wrong_prefix",
         "same_prefix_other_uuid",
         "foreign_owner",
+        "extra_reader",
+        "extra_owner",
+        "no_installation",
+        "other_installation",
         "owned",
     ],
 )
-def test_deletion_requires_the_label_the_dataset_the_recorded_run_and_the_owner(
+def test_deletion_requires_every_label_the_recorded_run_and_the_owner_alone(
     warehouse: EmulatedWarehouse,
     emulator: Client,
     context: JobContext,
@@ -175,14 +187,22 @@ def test_deletion_requires_the_label_the_dataset_the_recorded_run_and_the_owner(
     labels = {
         "mb_run": "false" if ownership == "false_label" else "true",
         "mb_run_id": label_id,
+        "mb_installation": installation_id(context.connection),
     }
+    if ownership == "no_installation":
+        del labels["mb_installation"]
+    elif ownership == "other_installation":
+        labels["mb_installation"] = str(uuid.uuid4())
+    access = {
+        "foreign_owner": (FOREIGN_OWNER,),
+        "extra_reader": (OWNER, READER),
+        "extra_owner": (OWNER, FOREIGN_OWNER),
+    }.get(ownership, (OWNER,))
     foreign_dataset(
         emulator,
         dataset,
         {"owner": "finance"} if ownership == "no_labels" else labels,
-        AccessEntry("OWNER", "userByEmail", "finance@evil.example")
-        if ownership == "foreign_owner"
-        else OWNER,
+        access,
     )
     warehouse.drop_run_datasets(())
     assert warehouse._driver().dataset_exists(dataset) == (ownership != "owned")
@@ -274,6 +294,9 @@ def test_recursive_delete_removes_a_queried_dataset(emulator: Client) -> None:
         "dataset_owned",
         "delete_dataset",
         "list_tables",
+        "table_names",
+        "table",
+        "copy_table",
         "list_models",
         "list_routines",
         "create_dataset",
@@ -296,6 +319,10 @@ def test_driver_refuses_qualified_dataset_names(method: str) -> None:
         owner_email=OWNER_EMAIL,
         job_timeout_seconds=2,
     )
-    extra = ("EU", {}) if method == "create_dataset" else ()
+    extra: tuple[object, ...] = {
+        "create_dataset": ("EU", {}),
+        "table": ("fct",),
+        "copy_table": ("source", "target", "EU"),
+    }.get(method, ())
     with client, pytest.raises(WarehouseRefusal, match="warehouse_unsafe_name"):
         getattr(driver, method)("other_project.dataset", *extra)

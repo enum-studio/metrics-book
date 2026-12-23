@@ -8424,8 +8424,13 @@ reads anywhere.
   Wrapper queries and dbt jobs carry the configured byte cap. dlt's own
   queries are not byte-capped. Explain uses dry runs and bench is refused.
   Emulator tests prove requests and metadata, not cloud login or IAM isolation.
-  Builds label run datasets. Dataset ownership checks require
-  the configured owner ACL as well as labels before a drop. Labels record intent;
+  The core makes each raw, build and run dataset with an access list that holds
+  only the owner, and a label with this installation's id. Migration 0155 makes
+  the id once in the app database, and `jobs_rw` may only read it. A dataset is
+  built into, copied from or dropped only when its name, its run labels, the id
+  and the whole access list are right, so a foreign reader is refused too. A
+  restored copy of the app database has the same id: it must not use the same
+  Google Cloud project, or each stack drops the other's runs. Labels record intent;
   they do not establish trust against a principal able to rewrite labels and ACLs.
   IAM must restrict dataset writers. Dataset arguments
   refuse qualified names before the client resolves them.

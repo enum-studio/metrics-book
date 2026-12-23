@@ -67,8 +67,12 @@ will be removed, including concurrent creation and objects hidden from the role.
 ## Build each run in its own dataset
 
 BigQuery builds marts in a dataset per run, `marts__<first 12 UUID hex>`, so a failed build cannot replace what is served.
-Dataset labels and the configured owner ACL gate deletion. Neither protects
-against a principal that can rewrite both. Real IAM must restrict those writers.
+A dataset is deleted, copied from or built into only when its run labels, this
+installation's id and its whole access list are right. The id is one row of the
+app database, `installation`, so two stacks in one Google Cloud project leave each
+other's datasets alone. A restored copy of that database has the same id and must
+use another project. None of this protects against a principal that can rewrite
+labels and access lists. Real IAM must restrict those writers.
 Prune examines dependencies only inside the configured project or database.
 Dependents elsewhere are invisible. Drops are not transactional, so a later drop can fail after earlier drops landed.
 No backup covers the cloud warehouse; reloading cannot recover rows a source has lost.

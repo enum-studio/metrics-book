@@ -1,8 +1,9 @@
 """Build in BigQuery: dlt loads into it, and dbt builds each run's marts in a
 dataset of its own, which carries the run's labels and only the owner's login.
 
-A dataset is deleted only when its name, its labels and its owner all say that
-this core made it, and only while the run still holds its locks.
+A dataset is built into, copied from or deleted only when its name, its labels, the
+installation's id and its whole access list say that this stack made it. It is
+deleted only while the run still holds its locks.
 """
 
 import metrics_book.dlt_json  # noqa: F401
@@ -15,6 +16,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Lock
+from time import monotonic, sleep
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
@@ -34,7 +36,14 @@ from google.cloud import bigquery
 from google.cloud.bigquery.retry import DEFAULT_RETRY
 from google.oauth2.service_account import Credentials
 
+from metrics_book.output.codes import (
+    BUILD_SERVED_MART_MISSING,
+    COPY_MART_MISSING,
+    COPY_TYPE_REFUSED,
+)
 from metrics_book.project import WarehouseConfig
+from metrics_book.project.bigquery_types import lake_type
+from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import (
     ChildEnvironment,
     OrphanAnswer,
@@ -52,6 +61,7 @@ from metrics_book_runner.warehouses import (
     refuse_unless_run_id,
     threads,
 )
+from metrics_book_runner.warehouses.cloud_source import SourceColumn, SourceTable
 from metrics_book_runner.warehouses.pruning import (
     Catalog,
     PruneBlockerError,
@@ -79,6 +89,15 @@ service_account_info: Callable[[Mapping[str, str]], Credentials] = (
 MAX_QUERY_BYTES = 2**63 - 1
 # The same deadline bounds dbt's model builds, so it allows a slow model.
 DEFAULT_JOB_TIMEOUT_SECONDS = 600
+COPY_POLL_SECONDS = 1.0
+INSTALLATION_LABEL = "mb_installation"
+# How a model turns a type the lake refuses into one it takes.
+CASTS = {
+    "BIGNUMERIC": "cast({} as numeric)",
+    "GEOGRAPHY": "st_astext({})",
+    "RECORD": "to_json({})",
+    "STRUCT": "to_json({})",
+}
 SETTINGS = frozenset(
     {
         "project",
@@ -118,6 +137,11 @@ class BigQueryDriver(Protocol):
     def delete_dataset(self, dataset: str) -> None: ...
     def list_datasets(self, *, include_all: bool = False) -> tuple[str, ...]: ...
     def list_tables(self, dataset: str) -> tuple[TableInfo, ...]: ...
+    def table_names(self, dataset: str) -> frozenset[str]: ...
+    def table(self, dataset: str, name: str) -> bigquery.Table | None: ...
+    def copy_table(
+        self, name: str, source: str, destination: str, location: str
+    ) -> None: ...
     def table_created_at(self, dataset: str, name: str) -> datetime | None: ...
     def query(
         self,
@@ -144,7 +168,7 @@ class GoogleBigQueryDriver:
         self.maximum_bytes_billed = byte_cap(maximum_bytes_billed)
         self.job_timeout_seconds = query_deadline(job_timeout_seconds)
         self.client = client
-        self.owner_access = bigquery.AccessEntry("OWNER", "userByEmail", owner_email)
+        self.owner_email = owner_email
         self.retry = DEFAULT_RETRY.with_deadline(self.job_timeout_seconds)
         self.admit_query: Callable[[int], int] | None = None
 
@@ -166,7 +190,9 @@ class GoogleBigQueryDriver:
             bigquery.DatasetReference(self.client.project, dataset)
         )
         target.location, target.labels = location, dict(labels)
-        target.access_entries = [self.owner_access]
+        target.access_entries = [
+            bigquery.AccessEntry("OWNER", "userByEmail", self.owner_email)
+        ]
         self.client.create_dataset(
             target, timeout=self.job_timeout_seconds, retry=self.retry
         )
@@ -180,14 +206,15 @@ class GoogleBigQueryDriver:
         )
 
     def dataset_owned(self, dataset: str) -> bool:
+        """Whether the owner's entry is the whole access list."""
         target = self.client.get_dataset(
             cloud_sql.refuse_name(dataset),
             timeout=self.job_timeout_seconds,
             retry=self.retry,
         )
-        return [entry for entry in target.access_entries if entry.role == "OWNER"] == [
-            self.owner_access
-        ]
+        # The API's own form: AccessEntry compares one key of an entry with several.
+        access: object = target.to_api_repr().get("access")
+        return access == [{"role": "OWNER", "userByEmail": self.owner_email}]
 
     def delete_dataset(self, dataset: str) -> None:
         cloud_sql.refuse_name(dataset)
@@ -229,6 +256,81 @@ class GoogleBigQueryDriver:
             )
             for table in tables
         )
+
+    def table_names(self, dataset: str) -> frozenset[str]:
+        """The dataset's tables, without its views, snapshots and the like."""
+        cloud_sql.refuse_name(dataset)
+        return frozenset(
+            table.table_id
+            for table in self.client.list_tables(
+                dataset, timeout=self.job_timeout_seconds, retry=self.retry
+            )
+            if table.table_type == "TABLE"
+        )
+
+    def _reference(self, dataset: str, name: str) -> bigquery.TableReference:
+        return bigquery.DatasetReference(
+            self.client.project, cloud_sql.refuse_name(dataset)
+        ).table(cloud_sql.refuse_name(name))
+
+    def table(self, dataset: str, name: str) -> bigquery.Table | None:
+        """The table's metadata; None when there is none, or it is not a table."""
+        try:
+            found = self.client.get_table(
+                self._reference(dataset, name),
+                timeout=self.job_timeout_seconds,
+                retry=self.retry,
+            )
+        except NotFound:
+            return None
+        return found if found.table_type == "TABLE" else None
+
+    def copy_table(
+        self, name: str, source: str, destination: str, location: str
+    ) -> None:
+        """Copies one table between datasets with one copy job, and waits for it."""
+        job_id = f"mb_copy_{uuid4().hex}"
+        config = bigquery.CopyJobConfig(
+            operation_type=bigquery.OperationType.COPY,
+            write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+            job_timeout_ms=self.job_timeout_seconds * 1000,
+        )
+        deadline = monotonic() + self.job_timeout_seconds
+        try:
+            job = self.client.copy_table(
+                self._reference(source, name),
+                self._reference(destination, name),
+                job_id=job_id,
+                location=location,
+                job_config=config,
+                timeout=self.job_timeout_seconds,
+                retry=self.retry,
+            )
+        except Conflict:
+            # The answer to an earlier try of this request was lost. The id is this
+            # call's own, so the job that holds it is the one to wait for.
+            taken = self.client.get_job(
+                job_id,
+                location=location,
+                timeout=self.job_timeout_seconds,
+                retry=self.retry,
+            )
+            if not isinstance(taken, bigquery.CopyJob):
+                raise
+            job = taken
+        while not job.done(timeout=self.job_timeout_seconds, retry=self.retry):
+            if monotonic() >= deadline:
+                job.cancel(timeout=self.job_timeout_seconds, retry=self.retry)
+                raise WarehouseRefusal(
+                    "warehouse_query_timeout",
+                    field="warehouse.settings.job_timeout_seconds",
+                    value=self.job_timeout_seconds,
+                    rule=f"The copy of {name} exceeded its deadline.",
+                    suggestion="Raise job_timeout_seconds.",
+                )
+            sleep(COPY_POLL_SECONDS)
+        # A finished job answers without a request, and raises when it failed.
+        job.result()
 
     def table_created_at(self, dataset: str, name: str) -> datetime | None:
         table = cloud_sql.bigquery_relation(dataset, name).replace("`", "")
@@ -489,7 +591,7 @@ class BigQueryWarehouse(PruningWarehouse):
     def dbt_environment(self, run_id: str) -> dict[str, str]:
         info = credential_info(OWNER_VARIABLE)
         if self._run_connection is not None and run_id == self._run_id:
-            self.create_run_dataset(run_id)
+            self.prepare_datasets(run_id, (), ())
         return {f"DBT_ENV_SECRET_BIGQUERY_{key.upper()}": info[key] for key in DBT_KEYS}
 
     def dbt_catalog_environment(self, run_id: str) -> dict[str, str]:
@@ -543,57 +645,163 @@ class BigQueryWarehouse(PruningWarehouse):
             "publish_foreign_marts",
             field="warehouse.settings.project",
             value=self.project,
-            rule=f"The {dataset} dataset needs Metrics Book labels "
-            "and the configured owner.",
-            suggestion="Rename the foreign dataset before building.",
+            rule=f"The {dataset} dataset needs this installation's Metrics Book "
+            "labels and an access list with the configured owner alone.",
+            suggestion="Rename or delete the foreign dataset, or give this stack a "
+            "Google Cloud project of its own, before building.",
         )
 
-    def _run_owned(
-        self, driver: BigQueryDriver, dataset: str, expected: str | None = None
+    def _installation(self) -> dict[str, str]:
+        connection = self._run_connection
+        if connection is None:
+            raise WarehouseError("installation_unreadable")
+        return {INSTALLATION_LABEL: installation_id(connection)}
+
+    def _run_labels(self, run_id: str) -> dict[str, str]:
+        return {"mb_run": "true", "mb_run_id": run_id, **self._installation()}
+
+    def _owned(
+        self, driver: BigQueryDriver, dataset: str, labels: Mapping[str, str]
     ) -> bool:
-        labels = driver.dataset_labels(dataset)
-        run_id = labels.get("mb_run_id", "")
+        carried = driver.dataset_labels(dataset)
+        return labels.items() <= carried.items() and driver.dataset_owned(dataset)
+
+    def _owned_run(
+        self, driver: BigQueryDriver, dataset: str, expected: str | None
+    ) -> str | None:
+        """The run whose dataset this is, when this installation made it."""
+        run_id = driver.dataset_labels(dataset).get("mb_run_id", "")
         try:
             refuse_unless_run_id(run_id)
         except WarehouseError:
-            return False
-        return (
-            labels.get("mb_run") == "true"
-            and (expected is None or run_id == expected)
+            return None
+        if (
+            (expected is None or run_id == expected)
             and run_schema(run_id) == dataset
-            and driver.dataset_owned(dataset)
-        )
+            and self._owned(driver, dataset, self._run_labels(run_id))
+        ):
+            return run_id
+        return None
 
-    def create_run_dataset(self, run_id: str) -> None:
-        refuse_unless_run_id(run_id)
+    def _refuse_foreign_run(self, driver: BigQueryDriver) -> str:
+        dataset = run_schema(self._run_id)
+        if not driver.dataset_exists(dataset) or not self._owned(
+            driver, dataset, self._run_labels(self._run_id)
+        ):
+            raise self._foreign(dataset)
+        return dataset
+
+    def prepare_datasets(
+        self, run_id: str, build_schemas: Collection[str], raw_schemas: Collection[str]
+    ) -> None:
+        """Makes each dataset the run loads into and builds in, for the owner alone.
+
+        dlt and dbt make a missing dataset themselves, and every Viewer of the
+        project can read one of those. So a caller names every dataset they use,
+        the ones dlt stages a merge in included. One that exists is compared with
+        what this would have made, before any is made."""
+        run_dataset = run_schema(run_id)
+        wanted = {
+            **dict.fromkeys((*build_schemas, *raw_schemas), self._installation()),
+            run_dataset: self._run_labels(run_id),
+        }
         driver = self._driver()
-        dataset = run_schema(run_id)
-        if driver.dataset_exists(dataset):
-            if not self._run_owned(driver, dataset, run_id):
+        missing = []
+        for dataset, labels in sorted(wanted.items()):
+            # Another run's dataset is no place to build, whoever made it.
+            if dataset != run_dataset and re.fullmatch(RUN_SCHEMA, dataset):
                 raise self._foreign(dataset)
-        else:
-            driver.create_dataset(
-                dataset, self.location, {"mb_run": "true", "mb_run_id": run_id}
+            if not driver.dataset_exists(dataset):
+                missing.append(dataset)
+            elif not self._owned(driver, dataset, labels):
+                raise self._foreign(dataset)
+        for dataset in missing:
+            driver.create_dataset(dataset, self.location, wanted[dataset])
+
+    def refuse_missing_served_marts(
+        self, served_run: str, models: Collection[str]
+    ) -> None:
+        """Refuses unless the served run's dataset is this installation's and holds
+        a table for each model. It reads metadata only."""
+        if not models:
+            return
+        labels = self._run_labels(served_run)
+        driver = self._driver()
+        dataset = run_schema(served_run)
+        tables: frozenset[str] = frozenset()
+        if driver.dataset_exists(dataset) and self._owned(driver, dataset, labels):
+            tables = driver.table_names(dataset)
+        if missing := sorted(set(models) - tables):
+            raise WarehouseRefusal(
+                BUILD_SERVED_MART_MISSING,
+                field="args.full_refresh",
+                value=", ".join(missing),
+                rule="A run adds to the served run's incremental marts, so each one "
+                f"must be a table in {dataset}, a dataset this installation made "
+                "and only its owner can read.",
+                suggestion='Run it with the argument {"full_refresh": true} to build '
+                "the mart in full. That drops every row its sources no longer hold.",
             )
 
-    def drop_run_datasets(self, kept: Collection[str]) -> None:
-        """Deletes each run dataset this core made whose run is not in kept."""
+    def copy_served_marts(self, served_run: str, models: Collection[str]) -> None:
+        """Copies each model's table from the served run's dataset into this run's,
+        over what a stopped try left there. A copy and not a clone: BigQuery ends a
+        chain of clones at three."""
+        if not models:
+            return
+        self.refuse_missing_served_marts(served_run, models)
+        driver = self._driver()
+        dataset = self._refuse_foreign_run(driver)
+        for model in sorted(set(models)):
+            self.confirm_prune_locks()
+            driver.copy_table(model, run_schema(served_run), dataset, self.location)
+
+    def source_marts(self, names: Collection[str]) -> tuple[SourceTable, ...]:
+        """Each mart this run built, by name, from its table's metadata."""
+        if not names:
+            return ()
+        driver = self._driver()
+        dataset = self._refuse_foreign_run(driver)
+        marts = []
+        for name in sorted(set(names)):
+            table = driver.table(dataset, name)
+            if table is None:
+                raise WarehouseRefusal(
+                    COPY_MART_MISSING,
+                    field="marts",
+                    value=name,
+                    rule=f"Each mart must be a table in {dataset} after the build.",
+                    suggestion="Check that dbt built the model, as a table or "
+                    "incremental and not as a view.",
+                )
+            marts.append(source_table(name, table))
+        return tuple(marts)
+
+    def drop_run_datasets(
+        self, kept: Collection[str], *, dry_run: bool = False
+    ) -> tuple[str, ...]:
+        """Deletes each run dataset this installation made whose run is neither in
+        kept nor this one. Returns those runs; a dry run only returns them."""
         connection = self.confirm_prune_locks()
         driver = self._driver()
-        schemas = {run_schema(run_id) for run_id in kept}
+        schemas = {run_schema(run_id) for run_id in (*kept, self._run_id)}
         # Two run ids can share a dataset name; the label must be the recorded one.
         recorded = {
             run_schema(run.run_id): run.run_id
             for run in replay_publications(connection)
         }
+        dropped = []
         for dataset in driver.list_datasets():
-            if (
-                re.fullmatch(RUN_SCHEMA, dataset)
-                and dataset not in schemas
-                and self._run_owned(driver, dataset, recorded.get(dataset))
-            ):
+            if not re.fullmatch(RUN_SCHEMA, dataset) or dataset in schemas:
+                continue
+            run_id = self._owned_run(driver, dataset, recorded.get(dataset))
+            if run_id is None:
+                continue
+            if not dry_run:
                 self.confirm_prune_locks()
                 driver.delete_dataset(dataset)
+            dropped.append(run_id)
+        return tuple(dropped)
 
     @contextmanager
     def prune_session(self, *, write: bool) -> Iterator[PruneSession]:
@@ -699,6 +907,64 @@ class BigQueryWarehouse(PruningWarehouse):
             raise WarehouseError("prune_privilege") from error
         except (BadRequest, Conflict) as error:
             raise WarehouseError("prune_apply_dependency") from error
+
+
+def installation_id(connection: Connection) -> str:
+    row = connection.execute("select id from public.installation").fetchone()
+    if row is None:
+        raise WarehouseError("installation_unreadable")
+    return str(row[0])
+
+
+def declared_type(field: bigquery.SchemaField) -> str:
+    """The column's type as SQL writes it, from the API's parts of it."""
+    sizes = [
+        str(size)
+        for size in (field.max_length, field.precision, field.scale)
+        if size is not None
+    ]
+    declared = f"{field.field_type}({', '.join(sizes)})" if sizes else field.field_type
+    return f"ARRAY<{declared}>" if field.mode == "REPEATED" else declared
+
+
+def cast_to_use(field: bigquery.SchemaField) -> str:
+    cast = CASTS.get(field.field_type, "cast({} as string)")
+    # to_json takes an array as it is.
+    if field.mode == "REPEATED" and field.field_type not in ("RECORD", "STRUCT"):
+        return f"array(select {cast.format('item')} from unnest({field.name}) as item)"
+    return cast.format(field.name)
+
+
+def source_column(mart: str, field: bigquery.SchemaField) -> SourceColumn:
+    declared = declared_type(field)
+    lake = lake_type(declared)
+    if lake is None:
+        raise WarehouseRefusal(
+            COPY_TYPE_REFUSED,
+            field=f"{mart}.{field.name}",
+            value=declared,
+            rule=f"The column {field.name} of {mart} is {declared}, which the marts "
+            "lake cannot hold.",
+            suggestion=f"Use {cast_to_use(field)} in the model.",
+        )
+    return SourceColumn(field.name, declared, lake)
+
+
+def source_table(name: str, table: bigquery.Table) -> SourceTable:
+    if table.num_rows is None or table.num_bytes is None:
+        raise WarehouseError(f"{name}: BigQuery gave no size for the table")
+    # Ingestion time partitioning names no column, so its grain says nothing.
+    partitioning = table.time_partitioning
+    column = partitioning.field if partitioning else None
+    return SourceTable(
+        name,
+        tuple(source_column(name, field) for field in table.schema),
+        table.num_rows,
+        table.num_bytes,
+        partition_column=column,
+        partition_grain=partitioning.type_.lower() if column else None,
+        clustering=tuple(table.clustering_fields or ()),
+    )
 
 
 def benchmark_refusal() -> WarehouseRefusal:

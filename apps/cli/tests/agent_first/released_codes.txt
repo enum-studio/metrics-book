@@ -160,6 +160,7 @@ build.core_version_mismatch
 build.dbt_path_outside
 build.disk_floor
 build.duckdb_headroom
+build.served_mart_missing
 build.target_requires_env
 build.target_requires_postgres
 build.uncommitted_files
@@ -223,6 +224,8 @@ conventions.invalid
 conventions.required_section_off
 conventions.stale
 conventions.unknown
+copy.mart_missing
+copy.type_refused
 curation.invalid_home
 curation.item_replaced
 curation.target_unavailable

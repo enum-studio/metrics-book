@@ -109,6 +109,7 @@ BACKUP_IN = frozenset(
         "change_horizon",
         "dbt_test_result",
         "embedding_usage",
+        "installation",
         "job_request",
         "oauth_revocation",
         "query_rate",
