@@ -11,8 +11,18 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
 
+**Security**
+
+- A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
+
 **Fixed**
 
+- In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
+  that target back. The run that starts again by itself used to refuse with
+  `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the
+  models it would build now leaves only those in doubt, for builds of the same commit. A stopped run
+  that had not named them still leaves every model in doubt, unless it served a saved target and had
+  not started dbt.
 - A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column of a `pivot`. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds.
 
 ## 0.5.37 (2026-12-23)
