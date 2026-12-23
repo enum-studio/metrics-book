@@ -7,6 +7,7 @@ import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { inTheClear } from "./action-row-scope.js";
 import {
+  CHANGED,
   createSendAccess,
   type SendScope,
   sentAction,
@@ -17,8 +18,11 @@ import { requireOAuthGrant } from "./admin-action.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
-/** What stands for a row the person may not see, in every door. */
+/** What stands for a row that was checked and refused, in every door. */
 export const HIDDEN_ROW = "A row you can no longer see";
+/** The action is gone or another one now, so the row was never checked. */
+export const CHANGED_ROW =
+  "The action has changed since, so its row is not named";
 /** The row could not be read, so nobody can say whether they may see it. */
 export const UNREAD_ROW = "The row could not be checked just now";
 
@@ -59,7 +63,7 @@ const sentLine = sendAnswer
     label: z.string(),
     /**
      * The row it was about, by name where the person may see it now, else a
-     * sentence that says they may not. Null for an action that starts from none.
+     * sentence that says why it is not named. Null for an action that starts from none.
      */
     on: z.object({ label: z.string(), visible: z.boolean() }).nullable(),
     /** Only in everyone's list. The name is null for somebody who is gone. */
@@ -68,6 +72,14 @@ const sentLine = sendAnswer
         kind: z.enum(["person", "service_account"]),
         name: z.string().nullable(),
       })
+      .optional(),
+    /**
+     * What to say once all of it was done: the action's own `done` line, and
+     * whether the service itself answers for it, which a handler's does not.
+     * Absent where the action has changed since.
+     */
+    when_done: z
+      .object({ title: z.string().optional(), confirmed: z.boolean() })
       .optional(),
     /** The handler's own sentence, for 24 hours and only to whoever asked. */
     message: z.string().optional(),
@@ -165,12 +177,22 @@ export function createSentList({
   async function rowsOf(
     principal: Principal,
     requestId: string,
-    sends: readonly { row: Row; action: CatalogAction | null }[],
+    sends: readonly {
+      row: Row;
+      action: Awaited<ReturnType<typeof access.runnable>>;
+    }[],
   ) {
     const names = new Map<string, { label: string; seen: boolean }>();
     const groups = new Map<string, Row[]>();
     for (const { row, action } of sends) {
-      if (action === null || row.entity_key === null) continue;
+      if (row.entity_key === null) continue;
+      if (typeof action === "string") {
+        names.set(row.id, {
+          label: action === CHANGED ? CHANGED_ROW : HIDDEN_ROW,
+          seen: false,
+        });
+        continue;
+      }
       const group = JSON.stringify([
         row.action_entity,
         row.key_dimension,
@@ -195,7 +217,9 @@ export function createSentList({
             ]),
           ]);
           for (const row of rows)
-            if (row.entity_key !== null && seen.has(row.entity_key))
+            if (seen === CHANGED)
+              names.set(row.id, { label: CHANGED_ROW, seen: false });
+            else if (row.entity_key !== null && seen.has(row.entity_key))
               names.set(row.id, {
                 label: clear
                   ? `${entityWord(entity)} ${row.entity_key}`
@@ -234,7 +258,7 @@ export function createSentList({
       ],
     );
     const rows = found.slice(0, limit);
-    const runnable = once<CatalogAction | null>();
+    const runnable = once<Awaited<ReturnType<typeof access.runnable>>>();
     const sends = await Promise.all(
       rows.map(async (row) => ({
         row,
@@ -257,7 +281,8 @@ export function createSentList({
       sends: sends.map(({ row, action }) => {
         const name = names.get(row.id);
         const opens =
-          action !== null && (row.entity_key === null || name?.seen === true);
+          typeof action !== "string" &&
+          (row.entity_key === null || name?.seen === true);
         const run = sendRun.safeParse(row.run);
         const message =
           row.own && opens && stillWithin(principal, action, row.fields)
@@ -283,6 +308,12 @@ export function createSentList({
                 row.requested_by_kind === "service_account"
                   ? row.requested_by
                   : nameFor(principal, row.requested_by_name),
+            },
+          }),
+          ...(judged && {
+            when_done: {
+              ...(judged.done !== undefined && { title: judged.done }),
+              confirmed: "operation" in judged.target,
             },
           }),
           ...(message && { message }),

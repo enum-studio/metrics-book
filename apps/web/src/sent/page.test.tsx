@@ -1,7 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { meQuery } from "../api/account";
+import { api, ApiError } from "../api/client";
 import type { operations } from "../api/schema";
 import { actionSendQuery } from "../pages/blocks/table/action-send";
 import { close, openAt } from "../pages/test-open";
@@ -55,8 +56,43 @@ const tabs = () =>
     link.getAttribute("aria-current"),
   ]);
 
+/** The list asks the api, which gives these answers in turn and then the last. */
+const asking = (...answers: (Sent[] | Error)[]) => {
+  const get = vi.spyOn(api, "GET");
+  const answer = (each: Sent[] | Error | undefined) =>
+    each instanceof Error
+      ? Promise.reject(each)
+      : Promise.resolve({
+          data: { sends: each, next_cursor: null },
+          response: new Response(),
+        });
+  for (const each of answers)
+    get.mockImplementationOnce(() => answer(each) as never);
+  get.mockImplementation(() => answer(answers.at(-1)) as never);
+  return get;
+};
+const reads = (client: QueryClient) => {
+  client.setQueryDefaults(["sent"], { enabled: true, retry: false });
+};
+const main = () => document.querySelector("main")?.textContent ?? "";
+const settled = async () => {
+  for (let turn = 0; turn < 5; turn += 1)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+};
+const press = (name: string) => {
+  const button = [...document.querySelectorAll("main button")].find(
+    (each) => each.textContent === name,
+  );
+  act(() => (button as HTMLButtonElement | undefined)?.click());
+};
+
 useDialogs();
-afterEach(close);
+afterEach(() => {
+  close();
+  vi.restoreAllMocks();
+});
 
 it("says what came of each send in the panel's words, with one line of why", async () => {
   await openAt(
@@ -144,6 +180,99 @@ it("opens a line in the result panel, and none that the api would not answer", a
   expect(panel?.querySelector("h2")?.textContent).toBe(
     "Order supplies · Shelf A-14",
   );
+});
+
+it("heads what was done with the action's own line, in the list and in the panel", async () => {
+  await openAt(
+    "/sent",
+    seeded([
+      sent("a", { when_done: { title: "Supplies ordered", confirmed: true } }),
+      sent("b", {
+        effect: "part",
+        status: "failed",
+        when_done: { title: "Supplies ordered", confirmed: true },
+      }),
+    ]),
+  );
+  expect(cells().map((row) => row[3])).toEqual([
+    "Supplies ordered",
+    "Only part of it was done",
+  ]);
+  act(() =>
+    document.querySelector<HTMLElement>("main tr.data-row button")?.click(),
+  );
+  const panel = document.querySelector("dialog");
+  expect(panel?.querySelector("h3")?.textContent).toBe("Supplies ordered");
+  expect(panel?.textContent).toContain("The service has confirmed it.");
+});
+
+it("asks again each time it opens, so a send just made is in it", async () => {
+  const get = asking([sent("a")]);
+  // What an earlier visit read, before anything was sent.
+  const { client, router } = await openAt("/sent", (opened) => {
+    seeded([])(opened);
+    reads(opened);
+  });
+  await settled();
+  expect(cells()).toHaveLength(1);
+  await act(() => router.navigate({ to: "/inbox" }));
+  expect(cells()).toHaveLength(0);
+  get.mockImplementation(
+    () =>
+      Promise.resolve({
+        data: { sends: [sent("b"), sent("a")], next_cursor: null },
+        response: new Response(),
+      }) as never,
+  );
+  await act(() => router.navigate({ to: "/sent" }));
+  await settled();
+  expect(cells()).toHaveLength(2);
+  client.clear();
+});
+
+it("never says that nothing was sent before the api has answered", async () => {
+  vi.spyOn(api, "GET").mockReturnValue(new Promise(() => undefined) as never);
+  await openAt("/sent", (client) => {
+    seeded([])(client);
+    reads(client);
+  });
+  expect(document.querySelector("[data-empty-state]")).toBeNull();
+});
+
+it("keeps the lines it has when the list cannot be read again, and says why", async () => {
+  asking(new ApiError(503, "unavailable", "The api is busy."), [
+    sent("b"),
+    sent("a"),
+  ]);
+  await openAt("/sent", (client) => {
+    seeded([sent("a")])(client);
+    reads(client);
+  });
+  await settled();
+  expect(main()).toContain("The api is busy.");
+  expect(cells()).toHaveLength(1);
+  press("Try again");
+  await settled();
+  expect(cells()).toHaveLength(2);
+  expect(main()).not.toContain("The api is busy.");
+});
+
+it("keeps the lines it has when older ones cannot be read", async () => {
+  await openAt("/sent", (client) => {
+    client.setQueryData(sentListQuery(false).queryKey, {
+      pages: [{ sends: [sent("b")], next_cursor: "older" }],
+      pageParams: [undefined],
+    });
+    client.setQueryDefaults(["sent"], { retry: false });
+  });
+  asking(new ApiError(503, "unavailable", "The api is busy."), [sent("a")]);
+  press("Show more");
+  await settled();
+  expect(main()).toContain("The api is busy.");
+  expect(cells()).toHaveLength(1);
+  press("Try again");
+  await settled();
+  expect(cells()).toHaveLength(2);
 });
 
 it("names no period where nothing was sent, since sends are never deleted", async () => {

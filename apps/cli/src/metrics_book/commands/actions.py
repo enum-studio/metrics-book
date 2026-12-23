@@ -708,10 +708,12 @@ def sent(
     Sends are never deleted, so the list goes back to the first one. Each has the
     `status`, `effect`, `reason` and `advice` of `mb actions status`. `on` names
     the row it was about while you may see it; otherwise its label says "A row you
-    can no longer see" and no field holds its key. It is null for an action that
-    starts from no row. `message` is the handler's own sentence, for 24 hours and
-    only on your own sends. `opens` says whether `mb actions status` answers you
-    for that send. What was typed is in no list.
+    can no longer see", or that the action has changed since, and no field holds
+    its key. It is null for an action that starts from no row. `when_done` holds
+    the action's `done` line, for a send whose `effect` is `all`. `message` is the
+    handler's own sentence, for 24 hours and only on your own sends. `opens` says
+    whether `mb actions status` answers you for that send. What was typed is in no
+    list.
 
     --everyone adds `who`, and is refused to anybody but an administrator.
 

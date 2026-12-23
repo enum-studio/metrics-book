@@ -550,9 +550,11 @@ and `unclear`. `advice` is there whenever the effect is `part` or `unknown`, als
 **What was sent.** `mb actions sent` lists your own sends, newest first, and the page Sent shows
 the same. They are never deleted. An administrator also sees everyone's, with who sent each:
 `mb actions sent --everyone`. The row a send was about is named only while you may run the action
-on it and see its key. Otherwise the list says "A row you can no longer see", and no field holds
-the key. What was typed is in no list, and a handler's own sentence is there for 24 hours, for
-whoever asked.
+on it and see its key. Otherwise the list says "A row you can no longer see", or, where the action
+is another one now, "The action has changed since, so its row is not named". No field holds the
+key. What was typed is in no list, and a handler's own sentence is there for 24 hours, for
+whoever asked. The page is in the navigation of whoever may run an action that sends, or has sent
+something before.
 
 **The service's answers decide, not the handler's word.** Where a handler said done and the send
 failed, or its effect is `part` or `unknown`, there is no `result`. What the handler gave back is

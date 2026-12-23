@@ -7,6 +7,7 @@ import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import {
+  CHANGED,
   createSendAccess,
   type SendScope,
   stillWithin,
@@ -63,10 +64,10 @@ export function createActionStatus({
   async function visible(principal: Principal, scope: SendScope) {
     const action = await access.runnable(principal, scope);
     // A create, or an action about nothing, started from no row.
-    if (action === null || scope.entity_key === null || !action.entity)
-      return action;
+    if (typeof action === "string") return null;
+    if (scope.entity_key === null || !action.entity) return action;
     const seen = await access.rows(principal, scope, [scope.entity_key]);
-    return seen.has(scope.entity_key) ? action : null;
+    return seen !== CHANGED && seen.has(scope.entity_key) ? action : null;
   }
 
   /**

@@ -1317,6 +1317,7 @@ INDEXES = frozenset(
         "warehouse_resource_pipeline_pending_idx",
         "action_send_pending_idx",
         "action_send_requested_idx",
+        "action_send_requester_idx",
         "action_send_effect_idx",
         "action_send_press_idx",
         "action_total_press_idx",

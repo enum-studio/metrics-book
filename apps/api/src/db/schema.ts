@@ -3516,8 +3516,14 @@ export const actionSend = pgTable(
       t.operationDigest,
     ),
     index("action_send_requested_idx").on(t.requestedAt, t.id),
+    index("action_send_requester_idx").on(
+      t.requestedByKind,
+      t.requestedBy,
+      t.requestedAt,
+      t.id,
+    ),
     index("action_send_effect_idx")
-      .on(t.finishedAt, t.id)
+      .on(t.status, t.finishedAt, t.id)
       .where(sql`${t.effect} is null and ${t.finishedAt} is not null`),
     index("action_send_pending_idx")
       .on(t.requestedAt)

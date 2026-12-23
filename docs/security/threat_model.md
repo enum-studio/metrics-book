@@ -12829,14 +12829,16 @@ row (`sent:mine` or `sent:everyone`, with how many sends), written before the an
 is a refusal. The key of a row is in the answer only where the caller may run the action now,
 query its datasets, see that row by their row rules, and see the key and entity columns
 unmasked. Otherwise the line says that they can no longer see it, and the key is in no field
-or log. A row that could not be checked is not named either. The typed values are in no
+or log. A row whose action has changed since, or that could not be checked, is not named
+either, and the line says which of the two it is. The typed values are in no
 answer. `action_send_list` gives the api another person's run only as its calls, so a
 handler's sentence reaches whoever asked and nobody else, for 24 hours. A line does say that
 an action was run, when and how it ended, also to a requester who may no longer run it.
 The api keeps the effect with the send through `action_send_keep_effect`, which changes only
-a send that ended and has none. A constraint refuses `none` for one that is done or may have
-gone through, so a wrong caller cannot invite a second payment that way; one that holds
-`api_rw` could still keep a wrong word among the rest.
+a send that ended and has none. A constraint refuses `none` for a send that is done and for
+one that failed as `sender_failed`, and refuses nothing else that is wrong. One that failed for
+another reason may have made a write too, as a handler that was refused at its second call. So
+a wrong caller that holds `api_rw` could keep `none` for it and invite a second payment.
 Proof: `services/action-sent_security_test.ts`.
 
 **The boundary moved on 23 December 2026: a destination's answer is kept in the

@@ -560,7 +560,7 @@ export function navObject(given: NavInput): NavObject {
     ...marked(section === "" ? "page" : undefined),
     ...counted(input.counts, "home"),
   };
-  // What the project's actions sent for this person. The api says that it has any.
+  // What this person sent through actions. The api says that they may, or have.
   const sent: NavEntry[] =
     shell?.sends === true && input.person === "person" && sectionOn(ui, "pages")
       ? [
@@ -568,7 +568,7 @@ export function navObject(given: NavInput): NavObject {
             id: "resource:sent",
             kind: "resource",
             label: WORDS.sent,
-            icon: "send",
+            icon: "history",
             href: "/sent",
             ...marked(section === "sent" ? "page" : undefined),
           },

@@ -50,6 +50,11 @@ export function sentAction(
     : undefined;
 }
 
+/** The action of a send is another one now, so nobody can say who may see its row. */
+export const CHANGED = "changed";
+/** The person may not run the action any more. */
+export const REFUSED = "refused";
+
 /** Whether the person is still given every value they typed in a field with `within`. */
 export const stillWithin = (
   principal: Principal,
@@ -82,15 +87,18 @@ export function createSendAccess({
 }) {
   const declared = new Map(actions.map((action) => [action.name, action]));
 
-  /** The action of a send the person may still run, its row aside, or null. */
-  async function runnable(principal: Principal, scope: SendScope) {
+  /** The action of a send the person may still run, its row aside, or why not. */
+  async function runnable(
+    principal: Principal,
+    scope: SendScope,
+  ): Promise<CatalogAction | typeof CHANGED | typeof REFUSED> {
     const action = sentAction(declared, connections, scope);
     if (
       action === undefined ||
       scope.required_datasets === null ||
       (action.entity ?? null) !== scope.action_entity
     )
-      return null;
+      return CHANGED;
     const datasets =
       action.entity === undefined
         ? []
@@ -103,11 +111,11 @@ export function createSendAccess({
       datasets.length !== bound.size ||
       datasets.some((dataset) => !bound.has(dataset))
     )
-      return null;
+      return CHANGED;
     const resources: AccessResource[] = [actionResource(action)];
     for (const dataset of datasets) {
       const attr = await catalog.attributes(dataset);
-      if (attr === null) return null;
+      if (attr === null) return CHANGED;
       resources.push({ kind: "dataset", id: dataset, attr });
     }
     const allowed = await authorizer.authorize(
@@ -117,10 +125,13 @@ export function createSendAccess({
     );
     return allowed.length === resources.length && allowed.every(Boolean)
       ? action
-      : null;
+      : REFUSED;
   }
 
-  /** Those of these rows, all of one entity, that the person may see now. */
+  /**
+   * Those of these rows, all of one entity, that the person may see now, or
+   * `changed` where the column that names them is another one now.
+   */
   async function rows(
     principal: Principal,
     {
@@ -129,13 +140,13 @@ export function createSendAccess({
       required_datasets,
     }: Pick<SendScope, "action_entity" | "key_dimension" | "required_datasets">,
     keys: readonly string[],
-  ): Promise<ReadonlySet<string>> {
+  ): Promise<ReadonlySet<string> | typeof CHANGED> {
     if (
       action_entity === null ||
       required_datasets === null ||
       (await actionKeyDimension(pool, action_entity)) !== key_dimension
     )
-      return new Set();
+      return CHANGED;
     return visibleActionRows(
       pool,
       catalog,

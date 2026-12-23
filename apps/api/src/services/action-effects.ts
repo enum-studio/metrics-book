@@ -10,7 +10,8 @@ const PAGE = 200;
 /**
  * Keeps with each send that ended what it did at the service. The record of its
  * calls goes after 24 hours, and without it nobody could tell any more. Asked every
- * few seconds beside the reconcile; until then a read works it out the same way.
+ * few seconds beside the reconcile, one page at a time; until then a read works it
+ * out the same way.
  */
 export function createActionEffects({
   actions,
@@ -35,38 +36,47 @@ export function createActionEffects({
     reason: string | null;
     run: unknown;
   };
+  const failed = (cause: unknown, more: { send_id?: string } = {}) => {
+    logger.error("Effect of an ended send could not be kept", {
+      ...more,
+      error: cause instanceof Error ? cause.name : typeof cause,
+    });
+  };
+  // Where the last page ended. A send that gets no effect stays in the queue for
+  // its day, so the next round reads past it, and starts over after the last.
+  let after: Ended | undefined;
   return async (): Promise<void> => {
+    let ended: Ended[];
     try {
-      let after: Ended | undefined;
-      for (;;) {
-        const { rows }: { rows: Ended[] } = await pool.query<Ended>(
-          "select * from public.action_send_ended($1,$2)",
-          [after?.finished ?? null, after?.id ?? null],
-        );
-        for (const row of rows) {
-          const { effect } = sendStatus(
-            {
-              ...row,
-              requested_at: new Date(0),
-              started_at: null,
-              finished_at: null,
-            },
-            sendDid(sentAction(declared, connections, row), row.run),
-          );
-          if (effect !== null)
-            await pool.query("select public.action_send_keep_effect($1,$2)", [
-              row.id,
-              effect,
-            ]);
-        }
-        after = rows.at(-1);
-        if (rows.length < PAGE) return;
-      }
+      ({ rows: ended } = await pool.query<Ended>(
+        "select * from public.action_send_ended($1,$2)",
+        [after?.finished ?? null, after?.id ?? null],
+      ));
     } catch (cause) {
-      // The next round finds the same sends again.
-      logger.error("Effects of ended sends could not be kept", {
-        error: cause instanceof Error ? cause.name : typeof cause,
-      });
+      // The next round asks for the same page.
+      failed(cause);
+      return;
     }
+    after = ended.length < PAGE ? undefined : ended.at(-1);
+    for (const row of ended)
+      try {
+        const { effect } = sendStatus(
+          {
+            ...row,
+            requested_at: new Date(0),
+            started_at: null,
+            finished_at: null,
+          },
+          sendDid(sentAction(declared, connections, row), row.run),
+        );
+        if (effect !== null)
+          await pool.query("select public.action_send_keep_effect($1,$2)", [
+            row.id,
+            effect,
+          ]);
+      } catch (cause) {
+        // It alone is asked again, once the queue starts over.
+        failed(cause, { send_id: row.id });
+      }
   };
 }

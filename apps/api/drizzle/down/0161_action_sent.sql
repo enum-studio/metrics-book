@@ -7,6 +7,8 @@ DROP FUNCTION public.action_send_ended(timestamptz,uuid);
 --> statement-breakpoint
 DROP INDEX public.action_send_effect_idx;
 --> statement-breakpoint
+DROP INDEX public.action_send_requester_idx;
+--> statement-breakpoint
 DROP INDEX public.action_send_requested_idx;
 --> statement-breakpoint
 ALTER TABLE public.action_send DROP CONSTRAINT action_send_effect_check;

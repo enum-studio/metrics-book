@@ -177,12 +177,12 @@ const INVENTORY: Row[] = [
   ["apps", entry("app:purchasing/orders"), supply],
   ["Goals", entry("resource:goals")],
   [
-    "Sent, where an action of the project sends",
+    "Sent, for who may send or has sent",
     entry("resource:sent"),
     { shell: { ...SHELL, sends: true } },
   ],
   [
-    "no Sent where none does",
+    "no Sent for who may not and has not",
     field((made) => at(made, "resource:sent"), undefined),
   ],
   [
