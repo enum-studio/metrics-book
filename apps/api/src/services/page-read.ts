@@ -662,16 +662,21 @@ export function createPageRead(deps: Deps) {
     let descriptorNames: string[] | undefined;
     let descriptors:
       ReturnType<PageReadCatalog["pageMetricDescriptors"]> | undefined;
-    const metrics = new Map<string, ReturnType<PageReadCatalog["getMetric"]>>();
-    const metric = (ref: MetricRef) => {
-      const name = `${ref.dataset}.${ref.metric}`;
-      let answer = metrics.get(name);
-      if (answer === undefined) {
-        answer = catalog.getMetric(principal, { name });
-        metrics.set(name, answer);
-      }
-      return answer;
+    // The page is planned twice where a source is behind, and a lookup can
+    // write an audit row: each name is asked for once.
+    const once = <K, T>(keyOf: (asked: K) => string, ask: (asked: K) => T) => {
+      const answers = new Map<string, T>();
+      return (asked: K) => {
+        const name = keyOf(asked);
+        const answer = answers.get(name) ?? ask(asked);
+        answers.set(name, answer);
+        return answer;
+      };
     };
+    const nameOf = (ref: MetricRef) => `${ref.dataset}.${ref.metric}`;
+    const metric = once(nameOf, (ref: MetricRef) =>
+      catalog.getMetric(principal, { name: nameOf(ref) }),
+    );
     let tree: ReturnType<PageReadCatalog["catalogTree"]> | undefined;
     const catalogTree = () =>
       (tree ??= catalog.catalogTree(principal, { value_dates: true }));
@@ -703,9 +708,14 @@ export function createPageRead(deps: Deps) {
       async datasets() {
         return (await catalogTree()).datasets.map((dataset) => dataset.name);
       },
-      schema: (name) => catalog.tableSchema(principal, { name }),
+      schema: once(
+        (name: string) => name,
+        (name) => catalog.tableSchema(principal, { name }),
+      ),
       ...(withholding !== undefined && {
-        withheld: (ref) => withholding.withheld(ref.dataset, ref.metric),
+        withheld: once(nameOf, (ref: MetricRef) =>
+          withholding.withheld(ref.dataset, ref.metric),
+        ),
       }),
       async metrics() {
         return listedMetricsOf((await catalogTree()).domains);

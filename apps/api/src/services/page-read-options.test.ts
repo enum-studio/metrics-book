@@ -5,6 +5,7 @@ import {
   PAGE_READ_HEAD_START,
   PAGE_READ_LANES,
   PAGE_READ_STORING_LANES,
+  type PageReadCatalog,
   type PageReadLine,
   type PageReadOptions,
 } from "./page-read.js";
@@ -38,6 +39,28 @@ const sections: PageAnswer["sections"] = [
   },
 ];
 
+const schema = {
+  models: [
+    {
+      name: "orders",
+      fields: [{ name: "id", primary_key: true }, { name: "channel" }],
+    },
+  ],
+  dimensions: [],
+} as unknown as Awaited<ReturnType<PageReadCatalog["tableSchema"]>>;
+const listed = (name: string) => ({
+  name,
+  dataset: "sales",
+  tier: null,
+  tags: [],
+});
+const tree = {
+  datasets: [{ name: "sales" }],
+  domains: [
+    { name: "shop.sales", metrics: ["net_sales", "orders"].map(listed) },
+  ],
+} as unknown as Awaited<ReturnType<PageReadCatalog["catalogTree"]>>;
+
 /** An answer with one row whose columns are the query's own aliases. */
 function answerTo(aql: string): QueryAnswer {
   const fields = [...aql.matchAll(/(\w+):\s/gu)].map((match) => match[1] ?? "");
@@ -57,8 +80,11 @@ function read(
     fixedCalendarSource?: boolean;
     rowRules?: () => { field: string; attribute: string }[];
   } = {},
-  more: Pick<QueryService, "fieldsMissed" | "measureGroups"> = {},
-  page: Partial<Pick<PageAnswer, "days" | "sections">> = {},
+  more: Pick<
+    QueryService,
+    "fieldsMissed" | "measureGroups" | "metricWithholding"
+  > = {},
+  page: Partial<Pick<PageAnswer, "days" | "sections" | "filters">> = {},
 ) {
   const sent: {
     stored: boolean;
@@ -66,6 +92,7 @@ function read(
     background?: boolean;
     writers?: unknown;
   }[] = [];
+  const described: string[] = [];
   // How many queries were in the query service at once.
   const lanes = { running: 0, most: 0 };
   const held = async <T>(answer: T) => {
@@ -86,6 +113,7 @@ function read(
     | "weekStarts"
     | "fieldsMissed"
     | "measureGroups"
+    | "metricWithholding"
   > = {
     ...more,
     weekStarts: "monday",
@@ -129,8 +157,11 @@ function read(
               names.map((name) => [name, { values: { date: DATE } }]),
             ),
           ),
-        catalogTree: () => Promise.reject(new Error("Not read here")),
-        tableSchema: () => Promise.reject(new Error("Not read here")),
+        catalogTree: () => Promise.resolve(tree),
+        tableSchema: (_, { name }) => {
+          described.push(name);
+          return Promise.resolve(schema);
+        },
       }),
     },
     queries,
@@ -139,6 +170,7 @@ function read(
   });
   return {
     sent,
+    described,
     lanes,
     async run(options?: PageReadOptions, chosen: Record<string, string> = {}) {
       const started = await pageRead.start(
@@ -246,30 +278,34 @@ describe("unapplied", () => {
 describe("a page at its limit", () => {
   // Under a row rule each period is a query of its own: two for the tiles and
   // two for each trend.
-  const open = (trends: number, late?: Record<string, string>) =>
+  type Blocks = PageAnswer["sections"][number]["blocks"];
+  const trends = (
+    length: number,
+    trend: Blocks[number][string] = { metrics: [SALES] },
+  ) => Array.from({ length }, () => ({ trend }));
+  const page = (
+    blocks: Blocks,
+    late?: Record<string, string>,
+    { ruled = true, ...more }: { ruled?: boolean; filters?: string[] } = {},
+  ) =>
     read(
       reader,
-      { rowRules: () => [{ field: MARKET, attribute: "market" }] },
+      {
+        rowRules: () => (ruled ? [{ field: MARKET, attribute: "market" }] : []),
+      },
       {},
       {
+        ...more,
         days: {
           today: "2026-11-24",
           through: "2026-11-23",
           ...(late && { late }),
         },
-        sections: [
-          {
-            title: "Figures",
-            blocks: [
-              { kpi_tiles: { metrics: [SALES, ORDERS] } },
-              ...Array.from({ length: trends }, () => ({
-                trend: { metrics: [SALES] },
-              })),
-            ],
-          },
-        ],
+        sections: [{ title: "Figures", blocks }],
       },
     );
+  const open = (count: number, late?: Record<string, string>) =>
+    page([{ kpi_tiles: { metrics: [SALES, ORDERS] } }, ...trends(count)], late);
   const running = { period: "month_to_date" };
 
   it("opens for a period that is running and for a source that is behind", async () => {
@@ -283,11 +319,113 @@ describe("a page at its limit", () => {
     expect(late.sent).toHaveLength(43);
   });
 
+  it("opens with a late source behind a waterfall, a guide's list and a trend by month", async () => {
+    const late = { "sales.orders": "2026-11-20" };
+    const waterfall = {
+      waterfall: { count: ORDERS, steps: [{ label: "New", terms: [ORDERS] }] },
+    };
+    const pages: [
+      string,
+      (late?: Record<string, string>) => ReturnType<typeof read>,
+      string,
+    ][] = [
+      [
+        "waterfall",
+        (late) =>
+          page(
+            [{ kpi_tiles: { metrics: [SALES] } }, waterfall, ...trends(17)],
+            late,
+          ),
+        "month_to_date",
+      ],
+      [
+        "guide",
+        (late) =>
+          page([{ metrics: { area: "shop" } }, ...trends(19)], late, {
+            filters: [],
+          }),
+        "month_to_date",
+      ],
+      [
+        "month",
+        (late) =>
+          page(
+            trends(30, { metrics: [ORDERS], grain: "month", window: 24 }),
+            late && { "sales.orders": "2026-10-20" },
+            { ruled: false },
+          ),
+        "last_month",
+      ],
+    ];
+    const sent: Record<string, number[]> = {};
+    for (const [name, open, period] of pages) {
+      const onTime = open();
+      await onTime.run(undefined, { period });
+      const behind = open(late);
+      await behind.run(undefined, { period });
+      sent[name] = [onTime.sent.length, behind.sent.length];
+    }
+    expect(sent).toEqual({
+      waterfall: [42, 44],
+      guide: [40, 42],
+      // A line and its comparison share a query only while both end on a whole month.
+      month: [30, 60],
+    });
+  });
+
   it("is refused past it, whatever its sources do", async () => {
     for (const late of [undefined, { "sales.orders": "2026-11-20" }])
       await expect(
         open(20, late).run(undefined, running),
       ).rejects.toMatchObject({ code: "page.too_many_queries", value: 42 });
+  });
+});
+
+describe("a source that is behind", () => {
+  it("has the page planned twice and each lookup made once", async () => {
+    const asked: string[] = [];
+    for (const late of [undefined, { "sales.orders": "2026-11-20" }]) {
+      asked.length = 0;
+      const reading = read(
+        reader,
+        {},
+        {
+          metricWithholding: () => ({
+            withheld: (_, metric) => {
+              asked.push(metric);
+              return Promise.resolve(null);
+            },
+            record: () => Promise.resolve(),
+            adopt: () => undefined,
+          }),
+        },
+        {
+          days: {
+            today: "2026-11-24",
+            through: "2026-11-23",
+            ...(late && { late }),
+          },
+          sections: [
+            {
+              title: "Figures",
+              blocks: [
+                { kpi_tiles: { metrics: [SALES] } },
+                {
+                  table: {
+                    rows: "orders.channel",
+                    dataset: "sales",
+                    columns: [{ ...ORDERS, change: "percent" }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      );
+      await reading.run(undefined, { period: "month_to_date" });
+      expect(reading.described).toEqual(["sales"]);
+      expect(asked.sort()).toEqual(["net_sales", "orders"]);
+    }
   });
 });
 
