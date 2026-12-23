@@ -7,6 +7,7 @@ end early or forge the line's separators; numbers and booleans stay bare.
 """
 
 import json
+import re
 import shutil
 import sys
 import unicodedata
@@ -17,6 +18,12 @@ from metrics_book.remote import JsonValue
 _MAX_CELL_CHARS = 1000
 _TRUNCATION_MARKER = "[truncated; full text in --json]"
 _ESCAPED_CATEGORIES = {"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"}
+# Characters outside those categories that a terminal draws as nothing: fillers
+# and variation selectors.
+_DRAWN_AS_NOTHING = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
+    "\U000e0100-\U000e01ef]"
+)
 
 
 def _characters(value: str, *, table: bool, quoted: bool) -> Iterator[str]:
@@ -76,6 +83,21 @@ def _bounded(parts: Iterator[str], maximum: int) -> str:
         prefix.append(part)
         length += len(part)
     return "".join(prefix) + _TRUNCATION_MARKER
+
+
+def visible(text: str, *, keep: str = "\n\t") -> str:
+    """The whole text for a terminal, each character that could hide or move
+    other text written as an escape. Those in keep stay."""
+    return "".join(
+        json.dumps(char)[1:-1]
+        if char not in keep
+        and (
+            unicodedata.category(char) in _ESCAPED_CATEGORIES
+            or _DRAWN_AS_NOTHING.match(char)
+        )
+        else char
+        for char in text
+    )
 
 
 def cell(value: JsonValue, *, table: bool = False) -> str:
