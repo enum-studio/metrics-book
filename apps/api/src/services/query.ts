@@ -1374,6 +1374,8 @@ const UNMODELLED_CONTEXT = new Set([
   "running_total_all",
 ]);
 const EXCLUDES = new Set(["of_all", "exclude_grains"]);
+/** Functions whose effect on the metric they wrap is read. */
+const CONTEXT_CHANGES = new Set([...EXCLUDES, "with_relationships"]);
 /** Functions of one row: in a condition they read no rows of their own. */
 const ROW_FUNCTIONS = new Set([
   "abs",
@@ -1673,6 +1675,38 @@ export function metricLeaves(
     walked.set(key, found);
     visiting.delete(word);
   };
+  const isCall = (tokens: string[], at: number) =>
+    tokens[at + 1] === "(" && /^[a-zA-Z_]\w*$/.test(tokens[at] ?? "");
+  /** Whether a metric, a measure or a call stands anywhere in this stretch. */
+  const holdsMetric = (tokens: string[], start: number, end: number) => {
+    for (let at = start; at < end; at++)
+      if (
+        definitions.get(tokens[at] ?? "") !== undefined ||
+        (isCall(tokens, at) && tokens[at] !== "relationship")
+      )
+        return true;
+    return false;
+  };
+  /**
+   * Whether a pipe after this stretch applies to all of it. A pipe binds more
+   * loosely than arithmetic and more tightly than a comparison, `and` or `or`:
+   * in `a > b | f()` it applies to b alone. So only arithmetic counts.
+   */
+  const isArithmetic = (tokens: string[], start: number, end: number) => {
+    for (let at = start; at < end; at++) {
+      const token = tokens[at] ?? "";
+      if (token === "(") at = closing(tokens, at);
+      else if (isCall(tokens, at)) at = closing(tokens, at + 1);
+      else if (tokens[at + 1] === ":") at++;
+      else if (
+        !/^(?:[+\-*/%.]+|\d\w*|\w+\.\w+)$/.test(token) &&
+        definitions.get(token) === undefined &&
+        !models.has(token)
+      )
+        return false;
+    }
+    return true;
+  };
   /** The call at `at` walked under `context`; returns the index after it. */
   const call = (tokens: string[], at: number, context: ReachContext) => {
     const name = tokens[at] ?? "";
@@ -1680,14 +1714,11 @@ export function metricLeaves(
     const argumentRanges = split(tokens, at + 2, close, ",");
     if (UNMODELLED_CONTEXT.has(name)) unknown = true;
     const [first, ...rest] = argumentRanges;
-    // Joins alone switch them for no metric here: the call is an argument of a
-    // function that applies it to one, which this reading does not model.
+    // The function form is read only around a metric. Without one the call is an
+    // argument of a function that applies it, which this reading does not model.
     if (
-      name === "with_relationships" &&
-      first &&
-      (/^(?:'|relationship$)/.test(tokens[first[0]] ?? "") ||
-        (first[1] - first[0] === 3 &&
-          [">", "<", "-"].includes(tokens[first[0] + 1] ?? "")))
+      CONTEXT_CHANGES.has(name) &&
+      !(first && holdsMetric(tokens, first[0], first[1]))
     )
       unknown = true;
     const inner = first && modified(name, tokens, rest, context);
@@ -1748,6 +1779,12 @@ export function metricLeaves(
         continue;
       }
       if (UNMODELLED_CONTEXT.has(name)) unknown = true;
+      if (
+        CONTEXT_CHANGES.has(name) &&
+        operand &&
+        !isArithmetic(tokens, operand[0], operand[1])
+      )
+        unknown = true;
       const argumentRanges = split(tokens, from + 2, close, ",");
       const next = modified(name, tokens, argumentRanges, inner);
       if (next) inner = next;

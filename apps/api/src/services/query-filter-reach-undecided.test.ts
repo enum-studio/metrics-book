@@ -282,7 +282,7 @@ describe("a metric that switches its joins", () => {
     ).toBeUndefined();
   });
 
-  it.each([
+  it.each<[string, string, string]>([
     // The rows of a bare model decide what is listed, so a filter on them counts.
     [
       "a model whose rows are grouped",
@@ -310,6 +310,41 @@ describe("a metric that switches its joins", () => {
       "a switch by its fields handed to a function",
       `eval(orders.amount, with_relationships(${RETURNED}, 'in_force'))`,
       "returns.reason",
+    ],
+    ...[
+      '"order_day"',
+      "('order_day')",
+      `(${RETURNED})`,
+      `(relationship(${RETURNED}, true))`,
+      '"order_day" | relationship(true)',
+    ].map(
+      (join) =>
+        [
+          `a switch written ${join} and handed to a function`,
+          `eval(orders.amount, with_relationships(${join}, 'in_force'))`,
+          "returns.reason",
+        ] as [string, string, string],
+    ),
+    [
+      "an exclusion handed to a function",
+      "eval(returns.cost, of_all(dates.month))",
+      "dates.month",
+    ],
+    // A pipe after a comparison applies to its right side alone.
+    [
+      "a switch after a comparison",
+      `case(when: orders.amount > returns.cost | ${off}, then: 1, else: 0)`,
+      "dates.month",
+    ],
+    [
+      "an exclusion after a comparison",
+      "case(when: orders.amount > returns.cost | of_all(dates.month), then: 1, else: 0)",
+      "dates.month",
+    ],
+    [
+      "a switch after an and",
+      `case(when: orders.amount > 1 and returns.cost | ${off}, then: 1, else: 0)`,
+      "dates.month",
     ],
     [
       "a switch without a metric",
