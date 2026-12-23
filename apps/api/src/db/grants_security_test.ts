@@ -2898,9 +2898,13 @@ it("lets access_owner read revocations and name only the person of a new one, an
       "access_owner",
     ]);
     expect(held.rows).toEqual([{ privilege: "SELECT" }]);
+    const changes = await session.query<{ any: boolean }>(
+      `select has_any_column_privilege('access_owner', 'public.oauth_revocation', 'update, references') as any`,
+    );
+    expect(changes.rows).toEqual([{ any: false }]);
     const callers = await session.query<{ role: string }>(
       `select rolname as role from pg_roles
-        where rolname in ('api_rw', 'jobs_rw', 'audit_writer', 'backup_reader', 'sync_grant_consumer', 'access_owner')
+        where not rolsuper and not starts_with(rolname, 'pg_')
           and has_function_privilege(rolname, 'public.password_link_live(public.password_link)', 'execute')`,
     );
     expect(callers.rows).toEqual([{ role: "access_owner" }]);
