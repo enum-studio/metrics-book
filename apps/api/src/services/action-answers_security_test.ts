@@ -805,7 +805,9 @@ const FAILURES: (Expected & { failure: string; reads: () => Reads })[] = [
   {
     failure: "the look whether the row is theirs",
     reads: () => ({ read: down }),
-    ...HIDDEN,
+    status: 503,
+    answer: UNAVAILABLE,
+    reason: "row_undecided",
   },
   {
     failure: "the read of the row's columns",
