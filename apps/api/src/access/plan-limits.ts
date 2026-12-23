@@ -207,7 +207,10 @@ export function readConditions(
 
 const HELD = /^(?:request\.principal|P)\.attr\.([A-Za-z_]\w*)$/u;
 
-/** Whether this is a map of the person's values that holds nothing under `name`. */
+/**
+ * Whether this is a map written out that holds nothing under `name`. Reading a
+ * field a map lacks fails whoever asks, whichever map it is.
+ */
 const holdsNo = (node: PlanExpressionOperand, name: string): boolean =>
   "value" in node
     ? typeof node.value === "object" &&

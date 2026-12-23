@@ -54,7 +54,8 @@ const cells = () =>
 const headings = () =>
   [...document.querySelectorAll("main tr.data-row")].map(
     (row) =>
-      row.children[3]?.querySelector("div > div")?.firstChild?.textContent,
+      row.children[3]?.querySelector("span[aria-hidden] + div")?.firstChild
+        ?.textContent,
   );
 const tabs = () =>
   [...document.querySelectorAll('[aria-label="Whose sends"] a')].map((link) => [
