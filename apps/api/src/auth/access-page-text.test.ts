@@ -3,6 +3,7 @@ import { DEFAULT_BRAND } from "../brand/load.js";
 import { pageBrand } from "../brand/page.js";
 import { consentPage } from "./consent-page.js";
 import { deviceAnsweredPage } from "./device-page.js";
+import { CLI_GRANTS, grantTexts } from "./grants.js";
 
 // The sign-in pages send a person to the Settings screen where a connection is
 // listed and ended. Its label is "My connected apps"
@@ -31,6 +32,23 @@ describe("the pages that end in a connection", () => {
       "See the names of the people here, and find who an address belongs to";
     expect(await consentFor(["openid", "metrics:read"])).toContain(said);
     expect(await consentFor(["openid"])).not.toContain(said);
+  });
+
+  it("says that an app which reads sees the person's own alerts, followed metrics and notes", async () => {
+    const said =
+      "Read your own alerts, the metrics you follow, and the notes people wrote on what you may read";
+    expect(await consentFor(["openid", "metrics:read"])).toContain(said);
+    expect(await consentFor(["openid"])).not.toContain(said);
+  });
+
+  it("says how long what an hour's grant made keeps working", () => {
+    const said = grantTexts(CLI_GRANTS, ["access:write"]).join("\n");
+    expect(said).toContain(
+      "A link not used yet keeps working after the hour, for up to 24 hours, unless this access is revoked first",
+    );
+    expect(said).toContain(
+      "a signing key until its account's age limit, or until someone removes it",
+    );
   });
 
   it("says that an app which reads sees how loads went, for a person who may read operations", async () => {

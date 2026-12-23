@@ -5,8 +5,14 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   BASE,
   body,
+  apiKeys,
+  assertion,
   build,
+  enrolled,
   from,
+  withApiKeys,
+  keys,
+  type Built,
   migrator,
   pool,
   signIn,
@@ -20,6 +26,8 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createActionService } from "../services/actions.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 import { createRecordStore } from "../services/record-store.js";
+import { endEverything } from "../services/connections.js";
+import { apiKeyRuntime } from "../auth/api-keys.js";
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const database = syncDatabase();
@@ -52,10 +60,12 @@ const built = build([]);
 const makeApp = (
   audit = createAuditLog(auditPool, pool),
   configured = connections,
+  auth = built.auth,
 ) =>
   createApp({
     pool,
-    auth: built.auth,
+    auth,
+    apiKeys: apiKeyRuntime(pool),
     logger,
     gitSha: "test",
     actionService: createActionService({
@@ -447,6 +457,33 @@ it.each([
       ),
   ],
   [
+    "a person who signed out everywhere",
+    async (id: string) => {
+      const db = await pool.connect();
+      try {
+        await endEverything(db, id);
+      } finally {
+        db.release();
+      }
+    },
+  ],
+  [
+    "a person whose row attributes changed",
+    (id: string) =>
+      migrator.query(
+        'update access_assignment a set attributes=\'{"markets":["SE"]}\',revision=revision+1 from "user" u where u.id=$1 and a.email=u.email',
+        [id],
+      ),
+  ],
+  [
+    "a person who asked before the upgrade that compares this",
+    (id: string) =>
+      migrator.query(
+        "update action_send_grant g set asked_at=null,caller_attributes=null from action_send s where s.id=g.send_id and s.requested_by=$1",
+        [id],
+      ),
+  ],
+  [
     "a person who is gone",
     (id: string) =>
       migrator.query(
@@ -465,6 +502,97 @@ it.each([
   expect(rows).toEqual([
     { status: "failed", reason: "access_changed", consumed_at: null },
   ]);
+});
+
+it("sends for a person who only signed out of the browser", async () => {
+  const send = await sent(await sender());
+  await migrator.query("delete from session where user_id=$1", [
+    await senderOf(send),
+  ]);
+  expect((await take(send)).rows[0]?.id).toBe(send);
+});
+
+it("never sends what a revoked sign-in of mb had waiting, and sends for the others", async () => {
+  const person = await senderOf(await sent(await sender()));
+  await migrator.query(
+    "insert into oauth_client(id,client_id,redirect_uris,created_at,updated_at) select $1,'mb-cli','{}',now(),now() where not exists(select from oauth_client where client_id='mb-cli')",
+    [randomUUID()],
+  );
+  const asked = async (session: string) => {
+    const { rows } = await pool.query<{ id: string }>(
+      `select public.action_send_enqueue('send_task','crm','create_task',$1,'{}','person',$2,array['viewer'],
+         'api','mb-cli',$3,$4,'sales','[]',repeat('a',64),'partners.partner',null,array['sales'],now(),
+         public.access_person($2)->'attributes',null) as id`,
+      [randomUUID(), person, session, randomUUID()],
+    );
+    return rows[0]?.id ?? "";
+  };
+  const revoked = await asked("revoked-session");
+  const live = await asked("live-session");
+  await pool.query(
+    "insert into oauth_revocation(user_id,client_id,session_id) values($1,'mb-cli','revoked-session')",
+    [person],
+  );
+  expect((await take(revoked)).rows[0]?.id).toBeNull();
+  expect((await take(live)).rows[0]?.id).toBe(live);
+});
+
+it("sends for a service account only while the key it asked with is not revoked", async () => {
+  const roles = ["account_manager", "viewer"];
+  const askWith = async (account: Built, bearer: string) => {
+    const response = await from(
+      makeApp(undefined, undefined, account.auth),
+      "/api/v1/actions/send_task",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${bearer}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          entity_key: randomUUID(),
+          fields: { text: "Follow up" },
+        }),
+      },
+    );
+    expect(response.status).toBe(202);
+    return String((await body(response)).send_id);
+  };
+
+  const account = await withApiKeys({ roles });
+  const [first, second] = [await account.make(), await account.make()];
+  const ended = await askWith(account.built, first.key);
+  const kept = await askWith(account.built, second.key);
+  const revoked = await apiKeys(
+    account.built,
+    account.cookie,
+    account.name,
+    "DELETE",
+    undefined,
+    first.id,
+  );
+  expect(revoked.status).toBe(200);
+  expect((await take(ended)).rows[0]?.id).toBeNull();
+  expect((await take(kept)).rows[0]?.id).toBe(kept);
+
+  const signer = await enrolled({ roles });
+  const issued = await body(
+    await signer.token(assertion(signer.name, signer.pair)),
+  );
+  const bearer = String(issued.access_token);
+  const sentFirst = await askWith(signer.built, bearer);
+  const waiting = await askWith(signer.built, bearer);
+  expect((await take(sentFirst)).rows[0]?.id).toBe(sentFirst);
+  const removed = await keys(
+    signer.built,
+    signer.cookie,
+    signer.name,
+    "DELETE",
+    undefined,
+    signer.pair.kid,
+  );
+  expect(removed.status).toBe(200);
+  expect((await take(waiting)).rows[0]?.id).toBeNull();
 });
 
 it("sends for a person who gained a role meanwhile", async () => {

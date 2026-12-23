@@ -305,6 +305,7 @@ FUNCTIONS = frozenset(
         "password_link_issue_local",
         "password_link_email",
         "password_link_redeem",
+        "password_link_live",
         "password_hash_of",
         "impersonation_event",
         "impersonation_start",

@@ -18,11 +18,15 @@ import {
   resetAccessFixtures,
 } from "../../test/database-grants.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
+import { databaseRolesForUser } from "../access/database-access.js";
 import { createAuthorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
 import type { AssignmentRule } from "../access/project-access.js";
 import { createApp } from "../app.js";
 import { createGuardedFetch } from "../http/guarded-fetch.js";
 import { createLogger } from "../log.js";
+import { createAccessManagement } from "../services/access-management.js";
+import { endEverything, endGrant } from "../services/connections.js";
 import { maskingKey } from "../services/masking.js";
 import { modelTestIdKey } from "../services/model-tests.js";
 import { createAuth } from "./auth.js";
@@ -1192,6 +1196,161 @@ describe("the link", () => {
     });
     expect(refused.status).toBe(403);
     expect((await send(`/set-password?token=${token}`)).status).toBe(200);
+  });
+});
+
+describe("a link and the grant it was made with", () => {
+  const CLI = "mb-cli";
+
+  /** An admin with a live session, as the api sees them through `mb` or in a browser. */
+  async function maker() {
+    const { email, password } = await withPassword(["admin"]);
+    expect((await signIn(email, password)).status).toBe(303);
+    const id = (await userOf(email))?.id ?? "";
+    const { rows } = await owner.query<{ id: string }>(
+      "select id from session where user_id = $1",
+      [id],
+    );
+    const sessionId = rows[0]?.id ?? "";
+    await owner.query(
+      `insert into oauth_client (id, client_id, redirect_uris, created_at, updated_at)
+       select $1, $2, '{}', now(), now()
+       where not exists (select from oauth_client where client_id = $2)`,
+      [randomUUID(), CLI],
+    );
+    const grant = await databaseRolesForUser(pool, id);
+    const access = createAccessManagement({
+      pool,
+      authorizer: createAuthorizer(cerbosUrl()),
+      baseUrl: new URL(BASE),
+      password: true,
+    });
+    const make = async (door: "cli" | "web") => {
+      const now = Date.now();
+      const principal: Principal = {
+        kind: "person",
+        id,
+        roles: grant?.roles ?? [],
+        attributes: grant?.attributes ?? {},
+        ...(door === "web"
+          ? {
+              via: "browser",
+              client_id: null,
+              connection: { kind: "session", id: sessionId },
+            }
+          : {
+              via: "api",
+              client_id: CLI,
+              sid: sessionId,
+              scopes: ["metrics:read", "access:write"],
+              connection: {
+                kind: "oauth",
+                id: CLI,
+                sessionId,
+                issuedAt: now,
+                expiresAt: now + 3_600_000,
+              },
+            }),
+      };
+      const target = await invited();
+      const { link } = await access.passwordLink(principal, randomUUID(), {
+        email: target,
+      });
+      return new URL(link).searchParams.get("token") ?? "";
+    };
+    return { id, sessionId, make };
+  }
+
+  const works = async (token: string) =>
+    (await send(`/set-password?token=${token}`)).status === 200;
+
+  async function transaction(work: (db: pg.PoolClient) => Promise<unknown>) {
+    const db = await pool.connect();
+    try {
+      await db.query("begin");
+      await work(db);
+      await db.query("commit");
+    } finally {
+      db.release();
+    }
+  }
+
+  it("ends unused when somebody revokes that grant, and no other link does", async () => {
+    const { id, sessionId, make } = await maker();
+    const other = await maker();
+    const ended = await make("cli");
+    const inBrowser = await make("web");
+    const elsewhere = await other.make("cli");
+    await transaction((db) =>
+      endGrant(db, { userId: id, clientId: CLI, sessionId: "another-session" }),
+    );
+    expect(await works(ended)).toBe(true);
+    await transaction((db) =>
+      endGrant(db, { userId: id, clientId: CLI, sessionId }),
+    );
+    expect(await works(ended)).toBe(false);
+    const refused = await setPassword(ended, newPassword());
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain(LINK_UNUSABLE);
+    expect(await works(inBrowser)).toBe(true);
+    expect(await works(elsewhere)).toBe(true);
+  });
+
+  it("ends when its maker signs out everywhere, and one made afterwards works", async () => {
+    const first = await maker();
+    const links = [await first.make("cli"), await first.make("web")];
+    await transaction((db) => endEverything(db, first.id));
+    for (const link of links) {
+      expect(await works(link)).toBe(false);
+      expect((await setPassword(link, newPassword())).status).toBe(400);
+    }
+    // Setting a password ends everything too; maker() links after it.
+    expect(await works(await (await maker()).make("web"))).toBe(true);
+  });
+
+  it("ends when its maker is suspended", async () => {
+    const { id, make } = await maker();
+    const link = await make("web");
+    await owner.query(
+      'update "user" set banned = true, ban_reason = $2 where id = $1',
+      [id, "Test suspension"],
+    );
+    expect(await works(link)).toBe(false);
+    expect((await setPassword(link, newPassword())).status).toBe(400);
+  });
+
+  it("outlasts the hour and an ordinary sign-out", async () => {
+    const { sessionId, make } = await maker();
+    const link = await make("cli");
+    await pool.query("delete from session where id = $1", [sessionId]);
+    expect(await works(link)).toBe(true);
+    expect((await setPassword(link, newPassword())).status).toBe(303);
+  });
+
+  it("is not made while its maker's sign-ins are ending", async () => {
+    const { id, make } = await maker();
+    const db = await pool.connect();
+    let made: Promise<unknown>;
+    try {
+      await db.query("begin");
+      await db.query('select id from "user" where id = $1 for update', [id]);
+      await endEverything(db, id);
+      made = make("web").then(
+        () => "made",
+        () => "refused",
+      );
+      await vi.waitFor(async () => {
+        const { rows } = await owner.query<{ n: number }>(
+          `select count(*)::int as n from pg_stat_activity
+           where wait_event_type = 'Lock' and query like '%for share of u,s%'`,
+        );
+        expect(rows[0]?.n).toBeGreaterThan(0);
+      });
+      await db.query("commit");
+    } finally {
+      db.release();
+    }
+    expect(await made).toBe("refused");
   });
 });
 
