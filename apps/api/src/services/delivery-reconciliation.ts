@@ -6,6 +6,8 @@ export function createDeliveryReconciliation(
   pool: pg.Pool,
   configuration: Pick<DeliveryConfiguration, "project" | "digest">,
   onFailure: () => void,
+  /** Runs after each round and reports its own failures (action-effects.ts). */
+  keepEffects: () => Promise<void> = () => Promise.resolve(),
 ) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let running: Promise<void> | undefined;
@@ -14,6 +16,7 @@ export function createDeliveryReconciliation(
       configuration.project,
       configuration.digest,
     ]);
+    await keepEffects();
   }
   return {
     async start(): Promise<void> {

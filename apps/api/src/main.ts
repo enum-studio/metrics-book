@@ -161,6 +161,7 @@ import { appTokenVerifier } from "./auth/app-token.js";
 import { publishedKeys, statedPerson } from "./auth/authenticate.js";
 import { createPageService } from "./services/pages.js";
 import { createRecordStore } from "./services/record-store.js";
+import { createActionEffects } from "./services/action-effects.js";
 import { createActionReleases } from "./services/action-release.js";
 import { createActionService } from "./services/actions.js";
 import {
@@ -621,6 +622,12 @@ const deliveryReconciliation = createDeliveryReconciliation(
       code: "delivery.reconcile_failed",
     });
   },
+  createActionEffects({
+    actions: pages.actions,
+    connections: pages.connections,
+    pool: limiterPool,
+    logger,
+  }),
 );
 await deliveryReconciliation.start().catch(refuseToStart);
 const enabledNotifications = notificationChannels(config.projectRoot);

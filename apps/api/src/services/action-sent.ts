@@ -1,0 +1,359 @@
+import type { Pool } from "pg";
+import { z } from "zod";
+import type { Authorizer } from "../access/authorize.js";
+import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
+import { nameFor, type Principal } from "../access/principal.js";
+import type { AuditLog } from "../audit/audit-log.js";
+import type { Logger } from "../log.js";
+import { inTheClear } from "./action-row-scope.js";
+import {
+  createSendAccess,
+  type SendScope,
+  sentAction,
+  stillWithin,
+} from "./action-send-access.js";
+import { sendAnswer, sendDid, sendRun, sendStatus } from "./action-send.js";
+import { requireOAuthGrant } from "./admin-action.js";
+import type { DatasetCatalog, QueryService } from "./query.js";
+import { ServiceError, unavailable } from "./service-error.js";
+
+/** What stands for a row the person may not see, in every door. */
+export const HIDDEN_ROW = "A row you can no longer see";
+/** The row could not be read, so nobody can say whether they may see it. */
+export const UNREAD_ROW = "The row could not be checked just now";
+
+const CURSOR =
+  /^([12]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z)\|([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u;
+/** Where a page ended: when its last send was asked for, and its id. */
+function place(cursor: string) {
+  const found = CURSOR.exec(Buffer.from(cursor, "base64url").toString());
+  const day = found?.[1]?.slice(0, 10);
+  const time = Date.parse(found?.[1] ?? "");
+  // A day the calendar lacks survives Date.parse as the next month's.
+  return Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== day
+    ? null
+    : found;
+}
+
+export const sentQuery = z.strictObject({
+  everyone: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  cursor: z
+    .string()
+    .max(256)
+    .refine(
+      (value) => place(value) !== null,
+      "the next_cursor of the page before, unchanged",
+    )
+    .optional(),
+});
+
+const sentLine = sendAnswer
+  .omit({ result: true, masked: true, run: true })
+  .extend({
+    action: z.string(),
+    /** The action's name for a person; its plain name where it is gone. */
+    label: z.string(),
+    /**
+     * The row it was about, by name where the person may see it now, else a
+     * sentence that says they may not. Null for an action that starts from none.
+     */
+    on: z.object({ label: z.string(), visible: z.boolean() }).nullable(),
+    /** Only in everyone's list. The name is null for somebody who is gone. */
+    who: z
+      .object({
+        kind: z.enum(["person", "service_account"]),
+        name: z.string().nullable(),
+      })
+      .optional(),
+    /** The handler's own sentence, for 24 hours and only to whoever asked. */
+    message: z.string().optional(),
+    /** Whether get_action_send answers the caller for this send. */
+    opens: z.boolean(),
+  });
+export const sentAnswer = z.object({
+  /** Newest first. */
+  sends: z.array(sentLine),
+  next_cursor: z.string().nullable(),
+});
+export type SentAnswer = z.infer<typeof sentAnswer>;
+
+type Row = Parameters<typeof sendStatus>[0] &
+  SendScope & {
+    requested_by: string;
+    requested_by_kind: "person" | "service_account";
+    requested_by_name: string | null;
+    at: string;
+    run: unknown;
+  };
+
+const inWords = (name: string) =>
+  name.charAt(0).toUpperCase() + name.slice(1).replaceAll("_", " ");
+/** `orders.order_id` is "Order", as a person says it before the key. */
+const entityWord = (entity: string) =>
+  inWords(
+    entity.slice(entity.lastIndexOf(".") + 1).replace(/_(?:id|key)$/u, ""),
+  );
+
+/** One answer for each different question, however many lines ask it. */
+function once<T>() {
+  const asked = new Map<string, Promise<T>>();
+  return (question: unknown, ask: () => Promise<T>) => {
+    const key = JSON.stringify(question);
+    const answer = asked.get(key) ?? ask();
+    asked.set(key, answer);
+    return answer;
+  };
+}
+
+/**
+ * What was sent: a person's own sends, or everyone's for an administrator. A line
+ * holds no value that was typed. The key of a row is in it only where the person may
+ * see the row and its key now, decided as for the send's status.
+ */
+export function createSentList({
+  actions,
+  connections = [],
+  pool,
+  logger,
+  authorizer,
+  catalog,
+  audit,
+  queries,
+}: {
+  actions: readonly CatalogAction[];
+  connections?: PageCatalog["connections"];
+  pool: Pool;
+  logger: Logger;
+  authorizer: Authorizer;
+  catalog: DatasetCatalog;
+  audit: AuditLog;
+  queries?: Pick<QueryService, "queryDataset">;
+}) {
+  const access = createSendAccess({
+    actions,
+    connections,
+    pool,
+    authorizer,
+    catalog,
+    queries,
+  });
+
+  /**
+   * Everyone's sends are for whoever may read the audit log, which names them
+   * too, and holds the role that reads another person's send: an administrator's
+   * own browser session or `mb`, never a service account or another client.
+   */
+  async function mayReadEveryones(principal: Principal): Promise<boolean> {
+    if (principal.kind !== "person" || !principal.roles.includes("admin"))
+      return false;
+    try {
+      requireOAuthGrant(principal, forbidden, { write: false });
+    } catch {
+      return false;
+    }
+    const [allowed] = await authorizer.authorize(principal, "read_audit", [
+      { kind: "admin", id: "action_send", attr: {} },
+    ]);
+    return allowed === true;
+  }
+
+  /** The rows of these sends the person may see now, by send, and what to call each. */
+  async function rowsOf(
+    principal: Principal,
+    requestId: string,
+    sends: readonly { row: Row; action: CatalogAction | null }[],
+  ) {
+    const names = new Map<string, { label: string; seen: boolean }>();
+    const groups = new Map<string, Row[]>();
+    for (const { row, action } of sends) {
+      if (action === null || row.entity_key === null) continue;
+      const group = JSON.stringify([
+        row.action_entity,
+        row.key_dimension,
+        row.required_datasets,
+      ]);
+      groups.set(group, [...(groups.get(group) ?? []), row]);
+    }
+    await Promise.all(
+      [...groups.values()].map(async (rows) => {
+        const [first] = rows;
+        const entity = first?.action_entity;
+        if (first === undefined || entity == null) return;
+        try {
+          const [seen, clear] = await Promise.all([
+            access.rows(
+              principal,
+              first,
+              rows.flatMap((row) => row.entity_key ?? []),
+            ),
+            inTheClear(pool, authorizer, principal, [
+              ...new Set([entity, first.key_dimension ?? entity]),
+            ]),
+          ]);
+          for (const row of rows)
+            if (row.entity_key !== null && seen.has(row.entity_key))
+              names.set(row.id, {
+                label: clear
+                  ? `${entityWord(entity)} ${row.entity_key}`
+                  : HIDDEN_ROW,
+                seen: true,
+              });
+        } catch (cause) {
+          // The list still says what was sent; the row is not named.
+          logger.error("Rows of a sent list could not be checked", {
+            request_id: requestId,
+            error: cause instanceof Error ? cause.name : typeof cause,
+          });
+          for (const row of rows)
+            names.set(row.id, { label: UNREAD_ROW, seen: false });
+        }
+      }),
+    );
+    return names;
+  }
+
+  async function page(
+    principal: Principal,
+    requestId: string,
+    { everyone, limit, cursor }: z.output<typeof sentQuery>,
+  ): Promise<SentAnswer> {
+    const after = cursor === undefined ? null : place(cursor);
+    const { rows: found } = await pool.query<Row>(
+      "select * from public.action_send_list($1,$2,$3,$4,$5,$6)",
+      [
+        principal.id,
+        principal.kind,
+        everyone,
+        after?.[1] ?? null,
+        after?.[2] ?? null,
+        limit + 1,
+      ],
+    );
+    const rows = found.slice(0, limit);
+    const runnable = once<CatalogAction | null>();
+    const sends = await Promise.all(
+      rows.map(async (row) => ({
+        row,
+        action: await runnable(
+          [
+            row.action,
+            row.connection,
+            row.operation,
+            row.operation_digest,
+            row.action_entity,
+            row.required_datasets,
+          ],
+          () => access.runnable(principal, row),
+        ),
+      })),
+    );
+    const names = await rowsOf(principal, requestId, sends);
+    const last = rows.at(-1);
+    return {
+      sends: sends.map(({ row, action }) => {
+        const name = names.get(row.id);
+        const opens =
+          action !== null && (row.entity_key === null || name?.seen === true);
+        const run = sendRun.safeParse(row.run);
+        const message =
+          row.own && opens && stillWithin(principal, action, row.fields)
+            ? run.data?.message
+            : undefined;
+        // What it did holds also where the person may no longer run it.
+        const judged = sentAction(access.declared, connections, row);
+        return sentLine.parse({
+          ...sendStatus(row, sendDid(judged, row.run)),
+          action: row.action,
+          label: access.declared.get(row.action)?.label ?? inWords(row.action),
+          on:
+            row.entity_key === null
+              ? null
+              : {
+                  label: name?.label ?? HIDDEN_ROW,
+                  visible: name?.seen === true && name.label !== HIDDEN_ROW,
+                },
+          ...(everyone && {
+            who: {
+              kind: row.requested_by_kind,
+              name:
+                row.requested_by_kind === "service_account"
+                  ? row.requested_by
+                  : nameFor(principal, row.requested_by_name),
+            },
+          }),
+          ...(message && { message }),
+          opens,
+        });
+      }),
+      next_cursor:
+        found.length > limit && last !== undefined
+          ? Buffer.from(`${last.at}|${last.id}`).toString("base64url")
+          : null,
+    };
+  }
+
+  return async (
+    principal: Principal,
+    requestId: string,
+    query: z.output<typeof sentQuery>,
+  ): Promise<SentAnswer> => {
+    const record = async (
+      decision: "allow" | "deny",
+      status: string,
+      rows?: number,
+    ) => {
+      try {
+        await audit.record({
+          principal,
+          requestId,
+          resource: {
+            kind: "action",
+            id: query.everyone ? "sent:everyone" : "sent:mine",
+          },
+          action: "status",
+          decision,
+          status,
+          ...(rows !== undefined && { rows }),
+        });
+      } catch (cause) {
+        throw unavailable(cause);
+      }
+    };
+    let answer: SentAnswer | undefined;
+    try {
+      if (!query.everyone || (await mayReadEveryones(principal)))
+        answer = await page(principal, requestId, query);
+    } catch (cause) {
+      logger.error("Sent list failed", {
+        request_id: requestId,
+        error: cause instanceof Error ? cause.name : typeof cause,
+      });
+      await record("deny", "unavailable");
+      throw unavailable(cause);
+    }
+    if (answer === undefined) {
+      await record("deny", "forbidden");
+      throw forbidden();
+    }
+    await record("allow", "ok", answer.sends.length);
+    return answer;
+  };
+}
+
+const forbidden = () =>
+  new ServiceError(
+    403,
+    "forbidden",
+    "Only an administrator sees what everyone sent.",
+    undefined,
+    {
+      field: "everyone",
+      value: "true",
+      rule: "admin/read_audit, the admin role and a person's own sign-in",
+      suggestion: "Leave everyone out to list your own sends.",
+    },
+  );

@@ -62,6 +62,7 @@ export const SPA_PATHS: readonly string[] = [
   "/apps/*",
   "/book/*",
   "/guides",
+  "/sent",
   "/settings/*",
   "/admin/*",
 ];
@@ -72,6 +73,8 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
   "/catalog/*": "catalog",
   "/search": "search",
   "/inbox": "inbox",
+  // What the actions on the pages sent.
+  "/sent": "pages",
   "/goals": "goals",
   "/saved": "saved",
   "/questions/*": "questions",

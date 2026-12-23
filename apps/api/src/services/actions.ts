@@ -28,6 +28,7 @@ import {
 import type { ActionLimits } from "./action-limits-shown.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
+import { createSentList } from "./action-sent.js";
 import { randomUUID } from "node:crypto";
 import { invalidName } from "./audit-name.js";
 import {
@@ -1469,6 +1470,17 @@ export function createActionService({
       queries,
       tagPolicies,
       maskingKey,
+    }),
+    /** What was sent, the caller's own or everyone's (action-sent.ts). */
+    sent: createSentList({
+      actions,
+      connections,
+      pool,
+      logger,
+      authorizer,
+      catalog,
+      audit,
+      queries,
     }),
     async run(
       principal: Principal,

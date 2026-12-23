@@ -15,7 +15,8 @@ export function requireOAuthGrant(
   }: {
     write?: boolean;
     curation?: boolean;
-    baseUrl: URL;
+    /** Named in the refusal of a write. */
+    baseUrl?: URL;
     area?: "access" | "curation" | "owners" | "titles";
   },
 ): void {
@@ -37,7 +38,7 @@ export function requireOAuthGrant(
         field: "scope",
         value: principal.scopes?.join(" ") ?? "",
         rule: `${label} changes require access:write`,
-        suggestion: `mb login --scopes access:write --url ${baseUrl.origin}`,
+        suggestion: `mb login --scopes access:write${baseUrl ? ` --url ${baseUrl.origin}` : ""}`,
       },
     );
   if (

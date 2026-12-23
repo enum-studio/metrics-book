@@ -1225,6 +1225,11 @@ export function createPageService({
               apps: opened.map((each) => shellApp(each, principal, linked)),
             }),
             ...(chosen !== undefined && { parts: chosen }),
+            ...(options.apps === true &&
+              principal.kind === "person" &&
+              pages.actions.some(({ target }) => !("records" in target)) && {
+                sends: true as const,
+              }),
           },
           // The goals entry and an app's are navigation, not a page read:
           // leave them out.

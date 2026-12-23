@@ -64,6 +64,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/action-sends": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List what was sent
+     * @description What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says that they can no longer see it, and the key is nowhere in the answer. It is null for an action that starts from no row. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page.
+     */
+    get: operations["list_action_sends"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/actions/sends/{id}": {
     parameters: {
       query?: never;
@@ -73,7 +93,7 @@ export interface paths {
     };
     /**
      * Get the status of an action send
-     * @description Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended, and for a handler's done run once its record is gone, after 24 hours; a refusal, and a service that was not reached, then read `unknown`. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write`, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`.
+     * @description Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended. It is kept with the send, so it reads the same after 24 hours, when the record of the calls is gone. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write`, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`.
      */
     get: operations["get_action_send"];
     put?: never;
@@ -5075,6 +5095,163 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["ImpersonationUnavailableRefusal"]
             | components["schemas"]["ImpersonationAuditRefusal"];
+        };
+      };
+    };
+  };
+  list_action_sends: {
+    parameters: {
+      query?: {
+        /** @description true for what everyone sent, administrators only. */
+        everyone?: boolean;
+        limit?: number;
+        /** @description The next_cursor of the page before. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            next_cursor: string | null;
+            sends: {
+              action: string;
+              advice: string | null;
+              effect: ("none" | "part" | "all" | "unknown") | null;
+              finished_at: string | null;
+              label: string;
+              message?: string;
+              on: {
+                label: string;
+                visible: boolean;
+              } | null;
+              opens: boolean;
+              reason:
+                | (
+                    | "grant_expired"
+                    | "access_changed"
+                    | "connection_changed"
+                    | "destination_refused"
+                    | "destination_unavailable"
+                    | "request_refused"
+                    | "response_too_large"
+                    | "sender_failed"
+                    | "answer_refused"
+                    | "token_refused"
+                    | "token_changes"
+                    | "handler_failed"
+                  )
+                | null;
+              requested_at: string;
+              send_id: string;
+              started_at: string | null;
+              /** @enum {string} */
+              status: "pending" | "sending" | "done" | "failed" | "unknown";
+              who?: {
+                /** @enum {string} */
+                kind: "person" | "service_account";
+                name: string | null;
+              };
+            }[];
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
         };
       };
     };
@@ -30820,6 +30997,8 @@ export interface operations {
                     };
               };
             };
+            /** @constant */
+            sends?: true;
             team_names?: {
               [key: string]: string;
             };

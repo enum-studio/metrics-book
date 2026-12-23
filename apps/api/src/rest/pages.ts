@@ -280,6 +280,8 @@ const shellAnswer = z.object({
   apps: z.array(shellProjectApp).optional(),
   /** shell.yml `parts`. Left out when the project chose nothing this person may have. */
   parts: shellPartsAnswer.optional(),
+  /** The project has an action that sends to a service, so a person has a list of what they sent. */
+  sends: z.literal(true).optional(),
 });
 /** How long a browser tab may show an answer again, and what ends it. */
 const cacheAnswer = z.object({
