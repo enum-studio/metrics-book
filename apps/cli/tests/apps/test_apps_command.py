@@ -1,0 +1,127 @@
+"""mb apps: list and show read apps/<name>.yml, and say what is not served yet."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from metrics_book.cli import app
+from metrics_book.output import codes
+from metrics_book.project import FORMAT
+
+APP: dict[str, Any] = {
+    "label": "Purchasing",
+    "owner": "supply@example.com",
+    "contract": "trial-1",
+    "origin": "https://purchasing.example.com",
+    "permissions": {
+        "see_orders": {"label": "See purchase orders", "roles": ["viewer"]},
+        "edit_orders": {
+            "label": "Create and change purchase orders",
+            "roles": ["buyer"],
+            "writes": True,
+        },
+        "configure": {"label": "Change the settings"},
+    },
+    "screens": {
+        "orders": {
+            "label": "Purchase orders",
+            "path": "/orders",
+            "permission": "see_orders",
+        }
+    },
+    "reads": {
+        "stock": {
+            "permission": "see_orders",
+            "rows": "products.product_sku",
+            "metrics": ["stock_on_hand"],
+        }
+    },
+}
+
+
+@pytest.fixture
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    (tmp_path / "stack.yml").write_text(f"format: {FORMAT}\n")
+    (tmp_path / "apps").mkdir()
+    (tmp_path / "apps/purchasing.yml").write_text(yaml.safe_dump(APP, sort_keys=False))
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def run(*arguments: str, exit_code: int = 0) -> dict[str, Any]:
+    result = CliRunner().invoke(app, ["apps", *arguments, "--json"])
+    assert result.exit_code == exit_code, result.output
+    document: dict[str, Any] = json.loads(result.stdout)
+    return document
+
+
+def test_list_names_each_app_and_who_opens_it(root: Path) -> None:
+    [row] = run("list")["apps"]
+
+    assert row["name"] == "purchasing"
+    assert row["screens"] == ["orders"]
+    assert row["opened_by"] == ["buyer", "viewer"]
+    assert row["served"] is False
+    assert row["file"] == "apps/purchasing.yml"
+
+
+def test_list_without_apps_says_where_one_is_declared(root: Path) -> None:
+    (root / "apps/purchasing.yml").unlink()
+
+    assert run("list")["apps"] == []
+    text = CliRunner().invoke(app, ["apps", "list"]).stdout
+    assert "apps/<name>.yml" in text
+
+
+def test_show_says_who_can_do_what_and_that_nothing_is_served(root: Path) -> None:
+    (root / "shell.yml").write_text(
+        yaml.safe_dump(
+            {
+                "groups": [
+                    {
+                        "name": "Supply",
+                        "pages": [
+                            {"app": "purchasing", "screen": "orders"},
+                            {"app": "goals"},
+                        ],
+                    }
+                ]
+            }
+        )
+    )
+
+    document = run("show", "purchasing")
+    assert document["not_served"] == ["screens", "reads"]
+    assert document["served"] is False
+    assert document["sidebar"] == [{"group": "Supply", "screen": "orders"}]
+    assert document["app"]["permissions"]["configure"]["roles"] == []
+
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    assert (
+        "Create and change purchase orders (changes something): buyer  [edit_orders]"
+        in text
+    )
+    assert "Change the settings: nobody  [configure]" in text
+    assert "Governed numbers it may read (not served yet):" in text
+
+
+def test_show_refuses_an_unknown_app_with_the_nearest(root: Path) -> None:
+    [refusal] = run("show", "purchase", exit_code=1)["refusals"]
+
+    assert refusal["code"] == codes.APPS_NOT_FOUND
+    assert refusal["value"] == "purchase"
+    assert "purchasing" in refusal["suggestion"]
+
+
+def test_a_file_outside_the_schema_is_refused_by_both(root: Path) -> None:
+    (root / "apps/purchasing.yml").write_text(yaml.safe_dump({**APP, "owner": "me"}))
+
+    for arguments in (("list",), ("show", "purchasing")):
+        [refusal] = run(*arguments, exit_code=1)["refusals"]
+        assert refusal["code"] == codes.APPS_INVALID
+        assert refusal["field"] == "apps/purchasing.yml:owner"
+        assert refusal["suggestion"]

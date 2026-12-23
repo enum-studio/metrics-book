@@ -66,6 +66,14 @@ records/*.yml/*
 connections/**
 !connections/*.yml
 connections/*.yml/*
+!apps
+apps/**
+!apps/*.yml
+apps/*.yml/*
+!handlers
+handlers/**
+!handlers/*.py
+handlers/*.py/*
 !alerts
 alerts/**
 !alerts/*.yml

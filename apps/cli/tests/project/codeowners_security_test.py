@@ -98,6 +98,8 @@ def test_first_existing_and_future_coverage(tmp_path: Path, location: str) -> No
         "actions/",
         "records/",
         "connections/",
+        "apps/",
+        "handlers/",
         "alerts/",
         "goals/",
         ".github/CODEOWNERS",

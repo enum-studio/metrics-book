@@ -193,6 +193,8 @@ def test_semantic_directories_cannot_expand_the_allowlist(
         "actions/note.yml",
         "records/note.yml",
         "connections/crm.yml",
+        "apps/purchasing.yml",
+        "handlers/publish_product.py",
         "alerts/up.yml",
         "semantic/areas/sales.yml",
     ],
@@ -239,7 +241,8 @@ def test_only_current_top_level_javascript_blocks_change_digest(
 
 
 @pytest.mark.parametrize(
-    "root", ["pages", "blocks", "actions", "records", "connections", "alerts", "goals"]
+    "root",
+    ["pages", "blocks", "actions", "records", "connections", "apps", "alerts", "goals"],
 )
 @pytest.mark.parametrize("name", [".gitkeep", "notes.md", "binary.bin", "script.py"])
 def test_non_definition_files_never_enter_the_jobs_digest(
@@ -264,6 +267,10 @@ def test_non_definition_files_never_enter_the_jobs_digest(
         "actions/nested/note.yml",
         "records/nested/note.yml",
         "connections/nested/crm.yml",
+        "apps/nested/purchasing.yml",
+        "apps/purchasing.yaml",
+        "handlers/nested/publish_product.py",
+        "handlers/publish_product.sh",
         "alerts/nested/up.yml",
         "goals/x.yml/child.yml",
     ],

@@ -497,8 +497,15 @@ def test_a_file_the_template_shares_with_the_project_is_compared(
 
 
 def test_a_definition_file_the_sample_lacks_is_refused(sample_project: Path) -> None:
-    relatives = {"conventions.yml", "syncs.yml", "access/apps.yml"}
+    relatives = {
+        "conventions.yml",
+        "syncs.yml",
+        "access/apps.yml",
+        "apps/purchasing.yml",
+        "handlers/publish_product.py",
+    }
     for relative in relatives:
+        (sample_project / relative).parent.mkdir(exist_ok=True)
         (sample_project / relative).write_text("{}\n")
     assert {(f["field"], f["value"]) for f in check_root(sample_project)} == {
         (relative, "extra") for relative in relatives

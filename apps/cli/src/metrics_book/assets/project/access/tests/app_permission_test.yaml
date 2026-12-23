@@ -1,0 +1,121 @@
+name: AppPermissions
+description: A permission of an app is held by the roles its file gives it. Admin is not exempt.
+principals:
+  buyer:
+    id: buyer
+    roles: [viewer, buyer]
+    attr: { principal_kind: person }
+  buyer_service:
+    id: buyer_service
+    roles: [buyer]
+    attr: { principal_kind: service_account }
+  buyer_without_kind:
+    id: buyer_without_kind
+    roles: [buyer]
+resources:
+  edit_orders:
+    kind: app_permission
+    id: purchasing.edit_orders
+    attr:
+      {
+        app: purchasing,
+        permission: edit_orders,
+        roles: [buyer],
+        writes: true,
+        sensitive: false,
+      }
+  see_cost:
+    kind: app_permission
+    id: purchasing.see_cost
+    attr:
+      {
+        app: purchasing,
+        permission: see_cost,
+        roles: [finance_lead],
+        writes: false,
+        sensitive: true,
+      }
+  given_to_admin:
+    kind: app_permission
+    id: purchasing.configure
+    attr: { app: purchasing, permission: configure, roles: [admin] }
+  string_roles:
+    kind: app_permission
+    id: purchasing.string_roles
+    attr: { app: purchasing, permission: string_roles, roles: buyer }
+  map_roles:
+    kind: app_permission
+    id: purchasing.map_roles
+    attr: { app: purchasing, permission: map_roles, roles: { buyer: true } }
+  null_roles:
+    kind: app_permission
+    id: purchasing.null_roles
+    attr: { app: purchasing, permission: null_roles, roles: null }
+  empty_roles:
+    kind: app_permission
+    id: purchasing.empty_roles
+    attr: { app: purchasing, permission: empty_roles, roles: [] }
+  no_roles:
+    kind: app_permission
+    id: purchasing.no_roles
+    attr: { app: purchasing, permission: no_roles }
+tests:
+  - name: A person with a role the permission names holds it, and nobody else does
+    input:
+      principals:
+        [
+          buyer,
+          buyer_service,
+          buyer_without_kind,
+          admin,
+          admin_service,
+          viewer,
+          stranger,
+        ]
+      resources: [edit_orders]
+      actions: [hold]
+    expected:
+      - principals: [buyer]
+        resources: [edit_orders]
+        actions:
+          hold: EFFECT_ALLOW
+      - principals:
+          [
+            buyer_service,
+            buyer_without_kind,
+            admin,
+            admin_service,
+            viewer,
+            stranger,
+          ]
+        resources: [edit_orders]
+        actions:
+          hold: EFFECT_DENY
+  - name: An administrator holds a permission only where the file names admin
+    input:
+      principals: [admin, admin_service, buyer]
+      resources: [see_cost, given_to_admin]
+      actions: [hold]
+    expected:
+      - principals: [admin]
+        resources: [given_to_admin]
+        actions:
+          hold: EFFECT_ALLOW
+      - principals: [admin]
+        resources: [see_cost]
+        actions:
+          hold: EFFECT_DENY
+      - principals: [admin_service, buyer]
+        resources: [see_cost, given_to_admin]
+        actions:
+          hold: EFFECT_DENY
+  - name: Roles that are missing, empty or not a list are held by no one, admin included
+    input:
+      principals: [buyer, admin, viewer]
+      resources: [string_roles, map_roles, null_roles, empty_roles, no_roles]
+      actions: [hold]
+    expected:
+      - principals: [buyer, admin, viewer]
+        resources: [string_roles, map_roles, null_roles, empty_roles, no_roles]
+        actions:
+          hold: EFFECT_DENY

@@ -10,6 +10,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **To upgrade**
 
 1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
+2. If a sync in `syncs.yml` relies on reviewed ownership, add an owner for `/apps/` and `/handlers/` to `CODEOWNERS`, also when the project has neither folder. Both now count as definitions, and a sync refuses a path without an owner.
+3. To declare an app in `apps/`, add owners for `/apps/`, `/handlers/`, `/actions/` and `/connections/` to `CODEOWNERS` and run `mb access policies sync`. A project without `apps/` and `handlers/` passes every check as before. One that keeps anything else in a folder of either name at its root must move it.
+
+**Added**
+
+- A project can declare an app with its own backend in `apps/<name>.yml`: its screens, what a person can do there and which roles may. `mb check` and `mb build` refuse a wrong file, `mb apps list` and `mb apps show` read it, and `mb help apps` explains every key. This version opens no app yet. [Apps with their own backend](/docs/guides/apps-with-a-backend/)
 
 **Security**
 

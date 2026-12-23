@@ -380,6 +380,8 @@ def test_unresolved_or_ambiguous_metric_refuses(
         "actions",
         "records",
         "connections",
+        "apps",
+        "handlers",
         "alerts",
         "palettes",
         "brand",

@@ -151,6 +151,19 @@ const guideAnchor = z
   .regex(/^[\p{Ll}\p{Lo}\p{N}]+(?:-[\p{Ll}\p{Lo}\p{N}]+)*$/u);
 /** The core features a guide may hang on: the api shows it only while the feature is on. */
 export const guideFeature = z.enum(["goals", "book"]);
+/** An app's name, or a name inside its file, as `mb check` holds them. */
+const appName = z.string().regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u);
+type ProjectAppEntry = { app: string; screen?: string | undefined };
+type ServedEntry =
+  | string
+  | { app: "goals" }
+  | {
+      page: string;
+      badge?: z.infer<typeof metric> | undefined;
+      icon?: string | undefined;
+    };
+const isServed = (entry: ServedEntry | ProjectAppEntry): entry is ServedEntry =>
+  typeof entry === "string" || !("app" in entry) || entry.app === "goals";
 const shell = z.strictObject({
   groups: z
     .array(
@@ -159,17 +172,27 @@ const shell = z.strictObject({
         teams: navigationTeams.optional(),
         /** The Metrics Book: at most one group, whose pages are the guides. */
         book: z.boolean().optional(),
-        pages: z.array(
-          z.union([
-            name,
-            z.strictObject({ app: z.literal("goals") }),
-            z.strictObject({
-              page: name,
-              badge: metric.optional(),
-              icon: name.optional(),
-            }),
-          ]),
-        ),
+        /**
+         * An app of the project (apps/<name>.yml) is read here and left out:
+         * nothing serves one yet, so no menu, search or export may name it.
+         */
+        pages: z
+          .array(
+            z.union([
+              name,
+              z.strictObject({ app: z.literal("goals") }),
+              z.strictObject({
+                page: name,
+                badge: metric.optional(),
+                icon: name.optional(),
+              }),
+              z.strictObject({
+                app: appName.refine((app) => app !== "goals"),
+                screen: appName.optional(),
+              }),
+            ]),
+          )
+          .transform((entries) => entries.filter(isServed)),
       }),
     )
     .refine(
@@ -897,6 +920,153 @@ const namedField = z.strictObject({
   tones: z.record(z.string(), z.enum(["bad", "watch", "fine"])).optional(),
   descriptions: z.record(z.string(), z.string()).optional(),
 });
+/** A path on an app's own origin; `mb check` holds its exact characters. */
+const appPath = z.string().regex(/^\/(?!\/)[^\\\s]*$/u);
+const appColumnType = z.enum([
+  "text",
+  "integer",
+  "decimal",
+  "bool",
+  "date",
+  "timestamp",
+]);
+const unmask = z.array(appName).min(1).optional();
+/**
+ * An app with its own backend, as mb build compiled apps/<name>.yml. Every
+ * permission carries its role list, so an empty one is held by nobody. Read
+ * and kept; nothing serves an app yet.
+ */
+export const projectApp = z
+  .strictObject({
+    name: appName,
+    label: name,
+    description: name.optional(),
+    owner: name,
+    contract: z.string().regex(/^(?:trial-)?[1-9][0-9]*$/u),
+    origin: z.url({ protocol: /^https$/ }),
+    service_account: name.optional(),
+    permissions: z.record(
+      appName,
+      z.strictObject({
+        label: name,
+        roles: z.array(name),
+        writes: z.boolean().optional(),
+        sensitive: z.boolean().optional(),
+      }),
+    ),
+    attributes: z.array(name).optional(),
+    screens: z.record(
+      appName,
+      z.strictObject({
+        label: name,
+        path: appPath,
+        icon: name.optional(),
+        permission: appName,
+      }),
+    ),
+    opens: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          permission: appName,
+          entity: name.optional(),
+          unmask,
+        }),
+      )
+      .optional(),
+    operations: z
+      .record(
+        appName,
+        z.strictObject({ path: appPath, object: appName, permission: appName }),
+      )
+      .optional(),
+    actions: z.array(name).optional(),
+    records: z.array(name).optional(),
+    links: z.array(name).optional(),
+    reads: z
+      .record(
+        appName,
+        z.strictObject({
+          permission: appName,
+          rows: name.optional(),
+          metrics: z.array(name).min(1),
+          filters: z.array(name).optional(),
+          unmask,
+        }),
+      )
+      .optional(),
+    provides: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          by: name.optional(),
+          permission: appName,
+          columns: z.record(
+            appName,
+            z.strictObject({
+              type: appColumnType,
+              label: name,
+              unit: name.optional(),
+            }),
+          ),
+          unmask,
+        }),
+      )
+      .optional(),
+    views: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          entity: name.optional(),
+          permission: appName,
+          takes: z.array(name).optional(),
+          unmask,
+        }),
+      )
+      .optional(),
+    feeds: z
+      .record(
+        appName,
+        z.strictObject({
+          path: appPath,
+          key: appName,
+          full: z.enum(["daily", "weekly", "monthly"]).optional(),
+          columns: z.record(
+            appName,
+            z.strictObject({
+              type: appColumnType,
+              description: name,
+              unit: name.optional(),
+              options: z.array(name).min(1).optional(),
+              policy_tags: z.array(appName).optional(),
+            }),
+          ),
+        }),
+      )
+      .optional(),
+    work: z
+      .record(appName, z.strictObject({ label: name, screen: appName }))
+      .optional(),
+  })
+  .refine(
+    (app) =>
+      [
+        app.screens,
+        app.opens,
+        app.operations,
+        app.reads,
+        app.provides,
+        app.views,
+      ].every((entries) =>
+        Object.values<{ permission: string }>(entries ?? {}).every(
+          ({ permission }) => Object.hasOwn(app.permissions, permission),
+        ),
+      ),
+    "An entry names a permission the app does not have",
+  );
 const catalog = z
   .strictObject({
     shell,
@@ -916,6 +1086,8 @@ const catalog = z
     alert_rules: z.array(alertRule),
     areas: z.array(catalogArea).optional(),
     goals: z.array(goalPlan).optional(),
+    /** The project's apps with their own backend; absent when it has none. */
+    apps: z.array(projectApp).optional(),
   })
   .refine(
     (value) =>
@@ -927,6 +1099,7 @@ const catalog = z
           value.connections,
           value.alert_rules,
           value.areas ?? [],
+          value.apps ?? [],
         ].map((entries) => entries.map((entry) => entry.name)),
       ].every((names) => new Set(names).size === names.length),
     "A definition is listed twice",

@@ -50,12 +50,43 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_required` | current |
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
+| `apps.contract_newer` | current |
+| `apps.feed_type_changed` | current |
+| `apps.feed_untagged_personal` | current |
+| `apps.invalid` | current |
+| `apps.masked_filter` | current |
 | `apps.name_repeated` | current |
+| `apps.name_taken` | current |
+| `apps.not_found` | current |
 | `apps.not_https` | current |
+| `apps.open_not_entity_key` | current |
+| `apps.origin_invalid` | current |
 | `apps.origin_not_bare` | current |
+| `apps.origin_not_https` | current |
+| `apps.origin_shared` | current |
+| `apps.owner_missing` | current |
+| `apps.permission_unheld` | current |
+| `apps.policies_outdated` | current |
 | `apps.redirect_invalid` | current |
 | `apps.scope_not_allowed` | current |
+| `apps.screen_unreachable` | current |
+| `apps.secret_missing` | current |
+| `apps.sensitive_for_everyone` | current |
+| `apps.service_account_shared` | current |
+| `apps.unknown_action` | current |
+| `apps.unknown_app` | current |
+| `apps.unknown_column` | current |
+| `apps.unknown_dimension` | current |
+| `apps.unknown_metric` | current |
+| `apps.unknown_page` | current |
+| `apps.unknown_permission` | current |
+| `apps.unknown_policy_tag` | current |
+| `apps.unknown_record_type` | current |
+| `apps.unknown_role` | current |
+| `apps.unknown_screen` | current |
+| `apps.unknown_service_account` | current |
 | `apps.wildcard` | current |
+| `apps.write_without_mark` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
@@ -1261,6 +1292,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: 31 codes added under `apps.` for `apps/<name>.yml`, an app with its
+  own backend, such as `apps.owner_missing`, `apps.name_taken`,
+  `apps.sensitive_for_everyone` and `apps.unknown_permission`.
+  `apps.unknown_role`, `apps.permission_unheld` and `apps.screen_unreachable` are
+  warnings. `apps.origin_not_bare` now also covers an app's `origin`.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.
