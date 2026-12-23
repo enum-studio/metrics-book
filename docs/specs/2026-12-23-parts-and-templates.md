@@ -12,7 +12,8 @@ and says where our best practices live so that they hold whoever draws.
 
 It belongs with [Apps and their contracts](2026-12-23-apps-and-their-contracts.md),
 because an app in the navigation makes the navigation matter more. Both land on
-`feature/apps`.
+`feature/apps`. [The overview](2026-12-23-apps-actions-parts-overview.md) says what must stay true and in which order
+this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
 review. Nothing here is built.
@@ -192,8 +193,9 @@ in our own page would run with the person's session, and that rule does not chan
 - **Its own document, with a tighter policy than a report's:** no script from a CDN, no
   `unsafe-eval`, no data call and no record call. A browser has one way out of such a
   frame that no policy closes, a WebRTC lookup, which [the reports
-  decision](../decisions/reports.md) measured. The file is reviewed with the project,
-  and the threat model names it.
+  decision](../decisions/reports.md) measured. The frame knows the
+  names and counts of private apps, so they could leave that way too. The file is reviewed
+  with the project, and the threat model names it.
 - **Speed.** The host keeps the space from the first paint, so nothing moves. A drawing
   has the drawn block's budgets, and the frame stays while the person moves around.
 
@@ -343,7 +345,7 @@ On `feature/apps`, beside the steps of the apps spec.
 |---|---|---|---|
 | **P1** | | The navigation object, app entries in `/shell`, `packages/parts/nav.yml` | an entry a person may not open is absent; a frontend's token, a demo visitor and viewing as someone get no app entry |
 | **P2** | P1 | Our navigation as the template `side` | pictures before and after are the same; the lint refuses another import |
-| **P3** | P2 | `parts:` with settings, `top` and `none`, `screen:` for front screens; `mb shell parts` | one case per refusal; four sizes, light and dark; a team's home |
+| **P3** | P2; the apps spec's B2 for an app's screen | `parts:` with settings, `top` and `none`, `screen:` for front screens; `mb shell parts` | one case per refusal; four sizes, light and dark; a team's home |
 | **P4** | P2, and the drawn blocks' `mb.tip` | A project's own drawing in its frame; `new`, `copy`, `preview` and the tests of D8 | a drawing with each fault is caught; a crash gives ours; no opening without a press; a change of person; an endless loop, find and link menus in Chrome, Firefox and Safari |
 
 The apps spec's B2 needs P1 alone, and adds its entries there. `/brand/app.css` is built

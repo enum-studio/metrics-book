@@ -19,15 +19,18 @@ to work. So this spec follows the rule of [the templates](2026-12-23-parts-and-t
 in a known place, with the same guarantees around it.**
 
 It widens D5 and D6 of [Apps and their contracts](2026-12-23-apps-and-their-contracts.md) and
-[Calling outside APIs from an action](../decisions/connections.md). Status: written for
-the maintainer's review. Nothing here is built, apart from what the text calls built.
+[Calling outside APIs from an action](../decisions/connections.md). [The overview](2026-12-23-apps-actions-parts-overview.md) says what must stay true and in which order
+this is built.
+
+Status: written for the maintainer's review. Nothing here is built, apart from what the text
+calls built.
 
 ## What is fixed, and what is the maker's
 
 | Fixed | The maker's |
 |---|---|
 | What the action does, its fields and its result, in `actions/<name>.yml` | which fields, which steps, the words |
-| Who may run it: decided by Cerbos, at the click and again before sending | the rule itself, in `access/policies/` |
+| Who may run it: decided by Cerbos at the click, and checked again before sending (R2) | the rule itself, in `access/policies/` |
 | Which services and which operations, in `connections/<name>.yml` | the calls, their order, the bodies, the waiting, the errors, in `handlers/<name>.py` |
 | Where a secret's name and value live: `secrets.yml` and `mb secrets` | how it is used, by a named method or `connections/<name>.py` |
 | The core makes every call: public address, TLS, no redirect | what a request looks like |
@@ -59,19 +62,26 @@ roles: [buyer]
 | `does:` | Starts from | What the core does for it |
 |---|---|---|
 | `create` | nothing; a table shows it above its rows | no row to check, so `within` holds a field to the values the person was given, as row rules do for a read |
-| `read` | a row, or nothing | no confirm; shows the answer, which may be a `table` of at most 1,000 rows; kept 24 hours, as every result |
+| `read` | a row, or nothing | may use only operations that read; shows the answer, which may be a `table` of at most 1,000 rows; kept 24 hours, as every result. No confirm from our own screens; from a drawing or an app's frame it asks, since what is typed leaves the stack |
 | `update` | a row | a field with `current: products.price` starts with today's value, and the confirm dialog shows "100 to 120" |
-| `delete` | a row | always asks first, and names what goes. `confirm: false` is refused |
+| `delete` | a row | always asks first, and names what goes. The api refuses one that does not carry the confirmation of those exact values, so the command line asks too |
 
-- **Left out, it is what the action does today:** a record is `create`, a `DELETE` operation
-  is `delete`, anything else is `update`. No project changes.
+- **Left out, the core works it out.** An action on a record creates, changes or hides,
+  and which one is known from each request. A `DELETE` operation is `delete`, anything else
+  is `update`. One thing changes for a project: a `DELETE` action without a confirm gets
+  one, and `mb upgrade` says so.
+- **`uses: [create_product, add_picture]`** lists the operations the handler may call for
+  this action, so a `read` cannot reach one that writes. An operation that reads by another
+  method than `GET`, as a GraphQL query does, says `reads: true` in the connection.
 - **`entity` may be left out for a `create` or a `read`** about something the warehouse does
-  not hold. Cerbos then decides alone.
+  not hold. No row rule can then help, so the action needs `within`, a `policy`, or
+  `unscoped: <why everyone with the role may>`. A result's columns take `policy_tags`, as a
+  feed's do.
 - **Two new kinds of field:** `list`, for several choices, and `row`, for picking a row of a
   dimension the person may read. `options_from` fills a choice from a `read` action, so a list
   of categories is the service's own.
-- **An update may meet another's change.** The handler gets the value the person saw beside
-  the new one, and can stop when the service has a third.
+- **An update may meet another's change.** The api reads that value itself, never from
+  the browser. The handler gets it beside the new one, and can stop when the service has a third.
 - **Several rows at once:** `rows: 50` lets a person tick up to 50 rows and confirm once.
   Each row has its own check, audit row and result, and one that fails stops no other.
 
@@ -125,18 +135,27 @@ resourcePolicy:
                     - expr: '"support_lead" in P.roles'
 ```
 
-- **Two questions.** `run` is asked first, of the shared policy: may this person use the
+- **Two questions.** The row is checked first, and one the person may not see answers as not
+  found. `run` is asked, of the shared policy: may this person use the
   action at all? It decides whether the button is there. `submit` is asked of the action's own
   policy, with the values, before anything is queued. Both must say yes.
+- **Asked again before it is sent.** A send may wait up to ten minutes, and a handler longer.
+  For an action with `policy:` or `within`, the sender waits for a release: the api reads the
+  row again, asks `submit` again and gives a grant of 30 seconds. So an order that closed
+  meanwhile is not refunded. Every other action keeps the database's check of suspension
+  and roles, which now also compares the assigned values.
 - **So a policy can only narrow** what `roles:` gives, and a mistake in one file opens no
-  other action. `roles: everyone` is added, as a page's audience has it, for an action whose
+  other action. `roles: everyone` is added, for signed-in people
+  and never a service account, for an action whose
   policy does all the deciding, such as "only the owner of the row".
 - **Nothing changes for an action without `policy:`.** The shared `actions.yaml` stays the
-  project's to edit, as today.
+  project's to edit, as today. One that lacks the line for `everyone` is named by `mb check`,
+  with the line.
 - **A missing value refuses.** Cerbos runs with strict evaluation, so a rule about a column
   the person may not see says no.
-- **A refusal can say why.** A rule may carry an `output` sentence, "Over 1,000 needs a team
-  lead", and the person sees it. Without one they see the standard words.
+- **A refusal can say why.** A rule may carry a fixed sentence as its `output`, "Over 1,000
+  needs a team lead", and the person sees it. A sentence built from values is refused by
+  `mb check`, since it could tell what the person may not see.
 - **The same key works for an app's permission** (`policy:` under it), with the person, their
   assigned values and the app. The rows inside the app are its backend's to decide.
 
@@ -146,13 +165,27 @@ resourcePolicy:
   one refused.
 - `mb check` refuses a `policy:` without a test for both answers, a field or column a policy
   reads that `decide_on` does not list, and the reverse.
-- `mb actions can refund --role support --field amount=1200 --row status=open` answers yes or
-  no and names the rule that decided, in the pinned Cerbos, with no stack running.
+- `mb actions can refund --role support --attr markets=DK --field amount=800 --row status=open
+  --row country=DK` answers yes or no in the pinned Cerbos, with no stack running. It names the
+  policy, and the rule when it has a `name` and an `output`. A missing value is said to be
+  missing, not refused.
 
 Policies change in git with a reviewer, as today. An agent proposes the rule and shows its
 tests. A person merges it.
 
-### R4. The usual rights, and where each goes
+### R4. What the core has to change for this
+
+- **The policy's version** goes with the question, and into the key of the answers the api
+  keeps for a few seconds. Today neither carries one.
+- **Cerbos writes every question it is asked to its log, values included.** With amounts,
+  row columns and an email in the question that is not acceptable. So its decision log goes
+  off, and `audit_event`, which holds every decision already, is the record. It names the
+  fields and the policy, not the values. [The access decision](../decisions/access.md) changes
+  with it.
+- **`email`, `via` and `asked_via` are set last,** so no assigned value of the same name can
+  replace them.
+
+### R5. The usual rights, and where each goes
 
 | The right | Where it is written |
 |---|---|
@@ -160,7 +193,7 @@ tests. A person merges it.
 | Only in my markets, stores or brands | the row rules of the action's `entity`; `within` for something new; an app's `attributes` |
 | Only my own | a policy: `R.attr.row.owner_email == P.attr.email` |
 | Only in this state, or up to this amount | a policy, as in R2 |
-| Only people, or never from an assistant | a policy on `principal_kind` or `via`; `assistants: true` is needed for an assistant at all |
+| Only people, or never from an assistant | a policy on `principal_kind` or `asked_via`, which stays `assistant` when the person presses for one. `cli` may be a person or their agent, so it proves neither |
 | Somebody else must approve | an app; or a record that says "asked", and an action on it whose policy refuses the one who asked |
 | Most people should not see that it exists | `roles:`; an app's permission with `sensitive: true` |
 
@@ -190,10 +223,10 @@ right, never widen it.
 ```yaml
 # connections/shop.yml
 kind: http
-origin: https://example-shop.myshopify.com
+origin: https://shop.example.com
 auth:
   client_credentials:
-    url: https://example-shop.myshopify.com/admin/oauth/access_token
+    url: https://shop.example.com/admin/oauth/access_token
     client_id: CONNECTION__SHOP__CLIENT_ID
     client_secret: CONNECTION__SHOP__CLIENT_SECRET
     header: X-Shopify-Access-Token     # Authorization: Bearer when left out
@@ -207,7 +240,7 @@ auth:
 - **What services vary is a setting:** scope, audience, extra fields, the id and secret in
   the body or as Basic, and the name of the token and its lifetime in the answer.
 - **A token is kept in memory for one run,** and never stored, apart from S4. A 401 to a
-  token that has run out gets one new token and one more try, and only for a call that
+  token that has run out gets one new token and one more try, and only for an operation that
   reads. A call that writes is never repeated by the core.
 
 ### S2. Anything else is a script beside the connection
@@ -225,10 +258,12 @@ def sign(request, secrets, token):
     request.headers["X-Acme-Signature"] = my_signature(request.body, secrets["SECRET"])
 ```
 
-- **It runs in a process of its own,** with this connection's secrets and no others. It is
-  not the handler's process: a handler still holds no secret.
-- **It changes headers, query and body.** Never the host, the method or the path, which
-  are what the person was allowed to do.
+- **It runs as a user of its own, one script at a time,** with this connection's secrets and
+  no others, and no folder it can write that another reads. The sender and the handler run
+  as other users. A handler still holds no secret.
+- **It changes headers, query and body.** Never the host, the method or the path, which are
+  what the person was allowed to do. The headers a connection may not set today, and those
+  that change the method, are refused after the script too.
 - **`call` reaches the connection's origin and the addresses in its `auth_origins`,**
   through the same guarded sender.
 - **It is trusted as a pipeline is.** A pipeline is project code that holds its source's
@@ -267,8 +302,13 @@ Services then differ in one thing:
   holds.
   - One run refreshes at a time, under a lock, and the new token is stored before it is
     used.
-  - It stays out of backups: a restored one would be dead.
-  - If the answer is lost on the way, or the service ends the grant, the connection says
+  - It stays out of backups: a restored one would be dead. A digest of the first token is
+    backed up, so a restored stack does not use that one again and make the service end
+    the grant. It asks for `authorize`.
+  - Each environment has a grant of its own, and the stored token is bound to its
+    connection's name.
+  - If the answer is lost on the way, the lock's database session drops, or the service ends
+    the grant, the connection says
     "Sign in again" in `mb connections list` and on the Operations screen, and its
     actions say so before the click.
   - A new value from `authorize` always replaces the stored one.
@@ -299,11 +339,14 @@ sets it with `mb secrets set`, and `mb secrets check` names one older than its
 - **Without a secret:** `tests/connections/acme.yml` gives made-up secrets and a fixed time,
   and says which request must leave. `mb connections test acme` runs it, and `mb check` does
   too. A script without a test fails, as a handler does.
-- **With the real one:** a connection may name one reading operation as its `check:`.
+- **With the real one:** a connection may name one operation that reads as its
+  `check:`.
   `mb connections check acme` signs in, makes that call and says what the service answered
-  in one line, with no value and no body. It runs under `mb secrets run`, which gives a
-  command the names it asks for once the person has approved it, or on the server after a
-  deploy.
+  in one line, with no value and no body. It
+  runs on the server after a deploy. On a person's machine it runs under `mb secrets run`, and
+  only when the connection and its script are the ones on the reviewed base branch:
+  otherwise an agent could run code of its own with a live secret (rule 14). `check` and
+  `authorize` join the commands an agent asks the person about.
 
 A refusal says which part failed: the secret is missing, the token was refused, the
 signature was refused, or the call was. An agent can act on each.
@@ -312,8 +355,8 @@ signature was refused, or the call was. An agent can act on each.
 
 | Code | When | Kind |
 |---|---|---|
-| `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused |
-| `actions.create_unscoped` | a `create` whose `entity` has row rules, with no `within` and no `policy` | refused, with the attribute |
+| `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused after `mb upgrade` |
+| `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
 | `connections.auth_unknown` | a method we lack | refused, with the nearest and `script` |
@@ -321,7 +364,7 @@ signature was refused, or the call was. An agent can act on each.
 | `connections.secret_undeclared` | a name that is not in `secrets.yml` | refused, with the lines to add |
 | `connections.token_url_unsafe` | a token address that is not `https`, or is one of the allowed operations | refused |
 | `connections.script_untested` | a script with no test | refused |
-| `connections.check_writes` | `check:` names an operation that is not `GET` | refused |
+| `connections.check_writes`, `actions.read_writes` | `check:` or a `read` uses an operation that is not `GET` or `reads: true` | refused |
 | `connections.key_in_address` | `query` is used | noted: such a key can end up in the service's own logs |
 
 ## Security
@@ -331,9 +374,11 @@ signature was refused, or the call was. An agent can act on each.
 | A new thing is made outside what the person was given | `within`, or a policy, and a check that asks for one |
 | A rule is written too wide | it can only narrow `roles:`, it has a test for a refusal, and `access/` has an owner |
 | A refusal tells what the person may not see | a masked column is missing from the question, and an action the person may not `run` answers as one that does not exist |
-| The values reach a log | the audit row names the fields and the rule that decided, not the values |
+| The values reach a log | Cerbos's decision log is off (R4); the audit row names the fields and the policy, not the values |
+| A `read` is used to send data out | it asks when a frame starts it, and uses only operations that read |
+| The rule was true at the click and is not now | a fresh decision before the send (R2) |
 | A handler learns a secret or a token | it runs in another process and is answered with the values taken out, also in encoded form |
-| A script sends its secret elsewhere | review, as for a pipeline; it holds one connection's secrets |
+| A script sends its secret elsewhere | review, as for a pipeline; it holds one connection's secrets; an unreviewed one never meets a live secret on an agent's machine (S6) |
 | A token address is used to reach something inside | the guarded sender: a public address, checked as it is dialled, no redirect |
 | The database is read by somebody | stored refresh tokens are encrypted, and the key is only in the lane that sends |
 | A changed connection sends a waiting action elsewhere | the send is bound to the connection's digest, which takes in the method, the token's address and the script |
@@ -345,10 +390,15 @@ On Track A of the apps spec, on `feature/apps`. Each gets a security review.
 
 | Step | Needs | What | Proof |
 |---|---|---|---|
-| **A1** | | with the handlers: `does`, creating without a row, `within`, `read` with a table, `query`, `client_credentials`, `jwt`, `session`, several connections, values with line breaks, `mb connections add`, `test`, `check`, `action.person` | each method against a fake service that checks it; a token on another host; a secret with line breaks through all three providers; no secret or token in an answer, a log or a handler |
-| **A3** | A2 | with the screens: `current`, `list`, `row`, `options_from`, several rows at once | one row that fails among many; a value changed since it was shown |
-| **A5** | A1 | `decide_on`, `policy`, `submit`, `roles: everyone`, `mb actions can` | a policy that would widen does not; a missing column refuses; an action without `policy:` decides as before |
-| **A4** | A1 | `script`, `client_certificate`, `aws`, sending a file on, `authorize`, `refresh_token` and its table | a script sees no other connection's secret and cannot change the host, method or path; two runs refreshing at once; a lost answer; a restore |
+| **A1** | | with the handlers: `uses`, `reads`, `query`, `client_credentials`, `jwt`, `session`, several connections, values with line breaks, `mb connections add`, `test`, `check`, `action.person` | each method against a fake service that checks it; a token on another host; a secret with line breaks through all three providers; no secret or token in an answer, a log or a handler, in any encoding |
+| **A2** | A1 | with the results: `does`, creating and reading without a row, `within`, `table` results, the api's check of a delete's confirmation | a migration, since a send needs a row's key today; a `read` cannot reach an operation that writes; an unscoped one is refused |
+| **A3** | A2 | with the screens: `current`, `list`, `row`, `options_from`, several rows at once | one row that fails among many; a value changed since it was shown; 50 rows against the limit on waiting sends |
+| **A4** | A1 | `script`, then `client_certificate` and `aws`, and sending a file on | a script sees no other connection's secret and cannot change the host, method or path |
+| **A5** | A2 | `decide_on`, `policy`, `submit`, the release before sending, `roles: everyone`, `mb actions can`, the decision log | no typed value, column or email in any container's log; a row, a role or a market changed between click and send; a missing column refuses; an action without `policy:` decides as before |
+| **A6** | A1 | `authorize`, `refresh_token` and its table | two runs refreshing at once; a lost answer; a dropped session; a restore; a second environment; no token in a real dump |
+
+The outbound calls of A1, A4 and A6 are named in `docs/security/agents.md` rule 4 as each
+lands.
 
 ## Acceptance
 
@@ -371,7 +421,7 @@ On Track A of the apps spec, on `feature/apps`. Each gets a security review.
 
 ## Decisions for the maintainer
 
-1. **The stack may store a refresh token that changes, encrypted** (S4). It is a third
+1. **The stack may store a refresh token that changes, encrypted** (S4, step A6). It is a third
    exception to rule 7. Recommended, because without it a whole class of services, most
    accounting systems among them, cannot be used from an action.
 2. **A project may write its own sign-in script** (S2). It gives project code one

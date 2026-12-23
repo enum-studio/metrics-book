@@ -14,6 +14,8 @@ and never built.
 
 The frame around the pages, and how a project draws its own navigation, are in [Every part of the screen has a contract and a
 template](2026-12-23-parts-and-templates.md). Both land on the same branch.
+[The overview](2026-12-23-apps-actions-parts-overview.md) says what must stay true and in which order
+this is built.
 
 Status: written for the maintainer's review, and changed after a general and a
 security review of the design. Nothing here is built.
@@ -205,6 +207,10 @@ without knowing its roles.
 - **Teams and single people** need nothing new. Roles already come from teams,
   sign-in rules and direct assignments, and Access shows where each came from.
 
+**Pausing.** An administrator can pause an app or a connection at once, in Access or with
+`mb`, under their own sign-in and with an audit row. It ends tokens, sends, feeds and work
+for it until somebody resumes it. It can only take away what git gives.
+
 Cerbos decides. Three resource kinds join the shipped policies: `app` (`open`),
 `app_permission` (`hold`) and `app_service` (`set_work`,
 `list_people`, `read`), the last for the app's own service account. A project without the new policy files denies
@@ -239,7 +245,7 @@ decides through Cerbos and signs:
 - **Signed with the token issuer's EdDSA key** and checked with the public keys
   at `/api/auth/jwks`, which are served today. No new secret, and no shared one.
 - **Bound to what is on the screen.** The request names the person and the origin
-  the shell is showing. The api refuses when either has changed, so a tab left open
+  the shell is showing, or the live part a page is asking for (D17). The api refuses when either has changed, so a tab left open
   cannot hand a new person's token to the last person's frame, or a token to an
   origin the project has left.
 - **Only a person's own browser session gets one.** A service account, an
@@ -311,7 +317,8 @@ confirm: true
   `roles:`, so a second action cannot open the same operation to more people.
 - **Only a person runs one.** A service account is refused.
 - **Checked twice.** At the click, through Cerbos. Again when the send is taken:
-  the database refuses it if the person is suspended, no longer holds the roles they
+  the
+  database refuses it if the person is suspended, no longer holds the roles they
   asked with, or has other attributes than those in the request. The check of roles
   arrives with a change now in review; step 7 adds the attributes. A send that waits longer than ten minutes expires.
 - **The request is signed** by the Standard Webhooks scheme, which connections
@@ -391,9 +398,9 @@ session, so row rules, masks, the audit row and the cache are the page read's ow
 - `mb check` compiles each read, so a renamed metric fails the project's check and
   not the app's screen. Lineage gains the app, so a metric's page says "Used by
   Purchasing".
-- The backend may ask the same route as its own service account, under that
-  account's access. A backend must do this for a number it acts on, since what
-  the browser hands it can be changed.
+- The backend may ask the same route, as its own service account or for the person (D18). A
+  backend must do this for a number it acts on, since what the browser hands it can be
+  changed.
 
 ### D8. Feeds: what happens in the app becomes data
 
@@ -497,14 +504,23 @@ starts from:
 ```
 
 - **How columns arrive.** The table is read first, as today. The page then asks the app's
-  backend for the keys it shows, at most 200 at a time, with the token of D3, and puts the
-  answer beside each row. The numbers never wait for the app. The browser asks, so the api
-  still calls nobody.
+  backend for the keys of the rows it shows, at most 200 at a time, and puts the answer beside
+  each row. The numbers never wait for the app. The browser asks, so the api still calls
+  nobody.
+- **With a token for that one thing.** Opening an app gives its page all the person's
+  permissions there. Looking at a page does not: the token holds the permission of that
+  live part alone.
+- **The app's backend must allow our address** to ask from a browser: our exact origin, the
+  check a browser makes first, and the `Authorization` header, never a cookie. The SDK does
+  it, and `mb apps verify` tests it.
 - **Matched by the row's key,** which `by` names. `mb check` refuses a column on a table whose
-  rows are something else.
-- **A drawing gets both in one object.** With `draw:`, the outside columns stand in the block's
-  data beside the metrics, with the same text, names and units, and a mark that says where
-  they came from. A script fetches nothing itself.
+  rows are something else. Without `by`, it is one figure for a tile. On an entity's page a
+  tile can take the open entity's key.
+- **Not for sorting, searching or filtering.** Only the rows on the screen have been asked
+  about, so the order would be wrong. A feed does that.
+- **A drawing gets both in one object.** With `draw:`, the live columns stand in the block's
+  data beside the metrics, for the rows it was given, up to 200, with the same text, names and
+  units, and a mark that says where they came from. A script fetches nothing itself.
 - **The two are never mistaken for each other.** An outside column carries the app's name and
   "live". It has no metric card, no total and no comparison, since nobody has defined those.
   To get them, give it back as a feed.
@@ -514,16 +530,85 @@ starts from:
   page holds at most three.
 - **Each side keeps its own access.** The metrics follow the person's rows and masks. The app
   decides on the token. Who lacks the app's permission sees the page without that part, and
-  one line that says what is left out. A key that is masked for the person is not sent.
+  one line that says what is left out. What is tagged does not leave without `unmask:`, as in
+  D7: not as a key, in a view's address, in `takes` or in `opens`.
 - **One side failing leaves the other.** "Purchasing isn't answering" stands in its column or
   block after 10 seconds, with Try again.
 - **Files, Present and assistants.** A PDF, a CSV, a scheduled message and `get_page` hold the
   governed part and say what is missing. A live answer has no place in a file that is read
   next week. Present shows it, since a person is there.
 - **A service with no app of ours,** such as the shop itself, fills the same columns from a
-  `read` action ([what an action can do](2026-12-23-what-an-action-can-do.md), C1), when the
-  person presses Look up. It goes through the queue, so it takes seconds and not
-  milliseconds.
+  `read` action ([what an action can do](2026-12-23-what-an-action-can-do.md), C1):
+  `{from_action: shop_stock, column: units}`. The action's result is a `table` with a column
+  named as the row's key. It gets the keys on the screen, at most 200, when the person
+  presses Look up. It goes through the queue, so it takes seconds and not milliseconds.
+
+### D18. Where the two meet, by scenario
+
+The two sides can meet in three places. Each is right for some jobs and wrong for others,
+and choosing the wrong one is the usual mistake:
+
+| They meet | Good for | Not for |
+|---|---|---|
+| **In the warehouse,** through a feed | sorting, filtering, totals, history, comparisons, alerts, files, assistants | what happened a minute ago |
+| **On the screen,** row by row or side by side | a live fact to look at beside a number | anything calculated over all rows |
+| **In the app's backend** | a decision that is saved, or a heavy calculation | a figure other pages should also show |
+
+Four questions choose, in this order:
+
+1. Will anybody sort, filter, total, compare, alert on or export it? **A feed.**
+2. Does something that is saved or sent rest on both? **The backend asks for the numbers.**
+3. Is it only to look at beside a number? **A live column or figure.**
+4. Does the outside part have a form or a drawing of its own? **A view; or the app's own screen
+   if that part leads.**
+
+| Scenario | Example | Best way | Why |
+|---|---|---|---|
+| A live fact beside a number | stock and sales, with what is on order now | live columns | nobody calculates with it, and the page works without it |
+| A list ranked by both | products that sell out before the next delivery | a feed and a metric; a live column may stand beside it | ranking needs every row, not the 50 on the screen |
+| A tool that suggests, and a person decides | a reorder screen | the app's screen with `mb.read`; its backend asks again when it saves | the screen can be changed in a browser, a saved order must not rest on it |
+| A heavy calculation | tonight's plan for 20,000 products | the backend reads as its service account, and gives the result back as a feed | no person waits, and the result becomes a metric |
+| Everything about one thing | one supplier: figures, open orders, messages | a page for the entity, with live columns and views of one or more apps | each part loads and fails alone |
+| Something started here | "approve", then its status | an action, and the live column asks again when the send ends | the person sees what became of the click |
+| Our number against theirs | sales here and in accounting | a feed, both sides on the same date | live against last night always differs, and the difference means nothing |
+| One outside figure | today's ad spend in the platform | `provides` without `by`: one figure in a tile | there is no row to match |
+| A choice that lives outside | the shop's categories in a form | `options_from` ([actions](2026-12-23-what-an-action-can-do.md), C1) | it is part of a form, not of a table |
+| A list that lives outside, with our numbers | open tickets, with each customer's sales | the app's screen or view, with `mb.read` by key | the app owns the rows; we add the figures |
+| An alert, a weekly message or an assistant | "tell me when an order is late" | a feed | nobody is there to ask a live backend |
+
+**Who asks whom.** No path makes the api call an outside backend.
+
+| Path | Asks | As |
+|---|---|---|
+| Live column, figure or view | the browser asks the app | the person, by the token of D3 |
+| `mb.read` in an app's page | the shell asks the api | the person |
+| The backend, when it saves for a person | the backend asks the api | **the person, through the backend** |
+| The backend, at night | the backend asks the api | its service account |
+| Feed | the jobs lane asks the app | the stack, by the feed's token |
+
+**Asking for a person.** Without the third line a backend has a poor choice: trust numbers
+that came through the browser, or read them as its service account and forget the person's
+row rules. So `POST /api/v1/apps/{name}/reads/{read}` also takes the service account's own
+credential with the person's token beside it. The answer is the person's, with their rows and
+masks, for a declared read alone. Both are needed, the token must be this app's and live, and
+the audit row names the person and the app. The SDK has it as
+`numbers.for(person).read("stock", keys)`.
+
+**What the person sees, whichever way it is:**
+
+- **Two times.** Governed numbers say through when, and a live part says when it was asked:
+  "Sales through yesterday", "Live 10:42".
+- **Numbers first.** The governed part never waits. A live column keeps its width while it
+  loads, so nothing moves.
+- **No false tools.** A live column has no sort arrow and no filter. The help and `mb check` say
+  to use a feed when an author asks for one.
+- **Asked again** when the person changes a filter or page, presses Refresh, or an action on
+  that row ends. An answer is kept for a minute, in that tab alone.
+- **Below 1024** a live column is one more line on the row's card, and a view takes the full
+  width.
+
+`mb help mixing` holds the four questions and the scenarios, so an agent picks the right one
+before it writes anything.
 
 The page's `connect-src` gains the origins of the apps that this person may open, as its
 `frame-src` does in D11. An answer is held to the declared columns and types, and its text is
@@ -703,6 +788,8 @@ orders" and not a diff of YAML.
 
 ### D16. The contract only grows
 
+- **A contract is a trial until two different apps have used it.** A trial may change in any
+  release, with an upgrade note. The rules below hold from then on.
 - `contract` is a whole number. A key, claim or call is never renamed, removed or
   given another meaning inside one. The hello, the token, the operation, the feed and
   the manifest all carry it.
@@ -762,8 +849,9 @@ It needs a security review for each phase, and a section in
 | An app imitates our sign-in or our dialog | no full screen, no moving the window, the app's name always in view, and sign-in never happens in a frame |
 | A forged, moved or repeated operation | a signature over the operation, the audience, the body, the id and the time, and a store of handled ids |
 | An assistant is talked into an action | `assistants: true`, a scope, and always the person's own press on the exact values |
+| A backend asks for a person who is not there | the person's token, at most 60 seconds old and made for that app, beside the service account's credential; declared reads only; both named in the audit row |
 | A page sends keys to an app | only to a declared origin, for a person who holds its permission, the keys on the screen, masked ones left out |
-| An app puts a false number beside a true one | the column names the app, has no metric card and enters no total |
+| An app puts a false number beside a true one | the column names the app, has no metric card and enters no total; keys nobody asked for are dropped |
 | A feed sends something unexpected | declared columns and types only, a guarded session, text never drawn as markup |
 
 New outbound paths: none from the api. The jobs lane reads feeds through the guarded
@@ -782,23 +870,24 @@ session cookie's name in the auth decision and the threat model.
 
 Everything lands on one branch, `feature/apps`. Each step is a pull request into
 that branch, reviewed and tested there. `main` is merged into it often. It reaches
-`main` once, when the acceptance below holds and the maintainer says so.
+`main` once, after round 2 of [the overview](2026-12-23-apps-actions-parts-overview.md), when
+the maintainer says so.
 
 Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 
 | Step | Needs | What | Mostly in | Proof |
 |---|---|---|---|---|
 | **A1** | | Handlers that finish in one run, `GET`, action tests, and the actions spec's first part | `stack/runner` sender and action lane, `project/connection_operations.py`, `mb actions test` | the two-process security tests; a handler run against a fake API that answers 200 with an error; the token never reaches a handler, a log or an answer, in any encoding |
-| **A2** | A1 | Waiting with `again`, results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `reads`; continue takes a new grant and is refused after a call with no answer; nothing of it in a backup |
+| **A2** | A1 | Create and read without a row, waiting with `again`, results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `reads`; continue takes a new grant and is refused after a call with no answer; nothing of it in a backup |
 | **A3** | A2 | The screens and `mb.sent`; an actions lane of its own | `apps/web` table drawer and HTML app bridge, `sync_worker.py` | web tests; an action is not queued behind a sync |
-| **A4** | A1 | The rest of the actions spec's sign-in: own scripts, certificates, accounts allowed in a browser | the sender, `mb connections`, a migration | in that spec |
-| **A5** | A1 | Fine rights: values and row columns to Cerbos, and a policy for one action | `services/actions.ts`, `access/`, `mb actions can` | in the actions spec |
-| **B1** | | `apps/`, its checks, owners and policies; permissions in Access; the rule on `sensitive` ones | `schemas`, `checks`, `upgrade`, `access-roles.ts` | one case per refusal; an older project denies and does not fail; a `sensitive` right gained through a role, a team or a sign-in rule |
+| **A4**, **A6** | A1 | The rest of the actions spec's sign-in: own scripts and certificates, then accounts allowed in a browser | the sender, `mb connections`, a migration | in that spec |
+| **A5** | A2 | Fine rights: values and row columns to Cerbos, a policy for one action, a fresh decision before sending | `services/actions.ts`, `access/`, `mb actions can` | in the actions spec |
+| **B1** | | `apps/`, its checks, owners and policies; pausing; permissions in Access, `policy:` on one once A5 is in; the rule on `sensitive` ones | `schemas`, `checks`, `upgrade`, `access-roles.ts` | one case per refusal; an older project denies and does not fail; a `sensitive` right gained through a role, a team or a sign-in rule |
 | **B2** | B1, P1 of the parts spec | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app, on another port either; a deployed stack refuses `--app`; a popup cannot move the shell in Chrome, Firefox and Safari |
 | **B3** | B2 | `@metrics-book/app`, the starter with a screen and a permission, `mb apps new`, `list`, `show`, `try`, `verify`, `preview` | `packages/app`, `examples/app-starter`, `commands/apps.py` | the starter passes `verify`; pictures at four sizes, light and dark |
 | **7** | A3, B3 | Operations and `mb.action`, with their own path to queue, take and follow a send; the starter gains one | a migration, both tracks | a forged, moved or repeated operation is refused, also after a restart; a role or attribute changed between click and send stops it |
-| **8** | B3 | Reads, `mb.read`, and lineage to the app | page planner, catalog | the same answer as a drawn table; masked unless declared; limits hold |
-| **8b** | 8 | Pages with both: `provides` in tables, tiles and drawings, and `views` as blocks | page schema and blocks, the frame | the page draws while the app hangs; a wrong type or key; a masked key is not sent; what a PDF, a CSV and `get_page` say |
+| **8** | B3 | Reads, `mb.read`, asking for a person, and lineage to the app | page planner, catalog | the same answer as a drawn table; masked unless declared; limits hold; either credential alone, an old token and another app's are refused |
+| **8b** | 8; A3 for Look up | Pages with both: `provides` in tables, tiles and drawings, `views` as blocks, `mb help mixing` | page schema and blocks, the frame | the page draws while the app hangs; a wrong type, key or size; a tagged key is not sent; a token of one live part opens nothing else; what a PDF, a CSV and `get_page` say |
 | **9** | B3 | Feeds; the starter gains one | `jobs/load.py` with dlt and a guarded session | a changed type keeps the last good load; a redirect, a private address and an address that changed after the check are refused; no answer in a log or a dlt table |
 | **10** | B3 | Work, people, counts in the navigation | a migration, inbox and delivery services | someone who left sees nothing and is sent nothing; the limits hold across delete and set; one app's account is refused on another |
 | **11** | 7, 10 | Assistants | `apps/api/src/mcp` | nothing runs without the flag, the scope and the press; two presses run it once |
