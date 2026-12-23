@@ -1,15 +1,17 @@
 """`mb apps verify`: a running app against its file in git, from this machine.
 
-It reads four public things and changes nothing: the app's manifest, the headers
-of its first screen, and what one of its protected addresses says to a request
-without a token and to tokens it must refuse. It holds no secret. The tokens are
-signed with a key made here and thrown away, so no app can take one by right.
+It changes nothing and reads: the app's manifest, the headers of its first
+screen, what one of its protected addresses says to a request without a token and
+to tokens it must refuse, and of each part under `provides` what it says to a
+browser's preflight and to a POST without a token. It holds no secret. The tokens
+are signed with a key made here and thrown away, so no app can take one by right.
 
-This is the CLI's one client for an address a project's file names. It sends GET
-alone, to one origin, follows no redirect, uses no proxy or credential of the
-environment, stops reading at MAX_BYTES, and gives an app DEADLINE_SECONDS for all
-of its answers together (docs/security/agents.md, rule 4). What the app sends is
-printed through _said alone."""
+This is the CLI's one client for an address a project's file names. It sends GET,
+and to a part's path OPTIONS and a POST that carries no credential and no keys, to
+one origin, follows no redirect, uses no proxy or credential of the environment,
+stops reading at MAX_BYTES, and gives an app DEADLINE_SECONDS for all of its
+answers together (docs/security/agents.md, rule 4). What the app sends is printed
+through _said alone."""
 
 import asyncio
 import base64
@@ -71,10 +73,11 @@ class Answer:
     status: int
     policies: tuple[str, ...]
     body: bytes
+    headers: Mapping[str, str]
 
 
 class AppClient:
-    """GET from one app and nowhere else."""
+    """Calls to one app and nowhere else."""
 
     def __init__(self, origin: str) -> None:
         self.origin = origin
@@ -89,12 +92,41 @@ class AppClient:
         self._ends = monotonic() + DEADLINE_SECONDS
 
     def get(self, path: str, token: str | None = None) -> Answer:
+        sent = {} if token is None else {"Authorization": f"Bearer {token}"}
+        return self._call("GET", path, sent)
+
+    def preflight(self, path: str, origin: str) -> Answer:
+        """What a browser asks before it lets a page at `origin` POST."""
+        return self._call(
+            "OPTIONS",
+            path,
+            {
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization, content-type",
+            },
+        )
+
+    def post_unsigned(self, path: str, origin: str, body: object) -> Answer:
+        """A POST with no token and no other credential."""
+        return self._call(
+            "POST",
+            path,
+            {"Origin": origin, "Content-Type": "application/json"},
+            json.dumps(body).encode(),
+        )
+
+    def _call(
+        self,
+        method: str,
+        path: str,
+        sent: Mapping[str, str],
+        content: bytes | None = None,
+    ) -> Answer:
         # Uncompressed, so MAX_BYTES bounds what is held and not only what is sent.
-        headers = {"Host": self._host, "Accept-Encoding": "identity"}
-        if token is not None:
-            headers["Authorization"] = f"Bearer {token}"
+        headers = {"Host": self._host, "Accept-Encoding": "identity", **sent}
         try:
-            return asyncio.run(self._read(path, headers))
+            return asyncio.run(self._read(method, path, headers, content))
         except TimeoutError as error:
             raise self._silent(
                 f"not all of it within {DEADLINE_SECONDS} seconds"
@@ -102,7 +134,13 @@ class AppClient:
         except httpx.HTTPError as error:
             raise self._silent(type(error).__name__) from error
 
-    async def _read(self, path: str, headers: Mapping[str, str]) -> Answer:
+    async def _read(
+        self,
+        method: str,
+        path: str,
+        headers: Mapping[str, str],
+        content: bytes | None,
+    ) -> Answer:
         async with (
             asyncio.timeout(self._ends - monotonic()),
             httpx.AsyncClient(
@@ -111,7 +149,9 @@ class AppClient:
                 trust_env=False,
                 timeout=TIMEOUT,
             ) as client,
-            client.stream("GET", self._base + path, headers=headers) as reply,
+            client.stream(
+                method, self._base + path, headers=headers, content=content
+            ) as reply,
         ):
             body = b""
             async for chunk in reply.aiter_raw():
@@ -123,6 +163,7 @@ class AppClient:
                 reply.status_code,
                 tuple(reply.headers.get_list("content-security-policy")),
                 body,
+                {name.lower(): value for name, value in reply.headers.items()},
             )
 
     def _silent(self, reason: str) -> RefusalError:
@@ -292,12 +333,82 @@ def _frame_check(answer: Answer, path: str, stack: str | None) -> Check:
     )
 
 
+def _words(value: str) -> set[str]:
+    return {each.strip().lower() for each in value.split(",") if each.strip()}
+
+
+def _preflight_check(answer: Answer, path: str, stack: str | None) -> Check:
+    """Whether a browser would let a page of the stack, and no other, POST."""
+    headers = answer.headers
+    allowed = headers.get("access-control-allow-origin", "")
+    wrong = [
+        what
+        for what, passed in (
+            (f"status {answer.status}", answer.status in (200, 204)),
+            (
+                f"Access-Control-Allow-Origin {_said(allowed or 'missing', 100)}",
+                allowed == stack
+                if stack is not None
+                else bare_origin(allowed) == allowed,
+            ),
+            (
+                "Access-Control-Allow-Methods lacks POST",
+                "post" in _words(headers.get("access-control-allow-methods", "")),
+            ),
+            (
+                "Access-Control-Allow-Headers lacks authorization or content-type",
+                _words(headers.get("access-control-allow-headers", ""))
+                >= {"authorization", "content-type"},
+            ),
+            (
+                "Access-Control-Allow-Credentials is sent",
+                "access-control-allow-credentials" not in headers,
+            ),
+            ("Vary lacks Origin", "origin" in _words(headers.get("vary", ""))),
+        )
+        if not passed
+    ]
+    return Check(
+        codes.APPS_MANIFEST_DIFFERS,
+        path,
+        "; ".join(wrong) or "allows the stack's origin",
+        "the part answers a browser's preflight for your Metrics Book's origin alone, "
+        "with no credentials",
+        not wrong,
+        "Answer OPTIONS as provides() of @metrics-book/app does, with "
+        f"Access-Control-Allow-Origin: {stack or 'https://metrics.example.com'}.",
+    )
+
+
+def _part_checks(client: AppClient, app: AppFile, stack: str | None) -> Iterator[Check]:
+    """Each part a page asks from a browser (provides)."""
+    origin = stack or ANY_STACK
+    body = {"contract": str(app.document["contract"]), "keys": []}
+    for part in app.document.get("provides", {}).values():
+        path = str(part["path"])
+        yield _preflight_check(client.preflight(path, origin), path, stack)
+        status = client.post_unsigned(path, origin, body).status
+        failed = status >= 500
+        yield Check(
+            codes.APPS_NOT_ANSWERING if failed else codes.APPS_TOKEN_ACCEPTED,
+            path,
+            f"POST with no token: {status}",
+            "the part answers 401 to a POST with no token",
+            status == 401,
+            "See the app's log."
+            if failed
+            else "Check the token before anything else: provides() of "
+            "@metrics-book/app does.",
+        )
+
+
 def verify_app(app: AppFile, origin: str, stack: str | None) -> list[Check]:
     client = AppClient(origin)
     manifest = _manifest(client)
     checks = list(_manifest_checks(app, manifest))
     screen = str(next(iter(app.document["screens"].values()))["path"])
     checks.append(_frame_check(client.get(screen), screen, stack))
+    checks.extend(_part_checks(client, app, stack))
     protected = manifest.get("protected")
     if (
         not isinstance(protected, str)

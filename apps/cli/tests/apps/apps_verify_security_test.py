@@ -51,9 +51,27 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+PART = "/metrics-book/provides/on_order"
+PROVIDES = f"""provides:
+  on_order:
+    path: {PART}
+    by: products.product_sku
+    permission: see_orders
+    columns:
+      units: {{ type: integer, label: On order }}
+"""
+CORS = {
+    "Access-Control-Allow-Origin": STACK,
+    "Access-Control-Allow-Methods": "POST",
+    "Access-Control-Allow-Headers": "authorization, content-type",
+    "Vary": "Origin",
+}
+
+
 @contextmanager
 def serving(
     answer: Callable[[str, str | None], Reply],
+    part: Callable[[str], Reply] | None = None,
 ) -> Iterator[tuple[str, list[Request]]]:
     """An app at its own port of this machine, and every request it was sent."""
     heard: list[Request] = []
@@ -62,12 +80,21 @@ def serving(
         def do_GET(self) -> None:
             sent = {name.lower(): value for name, value in self.headers.items()}
             heard.append((self.command, self.path, sent))
-            status, headers, body = answer(self.path, sent.get("authorization"))
+            self.rfile.read(int(sent.get("content-length", 0)))
+            status, headers, body = (
+                part(self.command)
+                if part is not None and self.path == PART
+                else answer(self.path, sent.get("authorization"))
+            )
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
+
+        # http.server dispatches by these names.
+        do_OPTIONS = do_GET  # noqa: N815
+        do_POST = do_GET  # noqa: N815
 
         def log_message(self, *_: object) -> None:
             pass
@@ -400,3 +427,66 @@ def test_it_calls_https_or_this_machine_and_never_repeats_a_login(url: str) -> N
     assert result.exit_code == 2, result.output
     assert codes.APPS_ORIGIN_INVALID in result.output
     assert "me:word" not in result.output
+
+
+def a_part(preflight: dict[str, str] = CORS, post: int = 401) -> Callable[[str], Reply]:
+    def answer(method: str) -> Reply:
+        return (204, preflight, b"") if method == "OPTIONS" else (post, {}, b"{}")
+
+    return answer
+
+
+def test_a_part_is_asked_as_a_browser_would_and_with_no_credential(
+    project: Path,
+) -> None:
+    (project / "apps/purchasing.yml").write_text(APP + PROVIDES)
+    with serving(an_app(), a_part()) as (url, heard):
+        done = verify(url, "--stack", STACK)
+
+    assert done["refusals"] == []
+    asked = [(method, sent) for method, path, sent in heard if path == PART]
+    assert [method for method, _ in asked] == ["OPTIONS", "POST"]
+    for _, sent in asked:
+        assert sent["origin"] == STACK
+        assert "authorization" not in sent
+        assert "cookie" not in sent
+
+
+@pytest.mark.parametrize(
+    "preflight",
+    [
+        {},
+        {**CORS, "Access-Control-Allow-Origin": "*"},
+        {**CORS, "Access-Control-Allow-Origin": "https://elsewhere.example.com"},
+        {**CORS, "Access-Control-Allow-Credentials": "true"},
+        {**CORS, "Access-Control-Allow-Methods": "GET"},
+        {**CORS, "Access-Control-Allow-Headers": "content-type"},
+        {name: value for name, value in CORS.items() if name != "Vary"},
+    ],
+)
+def test_a_preflight_that_lets_in_too_much_or_too_little_is_found(
+    project: Path, preflight: dict[str, str]
+) -> None:
+    (project / "apps/purchasing.yml").write_text(APP + PROVIDES)
+    with serving(an_app(), a_part(preflight)) as (url, _):
+        done = verify(url, "--stack", STACK, exit_code=1)
+
+    assert refused(done) == [(codes.APPS_MANIFEST_DIFFERS, PART)]
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (200, codes.APPS_TOKEN_ACCEPTED),
+        (404, codes.APPS_TOKEN_ACCEPTED),
+        (503, codes.APPS_NOT_ANSWERING),
+    ],
+)
+def test_a_part_that_answers_a_post_with_no_token_is_found(
+    project: Path, status: int, code: str
+) -> None:
+    (project / "apps/purchasing.yml").write_text(APP + PROVIDES)
+    with serving(an_app(), a_part(post=status)) as (url, _):
+        done = verify(url, "--stack", STACK, exit_code=1)
+
+    assert refused(done) == [(code, PART)]

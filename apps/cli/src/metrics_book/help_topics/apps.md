@@ -88,9 +88,10 @@ A screen can also be the front screen of a section, as
 
 What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
-the listed `records`; `mb.open` for the listed `links` that the person may see; and
+the listed `records`; `mb.open` for the listed `links` that the person may see;
+live columns on a page's table for `provides` (below); and
 `mb.can`, `mb.title`, `mb.path`, `mb.unsaved` and `mb.notice`. Not yet: `opens`,
-`operations`, `actions`, `provides`, `views`, `feeds`, `work`, and pausing an app.
+`operations`, `actions`, `views`, `feeds`, `work`, and pausing an app.
 
 ## Numbers in the app
 
@@ -141,6 +142,40 @@ for a person the header `metrics-book-person` with their token.
 - Over HTTP, `app_token_refused` means the token is old or of another app. Read with
   the one that came with the page's call, within its minute.
 
+## Live columns on a page
+
+A part under `provides` gives a table of a page columns the app answers live:
+
+```yaml
+provides:
+  on_order:
+    path: /metrics-book/provides/on_order
+    by: products.product_sku        # the table's `rows`
+    permission: see_orders
+    columns:
+      units: {type: integer, label: On order, unit: units}
+```
+
+```yaml
+# A page's table, after its own columns:
+      - {from: purchasing.on_order, column: units}
+```
+
+The page draws first. The person's browser then sends `POST <origin><path>` with
+`{"contract": "trial-1", "keys": [...]}`, the rows on the screen, 200 at most, and a
+token for that part alone, whose `use` is `part:on_order`. A masked or empty key is
+never sent. The app answers `{"rows": {"A-1": {"units": 3}}}` within 10 seconds, in
+512 KiB at most, each value `null` or of its column's type. `provides()` of
+`@metrics-book/app/server` does the preflight, the headers, the token and the keys:
+
+```ts
+const { provides } = metricsBook({ stack, origin });
+return provides(request, "on_order", async ({ person, keys }) => ({ "A-1": { units: 3 } }));
+```
+
+A live column has no sort, filter or total, and no file holds it: use a feed for
+those. See mb help mixing for when to use which.
+
 ## Build the app
 
 The package `@metrics-book/app` holds both halves, in TypeScript. npm does not have it
@@ -190,7 +225,8 @@ Three more things the app needs:
 
 A server in another language checks the token itself: EdDSA alone, the header type
 `mb-app+jwt`, the key by `kid` from `<Metrics Book>/api/auth/jwks`, `iss` your Metrics
-Book, `aud` the app's origin, `use` `app`, `contract` `trial-1`, and `exp` with at most
+Book, `aud` the app's origin, `use` `app` (`part:<name>` alone for a part under
+`provides`), `contract` `trial-1`, and `exp` with at most
 30 seconds of leeway. `@metrics-book/app/vectors.json` has tokens to accept and to
 refuse, to test that with. The guide at
 [Apps with their own backend](https://metricsbook.io/docs/guides/apps-with-a-backend/)
@@ -203,6 +239,7 @@ has the check in Python.
   address and that origin. The option is for that start alone.
 - `mb apps verify purchasing --stack https://metrics.example.com` asks a running app
   for its manifest, its `frame-ancestors` and a 401 to no token and to four wrong ones.
+  Each part under `provides` gets a browser's preflight and a POST with no token.
   With `--stack`, `frame-ancestors` names that address and no other site.
   Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
   shows that the app checks the signature. The audience and the time of a well signed

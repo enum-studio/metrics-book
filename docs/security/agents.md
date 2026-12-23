@@ -234,8 +234,9 @@ agent. It answers these, in writing, in the pull request:
     network or destination credential in API. See `threat_model.md` for each scope.
   - `mb apps verify` calls an app from the machine that runs the command, never from
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
-    that alone: GET, to the origin in `apps/<name>.yml` or `--url`, over https or to
-    this machine, no redirect, no proxy or credential of the environment, a bounded
+    that alone: GET, and for each part under `provides` one OPTIONS preflight and one
+    POST with no token and no keys, to the origin in `apps/<name>.yml` or `--url`,
+    over https or to this machine, no redirect, no proxy or credential of the environment, a bounded
     answer that is never unpacked, and one deadline for all of them. The tokens it
     sends are signed with a key made for the call. An app may be on a network only that
     machine reaches, so a private address is not refused.
