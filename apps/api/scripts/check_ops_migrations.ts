@@ -254,6 +254,7 @@ const tags = [
   "0155_action_limits",
   "0156_action_sends",
   "0157_action_release",
+  "0158_assigned_numbers",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

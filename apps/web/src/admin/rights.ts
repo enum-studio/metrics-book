@@ -1,5 +1,5 @@
 import { sentence } from "../shell/text";
-import type { AccessRoles, PersonAccess } from "./access";
+import type { AccessRoles, Attributes, PersonAccess } from "./access";
 import { admits } from "./access-forms";
 import {
   ADMIN,
@@ -60,7 +60,7 @@ export const isRight = (role: Role) => scopedOf(role) !== undefined;
  */
 export function extrasOf(
   roles: readonly Role[],
-  attributes: readonly Readonly<Record<string, readonly string[]>>[],
+  attributes: readonly Attributes[],
   domains: AccessRoles["restricted_domain_datasets"],
 ): string {
   const by = new Map<string, string[]>();
@@ -75,10 +75,18 @@ export function extrasOf(
         : right.verb;
     by.set(verb, [...(by.get(verb) ?? []), right.words(right.scope)]);
   }
-  const values = new Map<string, string[]>();
+  // As the database merges them: a list and a number of one name give no value.
+  const values = new Map<string, Attributes[string]>();
+  const mixed = new Set<string>();
   for (const each of attributes)
-    for (const [name, held] of Object.entries(each))
-      values.set(name, [...new Set([...(values.get(name) ?? []), ...held])]);
+    for (const [name, held] of Object.entries(each)) {
+      const before = values.get(name) ?? held;
+      if (typeof held === "number" && typeof before === "number")
+        values.set(name, Math.max(before, held));
+      else if (typeof held !== "number" && typeof before !== "number")
+        values.set(name, [...new Set([...before, ...held])]);
+      else mixed.add(name);
+    }
   return [
     ...[...by].map(([verb, scopes]) =>
       verb === SCOPED.target_folder.verb
@@ -86,7 +94,12 @@ export function extrasOf(
         : `${verb} ${named(scopes)}`,
     ),
     ...[...values].map(
-      ([name, held]) => `${sentence(name)}: ${named(held) || "none"}`,
+      ([name, held]) =>
+        `${sentence(name)}: ${
+          (!mixed.has(name) &&
+            (typeof held === "number" ? String(held) : named(held))) ||
+          "none"
+        }`,
     ),
   ].join(". ");
 }

@@ -302,11 +302,13 @@ export async function recentReaderShapes(
         typeof grant?.attributes === "object" && grant.attributes !== null
           ? grant.attributes
           : {},
-      ).map(([name, values]) => [
+      ).map(([name, held]) => [
         name,
-        Array.isArray(values)
-          ? values.filter((value): value is string => typeof value === "string")
-          : [],
+        typeof held === "number"
+          ? held
+          : Array.isArray(held)
+            ? held.filter((value): value is string => typeof value === "string")
+            : [],
       ]),
     );
     shapes.push({ roles, attributes });

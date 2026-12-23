@@ -6,7 +6,7 @@ import {
   type PageCatalog,
   type ProjectApp,
 } from "../access/page-catalog.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { AppStatement, AppToken } from "../auth/app-token.js";
 import { invalidName } from "./audit-name.js";
@@ -116,12 +116,15 @@ export async function openApps(
   });
 }
 
-/** The person's assigned values the app's file asks for; [] for one they have none of. */
+/**
+ * The person's assigned values the app's file asks for; [] for one they have none
+ * of. A number stays here: an app is told of lists of text alone.
+ */
 const attributesFor = (app: ProjectApp, principal: Principal) =>
   Object.fromEntries(
     (app.attributes ?? []).map((name) => [
       name,
-      [...(principal.attributes[name] ?? [])],
+      [...assignedTexts(principal.attributes, name)],
     ]),
   );
 

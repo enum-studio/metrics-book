@@ -174,7 +174,7 @@ triple-quoted string.
 | `R.attr.row.<dimension>` | the row's column, read as the person |
 | `R.attr.does` | `create`, `read`, `update` or `delete`. For a record, what this request does: hiding is `delete`, and setting a budget is `update`, since its period may hold one already |
 | `R.attr.name`, `roles`, `target_kind`, `entity`, `connection` | the action itself |
-| `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values |
+| `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values: a list of text, or one number |
 | `P.attr.principal_kind` | `person` or `service_account` |
 | `P.attr.email` | a person's address, only where their sign-in verified it |
 | `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli`, `assistant` or `api`. `cli` may be a person or their agent |
@@ -185,13 +185,34 @@ with `!has(...)`: a masked column and an untyped field look the same to a policy
 `!has(R.attr.row.status) || R.attr.row.status == "open"` says yes to everyone who may not see
 the status.
 
+**A limit may belong to the person.** An assigned value may be one number, so one rule
+serves everyone, with 1,000 for support and 5,000 for a lead:
+
+```yaml
+              - expr: R.attr.fields.amount <= P.attr.refund_limit
+```
+
+An admin gives it with the person's other values, in the file of
+`mb access assignments create --attributes limits.json`, and a service account has it under
+`attributes` in `access/service_accounts.yml`:
+
+```json
+{"markets": ["DK"], "refund_limit": 1000}
+```
+
+A test gives it to its principals: `attr: {principal_kind: person, refund_limit: 1000}`. Of
+several assignments the largest number counts. A name that is a number in one and a list in
+another has no value, so the rule refuses. A row rule and `within` read lists, and find
+nothing in a number.
+
 **A refusal can say why.** `output` is a fixed sentence, written as a CEL string: a quoted
 string inside quotes. The person gets it with `actions.refused` (403). A sentence built
 from values is refused by `mb check`, since it could tell what the person may not see.
 
 **Asked again before it is sent.** A send with `policy`, or with a field with `within`,
 waits until the api has asked again with the person's roles, their assigned values and the
-row as they are by then. If it is no longer allowed, the send fails as `access_changed`.
+row as they are by then. A limit that was lowered since the press ends it too, and a raised
+one does not. If it is no longer allowed, the send fails as `access_changed`.
 When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
 until the send is ten minutes old (`grant_expired`).
 An action without `policy` is decided as before.

@@ -9,7 +9,7 @@ import {
   type PageCatalog,
 } from "../access/page-catalog.js";
 import { decideTags } from "../access/policy-tags.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
 import type { DatasetCatalog } from "./query.js";
 import { matchedOwnerRoles, writeRecordTypeResource } from "./record-store.js";
@@ -634,9 +634,7 @@ export function createAccessRoles(deps: {
       row_limits: [...limits]
         .map(([attribute, datasets]) => ({
           attribute,
-          values: Object.hasOwn(person.attributes, attribute)
-            ? [...(person.attributes[attribute] ?? [])]
-            : [],
+          values: [...assignedTexts(person.attributes, attribute)],
           datasets: datasets.sort(),
         }))
         .sort((a, b) => (a.attribute < b.attribute ? -1 : 1)),

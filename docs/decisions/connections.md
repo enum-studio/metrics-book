@@ -242,7 +242,7 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
   Where the api takes longer than that, the younger send still leaves first, and under a
   steady queue of slow handlers the older one can run out its grant unsent.
 - **Every other action** keeps the check in the database: not suspended, and still every role
-  and assigned value of the press.
+  and assigned value of the press. A number that is lower now is lost; a higher one is not.
 
 What remains: the thirty seconds between the release and the send, and the time a handler
 runs after it. A send queued before a deployment that gives its action a policy leaves

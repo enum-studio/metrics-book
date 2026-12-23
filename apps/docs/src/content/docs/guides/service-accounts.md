@@ -14,7 +14,7 @@ A service account gives a script its own identity and roles. Declare it in `acce
   max_key_age_days: 90
 ```
 
-Use roles that your [access policies](/docs/guides/access-policies/) grant the needed datasets. `source_cidrs` can restrict the caller's source networks. The API resolves roles and attributes on every request. Removing the declaration stops its credentials on the first request after deployment.
+Use roles that your [access policies](/docs/guides/access-policies/) grant the needed datasets. An attribute is a list of text or one number, such as `attributes: {markets: [DK], refund_limit: 1000}`. `source_cidrs` can restrict the caller's source networks. The API resolves roles and attributes on every request. Removing the declaration stops its credentials on the first request after deployment.
 
 ## Prefer a key pair
 

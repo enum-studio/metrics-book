@@ -15,7 +15,7 @@ import {
   type CatalogAction,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import {
   actionKeyDimension,
   actionRowVisible,
@@ -104,7 +104,7 @@ function outsideWithin(
 ): ServiceError | null {
   for (const field of action.fields) {
     if (field.within === undefined) continue;
-    const held = principal.attributes[field.within] ?? [];
+    const held = assignedTexts(principal.attributes, field.within);
     const value = fields[field.name];
     if (typeof value === "string" && held.includes(value)) continue;
     return new ServiceError(

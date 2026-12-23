@@ -19,7 +19,7 @@ def change_file(
     *,
     field: str = "attributes",
     message: str = "Attributes must be a JSON object.",
-    suggestion: str = "Use a JSON object of string arrays.",
+    suggestion: str = "Use a JSON object whose values are string arrays or numbers.",
     allowed_keys: frozenset[str] | None = None,
 ) -> JsonObject:
     if path is None:

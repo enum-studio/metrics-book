@@ -28,8 +28,8 @@ the catalog, the sender and the api's half are built, so every kind of action an
 handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
 that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
-`submit`, the release before sending and the decision log turned off are built; numbers as
-assigned values, `totals`, the filter shown, `roles: everyone` and `mb actions can` are not.
+`submit`, the release before sending, the decision log turned off and numbers as assigned
+values are built; `totals`, the filter shown, `roles: everyone` and `mb actions can` are not.
 
 ## What is fixed, and what is the maker's
 
@@ -248,8 +248,9 @@ connector cannot have rules that differ by mistake, only where the policy says s
 
 **A limit may belong to the person.** An assigned value can be a number, so one rule serves
 everyone: `R.attr.fields.amount <= P.attr.refund_limit`, with 1,000 for support and 5,000 for a
-lead. Somebody without the value is refused. Assigned values are lists of text today; a number
-is added.
+lead. Somebody without the value is refused. An assigned value is a list of text or one number;
+of several numbers a person has, the largest counts
+([An assigned value may be a number](../decisions/access.md#an-assigned-value-may-be-a-number)).
 
 **How much in all.** Fifty refunds of 1,000 are 50,000, and an assistant that repeats itself
 does them in a minute. An action may name a running total:

@@ -1,6 +1,10 @@
 import type { MetricOwners } from "./metric-owners.js";
 import { isDeepStrictEqual } from "node:util";
-import { assignmentEvidence, grantShape } from "../access/database-access.js";
+import {
+  assignedValues,
+  assignmentEvidence,
+  grantShape,
+} from "../access/database-access.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import assignmentsSchema from "../access/schemas/assignments.schema.json" with { type: "json" };
 import { calculateJwkThumbprint, type JWK } from "jose";
@@ -54,7 +58,7 @@ const legacyEvidence = z.object({
   idp_group: z.string().nullable().default(null),
   provider: z.string().optional(),
   roles: z.array(z.string()),
-  attributes: z.record(z.string(), z.array(z.string())).default({}),
+  attributes: assignedValues.default({}),
 });
 
 export const accessTestBody = z.strictObject({
@@ -149,7 +153,7 @@ export const accessTestResult = z.object({
       revision: z.string().optional(),
       matcher: z.record(z.string(), z.string()),
       roles: z.array(z.string()),
-      attributes: z.record(z.string(), z.array(z.string())),
+      attributes: assignedValues,
       outcome: z.enum(["matches", "conditional", "no_match"]),
       requires: z.array(z.string()),
     }),

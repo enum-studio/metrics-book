@@ -12,6 +12,24 @@ export type Connection =
     }
   | { kind: "key_pair"; id: string; expiresAt: number };
 
+/**
+ * What a person or service account was given under a name: a list of text, or one
+ * number that a policy compares with, such as a refund limit.
+ */
+export type AssignedValue = string[] | number;
+
+/**
+ * The texts assigned under a name. A number is none, as a name nobody assigned is,
+ * so a row rule, `within` and an app's token never read one.
+ */
+export function assignedTexts(
+  attributes: Readonly<Record<string, AssignedValue>>,
+  name: string,
+): readonly string[] {
+  const value = Object.hasOwn(attributes, name) ? attributes[name] : undefined;
+  return Array.isArray(value) ? value : [];
+}
+
 /** Who is calling, and through which door. */
 export type Principal = {
   kind: "person" | "service_account" | "anonymous" | "channel";
@@ -20,7 +38,7 @@ export type Principal = {
   /** Resolved on every request, never kept in a token or session. */
   roles: string[];
   /** Assigned values used by Cerbos policies and declared semantic row rules. */
-  attributes: Record<string, string[]>;
+  attributes: Record<string, AssignedValue>;
   via:
     | "browser"
     | "mcp"

@@ -26,6 +26,12 @@ and [the security overview](https://metricsbook.io/docs/security/).
    Assignments are database state. Choose the smallest roles that meet the
    request. Keep identity-provider restrictions where required; an email address
    alone does not prove which provider asserted it.
+   An attribute is a list of text (`"markets": ["DK"]`) or one number
+   (`"refund_limit": 1000`) for a policy such as
+   `R.attr.fields.amount <= P.attr.refund_limit`. Of several assignments the
+   largest number counts, so give a number only where more means more. A name
+   that is a list in one and a number in another has no value. Row rules and
+   `within` read lists alone. Service accounts take the same two shapes.
    Add policy-test principals showing the new roles' allowed and refused actions.
 5. For a service account, edit `access/service_accounts.yml` with its name,
    owner, least-privilege roles, attributes, credential kinds and key age.
