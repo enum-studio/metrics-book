@@ -272,6 +272,9 @@ and add a line under Changes. Do not delete the row.
 | `actions.test_missing` | current |
 | `actions.test_not_run` | current |
 | `actions.total_invalid` | current |
+| `actions.unit_editable` | current |
+| `actions.unit_missing` | current |
+| `actions.unit_unknown` | current |
 | `actions.unknown` | current |
 | `actions.unknown_connection` | current |
 | `actions.unknown_dimension` | current |
@@ -1356,6 +1359,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-23: `actions.total_invalid` added for an action with running totals, and
   `actions.batch_unlimited`, a warning: a policy limits each budget, and no total limits
   the 400 that one request may send.
+- 2026-12-23: `actions.unit_missing` and `actions.unit_unknown` added: a number the policy of
+  an action decides on says what it counts. `actions.unit_editable` added, a warning: a role
+  of the action may also write the column that says it.
 - 2026-12-23: `actions.value_missing` and `actions.cerbos_unavailable` added for
   `mb actions can`: a value the answer rests on was not given, and the pinned Cerbos
   could not be asked. `access.policy_exists` and `access.policy_name` added for

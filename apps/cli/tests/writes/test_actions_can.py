@@ -535,3 +535,18 @@ def test_the_refund_example_answers_as_its_readme_says(example: Path, can: Can) 
         "paid_in_own_market_up_to_the_limit",
     )
     assert can("--role", "support_lead", *given, action="refund_order")[0] == 0
+
+
+def test_a_row_that_says_no_unit_is_refused_though_the_policy_allows_it(
+    refund: Path, can: Can
+) -> None:
+    edit(refund, ACTION, "unit: EUR", "unit: {column: country}")
+    guarded = 'P.id != "" || R.attr.row.country == ""'
+    edit(refund, POLICY, "R.attr.row.country in P.attr.markets", guarded)
+    given = ("--role", "support", "--row", "status=open", "--field", "amount=1")
+    _, no = can(*given, "--id", "u1", "--row", "country=")
+    assert (no["allowed"], codes(no)) == (False, ["actions.refused"])
+    assert "says nothing" in no["refusals"][0]["rule"]
+    _, yes = can(*given, "--id", "u1", "--row", "country= dk ")
+    assert yes["allowed"] is True
+    assert yes["questions"][1]["resource"]["attr"]["row"]["country"] == "DK"

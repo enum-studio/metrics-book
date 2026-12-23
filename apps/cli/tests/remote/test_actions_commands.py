@@ -382,3 +382,55 @@ def test_a_lost_answer_says_how_to_ask_again_without_a_second_send(
     press = server.bodies[0]["press_id"]
     assert (f"--press-id {press}" in suggestion) is repeatable
     assert (suggestion == "Look again.") is not repeatable
+
+
+LIMITS = {
+    "action": "refund",
+    "allowed": True,
+    "limits": [
+        {"subject": "fields.amount", "op": "<=", "value": 1000, "unit": "EUR"},
+    ],
+    "more_rules": True,
+    "fields": [],
+    "text": "amount at most 1,000 EUR; \x1b[31mmore rules apply",
+}
+
+
+def test_show_prints_what_the_api_says_you_may_do(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+
+    asked: list[tuple[str, object]] = []
+
+    def call(operation_id: str, **request: object) -> object:
+        asked.append((operation_id, request))
+        return SimpleNamespace(status_code=200, data=LIMITS, request_id=None)
+
+    monkeypatch.setattr(
+        actions, "remote_client", lambda url: SimpleNamespace(call=call)
+    )
+    given = ["actions", "show", "refund", "--entity-key", "1001"]
+    shown = CliRunner().invoke(app, given)
+    assert shown.exit_code == 0
+    # Whatever a row holds, it cannot steer the terminal.
+    assert shown.stdout == "amount at most 1,000 EUR; [31mmore rules apply\n"
+    document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
+    assert document["data"] == LIMITS
+    request = {"path_parameters": {"name": "refund"}}
+    assert (
+        asked
+        == [("get_action_limits", {**request, "parameters": {"entity_key": "1001"}})]
+        * 2
+    )
+
+
+def test_show_needs_a_sign_in_and_no_grant() -> None:
+    url = "https://metrics.example.com"
+    result = CliRunner().invoke(
+        app, ["actions", "show", "refund", "--url", url, "--json"]
+    )
+    assert result.exit_code == 1, result.stdout
+    assert json.loads(result.stdout)["refusals"][0]["code"] == "auth.missing"

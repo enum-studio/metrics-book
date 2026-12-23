@@ -124,7 +124,7 @@ const deps = {
     metricNotes: unreachable,
     history: unreachable,
   },
-  actionService: { run: unreachable, status: unreachable },
+  actionService: { run: unreachable, limits: unreachable, status: unreachable },
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
   pagePreviews: {
     get: unreachable,

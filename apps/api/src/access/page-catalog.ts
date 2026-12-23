@@ -1196,6 +1196,11 @@ const declaredAction = action.extend({
     field.extend({
       /** The assigned value that must hold what is typed. */
       within: snakeName.optional(),
+      /**
+       * What a number counts: a word or a currency, or the column under
+       * `decide_on.row` that says it for each row.
+       */
+      unit: z.union([name, z.strictObject({ column: snakeName })]).optional(),
     }),
   ),
   does: z.enum(["create", "read", "delete"]).optional(),
@@ -1348,7 +1353,16 @@ const catalog = z
               new Set(row.map((each) => each.split(".")[1])).size ===
                 row.length)
           );
-        }, "decide_on names columns of the row the action starts from, each once"),
+        }, "decide_on names columns of the row the action starts from, each once")
+        .refine(({ decide_on, fields }) => {
+          const columns = (decide_on?.row ?? []).map(
+            (each) => each.split(".")[1],
+          );
+          return fields.every(
+            ({ unit }) =>
+              typeof unit !== "object" || columns.includes(unit.column),
+          );
+        }, "A unit from the row names a column under decide_on.row"),
     ),
     record_types: z.array(recordType),
     connections: z.array(connection),

@@ -50,6 +50,56 @@ export function typedValue(
   return typeof value === "string" ? value : undefined;
 }
 
+/** The columns that say what a field of the action counts, each once. */
+const unitColumns = (action: CatalogAction): Set<string> =>
+  new Set(
+    action.fields.flatMap(({ unit }) =>
+      typeof unit === "object" ? [unit.column] : [],
+    ),
+  );
+
+/**
+ * A row as the policy and the units read it. A column that is a unit stands
+ * trimmed and in capitals, so " eur" and "EUR" are one currency to a rule, a
+ * limit and a total. An empty one is missing.
+ */
+function rowAsRead(
+  action: CatalogAction,
+  row: Readonly<Record<string, AttributeValue>>,
+): Record<string, AttributeValue> {
+  const columns = unitColumns(action);
+  return Object.fromEntries(
+    Object.entries(row).flatMap(([name, value]) => {
+      if (!columns.has(name) || typeof value !== "string")
+        return [[name, value]];
+      const unit = value.trim().toUpperCase();
+      return unit === "" ? [] : [[name, unit]];
+    }),
+  );
+}
+
+/**
+ * What each number the policy decides on counts, by field: the unit the action
+ * says, or the one its row says, and never something typed. Null where a column
+ * of units is empty, masked or no text, since a number would then count nothing.
+ */
+export function unitsOf(
+  action: CatalogAction,
+  row: Readonly<Record<string, AttributeValue>>,
+): Record<string, string> | null {
+  const read = rowAsRead(action, row);
+  const units: Record<string, string> = {};
+  for (const field of action.fields) {
+    if (field.unit === undefined) continue;
+    const unit =
+      typeof field.unit === "string" ? field.unit : read[field.unit.column];
+    if (typeof unit !== "string") return null;
+    if (action.decide_on?.fields?.includes(field.name) === true)
+      units[field.name] = unit;
+  }
+  return units;
+}
+
 /**
  * The question an action's own policy answers before anything is queued or
  * written, and again before a send leaves. It reads no database and no network,
@@ -118,13 +168,27 @@ export function submitQuestion(
         ...(action.entity !== undefined && { entity: action.entity }),
         ...(connection !== undefined && { connection }),
         fields,
-        row: { ...row },
+        row: rowAsRead(action, row),
         // An action without a total is asked about as before.
         ...(action.totals !== undefined && { totals }),
       },
     },
     action: "submit",
   };
+}
+
+/**
+ * The same question before anything is typed: the fields stay open, and so does
+ * the row until one is in hand (`Authorizer.plan`). What a write to a record
+ * does is open too: only the request says whether it creates, changes or hides.
+ */
+export function openQuestion(question: Question, rowKnown: boolean): Question {
+  const { row, ...known } = question.resource.attr;
+  delete known.fields;
+  delete known.totals;
+  if (known.target_kind === "records") delete known.does;
+  if (rowKnown && row !== undefined) known.row = row;
+  return { ...question, resource: { ...question.resource, attr: known } };
 }
 
 /** The longest sentence a refusal passes on. */

@@ -54,6 +54,7 @@ from metrics_book.project.action_questions import (
     run_question,
     safe_number,
     submit_question,
+    unit_columns,
 )
 from metrics_book.project.policy_reads import CORE_ATTRIBUTES, policy_attributes
 from metrics_book.project.writes import SCHEMAS, read_writes
@@ -375,6 +376,17 @@ def answer(
         return _missing(missing, required, "policy", policy, asked)
     allowed, outputs = answers[1]
     rules = _rules(path, outputs, allowed=allowed)
+    heard = asked[1]["resource"]["attr"]["row"]
+    if allowed and (unsaid := sorted(unit_columns(action) - heard.keys())):
+        refusal = Refusal(
+            codes.ACTIONS_REFUSED,
+            "--row",
+            unsaid[0],
+            f"The row says in {unsaid[0]} what the number counts, and this one says "
+            "nothing",
+            f"--row {unsaid[0]}=EUR",
+        )
+        return Answer(False, "policy", policy, (), None, (), (refusal,), asked)
     if allowed:
         return Answer(True, "policy", policy, rules, questions=asked)
     says = " ".join(dict.fromkeys(_sentences(outputs))) or None

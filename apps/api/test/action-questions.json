@@ -531,5 +531,136 @@
       "spent": 4200.5,
       "other": 1
     }
+  },
+  {
+    "name": "a column that is a unit, trimmed and in capitals",
+    "action": {
+      "name": "refund_order",
+      "label": "Refund",
+      "entity": "orders.order_id",
+      "roles": ["support"],
+      "policy": "refund",
+      "decide_on": {
+        "fields": ["amount", "partly", "reason", "day"],
+        "row": ["orders.currency", "orders.status"]
+      },
+      "fields": [
+        {
+          "name": "amount",
+          "type": "number",
+          "unit": {
+            "column": "currency"
+          }
+        },
+        {
+          "name": "partly",
+          "type": "bool"
+        },
+        {
+          "name": "reason",
+          "type": "choice",
+          "options": ["late"]
+        },
+        {
+          "name": "day",
+          "type": "date"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "target": {
+        "connection": "shop",
+        "operation": "refund"
+      }
+    },
+    "does": "update",
+    "principal": {
+      "via": "api",
+      "client_id": null,
+      "id": "u1",
+      "kind": "person",
+      "roles": ["support"],
+      "attributes": {
+        "markets": ["DK", "SE"],
+        "refund_limit": 1000
+      }
+    },
+    "asker": {
+      "email": "ida@example.com",
+      "via": "browser",
+      "asked_via": "browser"
+    },
+    "typed": {
+      "amount": "1000.50",
+      "partly": false,
+      "reason": "late",
+      "day": "2026-12-23",
+      "note": "by phone"
+    },
+    "row": {
+      "currency": " dkk ",
+      "status": " open "
+    },
+    "run": {
+      "principal": {
+        "id": "u1",
+        "roles": ["support"],
+        "attr": {
+          "markets": ["DK", "SE"],
+          "refund_limit": 1000,
+          "principal_kind": "person"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "refund_order",
+        "attr": {
+          "name": "refund_order",
+          "roles": ["support"],
+          "target_kind": "connection"
+        }
+      },
+      "action": "run"
+    },
+    "submit": {
+      "principal": {
+        "id": "u1",
+        "roles": ["support"],
+        "attr": {
+          "markets": ["DK", "SE"],
+          "refund_limit": 1000,
+          "principal_kind": "person",
+          "email": "ida@example.com",
+          "via": "browser",
+          "asked_via": "browser"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "refund_order",
+        "attr": {
+          "name": "refund_order",
+          "roles": ["support"],
+          "target_kind": "connection",
+          "does": "update",
+          "entity": "orders.order_id",
+          "connection": "shop",
+          "fields": {
+            "amount": 1000.5,
+            "partly": false,
+            "reason": "late",
+            "day": "2026-12-23"
+          },
+          "row": {
+            "currency": "DKK",
+            "status": " open "
+          }
+        },
+        "policyVersion": "refund"
+      },
+      "action": "submit"
+    }
   }
 ]

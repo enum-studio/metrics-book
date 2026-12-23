@@ -122,7 +122,8 @@ afterAll(async () => {
   await migrator.query("delete from action_send");
   await Promise.all([auditPool.end(), database.stop()]);
 });
-it("requires a credential on both routes", async () => {
+it("requires a credential on every route", async () => {
+  expect((await from(app, "/api/v1/actions/send_task")).status).toBe(401);
   expect((await post(randomUUID(), "")).status).toBe(401);
   expect((await get(randomUUID(), "")).status).toBe(401);
 });
@@ -503,6 +504,11 @@ it("runs 120 actions a minute for a caller and audits the first refusal", async 
       ).rows,
     ).toEqual([]);
   }
+  // What they may do is counted with what they do.
+  const limits = await from(app, "/api/v1/actions/send_task", {
+    headers: { cookie },
+  });
+  expect(limits.status).toBe(429);
   const { rows } = await migrator.query<{ count: number }>(
     "select count(*)::int as count from audit_event where principal_id=$1 and resource_kind='action' and decision='deny' and status='rate_limited'",
     [id],

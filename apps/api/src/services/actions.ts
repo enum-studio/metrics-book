@@ -25,6 +25,7 @@ import {
   Undecided,
 } from "./action-decision.js";
 import { checkLimits } from "./action-limits.js";
+import type { ActionLimits } from "./action-limits-shown.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
 import { randomUUID } from "node:crypto";
@@ -255,6 +256,26 @@ export function checkFields(
         },
       );
 }
+
+/** A question about limits that names a row or a metric the action has not. */
+const limitsTarget = (
+  action: CatalogAction,
+  field: "entity_key" | "metric",
+  wanted: boolean,
+) =>
+  new ServiceError(
+    400,
+    "invalid_body",
+    field === "metric" && wanted
+      ? `${action.name} is about a metric.`
+      : `${action.name} is not about ${field === "metric" ? "a metric" : "one row"}.`,
+    undefined,
+    {
+      field,
+      rule: wanted ? "the metric it is about" : `no ${field}`,
+      suggestion: wanted ? `Send ${field}=<name>.` : `Leave ${field} out.`,
+    },
+  );
 
 type SendBody = z.infer<typeof sendBody>;
 
@@ -495,7 +516,7 @@ export function createActionService({
     principal: Principal,
     requestId: string,
     name: string,
-    dryRun: boolean,
+    verb: "run" | "dry_run" | "limits",
   ) {
     const taken = await limiter
       .take(principal, "action")
@@ -505,7 +526,7 @@ export function createActionService({
     if (taken.allowed) return;
     if (taken.first === true)
       await record(principal, requestId, invalidName(name), {
-        action: dryRun ? "dry_run" : "run",
+        action: verb,
         decision: "deny",
         status: "rate_limited",
         reason: "rate_limited",
@@ -513,7 +534,7 @@ export function createActionService({
     throw new ServiceError(
       429,
       "rate_limited",
-      `You have run ${String(ACTION_RATE_LIMIT.limit)} actions in the last minute. Retry after ${String(taken.retryAfter)} s.`,
+      `You have run or asked about ${String(ACTION_RATE_LIMIT.limit)} actions in the last minute. Retry after ${String(taken.retryAfter)} s.`,
       taken.retryAfter,
       {
         field: "actions",
@@ -803,7 +824,7 @@ export function createActionService({
       }
       if (may.refused !== undefined)
         return refuseOrRepeat(hold, may.refused, may.reason, may.submitted);
-      const { keyDimension, submitted } = may;
+      const { keyDimension, submitted, units } = may;
       const confirm =
         sends && actionDeletes(connections, action)
           ? confirmation(
@@ -846,9 +867,159 @@ export function createActionService({
         verb,
         confirm,
         submitted,
+        units,
       };
     };
     return { action, declared, decide };
+  }
+
+  /**
+   * What the caller may do with an action, and with one row of it: the answer
+   * of every door. One they may not run, or about a dataset they may not query,
+   * answers like a missing one. It writes nothing but its audit row.
+   */
+  async function limits(
+    principal: Principal,
+    requestId: string,
+    name: string,
+    target: { entity_key?: string; metric?: string },
+  ): Promise<ActionLimits> {
+    await counted(principal, requestId, name, "limits");
+    const found = byName.get(name);
+    const action =
+      found !== undefined &&
+      ("records" in found.target ||
+        actionBinding(connections, found) !== undefined)
+        ? found
+        : undefined;
+    const audited = (
+      decision: "allow" | "deny",
+      status: string,
+      more: {
+        reason?: string;
+        dataset?: string;
+        masking?: MaskingAudit;
+        submitted?: Submitted;
+      } = {},
+    ) =>
+      record(principal, requestId, action?.name ?? invalidName(name), {
+        action: "limits",
+        decision,
+        status,
+        ...more,
+      });
+    const missing = async (reason: string, dataset?: string) => {
+      await audited("deny", "action_not_found", {
+        reason,
+        ...(dataset !== undefined && { dataset }),
+      });
+      return notFound("action_not_found");
+    };
+    const undecided = async (cause: unknown) => {
+      if (!(cause instanceof Undecided)) return cause;
+      logger.error("Action limits undecided", {
+        request_id: requestId,
+        stage: cause.stage,
+        error: errorName(cause),
+      });
+      await audited("deny", "unavailable", { reason: "limits_undecided" });
+      return unavailable(cause.cause);
+    };
+    if (action === undefined) {
+      // Asked all the same, so a Cerbos that is down tells nobody which exist.
+      await authorizer
+        .authorize(principal, "run", [
+          {
+            kind: "action",
+            id: "(unknown)",
+            attr: { name: "(unknown)", roles: [], target_kind: "connection" },
+          },
+        ])
+        .catch(async (cause: unknown) => {
+          throw await undecided(new Undecided("run", cause));
+        });
+      throw await missing("action_not_found");
+    }
+    const declared =
+      "records" in action.target
+        ? byType.get(action.target.records)
+        : undefined;
+    const ran = await decision
+      .mayRun(principal, action, declared, { metric: target.metric })
+      .catch(async (cause: unknown) => {
+        // As a press answers it: a value that no lookup takes, such as a metric
+        // with a NUL, must not tell that the action is there.
+        if (cause instanceof Undecided && cause.stage === "datasets") {
+          logger.error("Action dataset lookup failed", {
+            request_id: requestId,
+            error: errorName(cause),
+          });
+          throw await missing("dataset_catalog_unavailable");
+        }
+        throw await undecided(cause);
+      });
+    const [dataset] = ran.datasets;
+    let masking: MaskingAudit | undefined;
+    const refuse = async (error: ServiceError) => {
+      await audited("deny", error.code, {
+        reason: error.code,
+        ...(dataset !== undefined && { dataset }),
+        ...(masking && { masking }),
+      });
+      return error;
+    };
+    const attached = declared?.attach !== undefined;
+    // Without its metric there is no dataset to decide on, so whoever may run
+    // the action is told, as a press tells them of a metric written wrongly.
+    if (ran.run && attached && target.metric === undefined)
+      throw await refuse(limitsTarget(action, "metric", true));
+    if (!ran.all)
+      throw await missing(
+        ran.run ? "dataset_not_queryable" : "run_not_allowed",
+        dataset,
+      );
+    if (!attached && target.metric !== undefined)
+      throw await refuse(limitsTarget(action, "metric", false));
+    // A press of a target whose value is withheld from them answers so too.
+    if (declared !== undefined && holdsTargets(declared))
+      try {
+        await refuseBlindTarget(
+          principal,
+          declared,
+          { metric: target.metric },
+          targetAccess,
+          (decided) => {
+            masking = decided;
+          },
+        );
+      } catch (cause) {
+        throw cause instanceof ServiceError
+          ? await refuse(cause)
+          : await undecided(new Undecided("submit", cause));
+      }
+    if (
+      target.entity_key !== undefined &&
+      (attached ||
+        action.starts_from === "nothing" ||
+        action.entity === undefined)
+    )
+      throw await refuse(limitsTarget(action, "entity_key", false));
+    const most = await decision
+      .mayAtMost(principal, requestId, action, declared, ran.datasets, {
+        ...(target.entity_key !== undefined && {
+          entity_key: target.entity_key,
+        }),
+      })
+      .catch(async (cause: unknown) => {
+        throw await undecided(cause);
+      });
+    if (most === null) throw await missing("row_not_queryable", dataset);
+    await audited("allow", most.answer.allowed ? "accepted" : "never_allowed", {
+      ...(dataset !== undefined && { dataset }),
+      ...(masking && { masking }),
+      ...(most.submitted && { submitted: most.submitted }),
+    });
+    return most.answer;
   }
 
   /** One press, with what it holds of its action's totals where it has any. */
@@ -999,7 +1170,7 @@ export function createActionService({
         try {
           if (open) await client.query("begin isolation level read committed");
           const result = await client.query<{ id: string }>(
-            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) as id",
+            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) as id",
             [
               action.name,
               binding.connection,
@@ -1023,6 +1194,9 @@ export function createActionService({
               sent.press_id ?? randomUUID(),
               action.limits?.timeout_seconds ?? null,
               needsRelease(action),
+              prepared.units === undefined
+                ? null
+                : JSON.stringify(prepared.units),
             ],
           );
           const id = result.rows[0]?.id;
@@ -1206,6 +1380,7 @@ export function createActionService({
   };
 
   return {
+    limits,
     /** The press's own questions, which a release asks again (action-release.ts). */
     decision,
     status: createActionStatus({
@@ -1227,7 +1402,7 @@ export function createActionService({
       raw: unknown,
       dryRun: boolean,
     ): Promise<ActionAnswer> {
-      await counted(principal, requestId, name, dryRun);
+      await counted(principal, requestId, name, dryRun ? "dry_run" : "run");
       const action = byName.get(name);
       const hold =
         action?.totals && holdTotals(pool, principal, action, dryRun);

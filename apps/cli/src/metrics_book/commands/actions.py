@@ -270,6 +270,9 @@ def can(
     it has a `name` and an `output`. `questions` holds what Cerbos was asked, and
     `not_asked` what the api checks besides, such as whether they may see the row.
 
+    It says yes or no, never how much: the policy is tested here, and a test takes
+    values. `mb actions show` prints the limit of whoever is signed in.
+
     Example: mb actions can refund --role support --attr markets=DK
     --field amount=800 --row status=open --row country=DK --json
 
@@ -366,6 +369,58 @@ def can(
         json_output=json_output,
         text=text,
         complaint=text,
+    )
+
+
+@app.command("show")
+@refusing("actions show", (codes.USAGE, *codes.REMOTE_CODES, *codes.ACTIONS_CODES))
+def show(
+    name: Annotated[str, typer.Argument(help="The action: the file stem in actions/.")],
+    entity_key: Annotated[
+        str | None,
+        typer.Option(help="The key of one row: the limits then hold for that row."),
+    ] = None,
+    metric: Annotated[
+        str | None,
+        typer.Option(help="Bare METRIC name, for an action on a metric."),
+    ] = None,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Say what you may do with an action, before you try: "amount at most 1,000 EUR".
+
+    Asks the running stack with your own sign-in, and answers for you, through the
+    command line: a policy may allow more or less in the browser. It runs nothing
+    and is audited. `limits` are conditions that must all hold. `more_rules` says
+    that others apply which cannot be said exactly, so a press may still be
+    refused. `allowed: false` says that no value would pass, and exits 0: it is an
+    answer. A number has its unit. Where each row says the unit, name one with
+    --entity-key to see the number.
+
+    An action you may not run answers like one that does not exist. `mb actions
+    can` asks about somebody else from the project's files, with values.
+
+    Example: mb actions show refund --entity-key 1001 --json
+    """
+    reply = remote_client(url).call(
+        "get_action_limits",
+        path_parameters={"name": name},
+        parameters={
+            key: value
+            for key, value in (("entity_key", entity_key), ("metric", metric))
+            if value is not None
+        },
+    )
+    result = remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+    said = reply.data.get("text") if isinstance(reply.data, dict) else None
+    emit(
+        "actions show",
+        result,
+        json_output=json_output,
+        # A unit or a value of a list may come from the warehouse.
+        text="".join(each for each in str(said or "") if each.isprintable()),
     )
 
 

@@ -95,7 +95,7 @@ nothing yet. `mb check` warns until you write the rule's sentence.
 label: Refund
 entity: orders.order_id
 fields:
-  - {name: amount, type: number, min: 0, required: true}
+  - {name: amount, type: number, min: 0, required: true, unit: EUR}
 target: {connection: shop, operation: refund}
 roles: [support]
 decide_on: {fields: [amount], row: [orders.status, orders.country]}
@@ -158,7 +158,7 @@ tests:
 | Key | What it is |
 |---|---|
 | `policy` | names `access/policies/actions/<policy>.yaml`: `snake_case`, not `default`, not ending in `_test`. Several actions may share one |
-| `decide_on.fields` | names of the action's own fields |
+| `decide_on.fields` | names of the action's own fields. A number among them has a `unit` |
 | `decide_on.totals` | names of the action's own `totals`, each read as `R.attr.totals.<name>`. All of them are listed |
 | `decide_on.row` | `<model>.<dimension>` on the model of `entity`, read as `R.attr.row.<dimension>`. Only for an action with a row, so not for a budget, an annotation or a follow-up |
 
@@ -268,6 +268,32 @@ total is known by the action's name and its own, so a renamed one starts from no
 
 In a test the resource has `totals: {refunded: 4800}` beside `fields` and `row`.
 
+**A number says its unit.** A `number` under `decide_on.fields` has `unit:`, so a limit is
+never a bare number:
+
+| `unit:` | What it says |
+|---|---|
+| `count`, `quantity`, `rate`, `ratio`, `duration` | the words of a metric's `unit:` tag. `money` is refused, since it does not say which |
+| `EUR` | one currency, as an ISO 4217 code |
+| `{column: currency_code}` | each row says it, in a column that also stands under `decide_on.row` |
+
+With a unit from the row, **a limit of 1,000 means 1,000 of each**: 1,000 EUR on one order and
+1,000 DKK on another. A running total counts the same way: 1,000 a day is
+1,000 in each currency. Where that is not what you mean, write one limit for each unit:
+
+```yaml
+              - any:
+                  of:
+                    - expr: R.attr.row.currency_code == "EUR" && R.attr.fields.amount <= 1000.0
+                    - expr: R.attr.row.currency_code == "DKK" && R.attr.fields.amount <= 7500.0
+```
+
+The unit is read from the row, never from what is typed. The policy meets it trimmed and in
+capitals. A row that says none refuses the press. A send that waits ends when its row, or the
+action as it is deployed by then, says another unit. `mb check` warns when one of the action's roles may write the column
+through a record (`actions.unit_editable`): it finds a field of the same name in a record type
+on the same model.
+
 **A refusal can say why.** `output` is a fixed sentence, written as a CEL string: a quoted
 string inside quotes. The person gets it with `actions.refused` (403). A sentence built
 from values is refused by `mb check`, since it could tell what the person may not see.
@@ -296,6 +322,9 @@ policy is never asked about. Hide those one at a time first.
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared |
 | `actions.batch_unlimited` | a warning: a policy limits a number of each budget, and no total sums it |
 | `actions.assigned_minimum` | a warning: the policy asks for at least an assigned number, which is always the most |
+| `actions.unit_missing` | a number the policy decides on has no `unit` |
+| `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row` |
+| `actions.unit_editable` | a warning: a role of the action may also write the column that says the unit |
 | `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote |
 
 A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
@@ -339,6 +368,44 @@ none. A required field must have a value. `--attr markets=[]` is different: the 
 the list, and it is empty.
 
 A name that no file has is refused with the nearest one, and is never a no.
+
+It never says how much: it tests the policy with the values you give. For the limit, ask the
+running stack.
+
+### See your own limit
+
+```bash
+mb actions show refund --entity-key 1001 --json
+```
+
+It asks `GET /api/v1/actions/refund?entity_key=1001` with your own sign-in and prints one line,
+such as "amount at most 1,000 EUR; more rules apply". It runs nothing, and the read of the row
+and the question are audited.
+
+| In the answer (`data`) | What it says |
+|---|---|
+| `allowed` | `false` where no value could pass: you cannot do this, or not on this row |
+| `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>` or `row.<column>` |
+| `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
+| `fields` | each number with a most: `per_press` with its `unit`. `left` is for a running total, and always `null` today |
+| `text` | the same in one line |
+
+- **It is read from the policy, with nothing written a second time.** A number is given only
+  where Cerbos's own answer can be read exactly: a plain comparison with one value, or the
+  loosest of several upper bounds joined by `||`. A field that also stands in a `!`, a function or
+  a choice with a column gets no number. Write a limit as `R.attr.fields.amount <= 1000.0` or
+  against an assigned number, and it can be shown.
+- **It is a help.** The press asks the policy again with the real values.
+- **It is for you and your door.** A policy that reads `P.attr.asked_via` may give another limit in
+  the browser than here.
+- **With a row** (`--entity-key`) its columns are part of the question: 1,000 on a Danish order,
+  200 on another. Without one, a rule that depends on the row gives no number, and a unit that the
+  row says leaves the number out. A column that is empty or masked for you gives none either.
+- **A field with `within`** always gives `more_rules: true`, and `allowed: false` where you were given
+  no such value.
+- **An action on a record** creates, changes or hides, as each press says. A policy that reads
+  `R.attr.does` gives no number here.
+- An action on a metric, such as a budget, takes `--metric`.
 
 A whole example, a refund with a limit, is at
 https://github.com/enum-studio/metrics-book/tree/main/examples/ecommerce/demo/refund_order:

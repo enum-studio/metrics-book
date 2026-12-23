@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type pg from "pg";
 import { databaseRolesForUser } from "../access/database-access.js";
 import type { CatalogAction, PageCatalog } from "../access/page-catalog.js";
@@ -31,6 +32,8 @@ type Wanted = {
   action_entity: string | null;
   entity_key: string | null;
   fields: Record<string, unknown>;
+  /** What each number the policy decided on counted at the press, by field. */
+  units: Record<string, string> | null;
   requested_by: string;
   requested_by_kind: "person" | "service_account";
   via: Principal["via"];
@@ -130,10 +133,16 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       },
       () => totalsOfSend(pool, action, send.id),
     );
+    // The policy may allow 1,000 of either currency, but the person pressed for
+    // one. The row may say another now, and so may an action deployed since.
+    const changed =
+      may.refused === undefined &&
+      !isDeepStrictEqual(may.units ?? {}, send.units ?? {});
     return {
       ...about,
       ...(may.submitted && { submitted: may.submitted }),
       ...(may.refused !== undefined && { reason: may.reason }),
+      ...(changed && { reason: "unit_changed" }),
     };
   }
 

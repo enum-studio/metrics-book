@@ -58,6 +58,9 @@ actions.test_missing
 actions.test_not_run
 actions.total_invalid
 actions.unconfirmed
+actions.unit_editable
+actions.unit_missing
+actions.unit_unknown
 actions.unknown
 actions.unknown_connection
 actions.unknown_dimension

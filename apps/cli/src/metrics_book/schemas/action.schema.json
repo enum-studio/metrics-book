@@ -56,10 +56,36 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{0,62}$",
             "patternErrorMessage": "within names one assigned value in snake_case, like markets"
+          },
+          "unit": {
+            "description": "What a number counts: count, quantity, rate, ratio, duration, a currency such as EUR, or {column: currency_code} for a column under decide_on.row that says it for each row.",
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                    "patternErrorMessage": "column is the name of a column under decide_on.row without its model, like currency_code"
+                  }
+                },
+                "required": ["column"]
+              }
+            ]
           }
         },
         "required": ["name", "type"],
         "allOf": [
+          {
+            "if": { "required": ["unit"] },
+            "then": {
+              "errorMessage": "unit belongs to a field of type number",
+              "suggestion": "Remove unit, or use type: number.",
+              "properties": { "type": { "const": "number" } }
+            }
+          },
           {
             "if": { "required": ["within"] },
             "then": {
