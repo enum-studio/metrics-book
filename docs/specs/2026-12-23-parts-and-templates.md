@@ -237,9 +237,11 @@ and `size` always filled in. A project without a script gets the answer it got b
 - **An endless loop can freeze the tab.** In Chrome the frame runs apart and the page
   goes on; in Safari's engine the whole page freezes, timers and all. So the host notes
   in the browser that a script is starting, and clears the note when it has drawn or the
-  person leaves the page. Each tab writes its own note and clears no other. A note still there on the next load means the last start hung:
-  ours is drawn until the script changes. A loop that starts later, in a handler, freezes
-  the tab each time.
+  person leaves the page. Each tab writes its own note and clears no other. A note still
+  there later means that start never ended: that load gets ours, and the one after tries
+  the drawing again, since a browser also closes tabs on its own. After two such starts
+  in a row, with none drawn between them, ours stands for a day. A loop that starts
+  later, in a handler, freezes the tab each time.
 - **It is made again** when the person, their access, viewing as someone or the
   script's hash changes, so nothing of one person's navigation is left for the next.
 - **Its own document, `GET /nav-frame`, with a tighter policy than a report's:** no
