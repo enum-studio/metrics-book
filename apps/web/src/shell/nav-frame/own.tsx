@@ -33,7 +33,7 @@ import { brandOf } from "../nav-contract/nav-object";
 import { WORDS } from "../nav-contract/words";
 import { useDarkRail, useNavigation } from "../nav-host";
 import { BrandLink } from "../nav-templates/brand";
-import { PanelColumn } from "../nav-top";
+import { PanelColumn } from "../nav-none";
 import { meQuery } from "../theme";
 import { useSectionOn } from "../ui";
 import { useViewing } from "../viewing";
@@ -127,7 +127,7 @@ export default function OwnNavigation({ brand, own }: Props) {
   );
   const { ours, madeFor, onFail } = useDrawing(own, place);
   if (!wide) return null;
-  if (ours) return <OursInstead brand={brand} place={place} />;
+  if (ours) return <OursInstead brand={brand} />;
   if (madeFor === undefined) return <OwnSpace place={place} size={size} />;
   const Own = place === "top" ? OwnTop : OwnSide;
   return <Own key={madeFor} brand={brand} own={own} onFail={onFail} />;

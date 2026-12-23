@@ -131,7 +131,7 @@ it("answers a project without parts byte for byte as before, asking no more", as
 });
 
 it("carries the navigation and the screens the person may open", async () => {
-  const nav = { template: "top", hide: ["resources"], order: [] };
+  const nav = { template: "none", hide: ["resources"], order: [] };
   const answer = await read({ parts: { nav, screens } });
 
   expect(answer.parts).toEqual({

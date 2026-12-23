@@ -86,7 +86,7 @@ function Heading({
 }
 
 /** A row under a heading: a page with its tabs, an app, Goals or a saved thing. */
-export function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
+function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
   const list = useId();
   const Icon = mb.icon(entry.icon ?? "");
   const tabs = entry.entries ?? [];
@@ -149,7 +149,7 @@ export function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
 }
 
 /** A group of pages, or a section of the person's own space. */
-export function Section({
+function Section({
   entry,
   first,
   chevron,
@@ -192,7 +192,7 @@ export function Section({
 }
 
 /** One of the column's own rows: Home, a resource or Guides. */
-export function Item({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
+function Item({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
   const Icon = mb.icon(entry.icon ?? "");
   return (
     <li>
@@ -286,7 +286,7 @@ function Search({
   );
 }
 
-export function Bell({ tool, mb }: { tool: NavTool; mb: NavHost }) {
+function Bell({ tool, mb }: { tool: NavTool; mb: NavHost }) {
   const Icon = mb.icon(tool.icon);
   return (
     <mb.Link
@@ -307,16 +307,7 @@ export function Bell({ tool, mb }: { tool: NavTool; mb: NavHost }) {
 }
 
 /** The team switcher: the team it names decides what the groups below show. */
-export function Teams({
-  nav,
-  mb,
-  compact,
-  spaced = true,
-}: Drawn & {
-  nav: NavObject;
-  /** Keeps a gap below, as in the column. */
-  spaced?: boolean;
-}) {
+function Teams({ nav, mb, compact }: Drawn & { nav: NavObject }) {
   const options = (
     <optgroup label={WORDS.switchTeam}>
       <option value="">{nav.no_team}</option>
@@ -347,10 +338,7 @@ export function Teams({
       </mb.Select>
     );
   return (
-    <div
-      key={nav.no_team}
-      className={`team-switcher relative ${spaced ? "mb-1" : ""}`}
-    >
+    <div key={nav.no_team} className="team-switcher relative mb-1">
       <span className="team-label" aria-hidden="true">
         {WORDS.team}
       </span>

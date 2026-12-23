@@ -21,6 +21,7 @@ from playwright.sync_api import Browser, sync_playwright
 
 from metrics_book.kit.nav_render import OWN, WIDE, Shot, nav_findings
 from metrics_book.kit.render import PROJECT, Measurement
+from metrics_book.project.parts import nav_definition
 from metrics_book_runner.jobs.kit_preview import SCRIPT
 from metrics_book_runner.nav_preview import NavDrawing
 
@@ -154,7 +155,7 @@ HOST = """({ setup, page, nav, script, head, shim, scheme, wide }) => {
     return drawing.replace("</head>", () =>
       `<script>${runtime}${shim.replace("SCHEME", json(scheme))}</script></head>`);
   };
-  const box = document.querySelector(wide ? "aside" : "dialog");
+  const box = document.querySelector(wide ? ".navigation-sidebar" : "dialog");
   let failed = false;
   const inner = () =>
     box.querySelector("iframe")?.contentDocument?.querySelector("iframe");
@@ -242,10 +243,11 @@ HEAD = (
 )
 
 
-def app_page(scheme: str, *, wide: bool) -> str:
+def app_page(scheme: str, *, wide: bool, top: bool = False) -> str:
     dark = " class='dark'" if scheme == "dark" else ""
+    place = "header" if top else "aside"
     box = (
-        '<aside class="navigation-sidebar" aria-label="Navigation"></aside>'
+        f'<{place} class="navigation-sidebar" aria-label="Navigation"></{place}>'
         if wide
         else '<header><button aria-label="Open the navigation">Menu</button></header>'
         '<dialog aria-label="Navigation"></dialog>'
@@ -258,6 +260,9 @@ aside {{ position: fixed; inset: 0 auto 0 0; width: 256px; }}
 dialog {{ margin: 0; padding: 0; border: 0; width: 288px; height: 100vh; }}
 dialog {{ max-height: none; }}
 aside iframe {{ display: block; width: 100%; height: 100%; border: 0; }}
+header.navigation-sidebar {{ height: 56px; }}
+header.navigation-sidebar iframe {{ display: block; width: 100%; height: 100%; }}
+header.navigation-sidebar iframe {{ border: 0; }}
 dialog iframe {{ display: block; width: 100%; height: 640px; border: 0; }}
 </style></head><body>{box}<main id="main" tabindex="-1"></main></body></html>"""
 
@@ -273,7 +278,12 @@ def browser() -> Iterator[Browser]:
 
 
 def shot(
-    browser: Browser, script: str, width: int, scheme: str = "light"
+    browser: Browser,
+    script: str,
+    width: int,
+    scheme: str = "light",
+    place: str = "side",
+    reads: str = "",
 ) -> tuple[dict[str, Any], list[Measurement]]:
     """The navigation's facts and the project's findings, drawn, used and judged by
     the job's own code."""
@@ -288,7 +298,7 @@ def shot(
     try:
         page = context.new_page()
         page.on("pageerror", lambda error: nav.thrown.append(str(error)))
-        body = app_page(scheme, wide=nav.wide)
+        body = app_page(scheme, wide=nav.wide, top=place == "top")
         page.route(
             ORIGIN + "/**",
             lambda route: route.fulfill(
@@ -304,7 +314,11 @@ def shot(
             {
                 "setup": SETUP,
                 "page": PAGE,
-                "nav": {**NAV, "place": "side" if width >= WIDE else "menu"},
+                "nav": {
+                    **NAV,
+                    "place": place if width >= WIDE else "menu",
+                    "settings": {**NAV["settings"], "place": place},
+                },
                 "script": script,
                 "head": HEAD,
                 "shim": SHIM,
@@ -314,6 +328,9 @@ def shot(
         )
         nav.draw(page, float)
         assert nav.drawn == "own", nav.thrown
+        # The words of one entry, read before the keys open it.
+        drawing = page.frame_locator("iframe[data-nav-frame]").frame_locator("iframe")
+        read = drawing.locator(reads).first.inner_text() if reads and nav.wide else ""
         facts = nav.measure(page, SCRIPT.read_text())
     finally:
         context.close()
@@ -328,7 +345,9 @@ def shot(
         facts["frames"],
         thrown=nav.thrown,
     )
-    return facts["nav"], [each for each in found if each.owner == PROJECT]
+    return {**facts["nav"], "read": read}, [
+        each for each in found if each.owner == PROJECT
+    ]
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -354,6 +373,20 @@ def test_an_unchanged_starter_has_no_finding(
     # Home is where the first key is pressed; it opens again once another is open.
     assert nav["opened"] == [True if each else None for each in held]
     assert nav["touch"] is (True if width < WIDE else None)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", SIZES)
+def test_the_help_s_drawing_on_top_has_no_finding(
+    browser: Browser, width: int, scheme: str
+) -> None:
+    script = nav_definition()["top_example"]
+    orders = '[data-mb-entry="page:sales/orders"]'
+    nav, found = shot(browser, script, width, scheme, place="top", reads=orders)
+    assert found == []
+    if width >= WIDE:
+        assert nav["read"] == "Orders: 12 orders waiting for a decision"
+    assert [each["found"] for each in nav["standing"]] == [True] * 6
 
 
 LINKS = """

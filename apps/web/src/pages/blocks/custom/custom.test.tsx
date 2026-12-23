@@ -336,6 +336,12 @@ it("uses the built-in data readers and their cached results for level 2", async 
   client.clear();
 });
 
+it("switches name prefetch off before the project's look and script", () => {
+  expect(blockDefinition("")).toContain(
+    '<head><meta charset="utf-8"><meta http-equiv="x-dns-prefetch-control" content="off"><style>',
+  );
+});
+
 it("gives block text a sans-serif font when the theme sends none", () => {
   const style = blockDefinition("").match(/<style>(.*?)<\/style>/u)?.[1];
   expect(style).toContain("font:var(--anfra-type-body,");

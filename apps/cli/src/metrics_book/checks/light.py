@@ -110,6 +110,7 @@ TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
         Path("stack/runner/tests/jobs/nav_preview_security_test.py"),
         Path("stack/runner/tests/jobs/test_nav_preview.py"),
         Path("stack/runner/tests/jobs/test_nav_starters.py"),
+        Path("stack/runner/tests/jobs/test_nav_unfinished.py"),
     ),
     # Its selectors follow the page the web app draws.
     Path("stack/runner/src/metrics_book_runner/page_powerpoint_capture.py"): (

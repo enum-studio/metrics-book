@@ -79,7 +79,7 @@ describe("the schema, the types and nav.yml", () => {
     expect(rules).toMatchObject({
       part: "nav",
       gives: "nav.schema.json",
-      templates: ["side", "top", "none"],
+      templates: ["side", "none"],
     });
   });
 

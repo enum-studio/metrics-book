@@ -23,7 +23,7 @@ Spec: `docs/specs/2026-10-30-phase-8-screens.md`. Standards:
   an object and render `element` once; it opens from the pointer, a held
   touch, Shift+F10 and the menu key. Leave out an item the reader cannot use.
   The navigation is one object (`nav-contract/`), which `nav-host.tsx` builds
-  from the queries and `nav-templates/` draws (`side`, `top`). A template imports
+  from the queries and `nav-templates/` draws (`side`). A template imports
   only the contract and its own folder, links by entry and folds by id: what a
   row needs goes into the object first, never a query in a template. What a
   project hides or moves (`parts.nav`) is applied to the object, and a replaced

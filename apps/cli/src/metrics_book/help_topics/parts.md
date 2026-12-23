@@ -5,7 +5,7 @@ part left out is ours, so a project without `parts:` looks and works as before.
 
     parts:
       nav:
-        template: top
+        template: side
         settings:
           hide: [resources]
       home: {screen: {page: sales/overview}}
@@ -16,11 +16,12 @@ part left out is ours, so a project without `parts:` looks and works as before.
 | nav | the navigation beside or above the screen, and in the phone's menu | template, settings |
 | home, catalog, goals, questions, reports | the front screen of the section | screen |
 
-`template:` picks side (the default), top (a bar over the screen, with a menu for
-each group; on a phone it is the same menu as side), none (the logo and the
-account button alone) or a script of your own, shell/<name>.js, which takes the
-settings place and size (`mb shell template new <name>`). `hide` takes a button or a list out of the navigation,
-whose screen still opens by address. `order` puts lists first.
+`template:` picks side (the default), none (the logo and the account button
+alone) or a script of your own, shell/<name>.js, which takes the settings place
+and size (`mb shell template new <name>`). There is no bar of ours over the
+screen: `place: top` stands a script of your own there, and `mb help parts nav`
+has a short one. `hide` takes a button or a list out of the navigation, whose
+screen still opens by address. `order` puts lists first.
 
 `screen:` puts a page under pages/, or a screen of an app under apps/, where the
 section's front screen is: the section's address leads to the page's or the

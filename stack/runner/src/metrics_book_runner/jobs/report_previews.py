@@ -243,6 +243,7 @@ FAILURE_CODES = frozenset(
         "preview_query_rate_limited",
         "preview_query_unavailable",
         "preview_did_not_settle",
+        "preview_script_unfinished",
         "preview_block_not_drawn",
         PAGE_NOT_READ,
         "preview_script_failed",
@@ -1864,6 +1865,8 @@ class AppDrawing(Protocol):
         self, api: str, token: str, assets: Path, public: str
     ) -> BrowserRequests: ...
 
+    def opened(self, page: Page) -> None: ...
+
     def draw(self, page: Page, remaining: Callable[[int], float]) -> None: ...
 
 
@@ -1967,6 +1970,8 @@ def render_page(
             raise ValueError("preview_host_refused")
         context.route("**/*", guard)
         page = context.new_page()
+        if app is not None:
+            app.opened(page)
         if main_console is not None:
             with suppress(Exception):
                 proof = MainFrameConsole(page)

@@ -66,7 +66,13 @@ import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
 import { usePageValueNames } from "../../value-names";
 import { customDataQuery } from "./data";
-import { frameHead, NO_LOOK, parseLook, type FrameLook } from "./look";
+import {
+  frameHead,
+  NO_LOOK,
+  NO_PREFETCH,
+  parseLook,
+  type FrameLook,
+} from "./look";
 
 export function blockDefinition(
   script: string,
@@ -77,7 +83,7 @@ export function blockDefinition(
   // fonts, so without a fallback every block draws in the browser's serif.
   // The script runs in the frame's global scope, so nothing else may name
   // anything there: a script with a name already taken is refused whole.
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${frameHead(look)}</head><body><script>(() => {const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);})()</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8">${NO_PREFETCH}<style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${frameHead(look)}</head><body><script>(() => {const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);})()</script></body></html>`;
 }
 
 /** The block's `height` input; a drawing without one keeps 320 px. */

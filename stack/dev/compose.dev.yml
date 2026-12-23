@@ -80,6 +80,8 @@ services:
     environment:
       <<: *secrets_from_the_environment
       KIT_PREVIEW_URI: file:///data/kit-preview
+      # How long a navigation script may hold the preview's page (2 to 60).
+      KIT_PREVIEW_SCRIPT_SECONDS: ${KIT_PREVIEW_SCRIPT_SECONDS:-5}
       PUBLIC_BASE_URL: http://localhost:${MB_API_PORT:?mb dev up sets MB_API_PORT}
       DATABASE_URL: postgres://jobs_rw:${JOBS_RW_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
       WAREHOUSE_DATABASE_URL: postgres://warehouse:${WAREHOUSE_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse

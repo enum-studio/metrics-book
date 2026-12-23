@@ -32,7 +32,7 @@ settings:
       side: { min: 56, max: 480, default: 256 }
       top: { min: 40, max: 120, default: 56 }
     says: The width of a side drawing or the height of a top one, in px
-templates: [side, top, none]
+templates: [side, none]
 preview: >-
   mb shell preview draws the app's front page on the local dev stack, with your
   drawing or ours, at 1920, 1280, 768 and 375 px in light and dark, the menu open
@@ -41,7 +41,9 @@ preview: >-
   for each rule below that failed, with the rule's id as its code; what Tab misses,
   its order and Enter are one each. It reads as the
   stored previews' account, so apps, alerts and a person's own space are not in it.
-  What nobody checks, look at in the PNGs.
+  What nobody checks, look at in the PNGs. A script that never returns is
+  nav.falls_back too, with no PNG, once it has held the page for 5 seconds
+  (KIT_PREVIEW_SCRIPT_SECONDS, 2 to 60, as mb dev up had it).
 # Every name mb.tool takes. A tool only opens or shows something.
 tools: [search, alerts, help, new_section, settings, theme]
 own_template: shell/<name>.js
@@ -125,7 +127,8 @@ script:
   fallback: >-
     Ours comes back when the script throws (any uncaught error or rejected
     promise, at any time) or has drawn nothing 2 seconds after it started: our
-    side or top, matching place, until the script, person, access or view changes.
+    navigation at the side, whatever place says, until the script, person, access
+    or view changes.
     Drawn means the body holds something with a size. The frame is made again when
     the person, their access, viewing as someone or the script changes, so keep
     nothing you cannot draw again. An administrator reads one line saying ours
@@ -202,6 +205,45 @@ checks:
     says: An mb- class is one of the kit's. Your own class names have no mb- prefix.
   - code: shell.template_behind
     says: Noted, not refused, when ours has changed since mb shell template copy.
+top_example: |
+  // A bar over the screen, with settings: {place: top}. Below 1024 px the same
+  // script draws the menu, where nav.place is "menu". No team choice here:
+  // one is drawn from nav.teams and chosen with mb.team(id).
+  mb.onNav((nav) => {
+    const top = nav.place === "top";
+    const bar = document.createElement("nav");
+    bar.style.cssText = `display:flex;flex-direction:${top ? "row" : "column"};box-sizing:border-box;height:100%;overflow:auto;white-space:nowrap;gap:var(--mb-space-2);padding-inline:var(--mb-space-3)`;
+    const add = (made) => {
+      made.style.cssText = `flex:none;align-self:${top ? "center" : "stretch"};display:flex;align-items:center;gap:var(--mb-space-2);min-height:calc(var(--mb-space-8) + var(--mb-space-3))`;
+      bar.append(made);
+    };
+    const button = (label, press) => {
+      const made = document.createElement("button");
+      made.className = "mb-button";
+      made.textContent = label;
+      made.onclick = press;
+      return made;
+    };
+    const counted = (count) =>
+      count.unavailable ? count.says : `${count.full} ${count.says}`;
+    // Nothing reaches below a top drawing, so a group unfolds along the bar.
+    const walk = (entries) => entries.forEach((entry) => {
+      if (entry.kind === "group" || entry.kind === "space") {
+        const head = button(entry.label, () => mb.fold(entry.id, !entry.open));
+        head.setAttribute("aria-expanded", String(entry.open === true));
+        add(head);
+      } else if (entry.href) {
+        const link = document.createElement("span");
+        link.dataset.mbEntry = entry.id;
+        link.textContent = entry.count ? `${entry.label}: ${counted(entry.count)}` : entry.label;
+        add(link);
+      }
+      if (entry.open) walk(entry.entries ?? []);
+    });
+    walk(nav.entries);
+    for (const tool of nav.tools) add(button(tool.label, () => mb.tool(tool.id)));
+    document.body.replaceChildren(bar);
+  });
 example: |
   const element = (tag, classes, text) => {
     const made = document.createElement(tag);

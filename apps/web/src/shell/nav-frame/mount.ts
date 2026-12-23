@@ -11,7 +11,11 @@ import {
   hearPresses,
   pressIn,
 } from "../../pages/blocks/custom/bridge";
-import { frameHead, type FrameLook } from "../../pages/blocks/custom/look";
+import {
+  frameHead,
+  NO_PREFETCH,
+  type FrameLook,
+} from "../../pages/blocks/custom/look";
 import type { Plugin } from "../../reports/host";
 import {
   ARIA_CURRENT,
@@ -497,5 +501,5 @@ export function navDocument(script: string, look: FrameLook): string {
   // script runs in the frame's global scope, as a block's does. It runs a turn
   // after the frame has said it starts, so that word is out before a script
   // that never returns.
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy(look)}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); setTimeout(() => {const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);});})()</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${NO_PREFETCH}<meta http-equiv="Content-Security-Policy" content="${policy(look)}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); setTimeout(() => {const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);});})()</script></body></html>`;
 }

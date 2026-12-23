@@ -649,7 +649,8 @@ export function useNavChoice() {
 
 /** Whether there is a column to collapse: not with a navigation over the screen. */
 export function useHasSidebar() {
-  return useNavChoice().template === "side";
+  const ours = useSyncExternalStore(watchStanding, () => standing > 0);
+  return useNavChoice().template === "side" || ours;
 }
 
 /** The left column on a wide screen: collapsible to a rail of icons and resizable by its edge. */
@@ -694,7 +695,7 @@ export function SideNav({ brand }: { brand: Brand }) {
 }
 
 const TEMPLATE_KEY = "mb-nav-template";
-const TopNav = lazy(() => import("./nav-top"));
+const NoNav = lazy(() => import("./nav-none"));
 
 /** Said to an administrator alone: everyone else just sees ours. */
 function DidNotStart({ className }: { className: string }) {
@@ -711,17 +712,32 @@ function DidNotStart({ className }: { className: string }) {
   );
 }
 
-/** Ours where a project's own drawing should stand, from 1024 px. */
-export function OursInstead({
-  brand,
-  place,
-}: {
-  brand: Brand;
-  place: "side" | "top";
-}) {
+// Where ours stands in the place of a drawing over the screen, the column is
+// there to collapse, whatever the project chose.
+let standing = 0;
+const standingChanged = new Set<() => void>();
+const watchStanding = (listener: () => void) => {
+  standingChanged.add(listener);
+  return () => {
+    standingChanged.delete(listener);
+  };
+};
+const stand = (by: number) => {
+  standing += by;
+  for (const listener of standingChanged) listener();
+};
+
+/** Ours where a project's own drawing should stand, from 1024 px: at the side. */
+export function OursInstead({ brand }: { brand: Brand }) {
+  useEffect(() => {
+    stand(1);
+    return () => {
+      stand(-1);
+    };
+  }, []);
   return (
     <>
-      {place === "top" ? <TopNav brand={brand} /> : <SideNav brand={brand} />}
+      <SideNav brand={brand} />
       <DidNotStart className="fixed right-3 bottom-3 z-40 hidden max-w-sm shadow-md lg:block" />
     </>
   );
@@ -749,8 +765,8 @@ export function OursInDrawer({
 // Code that does not load gives ours back, as a drawing that fails does.
 const OwnNavigation = lazy(() =>
   import("./nav-frame/own").catch(() => ({
-    default: ({ brand, own }: { brand: Brand; own: OwnNav }) => (
-      <OursInstead brand={brand} place={own.place} />
+    default: ({ brand }: { brand: Brand; own: OwnNav }) => (
+      <OursInstead brand={brand} />
     ),
   })),
 );
@@ -790,11 +806,14 @@ export function DeskNav({ brand }: { brand: Brand }) {
   // by errorUpdatedAt, which the refetch of a newly mounted reader keeps.
   if (remembered?.size !== undefined && errorUpdatedAt === 0)
     return <OwnSpace place={remembered.place} size={remembered.size} />;
-  if ((remembered?.place ?? template) === "side")
+  if (
+    remembered?.size !== undefined ||
+    (remembered?.place ?? template) === "side"
+  )
     return <SideNav brand={brand} />;
   return (
     <Suspense fallback={<TopSpace />}>
-      <TopNav brand={brand} />
+      <NoNav brand={brand} />
     </Suspense>
   );
 }

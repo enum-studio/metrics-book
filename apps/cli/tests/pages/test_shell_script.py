@@ -97,6 +97,7 @@ def test_a_typed_colour_size_or_unknown_class_is_refused_with_the_fix(
 
 def test_the_help_s_example_and_the_kit_s_own_names_pass(page_project: Path) -> None:
     write(page_project, nav_definition()["example"])
+    write(page_project, nav_definition()["top_example"], "bar")
     write(
         page_project,
         DRAWING + 'el.className = "mb-button";\nel.dataset.id = "data-mb-entry";\n'

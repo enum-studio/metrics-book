@@ -115,8 +115,9 @@ def nav_help() -> str:
     checks = "\n".join(
         f"- {each['code']}: {each['says']}" for each in definition["checks"]
     )
-    example = "\n".join(
-        f"    {line}".rstrip() for line in definition["example"].splitlines()
+    example, top_example = (
+        "\n".join(f"    {line}".rstrip() for line in definition[key].splitlines())
+        for key in ("example", "top_example")
     )
     return f"""In shell.yml. Without parts.nav the navigation is ours.
 
@@ -175,6 +176,13 @@ Drawn by the host whatever the template: {", ".join(definition["outside"])}.
 
 {example}
 
+## Across the top
+
+There is no bar of ours to choose: a bar over the screen is a drawing of your
+own with place: top. The shortest one that passes mb shell preview:
+
+{top_example}
+
 ## Checks on shell/*.js
 
 {checks}
@@ -199,6 +207,12 @@ def _fields(shape: Mapping[str, Any]) -> str:
     return ", ".join(
         name if name in required else f"{name}?" for name in shape["properties"]
     )
+
+
+TOP_IS_OWN = (
+    "A bar over the screen is a drawing of your own: template: shell/<name>.js "
+    "with settings: {place: top}, started with mb shell template new <name>"
+)
 
 
 def screen_choices(part: str) -> str:
@@ -326,6 +340,8 @@ def _nav_problems(part: object, scripts: Collection[str]) -> list[PartProblem]:
                 "Name the file shell/<name>.js: lower case letters, digits and "
                 "underscores, a letter first"
                 if script
+                else TOP_IS_OWN
+                if template == "top"
                 else _nearest(_shown(template), templates),
             )
         )

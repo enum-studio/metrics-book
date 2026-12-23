@@ -1,49 +1,41 @@
 /*
- * The host of a navigation over the screen (`parts.nav.template: top` or
- * `none`): the bar the template draws, the account button at its end and the
- * open screen's own panel as a column beside the screen. Loaded only for a
- * project that chose one.
+ * The host of `parts.nav.template: none`: a bar with the brand and the account
+ * button and no list, and the open screen's own panel as a column beside the
+ * screen. Loaded only for a project that chose it.
  */
 import { useLocation } from "@tanstack/react-router";
 import { isSettingsPath } from "../settings/navigation";
 import type { Brand } from "./brand";
 import { DemoNotice } from "./demo-notice";
 import { Account, SectionNav, SettingsRail } from "./nav";
-import { ShowTabs, useDarkRail, useNavigation } from "./nav-host";
+import { useDarkRail, useNavigation } from "./nav-host";
 import type { NavPanel } from "./nav-contract/types";
 import { WORDS } from "./nav-contract/words";
-import { Top } from "./nav-templates/top";
+import { BrandLink } from "./nav-templates/brand";
 
-export default function TopNav({ brand }: { brand: Brand }) {
+export default function NoNav({ brand }: { brand: Brand }) {
   const darkRail = useDarkRail();
   const inSettings = useLocation({
     select: ({ pathname }) => isSettingsPath(pathname),
   });
-  const { nav, mb, show } = useNavigation(brand, false, "top");
+  const { nav, mb } = useNavigation(brand, false, "top");
   return (
     <>
       <header
         aria-label={WORDS.navigation}
         className={`navigation-sidebar top-nav look-rail hidden items-center gap-3 px-3 py-2 lg:flex ${darkRail ? "dark" : ""}`}
       >
-        <ShowTabs value={show}>
-          <Top
-            nav={nav}
-            mb={mb}
-            end={
-              <>
-                <DemoNotice placement="compact" />
-                <Account
-                  compact
-                  inline
-                  desktop
-                  brand={brand}
-                  inSettings={inSettings}
-                />
-              </>
-            }
+        <BrandLink brand={nav.brand} compact={false} mb={mb} />
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <DemoNotice placement="compact" />
+          <Account
+            compact
+            inline
+            desktop
+            brand={brand}
+            inSettings={inSettings}
           />
-        </ShowTabs>
+        </div>
       </header>
       <PanelColumn panel={nav.panel} />
     </>

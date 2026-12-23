@@ -525,7 +525,7 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 ```yaml
 parts:
   nav:
-    template: top # side (ours), top, none or your own shell/<name>.js
+    template: side # side (ours), none or your own shell/<name>.js
     settings:
       hide: [resources, help] # search, alerts, help, home, groups, resources, teams, space
       order: [search, home, groups] # search, home, teams, space, groups, resources
@@ -548,7 +548,9 @@ parts:
       size: 64 # px: side 56 to 480 (256), top 40 to 120 (56)
 ```
 
-The script runs in a sandboxed frame. It gets the navigation object, with only the entries the person may open, and asks the app to open one after a press. It makes no call, stores nothing and imports nothing. `mb help parts nav` gives the whole runtime, the settings and the checks. `mb check` refuses a missing file or a link (`shell.template_missing`), a call or storage (`shell.template_unsafe`), a typed colour or size (`shell.template_literal`) and an `mb-` class the kit lacks (`shell.template_class`). It notes when our side navigation has changed since your copy (`shell.template_behind`) and warns when `shell/` has no owner in `CODEOWNERS`. If the script throws or draws nothing, the person gets our navigation.
+There is no bar of ours over the screen to choose: a bar on top is a drawing of your own with `place: top`, and `mb help parts nav` has a short one that passes the preview. If it fails, the person gets our navigation at the side.
+
+The script runs in a sandboxed frame. It gets the navigation object, with only the entries the person may open, and asks the app to open one after a press. It makes no call, stores nothing and imports nothing. `mb help parts nav` gives the whole runtime, the settings and the checks. `mb check` refuses a missing file or a link (`shell.template_missing`), a call or storage (`shell.template_unsafe`), a typed colour or size (`shell.template_literal`) and an `mb-` class the kit lacks (`shell.template_class`). It notes when our side navigation has changed since your copy (`shell.template_behind`) and warns when `shell/` has no owner in `CODEOWNERS`. If the script throws or draws nothing, the person gets our navigation, at the side.
 
 With the local stack running (`mb dev up`), `mb shell preview` shows you the result:
 
