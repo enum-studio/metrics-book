@@ -2,7 +2,8 @@ import json
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from fake_embedder import FakeEmbedder
@@ -240,6 +241,25 @@ def test_a_source_text_that_is_too_long_is_reported_and_fails_nothing(
     assert detail is not None
     assert "a\ufffdb\ufffd" in detail[0]
     assert "pipelines/shop/catalog.json: description" in capsys.readouterr().err
+
+
+def test_a_tagged_column_the_load_does_not_have_is_named_in_the_log_and_on_the_step(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    context = cast(JobContext, SimpleNamespace(redact=lambda text: text))
+    stretches = cast(catalog.Stretches, SimpleNamespace(detail={}))
+
+    catalog.report_missing(context, stretches, [])
+    assert stretches.detail == {}
+    assert capsys.readouterr().err == ""
+
+    catalog.report_missing(context, stretches, ["shop.customers.phone\x00"])
+    assert stretches.detail == {
+        "tagged_columns_missing": ["shop.customers.phone\ufffd"]
+    }
+    assert "catalog.tagged_column_missing: shop.customers.phone" in (
+        capsys.readouterr().err
+    )
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
