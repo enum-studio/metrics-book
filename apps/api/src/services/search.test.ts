@@ -434,6 +434,20 @@ describe("catalog search", () => {
     expect(sent).toEqual([500, 2008]);
   });
 
+  it("embeds the words of a text that starts with a long run of spaces", async () => {
+    const embedder = fakeEmbedder(() => [1]);
+    const embed = embedder.embed.bind(embedder);
+    const sent: string[] = [];
+    embedder.embed = (text) => {
+      sent.push(text);
+      return embed(text);
+    };
+    await dependencies(embedder, { aiLimited: true }).search(principal(), {
+      query: `${" ".repeat(600)}revenue \n\n  by month`,
+    });
+    expect(sent).toEqual(["revenue by month"]);
+  });
+
   it("leaves nodes marked unsearchable out, even for an exact id", async () => {
     await fixture.db.query(
       "update catalog_node set search_text = 'private name', attrs = attrs || '{\"searchable\": false}'::jsonb where id = $1",

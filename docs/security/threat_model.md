@@ -14395,7 +14395,8 @@ before.
   text are embedded, and search's embeddings get at most a fifth of the
   project's day and month. What remains: one person searching at the rate limit
   can use that fifth, in minutes with text that takes many tokens, and search
-  then matches by words for everyone until the day turns. Ask AI goes on.
+  then matches by words for everyone until the day turns, or, after about ten
+  such days, until the month turns. Ask AI goes on.
 - The jobs role removes nothing from the ledger but through
   `ask_in_search_forget`, which takes rows older than 90 days only, so it cannot
   open a limit. `ask_in_search_reserve` refuses a transaction stricter than read

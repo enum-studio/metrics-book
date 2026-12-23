@@ -8,6 +8,7 @@ import {
   EmbeddingUnavailable,
   type QueryEmbedder,
   type Usage,
+  normalise,
 } from "../embedding/embedder.js";
 import { recordQueryUsage } from "../embedding/usage.js";
 import { createAskLedger } from "../ask/ledger.js";
@@ -513,7 +514,8 @@ export function createSearchService(deps: SearchDeps): SearchService {
           try {
             const embedded = await embedder.embed(
               deps.aiLimited === true
-                ? Array.from(input.query)
+                ? // Spaces go first, so that they cannot fill the start.
+                  Array.from(normalise(input.query))
                     .slice(0, EMBEDDED_WITH_LIMITS)
                     .join("")
                 : input.query,
