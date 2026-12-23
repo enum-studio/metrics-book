@@ -532,7 +532,14 @@ it("tells only a signed-in person who may read load history of a source that nev
     // A decision that cannot be made lists nothing in part.
     const failing = {
       ...authorizer,
-      authorize: () => Promise.reject(new Error("no decision")),
+      authorize: ((caller, action, resources) =>
+        resources[0]?.id === "source_history"
+          ? Promise.reject(new Error("no decision"))
+          : authorizer.authorize(
+              caller,
+              action,
+              resources,
+            )) as typeof authorizer.authorize,
     };
     await expect(
       serviceOf(fixture, { authorizer: failing }).catalogSources(admin),

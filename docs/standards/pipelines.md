@@ -330,7 +330,8 @@ nobody knows it.
 | yields nothing, and no row ever came | the source waits for its first load | "Not loaded yet" |
 
 So a resource that asks for changes and gets none yields the empty page it got.
-`RESTClient.paginate` does that by itself.
+`RESTClient.paginate` does that by itself. A filter the source adds to a resource
+runs first: one that leaves out every row leaves nothing to see.
 
 ### Raw tables in a lake
 
