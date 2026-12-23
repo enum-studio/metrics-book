@@ -1912,4 +1912,4 @@ Metric reading metadata refuses these forms:
 | areas.unknown_metric | List existing metric keys. The finding suggests the nearest key. |
 | areas.metric_domain | Give each listed metric this area's domain tag. |
 - 2026-12-23: `actions.write_reads` added: an action that creates, updates or deletes
-  and can change nothing: its one operation is a reading `GET`, or all its handler's read.
+  and uses no operation that writes.

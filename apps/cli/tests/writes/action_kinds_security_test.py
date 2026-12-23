@@ -94,7 +94,9 @@ def test_only_a_get_says_that_it_changes_something(declared: Path, method: str) 
         ("GET", {}, [], ["actions.write_reads"]),
         ("GET", {"reads": False}, ["actions.read_writes"], []),
         ("POST", {}, ["actions.read_writes"], []),
-        ("POST", {"reads": True}, [], []),
+        # Stricter since the rule is one for every action that changes something:
+        # nothing it uses may write, so this is refused like the GET.
+        ("POST", {"reads": True}, [], ["actions.write_reads"]),
     ],
 )
 def test_a_get_reads_and_a_post_writes_unless_the_connection_says_otherwise(
@@ -127,6 +129,30 @@ def test_a_write_through_one_get_names_the_line_that_allows_it(declared: Path) -
     assert (problem.field, problem.value) == ("target.operation", "create_task")
     assert "reads: false" in problem.suggestion
     assert "connections/crm.yml" in problem.suggestion
+
+
+def test_a_write_through_a_reading_post_says_which_line_to_take_off(
+    declared: Path,
+) -> None:
+    operation(declared, "POST", reads=True)
+    action(declared, does="update", confirm=True)
+    [problem] = [p for p in found(declared) if p.code == "actions.write_reads"]
+    assert (problem.field, problem.value) == ("target.operation", "create_task")
+    assert "take reads: true off create_task" in problem.suggestion
+
+
+def test_an_operation_that_writes_and_is_never_sent_allows_nothing(
+    declared: Path,
+) -> None:
+    """An action without a handler sends the operation in target alone."""
+    crm = declarations()["connections/crm.yml"]
+    crm["allow"] = [
+        {"operation": "create_task", "method": "GET", "path": "/tasks"},
+        {"operation": "remove", "method": "DELETE", "path": "/tasks"},
+    ]
+    write(declared, "connections/crm.yml", crm)
+    action(declared, does="update", confirm=True, uses=["create_task", "remove"])
+    assert "actions.write_reads" in codes(declared)
 
 
 def test_uses_opens_no_write_and_no_second_connection(declared: Path) -> None:
@@ -202,7 +228,7 @@ def test_a_value_the_service_never_gets_narrows_nothing(
 
 @pytest.mark.parametrize("does", ["create", "read"])
 def test_a_value_in_the_body_reaches_the_service(declared: Path, does: str) -> None:
-    operation(declared, "POST", reads=True)
+    operation(declared, "POST", **({"reads": True} if does == "read" else {}))
     action(declared, does=does, entity=None, fields=[MARKET])
     assert codes(declared, "markets") == []
 

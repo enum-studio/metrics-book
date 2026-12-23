@@ -551,7 +551,7 @@ signature was refused, or the call was. An agent can act on each.
 | `connections.token_url_unsafe` | a token address that is not `https`, or is one of the allowed operations | refused |
 | `connections.script_untested` | a script with no test | refused |
 | `connections.check_writes`, `actions.read_writes` | `check:` or a `read` uses an operation that does not read: not a `GET` or a `POST` with `reads: true`, or a `GET` with `reads: false` | refused |
-| `actions.write_reads` | An action creates, updates or deletes, and can change nothing: its one operation is a `GET` without `reads: false`, or every operation its handler uses only reads | refused |
+| `actions.write_reads` | An action creates, updates or deletes, and uses no operation that writes: the one in `target`, or with a handler any under `uses` | refused |
 | `connections.key_in_address` | `query` is used | noted: such a key can end up in the service's own logs |
 
 ## Security
