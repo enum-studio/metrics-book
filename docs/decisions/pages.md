@@ -1063,8 +1063,12 @@ asked of a block is the sixth documentation type, `documentation.block`.
   every asked section, weighed like one of the page's sections. A sub page is
   scored on its blocks also without rows of its own. Page scores fall until a
   project writes the lines.
-- **A quality gap names a block by place and kind,** never by its title, since
-  the api shows a page's gaps to everyone who may open the page.
+- **A quality gap names a block by place and kind,** never by its title, and
+  only to a reader who gets every block of the page whole. Anyone else sees no
+  score for a page whose score counts its blocks: a score that no gap explains,
+  or a smaller count, would tell of the block they may not see. Leaving only the
+  block check out of their score would need the day-by-day history worked out
+  again for each reader.
 - **A guide is asked nothing:** no missing, title or repeated-question warning.
 
 This stops being right when projects need a different weight for blocks than

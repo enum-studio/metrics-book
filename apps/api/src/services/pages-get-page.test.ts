@@ -1309,3 +1309,25 @@ it("cuts a printed block's title by what its reader sees, not by what the export
   expect(cut?.splits).toEqual([second]);
   expect(cut).not.toHaveProperty("title");
 });
+
+it("answers a reader without one dataset as a page without its block", async () => {
+  const block = (dataset: string, title: string) => ({
+    trend: {
+      title,
+      about: questions,
+      metrics: [{ dataset, metric: "net_sales" }],
+    },
+  });
+  const open = block("sales", "Takings");
+  const closed = block("profit", "Zephyr margin");
+  const read = async (refused: string[], blocks: unknown[]) =>
+    service(new Set(refused), new Set(), [], [{ blocks }]).pageService.getPage(
+      person,
+      "overview",
+    );
+  expect((await read([], [closed, open])).sections[0]?.blocks).toHaveLength(2);
+  // The whole answer, which the screen, MCP and the page's markdown are made of.
+  const answer = await read(["profit"], [closed, open]);
+  expect(answer).toEqual(await read(["profit"], [open]));
+  expect(JSON.stringify(answer)).not.toContain("Zephyr");
+});

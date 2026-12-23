@@ -174,6 +174,9 @@ This text goes in `docs/standards/naming.md` and the project's agent files:
 - **`mb quality` adds one check to each page**, the share of its blocks that have
   every documentation section asked for, and lists the gaps. Page scores will fall on
   upgrade until a project writes them. The changelog says so.
+- **A reader who gets less than the whole page sees no score for it** where the
+  score counts its blocks. The gaps name blocks by place, and a block a reader may
+  not see must change nothing they are told.
 - **Guides are exempt**, as they are for `about:`. A sub page's blocks are its
   own: they never take the parent's.
 - **A repeated question is worth a look, not an error.** It often means two

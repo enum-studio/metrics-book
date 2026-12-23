@@ -66,6 +66,7 @@ There is a database migration, which the api applies when it starts.
 **Changed**
 
 - Page quality scores fall on upgrade until you write the lines: each page gets one more check, the share of its blocks that say what they answer, and a sub page without `about:` is now scored on its blocks.
+- A reader who does not get every block of a page, for a dataset they may not open or a masked field, no longer sees a quality score for that page where the score counts its blocks.
 - `mb check` names each source column a model reads that no YAML declares. Such a column can carry no policy tag, so a model that showed it under a new name would show its values in full. A read in a filter, in a join condition or through a `select *` of the same model counts too.
 - When the YAML tags a source column that the loaded table does not have, the catalog sync names the column in the job's log and on its step. It gave only a count before.
 - Alertmanager moves from v0.34.1 to v0.35.1. A Slack message refused because Slack is busy is now sent again instead of dropped.

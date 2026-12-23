@@ -7,6 +7,7 @@ import { auditedRead } from "./audited-read.js";
 import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
 import { VISIBLE } from "./lineage.js";
+import { pagesReadWhole } from "./page-view.js";
 import {
   band,
   encodeCursor,
@@ -174,16 +175,23 @@ const VISIBLE_SCORES = `select q.* from quality_score q
       join catalog_node on catalog_node.id = ${NODE} || ':' || q.resource_key and catalog_node.kind = ${NODE}
      where ${VISIBLE}
        and not (kind in ('dbt_model', 'raw_table') and attrs @> '{"hidden": true}'::jsonb)`;
+/** The quality job's check of a page's blocks (metrics_book.block_about). */
+const BLOCK_CHECK = `'[{"check": "block_about"}]'::jsonb`;
 /**
- * VISIBLE_SCORES and the pages the caller may view: the parameter named by
- * pages holds their paths. A page is no catalog node, so Cerbos alone decides.
+ * VISIBLE_SCORES and the pages the caller may view: the parameters named by
+ * whole and cut hold their paths. A page is no catalog node, so Cerbos alone
+ * decides. A page whose blocks the caller does not all get (cut) has no score
+ * for them where it counts its blocks: the count, the places it names and a
+ * score nothing shown explains would each tell of a block they may not see.
  */
-const visibleScores = (pages: string, condition: string) =>
+const visibleScores = (whole: string, cut: string, condition: string) =>
   `${VISIBLE_SCORES}
        ${condition}
      union all
      select q.* from quality_score q
-     where q.resource_kind = 'page' and q.resource_key = any(${pages}::text[])
+     where q.resource_kind = 'page'
+       and (q.resource_key = any(${whole}::text[])
+            or (q.resource_key = any(${cut}::text[]) and not q.checks @> ${BLOCK_CHECK}))
        ${condition}`;
 
 export const QUALITY_STATEMENTS = {
@@ -196,7 +204,7 @@ export const QUALITY_STATEMENTS = {
                       and c->>'detail' is distinct from 'no tests ran')
      order by q.resource_key collate "C"`,
   // $1 allowed datasets, $2 who, $3 type, $4 area, $5..$7 the cursor, $8 limit,
-  // $9 the pages the caller may view.
+  // $9 the pages the caller may view whole, $10 those they get less of.
   // A type's weights are summed over all its resources: the gain is what a fix
   // adds to the project score, which counts every resource. The gain is
   // rounded to 12 places so the cursor's text, which the input accepts to 40,
@@ -205,6 +213,7 @@ export const QUALITY_STATEMENTS = {
       select resource_kind, sum(weight) as total from quality_score group by resource_kind
     ), visible as (${visibleScores(
       "$9",
+      "$10",
       `and ($3::text is null or q.resource_kind = $3)
        and ($4::text is null or q.area = $4)`,
     )}
@@ -253,12 +262,13 @@ export const QUALITY_STATEMENTS = {
       from days
      order by day`,
   computedAt: `select max(computed_at) as computed_at from quality_score`,
-  // $1 allowed datasets, $2 kind, $3 key, $4 the pages the caller may view. Rank and of count only the
+  // $1 allowed datasets, $2 kind, $3 key, $4 the pages the caller may view
+  // whole, $5 those they get less of. Rank and of count only the
   // resources of the kind the caller sees, so they reveal no hidden score.
   // The gain divides by the type's total weight, as the project score does.
   resource: `with totals as (
       select resource_kind, sum(weight) as total from quality_score group by resource_kind
-    ), seen as (${visibleScores("$4", "and q.resource_kind = $2")})
+    ), seen as (${visibleScores("$4", "$5", "and q.resource_kind = $2")})
     select q.resource_kind, q.resource_key, q.label, q.area, q.score, q.documentation_score,
            q.dimensions, q.checks, (select count(*)::int from seen) as of,
            (select count(*)::int + 1 from seen o where o.score > q.score) as rank,
@@ -377,11 +387,18 @@ export function createQualityService(deps: QualityDeps) {
     row.resource_kind === "page"
       ? (pageTitles.get(row.resource_key) ?? row.resource_key)
       : row.label;
-  /** The paths of the pages the caller may open. */
-  const allowedPages = async (principal: Principal): Promise<string[]> =>
-    (await visiblePages(deps.authorizer, deps.pages, principal)).map(
-      ({ path }) => path,
-    );
+  /** The paths of the pages the caller may open, those they get whole apart. */
+  const allowedPages = async (
+    principal: Principal,
+  ): Promise<{ whole: string[]; cut: string[] }> => {
+    const open = await visiblePages(deps.authorizer, deps.pages, principal);
+    const whole = await pagesReadWhole(deps, principal, open);
+    const paths = open.map(({ path }) => path);
+    return {
+      whole: paths.filter((path) => whole.has(path)),
+      cut: paths.filter((path) => !whole.has(path)),
+    };
+  };
 
   return {
     /** The project, type and area scores with their history, and the gaps ranked by what fixing them adds. */
@@ -427,7 +444,8 @@ export function createQualityService(deps: QualityDeps) {
                 input.cursor?.kind ?? null,
                 input.cursor?.key ?? null,
                 limit + 1,
-                pages,
+                pages.whole,
+                pages.cut,
               ])
             ).rows;
             const areas = (
@@ -563,7 +581,9 @@ export function createQualityService(deps: QualityDeps) {
         async () => {
           const [datasets, pages] = await Promise.all([
             allowed(principal),
-            input.kind === "page" ? allowedPages(principal) : [],
+            input.kind === "page"
+              ? allowedPages(principal)
+              : { whole: [], cut: [] },
           ]);
           const found = await snapshot(async (db) => {
             const row = (
@@ -583,7 +603,8 @@ export function createQualityService(deps: QualityDeps) {
                 datasets,
                 input.kind,
                 input.key,
-                pages,
+                pages.whole,
+                pages.cut,
               ])
             ).rows[0];
             if (row === undefined) return undefined;

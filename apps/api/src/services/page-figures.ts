@@ -390,14 +390,18 @@ export async function hiddenFields(
  */
 export async function readableFigures(
   deps: {
-    pool: ReadPool & Queryable;
     authorizer: Authorizer;
     catalog: DatasetCatalog;
-    /** The service's kept tag catalog; absent, each read reads its own. */
-    placements?: ReturnType<typeof createPlacementReader>;
     /** The pages of these the reader may open; absent, no block links any. */
     mayOpen?: (paths: readonly string[]) => Promise<ReadonlySet<string>>;
-  },
+  } & (
+    | { pool: ReadPool; placements?: undefined }
+    | {
+        pool: ReadPool & Queryable;
+        /** The service's kept tag catalog; absent, each read reads its own. */
+        placements?: ReturnType<typeof createPlacementReader>;
+      }
+  ),
   principal: Principal,
   pages: readonly Sections[],
   read: (
