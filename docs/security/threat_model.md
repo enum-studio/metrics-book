@@ -1820,7 +1820,8 @@ file and grants no read or write operation.
   browser session (`auth/approval-audit.ts`). It holds no code, token or signed
   query. The row is written before the answer takes effect. If it cannot be
   written, the answer is refused with 503 and leaves no consent, code or
-  session behind (`approval-audit_security_test`). The row says what the person
+  session behind (`approval-audit_security_test`). The provider checks the
+  request's signature first, so a forged request writes no row. The row says what the person
   answered, so a request the provider refuses after it still has one. A client
   that comes back while its consent stands is not asked about again, and gets no
   new row. Signing out and ending a session write no row yet.
@@ -1829,11 +1830,13 @@ file and grants no read or write operation.
   questions, and changes that person's alerts and settings and the alerts of
   teams they may edit. It cannot change access, curation, owners, titles or
   warehouse limits (`access:write`), run jobs or syncs (`ops:write`) or read the
-  names of secrets (`secrets:read`). A declared app and a connector hold the
+  names of secrets (`secrets:read`). An admin's also reads who has access, with
+  email addresses, and the audit log. A declared app and a connector hold the
   same scope and only read. The approval pages say this in
   `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
   `grants_security_test` fails when the contract opens an operation to a CLI
-  token, or an MCP tool changes something, that no line names.
+  token that changes something or reads under `/admin/`, or an MCP tool changes
+  something, that no line names.
   `grant-scopes_security_test` sends an admin's ordinary sign-in to every
   operation the contract keeps for `access:write` and expects the refusal.
 - A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour

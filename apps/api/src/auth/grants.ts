@@ -12,8 +12,9 @@ import {
  *
  * grants_security_test.ts holds the two together. It takes the operations and
  * the scope each needs from the published contract, and fails when a scope
- * opens one that no line here names. So an operation that changes something is
- * added to a line, and the line's words must still say it.
+ * opens one that no line here names. So an operation that changes something, or
+ * reads what only an admin may, is added to a line, and the line's words must
+ * still say it.
  */
 export type GrantLine = {
   text: string;
@@ -36,6 +37,20 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
         "read_page",
         "request_model_profile",
         "test_alert",
+      ],
+    },
+    {
+      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, and the audit log",
+      opens: [
+        "get_person_access",
+        "get_usage_report",
+        "list_access_assignments",
+        "list_access_invitations",
+        "list_access_roles",
+        "list_people",
+        "list_policy_tag_people",
+        "list_service_accounts",
+        "read_audit",
       ],
     },
     {
