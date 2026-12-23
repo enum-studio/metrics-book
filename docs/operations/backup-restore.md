@@ -28,29 +28,6 @@ operator-only; 0.1.0 assumes fresh volumes and ships no real format migration
 (`docs/decisions/release.md`). Existing dev bind backups
 are left intact when the dev overlay switches to its named volume.
 
-## Planned cloud publication recovery
-
-Snowflake and BigQuery remain in early access, not yet supported.
-For the planned replay-based publication path, stop writers and restore Postgres
-before the next publish or rollback flip.
-The restored `run_step` rows are the only publication history; no `SERVED_RUN`
-warehouse table recovers steps lost from Postgres.
-The served marker still identifies the readable run.
-If the restore lost that run's row or passed build, reconciliation records it with
-no marts, so it cannot become a rollback target.
-That orphaned run stays served until the next publish replaces it.
-Before switching, publish records a reconciliation step when that marker differs
-from the replay head, then can publish normally.
-Rollback can offer only runs known to the restored history and refuses a target
-whose run schema is missing.
-Verify the served marker and business totals before resuming schedules.
-
-BigQuery writes its served marker after replacing all views. Mixed views after
-a crash stay readable until the next switch. A writer that loses its lock can
-finish one flip. Retention is recorded after publish and cannot turn a landed
-publish into a failed publication. History does not survive a Postgres restore
-separately. Restore before the next flip; rollback refuses a missing run dataset.
-
 ## Test a backup in the isolated sandbox
 
 `mb ops restore-test latest --url <api-url> --json` queues the Phase 7 restore
@@ -264,10 +241,7 @@ docker run --detach --name "$RECOVERY_SERVER" \
   --env="PGDATA=/var/lib/postgresql/18/$RECOVERY_DATA_NAME" \
   --mount="type=bind,source=$POSTGRES_INIT_DIR,target=/docker-entrypoint-initdb.d,readonly" \
   --env POSTGRES_PASSWORD --env MIGRATOR_PASSWORD --env API_RW_PASSWORD \
-  --env AUDIT_WRITER_PASSWORD --env JOBS_RW_PASSWORD --env WAREHOUSE_PASSWORD \
-  --env WAREHOUSE_READER_PASSWORD --env WAREHOUSE_DIAGNOSTICS_PASSWORD \
-  --env WAREHOUSE_PUBLISHER_PASSWORD \
-  --env BENCHMARK_OWNER_PASSWORD \
+  --env AUDIT_WRITER_PASSWORD --env JOBS_RW_PASSWORD \
   --env BACKUP_READER_PASSWORD --env POSTGRES_EXPORTER_PASSWORD \
   pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 \
   -c log_error_verbosity=terse -c log_min_error_statement=panic \

@@ -83,14 +83,14 @@ Both providers preserve inherited names absent from their files or folders, so a
 Compose merges it last, and provisioning leaves it alone.
 Keep both overrides outside the project: `mb check` refuses an override beside `compose.yml`.
 
-Size the stack from this VM, in the project's checkout. Jobs is where dlt and dbt build the warehouse; anfra answers every query; on a `postgres` warehouse the build runs in Postgres instead.
+Size the stack from this VM, in the project's checkout. Jobs is where dlt and dbt build the warehouse; anfra answers every query.
 
 ```bash
 mb sizing apply --to /etc/metrics-book/acme.sizing.env --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json
 ```
 
 It reads the VM's memory and CPUs from `docker info` and the containers already running outside `acme_metrics`, and the warehouse from `stack.yml`. It keeps a reserve for the OS, Docker and Caddy and every other service's limit, and gives jobs, anfra and Postgres the rest, never less than they need on an 8 GiB VM. Postgres's memory settings, such as `shared_buffers` and `work_mem`, follow its limit.
-Expect exit 0, `warehouse.value` your warehouse, and `services.jobs.memory_mib.value` near three quarters of what the other services leave, or on `postgres` `services.postgres.memory_mib.value` near three quarters; `--dry-run` shows the file as a diff first, and `mb sizing show` the same numbers with no file.
+Expect exit 0, `warehouse.value` your warehouse, and `services.jobs.memory_mib.value` near three quarters of what the other services leave; `--dry-run` shows the file as a diff first, and `mb sizing show` the same numbers with no file.
 `sizing.host_too_small` means the VM has less than 8 GiB or 2 CPUs.
 The file is the command's own and holds no secret; it refuses to write over any file it did not write, such as `acme.env`.
 Run it as root so the file stays root-owned beside `acme.env`: compose reads it after `acme.env`, so a name written into it would override that file.
@@ -170,7 +170,7 @@ exactly matching alert_email_smarthost. Never derive it from the checkout.
 
 Use the host file that `mb secrets provision` wrote, including with sops.
 The command reports every generated or kept role password name; there is no password list to maintain by hand.
-Expect initialization to create the app and warehouse databases, their separate roles and pgvector.
+Expect initialization to create the app database, its separate roles and pgvector.
 Initialization runs only on an empty `pgdata`; provisioning again does not rotate a live database.
 Preserve a failed volume for diagnosis rather than deleting an existing database.
 
@@ -394,43 +394,13 @@ Follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blo
 `stack/dev/demo.sh deploy <version>` builds each release's demo from the published wheel with sample-only data on fresh volumes, checks it as an anonymous visitor, then switches the edge to it.
 Remake a public demo for each upgrade; do not upgrade its existing warehouse.
 
-## Early access cloud warehouses
+## Image values and Compose files
 
-Both cloud warehouses remain in early access, not yet supported. No real-account query is proven here.
-The optional overlay uses a relay between two internal networks. The gateway
-shares no network with anfra and needs no Landlock or special kernel ABI.
-The pinned socat 1.8.1.3 relay ran 32 children with a 64-PID limit under hardening.
-Peak memory was 7.51 MiB on native arm64 and 28.83 MiB on emulated amd64,
-under its 64 MiB cap. Its 32-child limit exceeds the gateway's 16 tunnels.
-Across repeated runs of 16 tunnels blocked both ways, peaks reached
-16.22 MiB on native arm64 and 30.63 MiB on emulated amd64.
-Direct capacity refusals are coded 503 responses. Canal-query can reduce a proxy
-refusal to "...: Forbidden" (422 query_failed).
-
-With the gateway down the relay accepts and closes, so the driver retries.
-The server did not answer within 45 seconds in the security recheck.
-The API's anfra deadline is 30 seconds; its message does not name the gateway.
-With the gateway stopped, the real API and a pinned engine with a throwaway source
-fixture returned HTTP 502 `engine_unavailable` after 30.02 seconds: "The query
-engine did not answer. Retry in a few seconds."
-That deadline bounds the response, not the warehouse work. In the recheck,
-14 aborted queries kept dialling for about 18 minutes. Thirty raised anfra from
-372 to 470 MiB. When the gateway returned, ten attempts reached it within
-30 seconds, so abandoned queries could run and bill. These used stand-ins.
-Anfra status stays healthy. The relay healthcheck now dials the gateway directly
-with socat and fails when it is unreachable. Alerting and upstream retry
-cancellation still need separate work.
 Docker Engine 28 already exceeds the Engine 26 minimum for volume subpaths.
 Use Compose 2.35 or newer.
 
 Export the four MB_*_IMAGE values and COMPOSE_FILE printed by mb build before
 running docker compose up -d. In --json, compose_file is separate from images.
 An explicit -f takes precedence over COMPOSE_FILE. The `dc` function in step 3
-supplies -f for both `dc` and `prep`, so add the gateway file right after
-`compose.yml` in the `dc` function:
+supplies -f for both `dc` and `prep`.
 
-```bash
-dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/acme.env --env-file /etc/metrics-book/acme.sizing.env -f compose.yml -f compose.warehouse_gateway.yml -f /etc/metrics-book/acme.override.yml -f /etc/metrics-book/acme.local.override.yml "$@"; }
-```
-
-DuckDB and Postgres use compose.yml alone and need no gateway file.

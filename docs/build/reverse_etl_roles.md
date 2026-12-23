@@ -16,13 +16,11 @@ no new secret and keep these roles NOLOGIN.
 | --- | --- | --- |
 | `sync_grant_consumer` | `metrics_book` | The app grant migration grants bounded grant-consumption operations, never grant issuance. |
 | `sync_result_writer` | `metrics_book` | The app grant migration grants only constrained result-event insertion, never decision insertion or audit-history reads. |
-| `warehouse_export_reader` | `warehouse` | The retained-run grant lifecycle grants SELECT on eligible retained run relations and retires those grants. |
+| `warehouse_export_reader` | none | Nothing. It is a name only, with no login, password, membership or right on any database, because migration `0038_reverse_etl.sql` stops without it. |
 
 The three worker roles start NOLOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB,
 NOCREATEROLE, NOREPLICATION and NOBYPASSRLS, without passwords or memberships.
 CONNECT exposes no app tables, audit history or source schemas.
-The export reader is distinct from `warehouse_reader`, which reads served views.
-It receives no raw access, DDL, writes or ability to assume the warehouse owner.
 No owner-login fallback is approved.
 
 The script is transactional. Its advisory lock serializes calls in the same

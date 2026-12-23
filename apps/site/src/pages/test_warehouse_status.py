@@ -10,10 +10,7 @@ ROOT = Path(__file__).resolve().parents[4]
 COMPONENT = Path("apps/site/src/lib/stack.ts")
 DOCS = Path("apps/docs/src/content/docs")
 DECISIONS = Path("docs/decisions/warehouses.md")
-EARLY_ACCESS = (
-    "Early access: built, and not yet run against a real account. "
-    "We set up the first projects with you."
-)
+PLANNED = "Planned as a place to build. DuckDB serves. It does not work yet."
 
 
 def require_evidence(root: Path, name: str) -> None:
@@ -49,7 +46,7 @@ def check_status(root: Path) -> None:
         else:
             assert re.search(r"built:\s*false\b", entry[0])
             # The formatter may wrap the value onto the next line.
-            assert re.search(rf'status:\s*"{re.escape(EARLY_ACCESS)}"', entry[0])
+            assert re.search(rf'status:\s*"{re.escape(PLANNED)}"', entry[0])
     for page in sorted((root / DOCS).rglob("*")):
         if page.suffix not in {".md", ".mdx"}:
             continue

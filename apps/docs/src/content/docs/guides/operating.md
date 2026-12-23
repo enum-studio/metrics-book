@@ -74,7 +74,7 @@ It loads every source, rebuilds the models and publishes the reports, as a sched
 - A run started by hand that is still going when a planned run is due takes its place: the planned run does not start. The missed-schedule alert `metrics_book_job_deadline_missed` can then fire although the data is fresh.
 - `mb ops refresh-status` and `mb ops refresh --dry-run` say beforehand why a start would be refused.
 - If a planned run would fall inside the usual duration of a run, or a rollback is being served, the command refuses and prints the exact command that confirms it. Nothing is sent until then. An open rollback refuses.
-- A person may ask 5 times an hour. Everyone together may start `manual_runs_per_day` runs in one UTC day: 10 by default, 0 to 100 in `stack.yml`. 0 turns it off and hides the button. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer. A chain started with `mbr run chain` on the host counts toward the day, and is not refused by it.
+- A person may ask 5 times an hour. Everyone together may start `manual_runs_per_day` runs in one UTC day: 10 by default, 0 to 100 in `stack.yml`. 0 turns it off and hides the button. A chain started with `mbr run chain` on the host counts toward the day, and is not refused by it.
 - Each start spends the one-hour grant, unless the API definitely refused. After `ops.write_uncertain`, read `mb ops refresh-status` and do not start another.
 - If a runner dies, its run reads `stopped`. The build worker closes it within about a minute, and a new run can start.
 
@@ -256,7 +256,7 @@ Run `mb model profile MODEL --json` to read the same measurements or add `--requ
 
 A comparison uses complete observations of two eligible publications with the same model definition, scope and column roles. Each percentage uses its own publication's row count. Unordered samples, legacy unclassified profiles and changed definitions can still be inspected individually when served, but have no drift comparison.
 
-Scheduled checks reuse a typed profile for an unchanged published mart with the same approved columns and dataset scope. Its timestamp remains the time the data was actually measured. A new publication becomes eligible under the configured schedule. A manual request can take a fresh measurement. BigQuery and Snowflake do not execute column profiling queries.
+Scheduled checks reuse a typed profile for an unchanged published mart with the same approved columns and dataset scope. Its timestamp remains the time the data was actually measured. A new publication becomes eligible under the configured schedule. A manual request can take a fresh measurement.
 
 #### Follow an order-line price into a metric
 

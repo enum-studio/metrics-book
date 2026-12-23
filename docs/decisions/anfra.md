@@ -206,45 +206,8 @@ unpacked executables on tmpfs.
 An older generated Compose file still mounts the whole anfra home. It masks
 the baked sidecars and anfra extracts them there at startup as before. Use
 `mb upgrade` to refresh the generated Compose file and rebuild the project
-image before starting with the smaller mount. The Railway image and standalone
+image before starting with the smaller mount. Standalone
 upstream-image helpers keep their existing startup behavior.
-
-## Postgres ends a query nobody can cancel, 16 December 2026
-
-On the Postgres warehouse, anfra's data source sets `statement_timeout_ms` to
-30 seconds (`READ_TIMEOUT_MS` in
-`stack/runner/src/metrics_book_runner/warehouses/postgres.py`). Before, anfra's
-queries had no limit in Postgres.
-
-It is a backstop. anfra already cancels a query in Postgres when its caller
-hangs up, which the api does after 30 seconds. It cannot when it has lost its
-connection to Postgres, and Postgres does not notice a lost reader until it has
-something to send. Such a query then ran to its end with nobody waiting. The
-limit covers a query that is still computing. One that is blocked sending its
-answer to a lost anfra does no work, and ends when TCP gives up.
-
-The limit equals the api's deadline (`ANFRA_TIMEOUT_MS` in
-`apps/api/src/services/ops-runtime.ts`). The api's clock starts first, so the
-limit never ends a query a reader still waits for. A test holds the two numbers
-together. A project cannot set it: a longer one would do nothing while the api
-waits 30 seconds.
-
-Checked on the Linux test host with anfra 0.25.1:
-- Without the setting, the reader's `statement_timeout` is 0, no limit.
-- With it, anfra answers 422 `query_failed`, "canceling statement due to
-  statement timeout", and answers the next query.
-- A caller that left after 2 seconds left no query running, with the setting
-  and without it.
-- With anfra cut off from Postgres in the middle of a query, Postgres ends it
-  at the limit.
-
-The other warehouses: Snowflake already sets it from
-`statement_timeout_seconds`. BigQuery has a cap on the bytes a query may bill
-and no time limit on reads. DuckDB runs inside anfra, so it has no connection to
-lose. anfra does not document the setting for either, so neither has it.
-
-This stops being right when the api's deadline becomes a setting: then both must
-come from it.
 
 ## The Rust engine is on, 16 December 2026
 
@@ -274,8 +237,7 @@ How it is built:
 - **anfra's user owns it, and cannot change it.** anfra-node refuses a library
   that its own user does not own, root's included. So uid 1000 owns the folder,
   mode 0500, and the file, mode 0400, and Compose's read-only root keeps both as
-  they are. On Railway, which has no read-only root, anfra's own user could
-  change them, as it can the sidecars it unpacks there.
+  they are.
 - **A library that does not load stops the build.** anfra has no fallback:
   every compile would answer 500. The build validates an empty project from the
   locked folder before it copies it, and stops if no library was unpacked.
@@ -288,11 +250,7 @@ How it is built:
 
 To go back, set `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=ts` where the stack's other
 settings are, and run `dc up -d` for the whole stack, so anfra and the api change
-together. Railway sets each service by itself: set it on anfra, wait until anfra
-is healthy, then set `ANFRA_AML_ENGINE=ts` on the api. The api cannot see a
-mismatch. If it is told first, or never told, it keeps the old engine's SQL and
-answers under the new name, and an answer can then last until the next publish or
-24 hours. Going back needs no new image.
+together. Going back needs no new image.
 
 Compared on the Linux test host, anfra 0.26.0 with both engines, the library in
 anfra's own folder and `/tmp` running no files:
@@ -353,9 +311,6 @@ has no AQL parser. The release notes give the fix. What a failing project sees:
 - **A report query** fails `mb check` (check `anfra_validate`) with
   `<file>:<line>: query '<name>': Cannot infer a name for this field. Please
   provide an explicit name for this field.` It has no refusal code of its own.
-- **A golden query** is compiled by `mb check` only for BigQuery and Snowflake.
-  There it fails with `dialect_golden_compile`, "Fix the dataset and AQL in
-  this golden query", without anfra's message.
 - **A query sent to the API** is answered 400 `invalid_query`.
 
 The core's templates and example name every field.
@@ -1426,58 +1381,6 @@ with every digit and dates as `"2024-10-01"`, and its `arrow_type` carries
 (`anfra/answers/core.query.json`), of which the OpenAPI omits `precision` and
 `unit`.
 
-## Render the reader credential on anfra's private tmpfs
-
-Martin approved this one exception to rule 12 on 4 November 2026.
-Up to 0.24.0 anfra read connection values from `data_sources.yml` without
-expanding variables, so the reader JSON or private key had to be in that file.
-0.25.0 expands `${VAR}`, so the renderer can give way to references; until
-that change lands, it still renders the value.
-The shared config volume holds a template, key and environment name, and a
-symlink to `/run/anfra_credentials/data_sources.yml`, never the credential value.
-anfra's entrypoint renders that file atomically with mode 0600 on its private
-tmpfs, then unsets the variable before starting anfra and its sidecars.
-Image builds package the same template, marker and link under `/repo/.anfra`.
-The renderer uses that marker when the shared marker is absent.
-Without either marker, it scrubs credential controls and executes the command.
-This exception ends when anfra expands environment variables for these keys.
-anfra 0.25.0 does (8 December 2026), so the exception now ends with the change
-that writes `${WAREHOUSE_<NAME>_READER_...}` references instead of rendering
-the value. Until then the renderer refuses a credential holding `${`, which
-0.25.0 would otherwise read as a reference.
-Recheck the sidecar override grammar and default-credential names on every anfra pin bump.
-An offline validate and query compile do not prove a real warehouse login.
-
-The marker may select only a `WAREHOUSE_<NAME>_READER_CREDENTIALS_JSON` or
-`WAREHOUSE_<NAME>_READER_PRIVATE_KEY` variable paired with its credential key.
-Both reader patterns are removed before every child, even without a marker.
-The escaped YAML scalar preserves CRLF and trailing newlines without treating
-CR, NEL, LS or PS as YAML structure. Refusals never quote unvalidated metadata.
-A connection change is not re-rendered until anfra restarts.
-
-Sops decrypts anfra's own file inside its container using its built-in names
-manifest. Under env and Infisical, the launcher must inject the container's
-environment, just as it does for `PGPASSWORD`. Anfra cannot fetch Infisical on
-its internal networks. A host-only provider wrapper around Compose does not
-forward undeclared variables. No production launcher for that path is implemented
-here. A cloud warehouse start under Infisical or env is refused because no
-launcher injects the value. Both reader names are in anfra's core manifest;
-base Compose forwards none.
-
-The pinned image includes Perl and its core Fcntl module. The renderer opens
-metadata in taint mode, ignoring Perl startup controls, with O_NOFOLLOW and
-O_NONBLOCK, then checks that same descriptor with
-fstat before copying at most 64 KiB. Symlinks and non-regular descriptors refuse,
-including a FIFO with buffered data. The private snapshot is checked against the
-fixed grammar before use. Plain scalars accept the schema's connection setting
-characters, including colons, dollar signs, plus signs and leading hyphens.
-Block and flow indicators and a plain scalar ending in a colon still refuse.
-Concurrent edits can change source bytes during copying;
-the reader whitelist and template grammar apply to the completed snapshot.
-
-An older managed Compose fails `mb check` with "differs in services.anfra".
-There is no `mb upgrade` command at this commit.
-
 ## A sidecar that died, 11 December 2026
 
 One signed-in reader could take serving down. A burst of queries whose answer
@@ -1572,8 +1475,7 @@ What the core does:
    its answers in flight on TERM, and under traffic that stop took 25 seconds
    and more, during which no new query could compile. A failure before the
    first answer never stops it, so a slow start is not cut short. A check that
-   hangs past its 10 second timeout is not counted, and the Railway target has
-   no health check, so neither of those recovers by itself.
+   hangs past its 10 second timeout is not counted, so that does not recover by itself.
 
    A failed check counts by what `anfra status --json` says:
 

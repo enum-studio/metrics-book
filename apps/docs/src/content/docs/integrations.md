@@ -17,11 +17,11 @@ dbt turns raw rows into tested tables. Nothing publishes when a load or an error
 
 - [Project conventions](/docs/guides/conventions/)
 
-## Store in DuckDB or Postgres
+## Store in DuckDB
 
-DuckDB is the default, on your server, and Postgres is supported. BigQuery and Snowflake are early access: built, and not yet run against a real account.
+DuckDB stores and serves the marts, on your server. BigQuery and Snowflake are planned as places to build.
 
-- [Early access warehouses](/docs/deploy/warehouses/)
+- [Warehouses](/docs/deploy/warehouses/)
 - [Warehouse settings](/docs/reference/warehouse-settings/)
 
 ## Define metrics in anfra

@@ -62,32 +62,20 @@ publish restores serving and retains the previous published run as a target.
 After a rollback, targets later than the selected run leave the kept history,
 so an attempt to roll forward to one refuses with `rollback_conflict`.
 
-On Postgres, jobs creates missing typed empty views once at worker startup with
-its owner login. It serializes metadata creation with publish, locks
-`serving.served_run` in exclusive mode and rechecks for a published run before
-writing views. It never replaces an existing marts view, even if history is
-empty. Postgres keeps stale empty views on an unpublished redeploy until the
-first chain publishes. The bootstrap grants the reader access to newly created views. It records
-no published run. A failure logs `serving_bootstrap_failed` and jobs continues;
-without views the API refuses queries until a chain publishes. Catalog jobs
-only read the served identity, using the nil run id before a first publish.
-`serve_init` still holds only the reader login and writes the data-source file.
+`serve_init` holds no login and writes the data-source file.
 
 Jobs waits for serve_init to complete. Start serve_init, then anfra and jobs
-through the normal host wrapper. Start the optional gateway and relay after
-serve_init creates gateway/. Confirm serve_init succeeds before starting jobs.
+through the normal host wrapper.  Confirm serve_init succeeds before starting jobs.
 A read-only SOPS key for serve_init must be readable by uid 1001 and retain mode 0400.
 
 The protected volume contains the manifest, `serve-<run>.duckdb`, `served.json`,
-`switch.json`, `retired.json`, `gateway/outbound_hosts.json` and `.serve.lock`.
+`switch.json`, `retired.json` and `.serve.lock`.
 The lock is 0600 because any process that can open it can hold it.
 Before a first publish, the catalog holds empty views typed from dbt contracts.
 No stub files are written. Each redeploy refreshes those views on disk.
 Restart anfra to use the refreshed catalog in its pooled connections.
 A leftover `.unpublished/` on an old volume is inert.
-The gateway directory is 0755 and worker-owned, so a step cannot replace the list.
-The optional warehouse_gateway reads only this subdirectory.
-Anfra mounts the volume read-only. On DuckDB the marts are tables of a DuckLake
+Anfra mounts the volume read-only. The marts are tables of a DuckLake
 on the build volume, and publish seals a copy of each file under
 `MARTS_URI/<run>/<mart>/<n>.parquet`, beside the catalog's copy
 (`.lake.ducklake`) and the validated record (`.publication.json`). No step

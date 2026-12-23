@@ -37,13 +37,8 @@ idempotent upserts, including downstream effects. An invocation has hard caps of
 requests at the hard ceiling, or a full largest-callback replay when larger.
 Authorization evidence expires within 300 seconds. Resuming requires fresh grants.
 
-On DuckDB and Postgres a sync reads only the eligible marts selected at publish.
-After adding a sync, build and publish a new run. On Postgres, publish seals runs
-with selected eligible marts and grants the export reader SELECT only on those
-marts. A run with no selected eligible marts stays unsealed. Reading it refuses
-with `export_not_captured` and says to build and publish a new run.
-
-On DuckDB, a run published before the sync existed refuses with
+A sync reads only the eligible marts selected at publish.
+After adding a sync, build and publish a new run. A run published before the sync existed refuses with
 `export_not_captured` or `export_permissions` and says to publish again. Publish
 copies every served mart into supervisor-owned files and seals the generation,
 including projects without syncs. Only sync-selected marts receive sync read
@@ -51,11 +46,6 @@ grants and recorded fingerprints. All served marts together must fit
 `warehouse.settings.export_max_bytes` in `stack.yml` (512 GiB by default).
 Publish needs free space for every served mart's size plus 1 GiB on the marts volume.
 It refuses while a build step process is still alive.
-
-Syncs are not available on BigQuery or Snowflake, which are in early access,
-not yet supported. `mb check` refuses a sync on a warehouse that declares no sync, or has
-no declaration, with `sync_warehouse_unsupported`, field `warehouse.type` and the
-suggestion to remove the sync from `syncs.yml`.
 
 Every command prints one JSON document with `--json` and never prompts. Exit 0
 means done, 1 means refused or an observed failed run, and 2 means incorrect use.

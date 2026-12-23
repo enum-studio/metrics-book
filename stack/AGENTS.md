@@ -46,7 +46,7 @@ have no direct route out. Only `api` publishes a port.
 `anfra serve` exposes every command, and unauthenticated `core.show`,
 `core.validate` and `core.ingest` bypass Cerbos and `audit_event` (rules 4 and 5).
 So anfra shares its one network with the api alone. It reads the marts' files and
-connects to no warehouse and no database.
+connects to no database and has no cloud credential.
 
 ## Volumes
 
@@ -59,7 +59,7 @@ connects to no warehouse and no database.
 | `anfra_config` | disk: `jobs` and `serve_init` write as uid 1001, `anfra` reads the volume; manifest, DuckDB catalogs and empty typed views before a first publish, so no step may write it (`docs/operations/serving-state.md`) |
 | `anfra_scratch` | `anfra` only, at `/data/anfra_scratch`; what its large queries spill, a folder for each process; a start clears those of dead ones (`docs/decisions/serve_storage.md`) |
 
-`serve_init` writes anfra's data-source file and holds no warehouse login. Catalog
+`serve_init` writes anfra's data-source file and holds no login. Catalog
 jobs only read the served identity in a read-only transaction.
 The jobs schedule observer reports a lost
 DuckDB catalog through `metrics_book_serving_catalog_missing`; the alert fires

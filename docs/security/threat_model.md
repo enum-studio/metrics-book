@@ -84,10 +84,7 @@ boundary.
 
 ## Trust boundaries
 
-The base containers are in `stack/compose.yml`. Only a warehouse requiring
-outbound queries adds `compose.warehouse_gateway.yml`. Two internal networks
-join anfra to a secret-free relay, and the relay to the gateway on egress.
-Anfra and the gateway share no network. Anfra has no direct internet route.
+The containers are in `stack/compose.yml`.
 The base stack's anfra, cerbos and postgres retain only internal networks.
 `edge`, `egress` and `monitoring_egress` are not internal.
 
@@ -173,37 +170,12 @@ network identity as part of the deploy decision; allowed destinations can
 still receive stolen data.
 The stronger option removes api's direct route: move the publishing role to
 a proxy on `edge`, retain only internal api networks, and send outbound calls
-through a gateway that allowlists host names, following
-`stack/compose.warehouse_gateway.yml` and its `warehouse_gateway` pattern.
+through a gateway that allowlists host names.
 Constrain DNS too. On Dokploy, attach the proxy to `dokploy-network` and target
 it from Traefik; api must not retain that network.
 Under Option 2, Traefik must share no network with api, including `monitoring`;
 scrape it through a network api does not join.
 Neither option is implemented here; Martin decides before deployment.
-
-This separation describes Compose. Railway has one private network: every
-service can reach every other service, and Compose's read-only roots and
-capability drops do not carry over, so code already running as anfra's user
-could replace its sidecars and its native library there. Database roles,
-per-service secrets, Cerbos, api authentication and guarded fetches still apply. Railway images now
-bake in Cerbos configuration, Postgres initialization and anfra's data source.
-The data source contains no password; Postgres credentials remain runtime
-environment variables. On the planned BigQuery warehouse the baked data source
-holds the project id and no key. On the planned Snowflake warehouse it holds
-the account host, reader user, database and warehouse, and no key.
-`mbr write-data-source` refuses with `image_build_holds_credential` when a
-warehouse owner or reader credential variable is set during the build. The
-Railway image also packages a credential-free template, reader marker and link
-to `/run/anfra_credentials/data_sources.yml`. Its entrypoint renders the runtime
-reader onto anfra's private tmpfs, mode 0600, and removes it from the environment.
-Cloud images refuse startup unless this private tmpfs is mounted.
-Real cloud login and Railway's tmpfs mount remain unproven. The images disable
-anfra apps and MCP and hide error causes. Local Postgres image and API tests
-cover that packaging. Building the Railway target with a BigQuery or Snowflake
-`stack.yml` remains unproven. Railway's platform
-behavior remains NOT PROVEN until Martin completes steps 4 to 6 of
-`apps/docs/src/content/docs/deploy/railway.md` and the "For Martin to verify on
-Railway" checklist under B12.
 
 The dev overlay assigns each network a separate /28 inside a checkout-specific
 /24 from 10.0.0.0/8, avoiding Docker's small automatic address pools. Network
@@ -3822,32 +3794,8 @@ Tests: `apps/api/src/ops/chain-routes_security_test.ts`,
 
 ### B3: the api and anfra (`query`)
 
-Martin approved one rule 12 exception on 4 November 2026.
-anfra's entrypoint renders its warehouse reader credential from the environment
-into `/run/anfra_credentials/data_sources.yml`, mode 0600, on a 1 MiB tmpfs
-owned by uid 1000 with mode 0700 that only anfra mounts.
-The rendered file holds only the selected reader credential, never another
-process variable such as PGPASSWORD or a warehouse owner's credential.
-From anfra 0.25.0 the file is a template: anfra replaces `${NAME}` in any value
-with its own environment variable, or one from `.env` at the repo's root, and
-turns `$${` into `${`. The renderer refuses a credential holding `${`
-(`value=environment_reference`), the template grammar admits no brace, and the
-anfra image's `.dockerignore` keeps every `.env` out of `/repo`. The runner's
-`write_data_sources` and `write_credentialed_data_source`, which write every
-other file the runner serves (the served file, the template and the image's
-baked file), refuse any value holding `${` with
-`data_source_environment_reference`, naming the field and never the value.
-`mb check`'s own staging (`stage()` and `dialect.py`) writes stand-in
-constants and database paths the core picks, which may lie under the checkout;
-that container has no network and holds no secret. So no value the runner
-writes there can name another variable. Since 0.25.0 a writer of `/data/anfra_config/data_sources.yml` also
-reads anfra's environment, `PGPASSWORD` included; only the worker uid can
-write there, under `refuse_unsafe_serving_directory`. Nothing here proves that
-anfra leaves a bare `$NAME` alone: the probe proves only `${NAME}`.
-Only paired WAREHOUSE_<NAME>_READER_CREDENTIALS_JSON and
-WAREHOUSE_<NAME>_READER_PRIVATE_KEY names can supply it.
-Any read of this file is a read of the reader's credential.
-The entrypoint unsets that variable before starting anfra and its sidecars.
+anfra reads the marts from files. It holds no warehouse or cloud login and has
+no route out.
 Compose builds extract anfra's pinned sidecars from an empty project offline and
 copy root-owned executables into the read-only image. Repository state and logs
 use a private non-executable tmpfs under the anfra home.
@@ -3856,17 +3804,9 @@ the digest-pinned image, into `/opt/anfra-rust`. anfra-node loads only a library
 its own user owns, so uid 1000 owns the folder (0500) and the file (0400).
 Compose's read-only root is what keeps that user from changing them. `/tmp`
 stays noexec.
-Under the env provider, and with host-injected Infisical values, the credential
-remains in the container configuration.
-Docker gives that original environment to each health process every 5 seconds,
-and docker inspect exposes it. Unsetting it in the entrypoint cannot erase that
-configuration. Sops decrypts inside the container instead.
-A cloud warehouse start under Infisical or env is refused because no launcher
-injects the value into anfra's container.
-A host with swap can write tmpfs pages to swap.
 The renderer scrubs Google, Snowflake, AWS, SF and Azure environment families,
-including sidecar overrides, in every letter case. SF and Azure names are not
-reader defaults today. Removing them limits accidental ambient credentials
+including sidecar overrides, in every letter case. It unsets every
+`WAREHOUSE_*` name too. Removing them limits accidental ambient credentials
 and future client defaults. Unrelated anfra controls and proxy overrides remain.
 This scrub covers shell identifiers. Bash 5 retains inherited non-identifiers
 such as `AWS_KEY.ID`; Bash 3.2 refuses startup when unset encounters one.
@@ -3919,20 +3859,7 @@ Arbitrary JSON, including `semantic/sa.json`, and development scripts are exclud
 Anfra [0.18.0's repo format](https://github.com/holistics/anfra/blob/v0.18.0/shared/repoformat/repoformat.go)
 compares AML suffixes without letter case; `--no-apps` serves only definitions.
 Allowed formats can still contain secrets. Reviewed definitions remain required.
-After scrubbing, it exports `SNOWFLAKE_DISABLE_PLATFORM_DETECTION=true`.
-The [0.18.0 manifest](https://github.com/holistics/anfra/blob/v0.18.0/manifest.yml)
-pins canal-query `query-v2.23.0`. The matching Linux arm64 release's embedded
-Go build metadata records `github.com/snowflakedb/gosnowflake/v2 v2.2.0`
-(`h1:zm0fhoAknhZ+DZ9crMGbIrTxFZhS2yVlPbJ6EqjyWdE=`).
-The [release Dockerfile](https://github.com/holistics/anfra/blob/v0.18.0/Dockerfile)
-packages those same Linux release binaries.
-That driver's [platform detection](https://github.com/snowflakedb/gosnowflake/blob/v2.2.0/platform_detection.go)
-probes AWS, Azure and GCP metadata unless the flag is true.
-Its [authentication path](https://github.com/snowflakedb/gosnowflake/blob/v2.2.0/auth.go)
-requests detected platforms before authentication, including key-pair login.
-The inherited flag and sidecar overrides are scrubbed before the fixed export.
-No image was pulled or executed to establish this source evidence.
-Both scripts use privileged Bash to ignore BASH_ENV and imported functions.
+The script uses privileged Bash to ignore BASH_ENV and imported functions.
 The renderer refuses non-regular metadata, unsafe template grammar and mismatched
 reader keys. Perl and its core Fcntl module are present in the pinned image.
 The renderer runs Perl in taint mode to ignore its startup controls. It opens
@@ -4004,43 +3931,12 @@ form.
 
 Crossing: semantic queries, on behalf of a principal Cerbos allowed.
 
-| Outbound path                                                   | Control and limit                                                                                                                                                                                                                                                                                                                                                                                          |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| canal-query through the relay to the optional warehouse gateway | The closed query binary is why a proxy exists. Only canal-query gets HTTP_PROXY and HTTPS_PROXY through ANFRA_CANAL_QUERY_ENV_. The secret-free gateway is isolated from query and reads config read-only. It allows CONNECT to listed public hosts on port 443, checks every DNS answer and dials the checked address. Plain HTTP, metadata, private addresses and compose service addresses are refused. |
-
-- Base anfra joins only internal `query` and `warehouse`. The cloud overlay
-  adds internal `warehouse_relay`, with no published port or direct route out.
+- anfra joins only internal `query`, with no published port or route out.
 - Anfra serve exposes every command, according to `anfra serve --help`.
   The reviewer measured unauthenticated core.show, core.validate and core.ingest.
   These bypass Cerbos and audit_event, violating rules 4 and 5.
   In anfra 0.22, canal query uses a private Unix socket with no TCP listener.
   A peer on anfra's network reaches only anfra's API listener on 7878.
-- The gateway and anfra share no network. This boundary holds on any kernel.
-  Anfra and the relay share internal warehouse_relay. The relay and gateway share
-  internal warehouse_gateway. The relay has no egress, warehouse or data network.
-  It forwards bytes with a fixed socat command and holds no credential or mount.
-  Its 32-child cap exceeds the gateway's 16 tunnels. The gateway answers a coded
-  refusal directly; through canal-query an agent reads only "...: Forbidden"
-  in a 422 query_failed response.
-  Two routes remain, each needing a bug reachable by bytes: the relay's forwarding,
-  from the gateway or any listed host; and canal-query's proxy, HTTP or TLS client,
-  from a compromised gateway. The relay and gateway copy tunnel bytes unchanged.
-  Gateway compromise alone cannot connect to anfra's API listener.
-- Landlock was removed after the reviewer got HTTP 200 through MSG_FASTOPEN
-  from a confined process on kernel 7.0.12. The upstream
-  [Fast Open fix](https://github.com/torvalds/linux/commit/33cb713db0161b54f04fe830e062c9e102c29a04)
-  was absent there. [MPTCP is outside its TCP rules by design](https://github.com/torvalds/linux/commit/854277e2cc8c75dc3c216c82e72523258fcf65b9).
-  No Landlock ABI or Linux 6.7 requirement remains.
-- Under gateway code execution the allowlist lives in that compromised process.
-  Egress hosts, jobs' egress interface and host bridge addresses are reachable.
-  The reviewer measured ICMP replies and ECONNREFUSED from four host bridges;
-  host listeners bound to 0.0.0.0 are in reach. The gateway can carry what it sees:
-  account and user names and opaque TLS bytes. The gateway's listener binds only
-  its internal interface. mb check compares its script bytes and the whole overlay
-  with the shipped assets. There is no gateway-to-anfra exception.
-- Base anfra binds all interfaces on warehouse, so postgres is an unauthenticated
-  peer by configuration. The reviewer measured HTTP 200 from a stand-in postgres
-  network namespace. This is an existing base exposure.
 
 - The metric-values GET reads the visible metric through the catalog and
   runs one query through the query service, with Cerbos and `audit_event`
@@ -5894,9 +5790,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   and only review of the definition decides whether it reads more than its
   arguments; the deny list is a floor, not a proof, and a function a new
   warehouse version or extension adds is not on it until someone adds it.
-  Residual: `warehouse_reader` can read every served mart of every dataset,
-  because one reader serves them all; the database cannot narrow it to one
-  dataset without a reader per dataset, so the api check is the boundary.
+  Residual: anfra can read every served mart of every dataset, and the database
+  does not narrow it to one dataset, so the api check is the boundary.
 - **Semantic tags before the plan runs.** On every compiled plan the api
   decides each tag of the dimensions, measures and dataset metrics of the
   models the plan reads, or of every field when a relation is one the catalog
@@ -6300,12 +6195,11 @@ extras. Unknown and non-text warehouse types select no extra; stack.yml refuses
 them. Offline dbt stand-ins exercise parsing without real credentials. BigQuery
 and Snowflake remain planned until real-account tests pass.
 
-The planned Snowflake adapter holds `WAREHOUSE_SNOWFLAKE_PRIVATE_KEY` and
-`WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY` in jobs. A dlt child inherits only
+The planned Snowflake adapter holds `WAREHOUSE_SNOWFLAKE_PRIVATE_KEY`
+in jobs. A dlt child inherits only
 the owner's PEM variable. dbt receives the derived
 `DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY` variable. Neither profile generation
-nor serving preparation writes a PEM value. Owner and reader identities and
-keys must differ. Resolved dlt credentials prevent provider overrides from
+nor serving preparation writes a PEM value. Resolved dlt credentials prevent provider overrides from
 changing the configured account. Plain settings refuse Jinja and URL syntax;
 the account setting uses account-name grammar, without a URL or port.
 
@@ -6321,16 +6215,13 @@ profile field and relies on the guarded warehouse timeout. `mb check`'s
 including project hooks. Source is reviewed code. These controls catch
 warehouse switches; they do not sandbox arbitrary project Python or Jinja.
 A dbt model can read its own profile's credential through the adapter's config.
-This is also true on Postgres.
 The credential rule is in the project's `AGENTS.md` and
 `docs/standards/sql.md`: models, hooks and macros must never read, print,
 log, serialize or send credentials through Jinja or adapter configuration.
 
 The statement timeout ceiling is 3,600 seconds and the daily chain budget
-ceiling is 1,440 runs. Jobs connector processes and anfra
+ceiling is 1,440 runs. Jobs connector processes
 disable cloud platform detection with `SNOWFLAKE_DISABLE_PLATFORM_DETECTION=true`.
-Outbound hosts include the account host and OCSP; stage hosts come from
-`extra_outbound_hosts`, populated by the operator from `SYSTEM$ALLOWLIST()`.
 Fakesnow proves local connector transport and SHOW table handling only.
 It refuses SHOW GRANTS. Stand-in grant rows exercise the role refusals.
 Neither proves effective
@@ -6344,7 +6235,7 @@ parameters, stage hostnames, function behavior or case folding.
   regardless of run history, tags or dlt metadata. Each entry uses
   quoted DROP statements, using RESTRICT where available and never CASCADE,
   after build, publish and catalog succeed at the same SHA under the existing
-  locks. DuckDB and Postgres use one transaction per
+  locks. DuckDB uses one transaction per
   entry. A cloud warehouse has no transaction across drops: a failed drop leaves
   earlier drops done and the entry unapplied. The next run re-plans before retrying.
   Pipeline, current manifest,
@@ -6478,8 +6369,7 @@ individual relations, so dlt's stored schema is removed with them. Restore the
 pipeline and model definitions and run `mbr run chain` to reload and rebuild;
 the applied entry does not run again. Rows the source no longer holds, and rows
 a person added, are lost for good.
-Prune does not read semantic models. Postgres denies `warehouse_reader` access
-to `staging` and `raw_probe`. The worker generates DuckDB catalogs containing
+Prune does not read semantic models. The worker generates DuckDB catalogs containing
 views over manifest-listed marts, and anfra reads those marts from a file of
 tables a uid 1000 child wrote and the worker checked (B5, Served tables). A
 DuckDB file can hold arbitrary SQL.
@@ -6517,9 +6407,7 @@ DuckDB external access is not a sandbox against a malicious catalog.
   one runs with its owner's rights and public may call it.
 - backup_reader can read the whole app's tables, including encrypted
   jwks.private_key; AUTH_SECRET plus that material permits token forgery.
-  It cannot connect to the warehouse. warehouse_diagnostics reads raw and build
-  tables without write/owner rights; benchmark_owner owns only warehouse_benchmark.
-  postgres_exporter's stock pg_monitor can see activity SQL internally across
+   postgres_exporter's stock pg_monitor can see activity SQL internally across
   databases. Its exporter-only DSN and default collectors confine the exported
   projection, which includes no SQL. These roles are not interchangeable.
 - Artifact bundles hold compiled SQL and unredacted run_results messages.
@@ -6635,13 +6523,13 @@ DuckDB external access is not a sandbox against a malicious catalog.
   after each step.
   Workers, maintenance and sync processes keep the execute-only interpreter.
   Every Compose service sets both soft and hard RLIMIT_CORE to 1, including
-  Postgres, the API, restore, the monitors and the warehouse gateway.
+  Postgres, the API, restore and the monitors.
   mbr also sets both to 1 in the image entrypoint and `protect_process`.
   This covers readable restore children such as age and pg_restore, which hold
   the backup identity and sandbox credentials and can become dumpable at exec.
   Every mbr process on Linux refuses an inherited hard limit of 0, including
   the root entrypoint before it launches with_secrets.sh or a provider tool.
-  Under the env provider (Railway's only provider) every jobs secret is in
+  Under the env provider every jobs secret is in
   PID 1's environment from exec, so the refusal narrows exposure to the
   interpreter's startup rather than closing it.
   Only non-Linux keeps 0.
@@ -6692,7 +6580,7 @@ DuckDB external access is not a sandbox against a malicious catalog.
   rewrites core_pattern at boot while it is enabled. The monitoring alert
   `metrics_book_host_core_handler_enabled` fires after two minutes of a handler
   observation, including a regression after reboot.
-  A deployment verified `--without-host-inventory`, such as Railway, is not checked.
+  A deployment verified `--without-host-inventory` is not checked.
   An arbitrary `sh` under the env provider
   can still hold every container secret without `mbr` protection. Project steps
   cannot read it across the uid boundary; other trusted uid 1001 processes may
@@ -6823,21 +6711,18 @@ DuckDB external access is not a sandbox against a malicious catalog.
   names so one package cannot contain another package's environment namespace.
 - dbt's environment includes the runner-supplied `MB_RUN_ID`, `MB_RUN_PROFILES_DIR` and
   `DBT_SEND_ANONYMOUS_USAGE_STATS`, plus declared jobs `DBT_ENV_SECRET_*` names.
-  The warehouse supplies `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` for Postgres and
-  nothing for DuckDB, whose profile attaches the lake by its configured path. dbt never inherits
-  `WAREHOUSE_DATABASE_URL`. Only load's environment includes the declared dlt
-  credentials and, as needed, `MARTS_URI` or `WAREHOUSE_DATABASE_URL`.
+  DuckDB's profile attaches the lake by its configured path and needs no password.
+  Only load's environment includes the declared dlt
+  credentials and, as needed, `MARTS_URI`.
   Embedding keys are read in the runner, not passed to those children. The
   provider files are private to uid 1001.
 - A benchmark uses a separate child environment. It includes `PATH`,
   `LANG`, `TZ`, a `HOME` in the run's temporary directory, and `MARTS_URI`,
   `BUILD_ARTIFACTS_URI` and `MB_BENCHMARK_WAREHOUSE_CONFIG` pointing at scratch.
   Load's environment includes the sample source's `SEED`, `SCALE` and `END_DATE`
-  settings. On Postgres it also includes `BENCHMARK_WAREHOUSE_DATABASE_URL`,
-  while dbt build and lineage get `benchmark_owner`'s password as
-  `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` and bounded `PGOPTIONS`.
+  settings.
   No child inherits `DATABASE_URL`,
-  `WAREHOUSE_DATABASE_URL`, a source secret or an embedding key, and a
+  a source secret or an embedding key, and a
   benchmark child's output is neither printed nor stored. The non-dumpable
   runner and the separate uid protect memory, startup and provider files.
   Other uid 1000 processes alive in the same step can still read its credentials.
@@ -6852,11 +6737,6 @@ DuckDB external access is not a sandbox against a malicious catalog.
   umask), so the uid 1000 identity removes it, with the same capability-free
   `remove_as_child` that clears load scratch, before the worker removes the
   rest of the root.
-- On `postgres`, benchmark isolation is enforced by the server. Provisioning
-  gives `benchmark_owner` ownership of only `warehouse_benchmark`. The job
-  checks that it has no elevated attribute or role membership and refuses
-  to start if the URL names the live database or the role can connect to it.
-  `benchmark_control.run` admits one run at a time.
 - Benchmark rows share `run` and `run_step` with live runs. The
   `run_bench_check` constraint ties `job = 'bench'` to `trigger = 'bench'`.
   Readers of live evidence exclude that trigger: `servedRun`, the ops top
@@ -6865,9 +6745,7 @@ DuckDB external access is not a sandbox against a malicious catalog.
 - Benchmark stages stop 60 seconds before the 900-second cap and a timed-out
   child's process group and, on Linux, leftover descendants are killed and
   reaped with the bounded cleanup above. After verifying the run's claim,
-  cleanup first terminates only other sessions owned by `benchmark_owner`
-  in `warehouse_benchmark`. Autovacuum workers and other roles are left alone.
-  Killing a client does not stop its running statement. If SQL cleanup fails,
+  cleanup clears the scratch. If it fails,
   scratch stays marked `FAILED` and the control row stays claimed until a person follows
   `docs/operations/benchmark-recovery.md`. A crash or OOM kill can leave both
   scratch and the claim without a `FAILED` marker.
@@ -6954,7 +6832,7 @@ Only successful live publish steps select automatic work, even when the chain
 is still running or catalog later failed. Rollbacks and benchmarks select none.
 The installed child derives columns and its model from the pinned definition,
 then clears all bootstrap credentials from its environment before dlt or native
-operations. It retains only the Warehouse reader login during factory creation.
+operations. 
 Destination values are passed directly to the reviewed callback contract.
 The parent polls run-lock ownership and the invocation deadline while the child
 runs. Cleanup uses the existing uid-1003 reaper before the lane releases locks.
@@ -6966,7 +6844,7 @@ the combined integration proof.
 
 `03_sync_roles.sql` provisions `sync_grant_consumer` and
 `sync_result_writer` with CONNECT only to `metrics_book`, and
-`warehouse_export_reader` with CONNECT only to `warehouse`. The three worker
+`warehouse_export_reader` with no right on any database. The three
 roles start NOLOGIN, NOINHERIT, without passwords, elevated attributes,
 memberships or ownership.
 PostgreSQL readiness replays the reviewed script over the local socket on
@@ -7189,7 +7067,7 @@ session setting that can be lifted. That is not the export credential.
 An owner fallback is refused without a separate reviewed exception acknowledging
 raw-read and destructive owner powers. DuckDB published files are read-only to
 the sync uid; future cloud modules must provide equivalent reader contracts.
-Until then, BigQuery and Snowflake refuse every sync with `sync_warehouse_unsupported` in `mb check` and `read_published`.
+BigQuery and Snowflake projects are refused today. When they build, syncs read the sealed DuckDB generation.
 The delivery session also refuses run, resume and preview before admission.
 This records a failed sync run step with the registered code, without an
 API authorization request, decision audit, read grant or quota reservation.
@@ -7284,192 +7162,7 @@ uncertain handoff returns no input for load, including on resume.
 Publish switches serving state without joining lease coordination. Prune holds
 `sync_generation_leased`'s application transaction through physical removal and
 warehouse commit. Revoked reads retain protection only until their original
-deadline. Postgres reads use `warehouse_export_reader`, with SELECT only on
-eligible marts a configured sync reads and their publication marker.
-Statements are cancelled at the preflight deadline and the server bounds the
-entire native transaction. Handoff closes
-the native cursor and transaction before releasing the lease. Prune skips
-native lock conflicts.
-Owner and served-view credentials cannot substitute for that login.
-
-Postgres publication seals runs with eligible marts a configured sync reads
-under NOLOGIN `warehouse_publication`. It grants `warehouse_export_reader`
-SELECT only on those marts and their publication marker.
-The sealed marker records those selected marts beside the run UUID and manifest
-digest. Before opening a mart cursor, the reader refuses an uncaptured mart of
-a sealed run with `export_not_captured` and asks for a new publish, including
-after rollback.
-Unprotected runs, including runs published before any sync existed, refuse with
-the same code and suggestion based on catalog ownership alone. The reader never
-trusts a project-owned marker or reads a mart from those runs.
-Older sealed markers without that list refuse with `export_protection_upgrade`,
-the mart field and a suggestion to build and publish a new run.
-The role inherits `warehouse` only to take ownership; no role may assume it.
-Its fixed-search-path definer moves locked, OID-verified tables into a fresh
-protected schema,
-removes schema, table and column ACLs, and restores SELECT only. It refuses
-views, triggers, rules, RLS, inheritance and foreign keys, including incoming
-cascade paths. Tables must be logged and use builtin scalar columns without
-virtual generation. Expression indexes, partial indexes, extended statistics
-and project-owned dependencies are refused. A table's dependency on its own
-sealed namespace is intrinsic: pg_identify_object gives a namespace no schema.
-Only that namespace OID is exempted; other schema-less dependencies stay refused.
-Anything in the schema that an extension holds is refused too, because dropping an extension drops its members
-whoever owns them. Mutable type labels and catalog
-names cannot change exports. One eligible mart a configured sync reads requires
-the whole run schema to meet these publication rules. Readiness uses a
-catalog-only search path and a read-write transaction before privileged SQL.
-
-Freeze refuses any isolation level except read committed. Its checks read the
-catalogs through the transaction's snapshot, so in `REPEATABLE READ` or
-`SERIALIZABLE` they miss whatever was committed after that snapshot. A step
-could then seal a table with an expression index it planted meanwhile, and
-`ANALYZE` would run the index's function as the sealed owner, which owns every
-sealed generation. At read committed each check takes a new snapshot, including
-when a `STABLE` caller holds an older one. With that check, project dlt and dbt
-logins retain no write or ownership path to the published rows or marker,
-including through serving views or default grants.
-Every `WarehouseRefusal` message includes `repr(value)` capped at 256 characters;
-the structured `value` stays intact and must never hold backend text, credentials
-or row values.
-Seal refusal text and the stored run failure include `value`: only the driver
-class name and SQLSTATE, never backend text, credentials or exported row values.
-For MB001-MB007, `value` always has that same two-field shape.
-
-| SQLSTATE | Refused check                                                            |
-| -------- | ------------------------------------------------------------------------ |
-| MB001    | Freeze requires read committed                                           |
-| MB002    | The registered generation identity, digest or reader grants differ       |
-| MB003    | The source schema is missing, has another owner or contains a marker     |
-| MB004    | The source schema OID changed during quarantine                          |
-| MB005    | The source relation OID, schema or name changed before its lock          |
-| MB006    | A relation, column or attached object is mutable or unsupported          |
-| MB007    | A project-owned dependency or extension holds an object                  |
-| MB008    | Prune requires read committed                                            |
-| MB009    | Prune's target name, registry identity or protected ownership is invalid |
-
-Prune's MB008 and MB009 refusals carry fixed messages and no row values.
-The existing served-generation refusal keeps SQLSTATE 55006 (`ObjectInUse`).
-The protected generation registry survives prune. A dropped UUID cannot be
-sealed again, so project calls to the bounded prune helper can deny availability
-but cannot replace an authorized snapshot. Readers require protected ownership.
-Serving and rollback retain SELECT; prune uses the constrained definer.
-
-Prune refuses a generation that a view in `marts` reads, so the prune job
-cannot drop the served run even when a step empties `serving.served_run`. A
-step can still drop or repoint those views first; see What remains. The prune
-job reports that generation as held and keeps it. Prune locks the generation's
-tables before that check, and a view needs a share lock on what it reads, so
-no serve can point `marts` at the generation between the check and the drop. The check reads catalogs only:
-`serving.served_run` belongs to `warehouse`, so reading it as the sealed owner
-could run a policy or operator the project planted. Like freeze, prune refuses
-any isolation level except read committed, and the runner pins that level for
-publish and prune because a step can change the database default.
-
-Only `warehouse_publisher` may execute `freeze` and `prune`. It is a login of
-its own, a member of no role and no role's member, so a step logged in as
-`warehouse` can neither call either function, `SET ROLE` to it, nor end or
-cancel its sessions. It owns nothing, holds no setting and no default
-privilege, and the replayed setup refuses the role, and revokes both functions
-from `warehouse`, on every existing volume. Its session runs no code the
-project controls: it reads catalogs and calls the two functions by qualified
-name, never touches `serving` or `marts`, and pins `search_path`, all five
-session timeouts and `default_transaction_read_only` in its startup options. It checks
-that `session_user` is `current_user`, so a database default `role` cannot
-apply. Freeze and prune serialize on a lock of `publication_control.generation`,
-which no other role may lock, so no step can hold the registry. A step can
-still hold locks on its run's tables, or read a sealed table, which makes a
-seal or prune wait and fail; it cannot make either succeed wrongly. The Postgres
-build worker holds `WAREHOUSE_PUBLISHER_DATABASE_URL` and runs publish in-process.
-The jobs supervisor, the container's starting environment and a
-`docker exec mbr run` hold it too.
-Trusted project `jobs/*.py` modules run inside the build worker or a one-off
-`mbr run` and can use its login to call freeze or prune, unlike dbt and dlt steps.
-See the trusted in-process jobs note in [B4](#b4-jobs-serve_init-and-postgres-data).
-The sync worker, observer and scheduler lane lists exclude it. Child steps
-build their own environment from the project and warehouse child allow lists,
-which exclude it even when the build worker holds it. `pg_hba.conf` gives the
-publisher a line of its own. Publish seals the
-run in the publisher's session first, then serves it in the project login's
-session, which pins the same timeouts and read-write mode and bounds each
-statement at 2 minutes, so a trigger a step plants on `serving.served_run`
-cannot hold publish forever. A run with no mart a sync may read is never
-sealed, so its publish and prune open no publisher session. When the publisher
-cannot log in, publish and prune refuse with `publisher_login_unavailable`.
-The refusal names the variable and the reason read from libpq's message, a
-rejected password or a role without LOGIN, never the URL, host or message.
-Any other failed connect gets `publisher_connect_failed` with its own reason:
-CONNECT revoked by the project login, a full connection limit, a `pg_hba.conf`
-rejection or an unreachable server. A publisher URL naming another login or
-server, or a session a database default turned into another role, refuses with
-`publisher_role`. A failed seal retains `export_protection_required` and its
-repair suggestion, with only the psycopg class and SQLSTATE as its measured value.
-The database error message is never included.
-
-What remains: `warehouse` still owns the serving views and `serving.served_run`,
-so a step can repoint or drop the views, or empty the list, and leave a run
-unserved. That costs availability only: no sealed row changes, and the prune
-job still refuses a generation a `marts` view reads.
-
-`warehouse` also still owns the `warehouse` database, which two logins do not
-change. As database owner it can set `ALTER DATABASE` defaults for every
-session, set a connection limit, revoke CONNECT from the readers and the
-publisher, VACUUM and ANALYZE sealed tables, probably restore planner
-statistics with the Postgres 18 functions, and create trusted extensions.
-Each costs availability or plans, not sealed values, while the seal refuses
-every kind of user code on sealed tables. It cannot drop or rename the
-database, because it has CONNECT nowhere else and `pg_hba.conf` lets it reach
-only `warehouse`. Moving ownership to a non-login role is recorded in
-`docs/decisions/runner.md`.
-
-Prune's scan for dependent objects skips only the functions
-`warehouse_publication` owns in `publication_control`. A project login can
-neither create a function there nor give one to that role, so every project
-object is still scanned.
-
-The repeat-seal grant check and the prune served check stay as defense in
-depth, though steps no longer reach either function. A repeat publish is
-refused unless the reader's table grants match the published list exactly. A run
-without eligible marts a configured sync reads stays unsealed and owned by
-`warehouse`, including when all its eligible marts are unselected. The reader
-refuses that schema on owner with `export_not_captured` and asks for a new publish.
-
-The existing-volume role replay installs this boundary automatically. The
-replay that creates the registry also records every `marts__` schema already
-present, with no run. Freeze refuses those schemas for good. Without this, a
-step could change an older generation, drop its marker and seal it under the
-digest it was published with. Publishing those generations and any build in flight
-during the upgrade refuses with `export_protection_required`: rebuild plain tables
-and publish a new run UUID. Reading them refuses with `export_not_captured` and
-asks to build and publish a new run. Older generations stay served until replaced,
-and prune removes them. Version 0.1 is unreleased, so no released-format migration
-is owed.
-
-A project step can make a sync refuse. It cannot make a sync send altered
-published rows, because no code it plants passes the seal to run as the sealed
-owner. Rows can still change before publish: whatever a step leaves in
-a run's schema at that moment is what gets sealed.
-
-The seal starts at publish. It does not cover these cases:
-
-- A step can still change a run's rows between its build and its publish.
-- Serving views stay owned by `warehouse`, so a step can repoint what anfra
-  reads. Exports read the sealed table directly and are unaffected.
-- As database owner, `warehouse` can change database settings. The reader sets
-  its own `search_path`, so a planted schema or operator is not resolved. It
-  also sets `client_encoding`, `DateStyle`, `IntervalStyle`, `TimeZone`,
-  `extra_float_digits` and `bytea_output` inside its transaction, so a default
-  cannot change a value. Index only scans and synchronized scans are off there,
-  so neither a planner setting nor an earlier scan can change the row order.
-- A step can make exports fail: it can revoke the reader's database access or
-  take locks on what it owns. The sync then refuses and sends nothing. Database
-  defaults for `statement_timeout`, `lock_timeout`,
-  `idle_in_transaction_session_timeout` and `transaction_timeout` do not do this:
-  the reader, the sync startup probe, publish, prune and the Postgres
-  healthcheck replay set them in their startup options, which outrank
-  `ALTER DATABASE`. The reader, sync startup probe, publish, prune and the
-  healthcheck replay pin `idle_session_timeout` the same way. Publish, prune and the publisher then
-  set their own limits.
+deadline.
 
 Read consumption retries only a positively identified pre-write sync_lock
 refusal, using the same grant until the earlier admission or preflight deadline. Active quotas,
@@ -7562,65 +7255,16 @@ benchmark stores receive no export ACL.
 
 A reviewed drop entry never drops marts, marts__* schemas, serving catalogs or
 marts Parquet. Prune uses one transaction per reviewed drop entry in the
-selected warehouse where the warehouse is transactional; the planned cloud
-adapters use the checkpointed path described below.
+selected warehouse where the warehouse is transactional.
 
 | Crash boundary                | What remains readable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Planned Snowflake schema swap | Staging uses `MARTS__STAGED__<32 HEX>` from the validated publication job UUID. The worker checks the publication lock immediately before the switch and before each drop. A lost writer can still complete one in-flight flip or drop. No conditional swap was found in Snowflake's public [ALTER SCHEMA documentation](https://docs.snowflake.com/en/sql-reference/sql/alter-schema). Its run can remain served until the next publish. A lost writer cannot record a passed step after detected lock loss. After a crash, lost lock or failed cleanup, staged views stay readable by the reader role until the next publish or rollback holds the lock and cleans stale owned stages. Before SWAP these can be unpublished views; after SWAP they can be replaced views. Cleanup excludes foreign schemas and the current holder's own stage. A stage that lands after the cleanup scan needs a later lock holder. Read sessions never clean staging. anfra's compiled SQL names only relations of the reviewed AML, which names `MARTS`; a passthrough could once run SQL text naming any relation the reader can read, and since 2026-12-06 the api accepts a passthrough only to a function that reads nothing but its arguments and refuses a compiled plan calling any other (`passthrough_not_allowed`). SWAP atomicity, grants and SWAP grant transfer remain unproven until the real-account run. `schema_owner` is unproven: the stand-in substitutes `BUILDER` for fakesnow's `SYSADMIN`. Marker reads use SELECT and do not depend on `VIEW_DEFINITION`. |
-
-Passed non-bench `publish` and `rollback` steps in Postgres `run_step` are the
-only publication history for this planned adapter.
-Project steps have no Postgres login, but hold the warehouse owner key and can
-forge the marker that reconciliation records as history.
-For a marker without a run row and a latest passed build, reconciliation records
-`marts: []`, so that run cannot become a rollback target.
-A forged old marker can truncate replay history and let retention drop newer run
-schemas; that owner key could already drop those schemas directly.
-A forged marker naming a real, latest-passed-build run that was never published
-lets the marker's relations choose its marts.
-A planted `SECRET` relation can then serve on rollback; a planted name missing
-from the run schema can refuse the only target until the next publish.
-Both are within the warehouse owner key's existing reach.
-Planted warehouse history schemas and rows have no effect.
-The marker returns exactly one valid run ID in a schema owned by the configured role.
-Reads truncate newer replay entries when the marker names an older known run.
-An unknown marker goes on top; neither read writes history.
-Before switching, publish reconciles an older known marker with a passed rollback
-step, or an unknown marker with a passed publish step and marts from its relations.
-Both carry `reconciled: true` and close any saved rollback intent.
-A reconcile row's `published_at` is its reconcile time, not the original switch time.
-A crash after reconciliation leaves the next publish nothing to reconcile.
-Republishing moves a run to the front once; a recorded rollback discards newer runs.
-
-Retention runs after the passed publish step is recorded.
-A drop failure warns and records failed retention with only the exception class;
-the publish stays passed.
-After recording a rollback, a separate cleanup step drops only its owned job stage.
-A cleanup failure warns and records its exception class while the rollback stays passed.
-Lock loss after the rollback transaction commits only warns during cleanup;
-it does not make the committed rollback uncertain.
-The lost lock can prevent recording the cleanup failure, leaving its stage readable.
-Nothing consumes these failure classes yet, so schemas can accumulate without an alert.
-Retention keeps the marker, the published run and `kept_after` replay history.
-Only owned, correctly named run schemas and owned staging schemas are dropped.
-No warehouse history survives independently of a Postgres restore.
-Stop writers and restore Postgres before the next flip.
-Rollback can use only the restored history and refuses a target whose run schema
-has gone; publish can reconcile the current marker and proceed.
 
 The connector's network retry budget is twice `statement_timeout_seconds`.
 Both the statement and queued statement session timeouts use
 `statement_timeout_seconds`. Snowflake [documents the statement timeout as
 including queue time](https://docs.snowflake.com/en/sql-reference/parameters#statement-timeout-in-seconds).
-Marker reads assume connector error number 2003 or SQLSTATE 42S02 identifies a
-missing object; other connector errors receive a retry refusal with their class
-and no rename advice.
-Error number 2003 also covers "not authorized", so losing a privilege can
-receive rename advice.
-Real account error classification is unproven.
-Queue timeout enforcement, network retry timing and cancellation remain unproven
-until the real-account run.
+
 
 Prune never drops marts, marts__* schemas, serving catalogs or marts Parquet.
 DuckDB and Postgres use one transaction per reviewed drop entry.
@@ -8160,23 +7804,7 @@ A project's own `jobs/<name>.py` is a different class: it runs inside the worker
   as uid 1001, with all its privileges, including serving state, but it is reviewed
   code that reaches production only through a pull request. Martin decided on
   2026-11-03 that it stays in the worker for now.
-  The single compose jobs definition also gives Postgres jobs the config mount,
-  which its warehouse never writes while the stack runs. Naming a warehouse in
-  compose would break rule 11. That worker can therefore redirect anfra's data
-  source if compromised. It refuses an unsafe owner or mode on Postgres as well.
-- Postgres jobs uses its owner login once at worker startup to create missing
-  unpublished typed marts views and grant the reader access. Metadata creation
-  is serialized with publish; an exclusive lock on `serving.served_run` protects
-  the recheck before writes. A published run or an existing view is never
-  replaced. On an unpublished redeploy, stale empty views remain until the first
-  chain publishes. Grants name only the reader, never PUBLIC. Bootstrap uses
-  server limits of 5 seconds for locks and 10 seconds per statement.
-  Contract names and types are guarded before SQL composition, and
-  PostgreSQL decides which types exist. Failures are coded refusals logged as
-  `serving_bootstrap_failed`; jobs continues, queries without views refuse and
-  a later chain can publish. Catalog environment reads are server-enforced
-  read-only and record no identity before publication. `serve_init` has only
-  the reader login and writes no warehouse objects.
+  It refuses an unsafe owner or mode.
 - Marts are served only after the run's `dbt build` passed. The prune job keeps
   the last three runs and the newest non-empty run, which can be a fourth older
   run. It retires older generations independently of reviewed build-object drops
@@ -8695,73 +8323,28 @@ Martin accepted exfiltration to an attacker's own account through listed Google
 hosts on 5 November 2026. The real-account harness tries queries without
 `www.googleapis.com`. Collecting that harness proves no real-account behavior.
 
-| Outbound path                               | Control and limit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| warehouse_gateway to a configured warehouse | The gateway bridges the relay's internal warehouse_gateway network to egress. It shares no network with anfra. It forwards opaque bytes, logs only host, decision, reason and separate inbound and outbound byte counts, caps active connections at 16, limits the head and dial to ten seconds, and closes after ten idle minutes. The allowlist cannot stop exfiltration through the warehouse itself. Grants bound only the reader credential's access. A compromised canal-query can authenticate with an attacker's own credential on a listed multi-tenant host such as bigquery.googleapis.com and send data to that account. The allowlist does not prevent this. Opaque CONNECT does not inspect TLS SNI or HTTP virtual hosts, so a shared destination IP can serve another hostname. Real queries, storage gRPC, stage downloads and allowlist completeness remain unproven. |
-
-- The planned BigQuery adapter reads separate owner and reader service account
-  JSON variables in `jobs` only. dlt inherits only the owner's variable. dbt
+- The planned BigQuery adapter reads one owner service account JSON variable
+  in `jobs` only. dlt inherits only the owner's variable. dbt
   receives three derived secret variables; its profile contains references.
   These references are not a boundary against project code.
   A dbt model can read its profile's resolved credential
-  through the adapter's config on BigQuery and Postgres alike.
-  Owner emails are compared case-insensitively with both the configured reader
-  service account and a loaded reader credential whenever the owner is known.
-  Matching emails are refused. `serve_init` reads neither
-  credential and writes only anfra's template, credential variable name and
-  outbound host list. Credential delivery to anfra remains a separate change.
+  through the adapter's config on BigQuery.
   Wrapper queries and dbt jobs carry the configured byte cap. dlt's own
   queries are not byte-capped. Explain uses dry runs and bench is refused.
   Emulator tests prove requests and metadata, not cloud login or IAM isolation.
-  Publishing labels marts and run datasets. Dataset ownership checks require
+  Builds label run datasets. Dataset ownership checks require
   the configured owner ACL as well as labels before a drop. Labels record intent;
   they do not establish trust against a principal able to rewrite labels and ACLs.
-  IAM must restrict dataset writers. Adoption and reader changes reconcile ACLs
-  to the owner and configured reader only. Each run dataset authorizes marts
-  views, so the reader needs no direct access to run datasets. Dataset arguments
+  IAM must restrict dataset writers. Dataset arguments
   refuse qualified names before the client resolves them.
-  Postgres run_step is the only publication history. Planted serving tables and
-  rows have no effect on rollback targets. The served marker is read with
-  select RUN_ID and must hold one canonical UUID. Publish reconciles a landed,
-  unrecorded switch into run_step before starting the next one. No view text is
-  read. BigQuery replaces each view separately and writes _MB_SERVED_RUN last.
-  A query starting during the flip can read two runs. Mixed views after a crash
-  or API error, including an unpublished run, remain until the next switch.
-  A failed run is the signal. The worker does not retry a failed request.
-  The next scheduled or manually requested publish replaces the views.
-  With monitoring configured, reporting sends the failure to Gatus and
-  VictoriaMetrics; metrics_book_job_exit_failed alerts after two minutes.
-  The lock is checked before granting the reader, before the switch, before
-  each drop and immediately before writing the marker. A stale view statement
-  already in flight can land after the next holder publishes. Retention may
-  then drop its source dataset while the marker still names the next holder.
-  That view can dangle until the next publish. Client checks cannot fence a
-  statement already in flight. The pinned emulator omits affected-row counts
-  for conditional UPDATE, so a checked marker compare-and-swap is not proved.
-  Reconcile records no recoverable marts for a marker whose source is missing.
-  Retention follows the recorded publish as a separate cleanup step. It keeps
-  the replay's retained runs, the marker run and the run just published. A failed
-  cleanup is recorded and does not fail the landed publish.
-  History does not survive a Postgres restore separately. Restore before the next
-  flip; rollback can use only restored history and refuses missing run datasets.
-  Queries request a server job deadline from job_timeout_seconds (600 seconds
-  by default). Server enforcement remains unproven until the real-account run.
-  Client calls have configured timeouts. The schedule guard checks peak UTC days
-  across all fourteen combinations of leap year and first weekday.
-  It counts schedules only; runs started by hand get what the busiest day
-  leaves free, counted by request_chain. The pinned emulator's second view replacement
-  raises "duplicate: table fct". A named test driver drops and creates views to
-  exercise the switch through the real client.
-  The emulator accepts ACL updates through PATCH or PUT but does not persist
-  them. ACL tests prove the exact requests sent. Persisted ACLs and reader denial
-  on run datasets remain unproven until the real-account run.
-  Its routines and models endpoints are unavailable, so foreign routine/model
-  detection remains unproven. Test client calls have deadlines and disable retries.
-  Real create-or-replace behavior, IAM isolation, switch-window duration and byte-cap
-  refusal require the real-account run. This includes caps below the 10 MB query
-  minimum. Both cloud warehouses remain planned until that passes.
-- `jobs` and the secret-free optional `warehouse_gateway` are on `egress`.
-  Each source's credentials are in the jobs
+  dbt jobs and wrapper queries request a server job deadline from
+  job_timeout_seconds (600 seconds by default). Client calls have configured
+  timeouts. The schedule guard checks peak UTC days across all fourteen
+  combinations of leap year and first weekday. It counts schedules only; runs
+  started by hand get what the busiest day leaves free, counted by request_chain.
+  Server enforcement, IAM isolation and byte-cap refusal require the
+  real-account run. BigQuery stays planned until that passes.
+- `jobs` is on `egress`. Each source's credentials are in the jobs
   container's own secrets, which no other container can decrypt.
 - Raw columns tagged `meta: {pii: true}` stay out of marts unless their
   dataset is in a restricted domain (`restricted: true` in
@@ -8814,8 +8397,7 @@ API is unauthenticated: monitoring peers, including api, can silence or post
 alerts. Jobs has no route to that API. Telegram remains refused because its
 failed-delivery logs expose its token path. There is no API relay.
 
-Tests: base compose's networks (`jobs` alone on `egress`; the cloud overlay
-adds the secret-free relay and gateway on separate networks), `api` the
+Tests: base compose's networks (`jobs` alone on `egress`), `api` the
 only one on `edge`; `stack/runner/tests/catalog/embed_security_test.py` (the
 key in one header, the host fixed, no redirect, no proxy, no key or echoed
 text in an error, a repr or a log, and gitleaks scanning the recorded
@@ -9135,7 +8717,7 @@ site-packages, after identity and child_command have entered uid 1000 with empty
 capabilities. Importing load in the uid 1001 worker exposes no project packages.
 A package runs in the pipeline's process and receives its SOURCES__* and
 DESTINATION___**CREDENTIALS**_ variables,
-WAREHOUSE_DATABASE_URL on Postgres and MARTS_URI on DuckDB. It can write to
+and MARTS_URI. It can write to
 /data/build and /data/marts and shares jobs' egress, data and monitoring_ingest
 network reach. Builds hold no secrets; these credentials arrive at runtime.
 
@@ -9840,7 +9422,7 @@ production, remove the test container, write `-1` to
   bind their own `<CONTAINER>_AGE_KEY_FILE` at `/run/secrets/age.key`, `/dev/null`
   when unset. `stack/tests/age_key_mount_security_test.py` refuses a bind of a
   key, or of any folder above one, in every compose combination the core ships:
-  base, the gateway overlay, the dev overlay and the monitoring profile. The dev
+  base, the dev overlay and the monitoring profile. The dev
   overlay binds `/dev/null` for the four keys and two identities whatever
   `.env.local` names. The jobs entrypoint enforces owner uid 1001 and mode 0400
   on its key (`stack/secrets/with_secrets.sh:147-157`).
@@ -10371,7 +9953,7 @@ other name. Two tests hold the list to what they read: the interpolations and
 service environments of the two base compose files, the images' `ENV` lines, three
 entrypoint scripts, what a warehouse passes its steps, and the names in the code
 of the api and the runner, through a constant, a helper's argument or a child's
-environment too. They do not read the warehouse gateway's compose file, a name
+environment too. They do not read a name
 matched by its prefix such as `BETTER_AUTH_*`, the Postgres init scripts or the
 CLI's own dbt runs. No pull request gate, light run or release check passes
 without the two tests. Projects cannot configure another
@@ -10395,9 +9977,7 @@ The internal anfra and serve_init launch uses `mb secrets start --container`.
 It signs in as that service's machine identity and exports one folder snapshot.
 The shared scope check refuses undeclared keys before the snapshot reaches any
 process environment. The launcher injects that same snapshot, without a second
-provider read or infisical run. Neither identity nor token reaches Compose. The reader credentials persist in
-Docker's container config: Docker administrators can inspect them, and docker
-exec processes inherit them. These are reader-only credentials.
+provider read or infisical run. Neither identity nor token reaches Compose.
 A core-owned model keeps the two internal services' hardening, networks and
 volumes, removes dependency starts and adds explicit credential mappings.
 Each native launch requires only its own credentials. Only PATH, HOME, Docker connection settings,
@@ -10670,9 +10250,8 @@ older than that failure are ignored, and readings older than two intervals refus
 Admission never waits for a hung sample. Expiry invalidates a reading once,
 so requests overlapping a fresh sample cannot prevent recovery.
 Production always samples `/`. Anonymous mode requires the API root filesystem
-and protected database storage to share one disk. Railway's separate Postgres
-volume is not covered by that sample, so anonymous mode must remain disabled
-there unless the shared disk requirement is met or that volume gains its own guard.
+and protected database storage to share one disk. A Postgres volume on
+another disk is not covered by that sample.
 Only loopback stacks in development or test mode may select another absolute
 path through `ANONYMOUS_DISK_PATH`. Startup refuses all other overrides.
 The end-to-end demo fixture runs in development mode and selects a private
@@ -10761,9 +10340,9 @@ every way of naming a hidden object.
 | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | anfra's compilers and query runner are closed binaries                                                                  | they come from private repositories with no published licence; nobody here can audit, patch or rebuild them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | anfra sits on `query` with no route out, takes AQL only through the allowlist, and reads marts read-only. The `SemanticEngine` module keeps a swap to one directory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | A compromised api can forge audit rows                                                                                  | it holds `AUDIT_DATABASE_URL`, which must insert                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `audit_writer` can insert and nothing else: it cannot update, delete or read a row, and `api_rw` cannot write one. Forged rows add to the log and cannot hide what it already holds; each carries its request id and time                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| B3: aborting a query's HTTP connection                                                                                  | Queries store up to 256 MiB; REST pages cap at 2 MiB read from the store, serialized (a page always returns one row), and MCP pages at 2 MiB serialized. An api-process counter charges 2x each final buffered page against a 16 MiB main pool, half per principal, plus a 2 MiB small pool capped at 256 KiB per principal. Temporary contention answers `answer_budget_full` with `Retry-After` and body `retry_after_seconds` for MCP; an answer alone over the share answers `answer_over_share` with a measured `limit`. REST uses HTTP 503 and 400 respectively. MCP uses HTTP 200 with an `isError` tool result for a single call or a JSON-RPC error per dropped batch id. Completed answers can be refused after anfra and the warehouse ran. | Reservations end on HTTP finish or close, including during the result audit. A disconnect's AbortError produces no response or server error log. An audit failure still reaches the normal error path with its cause logged. After a 5 s grace, sends require 256 KiB/s socket progress. HTTP/2 progress is connection-wide; paced tests cover production HTTP/1. In-process calls release at return. Closing HTTP may not cancel warehouse work; on Postgres a statement still computing ends after at most 30 seconds, and one blocked sending to a lost anfra ends when TCP gives up.                                                                                                                                                                                                                                                                                 |
+| B3: aborting a query's HTTP connection                                                                                  | Queries store up to 256 MiB; REST pages cap at 2 MiB read from the store, serialized (a page always returns one row), and MCP pages at 2 MiB serialized. An api-process counter charges 2x each final buffered page against a 16 MiB main pool, half per principal, plus a 2 MiB small pool capped at 256 KiB per principal. Temporary contention answers `answer_budget_full` with `Retry-After` and body `retry_after_seconds` for MCP; an answer alone over the share answers `answer_over_share` with a measured `limit`. REST uses HTTP 503 and 400 respectively. MCP uses HTTP 200 with an `isError` tool result for a single call or a JSON-RPC error per dropped batch id. Completed answers can be refused after anfra and the warehouse ran. | Reservations end on HTTP finish or close, including during the result audit. A disconnect's AbortError produces no response or server error log. An audit failure still reaches the normal error path with its cause logged. After a 5 s grace, sends require 256 KiB/s socket progress. HTTP/2 progress is connection-wide; paced tests cover production HTTP/1. In-process calls release at return. Closing HTTP may not cancel warehouse work; anfra's DuckDB runs inside anfra, so there is no connection to lose.                                                                                                                                                                                                                                                                                 |
 | B3: a decision row with no result row                                                                                   | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| B3: a query whose answer is wide only inside the engine | an AQL string literal repeated on every row of a table (a 73,000-byte literal over about 21,000 rows) makes anfra's DuckDB worker build a result of more than 1.4 GB; the kernel kills the worker, anfra does not start it again and every query answers 503 until the container restarts. Any signed-in reader can write such a query | `admit` refuses a quoted run over 4096 bytes, all quoted runs of one query over 16 KiB, or any call to `lpad`, `rpad`, `repeat` or `space` in a `/core.query` (the text is read every way a reader could, comments skipped, so a quote mark in a comment hides neither a literal nor a call; the query's `input` is read the same way: every condition expression and every filter, sort and drill name, under one step budget, a filter's values being data) before anything leaves for anfra (`aql-literals.ts`, `engine-oversized.test.ts`); the anfra health check stops anfra once it has answered and then failed 4 checks in a row with a dead sidecar, or 12 of any other kind, so its restart policy starts the worker again | the restart is the last resort and the refusal is what prevents it: a restart ends every reader's queries in flight, killing answers still running 5 seconds after TERM, and leaves anfra's compile cache cold, and a reader who finds a shape the refusal misses can repeat it and keep serving down, one restart after another, each about 20 seconds of failed checks plus anfra's start (an anfra that restarts itself, or builds a result in bounded memory, is the upstream fix); the check is a tripwire on the literal a caller writes, not a bound on every answer: a shorter literal on a larger table, a caller dimension built on another with `concat` (a 4 KiB constant widens fourfold a level), or a function the guards do not name that widens a row (`printf`, `format`), is bounded only by the answer caps and the query slots on the api's side and by the container's memory on anfra's; a check that hangs past its timeout is not counted and the Railway target has no health check, so neither self-heals; `docs/decisions/anfra.md`, "A sidecar that died" |
+| B3: a query whose answer is wide only inside the engine | an AQL string literal repeated on every row of a table (a 73,000-byte literal over about 21,000 rows) makes anfra's DuckDB worker build a result of more than 1.4 GB; the kernel kills the worker, anfra does not start it again and every query answers 503 until the container restarts. Any signed-in reader can write such a query | `admit` refuses a quoted run over 4096 bytes, all quoted runs of one query over 16 KiB, or any call to `lpad`, `rpad`, `repeat` or `space` in a `/core.query` (the text is read every way a reader could, comments skipped, so a quote mark in a comment hides neither a literal nor a call; the query's `input` is read the same way: every condition expression and every filter, sort and drill name, under one step budget, a filter's values being data) before anything leaves for anfra (`aql-literals.ts`, `engine-oversized.test.ts`); the anfra health check stops anfra once it has answered and then failed 4 checks in a row with a dead sidecar, or 12 of any other kind, so its restart policy starts the worker again | the restart is the last resort and the refusal is what prevents it: a restart ends every reader's queries in flight, killing answers still running 5 seconds after TERM, and leaves anfra's compile cache cold, and a reader who finds a shape the refusal misses can repeat it and keep serving down, one restart after another, each about 20 seconds of failed checks plus anfra's start (an anfra that restarts itself, or builds a result in bounded memory, is the upstream fix); the check is a tripwire on the literal a caller writes, not a bound on every answer: a shorter literal on a larger table, a caller dimension built on another with `concat` (a 4 KiB constant widens fourfold a level), or a function the guards do not name that widens a row (`printf`, `format`), is bounded only by the answer caps and the query slots on the api's side and by the container's memory on anfra's; a check that hangs past its timeout is not counted, so it does not self-heal; `docs/decisions/anfra.md`, "A sidecar that died" |
 | B3: a decision reused inside one request | each HTTP request keeps the answer to each Cerbos question it asked (`access/decision-scope.ts`), so a page's queries on one dataset are decided by one check; questions a request asks in one turn of the event loop go to Cerbos in one check per principal | the question is the check's exact input: principal id, roles, attributes and kind, resource kind, id and attributes, and action; Cerbos loads policies once (`watchForChanges: false`) and the principal is resolved once per request, so the same question has the same answer; a policy condition on `now()` is read as of the first asking; an answer is kept at most 5 s; the check is copied when asked, so the key names exactly what Cerbos decided; a failed check is not kept and refuses every question sent with it; a check holds at most 50 resources and never one kind and id twice, so each answer is matched to its own question; `decision-scope_security_test.ts` also pins `watchForChanges: false` in every shipped Cerbos config; work no HTTP request started, the sync lane's check, `decide` and `hasAdminPermission` ask every time (`decision-scope_security_test.ts`, `docs/decisions/access.md`) |
 | B3: a decision reused across requests | an answer the api got from Cerbos for the exact same question is taken by a later request for at most 10 s (`access/decision-scope.ts`, `createSharedDecisions`; one store per authorizer, size 4096, oldest out); the request's own memo and its one check per turn of the event loop come first | the question is the check's exact input, so roles, attributes and resource attributes resolved for this request are in the key and a revoked role is another question on the next request; Cerbos never reloads (`watchForChanges: false`) and compose restarts the api when Cerbos is recreated, both pinned by `decision-scope_security_test.ts`, so a replaced Cerbos on another orchestrator shows its policies within 10 s; an answer's age counts from when it was asked and a use never renews it; any failed check or mismatched answer empties the store, and an answer asked before the clearing is not kept after it; only a settled answer is kept, never a failed or pending one; a question over 4 KiB is not kept, so the store holds 16 MiB at most; `decide`, `hasAdminPermission` and the sync lane never read or write it; every request writes its audit rows for each decision it uses; the store is on only while every policy reads nothing but the question: `mb build` records what the project's policies read in the api image (`catalog/policy_reads.json`) and the api keeps no answer, with one warning per file, when a policy reads more, or the file is missing or unreadable (`access/policy-reads.ts`, `policy-reads_security_test.ts`, `policy_reads_security_test.py`); the record and Cerbos's policies come from one `mb build`, so a deploy that pairs an api image and a Cerbos image of different commits trusts the api's record against the other's policies (replace them together); a flood of distinct questions only evicts, it cannot make a wrong answer (`decision-scope_security_test.ts`, `docs/decisions/access.md`) |
 | B3: a query's link row and decision row in one statement | a page, goal or other aggregate read links each query to itself with a `link_query` row, written with the query's decision row in one multi-row insert; the insert starts once the query is decided, runs while the query reads its masking and runs in force, and is committed before anfra is called | both rows or neither: an audit failure refuses the query with 503 before anfra, as before, and leaves no lone link row; rows, values and their order are those of two inserts, except that both share one `at`, and the link row is now written after the rate limit and Cerbos rather than before them (`audit-log_security_test.ts`); a query refused before its decision (an anonymous admission refusal) writes its link row alone; an impersonated read writes the two rows one by one through `impersonation_record`, as before, so its link row can stand alone when the second write fails, and anfra is still not called; `impersonation_record` accepts `link_query` among its read actions since migration 0132; before it refused the row, so an impersonated metric values read, then the one linked read the impersonation guard let through, answered 503. The guard lets a page's read and a goals read through as well now (`auth/impersonation-guard.ts`), each of their queries decided as the person viewed and recorded with both people; every write action is still refused, and an ended impersonation records nothing, so impersonation stays read only (`page-read_security_test.ts`, which proves the service path of an impersonated page read, `admin-audit_security_test.ts`); every later row of the query, a refusal included, waits for the insert, so rows keep their order, and a failed insert refuses the query with 503 before anfra, also when another error stopped the query first (`audit-log_security_test.ts`, `goals_security_test.ts`, which also holds the insert open and proves anfra waits for it) |
@@ -11862,55 +11441,6 @@ Audit rows distinguish cancelled queue waiters from queue deadlines. The job
 does not retry overload responses blindly.
 
 Protected static assets admit a signed live session or a signed ended impersonation within GET or HEAD requests to one asset path segment. Ended impersonations can also load the SPA's fixed HTML without a preference lookup and GET /api/auth/impersonation/context, so Exit remains available. The guard's allowlist keeps every data and write operation closed. This request-local scope serves the loaded asset map and cannot admit an API operation. Unexpected policy-loading failures record both impersonation identities before propagating the error.
-
-### B12: Railway deployment
-
-Railway puts every project service on one private network, so a compromised
-service can reach anfra, Cerbos and Postgres. The Railway images now bake in
-Cerbos configuration, Postgres initialization and anfra's data source. The
-`mbr write-data-source` command reads the warehouse type from `stack.yml`.
-The Dockerfile supplies the fixed password-free reader URL
-`postgres://warehouse_reader@postgres.railway.internal:5432/warehouse` through
-`WAREHOUSE_READER_DATABASE_URL`; the command refuses a URL holding a password.
-Runtime `PGPASSWORD` supplies the password. `/repo` and the baked data source
-are root-owned and read-only.
-The project Postgres image defaults to uid 999 and gid 999; local named-volume starts prove initialization, PGDATA ownership and restart with init enabled. A root-owned empty mount refuses uid 999 with permission denied. Railway requires RAILWAY_RUN_UID=0 to prepare ownership, and this path still starts as root before dropping privileges. Real local starts prove both outcomes, including a restart after the root override.
-The anfra image disables its own apps and MCP with `--no-apps --no-mcp` and
-hides error causes.
-The operator maps the 11 bootstrap password names from the provisioning host
-file only to Railway's `postgres` service. Other services receive only their
-own client logins and declared secrets through explicit platform mappings.
-Railway still has no network rule that restricts callers to the api. Its root
-filesystem remains writable because Railway does not provide Compose's
-`read_only: true`. The build also adds a Postgres health check, but whether
-Railway runs Docker health checks is not proven.
-
-Local image tests prove file ownership, modes, the anfra command and API access
-through the baked data source. They do not prove Railway's volume ownership,
-`VOLUME` handling, image users, `RAILWAY_RUN_UID=0`, health-check behavior or
-private networking. These remain NOT PROVEN until Martin completes steps 4 to
-6 of `apps/docs/src/content/docs/deploy/railway.md` and the "For Martin to verify
-on Railway" checklist below.
-
-For Martin to verify on Railway:
-
-- Confirm `*.railway.internal` names resolve, whether the private network is
-  IPv6-only, and whether the data source needs TLS or `sslmode`.
-- Confirm `RAILWAY_RUN_UID=0`, volume ownership, `VOLUME` handling for Cerbos
-  policies and Postgres data, and that Railway honors each image's `USER`.
-  The override is required on postgres and jobs. Confirm the root-owned Postgres mount starts with it and refuses uid 999 without it; this path still starts as root.
-- Confirm jobs stays running and its deploy log has no `inherited hard
-RLIMIT_CORE is 0` line. With hard 0 the root entrypoint refuses before
-  launching the secret provider and the container restarts, so an
-  in-container limits check cannot run there, and Railway cannot run jobs
-  safely until its hard core limit is above 0.
-- Separately read `cat /proc/1/limits` in the api and anfra containers and
-  confirm their hard core limits are not 0. Compose ulimits do not apply to
-  those containers on Railway either, and nothing else checks their limits.
-- Confirm there is no public domain or TCP proxy on anfra, Cerbos or Postgres.
-- Confirm Postgres has no added capabilities or `no-new-privileges` control,
-  whether Railway supports `shm_size: 256m`, and whether it runs Docker
-  `HEALTHCHECK` commands.
 
 ## Infrastructure review, 10 November 2026
 

@@ -102,7 +102,7 @@ permits DNS tunnelling. Cover IPv6 and keep the targeted network identity stable
 
 Option 2 removes the direct route: a proxy takes the publishing role on `edge`,
 api retains internal networks only, and a host-name allowlisting gateway carries
-outbound calls, following `stack/compose.warehouse_gateway.yml`'s gateway pattern.
+outbound calls.
 Constrain DNS too. Dokploy's Traefik then targets the proxy on `dokploy-network`;
 api must leave that shared network. Allowed hosts can still receive stolen data.
 Under Option 2, Traefik must share no network with api, including `monitoring`;

@@ -264,7 +264,6 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 | `pytest stack/runner: isolation` | lane, secret and uid boundary tests | 700 | estimated |
 | `pytest stack/runner: lanes` | the rest | 435 | estimated |
 | `stack_tests: images` | the API image's file cases and the Cerbos restart proof | 447 | measured alone on a 16-CPU test VM, 14 December 2026 |
-| `stack_tests: gateways` | the cloud images and the warehouse gateway and relay stacks | 475 | the same |
 | `stack_tests: packages` | jobs_packages_security_test.py, the emulated foreign architecture included | 1,015 | the same |
 | `stack_tests: other` | the rest of stack/tests | 109 | split from the 730 s of one run by the 4 December release gate's per-file time (15%) |
 | `pytest_agent_evals: tasks` | test_tasks.py | 287 | the 513 s first split of test_tasks.py, shared with `wholesale` by test count (84 of 151 tests); the 5 December release gate stopped the whole file at its 1,800 s deadline |
@@ -283,8 +282,7 @@ out by its Docker tests and test count, and the next quiet run replaces it.
 | `vitest apps/web: stack_shell` | the rest | 420 | estimated |
 
 Shard CPU figures in `check-cpu.json` (14 December 2026), each from a run alone on a
-16-CPU test VM: `test_images` (built from nothing), `stack_tests: images` and
-`gateways`, and `pytest apps/cli: check` as `mb check` recorded them;
+16-CPU test VM: `test_images` (built from nothing), `stack_tests: images`, and `pytest apps/cli: check` as `mb check` recorded them;
 `stack_tests: packages`, `pytest apps/cli: project`, `vitest apps/api: access` and
 `services`, and `e2e scale_1_postgres` from the same kernel counter read around the
 run, less its setup and image step. The seven of these that had inherited their
@@ -439,18 +437,15 @@ Use these exactly; every part of the core builds against them.
 | Thing | Name |
 |---|---|
 | compose services | `api`, `postgres`, `anfra`, `cerbos`, `serve_init`, `jobs` |
-| compose networks | `edge` (the proxy and api; not internal), `egress` (jobs, plus the optional warehouse gateway for a cloud warehouse; not internal), `app` (api, cerbos, postgres), `query` (api, anfra), `data` (jobs, serve_init, postgres), `warehouse` (anfra, postgres: anfra's route to a postgres warehouse), `monitoring`; the optional compose.warehouse_gateway.yml adds internal `warehouse_relay` for anfra and its relay, and `warehouse_gateway` for the relay and gateway; `app`, `query`, `data`, `warehouse` and `monitoring` are `internal: true` |
-| optional warehouse services | `warehouse_relay`, `warehouse_gateway`, supplied only by `compose.warehouse_gateway.yml`; no Compose profile or `MB_WAREHOUSE_PROXY` variable is used |
-| warehouse reader tmpfs | `/run/anfra_credentials`, mounted only by anfra; rendered by its entrypoint, never shared |
-| warehouse secrets | `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON` and `WAREHOUSE_SNOWFLAKE_PRIVATE_KEY` for jobs; `WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON` and `WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY` for jobs and anfra; names are reserved in core.yml |
+| compose networks | `edge` (the proxy and api; not internal), `egress` (jobs; not internal), `app` (api, cerbos, postgres), `query` (api, anfra), `data` (jobs, serve_init, postgres), `monitoring`; `app`, `query`, `data` and `monitoring` are `internal: true` |
+| warehouse secrets | `WAREHOUSE_BIGQUERY_CREDENTIALS_JSON` and `WAREHOUSE_SNOWFLAKE_PRIVATE_KEY` for jobs; names are reserved in core.yml |
 | compose volumes | `pgdata` (postgres), `build` (jobs only, `/data/build`), `marts` (jobs and serve_init write, anfra reads; mounted at `/data/marts`), `anfra_config` (an ordinary volume at `/data/anfra_config`: the uid 1001 worker and serve_init write the manifest, per-run serving catalogs, history and lock; anfra reads them read-only through a link from `/repo/.anfra/`; unsafe volume ownership is refused) |
 | core images | `apps/api/Dockerfile` (image `metrics-book-api`), `stack/runner/Dockerfile` (image `metrics-book-jobs`, also used by `serve_init`) |
 | project images | `mb build` layers a project's files onto the core images and the pinned anfra and Cerbos images (`stack/project/*.Dockerfile`), tagged `<name>-{api,jobs,anfra,cerbos}:<git sha>` (`name` from `stack.yml`); compose names them through `MB_API_IMAGE`, `MB_JOBS_IMAGE`, `MB_ANFRA_IMAGE`, `MB_CERBOS_IMAGE`, with no defaults. `mb build` refuses project files the commit does not hold as they are; `mb dev up` builds them |
 | template dbt layout | the template's `transform/` holds `models/`, `tests/` and `macros/` only, no `dbt_project.yml`; `mb templates install` copies them into the project's own dbt project under `transform/{models,tests,macros}/templates/ecommerce/` and adds the hub packages they call (`dbt_utils`) to the project's `packages.yml`; `mb init` writes the project's `dbt_project.yml`, `packages.yml` and the macros `generate_schema_name` and `profiling` |
 | app database | `metrics_book`, on the `postgres` service |
-| warehouse database | `warehouse`, on the same server, owned by role `warehouse`; used only when `warehouse.type` is `postgres` |
-| Postgres roles | `migrator` (owns every app table, runs migrations), `api_rw`, `audit_writer`, `jobs_rw`, `warehouse` |
-| environment | `DATABASE_URL` (the container's own role), `MIGRATOR_DATABASE_URL`, `WAREHOUSE_DATABASE_URL`, `MARTS_URI` (`file:///data/marts`), `ANFRA_URL` (`http://anfra:7878`), `CERBOS_URL` (`http://cerbos:3592`), `VICTORIAMETRICS_URL` and `GATUS_URL` (unset until Phase 7: the runner skips pushing when unset), `PUBLIC_BASE_URL`, `SPA_DIR` (the built SPA folder; `/app/apps/web/dist` in the image; required when starting the api from source), `GIT_SHA` (set at image build), `PROJECT_ROOT` (`/project` inside images), `LOG_LEVEL` |
+| Postgres roles | `migrator` (owns every app table, runs migrations), `api_rw`, `audit_writer`, `jobs_rw` |
+| environment | `DATABASE_URL` (the container's own role), `MIGRATOR_DATABASE_URL`, `MARTS_URI` (`file:///data/marts`), `ANFRA_URL` (`http://anfra:7878`), `CERBOS_URL` (`http://cerbos:3592`), `VICTORIAMETRICS_URL` and `GATUS_URL` (unset until Phase 7: the runner skips pushing when unset), `PUBLIC_BASE_URL`, `SPA_DIR` (the built SPA folder; `/app/apps/web/dist` in the image; required when starting the api from source), `GIT_SHA` (set at image build), `PROJECT_ROOT` (`/project` inside images), `LOG_LEVEL` |
 | core secrets | `apps/cli/src/metrics_book/secrets/core.yml`, which ships with mb, names every secret the core's containers read, and `mb secrets` lists them next to a project's own `secrets.yml`, which may not repeat one; two fields are core.yml's only: `only_when` limits a name to some `stack.yml` settings, and `per_container` makes each container hold its own value (`DATABASE_URL`). Add a secret a core container reads there, in the same commit; `test_core_secrets.py` fails on a variable a core container reads that is neither in core.yml nor in its `NOT_SECRETS` |
 | postgres first-start passwords | a person runs `mb secrets provision` for fresh volumes: role passwords stay in an external host file, and container logins go to the chosen provider; env also uses an external names-only Compose override |
 | project files in images | `/project` (pipelines, transform, semantic, terms, access, stack.yml) |
@@ -732,5 +727,3 @@ A fetch that starts after the quiet window is not waited for.
   Linux proof belongs in `docs/decisions/evidence/host_unit_linux.md`.
 - `docs/operations/public-demo.md` records the sample demo and its open go-live
   checks. Offsite backup installation uses `docs/operations/backup-offsite.md`.
-  Railway images bake in their required configuration, but a local image build
-  does not prove the deployment. Checks on a live Railway account remain open.

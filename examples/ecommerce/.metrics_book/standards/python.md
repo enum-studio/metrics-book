@@ -47,7 +47,7 @@ template's sample data, and every project's `pipelines/` and `jobs/`.
 - Values passed between modules are `@dataclass(frozen=True)`, like
   `StackConfig` and `StepResult`.
 - `Protocol` when there are two implementations, like `Warehouse` (duckdb
-  and postgres). A test double counts as the second.
+  and bigquery). A test double counts as the second.
 - `Literal` for a closed set of strings, matching the database's CHECK
   constraint where one exists:
   `Literal["schedule", "manual", "deploy", "bench"]`.

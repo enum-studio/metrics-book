@@ -13,8 +13,6 @@ name is in `secrets.yml`; its value comes from a person through
 `mb secrets set`, which refuses a value on the command line, so a value never
 lands in shell history or a transcript.
 
-anfra's reader credential is the one exception: anfra reads it only from a file, so its own entrypoint renders it from the environment onto a tmpfs only anfra mounts.
-
 Project entries use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or
 `DBT_ENV_SECRET_*` with a nonempty suffix, or a
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml`

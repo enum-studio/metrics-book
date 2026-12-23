@@ -20,7 +20,7 @@ The stack reaches anfra through one module, `SemanticEngine`, and only through a
 | [dlt](https://dlthub.com) | loads data from your sources |
 | [dbt](https://www.getdbt.com) | transforms it into marts |
 | [DuckDB](https://duckdb.org) | stores it, by default |
-| [Postgres](https://www.postgresql.org) | holds sign-in, audit and the catalog, and can be the warehouse |
+| [Postgres](https://www.postgresql.org) | holds sign-in, audit and the catalog |
 | [Cerbos](https://www.cerbos.dev) | decides who may see what |
 | [Better Auth](https://www.better-auth.com) | signs people, agents and service accounts in |
 | [Hono](https://hono.dev) | serves the API and the connector |

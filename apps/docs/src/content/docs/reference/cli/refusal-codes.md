@@ -361,8 +361,8 @@ and add a line under Changes. Do not delete the row.
 | `build.core_image_unavailable` | current |
 | `build.core_version_mismatch` | current |
 | `build.dbt_path_outside` | current |
-| `build.target_requires_env` | current |
-| `build.target_requires_postgres` | current |
+| `build.target_requires_env` | removed |
+| `build.target_requires_postgres` | removed |
 | `build.uncommitted_files` | current |
 | `check.test_image` | current |
 | `check.deadline` | current |
@@ -669,7 +669,7 @@ and add a line under Changes. Do not delete the row.
 | `model_folder.no_readme` | current |
 | `model_folder.readme_unusable` | current |
 | `dialect_adapter_missing` | current |
-| `dialect_golden_compile` | current |
+| `dialect_golden_compile` | removed |
 | `dialect_table_name` | current |
 | `ops.check_failed` | current |
 | `ops.expected_run_required` | current |
@@ -854,11 +854,12 @@ and add a line under Changes. Do not delete the row.
 | `verify.number_moved` | current |
 | `verify.pr_body_unreadable` | current |
 | `verify.sha_mismatch` | current |
+| `warehouse.build_not_ready` | current |
 | `warehouse.schedule_budget` | current |
 | `warehouse.schedule_invalid` | current |
 | `warehouse_drops.invalid` | current |
 | `warehouse_switch` | current |
-| `warehouse_type_invalid` | current |
+| `warehouse_type_invalid` | removed |
 | `week_starts_unknown` | current |
 | `brand.modes` | current |
 | `brand.default_mode` | current |
@@ -1260,6 +1261,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `warehouse.build_not_ready` added: `mb check` refuses
+  `warehouse.type: bigquery` and `snowflake` until building there and serving
+  from DuckDB is ready. `warehouse_type_invalid` removed with the Postgres
+  warehouse. `build.target_requires_postgres` and `build.target_requires_env`
+  removed with that build target. `dialect_golden_compile` removed with the
+  anfra check of a cloud dialect.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.

@@ -6,8 +6,8 @@ description: Upgrade the core pin and managed files while preserving project def
 Your project's `stack.yml` pins its core version. The core and project have separate git histories, so an upgrade changes the pin and generated files rather than merging the core into your repository.
 
 ```yaml
-format: 3
-core: 0.3.0
+format: 5
+core: <version>
 ```
 
 `format` versions the project interface: configuration, schemas, folder layout and definition conventions. `core` names the software version. A change that makes an existing valid project fail requires a major core version and a format migration.
@@ -32,6 +32,36 @@ The migration from format 1 to 2 makes the design kit's file checks and two pale
 The migration from format 2 to 3 gives each model one name: `mb check` refuses a model whose `alias:` is not its name (`models.one_name`). An alias let the warehouse, AML and every query use one name while the catalog, lineage and `mb check` used another. The migration renames each of your own aliased models to its alias: `<name>.sql` moves to `<alias>.sql`, the `alias:` line goes, and every whole-word mention of the old name in `transform/`, `conventions.yml` and the template lock's `fill:` edits becomes the new one, so every `ref()`, unit test and staging adapter follows. Every relation in the warehouse keeps its name. `details.migrated` lists `models_renamed`, `aliases_left` for an alias it did not apply (one set in a model's SQL or `dbt_project.yml`, one that is not a plain name, is over 51 characters or is another model's name), each with a suggestion, and `templates_to_install`. For each template listed there, run `mb templates install <id>`: it replaces every copy you have not edited with the template's renamed model.
 
 The migration from format 3 to 4 moves your marts into DuckLake. It rewrites a mart's materialization, which format 3 wrote as `external` on `duckdb` and `table` elsewhere, to `materialized: table`, deletes the zstd `options` line, renames `partition_by` to `partitioned_by`, and replaces `transform/macros/generate_schema_name.sql` when it is still the format 3 text. A template copy you had not edited stays unedited in `templates.lock.yml`. `details.migrated` lists `materializations_left` for a mart whose materialization it does not know and `schema_macro` when you edited the macro, each with a suggestion. The first run after the upgrade rebuilds every mart, and no rollback reaches a run published before it.
+
+## Upgrading to format 5
+
+Format 5 makes DuckDB serve every project. It removes the Postgres warehouse, serving from BigQuery or Snowflake, and the Railway target.
+
+### A project on Postgres
+
+**Export first. Rows that no source still holds are lost unless you export them before the upgrade.** The next chain loads from the sources and builds every mart again. Nothing is copied out of the old warehouse database.
+
+`mb upgrade` sets `warehouse.type: duckdb` with no settings. It lists for your agent:
+
+- `materializations_left`: a mart whose materialization the DuckLake cannot hold.
+- `sql_left`: a function, operator, type or Jinja branch in a model's SQL that only Postgres has. It reads the SQL as text, so `mb check` has the last word.
+
+After the new version serves, a person drops the old `warehouse` and `warehouse_benchmark` databases, their roles and their secrets. The upgrade leaves them in place.
+
+A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. A person runs `mb secrets provision --enable-delivery` again, which writes `sync`.
+
+### A project on BigQuery or Snowflake
+
+**Stay on the version you run**, or set `warehouse.type: duckdb`. This version refuses both types with `warehouse.build_not_ready`.
+
+`mb upgrade` keeps the type and removes the settings that only serving read: `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. A person later deletes the old `marts`, `serving` and `marts__*` datasets or schemas, the reader's secret and its service account or user.
+
+### Every project
+
+- `mb upgrade` deletes `compose.warehouse_gateway.yml` and the gateway's script. Take that file out of `COMPOSE_FILE` and out of any `-f` list in your deploy command.
+- A project that deployed to Railway moves to [a VM](/docs/deploy/vm/) or [Dokploy or Coolify](/docs/deploy/dokploy-coolify/). There is no Railway build target.
+
+## Files you edited
 
 `details.kept` lists generated agent configs or ignore files whose current bytes differ from the managed lock.
 An older project without `.metrics_book/managed.lock.yml` keeps these files too; it has no recorded hashes to prove they are unchanged.

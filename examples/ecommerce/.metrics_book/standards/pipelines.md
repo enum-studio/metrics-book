@@ -153,7 +153,7 @@ def orders(
 ### Load strategies
 
 - `merge` on DuckDB is dlt's `delete-insert`, its default. dlt has no
-  `upsert` on DuckDB's build file; Postgres and the raw lake (below) have both,
+  `upsert` on DuckDB's build file; the raw lake (below) has both,
   and `delete-insert` is right there too.
 - `replace` keeps dlt's default, `truncate-and-insert`. Raw tables are never
   served, and a failed load stops the chain before `publish`, so no reader

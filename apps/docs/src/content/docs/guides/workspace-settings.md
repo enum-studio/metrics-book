@@ -117,4 +117,4 @@ mb warehouse set-resources --from policy.json --expect-revision REVISION --dry-r
 
 The dry run shows the proposed write locally. An administrator needs a separate `access:write` CLI grant to apply it. If another admin saved a change in the meantime, read the policy again before editing it. To remove the override in the UI, choose **Use project defaults**, then **Restore defaults**. [CLI reference](/docs/reference/cli/commands/#mb-warehouse-resources)
 
-Postgres exposes no controls on this screen. BigQuery and Snowflake budget settings exist in the development tree, with real-account acceptance still outstanding. [Warehouse support and limits](/docs/deploy/warehouses/)
+

@@ -8,7 +8,7 @@
 // variables named in secrets.yml (docs/concepts/security.md); the outbound
 // calls are the threat model's B6 and B7 tables; the nightly encrypted backups
 // and monthly restore tests are docs/guides/operating.md; BigQuery and
-// Snowflake are early access (docs/deploy/warehouses.md). Answers an agent
+// Snowflake are planned as places to build (docs/deploy/warehouses.md). Answers an agent
 // reads go to that agent, after access and masking, which is what MCP does.
 // Nothing here says the api's route out is locked down: it is not (threat
 // model, "Trust boundaries", residual risk). The hero's drawing names each
@@ -29,7 +29,7 @@ import { LINKS } from "../../links";
 
 const title = "Your server: keep your data and its controls at home | Metrics Book";
 const description =
-  "The whole stack runs on one Linux server you control. Your access rules and audit log live on it, your data too on DuckDB or Postgres, and only the API faces the internet.";
+  "The whole stack runs on one Linux server you control. Your access rules and audit log live on it, your data too, and only the API faces the internet.";
 
 // The hero's drawing: who reaches the server, and the one way in.
 const callers = [
@@ -48,7 +48,7 @@ const parts = [
   ["api", "the one part the internet reaches, through your TLS proxy"],
   ["cerbos", "checks each request against your access rules; only the api asks it"],
   ["anfra", "computes the metrics; only the api asks it"],
-  ["postgres", "the app database, and the warehouse if you pick it"],
+  ["postgres", "the app database"],
   ["jobs", "loads, transforms and publishes on a schedule"],
   ["monitoring", "metrics, alerts and uptime checks"],
 ];
@@ -56,7 +56,6 @@ const parts = [
 const stores = [
   ["build volume", "build.duckdb, where dbt builds"],
   ["marts volume", "the published tables, as Parquet"],
-  ["warehouse database", "in Postgres, if you choose it"],
   ["app database", "people's roles and the audit log, in Postgres"],
 ];
 
@@ -104,11 +103,11 @@ const faq = [
   },
   {
     q: "Can I keep my data in BigQuery or Snowflake?",
-    a: `Both are in early access: the code exists, and no run has passed against a real account yet. DuckDB and Postgres are supported. <a href="${LINKS.deployWarehouses}">Warehouses</a> has the detail.`,
+    a: `Not yet. Both are planned as places to build, with the finished tables served by DuckDB on your server. <a href="${LINKS.deployWarehouses}">Warehouses</a> has the detail.`,
   },
   {
     q: "Does it run anywhere else?",
-    a: `The docs cover a plain VM first, and also Dokploy or Coolify, Kubernetes and Railway. Start with <a href="${LINKS.deployVm}">the VM guide</a>.`,
+    a: `The docs cover a plain VM first, and also Dokploy or Coolify, and Kubernetes. Start with <a href="${LINKS.deployVm}">the VM guide</a>.`,
   },
 ];
 ---
@@ -120,7 +119,7 @@ const faq = [
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Read the VM guide", href: LINKS.deployVm }}
   >
-    The whole stack runs on one Linux server you control. Your access rules and audit log live on it, your data too on DuckDB or Postgres, and only the API faces the internet.
+    The whole stack runs on one Linux server you control. Your access rules and audit log live on it, your data too, and only the API faces the internet.
     <div
       class="flow"
       slot="show"
@@ -179,7 +178,7 @@ const faq = [
 
   <FeatureRows id="how" title="Control what is stored, what runs and what calls out">
     <FeatureRow title="Keep your data on your own disks" id="data">
-      On DuckDB, the default, the published tables are Parquet files on the server. On Postgres, the warehouse is a database there.
+      DuckDB serves the published tables from files on the server.
       <div class="card file" slot="show">
         <p class="file-name">where it is stored</p>
         <ul class="rows">

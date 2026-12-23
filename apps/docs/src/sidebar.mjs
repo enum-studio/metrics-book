@@ -137,7 +137,6 @@ export const SIDEBAR = [
       { label: "How to deploy", slug: "deploy" },
       "deploy/vm",
       "deploy/dokploy-coolify",
-      "deploy/railway",
       "deploy/kubernetes",
     ],
   },

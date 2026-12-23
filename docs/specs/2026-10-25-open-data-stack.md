@@ -47,8 +47,8 @@ that builds it, maintains it and answers from it:
   standards (Built for business users who build).
 - Secure from the ground up, and kept secure by the agents that change it
   (Security).
-- The warehouse is a choice in config, DuckDB by default (The warehouse is a
-  choice).
+- DuckDB serves every project. A cloud warehouse, once built, only builds
+  (`2026-12-23-build-in-cloud-serve-duckdb.md`).
 - This repository maintains the core; each organisation builds its own setup
   in a project repository of its own, pinned to a core version, and upgrades
   without merging code (Core and projects).
@@ -77,7 +77,7 @@ that builds it, maintains it and answers from it:
 | Live planner at metrics.enumstudio.com | Replaced | Martin, 25 October. Retirement below. |
 | Tenancy | One organisation per deployment | Self-hosted on one VM; workspaces and open sign-up go. Martin restored admin invitations on 7 November 2026; see the approved People access design below. |
 | Distribution | This repository is the core, released as versioned images and the `mb` CLI; each organisation's setup is its own project repository made by `mb init` and pinned to a core version | Martin, 25 October: the core is maintained here while others add their own logic and visualisations. Section Core and projects. |
-| Warehouse | A choice in `project/stack.yml`; DuckDB on the VM is the default, Postgres is tested as the second from day one | Martin, 25 October: swapping DuckDB for BigQuery or another warehouse the three tools support must not be a rewrite. Section The warehouse is a choice. |
+| Warehouse | DuckDB serves. `stack.yml` will say where marts are built | `2026-12-23-build-in-cloud-serve-duckdb.md`, D1, which replaces the 25 October choice |
 | Semantic layer | anfra, behind one `SemanticEngine` module | Martin's choice. Its compiler and query runner are closed binaries (Risks); the module keeps a swap to one place. Taken as the default when Martin answered with other input; open to overrule in review. |
 | Row-level security | Not in v1; people carry attributes from day one | anfra OSS enforces none. Default taken as above. |
 | Passkey sign-in | Dropped from v1; later work | Martin, 22 November 2026. Nothing in the api has it; v1 signs in through Google, Microsoft or OIDC. |
@@ -269,9 +269,8 @@ Before the pins change:
 
 Every drawn process is a container in `stack/compose.yml`. The host inventory
 unit supplies container usage through node_exporter textfiles. Only `api` is reachable
-from outside. The drawing shows the default `duckdb` warehouse; with another
-warehouse, dlt, dbt and anfra talk to it instead and the Parquet hand-off
-goes away (The warehouse is a choice).
+from outside. The drawing shows `duckdb`, which serves every project
+(`2026-12-23-build-in-cloud-serve-duckdb.md`).
 
 ### The units and why
 
@@ -442,27 +441,16 @@ its own machine later without a rewrite:
 | Catalog and search | an HNSW index on `catalog_node.embedding` | its own Postgres |
 | Postgres | a bigger VM | a managed Postgres through `DATABASE_URL`, with its host in the operator's `DATABASE_ALLOWED_HOSTS` |
 
-## The warehouse is a choice
+## DuckDB serves, and the warehouse type says where marts are built
 
-An organisation that already runs BigQuery, or needs Snowflake, must be able
-to say so in config and keep everything else: pipelines, dbt models, metrics,
-reports, access, the connector. dlt, dbt and anfra each support many
-warehouses; the ones all three support today are BigQuery, Snowflake,
-Databricks, Redshift, Postgres, ClickHouse, Athena, SQL Server, MotherDuck
-and DuckDB (dlt destinations, dbt adapters, and anfra's data-source types in
-`holistics/anfra-skills` `setup-repo/references/data-sources.md`).
-
-`project/stack.yml` names it:
-
-```yaml
-warehouse:
-  type: duckdb          # or postgres, bigquery, snowflake, ...
-  # type-specific settings; secrets come from the environment, never this file
-```
+`2026-12-23-build-in-cloud-serve-duckdb.md` replaces the choice of serving
+warehouse this section described. `warehouse.type` in `stack.yml` names where
+dbt builds. DuckDB serves every project, and Postgres is the app database only.
+`bigquery` and `snowflake` are refused until the copy to DuckDB is built.
 
 One Python module per warehouse type in `stack/runner/warehouses/`
-implements one protocol, and is the only code that knows which warehouse is
-in use:
+implements one protocol, and is the only code that knows which warehouse
+builds:
 
 ```python
 class Warehouse(Protocol):
@@ -495,13 +483,7 @@ class Warehouse(Protocol):
   wraps it with its secrets and credential-rendering entrypoints, and with
   the core's `.anfra/config.yml`, which selects AQL compiler v2
   (`docs/decisions/anfra.md`).
-- **v1 ships `duckdb` and `postgres`.** Postgres is already in the stack, so
-  the end-to-end test runs the template on both, every time; the `postgres`
-  warehouse is a database and role of its own on that server, never the app
-  database. That keeps the
-  pipelines, models and metrics honest about portability. Each further
-  warehouse is one module, one generated config and one run of the
-  end-to-end test against a real account.
+- **`duckdb` is the one warehouse that builds today** (`2026-12-23-build-in-cloud-serve-duckdb.md`).
 - **dbt SQL stays portable**: dbt's cross-database macros where one exists
   (Martin's style guide, which said the same about BigQuery), and
   `mb check` refuses DuckDB-only functions in `templates/`.
@@ -2534,7 +2516,7 @@ does not run either itself: both write to production.
   order lines); the advisory lock and the job queue.
 - **web** (vitest for logic, Playwright for flows) and `check:ui` over every
   route at 390 and 1440 px, in light and in dark.
-- **End to end**, on the `duckdb` and the `postgres` warehouse
+- **End to end**, on the `duckdb` warehouse
   (`mb dev up` on sample data, scale 1): load, transform,
   publish, catalog; a service account queries total net sales by month
   through `/api/v1`, and the answer equals the same sum computed with DuckDB
@@ -2569,11 +2551,10 @@ does not run either itself: both write to production.
    project that passes `mb check --all`.
 10. Containers share nothing but Postgres, HTTP APIs and the marts store;
     every location is a URI from config.
-11. No code outside `stack/runner/warehouses/` knows which warehouse is in
-    use, and the end-to-end test passes on `duckdb` and `postgres`.
+11. No code outside `stack/runner/warehouses/` knows which warehouse builds,
+    and the end-to-end test passes on `duckdb`.
 12. Secrets reach processes as environment variables only; their names are
     in `project/secrets.yml`; no agent reads, prints or commits a value.
-    anfra's reader credential is the one exception: anfra reads it only from a file, so its own entrypoint renders it from the environment onto a tmpfs only anfra mounts.
 13. A security test is never deleted, skipped or loosened to make a change
     pass; a change on a sensitive path gets a security review (Security).
 14. No agent holds a production credential that can write. Definitions and
@@ -2710,9 +2691,9 @@ covers Phases 0 to 2.
 
     Shopify, Google Ads and Meta are dlt's verified sources, so Metrics Book
     ships no loader and no dbt mapping for them (Martin, 3 November 2026).
-12. **BigQuery and Snowflake warehouses**: an organisation keeps the
-    warehouse it already runs and adopts everything else by changing
-    `warehouse.type` in `stack.yml` (Martin, 27 October). For each of the two:
+12. **BigQuery and Snowflake warehouses**: see
+    `2026-12-23-build-in-cloud-serve-duckdb.md`, which has them build and DuckDB serve. The 27 October plan was,
+    for each of the two:
     - one module in `stack/runner/warehouses/` implementing the `Warehouse`
       protocol, with publish and rollback through a marts schema per run;
     - its generated config for dlt, dbt and anfra, its settings in the

@@ -7,7 +7,27 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+Project format 5. DuckDB serves every project. This is a breaking change.
+
+**What stops working**
+
+- **The Postgres warehouse is removed.** A project on it loses rows that no source still holds unless they are exported before the upgrade. Postgres stays as the app database.
+- **BigQuery and Snowflake no longer serve.** `mb check` refuses both types with `warehouse.build_not_ready`. Building in them and serving from DuckDB is planned. Stay on the version you run, or set `warehouse.type: duckdb`.
+- **The Railway target is removed**, with `mb build --target railway`.
+- The warehouse gateway, the relay, the reader credentials and the outbound allowlist for anfra are removed. anfra has no route out.
+
+**To upgrade**
+
+1. On a Postgres project, export every row that no source still holds. Do this first.
+2. Run `mb upgrade` and read its notices. On a Postgres project it sets `type: duckdb` and lists the marts and SQL to rewrite. On a cloud project it keeps the type and removes `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. On every project it deletes `compose.warehouse_gateway.yml`.
+3. Take `compose.warehouse_gateway.yml` out of `COMPOSE_FILE` and any `-f` list.
+4. A deployment with `MB_DELIVERY_ROLES=sync_postgres` runs `mb secrets provision --enable-delivery` again.
+
+[Upgrading to format 5](/docs/guides/upgrading/#upgrading-to-format-5) has each step, and what a person deletes afterwards.
+
+**Changed**
+
+- Syncs work on every project that runs.
 
 ## 0.5.35 (2026-12-23)
 

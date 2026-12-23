@@ -115,23 +115,3 @@ Only the env and sops custom deploy command selects `--profile restarts_only` be
 Arrange [off-machine encrypted backups](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/backup-offsite.md).
 Follow [read-only verification](/docs/deploy/#changes-after-the-first-deployment): baseline before merge, verify after deploy, `--first-deploy` the first time.
 A person creates `agent_readonly`; the agent holds only its key.
-
-## Early access cloud warehouse overlay
-
-Both cloud warehouses remain in early access, not yet supported. A relay separates anfra from the gateway
-on two internal networks, with no shared network between anfra and the gateway.
-No special kernel ABI is required. The relay stays under a 64 MiB cap; measured
-peaks and platform requirements are in [VM requirements](/docs/deploy/vm/#early-access-cloud-warehouses).
-
-Dokploy's [compose builder](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/utils/builders/compose.ts)
-supplies -f by default, which overrides COMPOSE_FILE. This was read in its source,
-not tested as a Dokploy deployment. Add `compose.warehouse_gateway.yml` right after
-`compose.yml` in the custom command from step 4:
-
-```bash
-docker compose -p <app> --env-file .env --env-file ../files/mb.sizing.env -f compose.yml -f compose.warehouse_gateway.yml -f ../files/mb.override.yml -f ../files/mb.local.override.yml up -d --remove-orphans
-```
-
-For Coolify, ensure its resolved command also includes both files. A deployment
-with only the base file fails closed for cloud queries because anfra has no route
-out. DuckDB and Postgres continue using the base file alone.

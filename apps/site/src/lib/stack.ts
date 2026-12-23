@@ -4,10 +4,9 @@
 import { LINKS } from "../links";
 
 /**
- * Each warehouse says whether its module is built and run: DuckDB and
- * Postgres are supported; BigQuery and Snowflake are early access, and
- * src/pages/test_warehouse_status.py refuses `built: true` for either without
- * a recorded real-account run in docs/decisions/warehouses.md.
+ * DuckDB serves every project. BigQuery and Snowflake are planned as places to
+ * build, and src/pages/test_warehouse_status.py refuses `built: true` for either
+ * without a recorded real-account run in docs/decisions/warehouses.md.
  */
 export const WAREHOUSES = [
   {
@@ -20,31 +19,20 @@ export const WAREHOUSES = [
     built: true,
   },
   {
-    type: "postgres",
-    name: "Postgres",
-    label: "Supported",
-    status: "Built. Warehouse end-to-end tests cover it alongside DuckDB.",
-    line: "Warehouse end-to-end tests run on it alongside DuckDB.",
-    href: LINKS.deployWarehouses,
-    built: true,
-  },
-  {
     type: "bigquery",
     name: "BigQuery",
-    label: "Early access",
-    status:
-      "Early access: built, and not yet run against a real account. We set up the first projects with you.",
-    line: "Built, not yet run against a real account. We set up the first projects with you.",
+    label: "Planned",
+    status: "Planned as a place to build. DuckDB serves. It does not work yet.",
+    line: "Planned as a place to build. DuckDB serves. It does not work yet.",
     href: LINKS.deployWarehouses,
     built: false,
   },
   {
     type: "snowflake",
     name: "Snowflake",
-    label: "Early access",
-    status:
-      "Early access: built, and not yet run against a real account. We set up the first projects with you.",
-    line: "Built, not yet run against a real account. We set up the first projects with you.",
+    label: "Planned",
+    status: "Planned as a place to build. DuckDB serves. It does not work yet.",
+    line: "Planned as a place to build. DuckDB serves. It does not work yet.",
     href: LINKS.deployWarehouses,
     built: false,
   },

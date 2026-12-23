@@ -19,11 +19,11 @@ No. It is open-source software you run on your own server. Enum Studio can set i
 
 ### Which warehouses does it run on?
 
-DuckDB by default, on your server, and Postgres. BigQuery and Snowflake are early access: built, and not yet run against a real account. [Early access warehouses](/docs/deploy/warehouses/) has the detail.
+DuckDB serves every project, on your server. BigQuery and Snowflake are planned as places to build, and neither works yet. [Warehouses](/docs/deploy/warehouses/) has the detail.
 
 ### Does it run anywhere else?
 
-The docs cover a plain VM first, and also Dokploy or Coolify, Kubernetes and Railway. Start with [the VM guide](/docs/deploy/vm/).
+The docs cover a plain VM first, and also Dokploy or Coolify, and Kubernetes. Start with [the VM guide](/docs/deploy/vm/).
 
 ### Do I fork Metrics Book?
 

@@ -25,20 +25,17 @@ OLD_PATH = (
 
 # Where the old names may still stand, and why.
 ALLOWED = (
-    # Decisions, dated specs and the changelog record what was removed and why.
+    # Decisions, specs, the changelog and the upgrade guide record what went and why.
     "docs/decisions/",
     "docs/specs/",
-    "CHANGELOG.md",
+    "apps/docs/src/content/docs/changelog.md",
+    "apps/docs/src/content/docs/guides/upgrading.md",
     # The format 5 migration removes the old names, and its tests hold the old
     # text it is given.
     "apps/cli/src/metrics_book/upgrade/format_5.py",
     "apps/cli/src/metrics_book/upgrade/stack_file.py",
     "apps/cli/tests/upgrade/",
 )
-
-# The guides still describe cloud serving until they are rewritten for this
-# release. Empty this tuple then: nothing in it is a permanent exception.
-DOCS_NOT_YET_REWRITTEN = ("docs/", "apps/docs/")
 
 
 def test_nothing_names_serving_from_a_cloud_warehouse() -> None:
@@ -52,7 +49,7 @@ def test_nothing_names_serving_from_a_cloud_warehouse() -> None:
             *(word for term in OLD_PATH for word in ("-e", term)),
             "--",
             ".",
-            *(f":(exclude){path}" for path in (*ALLOWED, *DOCS_NOT_YET_REWRITTEN)),
+            *(f":(exclude){path}" for path in ALLOWED),
         ],
         cwd=REPOSITORY,
         capture_output=True,

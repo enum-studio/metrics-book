@@ -97,7 +97,7 @@ to `NOT_SECRETS` in the test. A string that only looks like one goes in
 |---|---|---|
 | 1 | under 2 minutes | `mb check`, or the one test file you are touching |
 | 2 | minutes | the changed dbt models and downstream on sample data, api tests on real Postgres, the security tests of the areas changed |
-| 3 | about 20 minutes, none over 30 | `mb check --all --e2e`, end to end on `duckdb`, and on `postgres` for warehouse code |
+| 3 | about 20 minutes, none over 30 | `mb check --all --e2e`, end to end on `duckdb` |
 
 On a branch you run the light set once, `mb check` or the same tests by file
 name on a test server, which covers the test files
