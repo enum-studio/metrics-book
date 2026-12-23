@@ -240,7 +240,7 @@ and `size` always filled in. A project without a script gets the answer it got b
   person leaves the page. Each tab writes its own note and clears no other. A note still
   there later means that start never ended: that load gets ours, and the one after tries
   the drawing again, since a browser also closes tabs on its own. After two such starts
-  in a row, with none drawn between them, ours stands for a day. A loop that starts
+  in a row, with none drawn or given up on between them, ours stands for a day. A loop that starts
   later, in a handler, freezes the tab each time.
 - **It is made again** when the person, their access, viewing as someone or the
   script's hash changes, so nothing of one person's navigation is left for the next.

@@ -9,8 +9,9 @@
 
 /**
  * The browser's notes, one for each page load so that no tab clears another's,
- * each the script and when. The tab also keeps which note is its own, to know it
- * at once when it is reloaded.
+ * each the script and when. The tab also keeps which note is its own while its
+ * drawing starts, to know it at once when it is reloaded. `mb shell preview` reads
+ * that the tab's key is gone to tell that a drawing has drawn (nav_preview.py).
  */
 const KEY = "mb-nav-starting";
 const OWN_NOTE = `${KEY}:${Math.random().toString(36).slice(2)}`;
@@ -38,15 +39,25 @@ function unfinished(script: string): string[] {
   });
 }
 
+const startedAt = (key: string) =>
+  Number((localStorage.getItem(key) ?? "").split(" ")[1]);
+
 /** Counts what never ended into the run of hangs, and says whether ours stands. */
 function judge(script: string): boolean {
   const [last, count, at] = (localStorage.getItem(HUNG) ?? "").split(" ");
-  const inARow =
-    last === script && Date.now() - Number(at) < WAITS_MS ? Number(count) : 0;
+  // A run lasts until a drawing runs; a day's wait ends one that reached it.
+  const counted =
+    last === script &&
+    (Number(count) < HANGS_BEFORE_WAITING ||
+      Date.now() - Number(at) < WAITS_MS);
+  const inARow = counted ? Number(count) : 0;
   const left = unfinished(script);
-  if (left.length === 0) return inARow >= HANGS_BEFORE_WAITING;
-  // Counted once: several tabs closed at once are one hang.
+  // A start from before the last hang counted is part of it: tabs closed at once.
+  const again = left.some(
+    (key) => startedAt(key) >= (counted ? Number(at) : 0),
+  );
   for (const key of left) localStorage.removeItem(key);
+  if (!again) return inARow >= HANGS_BEFORE_WAITING;
   localStorage.setItem(
     HUNG,
     `${script} ${String(inARow + 1)} ${String(Date.now())}`,
@@ -83,6 +94,7 @@ function note(script: string) {
 function forget(...keys: string[]) {
   try {
     for (const key of keys) localStorage.removeItem(key);
+    sessionStorage.removeItem(KEY);
   } catch {
     // Nothing was kept.
   }

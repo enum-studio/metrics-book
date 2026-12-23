@@ -63,6 +63,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.removeItem("mb-nav-starting");
+  vi.useRealTimers();
   forgetJudgement();
 });
 
@@ -292,8 +293,28 @@ it("keeps ours for a day after two hangs in a row, then tries again", () => {
   noteStart("script");
   expect(nextLoad()).toBe(true);
   expect(nextLoad()).toBe(false);
-  vi.useRealTimers();
 });
+
+it("counts tabs that were closed at once as one hang", () => {
+  const started = Date.now() - 60_000;
+  localStorage.setItem("mb-nav-starting:one", `script ${String(started)}`);
+  expect(nextLoad()).toBe(true);
+  // A second tab's note, found by a later load, from before that was counted.
+  localStorage.setItem("mb-nav-starting:two", `script ${String(started + 1)}`);
+  expect(nextLoad()).toBe(false);
+  expect(nextLoad()).toBe(false);
+});
+
+it.each(["ran", "pagehide"])(
+  "keeps the tab's own key only while a drawing starts, which the preview reads (%s)",
+  (end) => {
+    const ended = noteStart("script");
+    expect(sessionStorage.getItem("mb-nav-starting")).not.toBeNull();
+    if (end === "ran") ended("ran");
+    else window.dispatchEvent(new Event("pagehide"));
+    expect(sessionStorage.getItem("mb-nav-starting")).toBeNull();
+  },
+);
 
 it("starts the count again once a drawing has run", () => {
   noteStart("script");
