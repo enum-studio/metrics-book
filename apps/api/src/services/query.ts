@@ -1431,7 +1431,10 @@ export type ReachLeaf = {
   model: string;
   excluded: ReadonlySet<string>;
   relationships: JoinState[];
-  uncatalogued: UncataloguedJoinState[];
+  /** With the direction a metric wrote for one; the catalog names none. */
+  uncatalogued: (UncataloguedJoinState & {
+    direction?: RelationshipAnswer["direction"];
+  })[];
   /**
    * Read only to pick the rows of other leaves: inside a `where` condition, as
    * max(dates.day) is in `where(dates.day == max(dates.day))`, or as a bare
@@ -1551,10 +1554,16 @@ function leafReader(
       );
       return numberOf(each.join());
     });
-  const uncataloguedNumber = (joins: readonly UncataloguedJoinState[]) =>
+  const uncataloguedNumber = (joins: ReachContext["uncatalogued"]) =>
     once(joins, () => {
       listing?.spend(joins.length);
-      return numberOf(joins.map(({ active }) => Number(active)).join());
+      return numberOf(
+        joins
+          .map(
+            ({ active, direction }) => `${String(active)} ${direction ?? ""}`,
+          )
+          .join(),
+      );
     });
   const noModels: ReadonlySet<string> = new Set();
   const keys = new WeakMap<ReachContext, string>();
@@ -1691,6 +1700,7 @@ function leafReader(
       return keepFilters ? context : { ...context, excluded };
     }
     if (name !== "with_relationships") return undefined;
+    if (argumentRanges.length === 0) unreadJoins();
     let next = context;
     const seen = new Set<number>();
     for (const [start, end] of argumentRanges) {
@@ -1777,7 +1787,9 @@ function leafReader(
           : each,
       ),
       uncatalogued: context.uncatalogued.map((each) =>
-        each === leftOut[0] ? { ...each, active } : each,
+        each === leftOut[0]
+          ? { ...each, active, ...(direction && { direction }) }
+          : each,
       ),
     };
   };
@@ -1794,7 +1806,7 @@ function leafReader(
         const leaf = leaves.get(key) ?? { model, ...read };
         leaves.set(key, leaf);
         recording.leaves.set(key, leaf);
-      }
+      } else if (column !== undefined) unreadJoins();
       return;
     }
     if (visiting.has(word)) {
@@ -1849,6 +1861,16 @@ function leafReader(
     const argumentRanges = split(tokens, at + 2, close, ",");
     if (UNMODELLED_CONTEXT.has(name)) recording.unknown = true;
     const [first, ...rest] = argumentRanges;
+    // Joins alone switch them for no metric here: the call is an argument of a
+    // function that applies it to one, which this reading does not model.
+    if (
+      name === "with_relationships" &&
+      first &&
+      (/^(?:'|relationship$)/.test(tokens[first[0]] ?? "") ||
+        (first[1] - first[0] === 3 &&
+          [">", "<", "-"].includes(tokens[first[0] + 1] ?? "")))
+    )
+      unreadJoins();
     const inner = first && modified(name, tokens, rest, context);
     if (first && (inner || name === "where")) {
       segment(
@@ -2279,7 +2301,9 @@ export function filterReaches(
       : reaches;
   });
   if (decided.includes(true)) return true;
-  return decided.includes(undefined) ? undefined : false;
+  return decided.length === 0 || decided.includes(undefined)
+    ? undefined
+    : false;
 }
 
 /**
@@ -2294,27 +2318,29 @@ export function mayShareDays(
   metrics: readonly string[],
   uncatalogued: UncataloguedJoinState[] = [],
 ) {
-  if (uncatalogued.length === 0) return false;
-  const contexts = metrics.map((metric) => {
+  if (uncatalogued.length === 0 || metrics.length < 2) return false;
+  // Over all of them: two ratios may each read one part under other joins.
+  const contexts = new Set<string>();
+  for (const metric of metrics) {
     const leaves = metricLeaves(
       definition,
       metric,
       relationships,
       uncatalogued,
     );
-    const read = leaves?.map((leaf) =>
-      JSON.stringify([
-        [...leaf.excluded].sort(),
-        leaf.relationships.map(({ active, direction }) => active && direction),
-        leaf.uncatalogued.map(({ active }) => active),
-      ]),
-    );
-    return read && [...new Set(read)].sort().join();
-  });
-  return (
-    metrics.length > 1 &&
-    (contexts.includes(undefined) || new Set(contexts).size > 1)
-  );
+    if (!leaves) return true;
+    for (const leaf of leaves)
+      contexts.add(
+        JSON.stringify([
+          [...leaf.excluded].sort(),
+          leaf.relationships.map(
+            ({ active, direction }) => active && direction,
+          ),
+          leaf.uncatalogued.map(({ active, direction }) => [active, direction]),
+        ]),
+      );
+  }
+  return contexts.size > 1;
 }
 
 /**
@@ -2791,16 +2817,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
       );
     };
     // Decided from definitions and relationships alone: no compile reaches anfra.
+    const answers = new Map<string, boolean | undefined>();
     const decided = (metric: string, field: string) => {
       if (!relationships?.value) return undefined;
-      const reaches = filterReaches(
-        definition,
-        relationships.value,
-        relationships.fields ?? new Map(),
-        metric,
-        field,
-        relationships.uncatalogued,
-      );
+      const key = `${metric}\0${field}`;
+      if (!answers.has(key))
+        answers.set(
+          key,
+          filterReaches(
+            definition,
+            relationships.value,
+            relationships.fields ?? new Map(),
+            metric,
+            field,
+            relationships.uncatalogued,
+          ),
+        );
+      const reaches = answers.get(key);
       if (reaches === undefined) state.refused = true;
       return reaches === undefined ? undefined : { reaches };
     };
@@ -5840,7 +5873,9 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   if (
     principal?.kind === "anonymous" &&
     (error instanceof AnfraQueueTimeout ||
-      (error instanceof AnfraError && [408, 429, 503].includes(error.status)) ||
+      (error instanceof AnfraError &&
+        ([408, 429, 503].includes(error.status) ||
+          error.reason === "out_of_memory")) ||
       (error instanceof DOMException &&
         ["TimeoutError", "AbortError"].includes(error.name)) ||
       (error instanceof Error &&
@@ -5869,6 +5904,21 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   const detail = error instanceof AnfraError ? error.detail() : undefined;
   if (error instanceof AnfraError && error.reason === "relationship_not_found")
     return unrelatedDimensions(detail);
+  // Nothing is broken, the engine is full. It usually was tried twice (semantic/engine.ts).
+  if (error instanceof AnfraError && error.reason === "out_of_memory")
+    return new ServiceError(
+      503,
+      "engine_out_of_memory",
+      "The query engine is too busy right now. Try again in a moment.",
+      undefined,
+      {
+        rule: "A query runs within its share of the query engine's memory.",
+        suggestion:
+          "Retry in a few seconds. If it fails again, narrow the period or select fewer columns.",
+        cause: error,
+        ...(detail !== undefined && { detail }),
+      },
+    );
   // anfra compiled the AQL, but its data source could not run the SQL: a mart
   // not built yet, a dropped table or a full disk (SQLSTATE 53100).
   if (

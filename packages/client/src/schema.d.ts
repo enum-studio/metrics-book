@@ -4268,6 +4268,7 @@ export interface components {
         | "busy"
         | "compiled_plan_changed"
         | "connection_not_found"
+        | "engine_out_of_memory"
         | "engine_query_failed"
         | "engine_unavailable"
         | "result_pending"

@@ -154,7 +154,8 @@ must stay its owner, and keep its mode. Or go back to the newer core and wait un
 
 **A query fails with DuckDB's out-of-memory error.** It needed more than its run's
 share of anfra's memory and could not spill the rest. anfra keeps answering
-others. If the message names `max_temp_directory_size`, raise
+others. The api answers 503 `engine_out_of_memory`, or 400 `engine_query_failed` when
+the scratch disk was full. If the message names `max_temp_directory_size`, raise
 `ANFRA_SCRATCH_MAX_BYTES` in the stack env when the disk has room. Otherwise
 give anfra more memory (`MB_ANFRA_MEMORY`). Run the stack's `up -d` after either:
 Compose then replaces `serve_init`, which writes the new limits, and anfra,
