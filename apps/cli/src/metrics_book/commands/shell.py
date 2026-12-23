@@ -14,6 +14,15 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import EXIT_CODES, Result, emit, refusing
 from metrics_book.project import ProjectError, find_root, parse_yaml
+from metrics_book.project.app_files import load_app_files
+from metrics_book.project.inputs import definition_inputs
+from metrics_book.project.pages import load_shell, page_parameter
+from metrics_book.project.parts import (
+    FRONT_SCREENS,
+    NAV,
+    nav_definition,
+    screen_choices,
+)
 from metrics_book.project.ui import LINK_KINDS, SECTIONS, ui_problems
 
 FILE = "shell.yml"
@@ -40,7 +49,9 @@ app = typer.Typer(
     help=(
         "Say which sections of the web app this project serves, and where links "
         "go when our screen for a resource is off. The API, MCP and docs stay up "
-        "either way. Edits the ui block of shell.yml and keeps the rest of the "
+        "either way. mb shell parts lists the parts of the screen (parts in "
+        "shell.yml). The other commands edit the ui block of shell.yml and keep "
+        "the rest of the "
         f"file as it is. Sections: {SECTION_LIST}. Link kinds: {KINDS}. "
         "Example: mb shell sections off catalog, then mb shell links set metric "
         "'https://bi.example.com/m/{dataset}/{name}'."
@@ -390,3 +401,77 @@ def links_unset(
         ui.get("links", {}).pop(kind, None)
 
     _apply("links unset", change, dry_run, json_output)
+
+
+@app.command("parts")
+@refusing(
+    "shell parts",
+    (
+        codes.REPOSITORY_NOT_FOUND,
+        codes.PROJECT_UNUSABLE,
+        codes.SYMLINK,
+        codes.OUTSIDE_PROJECT,
+    ),
+)
+def parts_command(json_output: JsonOption = False) -> None:
+    """List each part of the screen, what the project chose and what else it could.
+
+    Reads parts in shell.yml and changes nothing: edit the file to choose, then
+    run mb check. A part with chosen null is ours. pages and app_screens are what
+    a front screen may name. See mb help parts.
+
+    Example: mb shell parts --json
+    """
+    root = _root()
+    try:
+        chosen: dict[str, Any] = load_shell(root).get("parts", {})
+        apps = load_app_files(root)
+        names = sorted(
+            path.relative_to(root / "pages").with_suffix("").as_posix()
+            for path in definition_inputs(root, "pages")
+        )
+        # A page for one entity has none to open at a front screen.
+        pages = [name for name in names if not page_parameter(name, names)]
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    nav = nav_definition()
+    nav_choices = {
+        "template": nav["templates"],
+        "settings": {name: each["of"] for name, each in nav["settings"].items()},
+    }
+    parts = [
+        {"part": NAV, "chosen": chosen.get(NAV), "choices": nav_choices},
+        *(
+            {
+                "part": name,
+                "chosen": chosen.get(name),
+                "choices": {"screen": ["{page}", "{app, screen}"]},
+            }
+            for name in FRONT_SCREENS
+        ),
+    ]
+    app_screens = [
+        {"app": each.name, "screen": screen}
+        for each in apps
+        for screen in each.document["screens"]
+    ]
+    lines = [
+        f"{each['part']}: "
+        + ("ours" if each["chosen"] is None else json.dumps(each["chosen"]))
+        for each in parts
+    ]
+    lines += [
+        "",
+        f"nav takes template {', '.join(nav['templates'])} and settings "
+        f"{', '.join(nav['settings'])} (mb help parts nav)",
+        *(screen_choices(name) for name in FRONT_SCREENS),
+        "pages: " + (", ".join(pages) or "none"),
+        "app screens: "
+        + (", ".join(f"{e['app']}/{e['screen']}" for e in app_screens) or "none"),
+    ]
+    emit(
+        "shell parts",
+        Result(details={"parts": parts, "pages": pages, "app_screens": app_screens}),
+        json_output=json_output,
+        text="\n".join(lines),
+    )

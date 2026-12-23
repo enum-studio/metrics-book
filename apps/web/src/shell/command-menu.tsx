@@ -43,7 +43,7 @@ import {
   useShellPages,
   wideScreen,
 } from "./keys";
-import { useSideCollapsed, useThemeChoice } from "./nav";
+import { useHasSidebar, useSideCollapsed, useThemeChoice } from "./nav";
 import { sentence } from "./text";
 import { sectionOn, type Section, useUi } from "./ui";
 import { demoTheme, type ThemeChoice } from "./theme";
@@ -248,6 +248,7 @@ function useRows(query: string, close: () => void): Found {
   const pages = useShellPages();
   const onDashboard = useOnDashboard();
   const [collapsed, setCollapsed] = useSideCollapsed();
+  const sidebar = useHasSidebar();
   const theme = useThemeChoice({
     onError: (error) => {
       announce(`The theme was not saved: ${error.message}`);
@@ -422,7 +423,7 @@ function useRows(query: string, close: () => void): Found {
           }),
         }))
       : []),
-    ...(wideScreen()
+    ...(sidebar && wideScreen()
       ? [
           {
             id: "action:sidebar",

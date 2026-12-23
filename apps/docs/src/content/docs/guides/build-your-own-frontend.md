@@ -91,6 +91,8 @@ A section that is off is not served: its screen paths answer as a path that does
 
 `mb check` refuses a section or link kind it does not know and suggests the nearest name. It refuses a template that is not one absolute `https` URL with a plain host: no user name or password, no fragment, no spaces or control characters, none of `` ( ) [ ] < > " ' \ | ` ^ `` (square brackets only around an IPv6 host), no placeholder outside the path or query, and exactly its kind's placeholders, each written bare as `{name}`. It does not refuse sidebar groups or home metrics that name an off section: those are navigation data your frontend can read from `GET /api/v1/shell`, which returns the compiled `ui` block beside them.
 
+The answer also carries `parts` when `shell.yml` [chooses parts of the screen](/docs/guides/pages/#choose-each-part-of-the-screen): the navigation's `template`, `hide` and `order`, and under `screens` each front screen this caller may open, as `{page}` or, in a person's own browser session, `{app, screen, path, label}`. A project without `parts` has no such key, and a section left out of `screens` has its usual front screen.
+
 ## Links follow your choice
 
 Alerts, notifications, the inbox and answers carry links to resources. Each link resolves in this order:

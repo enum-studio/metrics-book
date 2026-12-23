@@ -50,6 +50,7 @@ from metrics_book.project.codeowners import (
 )
 from metrics_book.project.domain_exposure import POLICIES
 from metrics_book.project.pages import load_shell
+from metrics_book.project.parts import app_screen
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.terms import Document, read_document
@@ -116,13 +117,13 @@ def _has_app_files(home: Path) -> bool:
     if any(_held(home, folder) for folder in (FOLDER, HANDLERS)):
         return True
     try:
-        groups = load_shell(home).get("groups", [])
+        shell = load_shell(home)
     except (ProjectError, RefusalError, OSError, UnicodeError, yaml.YAMLError):
         # A shell that does not read is project_files' to report.
         return False
-    return any(
+    return any(map(app_screen, shell.get("parts", {}).values())) or any(
         isinstance(entry, dict) and entry.get("app", GOALS) != GOALS
-        for group in groups
+        for group in shell.get("groups", [])
         for entry in group["pages"]
     )
 

@@ -178,6 +178,15 @@ hides screens only: groups and the home stay valid, and a link into it goes to
 the kind's template or nowhere. A refusal (`shell.link_placeholder`,
 `shell.link_not_https`) names what to change. `mb shell --help` lists the
 sections and link kinds.
+`parts:` in `shell.yml` chooses each part of the screen; a part left out is
+ours. `nav: {template: side|top|none, settings: {hide: [...], order: [...]}}`
+is the navigation. `home`, `catalog`, `goals`, `questions` and `reports` take
+`{screen: {page: <page path>}}` or `{screen: {app: <name>, screen: <screen>}}`
+as the section's front screen; who may not open it gets ours. `mb shell parts`
+lists what is chosen and what else can be, `mb help parts nav` the settings
+and rules. `mb check` refuses another name or choice (`shell.part_unknown`,
+`shell.setting_unknown`, `shell.part_choice`) and warns when fewer people may
+open a screen than see the section (`shell.screen_audience`).
 
 Set how long the web app shows an answer it already read, after a reload or
 a return to the page, without asking the API again: `cache: {fresh_seconds:

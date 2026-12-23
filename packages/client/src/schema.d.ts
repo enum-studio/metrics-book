@@ -30296,6 +30296,66 @@ export interface operations {
               }[];
               team: string;
             }[];
+            parts?: {
+              nav?: {
+                hide: string[];
+                order: string[];
+                /** @enum {string} */
+                template: "side" | "top" | "none";
+              };
+              screens?: {
+                catalog?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                goals?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                home?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                questions?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                reports?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+              };
+            };
             team_names?: {
               [key: string]: string;
             };

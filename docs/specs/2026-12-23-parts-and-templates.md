@@ -16,7 +16,7 @@ because an app in the navigation makes the navigation matter more. Both land on
 this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
-review. P1 and P2 are built on `feature/apps`; the rest is not.
+review. P1, P2 and P3 are built on `feature/apps`. P4 is not.
 
 ## The design on one page
 
@@ -77,7 +77,7 @@ parts:
     template: side            # ours: side, top, none. Or the project's own shell/<name>.js
     settings:
       hide: [resources, help] # also: search, alerts, teams, space
-      order: [search, home, groups]
+      order: [search, home, teams]
   home: {screen: {page: sales/overview}}
   goals: {screen: {app: planning, screen: targets}}
 ```
@@ -90,6 +90,9 @@ parts:
 - **`hide` takes a button or list out of the navigation.** Its screen still opens by
   address and from links. `ui.sections.off` keeps its meaning: a section that is off is
   not served at all, and is not in the navigation either.
+- **`order` puts lists first:** `search`, `teams`, `home`, `space`, `groups` and
+  `resources`, usually drawn in that order. The ones named come first, and the rest
+  follow as they usually stand.
 - **The navigation cannot be off.** Without it nobody can leave a screen. A project with
   one page uses `template: none`: the logo and the account button, no list.
 - **Blocks and page layouts keep their own keys,** `template:` and `layout:`, since a
@@ -227,10 +230,20 @@ the project's own page, with the navigation, access and address as they were.
 
 - It replaces the front screen alone. `/catalog` can be a page of the project's and a
   metric still opens on our metric screen.
+- **The screen opens at its own address:** `/` leads to `/pages/sales/overview`. Filters,
+  tabs, links and an app's own paths are written for that address, so the screen works
+  as it does everywhere else, and Back does not stop at `/` on the way.
 - A team's home stays ours. Choosing a team opens its key numbers and curated list on our
   home screen, whatever `/` shows without one.
 - A person who may not open the replacement gets our screen, and `mb check` warns when
   its audience is smaller than everyone who sees the section.
+- As built, a screen is a page or a screen of an app. An HTML app as a front screen
+  waits. `GET /api/v1/shell` names a screen only to a caller who may open it, under
+  `parts.screens`, and none for a section that is off, a page while `pages` is off or
+  an app's screen while `apps` is off.
+- The warning covers what the files say: a page whose audience, or whose parent page's
+  audience, is not `everyone` and does not list `viewer`, and an app's screen whose
+  permission `viewer` does not hold. A rule of the project's own in Cerbos is not read.
 - Search, alerts, saved items and settings are not on the list. They show what is the
   person's own, and no page or app has a contract for that yet. They can be hidden or
   turned off.

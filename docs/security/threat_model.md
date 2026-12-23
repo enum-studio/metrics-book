@@ -463,7 +463,10 @@ file and grants no read or write operation.
   sees every page, and a missing or mistyped audience is admin's alone. One
   batch call per request, failing closed with 503. The shell omits a page
   Cerbos refuses and a group left empty, so a hidden title appears nowhere
-  in it. The Goals entry is open to everyone and needs no decision, so it
+  in it. A project's front screen (`parts` in shell.yml) is named only the same
+  way: a page by the same decision, also when no group lists it, and an app's
+  screen only where the app's entries would show it
+  (`pages-shell-parts_security_test.ts`). The Goals entry is open to everyone and needs no decision, so it
   never shows a team's group on its own: a group with `teams` whose only
   entry is Goals reaches only people who hold one of its teams, and admins.
   Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that

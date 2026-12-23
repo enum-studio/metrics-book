@@ -57773,6 +57773,231 @@
                       },
                       "type": "array"
                     },
+                    "parts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "nav": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "hide": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "order": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "template": {
+                              "enum": ["side", "top", "none"],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["template", "hide", "order"],
+                          "type": "object"
+                        },
+                        "screens": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "catalog": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "goals": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "home": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "questions": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "reports": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "team_names": {
                       "additionalProperties": {
                         "type": "string"

@@ -167,7 +167,32 @@ export const isServed = (
   entry: ServedEntry | ProjectAppEntry,
 ): entry is ServedEntry =>
   typeof entry === "string" || !("app" in entry) || entry.app === "goals";
+/** The front screen of a section a project replaced: a page, or an app's screen. */
+const frontScreen = z.union([
+  z.strictObject({ page: name }),
+  z.strictObject({ app: appName, screen: appName }),
+]);
+/** shell.yml `parts`, checked by mb build; left out when the project chose nothing. */
+export const shellParts = z.strictObject({
+  nav: z
+    .strictObject({
+      template: z.enum(["side", "top", "none"]),
+      hide: z.array(name),
+      order: z.array(name),
+    })
+    .optional(),
+  screens: z
+    .strictObject({
+      home: frontScreen.optional(),
+      catalog: frontScreen.optional(),
+      goals: frontScreen.optional(),
+      questions: frontScreen.optional(),
+      reports: frontScreen.optional(),
+    })
+    .optional(),
+});
 const shell = z.strictObject({
+  parts: shellParts.optional(),
   groups: z
     .array(
       z.strictObject({

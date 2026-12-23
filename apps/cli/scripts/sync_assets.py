@@ -107,6 +107,9 @@ COPIED_FILES = (
     # The design kit's stylesheet and manifest, which mb fmt writes into reports.
     ("packages/kit/kit.css", ASSETS / "kit/kit.css"),
     ("packages/kit/components.yml", ASSETS / "kit/components.yml"),
+    # The navigation's settings and rules, which mb check and mb help parts read.
+    ("packages/parts/nav.yml", ASSETS / "parts/nav.yml"),
+    ("packages/parts/nav.schema.json", ASSETS / "parts/nav.schema.json"),
     # The core's page layouts, which mb build resolves into the page catalog.
     ("packages/layouts/standard.yml", ASSETS / "layouts/standard.yml"),
     ("packages/layouts/fill.yml", ASSETS / "layouts/fill.yml"),

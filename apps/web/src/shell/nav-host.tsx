@@ -36,6 +36,7 @@ import { savedQuery } from "../saved/queries";
 import { useOwnSpace } from "../space/rail";
 import type { Brand } from "./brand";
 import { navIcon } from "./nav-icons";
+import { navChoice } from "./nav-contract/choice";
 import { navObject, type NavInput } from "./nav-contract/nav-object";
 import {
   ARIA_CURRENT,
@@ -318,8 +319,11 @@ export function useNavigation(brand: Brand, compact: boolean, place: NavPlace) {
     navObject(input),
     shell,
     brand,
-    // Only the column draws a bell; on a phone the top bar has its own.
-    place === "side" && me?.kind === "person" && sectionOn(ui, "inbox"),
+    // The drawer draws no bell; on a phone the top bar has its own.
+    place !== "menu" &&
+      me?.kind === "person" &&
+      sectionOn(ui, "inbox") &&
+      navChoice(shell).shows("alerts"),
   );
   const dark = useShownTheme() === "dark";
   const darkRail = useDarkRail();

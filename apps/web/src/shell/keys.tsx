@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { pagesOf } from "../apps/contract";
 import { isGuidePage, shellQuery, type ShellPage } from "../pages/data";
 import "./command-menu.css";
-import { useSideCollapsed } from "./nav";
+import { useHasSidebar, useSideCollapsed } from "./nav";
 import { meQuery } from "./theme";
 import { entryOn, sectionOn, uiOf, useUi } from "./ui";
 
@@ -149,6 +149,7 @@ export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
   const onDashboard = useOnDashboard();
   const { data: me } = useQuery(meQuery);
   const [collapsed, setCollapsed] = useSideCollapsed();
+  const sidebar = useHasSidebar();
   // A ref, so a key pressed before the next render still sees the chord.
   const waiting = useRef(false);
   const [chord, setChord] = useState(false);
@@ -163,6 +164,7 @@ export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
     onDashboard,
     pages,
     setCollapsed,
+    sidebar,
     ui,
   });
   useLayoutEffect(() => {
@@ -174,6 +176,7 @@ export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
       onDashboard,
       pages,
       setCollapsed,
+      sidebar,
       ui,
     };
   });
@@ -231,7 +234,7 @@ export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
         modalOpen()
       )
         return;
-      const { collapsed, onDashboard, setCollapsed } = latest.current;
+      const { collapsed, onDashboard, setCollapsed, sidebar } = latest.current;
       if (waiting.current) {
         stopChord();
         if (isGoKey(key)) {
@@ -249,7 +252,7 @@ export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
       if (event.key === "?") {
         event.preventDefault();
         setShortcuts(true);
-      } else if (event.key === "[" && wideScreen()) {
+      } else if (event.key === "[" && sidebar && wideScreen()) {
         event.preventDefault();
         setCollapsed(!collapsed);
       } else if (
