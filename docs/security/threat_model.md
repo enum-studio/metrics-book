@@ -12575,6 +12575,25 @@ an api that is taken over can release what it could also have queued.
 Proof: `services/action-release_security_test.ts`, `action_lane_security_test.py` and,
 over a whole stack's logs, `test_a_decided_action_leaves_no_value_in_any_log`.
 
+**A running total is held by the database, over every door.** For an action with `totals`, the api
+calls `action_total_reserve` after the row is found and before Cerbos is asked. Under one advisory
+lock for each total, and for each person where it is theirs, it adds the amount and returns the
+sum, so of two presses at once the second sees the first. `action_total_settle` keeps the
+reservation in the transaction that queues the send or writes the record, or fails that
+transaction. It takes the same lock, and refuses a reservation older than five minutes, one that
+another send holds and, for a send, one of another press, person or action. Both refuse any
+isolation but read committed, which could not see the press before. `api_rw` has no right on the
+table, only these functions, and cannot delete what was settled. What counts is everything but a
+send that surely failed. A batch is reserved whole before its first item is asked about. An amount
+below 0 or that is no number is refused, a total that cannot be read decides nothing, and a send
+without a part in a total its action has now is refused at the release. The audit row names the
+totals, never an amount. What remains: an api that is taken over can leave the reservation out, as
+it can queue a send without asking. Somebody who may run an action with `per: everyone` can hold
+others up: each of their presses counts while it is decided, and for five minutes after a crash of
+the api. The action allowance bounds how often. A person with two accounts has two totals. After a
+restore a total lacks what was pressed since the backup.
+Proof: `services/action-totals_security_test.ts`.
+
 **What is typed is held to what was given.** For a field with `within`, the api
 refuses a value that is not among the person's assigned values, before anything
 is queued, through every door. An action that can delete (`does: delete`, or a

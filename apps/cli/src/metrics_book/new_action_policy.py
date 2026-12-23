@@ -31,7 +31,7 @@ NAME = re.compile(r"(?!default$)[a-z][a-z0-9_]{0,62}(?<!_test)")
 
 @dataclass(frozen=True)
 class Condition:
-    kind: str  # fields or row
+    kind: str  # fields, row or totals
     name: str
     comparison: str
     allowed: str | float | bool
@@ -74,6 +74,9 @@ def _conditions(root: Path, action: Mapping[str, Any]) -> list[Condition]:
             _condition("row", name.partition(".")[2], types.get(name), [])
             for name in columns
         ]
+    found += [
+        _condition("totals", name, "number", []) for name in asked.get("totals", [])
+    ]
     return found
 
 
@@ -153,7 +156,7 @@ def _test(name: str, action: Mapping[str, Any], conditions: list[Condition]) -> 
       roles: [{", ".join(role if each == "*" else each for each in attr["roles"])}]
       target_kind: {attr["target_kind"]}
 """
-        for kind in ("fields", "row"):
+        for kind in ("fields", "row", "totals"):
             values = [each for each in conditions if each.kind == kind]
             text += f"      {kind}:\n" if values else ""
             for each in values:

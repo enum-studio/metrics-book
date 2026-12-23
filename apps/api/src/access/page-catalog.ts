@@ -1175,6 +1175,15 @@ const resultTable = resultName.extend({
     )
     .min(1),
 });
+/** Who a running total is of, and how far back it reaches: at most 31 days. */
+const totalSpan = {
+  per: z.enum(["person", "everyone"]),
+  within: z
+    .string()
+    .regex(
+      /^(?:(?:[1-9][0-9]?|[1-6][0-9]{2}|7[0-3][0-9]|74[0-4])h|(?:[1-9]|[12][0-9]|3[01])d)$/u,
+    ),
+};
 /**
  * An action as mb build writes it. An absent key means what an action did before
  * it had a kind: it updates the row it starts from, calls the operation in
@@ -1204,7 +1213,18 @@ const declaredAction = action.extend({
           z.string().regex(/^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/u),
         )
         .optional(),
+      totals: z.array(snakeName).optional(),
     })
+    .optional(),
+  /** Running totals, by the name its policy reads each under. */
+  totals: z
+    .record(
+      snakeName,
+      z.union([
+        z.strictObject({ sum: name, ...totalSpan }),
+        z.strictObject({ count: z.literal(true), ...totalSpan }),
+      ]),
+    )
     .optional(),
   /** Why no row rule and no `within` narrows it. */
   unscoped: name.optional(),
@@ -1294,6 +1314,30 @@ const catalog = z
           const declared = new Set(fields.map((each) => each.name));
           return (decide_on?.fields ?? []).every((each) => declared.has(each));
         }, "decide_on names the action's own fields")
+        // Neither half alone: a total nobody asks about limits nothing.
+        .refine(({ decide_on, totals }) => {
+          const declared = Object.keys(totals ?? {}).sort();
+          const asked = [...(decide_on?.totals ?? [])].sort();
+          return (
+            (totals === undefined || declared.length > 0) &&
+            declared.length === asked.length &&
+            declared.every((each, index) => each === asked[index])
+          );
+        }, "decide_on names each of the action's totals, and no other")
+        .refine(
+          ({ fields, totals }) =>
+            Object.values(totals ?? {}).every((total) => {
+              if (!("sum" in total)) return true;
+              const summed = fields.find((each) => each.name === total.sum);
+              return (
+                summed?.type === "number" &&
+                summed.required === true &&
+                summed.min !== undefined &&
+                summed.min >= 0
+              );
+            }),
+          "A total sums a number field that is required and has min: 0 or more",
+        )
         .refine(({ decide_on, entity, starts_from }) => {
           const row = decide_on?.row ?? [];
           const model = entity?.split(".")[0];

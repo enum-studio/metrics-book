@@ -3569,6 +3569,61 @@ export const actionSendResult = pgTable(
   ],
 );
 
+/**
+ * What a press adds to a running total of its action. It is reserved before the
+ * action's policy is asked, and settled with the send or the record it was for.
+ * One never settled stops counting when it expires. It has no foreign key to the
+ * send: one whose send is gone still counts.
+ */
+export const actionTotal = pgTable(
+  "action_total",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    action: text("action").notNull(),
+    total: text("total").notNull(),
+    /** What it adds: a sum's amount, or how many for a count. */
+    amount: numeric("amount").notNull(),
+    /** Which lock orders its presses: one per person, or one for everyone. */
+    onePerson: boolean("one_person").notNull(),
+    requestedBy: text("requested_by").notNull(),
+    requestedByKind: text("requested_by_kind").notNull(),
+    pressId: uuid("press_id").notNull(),
+    reservedAt: timestamp("reserved_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    /** Null for a record, which is written as it is settled. */
+    sendId: uuid("send_id"),
+  },
+  (t) => [
+    check(
+      "action_total_names_check",
+      sql`${t.action} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.total} ~ '^[a-z][a-z0-9_]{0,62}$'`,
+    ),
+    // NaN sorts above infinity, so this refuses it too.
+    check(
+      "action_total_amount_check",
+      sql`${t.amount} >= 0 and ${t.amount} < 'Infinity'::numeric`,
+    ),
+    check(
+      "action_total_requester_check",
+      sql`length(${t.requestedBy}) >= 1 and length(${t.requestedBy}) <= 256 and ${t.requestedByKind} in ('person','service_account')`,
+    ),
+    check(
+      "action_total_times_check",
+      sql`isfinite(${t.reservedAt}) and isfinite(${t.expiresAt}) and ${t.expiresAt} > ${t.reservedAt} and (${t.settledAt} is null or isfinite(${t.settledAt})) and (${t.sendId} is null or ${t.settledAt} is not null)`,
+    ),
+    uniqueIndex("action_total_press_idx").on(
+      t.requestedByKind,
+      t.requestedBy,
+      t.pressId,
+      t.action,
+      t.total,
+    ),
+    index("action_total_window_idx").on(t.action, t.total, t.reservedAt),
+    index("action_total_send_idx").on(t.sendId),
+  ],
+);
+
 export const pageExport = pgTable(
   "page_export",
   {

@@ -831,6 +831,7 @@ mb actions can [OPTIONS] NAME
 - `--number VALUE`: name=1000: an assigned value that is a number; name= for none; repeat.
 - `--field VALUE`: name=value: what they type; name= for none; repeat.
 - `--row VALUE`: name=value: a column of the row under decide_on; name= for one that is empty or masked; repeat.
+- `--total VALUE`: name=4200: what counts in a total before this press, whose own amount is added; repeat.
 - `--email VALUE`: The address their sign-in verified; '' for none.
 - `--id VALUE`: Their id, for a policy that reads it.
 - `--via VALUE`: The door they come through. Default: browser, or api for a service account.

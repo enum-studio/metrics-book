@@ -96,8 +96,10 @@ def submit_question(
     asker: Asker,
     typed: Mapping[str, Any],
     row: Mapping[str, Value | None],
+    totals: Mapping[str, float | None],
 ) -> dict[str, Any]:
-    """May they do it with these values, on this row? Answered by its own policy."""
+    """May they do it with these values, on this row and with this much in all?
+    Answered by its own policy. `totals` has this press in them."""
     kinds = {each["name"]: each["type"] for each in action["fields"]}
     fields = {
         name: value
@@ -105,6 +107,11 @@ def submit_question(
         if name in kinds
         and name in typed
         and (value := _typed(kinds[name], typed[name])) is not None
+    }
+    counted = {
+        name: value
+        for name in action.get("decide_on", {}).get("totals", [])
+        if (value := totals.get(name)) is not None
     }
     resource = _resource(action)
     connections = action_connections(action)
@@ -132,6 +139,7 @@ def submit_question(
                 **({"connection": connections[0]} if connections else {}),
                 "fields": fields,
                 "row": _given(row),
+                **({"totals": counted} if "totals" in action else {}),
             },
         },
         "action": "submit",

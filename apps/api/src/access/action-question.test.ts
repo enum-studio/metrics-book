@@ -201,6 +201,7 @@ const shared = JSON.parse(
   asker: Asker;
   typed: Record<string, unknown>;
   row: Record<string, string>;
+  totals?: Record<string, number>;
   run: unknown;
   submit: unknown;
 }[];
@@ -219,6 +220,7 @@ it.each(shared)("asks what mb actions can asks: $name", (each) => {
       each.asker,
       each.typed,
       each.row,
+      each.totals,
     ),
   ).toEqual(each.submit);
 });

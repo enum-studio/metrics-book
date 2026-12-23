@@ -11,6 +11,7 @@ import {
   type Submitted,
 } from "./action-decision.js";
 import { actionBinding } from "./action-send.js";
+import { totalsOfSend } from "./action-totals.js";
 import { checkFields } from "./actions.js";
 import { ServiceError } from "./query.js";
 
@@ -127,6 +128,7 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         fields: send.fields,
         ...(send.entity_key !== null && { entity_key: send.entity_key }),
       },
+      () => totalsOfSend(pool, action, send.id),
     );
     return {
       ...about,

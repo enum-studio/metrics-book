@@ -29,7 +29,7 @@ handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
 that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
 `submit`, the release before sending, the decision log turned off, numbers as assigned
-values, `mb access policies new` and `mb actions can` are built; `totals`, the filter shown
+values, `totals`, `mb access policies new` and `mb actions can` are built; the filter shown
 and `roles: everyone` are not. `mb actions can` asks `run`, `within` and `submit`, and says
 in its answer that it does not ask who may query the dataset or see the row.
 
@@ -270,8 +270,11 @@ decide_on: {fields: [amount], row: [orders.status, orders.country], totals: [ref
 The policy reads it, this one included: `R.attr.totals.refunded <= 5000.0`. Postgres counts it,
 over all doors together, so nobody gets the amount once in the browser and once more through an
 assistant. What waits and what may have gone through counts. What was refused or surely failed
-does not. The question and the send happen under one lock for each total, so two presses at the
-same moment cannot both take the last 1,000.
+does not. Each press puts its amount on the total under a lock before the policy is asked, and
+takes it off again if it is refused, so two presses at the same moment cannot both take the last
+1,000. No lock is held while Cerbos answers. What the send or the record was queued or written with
+stays, in the same transaction
+([Running totals](../decisions/connections.md#running-totals)).
 
 **The filter is shown, not guessed.** Cerbos can be asked with the values left open, and
 answers with the condition that is left for this person. The api already uses that call for
@@ -452,6 +455,8 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |
+| `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |
+| `actions.batch_unlimited` | a policy limits a number of each budget, and no total sums it | warned |
 | `actions.assigned_minimum` | an action's policy asks for at least an assigned number | warned |
 | `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |

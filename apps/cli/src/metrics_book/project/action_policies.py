@@ -50,9 +50,10 @@ _WHOLE_REQUEST = re.compile(
 _PRINCIPAL = re.compile(
     r"(?<![\w.])(?:P|request\.principal)\.(?:attr\.([A-Za-z_]\w*)|id(?!\w))"
 )
-_ASKED = r"(?:R|request\.resource)\.attr\.(?:fields|row)\.\w+"
+_ASKED = r"(?:R|request\.resource)\.attr\.(?:fields|row|totals)\.\w+"
 _HELD = r"(?:P|request\.principal)\.attr\.(\w+)"
-# A typed value or a column against an assigned value, by which one stands first.
+# A typed value, a column or a total against an assigned value, by which one stands
+# first.
 _ASKED_FIRST = re.compile(rf"{_ASKED}\s*([<>])=?\s*{_HELD}")
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
 
@@ -67,7 +68,8 @@ class PolicyFault:
 
 @dataclass(frozen=True)
 class ActionPolicy:
-    # ("fields" or "row", name) for each value of the question a condition reads.
+    # ("fields", "row" or "totals", name) for each value of the question a condition
+    # reads.
     reads: frozenset[tuple[str, str]] = frozenset()
     faults: tuple[PolicyFault, ...] = ()
     # Each comparison that takes an assigned number as the least somebody may.
@@ -239,8 +241,8 @@ def _minimums(policy: dict[Any, Any]) -> Iterator[str]:
 
 def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]:
     """The values of the question the conditions read, and each read that names
-    none of them: the request, the resource, its attributes, or all of fields or
-    row. A form that could hide a read from this is one of those too."""
+    none of them: the request, the resource, its attributes, or all of fields, row or
+    totals. A form that could hide a read from this is one of those too."""
     reads: set[tuple[str, str]] = set()
     unnamed: list[str] = []
     for expression in expressions:
@@ -256,7 +258,7 @@ def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]
             parts = found[1].split(".")[1:]
             if parts[:1] not in ([], ["attr"]):
                 continue  # R.id and R.kind say nothing of what was typed or the row.
-            if len(parts) > 1 and parts[1] not in ("fields", "row"):
+            if len(parts) > 1 and parts[1] not in ("fields", "row", "totals"):
                 continue
             if len(parts) < 3:
                 unnamed.append(found[0])
@@ -343,9 +345,10 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
             read,
             "A condition names each value it reads, so mb check can hold it to "
             "decide_on",
-            "Write R.attr.fields.<field> or R.attr.row.<column>, not the whole "
-            "request or resource, not an index and no dot in front. Write text in "
-            "plain quotes, not as a raw or triple-quoted string.",
+            "Write R.attr.fields.<field>, R.attr.row.<column> or "
+            "R.attr.totals.<total>, not the whole request or resource, not an index "
+            "and no dot in front. Write text in plain quotes, not as a raw or "
+            "triple-quoted string.",
         )
     return ActionPolicy(
         frozenset(reads), tuple(faults), tuple(_minimums(policy)), unfinished
@@ -377,8 +380,8 @@ def named_rules(path: Path) -> list[NamedRule]:
 
 
 def values_read(root: Path, path: Path, roles: Iterable[str]) -> set[tuple[str, str]]:
-    """What the rules for these roles read: ("fields", "row" or "assigned", name),
-    and ("person", "id"). A rule for other roles alone is never evaluated, so a
+    """What the rules for these roles read: ("fields", "row", "totals" or "assigned",
+    name), and ("person", "id"). A rule for other roles alone is never evaluated, so a
     value only it reads is not one the answer waits for."""
     held = set(roles)
     policy = _mapping((_policy(path) or {}).get("resourcePolicy"))

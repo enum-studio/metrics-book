@@ -415,5 +415,121 @@
       },
       "action": "submit"
     }
+  },
+  {
+    "name": "running totals, one that was not read",
+    "action": {
+      "name": "add_product",
+      "label": "Add product",
+      "does": "create",
+      "starts_from": "nothing",
+      "unscoped": "One shop.",
+      "roles": ["buyer", "lead"],
+      "policy": "buying",
+      "decide_on": {
+        "fields": ["price"],
+        "totals": ["spent", "times"]
+      },
+      "fields": [
+        {
+          "name": "price",
+          "type": "number",
+          "min": 0,
+          "required": true
+        }
+      ],
+      "target": {
+        "connections": ["shop", "books"],
+        "handler": "add_product"
+      },
+      "uses": ["shop.create_product"],
+      "totals": {
+        "spent": {
+          "sum": "price",
+          "per": "person",
+          "within": "1d"
+        },
+        "times": {
+          "count": true,
+          "per": "everyone",
+          "within": "24h"
+        }
+      }
+    },
+    "does": "create",
+    "principal": {
+      "via": "api",
+      "client_id": null,
+      "id": "sa1",
+      "kind": "service_account",
+      "roles": ["buyer"],
+      "attributes": {
+        "email": ["boss@example.com"]
+      }
+    },
+    "asker": {
+      "email": "boss@example.com",
+      "via": "api",
+      "asked_via": "api"
+    },
+    "typed": {
+      "price": 12
+    },
+    "row": {},
+    "run": {
+      "principal": {
+        "id": "sa1",
+        "roles": ["buyer"],
+        "attr": {
+          "email": ["boss@example.com"],
+          "principal_kind": "service_account"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "add_product",
+        "attr": {
+          "name": "add_product",
+          "roles": ["buyer", "lead"],
+          "target_kind": "connection"
+        }
+      },
+      "action": "run"
+    },
+    "submit": {
+      "principal": {
+        "id": "sa1",
+        "roles": ["buyer"],
+        "attr": {
+          "principal_kind": "service_account",
+          "via": "api",
+          "asked_via": "api"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "add_product",
+        "attr": {
+          "name": "add_product",
+          "roles": ["buyer", "lead"],
+          "target_kind": "connection",
+          "does": "create",
+          "connection": "shop",
+          "fields": {
+            "price": 12
+          },
+          "row": {},
+          "totals": {
+            "spent": 4200.5
+          }
+        },
+        "policyVersion": "buying"
+      },
+      "action": "submit"
+    },
+    "totals": {
+      "spent": 4200.5,
+      "other": 1
+    }
   }
 ]

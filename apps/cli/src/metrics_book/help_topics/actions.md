@@ -159,6 +159,7 @@ tests:
 |---|---|
 | `policy` | names `access/policies/actions/<policy>.yaml`: `snake_case`, not `default`, not ending in `_test`. Several actions may share one |
 | `decide_on.fields` | names of the action's own fields |
+| `decide_on.totals` | names of the action's own `totals`, each read as `R.attr.totals.<name>`. All of them are listed |
 | `decide_on.row` | `<model>.<dimension>` on the model of `entity`, read as `R.attr.row.<dimension>`. Only for an action with a row, so not for a budget, an annotation or a follow-up |
 
 **The policy.** A `resourcePolicy` with `resource: action`, `version` equal to the file's
@@ -176,6 +177,7 @@ triple-quoted string.
 |---|---|
 | `R.attr.fields.<name>` | what was typed: a `number` as a number, a `bool` as a bool, the rest as text |
 | `R.attr.row.<dimension>` | the row's column, read as the person |
+| `R.attr.totals.<name>` | a running total with this press in it, as a number |
 | `R.attr.does` | `create`, `read`, `update` or `delete`. For a record, what this request does: hiding is `delete`, and setting a budget is `update`, since its period may hold one already |
 | `R.attr.name`, `roles`, `target_kind`, `entity`, `connection` | the action itself |
 | `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values: a list of text, or one number |
@@ -223,6 +225,44 @@ assignment can take a value away. A plain rule then refuses. A guard would lift 
 instead: `!has(P.attr.refund_limit) || R.attr.fields.amount <= P.attr.refund_limit` holds such a
 person to nothing, and so does one on `type(P.attr.refund_limit)`. Never guard an assigned value.
 
+**How much in all.** A limit at once does not stop fifty refunds of 1,000. `totals` counts what
+was done over a time, and the policy compares it:
+
+```yaml
+totals:
+  refunded: {sum: amount, per: person, within: 1d}
+decide_on: {fields: [amount], row: [orders.status, orders.country], totals: [refunded]}
+```
+
+```yaml
+              - expr: R.attr.totals.refunded <= 5000.0
+```
+
+| Key | What it is |
+|---|---|
+| `sum` | a number field of the action with `required: true` and `min: 0` or more, so no press takes from the total |
+| `count: true` | how many, in place of `sum` |
+| `per` | `person`: each has a total of their own, and so has a service account. `everyone`: one total for all |
+| `within` | how far back it reaches from now, `1h` to `744h` or `1d` to `31d`. `1d` is the last 24 hours, not today |
+
+The total has this press in it, so `<= 5000.0` is the limit itself. Postgres counts over the
+browser, `mb`, assistants and the API together, and two presses at the same moment cannot both
+take the last of it. What waits, what is being sent, what was done and what reads as `unknown`
+counts. What was refused or surely failed does not, and neither does a dry run. While a press is
+being decided it counts too, so another at that moment may be refused because of one that is then
+refused itself: try again. With `per: everyone` anybody who may run the action can cause that.
+
+Budgets sent together count as a whole before any is written, and each is asked about with that
+total. A limit on `value` alone lets 400 budgets through at the limit each, so `mb check` warns
+(`actions.batch_unlimited`). A record counts at each write: setting a budget twice counts twice,
+and hiding one adds 0 to a sum and gives nothing back.
+
+Just before a send leaves, the total is read again, without what was pressed after it, against the
+limit of that moment. A send queued before its action had the total ends as `access_changed`. A
+total is known by the action's name and its own, so a renamed one starts from nothing.
+
+In a test the resource has `totals: {refunded: 4800}` beside `fields` and `row`.
+
 **A refusal can say why.** `output` is a fixed sentence, written as a CEL string: a quoted
 string inside quotes. The person gets it with `actions.refused` (403). A sentence built
 from values is refused by `mb check`, since it could tell what the person may not see.
@@ -248,6 +288,8 @@ policy is never asked about. Hide those one at a time first.
 | `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion` |
 | `actions.decide_on_missing` | the policy reads a value that `decide_on` does not list |
 | `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |
+| `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared |
+| `actions.batch_unlimited` | a warning: a policy limits a number of each budget, and no total sums it |
 | `actions.assigned_minimum` | a warning: the policy asks for at least an assigned number, which is always the most |
 | `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote |
 
@@ -271,6 +313,7 @@ for no.
 | `--number refund_limit=1000` | an assigned value that is a number, at most 9007199254740991 |
 | `--field amount=800` | what they type, read in the field's own type |
 | `--row status=open` | a column under `decide_on.row`, as the person sees it |
+| `--total refunded=4200` | what counts in a total before this press; its own amount is added, as the api does |
 | `--email`, `--id`, `--via`, `--service-account` | who asks and through which door: `browser` when left out, `api` for a service account, which never comes through a browser |
 | `--does update` | what the request does, for an action on a record |
 
@@ -281,7 +324,7 @@ for no.
 | `policy`, `rules`, `says` | the policy, each rule that spoke, and the sentence the person gets. A rule is named when it has a `name` and an `output` |
 | `missing` | the options that would give what the policy reads and you left out, and each required field (`actions.value_missing`) |
 | `questions` | what Cerbos was asked, word for word |
-| `not_asked` | what the api checks besides: whether they may query the dataset and see the row, and the limits of each field |
+| `not_asked` | what the api checks besides: whether they may query the dataset and see the row, the limits of each field, and what counts in a total by now |
 
 A value the policy reads and you left out gives no answer, even where Cerbos said yes without
 it: a rule with a `has()` guard says yes only because it did not hear the value. Say that there

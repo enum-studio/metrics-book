@@ -631,6 +631,11 @@ checking the destination, a person must make a new explicit request if another
 delivery is needed. This step belongs only to recovery; ordinary configuration
 reconciliation must not discard valid work.
 
+The running totals of actions (`totals`) come back as they were at the backup. What was
+pressed since then is not in them, so until the longest `within` has passed a person may do
+more than their limit: up to what was done since the backup, once more. Where that matters,
+take the action's roles away until then, or lower the limit in its policy.
+
 5. Rotate `AUTH_SECRET` through the configured secrets provider before API
    startup. Set `RECOVERY_API_IMAGE` to the reviewed project image of the exact
    backed-up core and project version. Inject its `DATABASE_URL` (`api_rw`) and

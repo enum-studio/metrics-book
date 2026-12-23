@@ -209,6 +209,117 @@ def test_what_is_listed_is_read(refund: Path) -> None:
     assert codes(refund) == [("actions.decide_on_unused", "amount")]
 
 
+SUM = "{sum: amount, per: person, within: 1d}"
+
+
+def with_total(root: Path, total: str = SUM, listed: str = "refunded") -> None:
+    limit = "- expr: R.attr.fields.amount <= 1000.0"
+    more = f"{limit}\n              - expr: R.attr.totals.refunded <= 5000.0"
+    edit(root, POLICY, limit, more)
+    edit(root, ACTION, "fields: [amount],", f"fields: [amount], totals: [{listed}],")
+    edit(root, ACTION, "decide_on: {", f"totals: {{refunded: {total}}}\ndecide_on: {{")
+
+
+@pytest.mark.parametrize(
+    "total",
+    [SUM, "{count: true, per: everyone, within: 744h}", SUM.replace("1d", "31d")],
+)
+def test_a_total_that_the_policy_reads_passes(refund: Path, total: str) -> None:
+    with_total(refund, total)
+    assert found(refund) == []
+
+
+def test_a_total_is_declared_listed_and_read(refund: Path) -> None:
+    with_total(refund)
+    edit(refund, ACTION, ", totals: [refunded]", "")
+    assert codes(refund) == [("actions.decide_on_missing", "refunded")]
+    edit(refund, ACTION, "fields: [amount],", "fields: [amount], totals: [refundet],")
+    assert sorted(codes(refund), key=str) == [
+        ("actions.decide_on_missing", "refunded"),
+        ("actions.decide_on_unused", "refundet"),
+        ("actions.total_invalid", "refundet"),
+    ]
+    edit(refund, ACTION, "refundet", "refunded")
+    edit(refund, POLICY, "R.attr.totals.refunded <= 5000.0", "P.id != R.id")
+    assert codes(refund) == [("actions.decide_on_unused", "refunded")]
+
+
+def test_a_total_the_action_does_not_have_is_not_read(refund: Path) -> None:
+    edit(refund, POLICY, "R.attr.fields.amount <= 1000.0", "R.attr.totals.all <= 5.0")
+    assert ("actions.decide_on_missing", "all") in codes(refund)
+
+
+def test_the_totals_are_not_read_as_a_whole(refund: Path) -> None:
+    with_total(refund)
+    edit(refund, POLICY, "R.attr.totals.refunded <= 5000.0", "size(R.attr.totals) > 0")
+    assert ("actions.policy_invalid", "R.attr.totals") in codes(refund)
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("min: 0, required: true", "required: true"),
+        ("min: 0, required: true", "min: -1, required: true"),
+        ("min: 0, required: true", "min: 0"),
+        ("min: 0, required: true", "min: 0, required: false"),
+        ("sum: amount", "sum: amounts"),
+    ],
+)
+def test_nothing_typed_can_lower_a_total(refund: Path, old: str, new: str) -> None:
+    with_total(refund)
+    edit(refund, ACTION, old, new)
+    assert "actions.total_invalid" in [code for code, _ in codes(refund)]
+
+
+@pytest.mark.parametrize(
+    "total",
+    [
+        "{per: person, within: 1d}",
+        "{sum: amount, count: true, per: person, within: 1d}",
+        "{count: false, per: person, within: 1d}",
+        "{sum: amount, per: team, within: 1d}",
+        "{sum: amount, per: person}",
+        "{sum: amount, within: 1d}",
+        "{sum: amount, per: person, within: 32d}",
+        "{sum: amount, per: person, within: 745h}",
+        "{sum: amount, per: person, within: 0d}",
+        "{sum: amount, per: person, within: 30m}",
+    ],
+)
+def test_the_schema_holds_a_total_to_its_form(refund: Path, total: str) -> None:
+    with_total(refund, total)
+    assert "actions.invalid" in [code for code, _ in codes(refund)]
+
+
+def test_a_total_needs_a_policy(refund: Path) -> None:
+    edit(refund, ACTION, "policy: refund\n", f"totals: {{refunded: {SUM}}}\n")
+    edit(
+        refund,
+        ACTION,
+        "decide_on: {fields: [amount], row: [orders.status, orders.country]}\n",
+        "",
+    )
+    assert "actions.invalid" in [code for code, _ in codes(refund)]
+
+
+def test_budgets_sent_together_are_warned_about_without_a_total(refund: Path) -> None:
+    edit(refund, ACTION, "{connection: crm, operation: refund}", "{records: budget}")
+
+    def warnings() -> list[object]:
+        return [
+            problem.value
+            for problem in found(refund)
+            if (problem.code, problem.severity)
+            == ("actions.batch_unlimited", "warning")
+        ]
+
+    edit(refund, ACTION, ", row: [orders.status, orders.country]", "")
+    assert warnings() == ["amount"]
+    edit(refund, ACTION, "{fields: [amount]", "{fields: [amount], totals: [refunded]")
+    edit(refund, ACTION, "decide_on: {", f"totals: {{refunded: {SUM}}}\ndecide_on: {{")
+    assert warnings() == []
+
+
 LEAST = "R.attr.fields.amount >= P.attr.lowest"
 
 

@@ -284,7 +284,7 @@
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
     },
     "decide_on": {
-      "description": "What the action's policy reads of what was typed and of the row. Only these are told to Cerbos.",
+      "description": "What the action's policy reads of what was typed, of the row and of the running totals. Only these are told to Cerbos.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -303,7 +303,48 @@
             "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
             "patternErrorMessage": "row lists <model>.<dimension> in snake_case, each of at most 63 characters, like orders.status"
           }
+        },
+        "totals": {
+          "description": "Names of the action's own totals, each read as R.attr.totals.<name> with this press in it.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
         }
+      }
+    },
+    "totals": {
+      "description": "Running totals for the action's policy, counted over every door together: a sum of one field, or how many.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,62}$",
+        "patternErrorMessage": "a total is named in snake_case, like refunded"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sum": {
+            "description": "A number field of the action with required: true and min: 0 or more.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "count": {
+            "description": "How many, in place of sum.",
+            "const": true
+          },
+          "per": { "enum": ["person", "everyone"] },
+          "within": {
+            "description": "How far back it reaches, from now: 1h to 744h, or 1d to 31d.",
+            "type": "string",
+            "pattern": "^(?:(?:[1-9][0-9]?|[1-6][0-9]{2}|7[0-3][0-9]|74[0-4])h|(?:[1-9]|[12][0-9]|3[01])d)$",
+            "patternErrorMessage": "within is a number of hours or days, at most 31 days, like 24h or 1d"
+          }
+        },
+        "required": ["per", "within"],
+        "oneOf": [{ "required": ["sum"] }, { "required": ["count"] }],
+        "errorMessage": "a total has per, within, and either sum or count: true",
+        "suggestion": "Write refunded: {sum: amount, per: person, within: 1d}."
       }
     },
     "policy": {
@@ -327,6 +368,14 @@
         "errorMessage": "decide_on is what the action's policy reads, so it needs policy",
         "suggestion": "Add policy: <name> and write access/policies/actions/<name>.yaml, or remove decide_on.",
         "required": ["policy"]
+      }
+    },
+    {
+      "if": { "required": ["totals"] },
+      "then": {
+        "errorMessage": "totals are limited by the action's policy, so they need policy and decide_on.totals",
+        "suggestion": "Add policy: <name> and decide_on: {totals: [<total>]}, and compare R.attr.totals.<total> in access/policies/actions/<name>.yaml.",
+        "required": ["policy", "decide_on"]
       }
     },
     {

@@ -88,6 +88,8 @@ To close Secrets to everyone, admins included, keep `secret.yaml` and change eac
 
 An action's `roles` say who sees its button. A rule such as "paid orders in your own markets, up to 1,000 EUR" is a policy of the action's own, in `access/policies/actions/`. `mb access policies new refund` writes the policy and its test, for you to change. The action names it with `policy: refund`, and `decide_on` lists the fields and columns it reads.
 
+For a limit over time, such as 5,000 EUR a day for each person, the action declares `totals` and the policy compares `R.attr.totals.refunded`. It counts every door together.
+
 `mb actions can` then answers for one person and one set of values, with no stack running:
 
 ```bash
