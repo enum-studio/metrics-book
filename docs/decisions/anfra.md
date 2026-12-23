@@ -93,6 +93,30 @@ Stops being right when anfra compiles several queries at once in one
 process (its worker pool, holistics/anfra#199): then one process per host,
 sized by anfra itself, is simpler.
 
+### The exception for a full memory
+
+23 December 2026. A read that anfra has taken is never sent again, because it may
+still run. There is one exception. DuckDB answers a query that finds no memory left
+with `run query: Out of Memory Error:`. That query has ended and nothing of it runs on.
+So the api sends it to one other process, under all of these conditions:
+
+- anfra gave exactly that answer, as 422 `query_failed`. A query that filled its scratch
+  disk gets the same error with `max_temp_directory_size` in it. It would fill it
+  again, so it is not repeated.
+- No row or column has reached the reader.
+- There is another process. The same one would be as full, so a host with one process
+  repeats nothing, and neither does a call meant for one process.
+- Once for each read, within its deadline, its place in the queue and the cap on all
+  retries.
+
+If it fails again, the reader gets 503 `engine_out_of_memory`: "The query engine is too
+busy right now. Try again in a moment." `metrics_book_anfra_out_of_memory_total` counts
+both, by `outcome`: `retried` and `refused`. Many of either mean that each process has too
+little memory for this project's queries, not that a table is missing.
+
+This stops being right when anfra itself waits for memory, or answers with a code of its
+own for a full one.
+
 ### What goes when the worker pool ships
 
 On 15 December 2026 anfra's maintainers advised against running the compiler
@@ -664,11 +688,7 @@ warning (`semantic.md`, Field warnings), so neither retry applies.
 anfra 0.22.0 tells a broken query from a broken engine by code, not status.
 A query its data source could not run (a mart not built yet, a dropped table,
 SQLSTATE 53100) is 422 `query_failed`. One that DuckDB stopped for lack of memory
-is told apart by its message, `run query: Out of Memory Error:`: it has ended, so
-the api runs it once more, in another process where there is one, and then answers
-503 `engine_out_of_memory` (23 December 2026). A query that filled its scratch disk
-gets the same error with `max_temp_directory_size` in it; it would fill it again, so
-it is not repeated. The API answers the others as 400
+is told apart ("The exception for a full memory", below). The API answers the others as 400
 `engine_query_failed` and passes none of anfra's message, which can carry the
 source's cause. Other anfra 4xx answers stay 400 `invalid_query`. Its 500
 `internal_server_error` covers both the sidecar resets above and the 580

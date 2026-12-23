@@ -4320,9 +4320,10 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   same query slot. A streamed query can also be resent for any of these in a
   failed end event before any rows are collected or rows or columns reach the
   caller, never after. HTTP and stream failures share the one retry.
-  After an out-of-memory answer the second attempt goes to another replica,
-  unless the call was meant for one: the first has answered that its query ended,
-  so none runs twice at once.
+  After an out-of-memory answer the second attempt goes to another replica, never
+  the same one, so a stack with one replica and a call meant for one get none. The
+  first has answered that its query ended, so none runs twice at once
+  (`docs/decisions/anfra.md`, "The exception for a full memory").
   Evidence: on 24 November 2026 the Linux VM scale 1 Postgres previews failed
   1 of 2 runs with HTTP 200 and a sidecar reset in the stream end event before
   compilation, columns or rows.

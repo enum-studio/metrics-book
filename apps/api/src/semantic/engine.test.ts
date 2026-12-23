@@ -12,6 +12,7 @@ import {
   AnswerTooLarge,
   createAnfraSender,
   createAnfraStreamSender,
+  anfraProcesses,
   createSemanticEngine,
   type SemanticEngine,
 } from "./engine.js";
@@ -378,9 +379,8 @@ test.each([
   ["/core.query", 500, "internal_server_error", 200, 1, TYPECHECK],
   ["/core.query.compile", 500, "internal_server_error", 200, 2, SIDECAR_EOF],
   ["/core.query", 503, "sidecar_unavailable", 200, 2, SIDECAR_EOF],
-  // The data source ran out of memory: once more, then the caller is told.
-  ["/core.query", 422, "query_failed", 200, 2, OUT_OF_MEMORY],
-  ["/core.query", 422, "query_failed", 422, 2, OUT_OF_MEMORY],
+  // Out of memory, and no other process to try (anfra-processes_security_test.ts).
+  ["/core.query", 422, "query_failed", 200, 1, OUT_OF_MEMORY],
   // A stored value that holds the same words is no such refusal.
   ["/core.query", 422, "query_failed", 200, 1, QUOTED_OUT_OF_MEMORY],
   // A full scratch disk is full again on the next try.
@@ -582,14 +582,23 @@ test.each([
         );
       });
     });
-    server.listen(0, "127.0.0.1");
+    // A second process on one port, as two replicas have.
+    const replicas = mode === "memory" ? ["127.0.0.1", "127.0.0.2"] : [];
+    server.listen(0, replicas.length > 0 ? "0.0.0.0" : "127.0.0.1");
     await once(server, "listening");
     const address = server.address();
     if (!address || typeof address === "string")
       throw new Error("No test port");
+    const anfraUrl = new URL(
+      `http://${replicas.length > 0 ? "anfra-stream-memory.test" : "127.0.0.1"}:${String(address.port)}`,
+    );
+    if (replicas.length > 0)
+      await anfraProcesses(anfraUrl, () =>
+        Promise.resolve(replicas),
+      ).addresses();
     try {
       const answer = createAnfraStreamSender({
-        anfraUrl: new URL(`http://127.0.0.1:${String(address.port)}`),
+        anfraUrl,
         weekStarts: "monday",
         timeoutMs: 2000,
         logger: createLogger("warn", (line) => logs.push(line)),

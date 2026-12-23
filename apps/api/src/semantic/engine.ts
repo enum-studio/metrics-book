@@ -396,6 +396,12 @@ function takeRetry(shape: string): boolean {
   return true;
 }
 
+/** Since the api started: queries sent to a second process, and refused, for lack of memory. */
+const outOfMemoryTotals = { retried: 0, refused: 0 };
+export const anfraOutOfMemory = (): Readonly<typeof outOfMemoryTotals> => ({
+  ...outOfMemoryTotals,
+});
+
 function retriable(error: AnfraError): boolean {
   // The query ended without an answer because others held the memory.
   if (error.reason === "out_of_memory") return true;
@@ -894,12 +900,18 @@ async function withAnfraResponse<T>(
         signal.aborted ||
         delivery.delivered ||
         !retriable(error) ||
+        // Its own memory is as full as before: only another process may do.
+        (error.reason === "out_of_memory" &&
+          (options.process !== undefined || processes.count() < 2)) ||
         (operation !== "/core.query" && operation !== "/core.query.compile") ||
         !takeRetry(shape)
       )
         throw error;
       const logger = options.logger ?? createLogger("warn");
-      if (error.reason === "out_of_memory") outOfMemory = error;
+      if (error.reason === "out_of_memory") {
+        outOfMemory = error;
+        outOfMemoryTotals.retried += 1;
+      }
       logger.warn(
         outOfMemory === undefined
           ? "retrying anfra sidecar blip"
@@ -919,12 +931,7 @@ async function withAnfraResponse<T>(
       await delay(200, undefined, { signal }).catch(() => {
         signal.throwIfAborted();
       });
-      // Another process has its own memory, and fewer queries in it.
-      if (
-        outOfMemory !== undefined &&
-        options.process === undefined &&
-        processes.count() > 1
-      ) {
+      if (outOfMemory !== undefined) {
         const before = lease.address;
         lease.release();
         lease = processes.take(undefined, before);
@@ -940,6 +947,8 @@ async function withAnfraResponse<T>(
       retried = true;
     }
   } catch (cause) {
+    if (cause instanceof AnfraError && cause.reason === "out_of_memory")
+      outOfMemoryTotals.refused += 1;
     if (retried && cause instanceof AnfraError && retriable(cause)) {
       refusedRetryShapes.delete(shape);
       refusedRetryShapes.set(shape, Date.now() + RETRY_SHAPE_TTL_MS);

@@ -1,7 +1,11 @@
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { afterEach, expect, test } from "vitest";
-import { anfraProcesses, createSemanticEngine } from "./engine.js";
+import {
+  anfraOutOfMemory,
+  anfraProcesses,
+  createSemanticEngine,
+} from "./engine.js";
 
 // The api sends anfra calls across anfra's processes, the addresses Docker's
 // DNS answers for ANFRA_URL's host. Two boundaries hold: a call goes only to
@@ -136,21 +140,27 @@ test("a query that ended for lack of memory goes to one other process, once", as
     },
     ["127.0.0.2", "127.0.0.3", "127.0.0.4"],
   );
+  const before = anfraOutOfMemory();
   await expect(compile(engine, undefined, "spread")).rejects.toMatchObject({
     status: 422,
     reason: "out_of_memory",
   });
   expect(received).toHaveLength(2);
   expect(new Set(received).size).toBe(2);
+  // One second try, one refusal: what the monitoring counts.
+  expect(anfraOutOfMemory()).toEqual({
+    retried: before.retried + 1,
+    refused: before.refused + 1,
+  });
 });
 
-test("a call meant for one process stays there when it ran out of memory", async () => {
+test("a call meant for one process is not repeated when it ran out of memory", async () => {
   const { engine, received } = await standIns(
     { "127.0.0.2": "answer", "127.0.0.3": "out_of_memory" },
     ["127.0.0.2", "127.0.0.3"],
   );
   await expect(compile(engine, "127.0.0.3", "pinned")).rejects.toThrow();
-  expect(received).toEqual(["127.0.0.3", "127.0.0.3"]);
+  expect(received).toEqual(["127.0.0.3"]);
 });
 
 test("a query that ran out of memory keeps that answer when the other process is down", async () => {
