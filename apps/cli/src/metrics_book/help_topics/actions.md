@@ -538,11 +538,13 @@ A write is every call but a `GET` or an operation with `reads: true`. So say `re
 only of one that changes nothing: a `GET` that does is not counted. A refusal is a 4xx other
 than 408. For an action without a handler it is also a 2xx with a refusal where the connection
 says one stands (`refused_at` in `mb help connections`). A handler writes its own requests, so
-there such an answer proves nothing: another change in the same request may have been made. After
-24 hours the calls are forgotten, and a send that was refused, partly done or did not reach the
-service reads `unknown`. So does one from an earlier version, which kept no calls. The person
-who asked also sees each call of a handler in `run`, with `write`, `expected`, `refused` and
-`unclear`. `advice` is there whenever the effect is `part` or `unknown`, also for a done run.
+there such an answer proves nothing: another change in the same request may have been made. Nor
+does a 2xx of a `POST` with `reads: true`, for the same reason: a handler that fails after one
+reads `unknown` and keeps its amount, so look things up with a `GET` where the service has one.
+After 24 hours the calls are forgotten, and a send that was refused, partly done or did not
+reach the service reads `unknown`. So does one from an earlier version, which kept no calls. The
+person who asked also sees each call of a handler in `run`, with `write`, `expected`, `refused`
+and `unclear`. `advice` is there whenever the effect is `part` or `unknown`, also for a done run.
 
 **The service's answers decide, not the handler's word.** Where a handler said done and the send
 failed, or its effect is `part` or `unknown`, there is no `result`. What the handler gave back is
