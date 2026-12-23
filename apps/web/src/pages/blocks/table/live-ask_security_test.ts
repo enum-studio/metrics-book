@@ -34,6 +34,7 @@ it("sends the token and the keys, no cookie, and follows no redirect", async () 
     mode: "cors",
     credentials: "omit",
     redirect: "error",
+    referrerPolicy: "no-referrer",
     cache: "no-store",
     headers: {
       authorization: "Bearer part-token",

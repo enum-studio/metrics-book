@@ -15,8 +15,8 @@ import { NoValue } from "../no-value";
 import { askPart } from "./live-ask";
 import {
   appOf,
-  LIVE_KEYS,
   liveAnswer,
+  liveBatches,
   liveKeys,
   liveRefs,
   liveText,
@@ -54,8 +54,7 @@ async function readPart(
     }),
   );
   const rows = new Map<string, LiveRow>();
-  for (let at = 0; at < keys.length; at += LIVE_KEYS) {
-    const batch = keys.slice(at, at + LIVE_KEYS);
+  for (const batch of liveBatches(keys)) {
     const answer = await askPart({
       url: part.url,
       token,

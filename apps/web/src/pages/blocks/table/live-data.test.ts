@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { liveAnswer, liveKeys, liveText, type LivePart } from "./live-data";
+import {
+  liveAnswer,
+  liveBatches,
+  liveKeys,
+  liveText,
+  type LivePart,
+} from "./live-data";
 
 const COLUMNS: LivePart["columns"] = {
   units: { type: "integer" },
@@ -92,4 +98,11 @@ it("cuts a long text and writes a decimal string as it came", () => {
     "1234567890.000000001",
   );
   expect(liveText(true, "bool")).toBe("Yes");
+});
+
+it("puts no more than 200 keys in one request", () => {
+  const keys = Array.from({ length: 401 }, (_, at) => String(at));
+  expect(liveBatches(keys).map((batch) => batch.length)).toEqual([200, 200, 1]);
+  expect(liveBatches(keys).flat()).toEqual(keys);
+  expect(liveBatches([])).toEqual([]);
 });

@@ -40,6 +40,11 @@ export type LiveRows = ReadonlyMap<string, LiveRow>;
 
 /** At most this many keys in one request. */
 export const LIVE_KEYS = 200;
+/** The keys in the requests they leave in, none of more than the limit. */
+export const liveBatches = (keys: readonly string[]): string[][] =>
+  Array.from({ length: Math.ceil(keys.length / LIVE_KEYS) }, (_, at) =>
+    keys.slice(at * LIVE_KEYS, (at + 1) * LIVE_KEYS),
+  );
 /** A text is drawn no longer than this. */
 const LIVE_TEXT = 200;
 

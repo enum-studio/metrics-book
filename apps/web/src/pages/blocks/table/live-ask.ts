@@ -40,6 +40,7 @@ export async function askPart({
       mode: "cors",
       credentials: "omit",
       redirect: "error",
+      referrerPolicy: "no-referrer",
       cache: "no-store",
       signal: limit.signal,
     };

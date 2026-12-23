@@ -3,13 +3,19 @@
  * for the app, a key that is masked or missing never leaves, and what the app
  * sends is drawn as text in its own column or not at all.
  */
-import { notifyManager, type QueryClient } from "@tanstack/react-query";
+import {
+  notifyManager,
+  QueryClientProvider,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../../../api/client";
 import { pageQuery } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, csvWritten, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { actionSendQuery, ActionSendStatus } from "./action-send";
 import { tableQuery } from "./data";
 
 const FILTERS = pageFilters(
@@ -252,4 +258,38 @@ it("offers no sort by a live column and leaves it out of the CSV", async () => {
     expect(head.getAttribute("aria-sort")).toBeNull();
   }
   expect(await csvWritten()).not.toContain("On order");
+});
+
+it("asks the app again when a send from the page ends", async () => {
+  const app = answered({ rows: { "A-1": { units: 3 } } });
+  const { client } = await show({ app });
+  await vi.waitFor(() => {
+    expect(cells()).toContain("3");
+  });
+  const before = sentToApps(app).length;
+  client.setQueryData(actionSendQuery("send").queryKey, {
+    send_id: "send",
+    status: "done",
+    reason: null,
+    requested_at: "2026-11-25T00:00:00Z",
+    advice: null,
+    started_at: null,
+    finished_at: null,
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <ActionSendStatus sendId="send" />
+      </QueryClientProvider>,
+    );
+    await Promise.resolve();
+  });
+  await vi.waitFor(() => {
+    expect(sentToApps(app).length).toBe(before + 1);
+  });
+  act(() => {
+    root.unmount();
+  });
 });
