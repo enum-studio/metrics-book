@@ -7,14 +7,17 @@ signed with a key made here and thrown away, so no app can take one by right.
 
 This is the CLI's one client for an address a project's file names. It sends GET
 alone, to one origin, follows no redirect, uses no proxy or credential of the
-environment, and stops reading at MAX_BYTES (docs/security/agents.md, rule 4)."""
+environment, stops reading at MAX_BYTES, and gives an app DEADLINE_SECONDS for all
+of its answers together (docs/security/agents.md, rule 4). What the app sends is
+printed through _said alone."""
 
+import asyncio
 import base64
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from time import time
+from time import monotonic, time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -31,6 +34,8 @@ from metrics_book.remote.transport import _tls_context
 MANIFEST = "/.well-known/metrics-book.json"
 MAX_BYTES = 256 * 1024
 TIMEOUT = httpx.Timeout(10)
+# Of the whole check. TIMEOUT alone starts again with each byte that arrives.
+DEADLINE_SECONDS = 60
 LOCAL_HOST = re.compile(r"localhost|[a-z0-9-]+\.localhost|127\.0\.0\.1|\[::1\]")
 # A path the manifest names: nothing in it can lead to another host.
 PROTECTED = re.compile(r"(?:/[A-Za-z0-9._~-]+)+/?")
@@ -81,34 +86,44 @@ class AppClient:
         port = f":{parts.port}" if parts.port else ""
         self._base = f"{parts.scheme}://127.0.0.1{port}" if local else origin
         self._verify = _tls_context() if parts.scheme == "https" else False
+        self._ends = monotonic() + DEADLINE_SECONDS
 
     def get(self, path: str, token: str | None = None) -> Answer:
-        headers = {"Host": self._host}
+        # Uncompressed, so MAX_BYTES bounds what is held and not only what is sent.
+        headers = {"Host": self._host, "Accept-Encoding": "identity"}
         if token is not None:
             headers["Authorization"] = f"Bearer {token}"
         try:
-            with (
-                httpx.Client(
-                    verify=self._verify,
-                    follow_redirects=False,
-                    trust_env=False,
-                    timeout=TIMEOUT,
-                ) as client,
-                client.stream("GET", self._base + path, headers=headers) as reply,
-            ):
-                body = b""
-                for chunk in reply.iter_bytes():
-                    body += chunk
-                    if len(body) > MAX_BYTES:
-                        body = body[:MAX_BYTES]
-                        break
-                return Answer(
-                    reply.status_code,
-                    tuple(reply.headers.get_list("content-security-policy")),
-                    body,
-                )
+            return asyncio.run(self._read(path, headers))
+        except TimeoutError as error:
+            raise self._silent(
+                f"not all of it within {DEADLINE_SECONDS} seconds"
+            ) from error
         except httpx.HTTPError as error:
             raise self._silent(type(error).__name__) from error
+
+    async def _read(self, path: str, headers: Mapping[str, str]) -> Answer:
+        async with (
+            asyncio.timeout(self._ends - monotonic()),
+            httpx.AsyncClient(
+                verify=self._verify,
+                follow_redirects=False,
+                trust_env=False,
+                timeout=TIMEOUT,
+            ) as client,
+            client.stream("GET", self._base + path, headers=headers) as reply,
+        ):
+            body = b""
+            async for chunk in reply.aiter_raw():
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    body = body[:MAX_BYTES]
+                    break
+            return Answer(
+                reply.status_code,
+                tuple(reply.headers.get_list("content-security-policy")),
+                body,
+            )
 
     def _silent(self, reason: str) -> RefusalError:
         return refuse(
@@ -118,6 +133,22 @@ class AppClient:
             value=self.origin,
             suggestion="Start the app, or name where it runs with --url.",
         )
+
+
+def _said(value: object, limit: int = 64) -> str:
+    """What the app sent, safe to print: one short line of plain ASCII. A control
+    sign, or one that turns the direction of the text, is shown as its number."""
+    if not isinstance(value, str):
+        return f"no text ({type(value).__name__})"
+    line = value[:limit].encode("unicode_escape").decode("ascii")
+    return line if len(value) <= limit and len(line) <= limit else f"{line[:limit]}..."
+
+
+def _listed(values: Iterable[str]) -> str:
+    """Several of them: the first ten in order, and how many more there are."""
+    names = sorted(values)
+    more = f" and {len(names) - 10} more" if len(names) > 10 else ""
+    return ", ".join(f"'{_said(each)}'" for each in names[:10]) + more
 
 
 def _encoded(value: object) -> str:
@@ -164,7 +195,7 @@ def _manifest(client: AppClient) -> Mapping[str, Any]:
     answer = client.get(MANIFEST)
     try:
         document = json.loads(answer.body) if answer.status == 200 else None
-    except ValueError:
+    except (ValueError, RecursionError):
         document = None
     if not isinstance(document, dict):
         raise refuse(
@@ -184,19 +215,13 @@ def _names(value: object) -> set[str] | None:
     return None
 
 
-def _shown(names: set[str]) -> str:
-    # Of the app's own words: a few, short and printable.
-    listed = [repr(each[:64]) for each in sorted(names)[:10]]
-    return ", ".join(listed)
-
-
 def _manifest_checks(app: AppFile, manifest: Mapping[str, Any]) -> Iterator[Check]:
     declared = str(app.document["contract"])
     contract = manifest.get("contract")
     yield Check(
         codes.APPS_MANIFEST_DIFFERS,
         "contract",
-        repr(contract)[:64],
+        _said(contract),
         f"the app speaks the contract of apps/{app.name}.yml, {declared}",
         contract == declared,
         f"Serve contract {declared} in {MANIFEST}.",
@@ -217,11 +242,11 @@ def _manifest_checks(app: AppFile, manifest: Mapping[str, Any]) -> Iterator[Chec
         unknown, ignored = served - in_git, in_git - served
         problems = [
             *(
-                [f"the app knows {_shown(unknown)}, which nobody can hold"]
+                [f"the app knows {_listed(unknown)}, which nobody can hold"]
                 if unknown
                 else []
             ),
-            *([f"the app ignores {_shown(ignored)}"] if ignored else []),
+            *([f"the app ignores {_listed(ignored)}"] if ignored else []),
         ]
         yield Check(
             codes.APPS_MANIFEST_DIFFERS,
@@ -243,14 +268,25 @@ def _frame_check(answer: Answer, path: str, stack: str | None) -> Check:
                 ancestors.append(sources)
                 break
     exact = all(bare_origin(source) == source for each in ancestors for source in each)
+    others = {source for each in ancestors for source in each if source != stack}
     named = stack is None or all(stack in each for each in ancestors)
+    shown = " | ".join(" ".join(each) for each in ancestors)
     return Check(
         codes.APPS_FRAME_ANCESTORS,
         path,
-        " | ".join(" ".join(each) for each in ancestors)[:200] or "no frame-ancestors",
-        "the page names your Metrics Book in frame-ancestors, as an exact origin "
-        "and with no wildcard",
-        answer.status == 200 and all(ancestors) and bool(ancestors) and exact and named,
+        f"others may frame the page too: {_listed(others)}"
+        if stack is not None and ancestors and named and others
+        else _said(shown, 200)
+        if shown
+        else "no frame-ancestors",
+        "the page names your Metrics Book in frame-ancestors, as an exact origin, "
+        "with no wildcard" + ("" if stack is None else f" and no site beside {stack}"),
+        answer.status == 200
+        and bool(ancestors)
+        and all(ancestors)
+        and exact
+        and named
+        and (stack is None or not others),
         "Send Content-Security-Policy: frame-ancestors "
         f"{stack or 'https://metrics.example.com'} with the page.",
     )
@@ -289,7 +325,7 @@ def verify_app(app: AppFile, origin: str, stack: str | None) -> list[Check]:
         checks.append(
             Check(
                 codes.APPS_NOT_ANSWERING if failed else codes.APPS_TOKEN_ACCEPTED,
-                protected,
+                _said(protected, 200),
                 f"{what}: {status}",
                 f"the app answers 401 to {what}",
                 status == 401,

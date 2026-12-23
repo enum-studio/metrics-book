@@ -11,6 +11,8 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
   an app works because `mb check` passes: only `mb apps verify <name>` asks the app.
 - Start a new app with `mb apps new <name> --starter <folder>` and change what it
   writes. It has the token check, the page's hello, `frame-ancestors` and the tests.
+  `@metrics-book/app` is not on npm yet: take it from the file the starter's README
+  says how to make, and never install that name from npm.
 - The app's server checks the token and the permission on every request, with `person`
   and `need` of `@metrics-book/app/server`. Hiding a button with `mb.can` protects
   nothing. Never read a token's claims without checking its signature.

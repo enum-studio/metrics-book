@@ -8,7 +8,7 @@ from typing import Annotated, Any
 
 import typer
 
-from metrics_book.app_backends.starter import new_app, write_app
+from metrics_book.app_backends.starter import PACKAGE_FILE, new_app, write_app
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
@@ -291,8 +291,9 @@ def new(
         typer.Option(
             "--starter",
             help=(
-                "Also copy a working app to this new or empty folder: a server that "
-                "checks the person, one screen and its tests, in TypeScript."
+                "Also copy a working app to this new or empty folder outside the "
+                "project's own: a server that checks the person, one screen and its "
+                "tests, in TypeScript."
             ),
         ),
     ] = None,
@@ -317,7 +318,8 @@ def new(
     project and in a repository of its own. All of it is written, or nothing.
 
     `next` in the answer lists what is left to do, in order: the app's owner in
-    CODEOWNERS, its place in shell.yml, and how to run it.
+    CODEOWNERS, its place in shell.yml, and how to run it. @metrics-book/app is not
+    on npm yet, so the app takes it from a file that its README says how to make.
 
     Example: mb apps new purchasing --starter ../purchasing --json
     """
@@ -334,7 +336,11 @@ def new(
         *(
             []
             if starter is None
-            else [f"Follow {starter / 'README.md'} to run it beside mb dev up"]
+            else [
+                f"Put {PACKAGE_FILE} in {starter}, as Get the package in its README.md "
+                "says: npm does not have @metrics-book/app yet",
+                f"Follow {starter / 'README.md'} to run it beside mb dev up",
+            ]
         ),
     ]
     emit(
@@ -394,7 +400,7 @@ def verify(
         typer.Option(
             help=(
                 "The address of the Metrics Book the app opens in. With it, "
-                "frame-ancestors must name that address."
+                "frame-ancestors must name that address and no other."
             )
         ),
     ] = None,
@@ -406,10 +412,13 @@ def verify(
 
     1. /.well-known/metrics-book.json names the contract, permissions, operations
     and feeds of apps/NAME.yml, no more and no fewer.
-    2. The first screen names your Metrics Book in frame-ancestors, exactly.
+    2. The first screen names your Metrics Book in frame-ancestors, exactly, and
+    with --stack nobody else.
     3. The address the manifest calls `protected` answers 401 without a token, to
     one signed with another key, to an unsigned one, to one for another app and to
     an expired one.
+
+    The app has one minute for all of its answers.
 
     None of these tokens is signed by your Metrics Book, so a pass shows that the
     app checks the signature. That it also checks the audience and the time of a

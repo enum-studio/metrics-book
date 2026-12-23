@@ -2247,7 +2247,9 @@ file and grants no read or write operation.
   revalidates), plus `Access-Control-Allow-Origin: null`, the origin of the
   report frame. It does not admit only that frame: any sandboxed or `data:`
   document on any site has origin `null`, so it gives nothing beyond `*`, and
-  the fonts are public. The gate's public set for fonts is
+  the fonts are public. A request whose `Origin` is exactly that of a declared
+  app (`apps/<name>.yml`, at this deployment's origin) is answered with that origin
+  instead, never with credentials, and `Vary: Origin` is always sent. The gate's public set for fonts is
   built from the same start-time list (`isPublic` takes it), and the route walk
   in `public-paths_security_test.ts` covers a branded app with a font.
   `look.css` contains only generated token values (on `:root`, and a tinted
@@ -14254,14 +14256,19 @@ no cookie of ours, no key, and one statement of one person that this api refuses
 - **The app's own check.** `@metrics-book/app` is what most app servers trust to say who
   asks. It takes EdDSA alone, the exact type, issuer and audience, and every claim. A key it
   does not know makes it read the keys again at most every 30 seconds. While the keys cannot
-  be read it lets nobody in. `packages/app/vectors.json` holds public keys and tokens and no
+  be read it lets nobody in, and asks for them every 5 seconds at most, whatever
+  arrives. `packages/app/vectors.json` holds public keys and tokens and no
   private key.
 - **The app's page.** The package says hello to one exact origin and takes a port only from
   that origin and its parent window, so another site that frames the app gets nothing. It
   sends the token to the page's own origin alone and follows no redirect with it.
 - **`mb apps verify`** calls an app from the machine of who runs it, with nothing secret
   (`docs/security/agents.md`, rule 4). What the app answers chooses no address: `protected`
-  is a plain path on the same origin.
+  is a plain path on the same origin. All its answers together have one minute, none is
+  unpacked, and its words are printed short and in plain ASCII.
+- **`mb apps new`** writes a name, an origin and an owner into a file that gives rights. A
+  value with a line break or a control sign, or one YAML reads as something else, is
+  refused, so no value adds a key.
 - **`mb dev up --app`** gives the development stack an app at `http://<name>.localhost`. It
   refuses `localhost` itself, and the api checks again at start.
 - **What a refusal says.** An app the person may not open answers with the bytes, the one
@@ -14299,7 +14306,8 @@ Residual risks:
   there, and reads their name, address and asked-for values. Removing its file ends its
   tokens at the next deploy. Pausing one at once is not built yet.
 - A person who may open an app reads in the shell's answer the names of the actions and record
-  types its file lists, and the words of its permissions, also of those they do not hold. It
+  types its file lists, and the words of its permissions, also of those they do not hold. The
+  app's own page is told these words too, so it can say what to ask for. The answer
   never says which roles hold them, and names only the pages the person may open.
 - There is one audit row per token, not per visit, until the table of visits exists.
 - We cannot see whether an app checks its tokens well. `mb apps verify` finds one that does

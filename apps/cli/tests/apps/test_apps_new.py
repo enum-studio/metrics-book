@@ -9,7 +9,11 @@ import pytest
 from typer.testing import CliRunner
 
 from metrics_book import __version__
-from metrics_book.app_backends.starter import COPY_ME, WORKSPACE_PACKAGE
+from metrics_book.app_backends.starter import (
+    COPY_ME,
+    PACKAGE_FILE,
+    WORKSPACE_PACKAGE,
+)
 from metrics_book.assets.public_documents import APP_STARTER_FILES
 from metrics_book.cli import app
 from metrics_book.output import codes
@@ -55,10 +59,10 @@ def test_the_file_it_writes_passes_the_rules_of_the_check(root: Path) -> None:
     assert any("CODEOWNERS" in step for step in done["next"])
 
 
-def test_the_starter_holds_the_apps_own_name_and_a_released_package(
+def test_the_starter_holds_the_apps_own_name_and_takes_the_package_from_a_file(
     root: Path, tmp_path: Path
 ) -> None:
-    new("stock_orders", "--starter", "../stock")
+    done = new("stock_orders", "--starter", "../stock")
 
     folder = tmp_path / "stock"
     assert files(folder) == sorted(
@@ -70,7 +74,10 @@ def test_the_starter_holds_the_apps_own_name_and_a_released_package(
     assert "mb apps new" not in (folder / "README.md").read_text().split("##")[0]
     package = json.loads((folder / "package.json").read_text())
     assert package["name"] == "stock-orders"
-    assert package["dependencies"] == {"@metrics-book/app": __version__}
+    # Nobody has published the package: its name is never asked of npm.
+    assert package["dependencies"] == {"@metrics-book/app": f"file:{PACKAGE_FILE}"}
+    assert f"-{__version__}.tgz" in PACKAGE_FILE
+    assert any(PACKAGE_FILE in step for step in done["next"])
     assert [path.name for path in tmp_path.iterdir()] == ["project", "stock"]
 
 
@@ -104,6 +111,52 @@ def test_a_folder_with_files_is_refused_and_nothing_is_declared(
 
     assert refused["refusals"][0]["code"] == codes.APPS_STARTER_FOLDER
     assert files(tmp_path) == ["mine/notes.txt", "project/stack.yml"]
+
+
+@pytest.mark.parametrize(
+    "folder",
+    ["apps/purchasing", "handlers/x", "Apps/x", "transform/x", "pages/../blocks/x"],
+)
+def test_the_apps_code_stays_out_of_the_projects_own_folders(
+    root: Path, folder: str
+) -> None:
+    refused = new("stock_orders", "--starter", folder, exit_code=1)
+
+    [refusal] = refused["refusals"]
+    assert refusal["code"] == codes.APPS_STARTER_FOLDER
+    assert refusal["suggestion"] == "--starter ../stock-orders"
+    assert files(root) == ["stack.yml"]
+
+
+def test_a_link_into_the_projects_folders_is_followed(
+    root: Path, tmp_path: Path
+) -> None:
+    (root / "apps").mkdir()
+    (tmp_path / "elsewhere").symlink_to(root / "apps", target_is_directory=True)
+
+    refused = new("purchasing", "--starter", "../elsewhere/x", exit_code=1)
+
+    assert refused["refusals"][0]["code"] == codes.APPS_STARTER_FOLDER
+
+
+@pytest.mark.parametrize("option", ["--owner", "--origin"])
+@pytest.mark.parametrize("sign", ["\n", "\r", "\x85", "\u2028", "\t", "\x1b", "\u202e"])
+def test_no_value_adds_a_line_to_the_file(root: Path, option: str, sign: str) -> None:
+    value = f"a@example.com{sign}service_account: admin"
+    result = CliRunner().invoke(app, ["apps", "new", "one", option, value, "--json"])
+
+    assert result.exit_code == 2, result.output
+    [refusal] = json.loads(result.stdout)["refusals"]
+    assert (refusal["code"], refusal["field"]) == (codes.APPS_INVALID, option)
+    assert sign not in refusal["value"]
+    assert files(root) == ["stack.yml"]
+
+
+def test_a_value_yaml_reads_otherwise_is_not_written(root: Path) -> None:
+    refused = new("one", "--owner", "a@example.com # and more", exit_code=2)
+
+    assert refused["refusals"][0]["field"] == "--owner"
+    assert files(root) == ["stack.yml"]
 
 
 @pytest.mark.parametrize(

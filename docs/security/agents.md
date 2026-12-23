@@ -235,8 +235,9 @@ agent. It answers these, in writing, in the pull request:
     the stack. Its client (`apps/cli/src/metrics_book/app_backends/verify.py`) is for
     that alone: GET, to the origin in `apps/<name>.yml` or `--url`, over https or to
     this machine, no redirect, no proxy or credential of the environment, a bounded
-    answer. The tokens it sends are signed with a key made for the call. An app may be
-    on a network only that machine reaches, so a private address is not refused.
+    answer that is never unpacked, and one deadline for all of them. The tokens it
+    sends are signed with a key made for the call. An app may be on a network only that
+    machine reaches, so a private address is not refused.
 - **No SQL to anfra but its own.** `runCompiled` in
   `apps/api/src/semantic/engine.ts` is the only sender of `lang: "sql"`, and
   it takes only a `RunnableSql`: SQL anfra compiled for the same request, from

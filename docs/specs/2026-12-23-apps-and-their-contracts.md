@@ -746,11 +746,11 @@ what to ask for; a new version of the app; and leaving with unsaved changes.
 
 `GET /brand/app.css` serves the running version's tokens, fonts and kit classes in
 the project's colours, for light and dark. An app links that one file. The hello
-carries the theme and the language, and the shell says when the theme changes. A
+carries the theme, the language and the file's label of each permission, and the shell says when the theme changes. A
 project that changes its colours changes its apps with it.
 
-`/brand/app.css` and its fonts are public, as `/brand/*` is. The fonts must answer
-another origin, which today they do not. How the kit and an app's own CSS live
+`/brand/app.css` and its fonts are public, as `/brand/*` is. The fonts answer
+the origin of a declared app, and of no other site. How the kit and an app's own CSS live
 together, and what is never renamed, is in [the parts
 spec](2026-12-23-parts-and-templates.md) (D6).
 

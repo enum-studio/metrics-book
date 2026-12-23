@@ -28,7 +28,9 @@ mb apps new purchasing --starter ../purchasing \
 
 This writes `apps/purchasing.yml`, with each key explained, and a small working app to a folder of its own. The app has one screen, one button that needs a permission, a server that checks the person on every request, and tests. It is written in TypeScript and runs on Node 24. The answer lists what is left to do. `--dry-run` shows every file and writes none. Without `--starter` you get the file alone, for an app you have already.
 
-The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) uses the package `@metrics-book/app`. It has the check for your server and the calls for your page.
+The [starter](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter) uses the package `@metrics-book/app`. It has the check for your server and the calls for your page. The package is not on npm yet. The app takes it from a file you make once from Metrics Book's repository, as the starter's README says under [Get the package](https://github.com/enum-studio/metrics-book/tree/main/examples/app-starter#get-the-package).
+
+The folder for `--starter` is outside the project's own folders, such as `apps/` and `transform/`: those hold what `mb check` reads.
 
 ## Declare an app
 
@@ -90,12 +92,16 @@ import { connect } from "@metrics-book/app/browser";
 
 const mb = connect({ stack: "https://metrics.example.com" });
 
-const { theme, language, path } = await mb.ready;
+const { theme, language, path, labels } = await mb.ready;
 const answer = await mb.fetch("/api/orders");
 if (await mb.can("edit_orders")) drawButton();
 ```
 
-`mb.can` decides whether to draw a button. It protects nothing: the server decides again at the click. The [package's page](https://github.com/enum-studio/metrics-book/tree/main/packages/app) lists every call.
+`mb.can` decides whether to draw a button. It protects nothing: the server decides again at the click. The [package's page](https://github.com/enum-studio/metrics-book/tree/main/packages/app) lists every call and every refusal.
+
+The server refuses a permission by its name, `edit_orders`. `labels` holds the words of your file for it, "Create and change purchase orders", so the page can say what to ask an administrator for.
+
+Planned, and not in the package yet: running an action, reading governed numbers and listing records from the app's page. The table at the top of this guide says what works.
 
 One person's apps may ask for 120 tokens a minute, and their browser may read records 600 times a minute. The operator can change both, with [`MB_APP_TOKENS_PER_MINUTE`](/docs/deploy/vm/#app-token-allowance) and [`MB_RECORD_READS_PER_MINUTE`](/docs/deploy/vm/#record-read-allowance).
 
@@ -153,6 +159,18 @@ class Refused(Exception):
         self.body = {"error": error, "message": message, **more}
 
 
+def signing_key(keys, kid):
+    """The public key of that name. Without readable keys nobody is let in."""
+    try:
+        keys.get_signing_keys()  # the ones it has, or a new read
+    except (jwt.PyJWTError, ValueError) as error:
+        raise Refused(503, "keys_unavailable", "Try again in a moment.") from error
+    try:
+        return keys.get_signing_key(kid)
+    except (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError, ValueError) as error:
+        raise Refused(503, "keys_unavailable", "Try again in a moment.") from error
+
+
 def person(authorization, keys=KEYS):
     """The claims of the person who asks, from the Authorization header."""
     scheme, _, token = (authorization or "").partition(" ")
@@ -164,7 +182,7 @@ def person(authorization, keys=KEYS):
             raise jwt.InvalidTokenError("it is not an app's token")
         claims = jwt.decode(
             token,
-            keys.get_signing_key(header["kid"]),
+            signing_key(keys, header["kid"]),
             algorithms=["EdDSA"],  # never the token's own word for it
             issuer=STACK,
             audience=APP,
@@ -173,10 +191,14 @@ def person(authorization, keys=KEYS):
         )
         if claims["use"] != "app" or claims["contract"] != "trial-1":
             raise jwt.InvalidTokenError("it is not for this contract")
-        if not isinstance(claims["permissions"], list):
-            raise jwt.InvalidTokenError("its permissions are not a list")
-    except jwt.PyJWKClientConnectionError as error:
-        raise Refused(503, "keys_unavailable", "Try again in a moment.") from error
+        permissions = claims["permissions"]
+        if (
+            type(claims["exp"]) not in (int, float)
+            or not isinstance(claims["email"], str)
+            or not isinstance(permissions, list)
+            or not all(isinstance(each, str) for each in permissions)
+        ):
+            raise jwt.InvalidTokenError("a claim is not of its type")
     except jwt.PyJWTError as error:
         message = f"The token was refused: {error}."
         raise Refused(401, "invalid_token", message) from error
@@ -218,10 +240,10 @@ mb apps verify purchasing --stack https://metrics.example.com
 It calls the app from your machine, holds no secret and changes nothing. It checks three things:
 
 - The manifest names the same permissions, operations and feeds as `apps/purchasing.yml`.
-- The page names your Metrics Book in `frame-ancestors`, and no one wider.
+- The page names your Metrics Book in `frame-ancestors`, and no other site.
 - `protected` answers 401 without a token, and to four tokens it must refuse: one signed with another key, one not signed, one for another app and an expired one.
 
-Your Metrics Book signs none of the four, so a pass proves that the app checks the signature. Test the audience and the time of a well signed token with `vectors.json`, as the starter does.
+Your Metrics Book signs none of the four, so a pass proves that the app checks the signature. Test the audience and the time of a well signed token with `vectors.json`, as the starter does. An app has one minute for all of its answers.
 
 `--url` checks another address than the file's, such as a staging one or `http://purchasing.localhost:5174`.
 
@@ -233,7 +255,7 @@ MB_DEV_PORT=8787 mb dev up --app purchasing=http://purchasing.localhost:5174
 
 `--app` tells the development stack where you run the app. The file keeps its `https` origin. Give the option each time you run `mb dev up`: it is not remembered. The host is `<name>.localhost` and not `localhost`, because a browser sends the sign-in cookie of `localhost` to every port of it.
 
-In the starter's folder:
+In the starter's folder, once the package's file is in it:
 
 ```bash
 npm install
@@ -244,9 +266,9 @@ Then open `http://localhost:8787`, sign in and choose the app in the sidebar.
 
 ## Use your project's look
 
-Link `/brand/palette.css` and `/brand/look.css` from your Metrics Book, and use their `--mb-` names, as the starter's `style.css` does. Set `data-theme` on the page's root element to the theme you are told, and the class `dark` when it is dark. When the project changes its colours, the app follows. A font your project ships does not load in an app yet: the next font of the list shows.
+Link `/brand/palette.css` and `/brand/look.css` from your Metrics Book, and use their `--mb-` names, as the starter's `style.css` does. Set `data-theme` on the page's root element to the theme you are told, and the class `dark` when it is dark. When the project changes its colours, the app follows. Its fonts load too: Metrics Book serves them to the origins of declared apps.
 
-The frame is as wide as the space beside the sidebar. Below 1024 pixels, show a card for each row and not a table.
+The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 860 pixels in the starter, and a card for each row below it.
 
 ## Give a staging stack its own app
 

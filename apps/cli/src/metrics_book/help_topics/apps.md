@@ -9,7 +9,8 @@ served yet".
 `mb apps new purchasing --starter ../purchasing` writes the file below and a
 working app beside the project: a server that checks the person, a page with one
 screen, and tests. Change that into the app you need. Its README says how to run it
-and where each new route, permission and screen goes.
+and where each new route, permission and screen goes. The folder is outside the
+project's own ones, such as `apps/`.
 
 `access/apps.yml` is something else: the project's own frontends that sign
 people in with OAuth. A file under `semantic/apps/` is an HTML app with no backend.
@@ -90,7 +91,9 @@ permissions and the listed `attributes`; `mb.records` for the listed `records`;
 
 ## Build the app
 
-The package `@metrics-book/app` holds both halves, in TypeScript.
+The package `@metrics-book/app` holds both halves, in TypeScript. npm does not have it
+yet, so never install that name from npm: the starter's `package.json` names a file, and
+"Get the package" in its README says how to make it.
 
 On the server, on every request that reads or changes something:
 
@@ -111,11 +114,12 @@ On the page, at the top of its first module script and before any `await`:
 ```ts
 import { connect } from "@metrics-book/app/browser";
 const mb = connect({ stack: "https://metrics.example.com" });
-const { theme, language, path } = await mb.ready;
+const { theme, language, path, labels } = await mb.ready;
 const answer = await mb.fetch("/api/orders"); // with a fresh token, own origin only
 ```
 
-`mb.on("theme" | "path" | "permissions", listener)` says what changes later. The page
+`labels` has the file's words for each permission: say `labels[name]` to a person the
+server refuses, not the name. `mb.on("theme" | "path" | "permissions", listener)` says what changes later. The page
 must say hello before its `load` event ends, and `connect` does. Without the package
 it posts `{type: "mb.hello", contract: "trial-1"}` to its parent window and gets one
 port back.
@@ -127,8 +131,10 @@ Three more things the app needs:
 - `/.well-known/metrics-book.json`, public: `contract`, the `permissions`,
   `operations` and `feeds` its code knows, and `protected`, one GET address that
   needs a token.
-- A card for each row below 1024 pixels, not a table. `/brand/palette.css` and
-  `/brand/look.css` of Metrics Book hold the project's look, as `--mb-` names.
+- A card for each row where a row does not fit, below about 860 pixels. A CSS width is
+  the frame's and not the window's: beside the sidebar, 1280 leaves about 1010.
+  `/brand/palette.css` and `/brand/look.css` of Metrics Book hold the project's look, as
+  `--mb-` names, and declared apps may load its fonts.
 
 A server in another language checks the token itself: EdDSA alone, the header type
 `mb-app+jwt`, the key by `kid` from `<Metrics Book>/api/auth/jwks`, `iss` your Metrics
@@ -145,6 +151,7 @@ has the check in Python.
   address and that origin. The option is for that start alone.
 - `mb apps verify purchasing --stack https://metrics.example.com` asks a running app
   for its manifest, its `frame-ancestors` and a 401 to no token and to four wrong ones.
+  With `--stack`, `frame-ancestors` names that address and no other site.
   Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
   shows that the app checks the signature. The audience and the time of a well signed
   token are proven by the app's own tests on `vectors.json`.

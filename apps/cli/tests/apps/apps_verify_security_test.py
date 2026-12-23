@@ -2,8 +2,10 @@
 calls are GET, to the app alone, with nothing of value in them."""
 
 import base64
+import gzip
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -210,6 +212,9 @@ def test_an_app_that_fails_is_told_apart_from_one_that_lets_in() -> None:
         f"frame-ancestors {STACK}/",
         "frame-ancestors 'self'",
         "frame-ancestors https://metrics.example.org",
+        # The stack is there, and so is somebody else.
+        f"frame-ancestors {STACK} https://other.example.com",
+        f"frame-ancestors {STACK}, frame-ancestors {STACK} https://other.example.com",
         # A browser reads the first and ignores the second.
         f"frame-ancestors https://other.example.com; frame-ancestors {STACK}",
     ],
@@ -221,6 +226,71 @@ def test_a_page_others_may_frame_or_the_stack_may_not_is_found(
         done = verify(url, "--stack", STACK, exit_code=1)
 
     assert refused(done) == [(codes.APPS_FRAME_ANCESTORS, "/orders")]
+
+
+def test_another_site_beside_the_stack_is_named() -> None:
+    policy = f"frame-ancestors {STACK} https://other.example.com"
+    with serving(an_app(policy=policy)) as (url, _):
+        [refusal] = verify(url, "--stack", STACK, exit_code=1)["refusals"]
+
+    assert "https://other.example.com" in refusal["value"]
+    assert STACK in refusal["suggestion"]
+
+
+def test_what_the_app_sends_is_printed_short_and_without_control_signs() -> None:
+    # Colours, a new line, a sign that turns the text around, and a long one.
+    odd = "\x1b[31mred\u202e\n\u0085" + "x" * 5000
+    manifest = {
+        **GOOD,
+        "contract": odd,
+        "permissions": [odd, *(f"extra_{number}" for number in range(50))],
+        "operations": odd,
+        "feeds": [odd],
+        "protected": "/" + "a" * 5000,
+    }
+    policy = "frame-ancestors https://\xff\xfe.example.com" + " x" * 3000
+    with serving(an_app(manifest=manifest, policy=policy)) as (url, _):
+        arguments = ["apps", "verify", "purchasing", "--url", url]
+        text = CliRunner().invoke(app, arguments).output
+        document = verify(url, exit_code=1)
+
+    assert "\\x1b[31mred\\u202e" in text
+    for shown in (text, *(str(each) for each in document["refusals"])):
+        assert not set(shown) & set("\x1b\u202e\u0085\xff\xfe")
+    for each in document["refusals"]:
+        assert "\n" not in str(each["value"])
+        assert max(len(str(part)) for part in each.values()) < 1200
+
+
+def test_a_slow_app_has_one_deadline_for_all_of_its_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("metrics_book.app_backends.verify.DEADLINE_SECONDS", 1)
+    good = an_app()
+
+    def slow(path: str, authorization: str | None) -> Reply:
+        # Each answer alone is well inside the limit of one request.
+        time.sleep(0.4)
+        return good(path, authorization)
+
+    with serving(slow) as (url, heard):
+        done = verify(url, exit_code=1)
+
+    assert refused(done) == [(codes.APPS_NOT_ANSWERING, "origin")]
+    assert len(heard) <= 3
+
+
+def test_it_asks_for_no_compression_and_unpacks_none() -> None:
+    packed = gzip.compress(json.dumps(GOOD).encode())
+
+    def answer(path: str, _: str | None) -> Reply:
+        return 200, {"Content-Encoding": "gzip"}, packed
+
+    with serving(answer) as (url, heard):
+        done = verify(url, exit_code=1)
+
+    assert refused(done) == [(codes.APPS_MANIFEST_INVALID, MANIFEST)]
+    assert [sent["accept-encoding"] for _, _, sent in heard] == ["identity"]
 
 
 @pytest.mark.parametrize(
@@ -284,7 +354,16 @@ def test_a_redirect_is_never_followed() -> None:
 
 
 @pytest.mark.parametrize(
-    "body", [b"<html>", b"[]", b"\xff", b'{"a": "' + b"x" * (MAX_BYTES * 2) + b'"}']
+    "body",
+    [
+        b"<html>",
+        b"[]",
+        b"\xff",
+        b'{"a": "' + b"x" * (MAX_BYTES * 2) + b'"}',
+        # Nested deeper than a reader follows, and a number longer than it takes.
+        b'{"a": ' + b"[" * (MAX_BYTES - 100),
+        b'{"a": ' + b"9" * 5000 + b"}",
+    ],
 )
 def test_a_manifest_that_is_none_is_refused_and_a_long_one_is_cut(body: bytes) -> None:
     with serving(lambda *_: (200, {}, body)) as (url, _):

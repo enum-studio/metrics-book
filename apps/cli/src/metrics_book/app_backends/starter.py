@@ -14,6 +14,7 @@ from metrics_book.assets.public_documents import (
     public_document,
 )
 from metrics_book.brand.assets import safe_write
+from metrics_book.definition_digest import DIRECTORIES
 from metrics_book.output import codes
 from metrics_book.output.dry_run import compare
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
@@ -37,6 +38,9 @@ COPY_ME = (
     "the name. Then change it into your app.\n\n"
 )
 WORKSPACE_PACKAGE = '"@metrics-book/app": "workspace:*"'
+# npm does not have the package yet (docs/decisions/release.md), so a copy takes it
+# from a file beside its package.json and never asks npm for a name nobody published.
+PACKAGE_FILE = f"metrics-book-app-{__version__}.tgz"
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,9 @@ class NewApp:
     declaration: str
     owner_lines: tuple[str, ...]
     starter: dict[str, bytes]
+    # As they were given, for the file to be read back against.
+    origin: str | None = None
+    owner: str | None = None
 
 
 def host_label(name: str) -> str:
@@ -54,6 +61,21 @@ def host_label(name: str) -> str:
 
 def _source(name: str) -> str:
     return public_document(f"{APP_STARTER}/{name}").read_text(encoding="utf-8")
+
+
+def _written(option: str, value: str) -> str:
+    """A value that goes into the file as one line. A line break, which YAML has
+    several of, could add a key nobody reads in the command."""
+    if not value.isprintable():
+        raise refuse(
+            codes.APPS_INVALID,
+            f"{option} is one line, with no control sign in it",
+            field=option,
+            value=ascii(value)[1:-1][:200],
+            suggestion=f"Give {option} again without it.",
+            exit_code=2,
+        )
+    return value
 
 
 def new_app(name: str, *, origin: str | None, owner: str | None) -> NewApp:
@@ -76,20 +98,22 @@ def new_app(name: str, *, origin: str | None, owner: str | None) -> NewApp:
 
     declaration = named(_source(DECLARATION))
     if origin is not None:
-        declaration = declaration.replace(named(EXAMPLE_ORIGIN), origin)
+        declaration = declaration.replace(
+            named(EXAMPLE_ORIGIN), _written("--origin", origin)
+        )
     if owner is not None:
-        declaration = declaration.replace(EXAMPLE_OWNER, owner)
+        declaration = declaration.replace(EXAMPLE_OWNER, _written("--owner", owner))
     starter = {
         each: named(
             _source(each)
             .replace(COPY_ME, "")
-            .replace(WORKSPACE_PACKAGE, f'"@metrics-book/app": "{__version__}"')
+            .replace(WORKSPACE_PACKAGE, f'"@metrics-book/app": "file:{PACKAGE_FILE}"')
         ).encode()
         for each in APP_STARTER_FILES
         if not each.startswith("project/")
     }
     lines = tuple(line for line in _source(CODEOWNERS).splitlines() if line)
-    return NewApp(name, declaration, lines, starter)
+    return NewApp(name, declaration, lines, starter, origin, owner)
 
 
 def _check(root: Path, app: NewApp) -> None:
@@ -116,6 +140,17 @@ def _check(root: Path, app: NewApp) -> None:
             value=error.value,
             suggestion=error.suggestion or "Correct the value, then run it again.",
         ) from error
+    for key, given in (("origin", app.origin), ("owner", app.owner)):
+        # A comment sign or a quote would make YAML read another value.
+        if given is not None and document[key] != given:
+            raise refuse(
+                codes.APPS_INVALID,
+                f"--{key} goes into {relative} as it is, and reads otherwise there",
+                field=f"--{key}",
+                value=given,
+                suggestion=f"Give --{key} without quotes, # or spaces.",
+                exit_code=2,
+            )
     made = AppFile(app.name, path, document, app.declaration)
     refusals = [
         Refusal(
@@ -132,7 +167,21 @@ def _check(root: Path, app: NewApp) -> None:
         raise RefusalError(refusals)
 
 
-def _check_folder(folder: Path) -> None:
+def _check_folder(root: Path, folder: Path, name: str) -> None:
+    """The app's code has a folder of its own, outside what the project's checks read
+    and its image holds: a line of code under apps/ would count as a declaration."""
+    project, place = root.resolve(), folder.resolve()
+    inside = place.relative_to(project).parts if place.is_relative_to(project) else ()
+    if inside and inside[0].casefold() in DIRECTORIES:
+        beside = os.path.relpath(project.parent / host_label(name))
+        raise refuse(
+            codes.APPS_STARTER_FOLDER,
+            f"{inside[0]}/ holds the project's own files, which mb check reads. The "
+            "app's code goes to a folder of its own, beside the project",
+            field="--starter",
+            value=str(folder),
+            suggestion=f"--starter {beside}",
+        )
     if folder.is_symlink() or (
         folder.exists() and (not folder.is_dir() or any(folder.iterdir()))
     ):
@@ -153,7 +202,7 @@ def write_app(
     _check(root, app)
     folder = None if starter is None else Path(os.path.abspath(starter))
     if folder is not None:
-        _check_folder(folder)
+        _check_folder(root, folder, app.name)
     declaration = root / FOLDER / f"{app.name}.yml"
     files = {f"{FOLDER}/{app.name}.yml": app.declaration.encode()}
     if starter is not None:

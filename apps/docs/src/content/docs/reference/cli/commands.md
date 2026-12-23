@@ -1281,7 +1281,7 @@ mb apps new [OPTIONS] NAME
 
 **Options**
 
-- `--starter VALUE`: Also copy a working app to this new or empty folder: a server that checks the person, one screen and its tests, in TypeScript.
+- `--starter VALUE`: Also copy a working app to this new or empty folder outside the project's own: a server that checks the person, one screen and its tests, in TypeScript.
 - `--origin VALUE`: Where the app will run, such as https://purchasing.example.com.
 - `--owner VALUE`: The email address of who answers for the app.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
@@ -1334,7 +1334,7 @@ mb apps verify [OPTIONS] NAME
 **Options**
 
 - `--url VALUE`: Where the app runs, when that is not the origin in its file: a staging address, or http://NAME.localhost:PORT on this machine.
-- `--stack VALUE`: The address of the Metrics Book the app opens in. With it, frame-ancestors must name that address.
+- `--stack VALUE`: The address of the Metrics Book the app opens in. With it, frame-ancestors must name that address and no other.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**

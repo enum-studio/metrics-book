@@ -79,7 +79,11 @@ checked and not run.
 
 - **The package is two entries and one file.** `person` and `need` for the server, `connect`
   for the page, and `vectors.json`. It uses `jose`, the library that signs our tokens. A call
-  the shell does not answer yet refuses in the page with `not_available` and is typed so.
+  the shell does not answer yet is not in the package: it comes when it works, and only the
+  guide says what is planned.
+- **The hello carries the file's words for the permissions.** The app's server refuses by
+  name and knows no label. The page gets the labels from the shell, so nobody copies them
+  into the app, where they would grow apart from the file.
 - **The vectors need no clock.** A good one lives until 2100, so a check in any language runs
   them as they are. A check that also limits a token's whole life would refuse them. The
   keys that signed them were thrown away. A token is stored in three parts, because secret
@@ -89,7 +93,8 @@ checked and not run.
 - **`mb apps verify` proves the signature check alone.** It holds no key of ours, so each of
   its tokens is wrongly signed. The rest is proven by the app's tests on the vectors.
 - **`mb apps new` writes the file, and the app only with `--starter DIR`.** An app usually
-  lives in a repository of its own. The wheel carries the files of `examples/app-starter` by
+  lives in a repository of its own. `DIR` is refused inside the project's own folders. The
+  copy takes `@metrics-book/app` from a file, since npm does not have it. The wheel carries the files of `examples/app-starter` by
   name (`assets/public_documents.py`), and no copy of them is in the source.
 - **`mb dev up --app` is not remembered.** Each start says it again, so a stack never opens
   an app from a machine by surprise.
@@ -99,7 +104,8 @@ checked and not run.
 ## Left for a later step
 
 `mb apps try` and `preview`, and an app that trades the token for a session of its own.
-`@metrics-book/app` is not on npm until a release publishes it.
+`@metrics-book/app` is not on npm until a maintainer publishes it once and sets
+`NPM_PUBLISH_APP` ([release](release.md)).
 
 An operation's signing key, `CONNECTION__<APP>__SIGNING_KEY`, is not asked for yet.
 `secrets.yml` takes a `CONNECTION__` name only from a connection, so asking for it
