@@ -73,10 +73,14 @@ def test_alert(
 
 
 @app.command("recipients")
-@refusing("alerts recipients", codes.REMOTE_CODES)
+@refusing("alerts recipients", (codes.USAGE, *codes.REMOTE_CODES))
 def list_recipients(
     cursor: Annotated[
         str | None, typer.Option(help="Continue from next_cursor.")
+    ] = None,
+    email: Annotated[
+        str | None,
+        typer.Option(help="Find one person by their whole email address."),
     ] = None,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -84,13 +88,21 @@ def list_recipients(
     """List active people for shared alerts, by name.
 
     An admin gets email addresses instead. A person who signed in without a name
-    has a null name, so ask an admin for their ID.
+    has a null name: find their ID with --email and their whole address. The
+    list is empty when nobody with access has that address.
 
     Example: mb alerts recipients --json
+    One person: mb alerts recipients --email mia@example.com --json
     """
-    reply = remote_client(url).call(
-        "list_alert_recipients", parameters={"cursor": cursor} if cursor else {}
-    )
+    if email is not None and cursor is not None:
+        usage("email", "Give either --email or --cursor, not both.")
+    client = remote_client(url)
+    if email is not None:
+        reply = client.call("find_alert_recipient", body={"email": email})
+    else:
+        reply = client.call(
+            "list_alert_recipients", parameters={"cursor": cursor} if cursor else {}
+        )
     answer(
         "alerts recipients",
         remote_result(

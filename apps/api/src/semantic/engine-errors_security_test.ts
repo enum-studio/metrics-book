@@ -256,14 +256,17 @@ describe("what a caller reads of anfra's refusal", () => {
 
   it("withholds a row-rule value in AQL's backslash-escaped form", () => {
     // Security review, 6 December 2026: aqlLiteral writes O'Brien Ltd as
-    // 'O\'Brien Ltd', which no other withheld form matched.
-    const out = redactEngineText(
-      "compile AQL: Syntax error.\n> 1 | explore { filters { c.name == 'O\\'Brien Ltd' } }",
-      context("{}", ["O'Brien Ltd"]),
-      NO_SECRETS,
-    );
-    expect(out).not.toContain("Brien");
-    expect(out).toContain("[withheld]");
+    // 'O\'Brien Ltd', which no other withheld form matched. A value it writes
+    // no literal for is withheld in that form too.
+    for (const end of [" Ltd", "\u2028Ltd", "\u0007Ltd", "$Ltd"]) {
+      const out = redactEngineText(
+        `compile AQL: Syntax error.\n> 1 | explore { filters { c.name == 'O\\'Brien${end}' } }`,
+        context("{}", [`O'Brien${end}`]),
+        NO_SECRETS,
+      );
+      expect(out).not.toContain("Brien");
+      expect(out).toContain("[withheld]");
+    }
   });
 
   it("finishes an open quoted value before reading a context line", () => {

@@ -519,9 +519,9 @@ still has no answer.
 A load date changes only when a load brought rows (a record type's load
 replaces its table, so it always counts). A load of 0 rows, a chain with
 `skip_load`, a rebuild and a deploy all keep it, so data from a source that
-reads an unchanged copy each night goes behind after 36 hours. Nothing records
-yet that a source confirmed it had no new rows; that would need a mark of its
-own, since a pass with 0 rows does not say why (#985). The catalog job takes the dates
+reads an unchanged copy each night goes behind after 36 hours. Since 0.5.37 a
+resource's step says whether its source answered (`answered`), which Data sources
+reads; these dates do not yet (#985). The catalog job takes the dates
 of the served run whichever commit built it, because a deploy runs that job
 alone before any chain at its commit.
 
@@ -546,6 +546,23 @@ that is always on does not hide a real one. A mistaken mark would hide a broken
 source, so it is a reviewed line in git, and a load says when a frozen source
 brings rows again. An input with no date still warns. The reason stays in git;
 the api answers only the mark.
+
+Data sources tells a source's standing apart in ways that are no fault:
+
+- **Not loaded yet:** no row ever reached a table of it, as dlt's schema in the
+  warehouse says (`loaded: false`), never the run history, which a move to
+  another server leaves behind. Its loads may pass each night.
+- **One-time copy:** `frozen:`, with the day from `copied_on:`.
+- **No new rows since:** its newest good load read nothing at all, and rows last
+  came 36 hours ago or more. A resource that handed dlt an empty page asked and
+  got nothing, so its source is on time.
+- Loading, and loaded without a schedule, as before.
+
+The headline counts the first three neither as late nor as up to date. A source
+that never loaded feeds no dataset, so no dataset's access can decide who sees
+it. It is listed for a signed-in person who may read load history, and no other
+screen, search, lineage or MCP tool names it. A source that did load and feeds
+nothing stays unlisted for everyone.
 
 The dates carry the run they describe. While a newer publish has no catalog job
 behind it (a chain between the two, one whose catalog job failed, a

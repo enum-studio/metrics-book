@@ -66,6 +66,8 @@ returned by target selection against the expectation. A mismatch fails
 A forged or stale stamp cannot move what is served. The stamp only supplies the
 API display and no-flag discovery value, so that first expectation may be refused.
 Missing recorded steps do not block rollback of physically published runs.
+A run that served a saved target counts as one with the run it was built on, so
+rollback goes to the chain before both.
 A malformed intent refuses with `rollback_intent` as a deliberate alarm; a
 recorded live publish clears it.
 

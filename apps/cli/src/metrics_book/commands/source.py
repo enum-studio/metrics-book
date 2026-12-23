@@ -42,8 +42,10 @@ def list_sources(
     first and UTC second), per-day counts including planned loads that did not
     happen, from its first run on (`activity.days`), and `freshness`: `failed`
     when its latest load failed, `late` when nothing loaded since the schedule
-    asked, `loading` when a run is loading it late, `unscheduled` when nothing
-    plans it, else `fresh`. `models` says the same of what was built from the
+    asked, `loading` when a run is loading it late, `never` when no row ever came,
+    `copy` for a one-time copy (`one_time_copy.copied_on` is its day), `quiet` when
+    its loads read nothing (`no_new_rows_since`), `unscheduled` when nothing plans
+    it, else `fresh`. `models` says the same of what was built from the
     loads, whatever the period: `failed`, `waiting` while reports still show an
     earlier build, or `current`; null before the first such run, absent without
     access to load history. Past days are drawn with today's schedule.

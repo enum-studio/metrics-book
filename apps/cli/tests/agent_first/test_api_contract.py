@@ -121,6 +121,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "test_alert",
         "preview_alert",
         "list_alert_recipients",
+        "find_alert_recipient",
         "list_personal_alerts",
         "create_personal_alert",
         "create_team_alert",

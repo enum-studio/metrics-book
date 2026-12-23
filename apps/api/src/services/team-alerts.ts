@@ -159,7 +159,10 @@ const LIST = `with members as materialized (select * from team_alert_people($2::
   select jsonb_build_object('role',t.role,'member_count',t.member_count,'editors',t.editors,'can_edit',t.can_edit) as team,
     coalesce((select jsonb_agg(a.alert order by a.created_at,a.id) from alerts a where a.role=t.role),'[]'::jsonb) as alerts from teams t order by t.role`;
 
-type Deps = Omit<Parameters<typeof createPersonalAlerts>[0], "available"> & {
+type Deps = Omit<
+  Parameters<typeof createPersonalAlerts>[0],
+  "available" | "limiter"
+> & {
   /** The teams the project declares, in its order (declaredTeams). */
   teams: readonly string[];
 };
