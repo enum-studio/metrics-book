@@ -84,8 +84,8 @@ back office test](#the-back-office-test) goes through it.
 label: Purchasing
 description: Order from suppliers and follow what is on its way.
 owner: supply@example.com
-contract: 1
-origin: https://purchasing.example.com
+contract: trial-1
+origin: https://purchasing.example.com     # a deployment may name another (D1)
 service_account: purchasing          # in access/service_accounts.yml, for this app alone
 
 permissions:
@@ -117,7 +117,8 @@ actions: [approve_order]
 records: [product_note]
 links: ["products/[product]"]
 reads:
-  stock:
+    stock:
+    permission: see_orders
     rows: products.product_sku
     metrics: [stock_on_hand, average_daily_units_sold]
     filters: [products.category]
@@ -138,7 +139,6 @@ feeds:
   purchase_orders:
     path: /metrics-book/feeds/purchase_orders
     key: order_id
-    changed: updated_at
     columns:
       order_id: {type: text, description: The order's number.}
       status: {type: text, description: Where the order is., options: [draft, sent, received]}
@@ -178,6 +178,13 @@ address. So:
   the folder.
 - Both folders join the definition digest, so a deploy knows they changed.
 
+**One file, several deployments.** The file names the production origin. A staging stack
+must not frame, sign for or load from that app, so a deployment names its own in
+`APP_ORIGINS`, such as `purchasing=https://purchasing.staging.example.com`, and in
+`CONNECTION_ORIGINS` for a connection. The api checks them at start by the same rules and
+refuses to start on a bad one. The operator sets them beside `PUBLIC_BASE_URL`; no
+project file or screen does.
+
 ## The permission contract
 
 ### D2. Named permissions, in git, held by roles
@@ -207,9 +214,12 @@ without knowing its roles.
 - **Teams and single people** need nothing new. Roles already come from teams,
   sign-in rules and direct assignments, and Access shows where each came from.
 
-**Pausing.** An administrator can pause an app or a connection at once, in Access or with
-`mb`, under their own sign-in and with an audit row. It ends tokens, sends, feeds and work
-for it until somebody resumes it. It can only take away what git gives.
+**Pausing.** A person who manages access can pause an app or a connection at once, in
+Access or with `mb` under an `access:write` login, with an audit row. Resuming is the same
+kind of change, and an agent does neither unless a person tells it to (rule 14). The table
+`paused` holds it, and the token route, live parts, work, feeds and the sender all read
+it. It is in the backups, so a restore does not start a paused app again. Git still says
+what exists: pausing changes no definition.
 
 Cerbos decides. Three resource kinds join the shipped policies: `app` (`open`),
 `app_permission` (`hold`) and `app_service` (`set_work`,
@@ -226,6 +236,8 @@ decides through Cerbos and signs:
 {
   "iss": "https://metrics.example.com",
   "aud": "https://purchasing.example.com",
+  "contract": "trial-1",
+  "use": "app",
   "sub": "the person's stable id",
   "email": "buyer@example.com",
   "name": "Example Buyer",
@@ -310,11 +322,15 @@ confirm: true
   the semantic layer: an order made a minute ago is not in the warehouse yet. Cerbos
   decides the permission. The backend decides whether this person may touch this
   order, with the attributes it is given. This is its own path through the api and the
-  database, chosen by the `app` target. An action with any other target still
-  needs an `entity` and its row check, and one with an app target may not have
-  `reads:`.
+  database, chosen by the `app` target. An action with any other target
+  keeps its `entity` and row check, or says why it has none
+  ([what an action can do](2026-12-23-what-an-action-can-do.md), C1). One with an app target may
+  not have `reads:`.
 - **The permission is the operation's own,** named in the app's file. The action has no
-  `roles:`, so a second action cannot open the same operation to more people.
+  `roles:`, so a second action cannot open the same operation to more people. Cerbos is
+  asked `app_permission: hold` where it is asked `run` for another action. `decide_on` with
+  typed fields and a `policy:` then work as for any action, so "approve up to 1,000" is a
+  rule here too.
 - **Only a person runs one.** A service account is refused.
 - **Checked twice.** At the click, through Cerbos. Again when the send is taken:
   the
@@ -407,14 +423,21 @@ session, so row rules, masks, the audit row and the cache are the page read's ow
 An app that keeps its data to itself cannot answer whether the decision was right.
 A feed is a table the app gives back:
 
-- **One small protocol.** `GET <path>?changed_since=<time>&cursor=<text>` answers
-  `{"contract": 1, "rows": [...], "next_cursor": null}`. A deleted row comes with
-  `"_deleted": true`. The SDK has a helper for it.
+- **One small protocol.** `GET <path>?after=<token>` answers `{"contract": "trial-1",
+  "rows": [...], "after": "<token>", "more": false}`. The token is the app's own, we store the
+  last one and never read it. A time would lose rows: two saved in the same moment, or one
+  that commits late. A deleted row comes with `"_deleted": true`. A decimal is a string, so
+  money never passes through a float. The SDK has a helper for it on a change number.
+- **The whole table again.** Without `after`, the app sends everything, and rows that did not
+  come are removed. The project says how often (`full: weekly` when left out), so a deletion
+  an app forgot to report does not stay.
 - **Always with a credential.** The request carries `SOURCES__PURCHASING__TOKEN` as a
   Bearer token, apart from the signing key. `mb check` refuses a feed whose secret is
   not in `secrets.yml`, and the SDK's helper answers nothing without it.
-- **No pipeline to write.** The chain loads every declared feed with dlt into
-  `raw_<app>`, merged on `key` and read from `changed`. dlt accepts an HTTP session of
+- **An app never holds up the numbers.** Feeds load in a run of their own, before the chain
+  and beside the other loads, with 5 minutes for each app. The chain does not wait for one: it
+  builds from the last good load, and freshness says how old that is.
+- **No pipeline to write.** dlt loads every declared feed into `raw_<app>`, merged on `key`. dlt accepts an HTTP session of
   ours, so the request goes to the declared origin alone, over `https`, to a public
   address, with no redirect, a cap on pages and bytes, and no answer in the logs.
 - **Types are held.** dlt's schema contract freezes the declared columns' types. A
@@ -509,7 +532,8 @@ starts from:
   nobody.
 - **With a token for that one thing.** Opening an app gives its page all the person's
   permissions there. Looking at a page does not: the token holds the permission of that
-  live part alone.
+  live part alone, and its `use` is `part:on_order` and not `app`. A backend cannot ask for
+  numbers with it (D18).
 - **The app's backend must allow our address** to ask from a browser: our exact origin, the
   check a browser makes first, and the `Authorization` header, never a cookie. The SDK does
   it, and `mb apps verify` tests it.
@@ -537,11 +561,11 @@ starts from:
 - **Files, Present and assistants.** A PDF, a CSV, a scheduled message and `get_page` hold the
   governed part and say what is missing. A live answer has no place in a file that is read
   next week. Present shows it, since a person is there.
-- **A service with no app of ours,** such as the shop itself, fills the same columns from a
-  `read` action ([what an action can do](2026-12-23-what-an-action-can-do.md), C1):
-  `{from_action: shop_stock, column: units}`. The action's result is a `table` with a column
-  named as the row's key. It gets the keys on the screen, at most 200, when the person
-  presses Look up. It goes through the queue, so it takes seconds and not milliseconds.
+- **A service with no app of ours,** such as the shop itself, has no live column. A `read`
+  action ([what an action can do](2026-12-23-what-an-action-can-do.md), C1) looks one thing up
+  when the person asks. For a column, its data comes in with a pipeline, or a small app
+  from the starter serves it. A second way to fill the same column was considered and left
+  out.
 
 ### D18. Where the two meet, by scenario
 
@@ -590,7 +614,8 @@ Four questions choose, in this order:
 that came through the browser, or read them as its service account and forget the person's
 row rules. So `POST /api/v1/apps/{name}/reads/{read}` also takes the service account's own
 credential with the person's token beside it. The answer is the person's, with their rows and
-masks, for a declared read alone. Both are needed, the token must be this app's and live, and
+masks, for a declared read alone. Both are needed. The token must be this
+app's, live, and one with `use: app`, the read has a `permission:` the person holds, and
 the audit row names the person and the app. The SDK has it as
 `numbers.for(person).read("stock", keys)`.
 
@@ -788,8 +813,10 @@ orders" and not a diff of YAML.
 
 ### D16. The contract only grows
 
-- **A contract is a trial until two different apps have used it.** A trial may change in any
-  release, with an upgrade note. The rules below hold from then on.
+- **A contract is a trial first, and says so:** `trial-1` in the app's file, the token and
+  every answer. A trial may change in a minor version, with an `mb upgrade` step, as any
+  format does before 1.0 (rule 16). It becomes `1` in a named release, once the maintainers
+  have seen two different apps use it. The rules below hold from then on.
 - `contract` is a whole number. A key, claim or call is never renamed, removed or
   given another meaning inside one. The hello, the token, the operation, the feed and
   the manifest all carry it.
@@ -860,8 +887,8 @@ isolated sender delivers operations and exchanges tokens. `mb apps verify` and `
 call the app from the machine that runs them.
 
 New tables: `app_visit`, `app_work`, one for an assistant's waiting actions, and one
-for a send's row columns, state, results and files. `app_work` joins the backup and
-restore lists. The other three are short-lived and stay out.
+for a send's row columns, state, results and files. `app_work` and `paused` join the
+backup and restore lists. The others are short-lived and stay out.
 
 Texts to change with it: "MCP has no write tool" in the pages decision, and the
 session cookie's name in the auth decision and the threat model.
@@ -869,7 +896,10 @@ session cookie's name in the auth decision and the threat model.
 ## Delivery
 
 Everything lands on one branch, `feature/apps`. Each step is a pull request into
-that branch, reviewed and tested there. `main` is merged into it often. It reaches
+that branch, reviewed and tested there. `main` is merged into it often. A stack that ran the
+branch is thrown away and made again after each merge: a database that has run the branch's
+migrations would skip an older one that comes from `main`. The branch's migrations get new
+numbers and times when it lands. It reaches
 `main` once, after round 2 of [the overview](2026-12-23-apps-actions-parts-overview.md), when
 the maintainer says so.
 
@@ -880,18 +910,18 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 | **A1** | | Handlers that finish in one run, `GET`, action tests, and the actions spec's first part | `stack/runner` sender and action lane, `project/connection_operations.py`, `mb actions test` | the two-process security tests; a handler run against a fake API that answers 200 with an error; the token never reaches a handler, a log or an answer, in any encoding |
 | **A2** | A1 | Create and read without a row, waiting with `again`, results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `reads`; continue takes a new grant and is refused after a call with no answer; nothing of it in a backup |
 | **A3** | A2 | The screens and `mb.sent`; an actions lane of its own | `apps/web` table drawer and HTML app bridge, `sync_worker.py` | web tests; an action is not queued behind a sync |
-| **A4**, **A6** | A1 | The rest of the actions spec's sign-in: own scripts and certificates, then accounts allowed in a browser | the sender, `mb connections`, a migration | in that spec |
+| **A4**, **A6** | A1 | The rest of the actions spec's sign-in: own scripts, then refresh tokens that change | the sender, `mb connections`, a migration | in that spec |
 | **A5** | A2 | Fine rights: values and row columns to Cerbos, a policy for one action, a fresh decision before sending | `services/actions.ts`, `access/`, `mb actions can` | in the actions spec |
 | **B1** | | `apps/`, its checks, owners and policies; pausing; permissions in Access, `policy:` on one once A5 is in; the rule on `sensitive` ones | `schemas`, `checks`, `upgrade`, `access-roles.ts` | one case per refusal; an older project denies and does not fail; a `sensitive` right gained through a role, a team or a sign-in rule |
 | **B2** | B1, P1 of the parts spec | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app, on another port either; a deployed stack refuses `--app`; a popup cannot move the shell in Chrome, Firefox and Safari |
 | **B3** | B2 | `@metrics-book/app`, the starter with a screen and a permission, `mb apps new`, `list`, `show`, `try`, `verify`, `preview` | `packages/app`, `examples/app-starter`, `commands/apps.py` | the starter passes `verify`; pictures at four sizes, light and dark |
 | **7** | A3, B3 | Operations and `mb.action`, with their own path to queue, take and follow a send; the starter gains one | a migration, both tracks | a forged, moved or repeated operation is refused, also after a restart; a role or attribute changed between click and send stops it |
 | **8** | B3 | Reads, `mb.read`, asking for a person, and lineage to the app | page planner, catalog | the same answer as a drawn table; masked unless declared; limits hold; either credential alone, an old token and another app's are refused |
-| **8b** | 8; A3 for Look up | Pages with both: `provides` in tables, tiles and drawings, `views` as blocks, `mb help mixing` | page schema and blocks, the frame | the page draws while the app hangs; a wrong type, key or size; a tagged key is not sent; a token of one live part opens nothing else; what a PDF, a CSV and `get_page` say |
-| **9** | B3 | Feeds; the starter gains one | `jobs/load.py` with dlt and a guarded session | a changed type keeps the last good load; a redirect, a private address and an address that changed after the check are refused; no answer in a log or a dlt table |
+| **8b** | 8 | Pages with both: `provides` in tables, tiles and drawings, `views` as blocks, `mb help mixing` | page schema and blocks, the frame | the page draws while the app hangs; a wrong type, key or size; a tagged key is not sent; a token of one live part opens nothing else; what a PDF, a CSV and `get_page` say |
+| **9** | B3 | Feeds; the starter gains one | `jobs/load.py` with dlt and a guarded session | the chain publishes while every feed hangs; two rows saved at once, a late one and a forgotten deletion all arrive right; a changed type keeps the last good load; a redirect, a private address and an address that changed after the check are refused; no answer in a log or a dlt table |
 | **10** | B3 | Work, people, counts in the navigation | a migration, inbox and delivery services | someone who left sees nothing and is sent nothing; the limits hold across delete and set; one app's account is refused on another |
 | **11** | 7, 10 | Assistants | `apps/api/src/mcp` | nothing runs without the flag, the scope and the press; two presses run it once |
-| **12** | all | One existing app moved in, the three flows of the acceptance, the docs | a project | the acceptance below |
+| **12** | all of round 2 | One existing app moved in, the three flows of the acceptance, the docs | a project | the acceptance below |
 
 Every step except A3 and B3 gets a security review.
 

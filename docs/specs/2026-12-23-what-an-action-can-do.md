@@ -82,7 +82,7 @@ roles: [buyer]
   of categories is the service's own.
 - **An update may meet another's change.** The api reads that value itself, never from
   the browser. The handler gets it beside the new one, and can stop when the service has a third.
-- **Several rows at once:** `rows: 50` lets a person tick up to 50 rows and confirm once.
+- **Several rows at once,** in round 3: `rows: 50` lets a person tick up to 50 rows and confirm once.
   Each row has its own check, audit row and result, and one that fails stops no other.
 
 ### C2. What is ours has it already
@@ -156,6 +156,7 @@ resourcePolicy:
 - **A refusal can say why.** A rule may carry a fixed sentence as its `output`, "Over 1,000
   needs a team lead", and the person sees it. A sentence built from values is refused by
   `mb check`, since it could tell what the person may not see.
+- **An action on an app** asks `app_permission: hold` in place of `run`, then `submit` as here.
 - **The same key works for an app's permission** (`policy:` under it), with the person, their
   assigned values and the app. The rows inside the app are its backend's to decide.
 
@@ -214,11 +215,9 @@ right, never widen it.
 | `query` | a key that must stand in the address | new |
 | `client_credentials` | an id and secret traded for a short token: Shopify, Microsoft, most business systems | new |
 | `jwt` | a token signed with a private key, sent as it is or traded for one: a Google service account, a GitHub App | new |
-| `session` | sign in with a name and password, and use the token or cookie that comes back | new |
 | `refresh_token` | an account somebody allowed once in a browser: accounting, mail, calendars, ad platforms | new, S4 |
-| `client_certificate` | banks and public authorities | new |
-| `aws` | requests signed for AWS and storage that copies it | new |
-| `script` | anything else | new, S2 |
+| `client_certificate` | banks and public authorities. A script cannot do this, since the certificate is part of the connection itself | when a service needs it |
+| `script` | anything else, such as a session from a name and password, or a request signed for AWS | new, S2 |
 
 ```yaml
 # connections/shop.yml
@@ -390,12 +389,12 @@ On Track A of the apps spec, on `feature/apps`. Each gets a security review.
 
 | Step | Needs | What | Proof |
 |---|---|---|---|
-| **A1** | | with the handlers: `uses`, `reads`, `query`, `client_credentials`, `jwt`, `session`, several connections, values with line breaks, `mb connections add`, `test`, `check`, `action.person` | each method against a fake service that checks it; a token on another host; a secret with line breaks through all three providers; no secret or token in an answer, a log or a handler, in any encoding |
+| **A1** | | with the handlers: `uses`, `reads`, `query`, `client_credentials`, `jwt`, several connections, values with line breaks, `mb connections add`, `test`, `check`, `authorize` and a `refresh_token` that stays the same, `action.person` | each method against a fake service that checks it; a token on another host; a secret with line breaks through all three providers; no secret or token in an answer, a log or a handler, in any encoding |
 | **A2** | A1 | with the results: `does`, creating and reading without a row, `within`, `table` results, the api's check of a delete's confirmation | a migration, since a send needs a row's key today; a `read` cannot reach an operation that writes; an unscoped one is refused |
-| **A3** | A2 | with the screens: `current`, `list`, `row`, `options_from`, several rows at once | one row that fails among many; a value changed since it was shown; 50 rows against the limit on waiting sends |
-| **A4** | A1 | `script`, then `client_certificate` and `aws`, and sending a file on | a script sees no other connection's secret and cannot change the host, method or path |
+| **A3** | A2 | with the screens: `current`, `list`, `row`, `options_from` | a value changed since it was shown |
+| **A4** | A1 | `script`, and sending a file on | a script sees no other connection's secret and cannot change the host, method or path |
 | **A5** | A2 | `decide_on`, `policy`, `submit`, the release before sending, `roles: everyone`, `mb actions can`, the decision log | no typed value, column or email in any container's log; a row, a role or a market changed between click and send; a missing column refuses; an action without `policy:` decides as before |
-| **A6** | A1 | `authorize`, `refresh_token` and its table | two runs refreshing at once; a lost answer; a dropped session; a restore; a second environment; no token in a real dump |
+| **A6** | A1 | a `refresh_token` that changes, and its table | two runs refreshing at once; a lost answer; a dropped session; a restore; a second environment; no token in a real dump |
 
 The outbound calls of A1, A4 and A6 are named in `docs/security/agents.md` rule 4 as each
 lands.

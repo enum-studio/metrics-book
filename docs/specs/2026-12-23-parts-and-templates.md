@@ -106,7 +106,7 @@ and every navigation draws that:
 
 ```json
 {
-  "contract": 1,
+  "contract": "trial-1",
   "brand": {"name": "Example Shop", "logo": "/brand/logo.svg", "mark": "/brand/mark.svg"},
   "teams": [{"id": "supply", "label": "Supply"}], "team": "supply",
   "entries": [
@@ -255,7 +255,7 @@ Each part gets one such file, `packages/parts/<part>.yml`:
 
 ```yaml
 part: nav
-contract: 1
+contract: trial-1
 gives: nav.schema.json
 settings: {hide: {type: list, says: Buttons and lists to leave out}}
 templates: [side, top, none]
