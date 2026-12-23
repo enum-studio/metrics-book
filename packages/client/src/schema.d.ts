@@ -5045,6 +5045,7 @@ export interface operations {
             reason:
               | (
                   | "grant_expired"
+                  | "access_changed"
                   | "connection_changed"
                   | "destination_refused"
                   | "destination_unavailable"

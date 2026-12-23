@@ -7,6 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+There is a database migration, which the api applies when it starts.
+
+**Changed**
+
+- Each caller may run 120 declared actions a minute, dry runs included, and have 20 sends to a connection waiting at once. A call with 400 targets counts once, so saving targets and backfilling them with `mb budgets set` work as before. Over a limit the answer is 429 `rate_limited` and says when to try again.
+- A send to a connection leaves only while the person who asked for it is not suspended and still holds the roles they asked with. Otherwise it ends as failed with the reason `access_changed`, and nothing is sent.
 - A target saved after a run that failed, or that only loaded data, waits for the next good run, and the Targets tab says so. The
   save is kept: that run serves it. After a good run a target is still in the plan about two minutes
   after saving. The metric's budget in the API has a new field, `waits_for_run`.
