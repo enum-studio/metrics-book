@@ -15,6 +15,7 @@ import {
   redirectLegacyAccess,
   signInRedirect,
 } from "../http/gate.js";
+import { shellPolicy } from "../http/security-headers.js";
 import { SECTIONS, type Section, type Ui } from "../services/ui.js";
 import {
   inEndedStaticLookup,
@@ -38,6 +39,9 @@ export const INLINE_WAIT_MS = 2_000;
  */
 export type ApiInProcess = (c: Context, path: string) => Promise<Response>;
 
+/** The origins of the project's apps that the person behind a request may open. */
+export type FrameOrigins = (c: Context) => Promise<readonly string[]>;
+
 /**
  * The SPA's screens: the top-level paths of the route table in
  * docs/specs/2026-10-30-phase-8-screens.md, each answered with index.html.
@@ -55,6 +59,7 @@ export const SPA_PATHS: readonly string[] = [
   "/questions/*",
   "/reports/*",
   "/pages/*",
+  "/apps/*",
   "/book/*",
   "/guides",
   "/settings/*",
@@ -72,6 +77,8 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
   "/questions/*": "questions",
   "/reports/*": "reports",
   "/pages/*": "pages",
+  // An app of the project stands in the navigation beside its pages.
+  "/apps/*": "pages",
   "/book/*": "book",
   // The Guides overview lists the core guides, which are pages.
   "/guides": "pages",
@@ -388,8 +395,24 @@ export function spaRoutes(
   modes: readonly [Mode, ...Mode[]],
   ui: Ui,
   api?: ApiInProcess,
+  frames?: FrameOrigins,
 ): Hono {
   const routes = new Hono();
+  /**
+   * What a person's page may frame. Without an answer it frames no app, and
+   * the page opens all the same: nothing else on it rests on an app.
+   */
+  const frameOrigins = async (c: Context): Promise<readonly string[]> => {
+    if (frames === undefined) return [];
+    try {
+      return await frames(c);
+    } catch {
+      logger.warn(
+        "The apps a person may open could not be decided; their page frames none",
+      );
+      return [];
+    }
+  };
   /**
    * The definition of the page a person opens, as the API answers the app's
    * own request for it, or undefined where none can be carried and the app
@@ -482,21 +505,32 @@ export function spaRoutes(
       if (spa.index === null) return c.json({ error: "not_found" }, 404);
       const clean = redirectLegacyAccess(c, "access");
       if (clean !== undefined) return clean;
+      // A window of another site that opened this one, or that an app opened
+      // from its frame, has no hold on it. On the screens alone: a client may
+      // open sign-in and consent in a window it waits for.
+      c.header("Cross-Origin-Opener-Policy", "same-origin");
       // Only a person's document is marked: an anonymous visitor's answers
-      // hold no one's secret, and their HTML is shared and kept.
-      const index =
-        "anonymous" in refused || "ended" in refused
-          ? indexWithTheme(spa.index, undefined, modes)
-          : markOpenedHere(
-              await personIndex(
-                spa.index,
-                refused.person.id,
-                auth.deadlinePool,
-                logger,
-                modes,
-              ),
-              c.req.header("sec-fetch-site"),
-            );
+      // hold no one's secret, and their HTML is shared and kept. For the same
+      // reason only a person's names the apps they may open, and it is
+      // answered no-store below.
+      let index: Uint8Array<ArrayBuffer>;
+      if ("anonymous" in refused || "ended" in refused)
+        index = indexWithTheme(spa.index, undefined, modes);
+      else {
+        const [own, origins] = await Promise.all([
+          personIndex(
+            spa.index,
+            refused.person.id,
+            auth.deadlinePool,
+            logger,
+            modes,
+          ),
+          frameOrigins(c),
+        ]);
+        index = markOpenedHere(own, c.req.header("sec-fetch-site"));
+        if (origins.length > 0)
+          c.header("Content-Security-Policy", shellPolicy(origins));
+      }
       // Only a person's session on a GET of a page: an anonymous visitor's
       // HTML is shared and kept, and a HEAD reads nothing.
       const page =

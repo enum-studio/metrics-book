@@ -82,6 +82,7 @@ def test_core_dbt_names_have_a_warehouse_refusal(tmp_path: Path, name: str) -> N
         "NODE_ENV",
         "ALLOW_DEV_SIGN_IN",
         "TRUSTED_PROXIES",
+        "APP_ORIGINS",
         "DATABASE_ALLOWED_HOSTS",
         "CERBOS_URL",
         "ANFRA_URL",

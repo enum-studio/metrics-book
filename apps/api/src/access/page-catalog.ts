@@ -162,7 +162,10 @@ type ServedEntry =
       badge?: z.infer<typeof metric> | undefined;
       icon?: string | undefined;
     };
-const isServed = (entry: ServedEntry | ProjectAppEntry): entry is ServedEntry =>
+/** Whether a shell entry is one of the core's own, not an app of the project. */
+export const isServed = (
+  entry: ServedEntry | ProjectAppEntry,
+): entry is ServedEntry =>
   typeof entry === "string" || !("app" in entry) || entry.app === "goals";
 const shell = z.strictObject({
   groups: z
@@ -980,8 +983,7 @@ const appColumnType = z.enum([
 const unmask = z.array(appName).min(1).optional();
 /**
  * An app with its own backend, as mb build compiled apps/<name>.yml. Every
- * permission carries its role list, so an empty one is held by nobody. Read
- * and kept; nothing serves an app yet.
+ * permission carries its role list, so an empty one is held by nobody.
  */
 export const projectApp = z
   .strictObject({
@@ -1171,10 +1173,14 @@ const catalog = z
           });
       }
   })
-  // An app of the project is kept under `apps` and left out of the shell:
-  // nothing serves one yet, so no menu, search or export may name it.
+  // An app of the project is kept under `apps` and left out of the shell, so
+  // no menu, search or export reads one as a page. Where shell.yml places it
+  // is kept beside, for the one answer that names it (services/pages.ts).
   .transform((value) => ({
     ...value,
+    ...(value.shell.groups.some(({ pages }) => !pages.every(isServed)) && {
+      placed_apps: value.shell.groups.map(({ pages }) => pages),
+    }),
     shell: {
       ...value.shell,
       groups: value.shell.groups.map((group) => ({
@@ -1243,6 +1249,7 @@ export function familyProblems(
 }
 
 export type PageCatalog = z.infer<typeof catalog>;
+export type ProjectApp = z.infer<typeof projectApp>;
 
 /**
  * What the project's web app serves, read from the catalog: the one place an
@@ -1294,11 +1301,22 @@ export function loadPageCatalog(projectRoot: string): PageCatalog {
 
 /**
  * What the menu and every page are made of, as one digest: it changes with any
- * page file or `shell.yml` change, and names nothing in them.
+ * page file or `shell.yml` change, and with an app of the project or its
+ * origin here, and names nothing in them.
  */
-export const catalogDigest = (catalog: Pick<PageCatalog, "shell" | "pages">) =>
+export const catalogDigest = (
+  catalog: Pick<PageCatalog, "shell" | "pages" | "apps" | "placed_apps">,
+) =>
   createHash("sha256")
-    .update(JSON.stringify([catalog.shell, catalog.pages]))
+    .update(
+      JSON.stringify([
+        catalog.shell,
+        catalog.pages,
+        ...(catalog.apps === undefined
+          ? []
+          : [catalog.apps, catalog.placed_apps ?? null]),
+      ]),
+    )
     .digest("hex");
 
 /**

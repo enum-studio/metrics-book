@@ -6,7 +6,8 @@ person can do there and which roles may. The
 design. This page holds the decisions of the parts that are built.
 
 Built so far: the file, its checks, its policies, the compiled catalog, and
-`mb apps list` and `show`. Nothing serves an app yet.
+`mb apps list` and `show`. In the api: the token, the apps in `/shell`, the page's
+`frame-src` and `APP_ORIGINS`.
 
 ## Decision
 
@@ -40,13 +41,24 @@ Built so far: the file, its checks, its policies, the compiled catalog, and
   frontend, compared as secrets are named. `records` is taken as well as `goals`: a
   feed loads into `raw_<app>`, and `raw_records` holds the published records.
 - **An app shares its origin with no other app and no frontend.** A browser lets pages
-  of one origin read each other. The api will also refuse one on `PUBLIC_BASE_URL`.
+  of one origin read each other. The api refuses to start with one on the host of
+  `PUBLIC_BASE_URL`, on any port, because a browser sends a host's cookies to all of them.
 - **The origin is a public host on the default port.** The sender that will deliver
   operations and read feeds takes nothing else, so a port is refused in git and not
   at the first send.
-- **The api reads the apps and leaves them out of every answer.** `/shell` drops an
-  app's entry as the catalog loads, so no menu, search or export can name an app
-  that does not open.
+- **Only the web app's own shell names an app.** The catalog keeps the entries out of
+  the shell's pages and their places beside, so a search, an export and an assistant
+  still read pages alone. `GET /api/v1/shell` puts them back for a person's own browser
+  session, and only the apps and screens they may open.
+- **Opening needs a permission held, not `open` alone.** A project can narrow
+  `app_permission` with a rule of its own. Someone left with none sees no app.
+- **`APP_ORIGINS` replaces an app's origin where the catalog is loaded.** Everything after
+  reads one origin: the token's audience, the policy, the shell and the version. The
+  operator sets it, and it passes the rules of the file.
+- **One audit row per token, for now.** One per visit needs the table `app_visit`, and a
+  migration. `recordVisit` in `apps/api/src/services/apps.ts` is where it will be asked.
+- **`/apps/*` belongs to the section `pages`.** A section of its own changes the shell's
+  schema, the CLI and the web app together, and has not been needed.
 
 ## Left for a later step
 
@@ -56,7 +68,7 @@ now would be a refusal with no way out.
 
 ## When this stops being right
 
-- When the first app is served: the api must stop dropping the entries, and
-  `mb apps show` must stop saying "not served yet".
+- When the first app opens in the web app: `mb apps show` must stop saying "not served
+  yet".
 - When a permission takes a `policy:` of its own, the schema gains the key.
 - When `contract: 1` is released, `CONTRACTS` in `project/app_files.py` gains it.

@@ -11,6 +11,8 @@ import { expect, it } from "vitest";
 import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test/page-layouts.js";
 import {
   alertCondition,
+  catalogDigest,
+  type PageCatalog,
   alertConditionError,
   layoutDefinition,
   personalAlertConditionError,
@@ -227,7 +229,7 @@ it("keeps the project's apps, and reads a catalog without any as before", () => 
     rmSync(root, { recursive: true, force: true });
   }
 });
-it("leaves an app's entries out of the shell until something serves them", () => {
+it("keeps an app's entries out of the shell's pages, and their places beside", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_apps_shell_"));
   const load = (pages: unknown[]) => {
     writeFileSync(
@@ -238,24 +240,38 @@ it("leaves an app's entries out of the shell until something serves them", () =>
         apps: [app],
       }),
     );
-    return loadPageCatalog(root).shell.groups;
+    return loadPageCatalog(root);
   };
   try {
     mkdirSync(join(root, "catalog"));
-    expect(
-      load([
-        "stock",
-        { app: "purchasing" },
-        { app: "goals" },
-        { app: "purchasing", screen: "orders" },
-        { page: "orders" },
-      ]),
-    ).toEqual([
+    const placed = [
+      "stock",
+      { app: "purchasing" },
+      { app: "goals" },
+      { app: "purchasing", screen: "orders" },
+      { page: "orders" },
+    ];
+    const loaded = load(placed);
+    expect(loaded.shell.groups).toEqual([
       {
         name: "Supply",
         pages: ["stock", { app: "goals" }, { page: "orders" }],
       },
     ]);
+    expect(loaded.placed_apps).toEqual([placed]);
+    expect(load(["stock", { app: "goals" }])).not.toHaveProperty("placed_apps");
+    // A tab asks again when an app, its origin or its place changes.
+    const moved = {
+      ...loaded,
+      apps: [{ ...app, origin: "https://purchasing.staging.example.com" }],
+    };
+    expect(
+      new Set([
+        catalogDigest(loaded),
+        catalogDigest(load(placed.toReversed())),
+        catalogDigest(moved as unknown as PageCatalog),
+      ]).size,
+    ).toBe(3);
     for (const refused of [
       { app: "receiving" },
       { app: "purchasing", screen: "suppliers" },

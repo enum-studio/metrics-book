@@ -56,6 +56,8 @@ An ambiguous name lists only visible candidates.
 | `answer_too_large` | 400 | Lower `limit`, select fewer columns or aggregate. |
 | `api_key_not_allowed` | 400 | Declare `api_key` in the account's `credential_kinds` in git and deploy. |
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
+| `app_changed` | 409 | Read `GET /api/v1/shell` again, then open the app from it: the person or the origin is no longer the one the page was drawn for. |
+| `app_not_found` | 404 | Read the shell for the apps you can open, then use one of them. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
 | `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
 | `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |

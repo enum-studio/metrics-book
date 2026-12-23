@@ -88,6 +88,7 @@ import {
   ANONYMOUS_LIMITS,
   HTTP_TIMEOUTS,
   loadConfig,
+  readAppOrigins,
   readAnfraUrl,
   readCerbosUrl,
   readDatabaseUrl,
@@ -148,6 +149,8 @@ import { createQualityService } from "./services/quality.js";
 import { createQuestions } from "./services/questions.js";
 import { createPageExports } from "./services/page-exports.js";
 import { createPageMarkdown } from "./services/page-markdown.js";
+import { deployedApps } from "./access/app-origins.js";
+import { createApps } from "./services/apps.js";
 import { createPageService } from "./services/pages.js";
 import { createRecordStore } from "./services/record-store.js";
 import { createActionService } from "./services/actions.js";
@@ -287,6 +290,13 @@ try {
   catalog = loadDatasetCatalog(config.projectRoot);
   reports = loadReportCatalog(config.projectRoot);
   pages = loadPageCatalog(config.projectRoot);
+  const apps = deployedApps(
+    pages.apps ?? [],
+    readAppOrigins(process.env),
+    config.publicBaseUrl,
+    config.access.apps.values(),
+  );
+  if (apps.length > 0) pages = { ...pages, apps };
 } catch (error) {
   refuseToStart(error);
 }
@@ -902,6 +912,15 @@ const app = createApp({
   myMetrics,
   alertService,
   pages,
+  ...(pages.apps !== undefined && {
+    apps: createApps({
+      apps: pages.apps,
+      authorizer,
+      audit,
+      pool: limiterPool,
+      sign: (body) => auth.api.signAppToken({ body }),
+    }),
+  }),
   syncReview: sync.review,
   syncRequests: sync.requests,
   pool,

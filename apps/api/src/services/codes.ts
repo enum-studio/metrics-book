@@ -27,6 +27,7 @@ export const NOT_FOUND_CODES = [
   "ops_not_found",
   "question_not_found",
   "map_tile_not_found",
+  "app_not_found",
 ] as const;
 
 export type NotFoundCode = (typeof NOT_FOUND_CODES)[number];
@@ -154,6 +155,12 @@ export const NOT_FOUND_REFUSALS: Record<
     field: "version",
     suggestion:
       "Read GET /api/v1/map-tiles again, then ask for a tile of that version inside its areas.",
+  },
+  app_not_found: {
+    message: "No app by that name is available to you.",
+    field: "app",
+    suggestion:
+      "Read the shell for the apps you can open, then use one of them.",
   },
   ops_not_found: {
     message:
@@ -283,6 +290,7 @@ export const SERVICE_CODES = [
   "demo_disk_low",
   ...NOT_FOUND_CODES,
   "ambiguous_name",
+  "app_changed",
   "answer_too_large",
   "answer_budget_full",
   "answer_over_share",

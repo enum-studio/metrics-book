@@ -105,6 +105,7 @@ export const TAGS: readonly {
       "Pages, reports and their exports, the navigation shell, the street map and the cache version.",
     prefixes: [
       "/pages",
+      "/apps",
       "/reports",
       "/page-exports",
       "/page-export-render",
