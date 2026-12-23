@@ -2,6 +2,7 @@
 type, once its writer commits and has been quiet, and never one per record. A
 save counts as answered once a publish served it, never before."""
 
+import signal
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -15,6 +16,7 @@ from runner_support import GIT_SHA
 from testkit.postgres import Database
 
 from metrics_book_runner import records
+from metrics_book_runner.cli import Stopped
 from metrics_book_runner.jobs import load, records_refresh
 
 Connection = psycopg.Connection[tuple[Any, ...]]
@@ -277,6 +279,40 @@ def test_a_save_is_answered_once_it_is_served(
             "select version, served_version from record_publish_change"
         ).fetchall() == [(4, 4)]
         assert not due(connection)
+
+
+def test_a_save_is_asked_for_again_after_a_restart_stopped_its_run(
+    testkit_postgres: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
+    monkeypatch.setattr(records_refresh, "GAP_SECONDS", 0)
+    budget = "budget_" + uuid4().hex[:8]
+    with (
+        psycopg.connect(testkit_postgres.url("postgres")) as connection,
+        connection.transaction(force_rollback=True),
+    ):
+        fresh(connection)
+        add_type(connection, budget, published=True)
+        serve(connection)
+        save(connection, budget, 1)
+        assert due(connection)
+        # The worker was told to stop while the run built, as a restart does.
+        request = take(connection)
+        step(connection, request.run_id, load.RECORDS_LOAD_STARTED, "ops")
+        loaded(connection, request.run_id, {budget: 1})
+        build(connection, request.run_id, None)
+        stopped = str(Stopped(signal.SIGTERM))
+        records.finish_run(connection, request.run_id, "failed", stopped)
+        assert due(connection)
+        # One that was killed is not: its build may be what the container died
+        # of, and would take the worker down each time it came back.
+        request = take(connection)
+        loaded(connection, request.run_id, {budget: 1})
+        killed = records.STOPPED_MID_RUN
+        records.finish_run(connection, request.run_id, "failed", killed)
+        assert not due(connection)
+        save(connection, budget, 1)
+        assert due(connection)
 
 
 def chain_failed_a_test(connection: Connection) -> None:
