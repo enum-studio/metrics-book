@@ -15,6 +15,9 @@ sections:
     blocks:
       # Split by buttons, with every key of a split and a filter of its own.
       - table:
+          title: A table
+          about:
+            - question: What does this table show?
           rows:
             - dimension: dim_products_base__products.product
               button: Product
@@ -86,6 +89,9 @@ sections:
                 role: group,
               }
       - pivot:
+          title: A pivot
+          about:
+            - question: What does this pivot show?
           hint: The hint of a pivot.
           width: full
           rows: fct_orders_base__orders.channel

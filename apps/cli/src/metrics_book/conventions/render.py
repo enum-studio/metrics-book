@@ -3,6 +3,7 @@ from collections.abc import Mapping
 
 from metrics_book.conventions.load import Loaded
 from metrics_book.conventions.model import FIXED_RULES, RULES
+from metrics_book.quality.templates import listed_sections
 
 
 def _plain(value: object) -> object:
@@ -68,6 +69,22 @@ def render(loaded: Loaded) -> str:
             if rule.id in loaded.off and rule.off_guidance:
                 data["guidance"] = rule.off_guidance
             lines.extend([f"## {rule.id}", "", _quoted(data), ""])
+    documentation = loaded.documentation
+    # Only a project that says something of blocks: the core's own request is in
+    # the agent files, and a file generated before stays current.
+    if "block" in documentation.sections or "block" in documentation.off:
+        lines.extend(
+            [
+                "## Block documentation",
+                "",
+                "What a data block writes under its about:, one key per section "
+                "id. asked is warned about and scored when missing, required is "
+                "refused, and the rest may be written.",
+                "",
+                _quoted(listed_sections(documentation.template("block"))),
+                "",
+            ]
+        )
     lines.extend(
         [
             "## Extra standards",

@@ -333,6 +333,43 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "about": {
+          "description": "The questions this block answers, as a colleague would type them, at most 5. Only question: is asked for; decision: and action: may be written, and a project adds sections of its own under documentation.block in conventions.yml. Search finds the block by them.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {
+              "$ref": "#/properties/about/items/propertyNames"
+            },
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?:[^\\s\\x00-\\x1f\\x7f-\\x9f][^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*)?\\?$(?!\\n)",
+                "patternErrorMessage": "a question is one line that ends with ?",
+                "suggestion": "Write the question a colleague would type, on one line, ending with ?."
+              }
+            },
+            "additionalProperties": {
+              "$ref": "#/properties/about/items/additionalProperties"
+            }
+          },
+          "allOf": [
+            {
+              "contains": { "type": "object", "required": ["question"] },
+              "minContains": 0,
+              "maxContains": 5,
+              "errorMessage": "at most 5 rows of a block hold a question",
+              "suggestion": "Keep the 5 rows that differ most."
+            }
+          ],
+          "examples": [
+            [{ "question": "Why are customers sending things back?" }]
+          ]
+        },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -348,7 +385,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 32,
-          "description": "A small heading above these tiles, which then start a row of their own: a few words, at most 32 characters, on one line. What the tiles mean goes in hint.",
+          "description": "A small heading above these tiles, which the app's frame draws whatever draws the tiles; they then start a row of their own: a few words, at most 32 characters, on one line. What the tiles mean goes in hint.",
           "suggestion": "Shorten the title to a few words, at most 32 characters; put the rest in the block's hint.",
           "examples": ["Scale and usage"]
         },
@@ -514,6 +551,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$(?!\\n)",
+          "patternErrorMessage": "a title is one line of text",
+          "description": "The block's name: a few words, at most 32 characters, on one line. The app's frame draws it as a heading above the block, whatever draws the block, and search and a person's space call the block by it. Leave it out where the section's title already names the block.",
+          "suggestion": "Shorten the title to a few words, at most 32 characters; put the rest in about: or hint:.",
+          "examples": ["Returns by reason"]
+        },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -632,6 +680,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -1171,6 +1221,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "hint": {
           "$ref": "#/properties/hint"
         },
@@ -1320,6 +1372,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1350,6 +1404,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1444,6 +1500,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1557,6 +1615,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1604,6 +1664,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -1910,6 +1972,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -1991,6 +2055,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
@@ -2287,6 +2353,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "title": { "$ref": "#/$defs/trend/properties/title" },
+        "about": { "$ref": "#/$defs/kpi_tiles/properties/about" },
         "hint": { "$ref": "#/properties/hint" },
         "script": {
           "type": "string",

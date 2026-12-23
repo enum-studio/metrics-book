@@ -109,6 +109,10 @@ and add a line under Changes. Do not delete the row.
 | `pages.about_unknown_section` | current |
 | `pages.about_repeated` | current |
 | `pages.about_too_many` | current |
+| `pages.block_about_missing` | current |
+| `pages.block_question_repeated` | current |
+| `pages.block_title_repeated` | current |
+| `pages.block_title_missing` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -1273,6 +1277,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `pages.block_about_missing`, `pages.block_question_repeated`,
+  `pages.block_title_repeated` and `pages.block_title_missing` added for a data
+  block's `title` and `about:`. All warn; `pages.block_about_missing` refuses for
+  a section the project requires. `pages.about_unknown_section` and
+  `pages.about_repeated` also cover a block's `about:`.
 - 2026-12-23: `policy_tags.source_column_undeclared` added. A source column that a
   model reads and no YAML declares carries no tag, and nothing said so.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an

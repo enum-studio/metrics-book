@@ -8,12 +8,12 @@ The key holds typed literals only: section names, `required`, `applies_to` and
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from metrics_book.output import codes
 
-TYPES = ("metric", "dataset", "model", "source", "page")
+TYPES = ("metric", "dataset", "model", "source", "page", "block")
 SECTION_NAME = re.compile(r"[A-Za-z][A-Za-z0-9 '-]{0,59}")
 APPLIES_TO = re.compile(r"[a-z][a-z_]*:[a-z0-9_.]{1,60}")
 SECTION_KEYS = ("name", "required", "applies_to")
@@ -25,8 +25,11 @@ CORE_FILES: Mapping[str, str] = {
     "source": "docs/standards/pipelines.md",
     "dataset": "docs/standards/modeling.md",
     "page": "docs/standards/naming.md",
+    "block": "docs/standards/naming.md",
 }
 CONVENTIONS_FILE = "conventions.yml"
+# The quality check a page has for its blocks, beside its own sections.
+BLOCK_CHECK = "block_about"
 Problem = Callable[..., None]
 Mapper = Callable[[object, str], dict[str, object]]
 
@@ -40,6 +43,9 @@ class Section:
     applies_to: str | tuple[str, ...] | None = None
     share: Literal["columns", "dimensions"] | None = None
     origin: Literal["core", "project"] = "core"
+    # False is "allowed, not asked": shown when written, never warned about or
+    # scored. Only a core section of a block is.
+    asked: bool = True
 
 
 @dataclass(frozen=True)
@@ -61,8 +67,11 @@ def _core(
     share: Literal["columns", "dimensions"] | None = None,
     section_id: str | None = None,
     applies_to: str | tuple[str, ...] | None = None,
+    asked: bool = True,
 ) -> Section:
-    return Section(section_id or slug(name), name, required, applies_to, share)
+    return Section(
+        section_id or slug(name), name, required, applies_to, share, asked=asked
+    )
 
 
 # A model carries the tag of its layer (`layer_tags`), so a section can ask less
@@ -120,6 +129,14 @@ CORE_SECTIONS: Mapping[str, tuple[Section, ...]] = {
         _core("Decision"),
         _core("Action"),
     ),
+    # A data block answers these in its own `about:`. The keys are part of the
+    # page format, so they are always allowed; `documentation.block` decides
+    # what is asked and of which blocks (`block:<kind>`).
+    "block": (
+        _core("Question"),
+        _core("Decision", asked=False),
+        _core("Action", asked=False),
+    ),
 }
 
 
@@ -136,6 +153,9 @@ class Documentation:
         merged: list[Section] = []
         for section in CORE_SECTIONS[type_]:
             if section.name in off:
+                # A block's key stays in the format: off ends only the request.
+                if type_ == "block":
+                    merged.append(replace(section, asked=False))
                 continue
             override = by_name.pop(section.name.casefold(), None)
             merged.append(
@@ -164,6 +184,25 @@ class Documentation:
             for s in self.sections.get("metric", ())
             if s.name.casefold() not in core
         )
+
+
+def listed_sections(template: Template) -> list[dict[str, object]]:
+    """A template's sections as `mb conventions` shows them: whether each is the
+    core's or the project's, where it applies (null is everywhere), whether it is
+    asked for and whether leaving it out is refused."""
+    return [
+        {
+            "id": s.id,
+            "name": s.name,
+            "origin": s.origin,
+            "applies_to": list(s.applies_to)
+            if isinstance(s.applies_to, tuple)
+            else s.applies_to,
+            "asked": s.asked,
+            "required": s.required,
+        }
+        for s in template.sections
+    ]
 
 
 def split_points(points: int, count: int) -> list[int]:
@@ -318,7 +357,8 @@ def parse_documentation(
                     f"{target}.applies_to",
                     applies_to,
                     "A tag such as unit:money, a page's label such as label:sales, a "
-                    "model's layer such as layer:mart, or a list of them.",
+                    "model's layer such as layer:mart, a block's kind such as "
+                    "block:table, or a list of them.",
                     "Write each tag as key:value in lower case.",
                 )
                 applies_to = None

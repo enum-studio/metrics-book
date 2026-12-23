@@ -29,6 +29,7 @@ from metrics_book.semantic_rules.aml import (
 )
 from metrics_book.semantic_rules.apps import check_apps
 from metrics_book.semantic_rules.areas import check_areas
+from metrics_book.semantic_rules.block_about import check_block_about
 from metrics_book.semantic_rules.breakdown_metric import breakdown_metric_warnings
 from metrics_book.semantic_rules.calendar_replay import calendar_replay_warnings
 from metrics_book.semantic_rules.goals import check_goals
@@ -59,6 +60,7 @@ RULE_SETS = (
     check_goals,
     check_pages,
     check_page_about,
+    check_block_about,
     check_areas,
 )
 

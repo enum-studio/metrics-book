@@ -58,8 +58,14 @@ There is a database migration, which the api applies when it starts.
 
 - A model's row preview, its column profile and the details of its dbt tests now follow a policy tag that is written on a dimension and not on the column it reads, as queries already did. A dimension over several columns gives its tags to each. Before, a reader without the tag saw the column's values there. A tag declared on the column was always followed. `mb check` now names each dimension whose tag its column does not declare (`policy_tags.unplaced_dimension`, a warning): declare the tag on the column too, then run `mb tags apply TAG COLUMN --downstream`.
 
+**Added**
+
+- Every data block on a page takes `title` and `about:`, the questions it answers. `mb check` warns about what is missing or repeated (`pages.block_about_missing`, `pages.block_title_missing`, `pages.block_title_repeated`, `pages.block_question_repeated`); it refuses only for a section your project marks `required`.
+- `documentation.block` in `conventions.yml` sets what a block documents, `mb conventions show` lists the sections of every documentation type, and `mb conventions apply` writes a project's block sections into its agent files.
+
 **Changed**
 
+- Page quality scores fall on upgrade until you write the lines: each page gets one more check, the share of its blocks that say what they answer, and a sub page without `about:` is now scored on its blocks.
 - `mb check` names each source column a model reads that no YAML declares. Such a column can carry no policy tag, so a model that showed it under a new name would show its values in full. A read in a filter, in a join condition or through a `select *` of the same model counts too.
 - When the YAML tags a source column that the loaded table does not have, the catalog sync names the column in the job's log and on its step. It gave only a count before.
 - Alertmanager moves from v0.34.1 to v0.35.1. A Slack message refused because Slack is busy is now sent again instead of dropped.

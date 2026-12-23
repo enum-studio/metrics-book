@@ -271,7 +271,9 @@ def command(
     type, over the type's total weight, times the type's share of the project
     (metrics 40, dbt models 25, datasets 20, sources 15 and pages 15 of 115), to
     two decimals. The project score divides by the shares of the types it has. A
-    page is a report: it scores on what its about: answers.
+    page is a report: it scores on what its about: answers and, in one check
+    more, on the share of its data blocks that have every section asked of them.
+    A sub page without about: is scored on its blocks alone, a guide not at all.
     Each gap groups its missing checks by resource, and each check carries the
     refusal fields: code, field, value, rule, suggestion, plus who fixes it
     (git: a pull request; app: a person in the app; measured: fix the data) and

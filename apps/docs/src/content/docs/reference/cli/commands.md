@@ -1990,7 +1990,7 @@ mb conventions reset models.prefixes --dry-run --json
 
 ### `mb conventions show`
 
-List rules, their sources, allowed values, off states and exception counts.
+List rules, their sources, allowed values, off states and exception counts, and the documentation sections of all six types.
 
 **Usage**
 

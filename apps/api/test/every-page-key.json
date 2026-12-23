@@ -270,6 +270,7 @@
         "blocks": [
           {
             "kpi_tiles": {
+              "title": "A kpi tiles",
               "metrics": [
                 {
                   "metric": "number_of_sessions",
@@ -284,6 +285,22 @@
                   }
                 }
               ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this kpi tiles show?"
+                  },
+                  {
+                    "section": "decision",
+                    "name": "Decision",
+                    "origin": "core",
+                    "text": "Which tile to open first."
+                  }
+                ]
+              ],
               "exports": [
                 "present",
                 "markdown",
@@ -295,6 +312,7 @@
           },
           {
             "statement": {
+              "title": "A statement",
               "width": "half",
               "size": "letter",
               "label": "fct_web_analytics_base__daily_sessions.device",
@@ -304,6 +322,16 @@
               ],
               "exports": [
                 "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this statement show?"
+                  }
+                ]
               ]
             }
           },
@@ -665,6 +693,7 @@
           },
           {
             "trend": {
+              "title": "A trend",
               "hint": "The hint of a trend.",
               "width": "half",
               "grain": "month",
@@ -694,6 +723,16 @@
                   ],
                   "label": "Danish sales"
                 }
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this trend show?"
+                  }
+                ]
               ]
             }
           },
@@ -726,6 +765,7 @@
         "blocks": [
           {
             "waterfall": {
+              "title": "A waterfall",
               "hint": "The hint of a waterfall.",
               "width": "full",
               "label": "Units on hand",
@@ -736,6 +776,16 @@
               "completed_days": true,
               "exports": [
                 "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this waterfall show?"
+                  }
+                ]
               ],
               "count": {
                 "metric": "latest_number_of_units_on_hand",
@@ -801,6 +851,7 @@
           },
           {
             "profit_and_loss": {
+              "title": "A profit and loss",
               "hint": "The hint of a statement.",
               "width": "full",
               "grain": "month",
@@ -861,6 +912,16 @@
                   },
                   "total": true
                 }
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this profit and loss show?"
+                  }
+                ]
               ]
             }
           },
@@ -1199,6 +1260,7 @@
         "blocks": [
           {
             "map": {
+              "title": "A map",
               "hint": "The hint of a map.",
               "width": "full",
               "points": "dim_orders_base__shipping_cities.city",
@@ -1234,7 +1296,17 @@
                   "dataset": "ecommerce_sales"
                 },
                 "dataset": "ecommerce_sales"
-              }
+              },
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this map show?"
+                  }
+                ]
+              ]
             }
           },
           {
@@ -1332,6 +1404,7 @@
           },
           {
             "custom": {
+              "title": "A custom",
               "hint": "The hint of a script's block.",
               "script": "every_key",
               "datasets": [
@@ -1375,6 +1448,16 @@
               ],
               "exports": [
                 "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this custom show?"
+                  }
+                ]
               ],
               "code": {
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
@@ -1656,6 +1739,7 @@
         "blocks": [
           {
             "table": {
+              "title": "A table",
               "rows": "dim_products_base__products.product",
               "dataset": "ecommerce_sales",
               "columns": [
@@ -1664,6 +1748,16 @@
                   "dataset": "ecommerce_sales",
                   "follows_period": true
                 }
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this table show?"
+                  }
+                ]
               ],
               "exports": [
                 "present",
@@ -1859,6 +1953,7 @@
           },
           {
             "pivot": {
+              "title": "A pivot",
               "hint": "The hint of a pivot.",
               "width": "full",
               "rows": "fct_orders_base__orders.channel",
@@ -1875,6 +1970,16 @@
               "csv": true,
               "exports": [
                 "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this pivot show?"
+                  }
+                ]
               ]
             }
           },
@@ -2341,6 +2446,7 @@
           },
           {
             "bridge": {
+              "title": "A bridge",
               "metric": {
                 "metric": "total_net_sales_excl_vat",
                 "dataset": "ecommerce_sales"
@@ -2348,6 +2454,16 @@
               "width": "half",
               "exports": [
                 "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this bridge show?"
+                  }
+                ]
               ]
             }
           },
@@ -2373,6 +2489,7 @@
           },
           {
             "drivers": {
+              "title": "A drivers",
               "metric": {
                 "metric": "total_net_sales_before_refunds_excl_vat",
                 "dataset": "ecommerce_sales"
@@ -2380,6 +2497,16 @@
               "width": "half",
               "exports": [
                 "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this drivers show?"
+                  }
+                ]
               ]
             }
           },
@@ -2463,6 +2590,7 @@
           },
           {
             "metric_card": {
+              "title": "A metric card",
               "metric": {
                 "metric": "number_of_orders",
                 "dataset": "ecommerce_sales"
@@ -2471,6 +2599,16 @@
               "width": "half",
               "exports": [
                 "present"
+              ],
+              "about": [
+                [
+                  {
+                    "section": "question",
+                    "name": "Question",
+                    "origin": "core",
+                    "text": "What does this metric card show?"
+                  }
+                ]
               ]
             }
           },
