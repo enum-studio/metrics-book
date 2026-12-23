@@ -271,8 +271,8 @@ def nav_findings(
     errors: Sequence[str] = (),
     core_errors: Sequence[str] = (),
 ) -> list[Measurement]:
-    """Every finding of one shot. thrown,
-    errors and core_errors are redacted lines: what was thrown and not caught,
+    """Every finding of one shot. thrown, errors and core_errors are redacted
+    lines: what was thrown and not caught,
     what the drawing logged and what the app logged."""
     found: list[Measurement] = []
     own = shot.template is not None and nav.get("drawn") == "own"
@@ -383,7 +383,9 @@ def _unmeasured(shot: Shot, field: str, value: str, what: str) -> Measurement:
         field,
         value,
         f"{field} {what}.",
-        "Run mb shell preview again with one --size; if it repeats, look for a "
+        "The renderer is at fault, not the drawing: report it with measurements.json."
+        if value == NOT_TOUCH
+        else "Run mb shell preview again with one --size; if it repeats, look for a "
         "script that takes long to draw.",
         PROJECT,
     )

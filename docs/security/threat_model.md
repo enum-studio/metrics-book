@@ -7952,7 +7952,9 @@ guard in Phase 7.
   before a finding quotes one; an address is a name there, so its path is kept.
   **Whose line it is.** The browser's own "Failed to load resource" has no argument, which
   a call to the console always has, so no script can log it. In this run it counts as the
-  core's: a drawing's frame may load nothing, so the app asked.
+  core's. A drawing's frame may load only `data:` images and fonts, the brand's fonts and
+  a pinned font's folder; a failure of one of those is listed as the core's too, so it
+  informs and does not refuse.
   Tests: `nav_preview_security_test.py`, `report-preview_security_test.ts`.
 
 - Model row previews are collected in the build lane, bound to both the

@@ -192,7 +192,11 @@ def test_a_kit_preview_reads_the_nearest_parent_alone(browser: Browser) -> None:
 
 def test_an_entry_whose_first_key_was_lost_is_tried_again(browser: Browser) -> None:
     # As when a screen that came late took the focus at that moment.
-    once = "if (!window.lost) { window.lost = true; event.preventDefault(); }"
+    # Enter alone: the walk before it presses Tab, which must not use this up.
+    once = (
+        "if (event.key === 'Enter' && !window.lost) "
+        "{ window.lost = true; event.preventDefault(); }"
+    )
     lost = DRAWN.replace(FAINT, f'{FAINT} onkeydown="{once}"')
     assert lost != DRAWN
     facts, codes = shot_of(browser, lost)

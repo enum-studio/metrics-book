@@ -2020,8 +2020,8 @@ def render_page(
                     and line.startswith("Failed to load resource")
                 ):
                     # The browser's own words, which no script can log: a call
-                    # always has an argument. The frame of a drawing may load
-                    # nothing, so the app asked.
+                    # always has an argument. A drawing's frame loads only images
+                    # and fonts, so a failure there informs as the app's do.
                     main_console.append(line)
                 elif proof is None:
                     console.append(line)
