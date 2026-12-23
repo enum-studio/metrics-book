@@ -64,6 +64,39 @@ const trend = (
 });
 
 describe("planPage", () => {
+  // Rent and sales by days they reach through different facts: anfra answers
+  // the second wrong in one query (shared-lists.ts).
+  const apart = (asks: readonly ScalarAsk[]) =>
+    ["rent", "sales"].map((each) =>
+      asks.filter(({ metric }) => metric.startsWith(each)),
+    );
+
+  it("keeps figures apart that anfra cannot answer in one query", () => {
+    const asks = [
+      scalar("a", 0, "rent"),
+      scalar("b", 1, "sales"),
+      scalar("b", 1, "sales", prior),
+      scalar("c", 2, "rent_per_shop"),
+    ];
+    const plan = planPage(asks, { ...open, apart });
+    expect(
+      plan.map(({ parts }) => parts.map(({ part }) => part)),
+    ).toStrictEqual([
+      [`rent:${current.start}`, `rent_per_shop:${current.start}`],
+      [`sales:${current.start}`, `sales:${prior.start}`],
+    ]);
+    expect(planPage(asks, open)).toHaveLength(1);
+  });
+
+  it("does not count the split toward the page's limit", () => {
+    const asks = [scalar("a", 0, "rent"), scalar("b", 1, "sales")];
+    expect(planPage(asks, { ...open, apart, maxQueries: 1 })).toHaveLength(2);
+    // What the author wrote still counts.
+    expect(() =>
+      planPage([...asks, series], { ...open, apart, maxQueries: 1 }),
+    ).toThrow(ServiceError);
+  });
+
   it("runs a lone scalar as the exact query its block runs today", () => {
     const [query] = planPage([scalar("tiles", 0, "number_of_orders")], open);
     expect(query?.aql).toBe(

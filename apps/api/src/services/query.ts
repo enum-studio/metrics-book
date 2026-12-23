@@ -150,7 +150,20 @@ export {
   type RefusalDetail,
 } from "./service-error.js";
 import { invalidName, sha256 } from "./audit-name.js";
-import { createDatasetJoins, type JoinState } from "./dataset-joins.js";
+import {
+  createDatasetJoins,
+  type DatasetJoins,
+  type JoinState,
+} from "./dataset-joins.js";
+import {
+  listGroups,
+  listWays,
+  measureConditions,
+  modelsNamed,
+  narrowedBy,
+  sharedLists,
+  type SharedLists,
+} from "./shared-lists.js";
 import {
   isOneDatasetsDimension,
   type NodeAttrs,
@@ -409,6 +422,17 @@ export interface QueryService {
     signal: AbortSignal,
   ): Promise<
     { metric: string; field: string; named: boolean; hidden: boolean }[]
+  >;
+  /**
+   * Sorts measures of one dataset into the groups anfra answers right in one
+   * query under filters on `fields` (shared-lists.ts). A measure whose joins
+   * cannot be read is a group of its own.
+   */
+  measureGroups?(
+    dataset: string,
+    signal: AbortSignal,
+  ): Promise<
+    (measures: readonly string[], fields: readonly string[]) => string[][]
   >;
   /**
    * Whether this reader may see a dataset metric's own value, decided as a
@@ -1142,6 +1166,15 @@ function scanWarningText(text: string) {
     measures: measureRanges
       .map(([start, end]) => source.slice(start, end).trim())
       .filter(Boolean),
+    /** The same as written, with the names in quotes that `source` blanks. */
+    measureTexts: measureRanges
+      .map(([start, end]) => text.slice(start, end).trim())
+      .filter(Boolean),
+    /** Everything but the measures. */
+    around: measureRanges.reduceRight(
+      (rest, [start, end]) => rest.slice(0, start) + rest.slice(end),
+      source,
+    ),
   };
 }
 
@@ -1431,6 +1464,31 @@ export function metricLeaves(
   relationships: JoinState[],
   uncatalogued: UncataloguedJoinState[] = [],
 ): ReachLeaf[] | undefined {
+  const read = readLeaves(definition, metric, relationships, uncatalogued);
+  return read.unknown ? undefined : read.leaves;
+}
+
+/**
+ * The leaves with the joins that are on for each, also of a metric that changes
+ * its filters in a way `metricLeaves` does not model, such as a running total:
+ * that switches no join. Undefined where a join it switches cannot be read.
+ */
+export function metricJoins(
+  definition: ShowDataset,
+  metric: string,
+  relationships: JoinState[],
+  uncatalogued: UncataloguedJoinState[] = [],
+): ReachLeaf[] | undefined {
+  const read = readLeaves(definition, metric, relationships, uncatalogued);
+  return read.joinsUnknown ? undefined : read.leaves;
+}
+
+function readLeaves(
+  definition: ShowDataset,
+  metric: string,
+  relationships: JoinState[],
+  uncatalogued: UncataloguedJoinState[],
+) {
   const definitions = new Map([
     ...(definition.metrics ?? []).map(
       (field) => [field.name, field.definition] as const,
@@ -1476,6 +1534,8 @@ export function metricLeaves(
   /** Leaves found so far, which a walk under way records for its word. */
   let recording: Map<string, ReachLeaf> | undefined;
   let unknown = false as boolean;
+  /** A join it switches, or part of its text, cannot be read. */
+  let joinsUnknown = false as boolean;
   const tokensOf = (text: string) => {
     const { source, literals } = scanWarningText(text);
     // A join's name and direction are written in quotes, which the scan
@@ -1551,7 +1611,7 @@ export function metricLeaves(
     for (const [start, end] of argumentRanges) {
       const after = switched(tokens, start, end, next);
       if (after) next = after;
-      else unknown = true;
+      else unknown = joinsUnknown = true;
     }
     return next;
   };
@@ -1624,7 +1684,7 @@ export function metricLeaves(
       return;
     }
     if (visiting.has(word)) {
-      unknown = true;
+      unknown = joinsUnknown = true;
       return;
     }
     const key = `${word}\0${contextKey(context)}`;
@@ -1708,7 +1768,7 @@ export function metricLeaves(
       const name = tokens[from] ?? "";
       const close = closing(tokens, from + 1);
       if (tokens[from + 1] !== "(" || close + 1 !== to) {
-        unknown = true;
+        unknown = joinsUnknown = true;
         continue;
       }
       if (UNMODELLED_CONTEXT.has(name)) unknown = true;
@@ -1742,7 +1802,74 @@ export function metricLeaves(
     uncatalogued,
     condition: false,
   });
-  return unknown ? undefined : [...leaves.values()];
+  return { leaves: [...leaves.values()], unknown, joinsUnknown };
+}
+
+/** The name `measureJoins` gives a measure while it reads it: none a project can write. */
+const ASKED_MEASURE = "measure as asked";
+
+/**
+ * `metricJoins` of a measure as a query writes it: a metric's name, or an
+ * expression such as `metric | where(...)`.
+ */
+export const measureJoins = (
+  definition: ShowDataset,
+  measure: string,
+  joins: Pick<DatasetJoins, "value" | "uncatalogued">,
+): ReachLeaf[] | undefined =>
+  joins.value === undefined
+    ? undefined
+    : metricJoins(
+        {
+          ...definition,
+          metrics: [
+            ...(definition.metrics ?? []),
+            {
+              name: ASKED_MEASURE,
+              definition: measure,
+              fqn: ASKED_MEASURE,
+              role: "measure",
+              type: "number",
+              hidden: true,
+            },
+          ],
+        },
+        ASKED_MEASURE,
+        joins.value,
+        joins.uncatalogued,
+      );
+
+/** A measure without the alias a query gives it. */
+const unaliased = (measure: string) => measure.replace(/^\w+\s*:\s*/, "");
+
+/**
+ * What anfra would answer wrong because two measures of this query count the
+ * same thing by different joins (shared-lists.ts). `fields` are those the
+ * query is narrowed by beside its text: its structured filters and row rules.
+ */
+export function queryLists(
+  definition: ShowDataset,
+  joins: Pick<DatasetJoins, "value" | "uncatalogued">,
+  aql: string,
+  fields: readonly string[],
+): SharedLists {
+  if (aql.length > WARNING_PLAN_MAX_CHARS)
+    return { kind: "unread", measures: [] };
+  const { measureTexts, around, explores } = scanWarningText(aql);
+  const measures = [...new Set(measureTexts.map(unaliased))];
+  if (measures.length === 0) return undefined;
+  const models = new Set(definition.models?.map(({ name }) => name));
+  const sources = modelsNamed(
+    [around, ...fields, ...measures.flatMap(measureConditions)],
+    models,
+  );
+  const found = sharedLists(measures, (measure) =>
+    listWays(measureJoins(definition, measure, joins), sources),
+  );
+  // Which of several explores each measure is in is not read here.
+  return found?.kind === "apart" && explores > 1
+    ? { kind: "unread", measures }
+    : found;
 }
 
 /**
@@ -2871,6 +2998,29 @@ export function createQueryService(deps: QueryDeps): QueryService {
       definitionsSeen += 1;
       definitionSql.clear();
     },
+    async measureGroups(dataset, signal) {
+      const joins = datasetJoins.read(dataset);
+      const [{ definition }] = await Promise.all([
+        governedMetricNames(dataset, signal),
+        untilAborted(joins.done, signal),
+      ]);
+      const models = new Set(definition?.models?.map(({ name }) => name));
+      return (measures, fields) => {
+        const distinct = [...new Set(measures)];
+        const sources = modelsNamed(
+          [...fields, ...distinct.flatMap(measureConditions)],
+          models,
+        );
+        return listGroups(
+          distinct,
+          (measure) =>
+            definition === undefined
+              ? undefined
+              : listWays(measureJoins(definition, measure, joins), sources),
+          "apart",
+        );
+      };
+    },
     async fieldsMissed(principal, dataset, metrics, fields, signal) {
       if (metrics.length === 0 || fields.length === 0) return [];
       const relationships = datasetJoins.read(dataset);
@@ -3602,6 +3752,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
           // The native functions the dataset's own definitions name through a
           // passthrough, read with them below; none until they are read.
           let governedNatives: ReadonlySet<string> = new Set();
+          /** Measures whose joins nobody could read, beside others (queryLists). */
+          let listsUnread: readonly string[] | undefined;
           // Every plan of every project: no function that reads more than its
           // arguments, beyond what the dataset's definitions name (second
           // wall).
@@ -3787,6 +3939,21 @@ export function createQueryService(deps: QueryDeps): QueryService {
               );
               deadline.throwIfAborted();
               governedNatives = datasetPassthroughNatives(definition);
+              // For every caller, before a kept answer is looked up: measures
+              // that anfra would answer wrong beside each other.
+              if (definition !== undefined) {
+                const joins = datasetJoins.read(dataset, share?.sync);
+                await untilAborted(joins.done, deadline);
+                const lists = queryLists(
+                  definition,
+                  joins,
+                  aql,
+                  narrowedBy(input, rules),
+                );
+                if (lists?.kind === "mixed") throw measureCountsTwoWays(lists);
+                if (lists?.kind === "apart") throw measuresApart(lists.groups);
+                if (lists?.kind === "unread") listsUnread = lists.measures;
+              }
               // A definition naming a native that reads beyond its arguments
               // is refused before anfra runs it, not after: proved like a
               // caller's passthrough. So is every plan of a dataset whose
@@ -4642,6 +4809,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     share?.sync,
                   )),
                 );
+              if (listsUnread !== undefined)
+                warnings.push(
+                  notChecked(
+                    `Whether these measures may be asked together could not be checked: ${listsUnread.length > 0 ? listsUnread.join(", ") : "this query is too long to read"}. Measures that count the same thing by different joins answer wrong beside each other; ask for each in a query of its own to be sure.`,
+                  ),
+                );
               const build = () => ({
                 ...first,
                 ...(stored.id !== null &&
@@ -5011,6 +5184,40 @@ const rowScopedRaising = (found: RowScopedExpression) =>
       rule: "While a row rule applies to you on a dataset, caller AQL and the code of query input may hold only field and metric references, literals, comparisons, and, or, not, in, is, between, like and ilike with a string literal pattern holding no backslash, the pipe, and the functions count, count_distinct, sum, avg, min, max, the date grains, where, of_all, relative_period, interval (up to 1000 years in all), with_relationships, dimensionalize, exclude_grains, case and coalesce. A structured filter may use a comparison or a pattern operator whose values hold no backslash. A number has at most six decimal places and 19 digits, and a quoted text ends on its own line. Arithmetic, casts, comments, matches and regular expressions, other operator words and other functions are refused: the warehouse may evaluate them on rows outside your rules, and an error would answer for those rows.",
       suggestion:
         "Use a governed metric or dimension that computes the value, or filter with plain comparisons on fields; a computation belongs in a definition in git.",
+    },
+  );
+
+const LISTS_RULE =
+  "Two measures of one query do not count the same thing, such as days or shops, by different joins under a filter or breakdown: the query engine works out once which of them are left, by the first measure's joins, and would answer the second from that.";
+
+/** Measures that answer right only in queries of their own (shared-lists.ts). */
+const measuresApart = (groups: readonly (readonly string[])[]) =>
+  new ServiceError(
+    400,
+    "measures_not_together",
+    "These measures cannot be answered right in one query: they count the same thing by different joins.",
+    undefined,
+    {
+      field: "aql",
+      value: groups.map((group) => group.join(", ")).join(" | "),
+      rule: LISTS_RULE,
+      suggestion: `Send ${String(groups.length)} queries with the same filters and breakdowns, and join their rows yourself: ${groups.map((group, at) => `(${String(at + 1)}) ${group.join(", ")}`).join("; ")}.`,
+    },
+  );
+
+/** A measure no query answers right under this filter (shared-lists.ts). */
+const measureCountsTwoWays = (found: { measure: string; model: string }) =>
+  new ServiceError(
+    400,
+    "measure_counts_two_ways",
+    `${found.measure} cannot be answered right under this filter or breakdown: its parts count ${found.model} by different joins.`,
+    undefined,
+    {
+      field: "aql",
+      value: found.measure,
+      rule: LISTS_RULE,
+      suggestion:
+        "Ask for the metrics it is built from, each in a query of its own, and combine them yourself, or leave out the filter or breakdown that goes through those joins.",
     },
   );
 

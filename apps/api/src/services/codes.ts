@@ -334,6 +334,8 @@ export const SERVICE_CODES = [
   "row_scoped_passthrough",
   "row_scoped_expression",
   "passthrough_not_allowed",
+  "measures_not_together",
+  "measure_counts_two_ways",
   "masked_field_use",
   "stored_result_masking_changed",
   "reserved_source_check",

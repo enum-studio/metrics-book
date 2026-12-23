@@ -1,3 +1,4 @@
+import { narrowedBy } from "./shared-lists.js";
 import { z } from "zod";
 import {
   pageFilters,
@@ -39,6 +40,7 @@ import {
 } from "./page-asks.js";
 import {
   partAnswer,
+  type PageAsk,
   planPage,
   type OwnAsk,
   type PlannedQuery,
@@ -345,6 +347,7 @@ type Deps = {
     | "weekStarts"
     | "metricWithholding"
     | "fieldsMissed"
+    | "measureGroups"
   >;
   datasets: Pick<
     DatasetCatalog,
@@ -413,7 +416,60 @@ const UNAPPLIED_WAIT_MS = 2_000;
 /** A KPI tile's weekly points, drawn and never written. */
 const SPARK_PART = /:(?:spark|previous_spark)$/u;
 
+/** How long a plan waits to learn which figures may share a query. */
+const GROUPS_WAIT_MS = 5_000;
+
 export function createPageRead(deps: Deps) {
+  /**
+   * The plan's `apart`: figures that count the same thing by different joins
+   * read in queries of their own, as they do where nobody can tell. Only a
+   * dataset the page asks two figures of is looked up.
+   */
+  async function measuresKeptApart(
+    asks: readonly PageAsk[],
+  ): Promise<Pick<Parameters<typeof planPage>[1], "apart">> {
+    const read = deps.queries.measureGroups;
+    if (read === undefined) return {};
+    const asked = new Map<string, Set<string>>();
+    for (const ask of asks)
+      if (ask.kind === "scalar")
+        asked.set(
+          ask.dataset,
+          (asked.get(ask.dataset) ?? new Set()).add(ask.metric),
+        );
+    const signal = AbortSignal.timeout(GROUPS_WAIT_MS);
+    const groupings = new Map(
+      await Promise.all(
+        [...asked]
+          .filter(([, metrics]) => metrics.size > 1)
+          .map(
+            async ([dataset]) =>
+              [
+                dataset,
+                await read(dataset, signal).catch(
+                  () => (measures: readonly string[]) =>
+                    [...new Set(measures)].map((each) => [each]),
+                ),
+              ] as const,
+          ),
+      ),
+    );
+    return {
+      apart: (group) => {
+        const [first] = group;
+        const grouping = first && groupings.get(first.dataset);
+        if (!first || !grouping) return [[...group]];
+        return grouping(
+          group.map((ask) => ask.metric),
+          [
+            first.date,
+            ...narrowedBy(first.input, deps.datasets.rowRules?.(first.dataset)),
+          ],
+        ).map((metrics) => group.filter((ask) => metrics.includes(ask.metric)));
+      },
+    };
+  }
+
   /** Decides the page as reading it does, then plans its queries. */
   async function prepare(
     principal: Principal,
@@ -531,6 +587,7 @@ export function createPageRead(deps: Deps) {
       principal.page_export === undefined;
     const scope = principal.page_export;
     const plan = planPage(asks, {
+      ...(await measuresKeptApart(asks)),
       ...(scope && {
         waterfall: waterfallExportPlan(scope, [
           filters.range,

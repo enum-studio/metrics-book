@@ -181,6 +181,12 @@ A refusal carries a `code`, the `field`, the `rule` and a `suggestion`.
 - `unrelated_dimensions`: the dimensions share no relationship, such as
   `fct_orders_base__returns.return_reason` with
   `fct_orders_base__order_costs.order_cost_type`. Query each separately.
+- `measures_not_together`: these measures count the same thing, such as days or
+  shops, by different joins, and one query would answer some of them wrong. Send
+  the queries `suggestion` lists, with the same filters and breakdowns, and join
+  their rows yourself.
+- `measure_counts_two_ways`: one measure is built from two such parts. Ask for
+  the metrics it is built from, each in a query of its own, and combine them.
 - `masked_field_filter`: a policy tag hides this field from you, so you cannot
   filter on it. Remove the filter.
 - `masked_field_use`: select a masked field as a plain column, or use an

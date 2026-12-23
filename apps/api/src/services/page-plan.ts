@@ -125,7 +125,8 @@ const scalarAql = (ask: ScalarAsk) =>
  * into one explore, each period a measure filtered to its own dates inside
  * the span of them all. On a row-ruled dataset the row-plan proof accepts
  * only a plain filtered select, so scalars merge there only within one
- * period. Asks of the first screen never merge with later ones. Every other
+ * period. Two that count the same thing by different joins never merge
+ * (`options.apart`). Asks of the first screen never merge with later ones. Every other
  * ask is its own query. Queries come out top of the page first.
  *
  * The bound holds the page read whole. A read that leaves the tiles'
@@ -141,15 +142,18 @@ export function planPage(
     deferKpiComparisons?: boolean;
   },
 ): PlannedQuery[] {
-  const whole = mergedQueries(asks, options);
+  // The bound is on what the page asks, which its author can change: queries
+  // that only split because anfra cannot share them do not count.
+  const whole = mergedQueries(asks, { ...options, apart: undefined });
   const max = options.maxQueries ?? MAX_PAGE_QUERIES;
   if (whole.length > max) throw tooManyQueries(whole, max);
-  return options.deferKpiComparisons === true
-    ? mergedQueries(
-        asks.filter((ask) => ask.kind !== "own" || !ask.onKpiInspection),
-        options,
-      )
-    : whole;
+  const read =
+    options.deferKpiComparisons === true
+      ? asks.filter((ask) => ask.kind !== "own" || !ask.onKpiInspection)
+      : asks;
+  return read === asks && options.apart === undefined
+    ? whole
+    : mergedQueries(read, options);
 }
 
 type PlanOptions = {
@@ -157,6 +161,11 @@ type PlanOptions = {
   firstScreen?: number;
   /** A waterfall sharing a dataset can need a different date pin from other blocks. */
   waterfall?: (ask: ScalarAsk) => boolean;
+  /**
+   * The asks of one merge in groups that anfra answers right together
+   * (shared-lists.ts), each group a query of its own. Without it all merge.
+   */
+  apart?: ((asks: readonly ScalarAsk[]) => ScalarAsk[][]) | undefined;
 };
 
 /** The queries that answer every ask, merged where one answers several exactly. */
@@ -227,7 +236,8 @@ function mergedQueries(
   for (const group of groups.values()) {
     const first = group[0];
     if (!first || !options.waterfall?.(first)) {
-      planned.push(scalarQuery(group, options.ruled));
+      for (const together of options.apart?.(group) ?? [group])
+        planned.push(scalarQuery(together, options.ruled));
       continue;
     }
     // One query for the visible measures sharing a block, field, range and
