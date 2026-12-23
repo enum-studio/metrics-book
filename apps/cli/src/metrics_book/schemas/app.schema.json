@@ -73,7 +73,8 @@
               "type": "string",
               "pattern": "^[a-z][a-z0-9_]*$",
               "patternErrorMessage": "a role is named in snake_case, like finance_viewer"
-            }
+            },
+            "suggestion": "Write a list, like [buyer]."
           },
           "writes": {
             "type": "boolean",
@@ -83,7 +84,8 @@
             "type": "boolean",
             "description": "Whether it shows what most colleagues should not see."
           }
-        }
+        },
+        "suggestion": "Write it as {label: what a person can do, roles: [buyer]}."
       },
       "minProperties": 1,
       "errorMessage": "permissions names at least one thing a person can do in the app",
@@ -96,7 +98,8 @@
       "items": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$"
-      }
+      },
+      "suggestion": "Write a list, like [markets]."
     },
     "screens": {
       "type": "object",
@@ -123,7 +126,8 @@
           "permission": {
             "$ref": "#/$defs/name"
           }
-        }
+        },
+        "suggestion": "Write it as {label: Orders, path: /orders, permission: see_orders}."
       },
       "minProperties": 1,
       "errorMessage": "screens names at least one screen of the app",
@@ -155,9 +159,11 @@
             "minItems": 1,
             "items": {
               "$ref": "#/$defs/name"
-            }
+            },
+            "suggestion": "Write a list of policy tags, like [personal]."
           }
-        }
+        },
+        "suggestion": "Write it as {path: '/orders/{key}', permission: see_orders}."
       },
       "description": "What a page or another app may open here, by name."
     },
@@ -180,7 +186,8 @@
           "permission": {
             "$ref": "#/$defs/name"
           }
-        }
+        },
+        "suggestion": "Write it as {path: /api/receive, object: order, permission: edit_orders}."
       },
       "description": "What the app's backend accepts from an action."
     },
@@ -191,7 +198,8 @@
       "items": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$"
-      }
+      },
+      "suggestion": "Write a list of action names, like [approve_order]."
     },
     "records": {
       "description": "The record types in records/ the app's page may read.",
@@ -200,7 +208,8 @@
       "items": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$"
-      }
+      },
+      "suggestion": "Write a list of record types, like [supplier_note]."
     },
     "links": {
       "description": "The pages under pages/ the app's page may open.",
@@ -208,8 +217,10 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "minLength": 1
-      }
+        "minLength": 1,
+        "suggestion": "Write a page's path under pages/, like products/overview."
+      },
+      "suggestion": "Write a list of pages, like [products/overview]."
     },
     "reads": {
       "type": "object",
@@ -234,8 +245,10 @@
             "minItems": 1,
             "items": {
               "type": "string",
-              "minLength": 1
-            }
+              "minLength": 1,
+              "suggestion": "Write dataset.metric, like sales.net_sales, or a metric's name alone."
+            },
+            "suggestion": "Write a list, like [sales.net_sales]."
           },
           "filters": {
             "description": "The dimensions the app may filter by.",
@@ -243,7 +256,8 @@
             "uniqueItems": true,
             "items": {
               "$ref": "#/$defs/field"
-            }
+            },
+            "suggestion": "Write a list of model.field, like [products.product_sku]."
           },
           "unmask": {
             "description": "Policy tags whose columns may leave for the app unmasked, for a person who may see them. Without it a tagged column is refused as a key or a filter.",
@@ -252,9 +266,11 @@
             "minItems": 1,
             "items": {
               "$ref": "#/$defs/name"
-            }
+            },
+            "suggestion": "Write a list of policy tags, like [personal]."
           }
-        }
+        },
+        "suggestion": "Write it as {permission: see_orders, metrics: [sales.net_sales]}."
       },
       "description": "Governed numbers the app's page may ask for."
     },
@@ -306,7 +322,8 @@
                   "type": "string",
                   "minLength": 1
                 }
-              }
+              },
+              "suggestion": "Write it as {type: integer, label: On order}."
             },
             "minProperties": 1
           },
@@ -317,9 +334,11 @@
             "minItems": 1,
             "items": {
               "$ref": "#/$defs/name"
-            }
+            },
+            "suggestion": "Write a list of policy tags, like [personal]."
           }
-        }
+        },
+        "suggestion": "Write it as {path: /on_order, permission: see_orders, columns: {units: {type: integer, label: On order}}}."
       },
       "description": "What a page of the project may show live from the app."
     },
@@ -349,7 +368,8 @@
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "suggestion": "Write a list, like [period] or a filter's name."
           },
           "unmask": {
             "description": "Policy tags whose columns may leave for the app unmasked, for a person who may see them. Without it a tagged column is refused as a key or a filter.",
@@ -358,9 +378,11 @@
             "minItems": 1,
             "items": {
               "$ref": "#/$defs/name"
-            }
+            },
+            "suggestion": "Write a list of policy tags, like [personal]."
           }
-        }
+        },
+        "suggestion": "Write it as {path: /views/timeline, permission: see_orders}."
       },
       "description": "Pieces of the app's own screens a page may hold as a block."
     },
@@ -420,8 +442,10 @@
                   "minItems": 1,
                   "items": {
                     "type": "string",
-                    "minLength": 1
-                  }
+                    "minLength": 1,
+                    "suggestion": "Quote a number or yes and no, like \"1\"."
+                  },
+                  "suggestion": "Write a list of texts, like [open, closed]."
                 },
                 "policy_tags": {
                   "description": "The policy tags the column carries. An empty list says it holds nothing personal.",
@@ -429,13 +453,16 @@
                   "uniqueItems": true,
                   "items": {
                     "$ref": "#/$defs/name"
-                  }
+                  },
+                  "suggestion": "Write a list of policy tags, like [personal], or [] where it holds nothing personal."
                 }
-              }
+              },
+              "suggestion": "Write it as {type: text, description: what the column holds}."
             },
             "minProperties": 1
           }
-        }
+        },
+        "suggestion": "Write it as {path: /feeds/orders, key: order_id, columns: {order_id: {type: text, description: what it holds}}}."
       },
       "description": "Tables the app gives back to the warehouse."
     },
@@ -457,7 +484,8 @@
           "screen": {
             "$ref": "#/$defs/name"
           }
-        }
+        },
+        "suggestion": "Write it as {label: Orders to approve, screen: orders}."
       },
       "description": "What waits for a person in the app, and the screen that shows it."
     }
@@ -471,7 +499,8 @@
     "field": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-      "patternErrorMessage": "a field is a dimension written as model.field, like products.product_sku"
+      "patternErrorMessage": "a field is a dimension written as model.field, like products.product_sku",
+      "suggestion": "Write it like products.product_sku."
     },
     "path": {
       "type": "string",
