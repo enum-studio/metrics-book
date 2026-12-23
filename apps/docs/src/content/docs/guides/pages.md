@@ -823,7 +823,7 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 An action with a `connection` target sends one `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `DELETE` sends none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
 
-A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to four secrets named `CONNECTION__<NAME>__<SOMETHING>`:
+A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to eight secrets named `CONNECTION__<NAME>__<SOMETHING>`:
 
 ```yaml
 # connections/crm.yml
@@ -845,10 +845,20 @@ allow:
 | `headers` | each secret in the named header, after its `prefix` |
 | `basic: {username, password}` | Basic auth; `password` may be left out |
 | `url` | the secret is the whole URL, as for an incoming webhook. It must be on `origin`; only its path and query are used, and `allow` entries have no `path` |
+| `query: {name, secret}` | the secret in the address, after the path. The service's own logs may keep it, so `mb check` warns |
+| `client_credentials: {url, client_id, client_secret}` | the token the service gives for an id and a secret, fetched for each send |
+| `jwt: {algorithm, key}` | a token signed with a private key, or with `exchange: {url}` the token it is traded for. `key_field` reads the key from a JSON file, such as a Google service account |
+| `refresh_token: {url, client_id, refresh_token}` | the token the service gives for a refresh token that stays the same. A service that changes it at each use is refused |
 | `sign: {scheme: standard_webhooks}` | the [Standard Webhooks](https://www.standardwebhooks.com) headers; the secret is `whsec_...` |
 | `sign: {scheme: hmac_sha256, header}` | an HMAC of the body in `header`, `hex` (default) or `base64` by `encoding`, after an optional `prefix` |
 
-`headers` outside `auth` are public and fixed, so `mb check` refuses a credential's name there; `{send_id}` in one is the send's id, for an idempotency key. Secrets are read only by the jobs service. Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
+`headers` outside `auth` are public and fixed, so `mb check` refuses a credential's name there; `{send_id}` in one is the send's id, for an idempotency key. Secrets are read only by the jobs service.
+
+A token goes in `Authorization` as a Bearer token; `header` and `prefix` change that. Its address may be on another host, is `https` on a public one, and no operation in `allow` may reach it. The token request goes through the same checks as the call and must be answered within 7 seconds. `mb help connections` lists every setting with an example.
+
+To see what a connection sends, write `tests/connections/NAME.yml` with made-up secrets and run `mb connections test NAME`. It sends nothing, reads no secret and shows each secret as its name.
+
+Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
 
 ## Preview a change and check what readers get
 

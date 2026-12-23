@@ -12686,8 +12686,9 @@ queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response.
 
-A connection may hold up to four secrets and say how each is sent (`auth`):
-named headers, Basic, a secret URL or an HMAC of the body. One function,
+A connection may hold up to eight secrets and say how each is sent (`auth`):
+named headers, Basic, a secret URL, a key in the query or an HMAC of the body, or
+how they are traded for a token (below). One function,
 `ConnectionOperation.request`, builds them inside the action child from the
 declaration it re-read, and the child receives only that connection's names.
 A secret URL gives only its path and query: scheme, host and port must be the
@@ -12699,8 +12700,41 @@ the name of a credential are refused, though a secret under another name there
 is not detected. `DELETE` sends no body. A connection with `auth` or `headers` is
 bound by a digest of them, the origin, method and path, which `mb build` puts
 in the page catalog and the child recomputes; neither holds a secret value.
-A secret URL is a bearer credential in a request line, so the destination's
-logs hold it.
+A secret URL or a query key is a bearer credential in a request line, so the
+destination's logs hold it. `mb check` warns about the second.
+
+**The boundary moved on 23 December 2026: the action child may make one request
+before its send, to the token address its connection declares.**
+`client_credentials`, `refresh_token` and `jwt` with `exchange` POST the
+connection's secrets, or an assertion signed with its key, to that address, which
+may be on another host than the origin.
+
+- `mb check` and the child refuse an address that is not https on a public host and
+  port 443, one with a query or an ambiguous path, and one an allowed operation can
+  reach, so no person's field steers a call there.
+- It is dialled by the same function as the send: every resolved address must be
+  public, the checked address is the one dialled, TLS names the declared host, no
+  redirect, no proxy, at most 64 KiB back. It has 7 seconds, because the lane stops the
+  child after 15 and a call must never be cut off halfway.
+- It is asked once for a send. No answer is retried, and neither is a send that
+  answers 401.
+- The token lives in the child's memory for that send. The answer's text, headers and
+  tokens reach no result, record, error or log. A token that is not one printable line
+  is refused before it can become a header.
+- A refresh token other than the one sent ends the send. It is not stored or logged.
+- The key of a `jwt`, or the JSON file that holds it, may have line breaks and up to
+  64 KiB. Every other secret stays one line of at most 8 KiB. Only RSA of 2048 bits or
+  more and P-256 sign, through `cryptography`.
+- The operation digest covers every public setting of `auth`, the token address
+  included, so a changed one sends nothing that waits. `extra` and `claims` are public.
+  A field name that reads as a credential is refused in `extra`; a secret pasted as a
+  value under another name is not detected.
+- `mb connections test` builds the same requests from made-up secrets in git. It opens
+  no socket, reads no environment secret and makes any signing key itself.
+
+Residual: a reviewed connection names who receives its secrets, as its origin does
+today. Review of `connections/` is what stops a wrong token address.
+`connection_sign_in_security_test.py` in the runner and in the CLI holds the proofs.
 
 Local TLS and real-Postgres tests are in `action_lane_security_test.py`.
 Docker and Linux uid-boundary proofs remain required before activation.

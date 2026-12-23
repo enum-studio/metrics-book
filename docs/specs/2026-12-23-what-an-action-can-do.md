@@ -212,10 +212,10 @@ right, never widen it.
 | `headers`, `basic` | an API key, a fixed token, a name and password | built |
 | `url` | a secret webhook address | built |
 | `sign` | Standard Webhooks, or an HMAC of the body | built |
-| `query` | a key that must stand in the address | new |
-| `client_credentials` | an id and secret traded for a short token: Shopify, Microsoft, most business systems | new |
-| `jwt` | a token signed with a private key, sent as it is or traded for one: a Google service account, a GitHub App | new |
-| `refresh_token` | an account somebody allowed once in a browser: accounting, mail, calendars, ad platforms | new, S4 |
+| `query` | a key that must stand in the address | built |
+| `client_credentials` | an id and secret traded for a short token: Shopify, Microsoft, most business systems | built |
+| `jwt` | a token signed with a private key, sent as it is or traded for one: a Google service account, a GitHub App | built |
+| `refresh_token` | an account somebody allowed once in a browser: accounting, mail, calendars, ad platforms | built where the refresh token stays the same; the rest is S4 |
 | `client_certificate` | banks and public authorities. A script cannot do this, since the certificate is part of the connection itself | when a service needs it |
 | `script` | anything else, such as a session from a name and password, or a request signed for AWS | new, S2 |
 

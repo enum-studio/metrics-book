@@ -1,0 +1,154 @@
+# Connecting an action to an outside service
+
+`connections/<name>.yml` says which service an action may call, which operations,
+and how it signs in. It names secrets and never holds one. A person sets each
+value with `mb secrets set NAME`; an agent never reads or prints one.
+
+```yaml
+# connections/shop.yml
+kind: http
+origin: https://shop.example.com
+secret_names: [CONNECTION__SHOP__CLIENT_ID, CONNECTION__SHOP__CLIENT_SECRET]
+auth:
+  client_credentials:
+    url: https://login.example.com/oauth/token
+    client_id: CONNECTION__SHOP__CLIENT_ID
+    client_secret: CONNECTION__SHOP__CLIENT_SECRET
+    scope: products.write
+allow:
+  - {operation: hide_product, method: POST, path: "/products/{entity_key}/hide"}
+```
+
+Each name is `CONNECTION__<NAME>__<SOMETHING>`, at most eight for a connection, and
+is declared in `secrets.yml` with `used_by: [jobs]`.
+
+## Ways to sign in
+
+| `auth` key | For | Settings |
+|---|---|---|
+| `headers` | an API key or a fixed token | a list of `name`, `secret` and an optional `prefix` |
+| `basic` | a name and a password | `username`, optional `password` |
+| `url` | a secret webhook address | the secret is the whole URL, on `origin`; `allow` has no `path` |
+| `query` | a key that must stand in the address | `name`, `secret`. The service's own logs may keep it, so `mb check` warns |
+| `client_credentials` | an id and a secret traded for a short token | `url`, `client_id`, `client_secret`; optional `send: body` or `basic` |
+| `jwt` | a token signed with a private key | `algorithm` RS256 or ES256, `key`; the rest is below |
+| `refresh_token` | an account somebody allowed once | `url`, `client_id`, `refresh_token`; optional `client_secret`, `send` |
+| `sign` | a signed body | `scheme: standard_webhooks`, or `hmac_sha256` with `header` |
+
+`sign`, `headers` and the public `headers` beside `auth` combine with the others. A
+connection has one of `client_credentials`, `jwt` and `refresh_token`.
+
+The token of those three goes in `Authorization` after `Bearer `. `header` and
+`prefix` change that, such as `header: X-Shopify-Access-Token`. The two that ask for
+a token also take:
+
+- `scope`, `audience` and `extra`, a map of other public fields the service wants;
+- `token`, the field of the answer that holds the token, `access_token` when left out.
+
+The token's address may be on another host. It is https on a public host, and no
+operation in `allow` may reach it. It must answer within 7 seconds. A token is
+fetched for each send, kept in memory and never stored.
+
+`refresh_token` works where the refresh token stays the same. A service that gives a
+new one at each use is refused, and the action fails: keeping the new one is not
+built. Certificates, AWS signatures and sign-in scripts are not built either.
+
+## A private key, or a whole key file
+
+The secret may hold line breaks: `mb secrets set NAME < key.pem`. With `key_field` it is
+a JSON file, such as a Google service account, and `issuer`, `subject` and `key_id`
+may each name a field of it. All the secrets the sending lane holds fit in 16 KiB.
+
+```yaml
+# connections/sheets.yml
+kind: http
+origin: https://sheets.example.com
+secret_names: [CONNECTION__SHEETS__ACCOUNT]
+auth:
+  jwt:
+    algorithm: RS256
+    key: CONNECTION__SHEETS__ACCOUNT
+    key_field: private_key
+    issuer: {field: client_email}
+    claims: {aud: https://oauth2.example.com/token, scope: spreadsheets}
+    lifetime: 3600
+    exchange: {url: https://oauth2.example.com/token}
+allow:
+  - {operation: add_row, method: POST, path: /rows}
+```
+
+Leave out `exchange` to send the signed token as it is. `lifetime` is in seconds, 300
+when left out and at most 3600. The core sets `iat` and `exp`, and `{send_id}` in a
+claim is the send's id. `exchange: {url: ..., grant: bearer, token: token}` sends the
+signed token as a Bearer to get another, as a GitHub App does.
+
+## Test it without a secret
+
+`tests/connections/<name>.yml` gives made-up secrets of at least 8 characters, a time
+and a send id, and says what must leave. `mb connections test shop` builds the requests
+as the sender does, sends nothing and shows each secret as its name.
+
+```yaml
+# tests/connections/shop.yml
+- name: a product is hidden
+  operation: hide_product
+  secrets:
+    CONNECTION__SHOP__CLIENT_ID: made-up-id
+    CONNECTION__SHOP__CLIENT_SECRET: made-up-secret
+  time: 2026-01-01T09:00:00Z
+  send_id: send-1
+  entity_key: "1001"
+  token_answer: {access_token: made-up-token}
+  expect:
+    token_request:
+      url: https://login.example.com/oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: "{CONNECTION__SHOP__CLIENT_ID}"
+        client_secret: "{CONNECTION__SHOP__CLIENT_SECRET}"
+        scope: products.write
+    request:
+      method: POST
+      url: https://shop.example.com/products/1001/hide
+      headers: {Authorization: "Bearer {token}"}
+```
+
+Start with `expect: {request: {}}`: the refusal carries the requests under `tests` with
+`--json`, to read and copy. `fields` fills a `{field}` of the path, and `body` is the
+text a signature covers. Never write a private key in a test: the command makes one,
+and a key file's other fields are given as a map.
+
+```yaml
+# tests/connections/sheets.yml
+- name: a row is added
+  operation: add_row
+  secrets:
+    CONNECTION__SHEETS__ACCOUNT: {client_email: robot@example.com}
+  time: 2026-01-01T09:00:00Z
+  send_id: send-1
+  token_answer: {access_token: made-up-token}
+  expect:
+    token_request:
+      url: https://oauth2.example.com/token
+      form:
+        grant_type: urn:ietf:params:oauth:grant-type:jwt-bearer
+        assertion: "{jwt}"
+      jwt:
+        header: {alg: RS256, typ: JWT}
+        claims:
+          aud: https://oauth2.example.com/token
+          scope: spreadsheets
+          iss: robot@example.com
+          iat: 1767257970
+          exp: 1767261570
+    request:
+      method: POST
+      url: https://sheets.example.com/rows
+      headers: {Authorization: "Bearer {token}"}
+```
+
+`mb check` refuses a way to sign in that is unknown (`connections.auth_unknown`) or
+misses a setting (`connections.auth_incomplete`), and a token address that is not
+safe (`connections.token_url_unsafe`). It does not run these tests: run
+`mb connections test` for each connection you change. Changing any setting stops
+requests that were already queued.

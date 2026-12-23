@@ -98,6 +98,64 @@ it("accepts optional typed goal plans and refuses unknown plan fields", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+it("takes each way a connection signs in, by name and never with a value", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_sign_in_catalog_"));
+  const url = "https://login.example.test/token";
+  const id = "CONNECTION__CRM__ID";
+  const load = (auth: unknown) => {
+    const connection = {
+      name: "crm",
+      kind: "http",
+      origin: "https://crm.example.test",
+      secret_names: [id],
+      auth,
+      allow: [{ operation: "create", method: "POST", path: "/tasks" }],
+    };
+    mkdirSync(join(root, "catalog"), { recursive: true });
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, connections: [connection] }),
+    );
+    return loadPageCatalog(root).connections[0]?.auth;
+  };
+  const client = { url, client_id: id, client_secret: id };
+  try {
+    for (const auth of [
+      { query: { name: "key", secret: id } },
+      {
+        client_credentials: {
+          ...client,
+          send: "basic",
+          extra: { tenant: "one" },
+          header: "X-Token",
+          prefix: "",
+        },
+      },
+      { refresh_token: { ...client, refresh_token: id, scope: "tasks" } },
+      {
+        jwt: {
+          algorithm: "RS256",
+          key: id,
+          key_field: "private_key",
+          issuer: { field: "client_email" },
+          subject: "app",
+          claims: { aud: url, admin: false, groups: ["one"], level: 2 },
+          lifetime: 600,
+          exchange: { url, grant: "jwt_bearer", token: "token" },
+        },
+      },
+    ])
+      expect(load(auth)).toEqual(auth);
+    for (const auth of [
+      { client_credentials: { ...client, client_secret: "a value" } },
+      { client_credentials: { ...client, url: "http://login.example.test" } },
+      { script: true },
+    ])
+      expect(() => load(auth)).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 it("takes a custom block's settings as pairs of plain values, never as a map", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_settings_catalog_"));
   const load = (settings: unknown) => {

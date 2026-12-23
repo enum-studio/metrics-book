@@ -12,6 +12,7 @@ from typing import Any
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.project.connection_operations import connection_problems
+from metrics_book.project.connection_sign_in import shape_problems
 from metrics_book.project.domain_exposure import POLICIES, POLICIES_SUGGESTION
 from metrics_book.project.metric_values import (
     expected_range,
@@ -192,9 +193,29 @@ def check_writes(
             document = read_document(d.path, d.source)
             documents[d.path] = document
             problems = document.schema_problems(schema)
-            found.extend(
-                replace(problem, code=f"{folder}.invalid") for problem in problems
+            shapes = (
+                shape_problems(document.value.get("auth"))
+                if folder == "connections" and isinstance(document.value, dict)
+                else {}
             )
+            said: set[str] = set()
+            for broken in problems:
+                shape = shapes.get(broken.field)
+                if shape is None:
+                    found.append(replace(broken, code=f"{folder}.invalid"))
+                elif broken.field not in said:
+                    # Once, however many settings the method misses.
+                    said.add(broken.field)
+                    found.append(
+                        replace(
+                            broken,
+                            what=shape.rule,
+                            code=f"{folder}.{shape.code}",
+                            value=shape.value,
+                            rule=shape.rule,
+                            suggestion=shape.suggestion,
+                        )
+                    )
             if not problems:
                 definitions[folder][d.name] = d
     dimensions = {
@@ -675,6 +696,16 @@ def check_writes(
                 unsound.value,
                 unsound.rule,
                 unsound.suggestion,
+            )
+        if "query" in doc.get("auth", {}):
+            refuse(
+                d,
+                "key_in_address",
+                "auth.query",
+                doc["auth"]["query"]["name"],
+                "A key in the address can end up in the service's own logs",
+                "Send it in a header under auth.headers if the service takes one.",
+                severity="warning",
             )
         for name in doc["secret_names"]:
             if (

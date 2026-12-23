@@ -1933,6 +1933,31 @@ mb connections revoke cli_<digest> --json
 
 `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `access.scope_required`, `usage`.
 
+### `mb connections test`
+
+Show what a connection sends for the made-up secrets in its test.
+
+**Usage**
+
+```text
+mb connections test [OPTIONS] NAME
+```
+
+**Options**
+
+- `--project VALUE`: A folder in the project. Default: the working directory.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb connections test crm --json
+```
+
+**Refusal codes**
+
+`connections.auth_incomplete`, `connections.auth_invalid`, `connections.auth_unknown`, `connections.header_invalid`, `connections.invalid`, `connections.origin_invalid`, `connections.path_invalid`, `connections.secrets_invalid`, `connections.secret_name_invalid`, `connections.test_failed`, `connections.test_invalid`, `connections.test_missing`, `connections.token_url_unsafe`, `connections.unknown`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
 ## conventions
 
 ### `mb conventions apply`

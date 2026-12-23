@@ -3,7 +3,7 @@
 An action should be able to use an ordinary API: send once, send and check the
 job later, or fetch a file for a row.
 
-**Built:** credentials (below), `DELETE` and `{entity_key}` in a path. **Not
+**Built:** credentials and signing in for a token (below), `DELETE` and `{entity_key}` in a path. **Not
 built:** handlers, `GET`, results and saved records. Without a handler an
 action sends one fixed JSON body and learns only whether it was accepted.
 
@@ -108,7 +108,7 @@ always do.
 
 ## Credentials
 
-A connection may name up to four secrets, `CONNECTION__<NAME>__<SOMETHING>`,
+A connection may name up to eight secrets, `CONNECTION__<NAME>__<SOMETHING>`,
 and how each is used:
 
 - named headers with a fixed prefix, or Basic auth;
@@ -116,7 +116,33 @@ and how each is used:
   on the declared origin, and only its path and query are used;
 - public headers with a fixed value, where `{send_id}` is the send's id;
 - a request signature: an HMAC of the body, or
-  [Standard Webhooks](https://www.standardwebhooks.com).
+  [Standard Webhooks](https://www.standardwebhooks.com);
+- a key in the address (`query`), for a service that takes it nowhere else;
+- a token fetched before the send, for an id and secret (`client_credentials`), a
+  token signed with a private key (`jwt`, also sent as it is) or a refresh token
+  that stays the same (`refresh_token`).
+
+**The sender fetches the token itself,** through the guard every send goes
+through, and holds it for that one send. The address is declared, may be on
+another host, and may not be one an allowed operation can reach. The digest a
+queued send is bound to covers it with every other setting. A refused token is
+not asked for again.
+
+**A refresh token that changes at each use is refused.** Keeping the new one needs
+a place that stores a credential, which is a later step of
+[the spec](../specs/2026-12-23-what-an-action-can-do.md) (S4).
+
+**The JWT is put together here and signed by `cryptography`,** already a direct
+dependency. A JWT library would be a second one for two algorithms.
+
+**`mb connections test` shows the request without a secret.** It calls the builder
+the sender calls. A signing key is made for the run, so none is ever written in a
+test.
+
+The action child ends after 15 seconds, so a token has 7 and the call 5: a slow
+token fails before the call, and the call is never cut off. The specs' 15 seconds
+for each need that limit raised first. The lane's credentials together stay under
+16 KiB, whatever one key may hold.
 
 ## What keeps it safe
 
@@ -180,9 +206,9 @@ stack.
 
 ## Not in this design
 
-OAuth token exchange, client certificates, AWS signing, sending files. [What an action
-can do](../specs/2026-12-23-what-an-action-can-do.md) proposes all four, and
-the [apps spec](../specs/2026-12-23-apps-and-their-contracts.md) (D6) proposes named
+Client certificates, AWS signing, a sign-in script, a refresh token that changes,
+sending files. [What an action
+can do](../specs/2026-12-23-what-an-action-can-do.md) proposes them, and the [apps spec](../specs/2026-12-23-apps-and-their-contracts.md) (D6) proposes named
 steps, continuing after a failure and the row's own columns.
 
 ## Built in steps
@@ -195,5 +221,5 @@ steps, continuing after a failure and the row's own columns.
 
 ## Stops being right when
 
-A destination needs a token exchanged or refreshed, or work runs longer than an
-hour.
+A destination changes its refresh token at each use or needs a certificate, or
+work runs longer than an hour.

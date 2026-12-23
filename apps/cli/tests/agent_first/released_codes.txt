@@ -203,9 +203,12 @@ codeowners.pattern
 codeowners.size
 codeowners.syntax
 codeowners.unsafe
+connections.auth_incomplete
 connections.auth_invalid
+connections.auth_unknown
 connections.header_invalid
 connections.invalid
+connections.key_in_address
 connections.kind_unsupported
 connections.operation_duplicate
 connections.origin_invalid
@@ -214,6 +217,11 @@ connections.path_invalid
 connections.secret_name_invalid
 connections.secret_undeclared
 connections.secrets_invalid
+connections.test_failed
+connections.test_invalid
+connections.test_missing
+connections.token_url_unsafe
+connections.unknown
 conventions.conflict
 conventions.exception_invalid
 conventions.exception_unused

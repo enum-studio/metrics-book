@@ -241,9 +241,12 @@ and add a line under Changes. Do not delete the row.
 | `alerts.invalid_period` | current |
 | `alert_editors.not_member` | current |
 | `alert_editors.unknown_team` | current |
+| `connections.auth_incomplete` | current |
 | `connections.auth_invalid` | current |
+| `connections.auth_unknown` | current |
 | `connections.header_invalid` | current |
 | `connections.invalid` | current |
+| `connections.key_in_address` | current |
 | `connections.kind_unsupported` | current |
 | `connections.operation_duplicate` | current |
 | `connections.origin_invalid` | current |
@@ -252,6 +255,11 @@ and add a line under Changes. Do not delete the row.
 | `connections.secret_name_invalid` | current |
 | `connections.secret_undeclared` | current |
 | `connections.secrets_invalid` | current |
+| `connections.test_failed` | current |
+| `connections.test_invalid` | current |
+| `connections.test_missing` | current |
+| `connections.token_url_unsafe` | current |
+| `connections.unknown` | current |
 | `records.field_duplicate` | current |
 | `records.field_limits` | current |
 | `records.invalid` | current |
@@ -1261,6 +1269,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `connections.auth_unknown`, `connections.auth_incomplete` and
+  `connections.token_url_unsafe` added. A way to sign in that does not exist or misses
+  a setting had `connections.invalid`. A token address is https on a public host, and no
+  allowed operation may reach it. `connections.key_in_address` is a warning: a key under
+  `auth.query` can end up in the service's logs. `connections.unknown`,
+  `connections.test_missing`, `connections.test_invalid` and `connections.test_failed`
+  come from `mb connections test`.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.

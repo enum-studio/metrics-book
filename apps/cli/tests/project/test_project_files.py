@@ -90,6 +90,7 @@ def test_every_schema_is_a_valid_json_schema() -> None:
         "assignments.schema.json",
         "budgets.schema.json",
         "connection.schema.json",
+        "connection_test.schema.json",
         "documentation.schema.json",
         "domains.schema.json",
         "goals.schema.json",
