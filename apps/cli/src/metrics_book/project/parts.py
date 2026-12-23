@@ -89,7 +89,6 @@ def nav_help() -> str:
     rules = "\n".join(
         f"- {rule['id']}: {rule['says']} Why: {rule['why']} "
         f"checked_by: {rule['checked_by']}"
-        + (" (planned, not built yet)" if rule.get("planned") else "")
         for rule in definition["rules"]
     )
     shapes = "\n".join(
@@ -151,6 +150,7 @@ Drawn by the host whatever the template: {", ".join(definition["outside"])}.
     mb shell template copy side    # writes shell/side.js, a copy of ours
     mb shell parts                 # what the project chose
     mb check
+    mb shell preview               # pictures and tests, on the dev stack
 
     parts:
       nav:
@@ -188,6 +188,8 @@ What every navigation draws. A field marked ? can be left out.
 {values}
 
 ## Rules
+
+{definition["preview"]}
 
 {rules}"""
 

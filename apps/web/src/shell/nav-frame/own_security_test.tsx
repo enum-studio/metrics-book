@@ -61,8 +61,7 @@ afterEach(() => {
   close();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  localStorage.removeItem("mb-nav-template");
-  localStorage.removeItem("mb-nav-starting");
+  localStorage.clear();
   sessionStorage.removeItem("mb-nav-starting");
   forgetJudgement();
 });
@@ -239,17 +238,51 @@ it.each(["pagehide", "visibilitychange"])(
 );
 
 it("reads another tab's start as a hang only once it is old", () => {
-  localStorage.setItem("mb-nav-starting", `script ${String(Date.now())}`);
+  const other = "mb-nav-starting:other";
+  localStorage.setItem(other, `script ${String(Date.now())}`);
   expect(hungBefore("script")).toBe(false);
   forgetJudgement();
-  localStorage.setItem(
-    "mb-nav-starting",
-    `script ${String(Date.now() - 60_000)}`,
-  );
+  localStorage.setItem(other, `script ${String(Date.now() - 60_000)}`);
   expect(hungBefore("script")).toBe(true);
   forgetJudgement();
   expect(hungBefore("another")).toBe(false);
 });
+
+it("never clears the note another tab left, when this one draws or is left", () => {
+  const other = "mb-nav-starting:other";
+  const hung = `script ${String(Date.now() - 60_000)}`;
+  localStorage.setItem(other, hung);
+  noteStart("script")();
+  noteStart("script");
+  window.dispatchEvent(new Event("pagehide"));
+  expect(localStorage.getItem(other)).toBe(hung);
+  expect(localStorage.length).toBe(1);
+});
+
+it.each(["me", "viewing"] as const)(
+  "draws ours, and keeps it, when %s cannot be read",
+  async (read) => {
+    const query = read === "me" ? meQuery : viewingQuery;
+    vi.spyOn(api, "GET").mockRejectedValue(new Error("It is down."));
+    await openAt("/", (client) => {
+      client.setQueryData(shellQuery.queryKey, shellWith(ownParts()));
+      client.removeQueries({ queryKey: query.queryKey });
+      client.setQueryDefaults(query.queryKey, {
+        enabled: true,
+        retry: false,
+      });
+    });
+    const ours = () =>
+      document.querySelector(
+        "aside[aria-label=Navigation]:not([data-compact])",
+      );
+    await expect.poll(ours).not.toBeNull();
+    const drawn = ours();
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    expect(drawn?.isConnected).toBe(true);
+    expect(drawing()).toBeUndefined();
+  },
+);
 
 it("folds a section of Guides, as every group the drawing is told is open", async () => {
   await openAt("/", (client) => {

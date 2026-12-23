@@ -7,19 +7,24 @@
 
 /**
  * Kept twice. The tab's own note is read when that tab is reloaded. The
- * browser's carries when, for a new tab: another may be starting right now.
+ * browser's carries when, for a new tab: another may be starting right now. Each
+ * page load writes its own, so no tab clears the note of one that hangs.
  */
 const KEY = "mb-nav-starting";
+const OWN_NOTE = `${KEY}:${Math.random().toString(36).slice(2)}`;
 /** A page that runs has drawn or given up well within this. */
 const HUNG_AFTER_MS = 15_000;
 
-type Note = { script: string; at: number };
-
-function noted(): Note | null {
-  const text = localStorage.getItem(KEY);
-  if (text === null) return null;
-  const [script = "", at = ""] = text.split(" ");
-  return { script, at: Number(at) };
+/** Whether a start of this script has stood unfinished for too long anywhere. */
+function leftHanging(script: string): boolean {
+  const keys = Array.from({ length: localStorage.length }, (_, index) =>
+    localStorage.key(index),
+  );
+  return keys.some((key) => {
+    if (key === null || !key.startsWith(`${KEY}:`)) return false;
+    const [noted, at] = (localStorage.getItem(key) ?? "").split(" ");
+    return noted === script && Date.now() - Number(at) > HUNG_AFTER_MS;
+  });
 }
 
 const judged = new Map<string, boolean>();
@@ -29,10 +34,7 @@ export function hungBefore(script: string): boolean {
   let hung = judged.get(script);
   if (hung !== undefined) return hung;
   try {
-    const note = noted();
-    hung =
-      sessionStorage.getItem(KEY) === script ||
-      (note?.script === script && Date.now() - note.at > HUNG_AFTER_MS);
+    hung = sessionStorage.getItem(KEY) === script || leftHanging(script);
   } catch {
     // Storage that is blocked keeps no note.
     hung = false;
@@ -45,9 +47,7 @@ function note(script: string) {
   if (document.hidden) return;
   try {
     sessionStorage.setItem(KEY, script);
-    // The first start's time stands, so reloading does not put it off.
-    if (noted()?.script !== script)
-      localStorage.setItem(KEY, `${script} ${String(Date.now())}`);
+    localStorage.setItem(OWN_NOTE, `${script} ${String(Date.now())}`);
   } catch {
     // Storage that is blocked or full keeps no note.
   }
@@ -56,7 +56,7 @@ function note(script: string) {
 function forget() {
   try {
     sessionStorage.removeItem(KEY);
-    localStorage.removeItem(KEY);
+    localStorage.removeItem(OWN_NOTE);
   } catch {
     // Nothing was kept.
   }
