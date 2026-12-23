@@ -510,6 +510,37 @@ describe("a message that waits", () => {
     ]);
   });
 
+  it("is still sent when the app says the same piece again meanwhile", async () => {
+    await person(["buyer"], ["email"]);
+    await set("PO-1");
+    expect((await deliver({ between: () => set("PO-1") }))?.items).toHaveLength(
+      1,
+    );
+  });
+
+  it("is claimed only after a change of its piece is committed", async () => {
+    await person(["buyer"], ["email"]);
+    await set("PO-1");
+    const change = await migrator.connect();
+    try {
+      await change.query("begin");
+      await change.query(
+        "select from app_work where app='purchasing' and ended_at is null for update",
+      );
+      const claim = take();
+      const first = await Promise.race([
+        claim.then(() => "claimed"),
+        new Promise((done) => setTimeout(done, 500, "waiting")),
+      ]);
+      expect(first).toBe("waiting");
+      await change.query("commit");
+      expect(await claim).not.toBeNull();
+    } finally {
+      // Destroyed, so a failure above leaves no transaction behind.
+      change.release(true);
+    }
+  });
+
   it("is not sent to someone suspended", async () => {
     const buyer = await person(["buyer"], ["email"]);
     await set("PO-1");

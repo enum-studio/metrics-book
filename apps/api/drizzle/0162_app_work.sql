@@ -83,11 +83,19 @@ BEGIN
     RAISE check_violation USING CONSTRAINT='app_work_where_check';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('app_work:'||app_name,0));
+  -- The row before the time: the lane's claim waits on it, so a change stamped before a
+  -- claim is committed when the api reads it, and a later one is stamped after the claim.
+  PERFORM FROM public.app_work w WHERE w.app=app_name AND w.work=work_name AND w.key=work_key AND w.ended_at IS NULL
+    FOR UPDATE;
   observed=clock_timestamp();
   DELETE FROM public.app_work w WHERE w.id IN (SELECT o.id FROM public.app_work o
     WHERE o.ended_at<observed-interval '30 days' ORDER BY o.ended_at LIMIT 100 FOR UPDATE SKIP LOCKED);
   UPDATE public.app_work w SET for_people=people,for_permission=permission,where_values=wanted,title=work_title,
-      open_name=opens_name,open_key=opens_key,due=due_on,updated_at=observed
+      open_name=opens_name,open_key=opens_key,due=due_on,
+      -- Saying the same again changes nothing, and drops no message already claimed.
+      updated_at=CASE WHEN (w.for_people,w.for_permission,w.where_values,w.title,w.open_name,w.open_key,w.due)
+        IS DISTINCT FROM (people,permission,wanted,work_title,opens_name,opens_key,due_on)
+        THEN observed ELSE w.updated_at END
     WHERE w.app=app_name AND w.work=work_name AND w.key=work_key AND w.ended_at IS NULL
     RETURNING w.id INTO held;
   IF held IS NOT NULL THEN
@@ -239,6 +247,10 @@ begin
     from public.notification n where d.notification_id=n.id and d.status='pending' and d.channel=first_delivery.channel
       and (setting.digest='daily' or d.batch_key=first_delivery.batch_key) and n.recipient_user_id=recipient and d.due_at<=observed;
   get diagnostics claimed=row_count;
+  -- Waits for a change of claimed work that is not committed yet (app_work_set).
+  perform from public.app_work w where w.id in (select n.work_id from public.notification n
+      join public.notification_delivery d on d.notification_id=n.id where d.batch_id=handle and n.kind='work')
+    order by w.id for share;
   return jsonb_build_object('batch_id',handle,'count',claimed);
 end $$;
 --> statement-breakpoint
