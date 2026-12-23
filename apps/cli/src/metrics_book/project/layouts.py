@@ -3,7 +3,7 @@ and what mb check refuses of both (docs/specs/2026-12-18-page-layouts.md, L1,
 L2, L4, L6 and L7). metrics_book.layouts resolves a checked layout."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any, Final, NamedTuple
@@ -21,7 +21,7 @@ from metrics_book.layouts import (
 from metrics_book.output import codes
 from metrics_book.project import parse_yaml, validate
 from metrics_book.project.inputs import definition_inputs
-from metrics_book.project.pages import parent_page
+from metrics_book.project.pages import Page, parent_page
 
 FOLDER: Final = "layouts"
 NAME: Final = re.compile(r"[a-z][a-z0-9_-]{0,31}")
@@ -85,6 +85,26 @@ def load_layouts(root: Path) -> dict[str, dict[str, Any]]:
         if relative == f"{FOLDER}/{path.stem}.yml":
             documents[path.stem] = document
     return documents
+
+
+def project_layouts(root: Path) -> dict[str, dict[str, Any]]:
+    """The project's layouts a page can name: load_layouts without a file
+    mb check refuses for its name."""
+    return {
+        name: document
+        for name, document in load_layouts(root).items()
+        if NAME.fullmatch(name) and name not in NAMES
+    }
+
+
+def pages_layouts(
+    pages: Iterable[Page], shell: Mapping[str, Any]
+) -> dict[str, tuple[str, str]]:
+    """Each page's layout and what names it, by the page's path."""
+    return {
+        page.path: page_layout(page.path, page.document, page.parent, shell)
+        for page in pages
+    }
 
 
 def resolved_layouts(

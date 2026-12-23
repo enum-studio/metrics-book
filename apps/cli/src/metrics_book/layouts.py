@@ -144,8 +144,11 @@ def _body(body: Mapping[str, Any], stacked: bool) -> dict[str, Any]:
         }
         for column in body.get("columns", [])
     ]
+    scroll = body.get("scroll", "page")
     return {
-        "scroll": body.get("scroll", "page"),
+        "scroll": scroll,
+        # The most the rows over a block that fills the window may take.
+        "top_band": body.get("top_band") if scroll == "block" else None,
         "columns": columns,
         "stack": list(body.get("stack") or [c["name"] for c in columns])
         if stacked

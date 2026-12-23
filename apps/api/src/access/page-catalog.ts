@@ -108,6 +108,8 @@ const appliesWhen = z.strictObject({
 
 /** A layout's, a row's or a column's name, as `mb check` holds it. */
 const layoutName = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u);
+/** A layout's `top_band`: a height in rem, as layout.schema.json holds it. */
+const topBand = z.string().regex(/^[0-9]{1,2}(\.[0-9]{1,2})?rem$/u);
 /** `class:` as mb build lists it: names of the project's own, or the kit's. */
 const classList = z.array(layoutName).max(3);
 /** A block's width in its section's six columns. */
@@ -602,6 +604,8 @@ const layoutWidth = z.strictObject({
   top: z.array(layoutRow).max(6),
   body: z.strictObject({
     scroll: z.enum(["page", "block"]),
+    /** The most the rows over the block may take; null on a page that scrolls. */
+    top_band: topBand.nullable(),
     columns: z.array(layoutColumn).max(3),
     stack: z.array(layoutName).max(3),
     tiles,

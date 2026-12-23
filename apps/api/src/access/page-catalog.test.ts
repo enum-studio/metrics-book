@@ -1358,6 +1358,19 @@ it("keeps a page's resolved layout whole, and refuses one that is missing or off
       },
     ]),
   ).toThrow();
+  // `top_band` as mb build writes it: a height in rem, or null, never left out.
+  const banded = (top_band: unknown) => {
+    const body = { ...desktop.body, top_band } as typeof desktop.body;
+    const definition = {
+      name: "standard",
+      widths: { ...widths, desktop: { ...desktop, body } },
+    };
+    return () =>
+      loadPages([{ ...familyPage(profit), layout_definition: definition }]);
+  };
+  expect(banded("4rem")).not.toThrow();
+  expect(banded(null)).not.toThrow();
+  for (const wrong of [undefined, 64, "64px"]) expect(banded(wrong)).toThrow();
   const wide = structuredClone(desktop);
   wide.settings.freshness = { size: "huge", class: [] } as never;
   expect(() =>

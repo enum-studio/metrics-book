@@ -48798,10 +48798,22 @@
                                       },
                                       "required": ["per_row"],
                                       "type": "object"
+                                    },
+                                    "top_band": {
+                                      "anyOf": [
+                                        {
+                                          "pattern": "^[0-9]{1,2}(\\.[0-9]{1,2})?rem$",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
                                     "scroll",
+                                    "top_band",
                                     "columns",
                                     "stack",
                                     "tiles"
@@ -49180,10 +49192,22 @@
                                       },
                                       "required": ["per_row"],
                                       "type": "object"
+                                    },
+                                    "top_band": {
+                                      "anyOf": [
+                                        {
+                                          "pattern": "^[0-9]{1,2}(\\.[0-9]{1,2})?rem$",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
                                     "scroll",
+                                    "top_band",
                                     "columns",
                                     "stack",
                                     "tiles"
@@ -49562,10 +49586,22 @@
                                       },
                                       "required": ["per_row"],
                                       "type": "object"
+                                    },
+                                    "top_band": {
+                                      "anyOf": [
+                                        {
+                                          "pattern": "^[0-9]{1,2}(\\.[0-9]{1,2})?rem$",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
                                     "scroll",
+                                    "top_band",
                                     "columns",
                                     "stack",
                                     "tiles"

@@ -200,6 +200,7 @@ and add a line under Changes. Do not delete the row.
 | `publish.served_tables` | current |
 | `lake.setting_out_of_range` | current |
 | `layouts.column_unknown` | current |
+| `layouts.exists` | current |
 | `layouts.extends` | current |
 | `layouts.group_conflict` | current |
 | `layouts.limit` | current |
@@ -693,6 +694,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.table_sort` | current |
 | `pages.table_splits` | current |
 | `pages.table_totals` | current |
+| `pages.top_band_over` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
@@ -1391,6 +1393,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `layouts.exists` added for `mb layouts new`, which never overwrites a
+  file. `pages.top_band_over` added, a note of `mb page preview --width` and
+  `mb kit preview`: the rows over a block that fills the window take more than the
+  layout's `top_band`. It refuses nothing. `mb page preview --width` also returns
+  `usage.conflict` and the `kit.*` codes.
 - 2026-12-23: the `layouts.*` codes added for a project's page layouts,
   `layouts/<name>.yml`, and the `layout`, `class` and `in` a page or `shell.yml`
   writes. `pages.block_part_dropped` added, a warning: the layout gives a block

@@ -13,6 +13,7 @@ top:
     end: [actions]
 body:
   scroll: block
+  top_band: 4rem
 below: []
 settings:
   title: { size: heading, crumb: inline, facts: inline }
@@ -21,6 +22,8 @@ settings:
 tablet:
   top_bar: [actions.save]
 phone:
+  body:
+    top_band: 10rem
   top:
     - row: bar
       class: mb-bar

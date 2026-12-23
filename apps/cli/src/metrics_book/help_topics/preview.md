@@ -37,6 +37,8 @@ password. `mb dev down` stops the stack.
 running stack: every size in each mode, with measurements of contrast, text
 size, overflow, cut text, targets, chart labels and console errors
 (`mb help kit`). Read its PNGs as you would your own screenshots.
+`mb page preview <page> --width <px> --json` is that shot of a page at one width,
+375, 768, 1280 or 1920 (`mb help layouts`).
 `mb shell preview --json` does the same for the navigation, and tests it with the
 keyboard, with 40 entries and with none (`mb help parts nav`).
 
@@ -46,7 +48,7 @@ With no browser, read the brand's PNGs, which are made from the files here:
 mb brand preview --png .metrics_book/state/brand --json
 ```
 
-`mb page preview` and `mb reports preview` download what a deployment
+`mb page preview --png` and `mb reports preview` download what a deployment
 rendered, not your local edits: use them to check a deployed change.
 
 When you report the change, say what you checked, at which widths and modes,

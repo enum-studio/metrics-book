@@ -1072,6 +1072,8 @@ PAGES_BOOK_TOO_LONG: Final = "pages.book_too_long"
 PAGES_FILL_LAYOUT: Final = "pages.fill_layout"
 # A note, never a failure: the layout gives a block too little room for a part.
 PAGES_BLOCK_PART_DROPPED: Final = "pages.block_part_dropped"
+# A note of mb page preview --width, never a refusal.
+PAGES_TOP_BAND_OVER: Final = "pages.top_band_over"
 # Page layouts (docs/specs/2026-12-18-page-layouts.md, L6).
 LAYOUTS_UNKNOWN: Final = "layouts.unknown"
 LAYOUTS_NAME: Final = "layouts.name"
@@ -1086,6 +1088,7 @@ LAYOUTS_SPAN: Final = "layouts.span"
 LAYOUTS_GROUP_CONFLICT: Final = "layouts.group_conflict"
 LAYOUTS_TOP_BAR: Final = "layouts.top_bar"
 LAYOUTS_LIMIT: Final = "layouts.limit"
+LAYOUTS_EXISTS: Final = "layouts.exists"
 PAGES_HEADER: Final = "pages.header"
 PAGES_APPLIES_WHEN: Final = "pages.applies_when"
 PAGES_AREA_TOO_LONG: Final = "pages.area_too_long"

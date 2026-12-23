@@ -111,7 +111,10 @@ A guide reads top to bottom: it is `standard`, and `layout` on it is refused.
   groups of parts (`start`, `middle`, `end`), `sticky`, `scroll` (`wrap` or
   `sideways`) and `class`. Only one row sticks.
 - `body`: `scroll: page` (the page scrolls, the default) or `scroll: block` (the
-  one block fills the window and scrolls inside itself), `columns` (each a
+  one block fills the window and scrolls inside itself), `top_band` (with
+  `scroll: block`, the most the rows above the block may take, in rem, as
+  `4rem`; nothing measures it until the page preview draws those rows),
+  `columns` (each a
   `name`, a `span`, `sticky` and `class`; the spans are 6 together) and
   `tiles: {per_row}` (2 to 6, default 4).
 - `below`: what stands under the body: `[questions]`, or nothing, when the
@@ -120,7 +123,7 @@ A guide reads top to bottom: it is `standard`, and `layout` on it is refused.
 - `top_bar`: what the shell's top bar carries for the page below 1024:
   `[actions.save]` or nothing. It takes Save out of whichever row places it.
 - `tablet` and `phone`: what changes below 1024 and below 640: `top`, `below`,
-  `top_bar`, `settings`, and of `body` the `scroll`, `tiles` and `stack` (the
+  `top_bar`, `settings`, and of `body` the `scroll`, `top_band`, `tiles` and `stack` (the
   order the columns stack in, each named once).
 
 `class` is a name or a list of up to three.
@@ -153,6 +156,7 @@ layout's. The three widths are written out, each complete, with every key:
 |---|---|
 | `top` | a list of rows, each `{row, sticky, scroll, class, start, middle, end}`: `sticky` a boolean, `scroll` `wrap` or `sideways`, `class` and the three groups lists, empty where nothing is set. A group holds `title`, `tabs`, `filters`, `views`, `freshness`, `actions` or an actions member |
 | `body.scroll` | `page` or `block` |
+| `body.top_band` | a rem height such as `4rem`, or `null`: none is set, or the body scrolls the page |
 | `body.columns` | a list of `{name, span, sticky, class}`, empty for one unnamed column of 6. A section without `in` stands in the first |
 | `body.stack` | the column names in the order they stack. Empty on `desktop`, where they stand side by side, and where there are no columns |
 | `body.tiles` | `{per_row}`, 2 to 6 |

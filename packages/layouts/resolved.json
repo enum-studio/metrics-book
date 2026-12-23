@@ -25,6 +25,7 @@
         ],
         "body": {
           "scroll": "page",
+          "top_band": null,
           "columns": [],
           "stack": [],
           "tiles": {
@@ -101,6 +102,7 @@
         ],
         "body": {
           "scroll": "page",
+          "top_band": null,
           "columns": [],
           "stack": [],
           "tiles": {
@@ -177,6 +179,7 @@
         ],
         "body": {
           "scroll": "page",
+          "top_band": null,
           "columns": [],
           "stack": [],
           "tiles": {
@@ -240,6 +243,7 @@
         ],
         "body": {
           "scroll": "block",
+          "top_band": "4rem",
           "columns": [],
           "stack": [],
           "tiles": {
@@ -298,6 +302,7 @@
         ],
         "body": {
           "scroll": "block",
+          "top_band": "4rem",
           "columns": [],
           "stack": [],
           "tiles": {
@@ -374,6 +379,7 @@
         ],
         "body": {
           "scroll": "block",
+          "top_band": "10rem",
           "columns": [],
           "stack": [],
           "tiles": {

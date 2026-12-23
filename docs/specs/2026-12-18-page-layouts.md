@@ -217,7 +217,7 @@ of these that names one:
 # shell.yml
 layout: compact
 groups:
-  - title: Maps
+  - name: Maps
     layout: fill
     pages: [stores/map, stores/footfall]
 ```
@@ -225,7 +225,7 @@ groups:
 A page that two groups list with different layouts is refused
 (`layouts.group_conflict`, naming both groups and the fix: a `layout` on the
 page). `mb page list --json` gives each page's `layout` and `layout_from`:
-`page`, `group:<title>`, `shell` or `core`.
+`page`, `group:<name>`, `shell` or `core`.
 
 Why this shape:
 
@@ -721,11 +721,11 @@ Files are the interface; commands are a faster way to read and write them.
 | `mb layouts --json` | each layout, the core's and the project's, with its source, what it extends and how many pages use it |
 | `mb layouts show NAME --json` | the layout resolved, the three widths written out, each part's options with its default marked |
 | `mb layouts new NAME --extends CORE [--dry-run]` | writes `layouts/NAME.yml` with `extends` and nothing else, so it starts as a change of one row and keeps the core's later fixes. It is not `copy`: `mb shell template copy` makes a copy that stops getting them |
-| `mb page preview PATH --width N` | the page as the dev stack draws it at that width |
+| `mb page preview PATH --width N` | the page as the dev stack draws it at that width, one of the preview job's: 375, 768, 1280 or 1920 |
 | `mb shell parts` | each part a project can choose, the pages' layouts among them: which there are, and what each page uses |
 | `mb styles --json` | each class the stylesheet defines, where it is used, and the `styles.overrides_kit` notes |
 | `mb help styles` | the rules of L3 and the contract names at the pinned core version |
-| `mb page list --json` | gains each page's `layout` and `layout_from` (`page`, `group:<title>`, `shell` or `core`) |
+| `mb page list --json` | gains each page's `layout` and `layout_from` (`page`, `group:<name>`, `shell` or `core`) |
 
 A layout's and a class's look are proved on a real render: the dev stack, as
 `mb help preview` says (`mb dev up`, then every touched screen at the four
@@ -755,7 +755,7 @@ renderer can disagree with the app.
 | `pages.fill_layout` (exists) | a page whose layout scrolls the block and does not hold one block that can fill | now names the layout |
 
 A layout a page uses is checked at every width it would be drawn at. `--dry-run`
-on `copy` prints the new file as a diff.
+on `new` prints the new file as a diff.
 
 `mb help layouts` and the project's managed `AGENTS.md` block get this, in the
 house's words:
@@ -893,6 +893,7 @@ top:
     end: [actions]
 body:
   scroll: block
+  top_band: 4rem
 below: []
 settings:
   title: { size: heading, crumb: inline, facts: inline }
@@ -901,6 +902,8 @@ settings:
 tablet:
   top_bar: [actions.save]
 phone:
+  body:
+    top_band: 10rem
   top:
     - row: bar
       class: mb-bar
@@ -1090,9 +1093,10 @@ sections:
 ## Build, in slices
 
 Each slice is its own commit on `feature/apps`, and each changes nothing a
-reader sees until the slice that says so. Slice 1 is built. Slice 2 is built in
-part: `mb-bar` in the kit and the measured top band are not. **The order from
-here is: the rest of 2, then 3, 5 and 4.**
+reader sees until the slice that says so. Slices 1 and 3 are built. Slice 2 is
+built in part: `mb-bar` in the kit is not. Slice 5 is built but for one thing:
+the page preview does not draw a layout's rows, so the top band it is to measure
+is not measured yet. **The order from here is: the rest of 2 and 5, then 4.**
 
 1. **The core's layouts as data.** `standard` and `fill` as files in a new
    `packages/layouts`, as #761 left the pages, copied into the CLI's assets with a
@@ -1110,7 +1114,7 @@ here is: the rest of 2, then 3, 5 and 4.**
    (`data-mb-page`, `data-mb-part`, `data-mb-row`, `data-mb-column`) and the seals. The fill
    bar's look moves into the kit as `mb-bar`, and its rule that the middle stands
    between the start and the end when it fits, else on its own line, becomes the
-   rule of every row. A fill layout's top band is measured (L2). Proof:
+   rule of every row. Proof:
    screenshots before and after through a real stack, at the four widths, light
    and dark, on a standard page, an entity page with tabs and a fill page; the
    pixel difference is zero or explained.
@@ -1128,7 +1132,9 @@ here is: the rest of 2, then 3, 5 and 4.**
    under these rules, and nowhere in the brand. Security review and the threat
    model entry.
 5. **The commands.** `mb layouts`, `show`, `new`, the layouts in
-   `mb shell parts`, and `--width` on `mb page preview`. `mb styles` and
+   `mb shell parts`, `--width` on `mb page preview`, and the measured top band
+   of L2 (`body.top_band` and `pages.top_band_over`). The preview measures it
+   once it draws the rows of the width. `mb styles` and
    `mb help styles` come with slice 4, which makes the file they read.
 6. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
    pages guide, `docs/decisions/pages.md` (One block can fill the window becomes one

@@ -7,7 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import testkit
+import yaml
+from typer.testing import CliRunner
 
+from metrics_book.cli import app
 from metrics_book.conventions.model import DEFAULTS
 from metrics_book.layouts import (
     NAMES,
@@ -69,6 +73,7 @@ def test_desktop_is_the_file_with_every_gap_filled(widths: dict[str, Any]) -> No
     ]
     assert desktop["body"] == {
         "scroll": "block",
+        "top_band": None,
         "columns": [],
         "stack": [],
         "tiles": {"per_row": 4},
@@ -152,6 +157,7 @@ def test_columns_stack_and_tiles_are_resolved_at_every_width() -> None:
     widths = resolve_layout("side", {"side": SIDE})["widths"]
     assert widths["desktop"]["body"] == {
         "scroll": "page",
+        "top_band": None,
         "columns": [
             {"name": "main", "span": 4, "sticky": False, "class": []},
             {"name": "summary", "span": 2, "sticky": True, "class": ["summary-panel"]},
@@ -577,3 +583,177 @@ def test_a_block_too_narrow_for_all_it_draws_is_noted(
     )
     if suggestion:
         assert suggestion in found[0].suggestion
+
+
+def test_the_core_fill_states_its_top_band_at_each_width() -> None:
+    widths = resolve_layout("fill")["widths"]
+    assert [widths[w]["body"]["top_band"] for w in ("desktop", "tablet", "phone")] == [
+        "4rem",
+        "4rem",
+        "10rem",
+    ]
+    standard = resolve_layout("standard")["widths"]
+    assert {each["body"]["top_band"] for each in standard.values()} == {None}
+
+
+def test_a_top_band_is_said_only_where_the_body_scrolls_the_block() -> None:
+    document = {
+        "extends": "fill",
+        "body": {"scroll": "block", "top_band": "5rem"},
+        "tablet": {"body": {"scroll": "page"}},
+        "phone": {"body": {"scroll": "block", "top_band": "7.5rem"}},
+    }
+    validate("layouts/own.yml", document, "layout")
+    widths = resolve_layout("own", {"own": document})["widths"]
+    assert widths["desktop"]["body"]["top_band"] == "5rem"
+    assert widths["tablet"]["body"]["top_band"] is None
+    assert widths["phone"]["body"]["top_band"] == "7.5rem"
+
+
+@pytest.mark.parametrize("figure", ["64px", "4", 4, "4rem\n"])
+def test_a_top_band_that_is_no_height_in_rem_is_refused(figure: object) -> None:
+    with pytest.raises(ProjectError, match="top_band"):
+        validate("layouts/own.yml", {"body": {"top_band": figure}}, "layout")
+
+
+@pytest.fixture
+def example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "acme"
+    testkit.example(root)
+    monkeypatch.chdir(root)
+    return root
+
+
+def answered(*arguments: str, exit_code: int = 0) -> dict[str, Any]:
+    result = CliRunner().invoke(app, [*arguments, "--json"])
+    assert result.exit_code == exit_code, result.output
+    return dict(json.loads(result.stdout))
+
+
+def test_layouts_lists_the_cores_and_the_projects_with_their_pages(
+    example: Path,
+) -> None:
+    before = {each["name"]: each for each in answered("layouts")["layouts"]}
+    assert list(before) == ["standard", "fill"]
+    assert before["standard"]["source"] == "core"
+    assert before["standard"]["pages"] > 0
+
+    (example / "layouts").mkdir()
+    (example / "layouts/compact.yml").write_text("extends: standard\n")
+    shell = yaml.safe_load((example / "shell.yml").read_text())
+    shell["layout"] = "compact"
+    (example / "shell.yml").write_text(yaml.safe_dump(shell, sort_keys=False))
+
+    after = {each["name"]: each for each in answered("layouts")["layouts"]}
+    assert after["compact"] == {
+        "name": "compact",
+        "source": "project",
+        "file": "layouts/compact.yml",
+        "label": None,
+        "extends": "standard",
+        # A guide takes no default, so standard keeps the guides.
+        "pages": before["standard"]["pages"] - after["standard"]["pages"],
+    }
+    assert after["compact"]["pages"] > 0
+    text = CliRunner().invoke(app, ["layouts"]).stdout
+    assert "compact: project, extends standard, " in text
+
+
+def test_layouts_show_writes_out_the_widths_and_marks_each_default(
+    example: Path,
+) -> None:
+    shown = answered("layouts", "show", "fill")
+
+    assert shown["layout_definition"] == resolve_layout("fill")
+    assert shown["options"]["title"]["size"] == {
+        "values": ["title", "heading"],
+        "default": "title",
+    }
+    text = CliRunner().invoke(app, ["layouts", "show", "fill"]).stdout
+    assert "  title.size: title | heading" in text
+    assert "top_band: 10rem" in text
+
+
+def test_layouts_show_refuses_an_unknown_name_and_a_broken_file(
+    example: Path,
+) -> None:
+    (refusal,) = answered("layouts", "show", "fil", exit_code=1)["refusals"]
+    assert (refusal["code"], refusal["suggestion"]) == (
+        "layouts.unknown",
+        "mb layouts show fill",
+    )
+
+    (example / "layouts").mkdir()
+    (example / "layouts/broken.yml").write_text(
+        "extends: standard\nsettings:\n  title: {size: huge}\n"
+    )
+    (refusal,) = answered("layouts", "show", "broken", exit_code=1)["refusals"]
+    assert (refusal["code"], refusal["field"]) == (
+        "layouts.option",
+        "layouts/broken.yml:settings.title.size",
+    )
+
+
+def test_layouts_new_writes_extends_alone_and_edits_nothing_else(
+    example: Path,
+) -> None:
+    shell = (example / "shell.yml").read_bytes()
+    command = ("layouts", "new", "compact", "--extends", "standard")
+
+    dry = answered(*command, "--dry-run")
+    assert dry["changed"] == [] and "+extends: standard" in dry["diff"]
+    assert not (example / "layouts/compact.yml").exists()
+
+    written = answered(*command)
+    assert written["changed"] == ["layouts/compact.yml"]
+    assert written["add"] == "layout: compact\n"
+    assert (example / "layouts/compact.yml").read_text() == "extends: standard\n"
+    assert (example / "shell.yml").read_bytes() == shell
+
+    (refusal,) = answered(*command, exit_code=1)["refusals"]
+    assert refusal["code"] == "layouts.exists"
+    assert (example / "layouts/compact.yml").read_text() == "extends: standard\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "extends", "code", "suggestion"),
+    [
+        ("fill", "standard", "layouts.name", "my_fill"),
+        ("Wide Page", "standard", "layouts.name", "wide_page"),
+        ("compact", "standrd", "layouts.extends", "standard"),
+    ],
+)
+def test_layouts_new_refuses_a_name_or_a_parent_it_cannot_write(
+    example: Path, name: str, extends: str, code: str, suggestion: str
+) -> None:
+    answer = answered("layouts", "new", name, "--extends", extends, exit_code=2)
+    (refusal,) = answer["refusals"]
+    assert (refusal["code"], refusal["suggestion"]) == (code, suggestion)
+    assert not (example / "layouts").exists()
+
+
+def test_page_list_says_each_pages_layout_and_what_names_it(example: Path) -> None:
+    pages = answered("page", "list")["pages"]
+    assert {(p["layout"], p["layout_from"]) for p in pages} == {
+        ("standard", "core"),
+        ("fill", "page"),
+    }
+
+    shell = yaml.safe_load((example / "shell.yml").read_text())
+    shell["layout"] = "fill"
+    own = {p["path"] for p in pages if "layout" in p["document"]}
+    group, listed = next(
+        (group, path)
+        for group in shell["groups"]
+        for entry in group["pages"]
+        for path in [entry if isinstance(entry, str) else entry["page"]]
+        if path not in own and not path.startswith("guides/")
+    )
+    group["layout"] = "standard"
+    (example / "shell.yml").write_text(yaml.safe_dump(shell, sort_keys=False))
+
+    by_path = {p["path"]: p for p in answered("page", "list")["pages"]}
+    assert by_path[listed]["layout_from"] == f"group:{group['name']}"
+    assert ("fill", "shell") in {
+        (p["layout"], p["layout_from"]) for p in by_path.values()
+    }

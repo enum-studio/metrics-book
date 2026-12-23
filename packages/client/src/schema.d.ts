@@ -25663,6 +25663,7 @@ export interface operations {
                     tiles: {
                       per_row: number;
                     };
+                    top_band: string | null;
                   };
                   settings: {
                     actions: {
@@ -25772,6 +25773,7 @@ export interface operations {
                     tiles: {
                       per_row: number;
                     };
+                    top_band: string | null;
                   };
                   settings: {
                     actions: {
@@ -25881,6 +25883,7 @@ export interface operations {
                     tiles: {
                       per_row: number;
                     };
+                    top_band: string | null;
                   };
                   settings: {
                     actions: {

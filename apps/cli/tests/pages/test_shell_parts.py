@@ -320,6 +320,30 @@ def test_shell_parts_lists_each_part_its_choice_and_the_others(
     assert "nav: " in run("shell", "parts")[1]
 
 
+def test_shell_parts_lists_the_pages_layouts_and_what_else_could_be_chosen(
+    page_project: Path,
+) -> None:
+    (page_project / "layouts").mkdir()
+    (page_project / "layouts/compact.yml").write_text("extends: standard\n")
+
+    layouts = json.loads(run("shell", "parts", "--json")[1])["layouts"]
+    assert (layouts["default"], layouts["default_from"]) == ("standard", "core")
+    assert layouts["choices"] == ["standard", "fill", "compact"]
+    assert {
+        "path": "partners/overview",
+        "layout": "standard",
+        "layout_from": "core",
+    } in layouts["pages"]
+
+    shell = yaml.safe_load((page_project / "shell.yml").read_text())
+    shell["layout"] = "compact"
+    (page_project / "shell.yml").write_text(yaml.safe_dump(shell, sort_keys=False))
+
+    layouts = json.loads(run("shell", "parts", "--json")[1])["layouts"]
+    assert (layouts["default"], layouts["default_from"]) == ("compact", "shell")
+    assert "layout: compact (shell); also standard, fill" in run("shell", "parts")[1]
+
+
 def test_help_parts_nav_says_every_setting_and_rule_with_its_check() -> None:
     code, out = run("help", "parts", "nav", "--json")
     body = json.loads(out)["body"]

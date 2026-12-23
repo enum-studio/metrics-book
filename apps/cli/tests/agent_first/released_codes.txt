@@ -447,6 +447,7 @@ lake.option_refused
 lake.setting_out_of_range
 lane.arguments_invalid
 layouts.column_unknown
+layouts.exists
 layouts.extends
 layouts.group_conflict
 layouts.limit
@@ -594,6 +595,7 @@ pages.table_sort
 pages.table_splits
 pages.table_totals
 pages.tiles_period
+pages.top_band_over
 pages.unknown_action
 pages.unknown_alert_rule
 pages.unknown_area

@@ -23,6 +23,7 @@ from metrics_book.dev.process import Executor
 from metrics_book.dev.workspace import Workspace
 from metrics_book.kit.render import (
     NAVIGATION,
+    NOTES,
     PROJECT,
     SIZE_NAMES,
     SPECIMEN,
@@ -92,17 +93,19 @@ def preview(
     *,
     timeout: int,
     request: str | None = None,
+    asked_with: str | None = None,
 ) -> dict[str, object]:
     """Shoot and measure the target; the job's document, or a RefusalError.
 
     With request, it waits for that earlier kit_preview request instead of
-    running the chain and asking again.
+    running the chain and asking again. asked_with is the command a refusal
+    names, where the caller is neither mb kit preview nor mb shell preview.
     """
     root = workspace.project.root
     kind = {SPECIMEN: "specimen", NAVIGATION: "nav"}.get(target) or target_kind(
         root, target
     )
-    command = "mb shell preview" if kind == "nav" else "mb kit preview"
+    command = asked_with or ("mb shell preview" if kind == "nav" else "mb kit preview")
     asked = list(dict.fromkeys(sizes)) or list(SIZE_NAMES)
     folder = STATE / folder_name(kind, target)
     unlinked(root, folder / MEASUREMENTS)
@@ -161,7 +164,8 @@ def preview(
                         waiting,
                         f"The kit_preview run was still going after {timeout} s; "
                         "it continues.",
-                        f"{asked_as(kind, target)} --request {waiting} --json",
+                        f"{asked_with or asked_as(kind, target)} "
+                        f"--request {waiting} --json",
                     )
                 ],
                 details={"chain": chain, "job": error.details},
@@ -212,7 +216,9 @@ def preview(
 
 def refuses(each: dict[str, object]) -> bool:
     """The project's findings refuse, and so does a frame nothing was measured
-    in, whoever owns it: an unmeasured frame never passes."""
+    in, whoever owns it: an unmeasured frame never passes. A note never does."""
+    if each.get("code") in NOTES:
+        return False
     return each.get("owner", PROJECT) == PROJECT or (
         each.get("code") == codes.KIT_RENDER_ERROR and each.get("value") == UNMEASURED
     )
@@ -241,7 +247,19 @@ def core_findings(document: dict[str, object]) -> list[dict[str, object]]:
     return [
         each
         for each in (found if isinstance(found, list) else [])
-        if isinstance(each, dict) and not refuses(each)
+        if isinstance(each, dict)
+        and not refuses(each)
+        and each.get("code") not in NOTES
+    ]
+
+
+def note_findings(document: dict[str, object]) -> list[dict[str, object]]:
+    """The notes: facts to weigh, which neither refuse nor wait for the core."""
+    found = document.get("measurements")
+    return [
+        each
+        for each in (found if isinstance(found, list) else [])
+        if isinstance(each, dict) and each.get("code") in NOTES
     ]
 
 

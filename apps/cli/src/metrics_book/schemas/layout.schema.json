@@ -23,6 +23,7 @@
       "additionalProperties": false,
       "properties": {
         "scroll": { "$ref": "#/$defs/scroll" },
+        "top_band": { "$ref": "#/$defs/top_band" },
         "columns": {
           "type": "array",
           "minItems": 1,
@@ -78,6 +79,12 @@
     "scroll": {
       "enum": ["page", "block"]
     },
+    "top_band": {
+      "type": "string",
+      "pattern": "^[0-9]{1,2}(\\.[0-9]{1,2})?rem$(?!\\n)",
+      "patternErrorMessage": "a top band is a height in rem, like 4rem",
+      "description": "Where scroll is block: the most the rows above the block may take. Not measured until the page preview draws those rows."
+    },
     "tiles": {
       "type": "object",
       "additionalProperties": false,
@@ -118,6 +125,7 @@
           "additionalProperties": false,
           "properties": {
             "scroll": { "$ref": "#/$defs/scroll" },
+            "top_band": { "$ref": "#/$defs/top_band" },
             "stack": {
               "type": "array",
               "items": { "$ref": "#/$defs/name" },

@@ -322,12 +322,19 @@ def run_preview(
     timeout: int,
     request: str | None,
     json_output: bool,
+    asked_with: str | None = None,
 ) -> None:
     """Shoot and measure the target, then print it: the project's findings refuse,
-    the core's are listed. mb kit preview and mb shell preview share it."""
+    the core's and the notes are listed. mb kit preview, mb shell preview and
+    mb page preview --width share it."""
     from metrics_book.commands.dev import executor, stack_refused, workspace_here
     from metrics_book.dev import DevError
-    from metrics_book.kit.preview import core_findings, preview, refusals
+    from metrics_book.kit.preview import (
+        core_findings,
+        note_findings,
+        preview,
+        refusals,
+    )
 
     workspace = workspace_here()
     try:
@@ -338,11 +345,13 @@ def run_preview(
             [each.value for each in size or ()],
             timeout=timeout,
             request=request,
+            asked_with=asked_with,
         )
     except DevError as error:
         raise stack_refused(error) from error
     found = refusals(document)
     core = core_findings(document)
+    notes = note_findings(document)
     project_count = max(_count(document.get("project_count"), len(found)), len(found))
     core_count = _count(document.get("core_count"), len(core))
     note = (
@@ -375,6 +384,10 @@ def run_preview(
                     f"core (info): {each['code']} {each['size']} {each['mode']} "
                     f"{each['field']}: {each['rule']}"
                     for each in core
+                ),
+                *(
+                    f"note: {each['code']} {each['size']}: {each['rule']}"
+                    for each in notes
                 ),
                 *([note] if note else []),
                 f"{shown}: no render findings of this project's. Read the PNGs above.",

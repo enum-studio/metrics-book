@@ -55,7 +55,7 @@ A guide has no `about:`. A sub page without one takes its parent's. To ask for s
 
 ## Arrange sections, filters and exports
 
-Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column. From 1024 px wide on a screen, blocks side by side in one row share a height: their cards reach the row's foot, a tile's weekly line sits at its tile's foot, and a `notice` keeps its own height. A drawing beside a taller block grows to the row's height, with its `height` as the least; a PDF and a print keep each block's own height.
+Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half`, `third` or `two_thirds`. Full is the default. Below 1024 px the layout stacks into one column. From 1024 px wide on a screen, blocks side by side in one row share a height: their cards reach the row's foot, a tile's weekly line sits at its tile's foot, and a `notice` keeps its own height. A drawing beside a taller block grows to the row's height, with its `height` as the least; a PDF and a print keep each block's own height.
 
 - For a data app, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Every point compares with its own day, week or month, so a metric whose history is shorter than the comparison shows no value for the steps before it starts, and a step without rows is a gap. A drawing script gets one comparison point for each of the trend's points. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. Rows with no value in the sorted column come last in both directions. A narrow block hides columns that do not fit, the last ones first, so put the ones that matter most first; on a phone each row is a card with every value. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
 - A reader can draw a trend by day, week, month, quarter or year with the menu beside Chart and Table. It offers the steps that give the chart 3 to 120 points, and the page opens on yours. Where the period gives your step fewer than 3 points, such as "Last 7 days" by month, the chart opens on the finest step in its menu instead and compares as the page does; yours stays in the menu. A chart with a `window` keeps its step, as does one with `grain_switch: false` or `draw`. A chart with a `window` keeps its stretch of time, and one you draw by month compares with last year at every step. A chart of days drawn by week compares with whole weeks earlier, so every week meets one with as many days. Nothing is read until a reader picks a step; then that chart alone is read again. The step stands in the address as `trend.net_sales.grain=week`, named by the chart's first metric, so it stays with its chart when you move a section. Charts that share a first metric are numbered from the top, the second `trend.net_sales.2.grain`: put one above the other and they trade names, so give each chart its own first metric where you can. A copied link, a saved view and an export therefore show the same chart. Agents pass the same key, as `--filter trend.net_sales.grain=week` on `mb page export` and `mb pages plan` or in the `filters` of `get_page`; a step the chart does not offer, or a name no chart has, is refused with `pages.grain_not_offered`, which lists the ones that work. On the page, such a step is ignored. Where a metric means nothing by day, such as a monthly target, set its `grain: month` in `semantic/metric_values.yml`. That setting does two things: the metric's own page opens by month, and the menu of every chart that holds the metric starts at month. It counts the same when the dataset or the file's `defaults` sets it, and it never takes away the step you set on the chart. `grain_switch: false` on a trend takes the menu away, and a trend with `draw` has none.
@@ -502,6 +502,35 @@ home:
 
 A team's numbers lead the home of whoever picks the team in the Team switcher, under a title that names it, such as "Key numbers · Marketing". With no team picked, a person sees the numbers of their first team in `shell.yml`'s order, and never another team's: where that team has none, the project's lead. Switching team changes the numbers, the title and the team's pages on the home at once. Where an admin [curated the team's home](#curate-a-teams-home) with metrics, those lead instead, in the team's order. A person's own pins lead before both. `home.metrics` is for everyone else: a reader in no team, a team with no list, a team none of whose numbers the reader may see, and the demo's visitor. A reader gets a team's list only when they can see a group that names the team. `mb check` refuses a team no group names, with a close team name or how to declare it, and a team listed twice.
 
+## Shape a Page with a layout
+
+A layout says where each part of a Page stands: the title, tabs, filters, saved views, freshness, actions and questions in rows above the sections, and the sections in one to three columns. It says so for three widths: desktop, `tablet` below 1024 px and `phone` below 640 px. The core ships `standard`, which every Page gets unless something names another, and `fill`, where one block fills the window. Every part stays on the Page at every width: a layout decides where a reader finds Export, never whether. A guide takes no layout.
+
+A Page gets the first layout that is named by: its own `layout`, the `layout` of the menu group in `shell.yml` that lists it (or, for a sub page, its parent), `layout` at the top of `shell.yml`, and `standard`. `mb page list --json` gives each Page's `layout` and `layout_from` (`page`, `group:<name>`, `shell` or `core`).
+
+```yaml
+# shell.yml
+layout: compact
+groups:
+  - name: Maps
+    layout: fill
+    pages: [stores/map]
+```
+
+A project's own layout is `layouts/<name>.yml`. Start it from one of the core's and change only what differs, so it keeps the core's later fixes:
+
+```bash
+mb layouts --json
+mb layouts show standard --json
+mb layouts new compact --extends standard
+```
+
+`mb layouts` lists each layout, what it extends and how many Pages use it. `show` prints one at its three widths with each part's options, the default marked. `new` writes `extends` alone, never overwrites a file and does not edit `shell.yml` or a Page: it prints the line to add. `mb shell parts` lists the project's default layout, the others and what each Page uses.
+
+A layout whose body scrolls the block says the most the rows above it may take, `body: {scroll: block, top_band: 4rem}`, with a width's own where it differs. `mb page preview PATH --width 375` draws the Page on the local stack at 375, 768, 1280 or 1920 px. The preview draws the title and the sections, not yet the filters, tabs, buttons or columns, so look at those in the web app. It therefore does not measure `top_band` yet.
+
+A `class` you write is put on what it names. A project stylesheet, `styles.css`, does not exist yet, so a class of your own styles nothing.
+
 ## Choose what the web app serves
 
 An optional `ui` block in `shell.yml` says which screens the web app serves and where a link goes when our screen for it is off. Every key is optional, and a project without `ui` serves everything.
@@ -936,6 +965,7 @@ Changing the origin, method, path, `secret_names`, `auth` or `headers` stops req
 
 1. Run `mb check`, then `mb dev up --core /absolute/path/to/metrics-book --json` to build and start the development stack with your edits. Open the returned web preview URL and test the Page with sample data. [Run the stack from source](/docs/guides/one-vm/#try-it-before-deployment)
 2. Run `mb dev run chain --wait --json` to refresh stored previews after the build if the first chain is already complete. Jobs render light and dark PNGs when the `report_preview` account is configured and can read the Page and the requested data.
+   To see your edits at one width before a deployment, run `mb page preview sales/overview --width 768 --json` on the running stack.
 3. Replace `PREVIEW_URL` with the web preview URL. Sign in with `mb login --url PREVIEW_URL --json` using an eligible role. Run `mb page preview sales/overview --png --theme dark --out sales-overview.png --url PREVIEW_URL --json`. The response names `rendered_at` and `git_sha` so you can check which build produced the image.
 4. Compare the live Page against `mb page export sales/overview --markdown --out sales-overview.md --url PREVIEW_URL --json`. Use `--pdf` or `--pptx` for those files. Add repeated `--filter name=value` options or `--parameter KEY` for an entity Page. Keep files with warehouse data private.
 
