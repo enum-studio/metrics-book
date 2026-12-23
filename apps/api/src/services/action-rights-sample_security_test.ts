@@ -767,8 +767,10 @@ describe.each([
     it("says that more rules apply only where they do", () => {
       const { on, each_time, in_total, more_rules } = lineOf(action, role);
       const hangs = probeOf(action, role).probe.hangsOnMetric === true;
-      // Nobody can tell which metric it will be, whoever holds the role.
-      if (roleHeld || hangs) expect(more_rules).toBe(hangs);
+      // Exact wherever somebody holds the role, so a line that turned vague for
+      // no reason fails here. Vague where nobody does, or where nobody can tell
+      // which metric it will be.
+      expect(more_rules).toBe(hangs || !roleHeld);
       const said = [on, each_time, ...in_total.map(({ amount }) => amount)];
       if (said.some((text) => /more rules apply/iu.test(text)))
         expect(more_rules).toBe(true);
