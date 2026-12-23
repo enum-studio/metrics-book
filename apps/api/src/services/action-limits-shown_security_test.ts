@@ -465,7 +465,13 @@ describe("a running total", () => {
         unit: "EUR",
         unit_column: null,
         per_press: { op: "<=", value: 1000 },
-        left: { total: "refunded", op: "<=", value: left, within: "1d" },
+        left: {
+          total: "refunded",
+          op: "<=",
+          value: left,
+          within: "1d",
+          per: "person",
+        },
         tighter,
       },
     ]);

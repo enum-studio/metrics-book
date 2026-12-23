@@ -79,6 +79,8 @@ export function ActionField({
         {refused}
       </LongText>
     );
+  // A number that counts something is drawn large, before its unit is known.
+  const large = number !== undefined && field.unit !== undefined;
   const labelled = (
     <label className="flex flex-col gap-1">
       <span>
@@ -102,24 +104,29 @@ export function ActionField({
         </Select>
       ) : field.type === "text" ? (
         <ShortText field={field} defaultValue={textOf(current, true)} />
-      ) : field.type === "number" && number?.unit != null ? (
+      ) : field.type === "number" ? (
+        // One structure whatever is known of the unit: React would draw another
+        // as a new input, and what was typed would be gone.
         <span className="relative flex">
           <input
-            className={`field h-14! w-full pr-20! text-title font-semibold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${number.over ? "border-worse!" : ""}`}
+            className={
+              large
+                ? `field h-14! w-full pr-20! text-title font-semibold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${number.over ? "border-worse!" : ""}`
+                : "field w-full"
+            }
             name={field.name}
             type="number"
             defaultValue={textOf(current, true)}
             required={field.required}
             min={field.min}
-            max={number.capped ? undefined : field.max}
+            max={number?.capped ? undefined : field.max}
             step="any"
-            placeholder="0"
-            aria-describedby={number.describedBy}
-            onChange={(event) => {
-              number.onText(event.target.value);
-            }}
+            placeholder={large ? "0" : undefined}
+            aria-invalid={number?.over || undefined}
+            aria-describedby={number?.describedBy}
+            onChange={(event) => number?.onText(event.target.value)}
           />
-          {!isWord(number.unit) && (
+          {number?.unit != null && !isWord(number.unit) && (
             <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink-secondary">
               {number.unit}
             </span>
@@ -141,15 +148,6 @@ export function ActionField({
                 : field.type
           }
           required={field.type === "bool" ? undefined : field.required}
-          min={field.type === "number" ? field.min : undefined}
-          max={
-            field.type === "number" && number?.capped !== true
-              ? field.max
-              : undefined
-          }
-          aria-describedby={number?.describedBy}
-          onChange={(event) => number?.onText(event.target.value)}
-          step={field.type === "number" ? "any" : undefined}
         />
       )}
       {field.type === "person" && (

@@ -60,7 +60,13 @@ const LIMITS: Limits = {
       unit: "DKK",
       unit_column: null,
       per_press: { op: "<=", value: 1000 },
-      left: { op: "<=", value: 640, total: "refunded", within: "7d" },
+      left: {
+        op: "<=",
+        value: 640,
+        total: "refunded",
+        within: "7d",
+        per: "person",
+      },
       tighter: "left",
     },
   ],
@@ -75,9 +81,14 @@ function server({
   send,
 }: {
   /** One for each reading; the last holds for the rest. */
-  limits?: (Limits | null)[];
+  limits?: (Limits | null | Promise<Limits>)[];
   answers?: [status: number, body: unknown][];
-  send?: { status: string; reason?: string; advice?: string };
+  send?: {
+    status: string;
+    reason?: string;
+    advice?: string;
+    finished_at?: string;
+  };
 }) {
   posted.length = 0;
   answered = 0;
@@ -95,7 +106,7 @@ function server({
         ...send,
       });
     if (request.method === "GET") {
-      const found = limits[Math.min(read++, limits.length - 1)];
+      const found = await limits[Math.min(read++, limits.length - 1)];
       answered += 1;
       return found
         ? Response.json(found)
@@ -107,7 +118,7 @@ function server({
   });
 }
 
-function show(action = REFUND) {
+function show(action = REFUND, close: () => void = () => undefined) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   act(() => {
@@ -116,7 +127,7 @@ function show(action = REFUND) {
         <ActionDrawer
           action={action}
           entityKey="10482"
-          close={() => undefined}
+          close={close}
           viewer="person:viewer"
         />
       </QueryClientProvider>,
@@ -180,7 +191,7 @@ it.each([
   show();
   await until(() => {
     if (limits === null)
-      expect(text()).toContain("Your limits could not be read.");
+      expect(described(input())).toBe("Your limits could not be read.");
     else expect(answered).toBe(1);
   });
   // What was answered is drawn by now.
@@ -210,6 +221,10 @@ it("says how much too much it is and still sends when pressed", async () => {
   expect(button().hasAttribute("aria-disabled")).toBe(false);
   expect(button().className).not.toContain("primary");
   expect(described(button())).toBe("260 DKK too much");
+  expect(input().getAttribute("aria-invalid")).toBe("true");
+  expect(document.querySelector("[aria-live=polite]")?.textContent).toBe(
+    "260 DKK too much",
+  );
   await click();
   await until(() => {
     expect(text()).toContain("Not that much.");
@@ -242,12 +257,24 @@ const after: Limits = {
   fields: [
     {
       ...(LIMITS.fields[0] as Limits["fields"][number]),
-      left: { op: "<=", value: 280, total: "refunded", within: "7d" },
+      left: {
+        op: "<=",
+        value: 280,
+        total: "refunded",
+        within: "7d",
+        per: "person",
+      },
     },
   ],
 };
 it.each([
-  [{ status: "done" }, ["Done", "Sent", "280 DKK in 7 days"], "Done"],
+  [
+    { status: "done", finished_at: "2026-12-23T18:43:00Z" },
+    ["Done", "Sent", ":43", "280 DKK in 7 days"],
+    "Done",
+  ],
+  // With no time of its finish, the time shown is when it was asked.
+  [{ status: "done" }, ["Done", "Asked", ":42"], "Done"],
   [
     {
       status: "failed",
@@ -292,28 +319,71 @@ it.each([
   expect(document.querySelector("dialog button[type=submit]")).toBeNull();
 });
 
-it("tries again after a failed send with a new press and what was typed", async () => {
-  server({
-    answers: [PENDING, PENDING],
-    send: { status: "failed", reason: "destination_refused" },
+// The unit is the row's to say, so it is known only from the limits answer.
+const BY_ROW = {
+  ...REFUND,
+  fields: [
+    {
+      name: "amount",
+      type: "number",
+      unit: { column: "currency" },
+      required: true,
+    },
+  ],
+} as Action;
+
+it("keeps what was typed when the row's unit comes after it", async () => {
+  let answer: (limits: Limits) => void = () => undefined;
+  const late = new Promise<Limits>((resolve) => {
+    answer = resolve;
   });
-  show();
-  await until(() => {
-    expect(text()).toContain("Up to 640 DKK");
-  });
+  server({ limits: [late], answers: [PENDING], send: { status: "pending" } });
+  show(BY_ROW);
+  const typedInto = input();
   await type("360");
-  await click();
+  expect(button().textContent).toBe("Refund");
+  answer(LIMITS);
   await until(() => {
-    expect(button("Change and try again")).toBeDefined();
+    expect(button().textContent).toBe("Refund 360 DKK");
   });
-  await click("Change and try again");
+  expect(input()).toBe(typedInto);
   expect(input().value).toBe("360");
   await click();
   await until(() => {
-    expect(posted).toHaveLength(2);
+    expect(posted).toHaveLength(1);
   });
-  expect(posted[1]?.press_id).not.toBe(posted[0]?.press_id);
+  expect(posted[0]?.fields).toEqual({ amount: 360 });
 });
+
+it.each([
+  ["declared", REFUND],
+  ["the row's", BY_ROW],
+])(
+  "tries again after a failed send with a new press and what was typed, the unit %s",
+  async (_, action) => {
+    server({
+      answers: [PENDING, PENDING],
+      send: { status: "failed", reason: "destination_refused" },
+    });
+    show(action);
+    await until(() => {
+      expect(text()).toContain("Up to 640 DKK");
+    });
+    await type("360");
+    await click();
+    await until(() => {
+      expect(button("Change and try again")).toBeDefined();
+    });
+    await click("Change and try again");
+    expect(input().value).toBe("360");
+    await click();
+    await until(() => {
+      expect(posted).toHaveLength(2);
+    });
+    expect(posted[1]?.fields).toEqual({ amount: 360 });
+    expect(posted[1]?.press_id).not.toBe(posted[0]?.press_id);
+  },
+);
 
 it("keeps the press and its warning after a lost answer", async () => {
   server({
@@ -338,4 +408,204 @@ it("keeps the press and its warning after a lost answer", async () => {
     expect(posted).toHaveLength(2);
   });
   expect(posted[1]?.press_id).toBe(posted[0]?.press_id);
+});
+
+it("draws no limit line and says Save after a lost answer, also where it confirms", async () => {
+  server({
+    answers: [[502, { error: "unknown", message: "No answer." }], PENDING],
+    send: { status: "pending" },
+  });
+  show({ ...REFUND, confirm: true });
+  await until(() => {
+    expect(text()).toContain("Up to 640 DKK");
+  });
+  await type("900");
+  await click();
+  expect(button().textContent).toBe("Confirm Refund 900 DKK");
+  await click();
+  await until(() => {
+    expect(text()).toContain("Do not reload or close this first.");
+  });
+  expect(button().textContent).toBe("Save");
+  expect(text()).not.toContain("too much");
+  expect(text()).not.toContain("left in");
+  expect(input().hasAttribute("aria-invalid")).toBe(false);
+  await click();
+  await until(() => {
+    expect(posted).toHaveLength(2);
+  });
+  expect(posted[1]?.press_id).toBe(posted[0]?.press_id);
+});
+
+it("reads the limits again after a refusal", async () => {
+  server({
+    limits: [LIMITS, after],
+    answers: [[403, { error: "actions.refused", message: "Not that much." }]],
+  });
+  show();
+  await until(() => {
+    expect(text()).toContain("Up to 640 DKK");
+  });
+  await type("360");
+  await click();
+  await until(() => {
+    expect(text()).toContain("80 DKK too much");
+  });
+});
+
+it("says the api's no in place of the limit and can still be pressed", async () => {
+  const said = "You cannot run refund: nothing left of refunded within 7d.";
+  server({ limits: [{ ...LIMITS, allowed: false, text: said }] });
+  show();
+  await until(() => {
+    expect(text()).toContain(said);
+  });
+  await type("900");
+  expect(text()).not.toContain("Up to");
+  expect(text()).not.toContain("too much");
+  expect(button().disabled).toBe(false);
+  expect(button().className).not.toContain("primary");
+  expect(described(button())).toBe(said);
+  expect(described(input())).toBe(said);
+});
+
+it("says that other rules apply where there is no figure", async () => {
+  server({ limits: [{ ...NONE, more_rules: true }] });
+  show();
+  await until(() => {
+    expect(described(input())).toBe("more rules apply");
+  });
+});
+
+it.each([
+  ["3e-7", "0.0000002 DKK too much"],
+  ["1.5e-7", "0.00000005 DKK too much"],
+])("says how far %s is past a tiny limit", async (typed, said) => {
+  const tiny = {
+    ...(LIMITS.fields[0] as Limits["fields"][number]),
+    per_press: { op: "<=" as const, value: 1e-7 },
+    left: null,
+    tighter: "per_press" as const,
+  };
+  server({ limits: [{ ...LIMITS, fields: [tiny] }] });
+  show();
+  await until(() => {
+    expect(text()).toContain("Up to");
+  });
+  await type(typed);
+  expect(text()).toContain(said);
+});
+
+const everyones = (limits: Limits): Limits => ({
+  ...limits,
+  fields: limits.fields.map((each) => ({
+    ...each,
+    left: each.left && { ...each.left, per: "everyone" },
+  })),
+});
+
+it.each([
+  ["unknown", "Held from everyone's limit"],
+  ["done", "Left for everyone"],
+])("names a shared total as everyone's when %s", async (status, term) => {
+  server({
+    limits: [everyones(LIMITS), everyones(after)],
+    answers: [PENDING],
+    send: { status },
+  });
+  show();
+  await until(() => {
+    expect(text()).toContain("left in 7 days for everyone");
+  });
+  await type("360");
+  await click();
+  await until(() => {
+    expect(text()).toContain(term);
+  });
+  expect(text()).not.toContain("for you");
+  expect(text()).not.toContain("your limit");
+});
+
+it.each([
+  [{ presses_left: 2, presses_per: "person" as const }, "Times left for you2"],
+  [
+    { presses_left: 2, presses_per: "everyone" as const },
+    "Times left for everyone2",
+  ],
+  [{ allowed: false, presses_left: 0 }, null],
+])("says how many times are left of %o", async (answer, said) => {
+  server({
+    limits: [LIMITS, { ...after, ...answer }],
+    answers: [PENDING],
+    send: { status: "done" },
+  });
+  show();
+  await until(() => {
+    expect(text()).toContain("Up to 640 DKK");
+  });
+  await type("360");
+  await click();
+  await until(() => {
+    expect(text()).toContain("280 DKK in 7 days");
+  });
+  if (said === null) expect(text()).not.toContain("Times left");
+  else expect(text()).toContain(said);
+});
+
+it("takes back a delete's confirmation when Use changes the figure", async () => {
+  server({
+    answers: [
+      [
+        409,
+        {
+          error: "actions.unconfirmed",
+          message: "This removes the refund.",
+          value: "token",
+        },
+      ],
+    ],
+  });
+  show({ ...REFUND, does: "delete" });
+  await until(() => {
+    expect(text()).toContain("Up to 640 DKK");
+  });
+  await type("900");
+  await click();
+  await until(() => {
+    expect(button().textContent).toBe("Delete");
+  });
+  await click("Use 640 DKK");
+  expect(button().textContent).toBe("Refund 640 DKK");
+  expect(text()).not.toContain("This removes the refund.");
+});
+
+it("keeps focus when waiting becomes done, and a double click does not close it", async () => {
+  const send = { status: "pending" };
+  const close = vi.fn();
+  server({ answers: [PENDING], send });
+  show(REFUND, close);
+  await until(() => {
+    expect(text()).toContain("Up to 640 DKK");
+  });
+  await type("360");
+  await click();
+  await until(() => {
+    expect(text()).toContain("Not done yet");
+  });
+  const focused = button("Close");
+  focused.focus();
+  send.status = "done";
+  await until(() => {
+    expect(button("Done")).toBe(focused);
+  });
+  expect(document.activeElement).toBe(focused);
+  await act(async () => {
+    focused.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, detail: 2 }),
+    );
+    await Promise.resolve();
+  });
+  expect(close).not.toHaveBeenCalled();
+  await click("Done");
+  expect(close).toHaveBeenCalledOnce();
 });

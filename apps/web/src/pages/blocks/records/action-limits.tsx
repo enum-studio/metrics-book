@@ -48,11 +48,18 @@ export function windowWords(window: string) {
   return `${String(count)} ${word}${count === 1 ? "" : "s"}`;
 }
 
+/** The digits after the point, also of a number written as 1.5e-7. */
+function places(value: number) {
+  const [digits = "", exponent = "0"] = String(value).split("e");
+  return Math.max(0, (digits.split(".")[1]?.length ?? 0) - Number(exponent));
+}
+
 /** The difference of two figures, without the tail a binary fraction leaves. */
 function difference(typed: number, most: number) {
-  const places = (value: number) => String(value).split(".")[1]?.length ?? 0;
   return Number(
-    (typed - most).toFixed(Math.min(20, Math.max(places(typed), places(most)))),
+    (typed - most).toFixed(
+      Math.min(100, Math.max(places(typed), places(most))),
+    ),
   );
 }
 
@@ -71,7 +78,7 @@ export function isOver(limit: FieldLimit | undefined, typed: string) {
 
 /**
  * The limit under a number field: the tightest first, then the others in one
- * quiet line. Where the api states none, nothing is drawn.
+ * quiet line. Where the api states no figure, only that other rules apply.
  */
 export function LimitLines({
   id,
@@ -80,6 +87,7 @@ export function LimitLines({
   answer,
   typed,
   min,
+  alone,
   use,
 }: {
   id: string;
@@ -89,13 +97,22 @@ export function LimitLines({
   typed: string;
   /** The field's own least, so no button offers what the field refuses. */
   min: number | undefined;
+  /** No field has a figure, and this one says for all that other rules apply. */
+  alone: boolean;
   use: (value: number) => void;
 }) {
   const most = tightest(limit);
-  if (limit === undefined || most === undefined) return null;
+  if (limit === undefined || most === undefined)
+    return alone && answer.more_rules ? (
+      <p id={id} className="text-meta text-ink-secondary">
+        more rules apply
+      </p>
+    ) : null;
   const { unit, per_press: perPress, left } = limit;
   const over = isOver(limit, typed);
   const nothing = left !== null && limit.tighter === "left" && left.value === 0;
+  // A total that all share is not the person's own, and is never said as theirs.
+  const whose = left?.per === "everyone" ? " for everyone" : "";
   // The cap of the total that leaves this much, from the same answer.
   const cap = answer.limits.find(
     ({ subject }) => subject === `totals.${left?.total ?? ""}`,
@@ -113,7 +130,7 @@ export function LimitLines({
             typeof cap === "number"
               ? `${NUMBER.format(left.value)} of ${figure(cap, unit)}`
               : figure(left.value, unit)
-          } left in ${windowWords(left.within)}`,
+          } left in ${windowWords(left.within)}${whose}`,
         ]
       : []),
     ...(answer.more_rules ? ["more rules apply"] : []),
@@ -126,9 +143,13 @@ export function LimitLines({
   return (
     <div id={id} className="flex flex-col gap-1">
       <p className="flex flex-wrap items-baseline gap-x-3 font-semibold">
-        <span id={overId} className={over ? "text-worse" : undefined}>
+        <span
+          id={overId}
+          aria-live="polite"
+          className={over ? "text-worse" : undefined}
+        >
           {nothing
-            ? `Nothing left in ${windowWords(left.within)}`
+            ? `Nothing left in ${windowWords(left.within)}${whose}`
             : !over
               ? `${most.op === "<" ? "Under" : "Up to"} ${figure(most.value, unit)}`
               : most.op === "<"

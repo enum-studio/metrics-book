@@ -38,6 +38,8 @@ const shownLimit = z.object({
 });
 
 const most = z.object({ op: z.enum(["<", "<="]), value: z.number() });
+/** Whose running total it is: the caller's own, or one that all share. */
+const per = z.enum(["person", "everyone"]);
 
 /** What a person may do with an action, before anything is typed. */
 export const actionLimits = z.object({
@@ -68,7 +70,9 @@ export const actionLimits = z.object({
        * unit. Null where no total sums the field, or it cannot be said, as of
        * everyone's total before a row is named.
        */
-      left: most.extend({ total: z.string(), within: z.string() }).nullable(),
+      left: most
+        .extend({ total: z.string(), within: z.string(), per })
+        .nullable(),
       /** Which of the two is the lower. */
       tighter: z.enum(["per_press", "left"]).nullable(),
     }),
@@ -78,6 +82,8 @@ export const actionLimits = z.object({
    * total counts how many, or one that does cannot be said.
    */
   presses_left: z.number().int().nullable(),
+  /** Whose total leaves that few. Absent where `presses_left` is not from one. */
+  presses_per: per.optional(),
   /** The same in one line, for a screen and the command line. */
   text: z.string(),
 });
@@ -248,6 +254,7 @@ type Remaining = {
   /** The field it sums; null for how many. */
   field: string | null;
   within: string;
+  per: z.infer<typeof per>;
   op: "<" | "<=";
   /** Below 0 where the limit was lowered since. */
   value: number;
@@ -351,6 +358,13 @@ function mostOf(
   return undefined;
 }
 
+/**
+ * Sorts everyone's total first. Of two that leave the same, it is the one to
+ * name: others may take from it before the caller does.
+ */
+const sharedFirst = (a: Pick<Remaining, "per">, b: Pick<Remaining, "per">) =>
+  Number(a.per === "person") - Number(b.per === "person");
+
 /** The one answer every door gives of a reading. */
 export function limitsAnswer(
   action: CatalogAction,
@@ -396,6 +410,7 @@ export function limitsAnswer(
         total,
         field: sums.get(total) ?? null,
         within: declared.within,
+        per: declared.per,
         op: op === "<" ? "<" : "<=",
         value,
       },
@@ -409,7 +424,9 @@ export function limitsAnswer(
     const [least = null] = remaining
       .filter((each) => each.field === name)
       .map((each) => ({ ...each, subject }))
-      .sort((a, b) => (tighter(a, b) ? -1 : tighter(b, a) ? 1 : 0));
+      .sort((a, b) =>
+        tighter(a, b) ? -1 : tighter(b, a) ? 1 : sharedFirst(a, b),
+      );
     const bound = mostOf(limits, subject, least);
     const summed = limits.some(
       (each) => sums.get(nameOf(each.subject)) === name && isTotal(each),
@@ -432,6 +449,7 @@ export function limitsAnswer(
           op: least.op,
           value: Math.max(0, least.value),
           within: least.within,
+          per: least.per,
         },
         tighter:
           least !== null &&
@@ -441,7 +459,9 @@ export function limitsAnswer(
       },
     ];
   });
-  const counts = remaining.filter(({ field }) => field === null).map(presses);
+  const [fewest] = remaining
+    .filter(({ field }) => field === null)
+    .sort((a, b) => presses(a) - presses(b) || sharedFirst(a, b));
   // One that limits and has no number here may leave fewer than the others do.
   const uncounted = Object.entries(action.totals ?? {}).some(
     ([name, total]) =>
@@ -478,9 +498,10 @@ export function limitsAnswer(
     fields,
     presses_left: !passes
       ? 0
-      : uncounted || counts.length === 0
+      : uncounted || fewest === undefined
         ? null
-        : Math.min(...counts),
+        : presses(fewest),
+    ...(passes && !uncounted && fewest && { presses_per: fewest.per }),
     text: passes
       ? said.join("; ") || `You may run ${action.name}.`
       : full.length > 0

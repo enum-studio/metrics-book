@@ -87,7 +87,12 @@ export function ActionDrawer({
       );
     },
     onError: (error) => {
-      if (sends && !refusal(error)) setLost(true);
+      if (refusal(error))
+        // What was refused may have been refused by figures that moved since.
+        void client.invalidateQueries({
+          queryKey: ["pages", "action_limits", action.name, entityKey],
+        });
+      else if (sends) setLost(true);
     },
     onSuccess: async (result) => {
       if (result.status === "done")
@@ -98,6 +103,8 @@ export function ActionDrawer({
     },
   });
   const error = write.error;
+  // With no answer, and no refusal, a save may have happened all the same.
+  const unanswered = lost || (error !== null && !refusal(error));
   // A delete is refused until the person has read what goes and said yes.
   const unconfirmed =
     error instanceof ApiError &&
@@ -142,9 +149,18 @@ export function ActionDrawer({
       limitOf(name)?.unit ?? (typeof declared === "string" ? declared : null)
     );
   };
-  const over = numbers.filter(({ name }) =>
-    isOver(limitOf(name), typed[name] ?? ""),
-  );
+  // What limit lines may be drawn from. A lost press may already count in a fresh
+  // figure, and after a reading that failed the old one is not to be trusted.
+  const known = unanswered || limits.isError ? undefined : limits.data;
+  const knownOf = (name: string) =>
+    known?.fields.find((each) => each.name === name);
+  // No value could pass: the api's own sentence, under the first number field.
+  const refused = known?.allowed === false ? known.text : undefined;
+  const figured = numbers.some(({ name }) => tightest(knownOf(name)));
+  const over =
+    refused === undefined
+      ? numbers.filter(({ name }) => isOver(knownOf(name), typed[name] ?? ""))
+      : [];
   // The button says the figure only where there is no doubt which one it is.
   const [counted, ...others] = numbers.filter(
     (field) => field.unit !== undefined,
@@ -173,8 +189,6 @@ export function ActionDrawer({
     ...limitsQuery(action.name, entityKey, viewer, `after ${press}`),
     enabled: numbers.length > 0 && (state === "done" || state === "failed"),
   });
-  // With no answer, and no refusal, a save may have happened all the same.
-  const unanswered = lost || (error !== null && !refusal(error));
 
   const resultRows = (): ResultRow[] => {
     if (hide || write.variables === undefined) return [];
@@ -193,21 +207,24 @@ export function ActionDrawer({
             ? sentence(value)
             : value,
     ]);
-    const at = send.data?.requested_at ?? write.submittedAt;
+    // Only a send that finished says when it was sent.
+    const finished = state === "done" ? send.data?.finished_at : null;
     const when: ResultRow = [
-      state === "waiting"
-        ? "Asked"
-        : state === "done"
-          ? sends
+      state === "failed" || state === "unknown"
+        ? "Tried"
+        : state === "done" && !sends
+          ? "Saved"
+          : finished
             ? "Sent"
-            : "Saved"
-          : "Tried",
+            : "Asked",
       dateTimeFormat("en-GB", {
         day: "numeric",
         month: "short",
         hour: "2-digit",
         minute: "2-digit",
-      }).format(new Date(at)),
+      }).format(
+        new Date(finished ?? send.data?.requested_at ?? write.submittedAt),
+      ),
     ];
     // Held: a total counts a send until it surely did nothing.
     const held: ResultRow[] =
@@ -215,10 +232,16 @@ export function ActionDrawer({
       ["pending", "sending", "unknown"].includes(send.data.status)
         ? numbers.flatMap(({ name }): ResultRow[] => {
             const value = write.variables.data.get(name);
-            return limitOf(name)?.left && typeof value === "string" && value
+            const total = limitOf(name)?.left;
+            return total && typeof value === "string" && value
               ? [
                   [
-                    of("Held from your limit", name),
+                    of(
+                      total.per === "everyone"
+                        ? "Held from everyone's limit"
+                        : "Held from your limit",
+                      name,
+                    ),
                     figure(Number(value), unitOf(name)),
                   ],
                 ]
@@ -230,25 +253,37 @@ export function ActionDrawer({
         each.left
           ? [
               [
-                of("Left for you", each.name),
+                of(
+                  each.left.per === "everyone"
+                    ? "Left for everyone"
+                    : "Left for you",
+                  each.name,
+                ),
                 `${figure(each.left.value, each.unit)} in ${windowWords(each.left.within)}`,
               ],
             ]
           : [],
     );
-    const times = after.data?.presses_left;
+    // A no says 0 also where no total counts presses, so only a yes is read.
+    const times = after.data?.allowed ? after.data.presses_left : null;
+    const whose = after.data?.presses_per === "everyone" ? "everyone" : "you";
     return [
       ...sent,
       when,
       ...held,
       ...left,
-      ...(times === null || times === undefined
+      ...(times === null
         ? []
-        : [["Times left for you", String(times)] as const]),
+        : [[`Times left for ${whose}`, String(times)] as const]),
     ];
   };
   const of = (term: string, name: string) =>
     numbers.length > 1 ? `${term} (${sentence(name).toLowerCase()})` : term;
+  const changed = () => {
+    setConfirmed(false);
+    // What was read before no longer is what would be deleted.
+    if (unconfirmed !== undefined) write.reset();
+  };
   const retry = () => {
     setPress(pressId());
     setLost(false);
@@ -277,35 +312,54 @@ export function ActionDrawer({
         <button
           key="act"
           form={formId}
-          // Over a limit it looks quiet and still sends: the api says why not.
-          className={`mb-button h-11 w-full ${over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : "primary"}`}
+          // Over a limit, or with none left, it looks quiet and still sends: the
+          // api says why not.
+          className={`mb-button h-11 w-full ${refused !== undefined || over.length > 0 ? "border-transparent bg-sunken text-ink-secondary" : "primary"}`}
           type="submit"
-          aria-describedby={over.length > 0 ? overId : undefined}
+          aria-describedby={
+            refused !== undefined
+              ? `${formId}-${numbers[0]?.name ?? ""}`
+              : over.length > 0
+                ? overId
+                : undefined
+          }
           disabled={write.isPending || unread}
+          // A double click confirms nothing, and does not send again what
+          // "Change and try again" has only just brought back.
           onClick={(event) => {
-            if (asked !== undefined && event.detail > 1) event.preventDefault();
+            if (event.detail > 1) event.preventDefault();
           }}
         >
           {write.isPending
             ? "Saving"
             : unconfirmed !== undefined
               ? "Delete"
-              : confirmed
-                ? `Confirm ${act}`
-                : hide
+              : // The warnings of a lost answer say Save.
+                unanswered
+                ? hide
                   ? "Hide record"
-                  : // The warnings of a lost answer say Save.
-                    unanswered || record !== undefined
-                    ? "Save"
-                    : act}
+                  : "Save"
+                : confirmed
+                  ? `Confirm ${act}`
+                  : hide
+                    ? "Hide record"
+                    : record !== undefined
+                      ? "Save"
+                      : act}
         </button>
       </div>
     ) : (
       <button
-        key={state}
+        // One button from waiting to done, so it keeps the focus.
+        key="result"
         type="button"
         className="mb-button h-11 w-full"
-        onClick={state === "failed" ? retry : close}
+        onClick={(event) => {
+          // The second click of a double click would close an unseen result.
+          if (event.detail > 1) return;
+          if (state === "failed") retry();
+          else close();
+        }}
       >
         {state === "done"
           ? "Done"
@@ -360,11 +414,7 @@ export function ActionDrawer({
         id={formId}
         ref={form}
         className={state === undefined ? "flex flex-col gap-5" : "hidden"}
-        onChange={() => {
-          setConfirmed(false);
-          // What was read before no longer is what would be deleted.
-          if (unconfirmed !== undefined) write.reset();
-        }}
+        onChange={changed}
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault();
         }}
@@ -376,7 +426,9 @@ export function ActionDrawer({
             write.mutate({ data, confirm: unconfirmed });
           else if (
             (hide || (action.confirm === true && action.does !== "delete")) &&
-            !confirmed
+            !confirmed &&
+            // A lost press was confirmed, and saving it again is that press.
+            !unanswered
           )
             setConfirmed(true);
           else write.mutate({ data });
@@ -391,10 +443,18 @@ export function ActionDrawer({
         {!hide &&
           action.fields.map((field) => {
             const { name } = field;
-            const limit = limitOf(name);
-            const text = typed[name] ?? "";
+            const limit = knownOf(name);
             const lines = `${formId}-${name}`;
-            const drawn = tightest(limit) !== undefined;
+            const first = name === numbers[0]?.name;
+            const alone = first && !figured;
+            // Whether anything stands under the field to describe it.
+            const noted =
+              !unanswered &&
+              (limits.isError ||
+                (refused !== undefined
+                  ? first
+                  : tightest(limit) !== undefined ||
+                    (alone && known?.more_rules === true)));
             return (
               <ActionField
                 key={name}
@@ -407,18 +467,27 @@ export function ActionDrawer({
                     ? undefined
                     : {
                         unit: unitOf(name),
-                        over: isOver(limit, text),
-                        capped: drawn,
-                        describedBy: drawn ? lines : undefined,
+                        over: over.some((each) => each.name === name),
+                        // Kept while the lines are not drawn: the browser must
+                        // not start to block what it has let through.
+                        capped: tightest(limitOf(name)) !== undefined,
+                        describedBy: noted ? lines : undefined,
                         onText: (value) => {
                           setTyped((all) => ({ ...all, [name]: value }));
                         },
-                        below: limits.isError ? (
-                          <p className="text-meta text-ink-secondary">
+                        below: !noted ? null : limits.isError ? (
+                          <p
+                            id={lines}
+                            className="text-meta text-ink-secondary"
+                          >
                             Your limits could not be read.
                           </p>
+                        ) : refused !== undefined ? (
+                          <p id={lines} className="font-semibold">
+                            {refused}
+                          </p>
                         ) : (
-                          limits.data && (
+                          known && (
                             <LimitLines
                               id={lines}
                               overId={
@@ -427,9 +496,10 @@ export function ActionDrawer({
                                   : `${lines}-over`
                               }
                               limit={limit}
-                              answer={limits.data}
-                              typed={text}
+                              answer={known}
+                              typed={typed[name] ?? ""}
                               min={field.min}
+                              alone={alone}
                               use={(value) => {
                                 const input =
                                   form.current?.elements.namedItem(name);
@@ -442,7 +512,7 @@ export function ActionDrawer({
                                   ...all,
                                   [name]: String(value),
                                 }));
-                                setConfirmed(false);
+                                changed();
                               }}
                             />
                           )

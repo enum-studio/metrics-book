@@ -93,7 +93,7 @@ export interface paths {
     };
     /**
      * Get what you may do with an action
-     * @description What the caller may do with an action before anything is typed: `limits` are plain conditions that must all hold, read from the action's own policy as Cerbos leaves it for this person and this door. It is a help and never the decision, which run_action makes with the real values. A limit is stated only where it can be read exactly; `more_rules: true` says that others apply. `allowed: false` says that no value could pass. With entity_key the row is read as the caller, as a press reads it, decided and audited, and its columns are part of the question; a row they may not see answers like a missing action. A number carries its unit: where the row says it (`unit_column`) and no row was named, the limit has a null value. `fields` has each number with a most, all in its unit: `per_press`, `left`, which is what the running total over it still takes from this caller now (the least of several), and `tighter`, which of the two is the lower. A sum counts each unit on its own, so `left` is of the unit of the row. `presses_left` is how many more times it may be run: 0 where `allowed` is false, and null where no total counts how many or one that does cannot be said. A total that everyone shares (`per: everyone`) has its cap among the limits, and what is left of it only beside a named row, where the action starts from one. Nothing left is `allowed: false`: no press left, or less left of a sum than the field takes at least. A total that cannot be read exactly gives no number, for itself or for the field it sums. Asking holds nothing, so somebody else may take what is left first. An action without a policy has no limits. A field with `within` gives `more_rules: true`, and `allowed: false` to somebody who was given no such value. For an action on a record the answer holds for a new one and for a change alike, so a policy that tells them apart (`does`) states no limit. A hidden or unknown action answers like a missing one. Counted with the caller's runs, 120 a minute.
+     * @description What the caller may do with an action before anything is typed: `limits` are plain conditions that must all hold, read from the action's own policy as Cerbos leaves it for this person and this door. It is a help and never the decision, which run_action makes with the real values. A limit is stated only where it can be read exactly; `more_rules: true` says that others apply. `allowed: false` says that no value could pass. With entity_key the row is read as the caller, as a press reads it, decided and audited, and its columns are part of the question; a row they may not see answers like a missing action. A number carries its unit: where the row says it (`unit_column`) and no row was named, the limit has a null value. `fields` has each number with a most, all in its unit: `per_press`, `left`, which is what the running total over it still takes from this caller now (the least of several) with `per`, `person` for their own total or `everyone` for a shared one, and `tighter`, which of the two is the lower. A sum counts each unit on its own, so `left` is of the unit of the row. `presses_left` is how many more times it may be run: 0 where `allowed` is false, and null where no total counts how many or one that does cannot be said; `presses_per` is the `per` of the total that leaves that few. A total that everyone shares (`per: everyone`) has its cap among the limits, and what is left of it only beside a named row, where the action starts from one. Nothing left is `allowed: false`: no press left, or less left of a sum than the field takes at least. A total that cannot be read exactly gives no number, for itself or for the field it sums. Asking holds nothing, so somebody else may take what is left first. An action without a policy has no limits. A field with `within` gives `more_rules: true`, and `allowed: false` to somebody who was given no such value. For an action on a record the answer holds for a new one and for a change alike, so a policy that tells them apart (`does`) states no limit. A hidden or unknown action answers like a missing one. Counted with the caller's runs, 120 a minute.
      */
     get: operations["get_action_limits"];
     put?: never;
@@ -5264,6 +5264,8 @@ export interface operations {
               left: {
                 /** @enum {string} */
                 op: "<" | "<=";
+                /** @enum {string} */
+                per: "person" | "everyone";
                 total: string;
                 value: number;
                 within: string;
@@ -5289,6 +5291,8 @@ export interface operations {
             }[];
             more_rules: boolean;
             presses_left: number | null;
+            /** @enum {string} */
+            presses_per?: "person" | "everyone";
             summary?: string;
             text: string;
           };

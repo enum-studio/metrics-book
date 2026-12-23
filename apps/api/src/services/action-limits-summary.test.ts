@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { action, offeredAction } from "../access/page-catalog.js";
+import {
+  action,
+  type CatalogAction,
+  offeredAction,
+} from "../access/page-catalog.js";
 import { limitsAnswer } from "./action-limits-shown.js";
 
 const DECLARED = {
@@ -33,4 +37,45 @@ describe("an action's summary", () => {
       expect(action.safeParse({ ...DECLARED, summary }).success).toBe(false);
     },
   );
+});
+
+describe("whose total a figure is of", () => {
+  const declared: CatalogAction = {
+    ...DECLARED,
+    fields: [{ name: "amount", type: "number", unit: "DKK" }],
+    totals: {
+      mine: { sum: "amount", per: "person", within: "1d" },
+      shared: { sum: "amount", per: "everyone", within: "1d" },
+      my_times: { count: true, per: "person", within: "1d" },
+      all_times: { count: true, per: "everyone", within: "1d" },
+    },
+  };
+  const limits = Object.keys(declared.totals ?? {}).map((name) => ({
+    subject: `totals.${name}`,
+    op: "<=" as const,
+    value: 100,
+  }));
+  const answer = (left: Record<string, number>) =>
+    limitsAnswer(
+      declared,
+      { allowed: true, limits, more: false },
+      null,
+      true,
+      new Map(Object.entries(left)),
+    );
+
+  it.each([
+    [{ mine: 10, shared: 50, my_times: 1, all_times: 5 }, "person"],
+    [{ mine: 50, shared: 10, my_times: 5, all_times: 1 }, "everyone"],
+    // Others may take from the shared one first, so a tie names it.
+    [{ mine: 10, shared: 10, my_times: 1, all_times: 1 }, "everyone"],
+  ])("says it for what is left of %j", (left, per) => {
+    const said = answer(left);
+    expect(said.fields[0]?.left?.per).toBe(per);
+    expect(said.presses_per).toBe(per);
+  });
+
+  it("says none where no number of presses is told", () => {
+    expect(answer({ mine: 50 })).not.toHaveProperty("presses_per");
+  });
 });

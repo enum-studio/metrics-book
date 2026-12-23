@@ -442,8 +442,9 @@ nothing of a total, and the read of the row and the question are audited.
 | `allowed` | `false` where no value could pass: you cannot do this, or not on this row, or nothing is left of a total |
 | `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>`, `row.<column>` or `totals.<name>`, a running total with the press in it |
 | `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
-| `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value that what is left still takes), `left` and which of the two is `tighter`. `left` is `{total, op, value, within}`: what the running total over it still takes now, the least where several do |
+| `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value that what is left still takes), `left` and which of the two is `tighter`. `left` is `{total, op, value, within, per}`: what the running total over it still takes now, the least where several do; `per` is `person` for your own total and `everyone` for one that all share |
 | `presses_left` | how many more times you may run it: `0` where `allowed` is `false`, and `null` where no total has `count: true` or one that does cannot be said |
+| `presses_per` | whose total leaves that few presses, `person` or `everyone`; absent where `presses_left` is not from a total |
 | `text` | the same in one line |
 
 - **It is read from the policy, with nothing written a second time.** A number is given only
