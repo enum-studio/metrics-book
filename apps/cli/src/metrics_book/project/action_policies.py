@@ -206,7 +206,8 @@ def tested_answers(root: Path, policy: str) -> set[str]:
     tests = root / TESTS
     found: set[str] = set()
     for path in sorted(tests.rglob("*")):
-        if not path.name.endswith(SUITE_SUFFIXES) or "testdata" in path.parts:
+        inside = path.relative_to(tests).parts
+        if not path.name.endswith(SUITE_SUFFIXES) or "testdata" in inside:
             continue
         suite = _load(path)
         if suite.get("skip"):

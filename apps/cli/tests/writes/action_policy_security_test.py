@@ -12,6 +12,7 @@ from writes_support import write
 from metrics_book.assets import ASSETS
 from metrics_book.checks.semantic import is_semantic_input
 from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project.action_policies import tested_answers
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.writes import check_writes
@@ -177,6 +178,21 @@ def test_fixtures_and_groups_count_as_tests(refund: Path) -> None:
     suite["resourceGroups"] = {"both": {"resources": ["small", "too_large"]}}
     write(refund, SUITE, suite)
     assert found(refund) == []
+
+
+def test_a_folder_above_the_project_hides_no_suite(tmp_path: Path) -> None:
+    root = tmp_path / "testdata" / "project"
+    suite = {
+        "resources": {"one": {"kind": "action", "policyVersion": "refund"}},
+        "tests": [
+            {
+                "input": {"resources": ["one"], "actions": ["submit"]},
+                "expected": [{"resource": "one", "actions": {"submit": "EFFECT_DENY"}}],
+            }
+        ],
+    }
+    write(root, SUITE, suite)
+    assert tested_answers(root, "refund") == {"EFFECT_DENY"}
 
 
 @pytest.mark.parametrize(
