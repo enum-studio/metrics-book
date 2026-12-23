@@ -25,6 +25,8 @@ import yaml
 
 POLICIES = "access/policies"
 SUFFIXES = (".yaml", ".yml", ".json")
+# A file Cerbos reads as a test suite is named exactly so, in lower case.
+SUITE_SUFFIXES = ("_test.yaml", "_test.yml", "_test.json")
 # The principal and resource fields a condition may read: the question itself.
 FIELDS = frozenset({"P.id", "P.roles", "P.attr", "R.id", "R.kind", "R.attr"})
 # Functions whose value depends on their arguments alone.
@@ -65,7 +67,7 @@ _ROOT = re.compile(r"(?<![\w.])(P|R|request|runtime|globals|G|auxData|aux_data)\
 _CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 _ASSIGNED = re.compile(r"(?<![\w.])P\.attr\.([a-z][a-z0-9_]*)")
 # What the api itself says of every person, so nobody is assigned one.
-CORE_ATTRIBUTES = frozenset({"principal_kind"})
+CORE_ATTRIBUTES = frozenset({"principal_kind", "email", "via", "asked_via"})
 _OUTSIDE = re.compile(r"\b(request|runtime|auxData|aux_data|globals)\b")
 
 
@@ -87,16 +89,21 @@ def _no_duplicates(loader: _Strict, node: yaml.MappingNode, deep: bool = False) 
 _Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicates)
 
 
-def _expressions(value: Any, inside: bool = False) -> list[str]:
+def load_policy(path: Path) -> Any:
+    """A policy or suite as written, refusing a key written twice."""
+    return yaml.load(path.read_text(), Loader=_Strict)
+
+
+def cel_expressions(value: Any, inside: bool = False) -> list[str]:
     if isinstance(value, str):
         return [value] if inside else []
     if isinstance(value, list):
-        return [each for item in value for each in _expressions(item, inside)]
+        return [each for item in value for each in cel_expressions(item, inside)]
     if isinstance(value, dict):
         return [
             each
             for key, item in value.items()
-            for each in _expressions(item, inside or key in HOLDERS)
+            for each in cel_expressions(item, inside or key in HOLDERS)
         ]
     return []
 
@@ -119,7 +126,7 @@ def expression_reads(expression: str) -> str | None:
     return None
 
 
-def _policy_files(folder: Path) -> list[Path]:
+def policy_files(folder: Path) -> list[Path]:
     """The files Cerbos compiles as policies: not a suite, nothing in testdata/."""
     return sorted(
         path
@@ -136,9 +143,9 @@ def policy_expressions(root: Path) -> int:
     can tell a policy set with nothing to read from a walk that finds nothing."""
     total = 0
     folder = root / POLICIES
-    for path in _policy_files(folder) if folder.is_dir() else []:
+    for path in policy_files(folder) if folder.is_dir() else []:
         try:
-            total += len(_expressions(yaml.load(path.read_text(), Loader=_Strict)))
+            total += len(cel_expressions(yaml.load(path.read_text(), Loader=_Strict)))
         except (yaml.YAMLError, UnicodeDecodeError, OSError):
             continue
     return total
@@ -149,12 +156,12 @@ def policy_attributes(root: Path) -> set[str]:
     file that does not parse has none here; the access check names it."""
     folder = root / POLICIES
     names: set[str] = set()
-    for path in _policy_files(folder) if folder.is_dir() else []:
+    for path in policy_files(folder) if folder.is_dir() else []:
         try:
             document = yaml.load(path.read_text(), Loader=_Strict)
         except (yaml.YAMLError, UnicodeDecodeError, OSError):
             continue
-        for expression in _expressions(document):
+        for expression in cel_expressions(document):
             names.update(_ASSIGNED.findall(expression))
     return names - CORE_ATTRIBUTES
 
@@ -167,14 +174,14 @@ def policy_reads(root: Path) -> list[dict[str, str]]:
     if not folder.is_dir():
         return [{"file": POLICIES, "reason": "the policies folder is missing"}]
     found: list[dict[str, str]] = []
-    for path in _policy_files(folder):
+    for path in policy_files(folder):
         name = f"{POLICIES}/{path.relative_to(folder).as_posix()}"
         try:
             document = yaml.load(path.read_text(), Loader=_Strict)
         except (yaml.YAMLError, UnicodeDecodeError, OSError):
             found.append({"file": name, "reason": "the file cannot be read"})
             continue
-        for expression in _expressions(document):
+        for expression in cel_expressions(document):
             reason = expression_reads(expression)
             if reason is not None:
                 found.append({"file": name, "reason": reason})

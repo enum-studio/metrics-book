@@ -21,6 +21,8 @@ actions.batch_duplicate
 actions.batch_size
 actions.confirm_required
 actions.connection_not_yet
+actions.decide_on_missing
+actions.decide_on_unused
 actions.delete_unconfirmed
 actions.entity_mismatch
 actions.field_duplicate
@@ -37,9 +39,13 @@ actions.handler_untested
 actions.invalid
 actions.outside_within
 actions.owners_not_owned
+actions.policy_invalid
+actions.policy_missing
+actions.policy_untested
 actions.press_id_required
 actions.press_reused
 actions.read_writes
+actions.refused
 actions.test_failed
 actions.test_invalid
 actions.test_missing
