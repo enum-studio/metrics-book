@@ -5,6 +5,7 @@ import { meQuery } from "../api/account";
 import { api, ApiError } from "../api/client";
 import type { operations } from "../api/schema";
 import { actionSendQuery } from "../pages/blocks/table/action-send";
+import { shellQuery } from "../pages/data";
 import { close, openAt } from "../pages/test-open";
 import { useDialogs } from "../shell/dialog-test";
 import { sentListQuery } from "./page";
@@ -122,7 +123,7 @@ it("says what came of each send in the panel's words, with one line of why", asy
       `We cannot tell if it went through${LOOK}`,
     ],
     ["Order supplies", "Shelf A-14", "Nothing was doneShelf A-14 is closed."],
-    ["Order supplies", "", "Not done yetIt is being sent."],
+    ["Order supplies", "", "Sending"],
   ]);
   // Only an administrator has everyone's, and who sent each.
   expect(tabs()).toEqual([]);
@@ -149,6 +150,82 @@ it("gives an administrator everyone's, with who sent each", async () => {
   expect(cells().map((row) => row[3])).toEqual([
     "Kim Dahl",
     "Someone who is no longer here",
+  ]);
+});
+
+it("says of a row whose action has changed only that it is no longer known", async () => {
+  await openAt(
+    "/sent",
+    seeded([
+      sent("a", {
+        on: {
+          label: "The action has changed since, so its row is not named",
+          visible: false,
+          unnamed: "changed",
+        },
+        opens: false,
+      }),
+      sent("b", {
+        on: { label: HIDDEN, visible: false, unnamed: "hidden" },
+        opens: false,
+      }),
+    ]),
+  );
+  expect(cells().map((row) => row[2])).toEqual(["No longer known", HIDDEN]);
+});
+
+/** A person who may read everyone's, with these sends of their own and one of another's. */
+const watching =
+  (mine: Sent[], mayRead = true) =>
+  (client: QueryClient) => {
+    seeded(mine, false, true)(client);
+    seeded(
+      [sent("theirs", { who: { kind: "person", name: "Kim Dahl" } })],
+      true,
+    )(client);
+    if (mayRead)
+      client.setQueryData(
+        shellQuery.queryKey,
+        (shell) => shell && { ...shell, sends_everyone: true as const },
+      );
+  };
+
+it.each([
+  ["opens on everyone's with none of their own", "/sent", [], true, "Everyone"],
+  [
+    "stays on their own where they chose it",
+    "/sent?show=mine",
+    [],
+    true,
+    "Mine",
+  ],
+  [
+    "stays on their own where they have some",
+    "/sent",
+    [sent("a")],
+    true,
+    "Mine",
+  ],
+  ["stays on their own without the right", "/sent", [], false, "Mine"],
+])("%s", async (_, path, mine, mayRead, tab) => {
+  await openAt(path, watching(mine, mayRead));
+  await settled();
+  expect(tabs().find(([, current]) => current === "page")?.[0]).toBe(tab);
+});
+
+it("lets whoever opens on everyone's choose their own", async () => {
+  await openAt("/sent", watching([]));
+  await settled();
+  // What was read of their own went with the tab they left.
+  act(() =>
+    document
+      .querySelector<HTMLElement>('[aria-label="Whose sends"] a')
+      ?.click(),
+  );
+  await settled();
+  expect(tabs()).toEqual([
+    ["Mine", "page"],
+    ["Everyone", null],
   ]);
 });
 

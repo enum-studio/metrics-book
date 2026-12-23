@@ -82,7 +82,7 @@ works it out from the calls:
 | `effect: none` | "Nothing was done", with "Change and try again" |
 | `effect: part` | "Only part of it was done" |
 | `effect: unknown`, or none | "We cannot tell if it went through" |
-| not finished | "Not done yet" |
+| not finished | "Sending" |
 
 Under the heading stands the handler's own message, else the api's advice. Where the
 effect is `part` or `unknown` the advice always stands, since it says where to look, the
@@ -560,10 +560,14 @@ person who asked also sees each call of a handler in `run`, with `write`, `start
 the same. They are never deleted. An administrator also sees everyone's, with who sent each:
 `mb actions sent --everyone`. The row a send was about is named only while you may run the action
 on it and see its key. Otherwise the list says "A row you can no longer see", or, where the action
-is another one now, "The action has changed since, so its row is not named". No field holds the
-key. What was typed is in no list, and a handler's own sentence is there for 24 hours, for
-whoever asked. The page is in the navigation of whoever may run an action that sends, or has sent
-something before.
+is another one now, "The action has changed since, so its row is not named", which the page puts
+as "No longer known". With `--json`, `on.unnamed` says why as `hidden`, `changed` or `unread`. No
+field holds the key. What was typed is in no list, and a handler's own sentence is there for 24
+hours, for whoever asked. The page is in the navigation of whoever may run an action that sends,
+or has sent something before. An administrator who may read everyone's has it as soon as the
+project has an action that sends, and with no sends of their own it opens on everyone's. Each read
+of the list takes one of the 60 queries a minute a caller has, and over that the answer is
+`rate_limited` with when to try again.
 
 **The service's answers decide, not the handler's word.** Where a handler said done and the send
 failed, or its effect is `part` or `unknown`, there is no `result`. What the handler gave back is

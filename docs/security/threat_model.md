@@ -12826,7 +12826,12 @@ Proofs: `rest/actions-connection_security_test.ts`,
 `rest/action-sends_security_test.ts` and `rest/actions_security_test.ts`,
 against real Postgres and Cerbos.
 
-`GET /api/v1/action-sends` lists sends. Without `everyone` the database gives only the
+`GET /api/v1/action-sends` lists sends. Each call first takes one token of the caller's query
+allowance (60 a minute, shared with their queries), before anything is decided or read, since a
+read decides each line, may query a dataset and writes an audit row. Over it the api answers
+429 `rate_limited` with `Retry-After`, and only a window's first refusal is audited. The same
+decision that gives everyone's list gives the navigation entry to whoever has sent nothing; it
+opens nothing by itself. Without `everyone` the database gives only the
 caller's own, by id and principal kind. `everyone=true` takes a person who holds the admin
 role, their own browser session or `mb`'s short-lived token, and Cerbos' yes to
 `admin/read_audit`; a service account and any other client get 403. Each page is one audit
