@@ -63,6 +63,7 @@ const FILE_IMPORTS = new Set(
     ["@better-auth/oauth-provider", "auth/oauth.ts", "oauthDeviceAuthorization"],
     ["@better-auth/oauth-provider", "auth/service-accounts.ts", "extendOAuthProvider"],
     ["@better-auth/oauth-provider", "app.ts", "verifyOAuthQueryParams"],
+    ["@better-auth/oauth-provider", "auth/approval-audit.ts", "verifyOAuthQueryParams"],
     ["@cerbos/http", "access/authorize.ts", "HTTP"],
     ["ajv/dist/2020.js", "access/anonymous.ts", "Ajv2020"],
     ["ajv/dist/2020.js", "access/project-access.ts", "Ajv2020"],

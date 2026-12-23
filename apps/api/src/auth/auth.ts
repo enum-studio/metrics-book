@@ -51,6 +51,7 @@ import {
   oauthResources,
 } from "./oauth.js";
 import { appRevocation } from "./app-revocation.js";
+import { approvalAudit } from "./approval-audit.js";
 import { AUTH_BASE_PATH } from "./routes.js";
 
 export type AuthDeps = {
@@ -365,6 +366,8 @@ export function createAuth(deps: AuthDeps) {
             }),
           ]
         : []),
+      // Before the plugins that act on a person's answer to a client.
+      approvalAudit({ pool: deps.deadlinePool, audit: deps.audit }),
       ...oauthPlugins({
         anonymous: deps.anonymous !== undefined && deps.anonymous !== null,
         baseUrl: deps.baseUrl,

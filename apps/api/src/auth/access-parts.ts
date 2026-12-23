@@ -65,6 +65,23 @@ export function accessPage(brand: Branding, title: string, main: unknown) {
     </html>`;
 }
 
+/** An answer to a client that could not be saved: nothing changed, so the person answers again. */
+export function answerFailedPage(brand: Branding, approving: boolean) {
+  const title = approving
+    ? "Approving did not work"
+    : "Your answer did not work";
+  return accessPage(
+    brand,
+    title,
+    html`<header role="alert">
+      <h1>${title}</h1>
+      <p class="quiet">
+        Nothing was approved. Go back and try again in a moment.
+      </p>
+    </header>`,
+  );
+}
+
 /**
  * The sign-in page's two halves: the brand's mark and name in the top left
  * (the name alone when the page joins the mark to a client's icon instead),

@@ -1815,6 +1815,15 @@ file and grants no read or write operation.
   what each scope opens, the resource and the address the request came from,
   warns when that address is not the approver's (RFC 8628 5.4), and refuses to
   be framed.
+- Each answer on the consent page and the device page, Allow or Deny, writes one
+  `approve_connection` row with the person, the client, the scopes and the
+  browser session (`auth/approval-audit.ts`). It holds no code, token or signed
+  query. The row is written before the answer takes effect. If it cannot be
+  written, the answer is refused with 503 and leaves no consent, code or
+  session behind (`approval-audit_security_test`). The row says what the person
+  answered, so a request the provider refuses after it still has one. A client
+  that comes back while its consent stands is not asked about again, and gets no
+  new row. Signing out and ending a session write no row yet.
 - An ordinary CLI sign-in (`metrics:read`) is not read only. Within the
   person's roles it also runs the project's actions, asks, answers and verifies
   questions, and changes that person's alerts and settings and the alerts of
@@ -10923,8 +10932,8 @@ Cerbos and Postgres (B2), the maintaining agent (B9), and VM recovery (B10).
   Service-account refusals have no session and intentionally remain unverified
   claims without roles. Claimed principal IDs are diagnostic text.
 - **B9.** Headings and target text are untrusted data. Escape screen and terminal
-  output; never interpret it as instructions, HTML or a fetch URL. MCP remains
-  read-only with unchanged discovery and ranking. Agents can read curation with an
+  output; never interpret it as instructions, HTML or a fetch URL. No MCP tool
+  changes curation, and discovery and ranking are unchanged. Agents can read curation with an
   authorized person's ordinary CLI sign-in. Managed guidance forbids curation changes
   unless a person asks. An agent allowed to use a person's explicit write
   grant can curate during its remaining lifetime, and audit records it. The API
@@ -12163,8 +12172,12 @@ record transaction and persists only action audit rows marked `dry_run`.
 Both real and dry runs record a store refusal in a separate deny audit row
 with its code after rollback, including when the store's own deny audit row
 was rolled back.
-Connections return audited `501 actions.connection_not_yet` and send nothing.
-Pages, custom blocks and the CLI share this endpoint. MCP has no write tool.
+An action whose target is a connection sends outside the stack: it queues one
+send with its audit row (`action_send_enqueue`), and the isolated jobs lane
+delivers it. A dry run queues nothing. Pages, custom blocks and the CLI share
+this endpoint. No MCP tool runs an action. MCP's own write tools create and
+remove the person's alerts (`alerts:write`) and ask a question in their name
+(`questions:write`).
 
 Page answers carry action forms only after Cerbos allows action/run and query
 on every dataset containing the entity's model. Record type fields and keys
