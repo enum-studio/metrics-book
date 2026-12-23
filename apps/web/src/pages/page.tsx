@@ -643,7 +643,8 @@ export default function PageScreen() {
   // A dashboard has no sheet context: its metric links keep the metric's page.
   return isGuidePage(shell.data, path) ? (
     <MetricSheetHost
-      current={sheet.current}
+      // The sheet reads the page's filters, so it waits as the page does.
+      current={waiting ? undefined : sheet.current}
       change={sheet.change}
       filters={figureFilters(values, page.data.filters.length > 0)}
       parameter={page.data.parameter}

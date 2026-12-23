@@ -31,7 +31,8 @@ export function refuseOpenFilters(
         value: given,
         rule: `The project lets a reader pick one value of ${name} (${dimension}) at a time.`,
         suggestion: `Pass filters: {"${name}": ["<value>"]}${
-          needed === undefined ? `, or leave ${name} out for all` : ""
+          // Not "leave it out": a filter left out reads its default.
+          needed === undefined ? `, or {"${name}": []} for all` : ""
         }.`,
       },
     );

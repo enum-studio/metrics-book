@@ -64,11 +64,16 @@ it("refuses several values of a pick: one filter rather than take the first", ()
     field: "filters.team",
     value: 2,
     rule: "The project lets a reader pick one value of team (partners.team) at a time.",
-    suggestion:
-      'Pass filters: {"team": ["<value>"]}, or leave team out for all.',
+    suggestion: 'Pass filters: {"team": ["<value>"]}, or {"team": []} for all.',
   });
   expect(refusal(team, {})).toBeNull();
   expect(refusal(team, { team: "North" })).toBeNull();
+  // Left out, a filter reads its default: only an empty list is all.
+  const opening = { ...team, default: "North" };
+  expect(refusal(opening, { team: ["North", "South"] })).toMatchObject({
+    suggestion: 'Pass filters: {"team": ["<value>"]}, or {"team": []} for all.',
+  });
+  expect(refusal(opening, { team: [] })).toBeNull();
   // With no value, a page that also needs it says what is needed.
   expect(refusal({ ...team, needed: "one" }, {})).toMatchObject({
     code: "pages.filter_needed",

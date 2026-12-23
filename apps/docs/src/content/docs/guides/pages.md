@@ -315,7 +315,7 @@ filters:
 
 A reader then picks one value, another replaces it, and choosing the chosen one takes it off. No value is allowed and means all. It is not `needed: one`, which is a Page's option and holds the Page until something is chosen. The two can be used together.
 
-A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or a saved view with several values shows the choice in the Page's place, with the named values first and **Show all** to clear the filter. Nothing picks the first value for the reader. `mb page list --json` and `get_page` without a path list each Page's `pick_one_filters`.
+A read, an export or a `get_page` call with several values is refused with `pages.filter_takes_one`. A link or a saved view with several values shows the choice in the Page's place, with the named values first and **Clear this filter** to take them all off. Nothing picks the first value for the reader. `mb page list --json` and `get_page` without a path list each Page's `pick_one_filters`.
 
 `mb check` refuses `pick` on a period, comparison or currency, a list as the filter's `default`, a Page that says `needed: several` for the filter, and a tile's link whose `where` keeps several values of it (`pages.filter_conflict`).
 

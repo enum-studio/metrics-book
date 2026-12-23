@@ -498,7 +498,8 @@ function NeededList({
  * values themselves, to search and pick from. One opens the page at once;
  * several are ticked first, then shown together. It stands there too for a
  * `pick: one` filter that a link or a saved view gives several values: those
- * lead the list, one of them or another is picked, and Show all clears.
+ * lead the list, one of them or another is picked, and Clear this filter
+ * takes them all off.
  */
 export function ChooseNeeded({
   filter,
@@ -523,9 +524,13 @@ export function ChooseNeeded({
     const stays =
       values.length > 0 ||
       (filter.show === "always" && dimensionDefault(filter).length === 0);
-    document
-      .querySelector<HTMLElement>(stays ? chip : "fieldset [data-filter-add]")
-      ?.focus({ preventScroll: true });
+    if (stays)
+      document.querySelector<HTMLElement>(chip)?.focus({ preventScroll: true });
+    // "+ Filter" may not be drawn yet: the bar focuses it once it is.
+    else
+      window.dispatchEvent(
+        new CustomEvent(FILTER_COMMAND, { detail: { action: "focus-add" } }),
+      );
     void set(filter, values);
   };
   return (
@@ -543,8 +548,8 @@ export function ChooseNeeded({
       </h2>
       {tooMany && (
         <p className="pop-note">
-          This link or view names {asked.length} values, and this filter takes
-          one.
+          This link or saved view has {asked.length} chosen. This page shows one
+          at a time.
         </p>
       )}
       <div className="flex min-h-0 flex-col gap-px overflow-y-auto">
@@ -575,7 +580,7 @@ export function ChooseNeeded({
             show([]);
           }}
         >
-          Show all
+          Clear this filter
         </button>
       )}
       {several && (
@@ -1087,6 +1092,7 @@ function FilterChips({
       if (action === "open-period" && period !== undefined)
         setMenu(period.name);
       else if (action === "add-filter" && first !== undefined) setMenu(first);
+      else if (action === "focus-add") refocus.current = () => add.current;
       else if (action === "toggle-compare" && compare !== undefined)
         void set(
           compare,

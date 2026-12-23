@@ -152,7 +152,7 @@ An ambiguous name lists only visible candidates.
 | `pages.export_width_needed` | 400 | Send `width` with `format: png`: the block's width on your screen in pixels, from 160 to 2000. |
 | `pages.export_width_unused` | 400 | Only `format: png` takes `width` and `window_width`. Leave it out for a PDF, PowerPoint or Markdown. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
-| `pages.filter_takes_one` | 400 | Send one value of the filter in `field`, or leave it out for all where the page does not need it. |
+| `pages.filter_takes_one` | 400 | Send one value of the filter in `field`, or an empty list for all where the page does not need it. |
 | `pages.filters_too_long` | 400 | Choose fewer filter values or open fewer rows, as `suggestion` says, or export Markdown, which has no such limit. |
 | `pages.grain_not_offered` | 400 | Send one of the steps `suggestion` lists for the trend in `field`, or leave the key out to read the step the page opens on. |
 | `pages.open_not_offered` | 400 | Use one of the keys `suggestion` lists, which name the tables of the page whose rows open, or leave the key out to read every row closed. |

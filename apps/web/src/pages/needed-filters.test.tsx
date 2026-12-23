@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { metricQuery } from "../catalog/metric/queries";
 import {
   optionsQuery,
   optionsSourceQuery,
@@ -507,7 +508,7 @@ it("asks which of two values a pick: one filter takes, and reads nothing until t
     });
   const first = await open();
   expect(panel()?.textContent).toContain(
-    "This link or view names 2 values, and this filter takes one.",
+    "This link or saved view has 2 chosen. This page shows one at a time.",
   );
   expect(rows(panel()).map((each) => each.textContent)).toEqual([
     "Initech",
@@ -526,10 +527,73 @@ it("asks which of two values a pick: one filter takes, and reads nothing until t
 
   const second = await open();
   await act(async () => {
-    button("Show all")?.click();
+    button("Clear this filter")?.click();
     await second.router.invalidate();
   });
   expect(second.router.state.location.search).toEqual({});
   expect(panel()).toBeNull();
   expect(reads(second.client)).toBe(1);
+  // "+ Filter" comes with the cleared filter, and takes the focus.
+  const add = bar().querySelector("[data-filter-add]");
+  expect(add).not.toBeNull();
+  expect(document.activeElement).toBe(add);
+});
+
+it("gives a guide's metric sheet nothing to read while a pick: one filter holds two", async () => {
+  const guide: Page = {
+    ...page("one", [{ ...dimension("customer"), pick: "one" }]),
+    kind: "guide",
+  };
+  const open = async (customers: string[]) => {
+    const value = encodeURIComponent(JSON.stringify(customers));
+    const { client } = await openAt(
+      `${AT}?customer=${value}&metric=shop.orders`,
+      (each) => {
+        seed(guide)(each);
+        each.setQueryData(shellQuery.queryKey, (shell) =>
+          shell === undefined
+            ? undefined
+            : {
+                ...shell,
+                groups: shell.groups.map((group) => ({
+                  ...group,
+                  pages: group.pages.map((entry) =>
+                    entry.path === PAGE.path
+                      ? { ...entry, kind: "guide" as const }
+                      : entry,
+                  ),
+                })),
+              },
+        );
+        each.setQueryData(metricQuery("shop", "orders").queryKey, {
+          name: "orders",
+          dataset: "shop",
+          label: null,
+          definition: "Orders placed.",
+          formula: null,
+          format: "0",
+          tags: [],
+          documentation: {},
+          moves_with: [],
+          who_may_see: null,
+          where_it_sits: { parent: null, siblings: [], children: [] },
+        } as never);
+      },
+    );
+    return {
+      sheet: document.querySelector("[data-metric-sheet='shop.orders']"),
+      // What the sheet asks for its value, under the page's filters.
+      values: client.getQueryCache().findAll({ queryKey: ["pages", "tile"] }),
+    };
+  };
+  // With one value the sheet is there, and reads its value.
+  const one = await open(["Globex"]);
+  expect(one.sheet).not.toBeNull();
+  expect(one.values).toHaveLength(1);
+  close();
+
+  const two = await open(["Initech", "Globex"]);
+  expect(panel()).not.toBeNull();
+  expect(two.sheet).toBeNull();
+  expect(two.values).toEqual([]);
 });
