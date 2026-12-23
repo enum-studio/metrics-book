@@ -2,6 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
+  "$defs": {
+    "handler": {
+      "description": "The file in handlers/ that makes the calls, without .py.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+      "patternErrorMessage": "a handler is named in snake_case, like create_product for handlers/create_product.py"
+    }
+  },
   "properties": {
     "labels": {
       "description": "The project's labels on this resource, each declared in labels.yml. Labels organize; they never decide access.",
@@ -16,7 +24,16 @@
       "suggestion": "Use labels: [shopify], with each name declared in labels.yml."
     },
     "label": { "type": "string", "minLength": 1 },
-    "entity": { "type": "string", "minLength": 1 },
+    "does": {
+      "description": "What an action on a connection does. Left out, a DELETE operation is delete and any other is update.",
+      "enum": ["create", "read", "update", "delete"],
+      "suggestion": "Use does: create, read, update or delete."
+    },
+    "entity": {
+      "description": "The dimension whose row the action starts from, or what a create makes. A create or a read about something the warehouse does not hold leaves it out.",
+      "type": "string",
+      "minLength": 1
+    },
     "fields": {
       "type": "array",
       "items": {
@@ -33,10 +50,34 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 }
+          },
+          "within": {
+            "description": "The assigned value, such as markets, that must hold what is typed. A person who has none can type nothing.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+            "patternErrorMessage": "within names one assigned value in snake_case, like markets"
           }
         },
         "required": ["name", "type"],
         "allOf": [
+          {
+            "if": { "required": ["within"] },
+            "then": {
+              "errorMessage": "a field with within is required: true, or leaving it out would pass the check",
+              "suggestion": "Add required: true beside within.",
+              "properties": {
+                "type": {
+                  "enum": ["text", "choice"],
+                  "suggestion": "Use type: text or choice on a field with within."
+                },
+                "required": {
+                  "const": true,
+                  "suggestion": "Set required: true on a field with within, or leaving it out would pass the check."
+                }
+              },
+              "required": ["required"]
+            }
+          },
           {
             "if": { "properties": { "type": { "const": "text" } } },
             "then": {
@@ -73,14 +114,203 @@
             "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
           },
           "required": ["connection", "operation"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connection": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+            "handler": { "$ref": "#/$defs/handler" }
+          },
+          "required": ["connection", "handler"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connections": {
+              "description": "The services a handler calls, at most four. It names each operation as connection.operation.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+            },
+            "handler": { "$ref": "#/$defs/handler" }
+          },
+          "required": ["connections", "handler"]
         }
       ]
+    },
+    "limits": {
+      "description": "How long and how much one run of the handler may take.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "timeout_seconds": {
+          "description": "The whole run. Other sends and syncs wait for it.",
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600,
+          "default": 600
+        },
+        "calls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 100
+        },
+        "call_seconds": {
+          "description": "One call. None begins when less than this is left of the run.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 15
+        },
+        "request_bytes": {
+          "description": "The body of one call.",
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1048576,
+          "default": 32768
+        }
+      }
+    },
+    "uses": {
+      "description": "The operations of the connection this action may call, as operation or connection.operation. Left out, the one in target.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
+        "patternErrorMessage": "uses lists operations, like list_categories or shop.list_categories"
+      }
+    },
+    "unscoped": {
+      "description": "Why everyone with a role in roles may create or read this for anything, where no row rule and no within narrows it.",
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 300,
+      "pattern": "\\S",
+      "errorMessage": "unscoped says in a sentence why everyone with the role may, in 10 to 300 characters",
+      "suggestion": "unscoped: The categories are the same for every market."
+    },
+    "result": {
+      "description": "What comes back from the service. Only what is declared here leaves the sender.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+          "type": {
+            "enum": ["table", "text", "number", "bool", "date", "url"]
+          },
+          "max": {
+            "description": "The most characters of a text.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                },
+                "type": {
+                  "enum": [
+                    "text",
+                    "integer",
+                    "decimal",
+                    "bool",
+                    "date",
+                    "timestamp"
+                  ]
+                },
+                "policy_tags": {
+                  "description": "The policy tags the column carries, each declared in access/policy_tags.yml.",
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  }
+                }
+              },
+              "required": ["name", "type"]
+            }
+          }
+        },
+        "required": ["name", "type"],
+        "allOf": [
+          {
+            "if": { "properties": { "type": { "const": "table" } } },
+            "then": { "required": ["columns"] },
+            "else": {
+              "errorMessage": "columns belongs to a result of type table",
+              "suggestion": "Remove columns, or use type: table.",
+              "not": { "required": ["columns"] }
+            }
+          },
+          {
+            "if": { "properties": { "type": { "const": "text" } } },
+            "then": { "required": ["max"] },
+            "else": {
+              "errorMessage": "max belongs to a result of type text",
+              "suggestion": "Remove max.",
+              "not": { "required": ["max"] }
+            }
+          }
+        ]
+      }
     },
     "roles": {
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+    },
+    "decide_on": {
+      "description": "What the action's policy reads of what was typed and of the row. Only these are told to Cerbos.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "description": "Names of the action's own fields.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+        },
+        "row": {
+          "description": "Columns of the row, each as <model>.<dimension> on the model of the entity.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+            "patternErrorMessage": "row lists <model>.<dimension> in snake_case, each of at most 63 characters, like orders.status"
+          }
+        }
+      }
+    },
+    "policy": {
+      "description": "The action's own Cerbos policy, access/policies/actions/<policy>.yaml, asked submit before anything is queued.",
+      "type": "string",
+      "pattern": "^(?!default$)[a-z][a-z0-9_]{0,62}(?<!_test)$",
+      "patternErrorMessage": "policy is a name in snake_case, like refund; not default, and not ending in _test, which Cerbos reads as a test"
     },
     "owners": {
       "description": "Whether the people who own the records of its edit: owner type may run it too, beside its roles. Each record still decides who writes it.",
@@ -89,5 +319,93 @@
     },
     "confirm": { "type": "boolean", "default": false }
   },
-  "required": ["label", "entity", "fields", "target", "roles"]
+  "required": ["label", "fields", "target", "roles"],
+  "allOf": [
+    {
+      "if": { "required": ["decide_on"] },
+      "then": {
+        "errorMessage": "decide_on is what the action's policy reads, so it needs policy",
+        "suggestion": "Add policy: <name> and write access/policies/actions/<name>.yaml, or remove decide_on.",
+        "required": ["policy"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "does": { "enum": ["create", "read"] } },
+        "required": ["does"]
+      },
+      "else": {
+        "allOf": [
+          {
+            "errorMessage": "entity is required: only an action with does: create or read may leave it out",
+            "suggestion": "Add entity: <model>.<dimension>. An action on a connection may say does: create or does: read instead.",
+            "required": ["entity"]
+          },
+          {
+            "errorMessage": "unscoped belongs to an action with does: create or read, since any other starts from a row",
+            "suggestion": "Remove unscoped.",
+            "not": { "required": ["unscoped"] }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": { "target": { "required": ["handler"] } },
+        "required": ["target"]
+      },
+      "then": {
+        "allOf": [
+          {
+            "errorMessage": "an action with a handler says does and uses: what it does, and every operation the handler may call",
+            "suggestion": "Add does: create, read, update or delete, and uses: [<connection>.<operation>].",
+            "required": ["does", "uses"]
+          }
+        ]
+      },
+      "else": {
+        "allOf": [
+          {
+            "errorMessage": "limits belongs to an action with a handler",
+            "suggestion": "Remove limits.",
+            "not": { "required": ["limits"] }
+          },
+          {
+            "properties": {
+              "result": {
+                "errorMessage": "without a handler the result is one table, read from the answer",
+                "suggestion": "Declare one result of type table, or write a handler that gives back the rest.",
+                "maxItems": 1,
+                "items": { "properties": { "type": { "const": "table" } } }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": { "target": { "required": ["records"] } },
+        "required": ["target"]
+      },
+      "then": {
+        "errorMessage": "does, uses, result, unscoped and within belong to an action on a connection. An action on a record creates, changes or hides, as each request says",
+        "suggestion": "Remove does, uses, result, unscoped and within.",
+        "not": {
+          "anyOf": [
+            { "required": ["does"] },
+            { "required": ["uses"] },
+            { "required": ["result"] },
+            { "required": ["unscoped"] },
+            {
+              "properties": {
+                "fields": { "contains": { "required": ["within"] } }
+              },
+              "required": ["fields"]
+            }
+          ]
+        }
+      }
+    }
+  ]
 }

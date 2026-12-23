@@ -5,7 +5,8 @@
  * they run here, on the host side, where the declaration from git is checked,
  * with the click and the confirm step where the call changes something.
  */
-import { api, read } from "../api/client";
+import { ApiError, api, read } from "../api/client";
+import { pressId } from "../api/press-id";
 import type { operations } from "../api/schema";
 import { forScript } from "../pages/blocks/records/data";
 import { entityPagePath } from "../pages/filters";
@@ -42,15 +43,89 @@ function actionBody(value: unknown): ActionBody {
     return { entity_key: value.entity_key, fields };
   if (typeof value.record_id === "string")
     return { record_id: value.record_id, fields };
+  // One that starts from nothing names no row; the api refuses one that must.
+  if (value.entity_key === undefined && value.record_id === undefined)
+    return { fields };
   throw forbidden("Invalid action entity");
 }
 
-/** A save waiting for the person's answer: exactly what would be posted. */
-export type Save = { name: string; body: ActionBody };
+/**
+ * A save waiting for the person's answer: exactly what would be posted, and
+ * for a delete the api's own words of what goes.
+ */
+export type Save = { name: string; body: ActionBody; deletes?: string };
 /** Resolves true when the save may go ahead. */
 export type Confirm = (save: Save, signal: AbortSignal) => Promise<boolean>;
 
 let actionPending = false;
+
+const MAYBE_SENT =
+  "It may have been sent. The same save again is sent only once; do not reload first.";
+// The press of a save whose answer was lost, by what it saved: the same save
+// again is the same press, so the api answers with the first send.
+const lost = new Map<string, string>();
+
+/**
+ * Posts one save, with the press the api sends it once by. A delete is refused
+ * until it carries the confirmation of its values, which the person gives.
+ */
+async function post(
+  name: string,
+  body: ActionBody,
+  signal: AbortSignal,
+  confirm: Confirm | undefined,
+) {
+  const saved = JSON.stringify([name, body]);
+  const kept = lost.get(saved);
+  const press = kept ?? pressId();
+  const send = (confirmation?: string) =>
+    read(
+      api.POST("/api/v1/actions/{name}", {
+        params: { path: { name } },
+        // A record that exists is versioned or hidden here; nothing is sent.
+        body:
+          "record_id" in body || !("fields" in body)
+            ? body
+            : {
+                ...body,
+                press_id: press,
+                ...(confirmation !== undefined && { confirm: confirmation }),
+              },
+        signal,
+      }),
+    );
+  try {
+    const answer = await send().catch(async (error: unknown) => {
+      if (
+        confirm === undefined ||
+        !(error instanceof ApiError) ||
+        error.kind !== "actions.unconfirmed" ||
+        typeof error.detail?.value !== "string"
+      )
+        throw error;
+      if (!(await confirm({ name, body, deletes: error.message }, signal)))
+        throw forbidden("The person did not confirm this delete");
+      signal.throwIfAborted();
+      return send(error.detail.value);
+    });
+    lost.delete(saved);
+    return answer;
+  } catch (error) {
+    // A refusal of a repeat says nothing of the first try: a press that was
+    // once lost is kept until an answer to it comes. A new one that the api
+    // refused queued nothing.
+    const refused =
+      error instanceof ApiError && error.status >= 400 && error.status < 500;
+    if (kept !== undefined || !refused) lost.set(saved, press);
+    if (!(error instanceof ApiError) || (refused && kept === undefined))
+      throw error;
+    throw new ApiError(
+      error.status,
+      error.kind,
+      `${error.message} ${MAYBE_SENT}`,
+    );
+  }
+}
 
 function releaseActivation() {
   if (navigator.userActivation.isActive)
@@ -115,15 +190,7 @@ export async function runAction(
       throw forbidden("The person did not confirm this save");
     signal.throwIfAborted();
     // The api's own words reach the script, as a refused query's do.
-    return await refusal(
-      read(
-        api.POST("/api/v1/actions/{name}", {
-          params: { path: { name: request.name } },
-          body,
-          signal,
-        }),
-      ),
-    );
+    return await refusal(post(request.name, body, signal, confirm));
   } finally {
     requestAnimationFrame(releaseActivation);
   }

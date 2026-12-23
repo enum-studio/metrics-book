@@ -6,12 +6,15 @@ import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
 from e2e_support import CORE_ROOT, MB, E2eStack, run, running_stack
 from reverse_etl_support import (
+    DECIDED_STATE,
     enabled_stack,
     lane_holders,
     recipient,
@@ -29,6 +32,7 @@ TEST_WAREHOUSES = {
     "test_enabled_http_sync_delivers_exact_published_fields": ("duckdb", "postgres"),
     "test_grants_preflight_and_api_deadline": ("duckdb",),
     "test_connection_action_pending_to_isolated_tls_delivery": ("duckdb",),
+    "test_a_decided_action_leaves_no_value_in_any_log": ("duckdb",),
     "test_cli_preview_has_exact_counts_without_sends": ("duckdb", "postgres"),
     "test_crash_preserves_renderer_publish_and_replay": ("duckdb", "postgres"),
     "test_discard_preview_and_discard_send_nothing": ("duckdb",),
@@ -304,7 +308,7 @@ def test_connection_action_pending_to_isolated_tls_delivery(
     action_mode = stack.root.parent / "recipient/action_mode"
     action_mode.write_text("hold")
     try:
-        response = admin.post(endpoint, json=payload)
+        response = admin.post(endpoint, json={**payload, "press_id": str(uuid4())})
         assert response.status_code == 202, response.text
         send_id = response.json()["send_id"]
         assert response.json()["status"] == "pending"
@@ -445,6 +449,88 @@ raise AssertionError('Isolated action child did not start')
         action_mode.write_text("ok")
         if paused:
             stack.compose("unpause", "jobs")
+
+
+def test_a_decided_action_leaves_no_value_in_any_log(sync_stack: E2eStack) -> None:
+    """A press and the question before the send: no container logs what was typed,
+    the row's value or the person's address."""
+    stack = sync_stack
+    if not stack.sql(
+        "migrator",
+        "metrics_book",
+        "select id from catalog_node where id='dimension:dim_sync_contacts.contact_id'",
+    ):
+        published = stack.run_job("chain")
+        assert (published.status, published.error) == ("passed", None), published
+    email = "dev@metrics-book.test"
+    admin = stack.signed_in_client(email)
+    page = admin.post(
+        "/api/v1/query",
+        json={
+            "dataset": "sync_contacts",
+            "aql": "explore { dimensions { state: dim_sync_contacts.decided_state } }",
+        },
+    )
+    assert page.status_code == 200, page.text
+    assert page.json()["result"]["records"] == [[DECIDED_STATE]]
+    typed = f"typed-{uuid4()}"
+    endpoint = "/api/v1/actions/send_decided_task"
+    since = (datetime.now(UTC) - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    before = len(recipient(stack, "action_events.json"))
+    refused = admin.post(
+        endpoint,
+        json={
+            "entity_key": "contact-1",
+            "fields": {"note": "refused"},
+            "press_id": str(uuid4()),
+        },
+    )
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"] == "actions.refused"
+    pressed = admin.post(
+        endpoint,
+        json={
+            "entity_key": "contact-1",
+            "fields": {"note": typed},
+            "press_id": str(uuid4()),
+        },
+    )
+    assert pressed.status_code == 202, pressed.text
+    send_id = pressed.json()["send_id"]
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        status = admin.get(f"/api/v1/actions/sends/{send_id}").json()
+        if status["status"] not in {"pending", "sending"}:
+            break
+        time.sleep(0.2)
+    assert status["status"] == "done", status
+    events = recipient(stack, "action_events.json")[before:]
+    assert [event["body"]["fields"] for event in events] == [{"note": typed}]
+    # It was asked about twice: at the press, and before it left.
+    asked = stack.sql(
+        "migrator",
+        "metrics_book",
+        "select action,status,after from audit_event where resource_kind='action' "
+        "and resource_id='send_decided_task' and decision='allow' "
+        "and action in ('run','release') and after is not null order by id",
+    )
+    submitted = {
+        "policy": "decided_task",
+        "fields": ["note"],
+        "row": ["dim_sync_contacts.decided_state"],
+    }
+    assert [(row["action"], row["status"]) for row in asked] == [
+        ("run", "accepted"),
+        ("release", "released"),
+    ]
+    assert all(row["after"] == {"submitted": submitted} for row in asked)
+    logs = stack.compose("logs", "--no-color", "--since", since)
+    # Cerbos and the api both wrote in that time, so silence proves something.
+    assert "cerbos" in logs and "/api/v1/actions/" in logs
+    for value in (typed, DECIDED_STATE, email):
+        lines = [line for line in logs.splitlines() if value in line]
+        # The container and the count, so a failure repeats no value.
+        assert not lines, sorted({line.split("|", 1)[0].strip() for line in lines})
 
 
 def test_grants_preflight_and_api_deadline(

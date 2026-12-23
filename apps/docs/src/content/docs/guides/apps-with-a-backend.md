@@ -79,6 +79,8 @@ groups:
 
 `{app: purchasing}` without a screen opens the first screen the person may use. To turn every app off, run `mb shell sections off apps`. The two go apart: a project with the `pages` section off keeps its apps in the navigation.
 
+A screen of an app can also be the front screen of a section, such as Home: see [Choose each part of the screen](/docs/guides/pages/#choose-each-part-of-the-screen).
+
 ## Make the app's page ready
 
 Metrics Book opens the app's page in a frame. The page needs three things:

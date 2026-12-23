@@ -20,10 +20,11 @@ import { treeQuery, type Tree } from "../api/catalog";
 import { type Domain, nestedDomains, REST } from "../catalog/folders";
 import { termFolders, title } from "../catalog/terms/data";
 import { reportsQuery, type Report } from "../reports/data";
+import { NAV_HEADING, NAV_ROW } from "./nav-templates/classes";
 import { Loading } from "./states";
 import { sentence } from "./text";
 
-export { byTier };
+export { byTier, NAV_HEADING, NAV_ROW };
 
 type Leaf = { key: string; label: string; link: LinkOptions };
 type Group = {
@@ -39,12 +40,6 @@ type Opened = [
 /** What a tree starts with: folders, rows outside any folder, or both. */
 type Level = Pick<Group, "groups" | "leaves">;
 type Term = Tree["terms"][number];
-
-// `nav-row` lets the look's nav_item style fill the current row (navigation.css).
-export const NAV_ROW =
-  "nav-row flex min-h-8 items-center gap-2.5 rounded-nav-item px-2 py-1 leading-snug text-ink-secondary hover:bg-state-hover hover:text-ink aria-[current=page]:bg-nav-highlight aria-[current=page]:font-medium aria-[current=page]:text-ink pointer-coarse:min-h-(--tap)";
-export const NAV_HEADING =
-  "navigation-heading look-label px-2 pt-4 pb-1 text-meta font-medium text-ink-muted";
 
 const domainGroup = ({ key, label, domains, items }: Domain): Group => ({
   key,

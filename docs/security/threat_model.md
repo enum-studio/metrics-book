@@ -463,7 +463,10 @@ file and grants no read or write operation.
   sees every page, and a missing or mistyped audience is admin's alone. One
   batch call per request, failing closed with 503. The shell omits a page
   Cerbos refuses and a group left empty, so a hidden title appears nowhere
-  in it. The Goals entry is open to everyone and needs no decision, so it
+  in it. A project's front screen (`parts` in shell.yml) is named only the same
+  way: a page by the same decision, also when no group lists it, and an app's
+  screen only where the app's entries would show it
+  (`pages-shell-parts_security_test.ts`). The Goals entry is open to everyone and needs no decision, so it
   never shows a team's group on its own: a group with `teams` whose only
   entry is Goals reaches only people who hold one of its teams, and admins.
   Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that
@@ -1208,8 +1211,8 @@ file and grants no read or write operation.
   stays only when its name, with space and tab trimmed, is a plain ASCII token.
   One pair of double quotes around a value of ours, which RFC 6265 allows, is
   taken off before the value is judged, so both parsers read the plain value.
-  With one of our names twice, or holding what the api never writes, all our
-  cookies go and the request is signed out. The
+  With one of our names twice, or holding what the api never writes, a broken
+  percent escape included, all our cookies go and the request is signed out. The
   known-device cookie keeps `__Secure-`, since it is for `/sign-in` alone, and
   may be there more than once: only a value the api signed counts. The
   name from before, `__Secure-better-auth.session_token`, is read by nothing,
@@ -1376,8 +1379,11 @@ file and grants no read or write operation.
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
-  action with `confirm: true`, every action that calls a connection, and any
-  action it holds no declaration for. A connection action posts the script's
+  action with `confirm: true`, every action that calls a connection or runs a
+  handler, and any action it holds no declaration for. A delete is asked about
+  again in the api's own words of what goes, after the api refused the
+  unconfirmed send; only that answer adds `confirm`, so a script cannot supply it
+  (the host builds the body from the fields alone). A connection action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
@@ -3872,8 +3878,9 @@ two Ops checks count over them.
 - The api's own catalog decides what is sent. It drops a name git does not have,
   a name or hint from a container git does not give the secret, a hint whose line
   was removed, and every hint in a report over 3 hours old or from another commit.
-- Cerbos logs each decision whole. It gets the secret's position, area, origin
-  and containers, never its name.
+- Cerbos gets the secret's position, area, origin and containers, never its
+  name. It keeps no decision log, and a project that turned one on would log no
+  name either.
 - A read is in `audit_event` before its answer is sent, or the answer is 503. The
   row holds the api's commit and the positions answered, never a name or a hint:
   `mb secrets list --json` at that commit says which they were.
@@ -7173,8 +7180,8 @@ replace or forge its pending dlt package. Failure refuses sync startup.
 
 Contain cleanup within each lane. Targeted descendant cleanup may fall back
 to a core reaper running as that lane's uid with all capabilities empty:
-1000 and 1002 for build, 1003 for sync. Only this unprivileged reaper may call
-`kill(-1)` inside the jobs PID namespace, and only after the own-namespace
+1000 and 1002 for build, 1003 for sync, and 1004 when an action's handler ran.
+Only this unprivileged reaper may call `kill(-1)` inside the jobs PID namespace, and only after the own-namespace
 guard proves every process there shares the jobs container's cgroup. Kernel signal permissions exclude the other lane and supervisors.
 A privileged uid-1001 process may not broadcast for lane cleanup. The shared
 supervisor keeps the other lane alive and restarts a failed lane only after
@@ -12313,8 +12320,8 @@ record transaction and persists only action audit rows marked `dry_run`.
 Both real and dry runs record a store refusal in a separate deny audit row
 with its code after rollback, including when the store's own deny audit row
 was rolled back.
-An action whose target is a connection sends outside the stack: it queues one
-send with its audit row (`action_send_enqueue`), and the isolated jobs lane
+An action whose target is a connection or a handler sends outside the stack: it
+queues one send with its audit row (`action_send_enqueue`), and the isolated jobs lane
 delivers it. A dry run queues nothing. Pages, custom blocks and the CLI share
 this endpoint. No MCP tool runs an action. MCP's own write tools create and
 remove the person's alerts (`alerts:write`) and ask a question in their name
@@ -12464,6 +12471,66 @@ a pending send and its grant, then notifies `action_send`. A failed audit or
 constraint leaves neither send nor grant. Dry runs exercise the same database
 constraints in a rolled-back transaction, leaving only the dry-run audit.
 The complete JSON body, `{action, entity_key, fields}`, is capped at 32 KiB.
+`entity_key` is null for an action that starts from no row; only one with no
+entity may queue without a dataset and key dimension.
+
+**One press sends once.** A send names its press, a UUID the caller makes, and a
+unique index holds one send per requester and press. The enqueue takes it under
+the caller's lock: the same press with the same body digest returns the first
+send, another digest is refused. `api_rw` can no longer call the enqueue that
+takes no press. `action_send_pressed` reads only the caller's own press, so a
+repeat answers without sending, after `action/run` was asked again but before
+the row and `within` checks, since nothing leaves: it returns the send's id,
+and the status route decides what may be read. A press id is not a credential;
+another person who learns one finds nothing. What remains: a press is only as
+old as the database, so after a restore a repeat of one made since the backup
+sends again.
+
+**An action's own policy decides on the values, and is asked again before the send.**
+For an action with `policy`, Cerbos is asked `submit` of that policy version, after
+`run` and `query`, the fields, `within` and the row's visibility
+(`services/action-decision.ts`). The question holds the typed fields and the row's
+columns that `decide_on` names, the person's verified email and the door. The columns
+come from the person's own governed query, decided, audited and masked as any other: a
+masked, withheld or empty one is left out, and strict evaluation refuses a rule about
+it, unless the policy guards it with `!has(...)`, which `mb help actions` warns against.
+Anything but exactly one row with that key answers like a missing action. The
+version is part of the question and of every kept answer's key, and `submit` itself is
+never answered from one. The audit row names the policy, the fields and the columns,
+never a value or an address. A policy can only narrow: `run` is asked first. No other
+policy answers `submit`: `mb check` refuses a principal or role policy that can match it,
+a policy of `resource: action` elsewhere that has a rule on it or a version of its own, and
+a condition that hides which value it reads. A batch with `replace` is refused for such an
+action, since the policy is not asked about the budgets it would hide.
+
+A send of such an action, or of one with a `within` field, carries `needs_release`.
+`api_rw` can no longer call the enqueue that leaves the flag out, only a plain `false`
+clears it, and a repeated press does not change it. `action_send_take` keeps such a send
+pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, cannot give
+a release: `action_send_next` only asks for one (`release_wanted_at` and a notification)
+and `action_send_release`, `api_rw` alone, answers the request it names while that one is
+open, once, for 30 seconds. An answer to an older request changes nothing, and the audit
+says so (`unused`). The api rebuilds the requester with today's roles and assigned values, asks the
+questions of the press through the same functions, writes the audit row, and releases or
+ends the send (`access_changed`). It ends one whose action is gone or bound to something
+else. A failure of Cerbos, anfra, the warehouse, Postgres or the audit releases nothing
+and ends nothing, and neither does an api whose row rules are not published yet: the
+sender asks again after ten seconds, and the grant runs out after ten minutes. The sender
+gives an older send three seconds a turn before it takes a younger one. What remains: a
+send with a `within` field queued before migration 0157, which leaves under the check of
+suspension and roles alone; what changes in the 30 seconds after a release, or while a
+handler runs; a send queued before the deployment that adds a policy to its action; and
+an api that is taken over can release what it could also have queued.
+Proof: `services/action-release_security_test.ts`, `action_lane_security_test.py` and,
+over a whole stack's logs, `test_a_decided_action_leaves_no_value_in_any_log`.
+
+**What is typed is held to what was given.** For a field with `within`, the api
+refuses a value that is not among the person's assigned values, before anything
+is queued, through every door. An action that can delete (`does: delete`, or a
+`DELETE` under `uses`) is refused until the body carries `confirm`, a SHA-256 of
+the action, its binding, the key and the fields. It is no secret and no proof
+that a person looked: it makes a caller read what goes and send those exact
+values back. An agent with the person's sign-in can do both.
 
 Every declared action, records and sends alike, counts once a call in the
 `action` allowance: 120 a minute for each caller, dry runs included
@@ -12478,18 +12545,23 @@ The grant binds the send id, connection, operation, the deployed operation diges
 and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
-`action_send_pending` and execute `action_send_take`, `action_send_finish` and
-`action_send_recover`.
+`action_send_pending` and execute `action_send_next`, `action_send_take`,
+`action_send_finish` and `action_send_recover`. The view's `person` column gives it the requester's id,
+their email where they are a person, and the roles the send was queued with,
+for a handler's `action.person`.
 It cannot insert a send, create a grant, change a binding or extend expiry.
 `jobs_rw` has no action-send rights. Taking locks the pending row, compares
 all bindings and consumes the grant once before returning the sending row.
 An expired take marks the send failed with `grant_expired`. Taking a person's
 send also reads their access as it is then: when they are suspended, gone, or no
-longer hold a role they queued it with, it ends as `access_changed` and nothing
-is sent. Row attributes are not compared, so a send that waits when only those
-change may still leave within its ten minutes. A service account's
-waiting sends are not checked again, and revoking a key, a session or a connector
-ends none that wait: they leave or expire within ten minutes. Removing the
+longer hold a role or an assigned value they queued it with, it ends as
+`access_changed` and nothing is sent. The database reads those values itself as it
+queues the send (`requested_attributes`), and gaining one ends nothing. That is a moment
+after the api read what it decided with. A value taken away in between is not in the list,
+so its loss does not end the send. One that needs a release is asked about again. A service
+account's waiting sends are checked again only where they need a release, and revoking
+a key, a session or a connector ends none that wait: they leave or expire within ten
+minutes. Removing the
 action's connection binding ends them. Finishing accepts
 only done or a failure from the closed reason list, and only once after take.
 
@@ -12502,8 +12574,9 @@ with record declarations and refuses a different project name. Renaming
 requires an explicit operator identity migration with the old API/jobs stopped.
 Each pass locks at most 100 rows of each queue with SKIP LOCKED,
 cancels removed action bindings and disabled channels, expires pending grants,
-and terminalizes sends abandoned beyond one minute. Fresh sending rows and
-consumed grants are preserved. No grant is recreated or released for retry.
+terminalizes sends abandoned beyond one minute and the action's own declared run
+time (`run_seconds`, at most an hour), and deletes results older than a day.
+Fresh sending rows and consumed grants are preserved. No grant is recreated or released for retry.
 Only backup_reader can read the configuration directly; the API cannot mutate
 it. This boundary has focused real-Postgres regression coverage; execution and
 independent security review remain deployment gates.
@@ -12514,8 +12587,10 @@ isolated lane. It must not retry a consumed grant. POST widens the existing
 sender's idempotent PUT/PATCH scope and requires the jobs-side guarded sender
 review before delivery is enabled. This queue adds no API egress or credential
 path. A worker crash after take can leave `sending`; the next scan marks sends
-older than one minute failed with `sender_failed`. Recovery has only that fixed
-transition, never restores a consumed grant and never retries an uncertain send.
+older than one minute, plus the send's `run_seconds`, failed with
+`sender_failed`. Recovery has only that fixed transition, never restores a
+consumed grant and never retries an uncertain send. The api shows it as
+`unknown`, with the advice to check the service first.
 An actual database recovery is different from ordinary sender reconciliation:
 the archive can predate a delivery that already reached its destination. Before
 any recovered API or sender starts, the recovery runbook deletes restored action
@@ -12530,12 +12605,30 @@ The sender child has a 15-second lifetime. Consuming a grant does not prove a
 destination accepted the write, and the API never resends it.
 
 `GET /api/v1/actions/sends/{id}` checks its own credential, audits the read,
-and returns only status, closed reason and times to the requester (including
+and returns status, closed reason and times to the requester (including
 principal kind) or an admin. Hidden, invalid and missing ids return the same
-not-found answer. It returns neither field values nor connection declarations.
+not-found answer. It returns no connection declaration and no field value.
 The CLI and drawer poll this route; neither can create delivery authority.
-Proofs: `rest/actions-connection_security_test.ts` and
-`rest/actions_security_test.ts`, against real Postgres and Cerbos.
+Proofs: `rest/actions-connection_security_test.ts`,
+`rest/action-sends_security_test.ts` and `rest/actions_security_test.ts`,
+against real Postgres and Cerbos.
+
+**The boundary moved on 23 December 2026: a destination's answer is kept in the
+app database and read by a person.** `action_send_finish` stores a declared
+result and a handler's run record in `action_send_result`: at most 2 MiB and
+512 KiB by constraint, deleted after 24 hours by the hourly recovery and the
+api's reconcile, left out of backups (`backup_reader` holds MAINTAIN, not
+SELECT) and readable by no role. `api_rw` reaches it through
+`action_send_result_read`, which answers only the requester. The api gives it
+with the status only while that person may still run the action on the row and
+holds every `within` value they typed, keeps only the columns the action
+declares today, and masks or empties a column by its policy tags as a query
+does, with the masking in the audit row. An admin gets the status alone. The
+text of a destination is data: it is shown as text, and an agent reading it over
+the API treats it as it treats a query result. What remains: a tag is only as
+good as the action's file, so an untagged column of personal data is shown as it
+came, as are a handler's sentence and its values that are not a table; the value
+typed, and the answer, sit in the database for a day.
 
 For a connection with one credential and neither `auth` nor `headers`, the
 operation digest is SHA-256 over the UTF-8 compact JSON array containing origin,
@@ -12810,7 +12903,7 @@ B7's sender now accepts a deployed connection operation as well as a reviewed
 sync adapter. It re-reads the exact allow entry at binding; callers cannot
 substitute an origin, method, path or header. Path substitutions are scalar and
 percent-encoded, and `{entity_key}` is always the authorised row's key: no field
-may take that name. POST and DELETE are admitted only for a declared action;
+may take that name. GET, POST and DELETE are admitted only for a declared action;
 the sync descriptor remains restricted to idempotent PUT/PATCH. Both use the
 same vetted DNS, checked-address TLS dial, no-redirect policy, five-second
 deadline and 32 KiB request/64 KiB response bounds.
@@ -12818,7 +12911,7 @@ deadline and 32 KiB request/64 KiB response bounds.
 The trusted sync supervisor scans the action queue and listens on `action_send`.
 It serializes action children with sync children under the existing lane lock.
 The child runs core-only imports as non-dumpable uid 1003, receives the grant
-consumer login and just the selected connection's credentials through the
+consumer login and just the credentials of the action's own connections through the
 protected pipe, and removes them from its environment before work. Sync children, build
 steps and the report renderer receive no connection credential. The destination
 sees the exact canonical body whose digest the API granted. Consuming the grant
@@ -12827,9 +12920,13 @@ consumes authority and records failure without network access, so an obsolete
 queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response. Once the child
-has begun to write the request, a timeout, a broken connection or an answer it
-cannot read is recorded as `sender_failed`, which tells the person to check the destination first.
-`destination_unavailable` means that nothing was sent; a failed token request is one.
+has begun to write the request, a timeout, a broken connection, a 5xx, a redirect, an
+answer it cannot read or finds too large, or a failure while it reads the result of a 2xx is
+recorded as `sender_failed`, which tells the person to check the destination first. Only a
+4xx is `destination_refused`.
+`destination_unavailable` means that nothing was sent; a failed token request is one. For
+an action with `does: read` it also covers a lost answer, since a repeat changes nothing.
+The action's file decides that, never the method: an update may call a GET.
 
 A connection may hold up to eight secrets and say how each is sent (`auth`):
 named headers, Basic, a secret URL, a key in the query or an HMAC of the body, or
@@ -12847,6 +12944,106 @@ bound by a digest of them, the origin, method and path, which `mb build` puts
 in the page catalog and the child recomputes; neither holds a secret value.
 A secret URL or a query key is a bearer credential in a request line, so the
 destination's logs hold it. `mb check` warns about the second.
+
+**An action's file says what it does, and the child holds it to that.** Right before the
+call `DeclaredAction.operation` reads the deployed `actions/<name>.yml` and refuses an
+operation outside its `uses`, on whichever connection, and for `does: read` any that does
+not read (a GET, or a POST with `reads: true`). It does not trust that `mb check` ran.
+The child also refuses a create that names a row and an update that names none. An
+action that declares a `result` gets the body of a 2xx answer inside the child only:
+`action_result.py` keeps the declared columns in their types, at most 1,000 rows of an
+answer of at most 64 KiB (1 MiB once every empty cell is written out; a handler's result
+is at most 1 MiB too), and takes out the run's secrets, its token, the header values made from them, the token in a secret URL (below), a
+signing key without its `whsec_` and their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
+the reason names no value. What is left goes to the app database and to the person who
+asked (above, "a destination's answer is kept"). What remains: a read over a call that changes something, `reads: true` on a POST or
+a GET that is not one, is a reviewed file's mistake. So is a service that ignores the
+value of a `within`: the core holds only what may be typed. A handler's call that carries
+neither the typed value nor the row's key is refused in the child
+(`handlers/host.py`, `check_scope`), but one that carries it and another market under a name
+of its own is not.
+Proofs: `action_kinds_security_test.py` in `stack/runner/tests` and `apps/cli/tests/writes`.
+
+Nobody says which part of a secret URL is its token, so `_address_tokens` in
+`connection_operations.py` works it out: a value whose name ends in token, key, sig,
+signature, secret or password, or is `code`, always; and any other part of 6 characters with a
+letter and a digit, of 8 with a digit, or of 16. Parts are cut at `/ & ; .` and judged as they
+read decoded. A day, a time, a sentence and a number under 12 digits stay, or a result would
+lose its own values. What remains: a token of up to 15 letters without a digit, or of up to
+11 digits, under a name that does not say so. The whole address is taken out in every case.
+
+**The boundary moved on 23 December 2026: project code runs beside the action child.**
+An action's handler (`handlers/<name>.py`) chooses several calls. It runs in a process of
+its own, and the child, which holds the secrets, makes every call. Since the api serves
+such an action, a handler runs when a person with its role asks.
+
+What stands between the two, each on its own:
+
+- **Another user.** The handler is uid 1004, with no capability, no other group and
+  no-new-privileges. The child is uid 1003 and not dumpable. So the handler cannot read the
+  child's memory, environment or descriptors, or signal it. The stores and the private
+  sync state give that uid nothing.
+- **A seccomp filter,** which `metrics_book.handlers.confine` installs before the source is
+  compiled. It lets through 29 calls that compute, use what is open, wait and end. Every
+  other one answers EPERM: a socket, a file, a process, a thread, a signal, `/proc`, another
+  process's memory, a new filter. The process then tries a socket and a file. It ends
+  without running the handler if either works, or on a machine it has no filter for.
+- **Nothing to find.** Its environment is empty. Its only descriptors are the two ends of its
+  pipe and `/dev/null`. It has 512 MiB of memory, and the kernel ends it before the worker
+  when the container runs out.
+- **The child obeys nothing it is told.** A message has a bounded length and one of a few
+  shapes; anything else ends the run. Each call names an operation, and
+  `DeclaredAction.operation` reads the deployed files again for it. The handler gives path
+  values, a query and a body. It never gives a host, method or header, and its query cannot
+  repeat a name the connection's own address or key uses. In a path, `{entity_key}` takes
+  only the key of the action's own row.
+- **Answers are cleaned first.** Every secret of the run's connections, every token and what
+  was made of them are taken out before the handler reads a byte: plain, URL-encoded,
+  JSON-escaped, HTML-escaped, in hex, in base64, and inside longer base64. A text that
+  shows one only once its escapes and NULs are read off, a layer at a time, is dropped
+  whole, and so is one with layers left after six. Read are a backslash before `u`, `x`,
+  an octal number or one character, an HTML entity and a percent escape. A declared
+  result is cleaned the same way. An answer with a NUL byte, as UTF-16 has, is
+  not text. No answer header is passed on. What the handler gives back is cleaned again,
+  its sentence before it is cut.
+- **An end in every case.** Time, calls and sizes come from the action's `limits`. When the
+  child is done or the time is up, the lane stops every process of both users and checks
+  that none is left. A run that hangs, floods the pipe, prints or dies is a failure. One
+  that had made a call which writes is `unknown`: the person is told to check the service,
+  and nothing is sent again. So is one whose call got no answer, unless its action has
+  `does: read`, one that says it failed after a write that was not refused with a 4xx, and
+  anything nobody foresaw after its first call. Nothing sends a person to look where no
+  call that writes was made and the handler's own code broke (`handler_failed`). In an
+  action that does more than read, a `GET` counts as a write where its answer is neither
+  a 2xx nor a 4xx. One that changes something and answers 2xx is not seen.
+
+What it does not hold against:
+
+- **A handler that means harm can misuse what its action allows.** It can put anything it
+  reads into any call under `uses`, to up to four services, and can name another row's key
+  anywhere but in `{entity_key}`: another path field, the query or the body.
+  Review of `handlers/`, `actions/` and `connections/` is what stops that.
+- **A service that hands a secret back in a form not listed above,** such as reversed,
+  encrypted, cut in two, split by a character nobody sees, or spelled in another escape
+  (`%u0074`, a CSS escape, a pair of surrogates), gives it to the handler. The handler can only pass it on to the
+  action's own services or into a declared result.
+- **A flaw in the kernel** behind one of the 29 calls, as for every process here.
+- **Time and memory.** A handler can use its whole time and 512 MiB. The lane serves one run
+  at a time, so syncs and other sends wait for it, at most for its `timeout_seconds` and a
+  few seconds more.
+- **A developer's own machine.** `mb actions test` starts the same process with an empty
+  environment. On macOS there is no filter, only the interpreter's audit hook, which hostile
+  code can get around, so there it runs as the person who started it. It says so on stderr,
+  and a project's Claude settings ask before it runs. `mb check` runs unasked, so off Linux
+  it never runs a handler on the computer: it uses the jobs image at the project's version,
+  with no network, a read-only copy of the files a test reads, no capability and no new
+  privileges, and lists the test as not run where Docker or that image is missing, or
+  where a folder it would copy is a link. A container that outlives the check's ten
+  minutes is removed.
+
+Proofs: `handler_image_security_test.py` and `handler_lane_security_test.py` in
+`stack/runner/tests`; `handler_process_security_test.py` and
+`handler_checks_security_test.py` in `apps/cli/tests/writes`.
 
 **The boundary moved on 23 December 2026: the action child may make one request
 before its send, to the token address its connection declares.**

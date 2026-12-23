@@ -50,6 +50,11 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_required` | current |
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
+| `actions.outside_within` | current |
+| `actions.refused` | current |
+| `actions.press_id_required` | current |
+| `actions.press_reused` | current |
+| `actions.unconfirmed` | current |
 | `apps.contract_newer` | current |
 | `apps.exists` | current |
 | `apps.feed_type_changed` | current |
@@ -239,17 +244,37 @@ and add a line under Changes. Do not delete the row.
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
+| `actions.decide_on_missing` | current |
+| `actions.decide_on_unused` | current |
+| `actions.delete_unconfirmed` | current |
 | `actions.entity_mismatch` | current |
 | `actions.field_duplicate` | current |
 | `actions.field_limits` | current |
 | `actions.field_unknown` | current |
 | `actions.field_wider` | current |
+| `actions.handler_call_undeclared` | current |
+| `actions.handler_import` | current |
+| `actions.handler_invalid` | current |
+| `actions.handler_missing` | current |
+| `actions.handler_untested` | current |
 | `actions.invalid` | current |
 | `actions.owners_not_owned` | current |
+| `actions.policy_invalid` | current |
+| `actions.policy_missing` | current |
+| `actions.policy_untested` | current |
+| `actions.read_writes` | current |
+| `actions.test_failed` | current |
+| `actions.test_invalid` | current |
+| `actions.test_missing` | current |
+| `actions.test_not_run` | current |
+| `actions.unknown` | current |
 | `actions.unknown_connection` | current |
 | `actions.unknown_dimension` | current |
 | `actions.unknown_operation` | current |
+| `actions.unknown_policy_tag` | current |
 | `actions.unknown_record_type` | current |
+| `actions.unscoped` | current |
+| `actions.within_unknown` | current |
 | `alerts.channel_closed` | current |
 | `alerts.channel_policy_tag` | current |
 | `alerts.channel_row_rule` | current |
@@ -774,8 +799,12 @@ and add a line under Changes. Do not delete the row.
 | `shell.link_kind_unknown` | current |
 | `shell.link_not_https` | current |
 | `shell.link_placeholder` | current |
+| `shell.part_choice` | current |
+| `shell.part_unknown` | current |
+| `shell.screen_audience` | current |
 | `shell.section_unknown` | current |
 | `shell.sections_without_ui` | current |
+| `shell.setting_unknown` | current |
 | `shell.unknown_default` | current |
 | `sign_in_line_control_character` | current |
 | `sign_in_line_length` | current |
@@ -1308,6 +1337,23 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `actions.policy_missing`, `actions.policy_invalid`,
+  `actions.policy_untested`, `actions.decide_on_missing` and
+  `actions.decide_on_unused` added for an action with a policy of its own.
+  `actions.refused` is that policy refusing a press.
+- 2026-12-23: `actions.handler_missing`, `actions.handler_invalid`,
+  `actions.handler_import`, `actions.handler_call_undeclared` and
+  `actions.handler_untested` added for an action with a handler. `actions.unknown`,
+  `actions.test_missing`, `actions.test_invalid` and `actions.test_failed` come from
+  `mb actions test`.
+- 2026-12-23: `actions.press_id_required`, `actions.press_reused`,
+  `actions.outside_within` and `actions.unconfirmed` added for a send through the API.
+- 2026-12-23: `actions.test_not_run` added, a warning: `mb check` runs a handler's test
+  only behind a wall, and lists it where the computer has none.
+- 2026-12-23: `actions.unscoped`, `actions.read_writes`, `actions.within_unknown` and
+  `actions.unknown_policy_tag` added for an action that says what it does.
+  `actions.delete_unconfirmed` is a delete with `confirm: false`, which had
+  `actions.confirm_required`. That code stays for a delete that leaves `confirm` out.
 - 2026-12-23: `connections.auth_unknown`, `connections.auth_incomplete` and
   `connections.token_url_unsafe` added. A way to sign in that does not exist or misses
   a setting had `connections.invalid`. A token address is https on a public host, and no

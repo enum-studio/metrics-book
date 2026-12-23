@@ -38,7 +38,23 @@ export type AccessResource = {
     | "app_permission"
     | "app_service";
   id: string;
+  /** The version of the policy that decides; Cerbos takes `default` without one. */
+  policyVersion?: string;
   attr: Record<string, AttributeValue>;
+};
+
+/**
+ * One question whole, for a caller that puts it together itself
+ * (action-question.ts): Cerbos is sent exactly this.
+ */
+export type Question = {
+  principal: {
+    id: string;
+    roles: string[];
+    attr: Record<string, AttributeValue>;
+  };
+  resource: AccessResource;
+  action: string;
 };
 
 /** Cerbos could not decide: unreachable, erroring, or an answer that does not name the action. */
@@ -84,6 +100,11 @@ export interface Authorizer {
     action: string,
     resource: AccessResource,
   ) => Promise<Decision>;
+  /**
+   * Asks a whole question, always of Cerbos itself and never of a kept answer.
+   * Without it a caller has no answer, so it refuses.
+   */
+  ask?: (question: Question) => Promise<Decision>;
 }
 
 /** One decision and the values its activated rules output for the action. */
@@ -110,7 +131,7 @@ type CerbosCheck = {
     attr: Record<string, AttributeValue>;
   };
   resources: {
-    resource: Pick<AccessResource, "kind" | "id" | "attr">;
+    resource: AccessResource;
     actions: string[];
   }[];
 };
@@ -128,7 +149,8 @@ function cerbosPrincipal(principal: Principal): CerbosCheck["principal"] {
 }
 
 /**
- * A resource as every check sends it: its kind, id and attributes alone.
+ * A resource as every check sends it: its kind, id, attributes and the
+ * version of the policy that decides it.
  * Labels organize and never decide access: no label: tag reaches Cerbos,
  * whichever service built the resource.
  */
@@ -138,6 +160,9 @@ function cerbosResource(
   return structuredClone({
     kind: resource.kind,
     id: resource.id,
+    ...(resource.policyVersion !== undefined && {
+      policyVersion: resource.policyVersion,
+    }),
     attr: accessAttributes(resource.attr),
   });
 }
@@ -274,7 +299,7 @@ export function createAuthorizer(
   };
   type Unsent = {
     principal: CerbosCheck["principal"];
-    /** By resource kind, id and attributes. */
+    /** By resource kind, id, policy version and attributes. */
     resources: Map<string, Asked>;
   };
   /** Sends a request's unsent questions: one check per principal, split only where Cerbos needs it. */
@@ -366,11 +391,12 @@ export function createAuthorizer(
         const asked = JSON.stringify([
           resource.kind,
           resource.id,
+          resource.policyVersion ?? null,
           resource.attr,
         ]);
         return Promise.all(
           actionsFor(original).map((action) => {
-            const key = `${prefix}\0${JSON.stringify([resource.kind, resource.id, resource.attr, action])}`;
+            const key = `${prefix}\0${asked}\0${JSON.stringify(action)}`;
             const kept = memo.get(key);
             if (kept !== undefined && now - kept.at < MAX_AGE_MS)
               return kept.allowed;
@@ -425,6 +451,28 @@ export function createAuthorizer(
     );
     return decided.map((decisions) => decisions.some((each) => each));
   }
+  /** One question asked of Cerbos now, with what its rules output. */
+  async function decided({
+    principal,
+    resource,
+    action,
+  }: Question): Promise<Decision> {
+    // No policy can allow a principal without a role, and Cerbos refuses one.
+    if (principal.roles.length === 0) return { allowed: false, outputs: [] };
+    const [result] = await check({
+      principal: structuredClone(principal),
+      resources: [{ resource: cerbosResource(resource), actions: [action] }],
+    });
+    const allowed = result?.isAllowed(action);
+    if (allowed === undefined) throw new AuthorizerUnavailable();
+    return {
+      allowed,
+      // An output whose expression failed says nothing about the allow.
+      outputs: (result?.outputs ?? [])
+        .filter((each) => each.action === action && each.error === undefined)
+        .map((each) => each.value),
+    };
+  }
   return {
     async hasAdminPermission(principal, actions) {
       if (!principal.roles.length) return false;
@@ -461,21 +509,9 @@ export function createAuthorizer(
       // Conditional resource grants also make the person an admin target.
       return plans.some((plan) => plan.kind !== PlanKind.ALWAYS_DENIED);
     },
-    async decide(principal, action, resource) {
-      if (principal.roles.length === 0) return { allowed: false, outputs: [] };
-      const [result] = await check(
-        cerbosCheck(principal, [{ resource, actions: [action] }]),
-      );
-      const allowed = result?.isAllowed(action);
-      if (allowed === undefined) throw new AuthorizerUnavailable();
-      return {
-        allowed,
-        // An output whose expression failed says nothing about the allow.
-        outputs: (result?.outputs ?? [])
-          .filter((each) => each.action === action && each.error === undefined)
-          .map((each) => each.value),
-      };
-    },
+    decide: (principal, action, resource) =>
+      decided({ principal: cerbosPrincipal(principal), resource, action }),
+    ask: decided,
     async authorize(principal, action, resources, options) {
       const syncSignal = options
         ? AbortSignal.any([

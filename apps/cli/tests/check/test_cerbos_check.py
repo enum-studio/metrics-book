@@ -830,3 +830,23 @@ def test_a_channel_alert_passes_while_every_viewer_reads_its_dataset(
     assert code == 1
     assert '"code": "alerts.channel_closed"' in output
     assert '"value": "channel:leadership"' in output
+
+
+def test_an_actions_own_policy_reaches_cerbos(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The example of `mb help actions`, in the subfolder an action's policy is in.
+    text = (ROOT / "apps/cli/src/metrics_book/help_topics/actions.md").read_text()
+    files = dict(re.findall(r"```yaml\n# (access/\S+)\n(.*?)```", text, re.DOTALL))
+    assert len(files) == 2
+    for path, body in files.items():
+        (project / path).parent.mkdir(parents=True, exist_ok=True)
+        (project / path).write_text(body)
+    policy = "access/policies/actions/refund.yaml"
+    assert check(capsys, policy) == (0, "")
+
+    replace(project / policy, "<= 1000.0", "<= 2000.0")
+    code, out = check(capsys, policy)
+
+    assert code == 1
+    assert "support_dk on too_large, submit: expected EFFECT_DENY" in out

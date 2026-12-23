@@ -20,7 +20,7 @@ import { DemoNotice } from "./demo-notice";
 import { brandQuery } from "./brand";
 import { announce, Announcement, CommandMenu } from "./command-menu";
 import { Keys } from "./keys";
-import { NavigationSpace, PhoneBar, SideNav, useSearchShortcut } from "./nav";
+import { NavigationSpace, PhoneBar, DeskNav, useSearchShortcut } from "./nav";
 import { chooseTheme, demoTheme, meQuery } from "./theme";
 import { sectionOf } from "./section";
 import { RowsHost } from "../rows/host";
@@ -156,7 +156,7 @@ function Navigation() {
   return (
     <>
       <PhoneBar brand={brand} />
-      <SideNav brand={brand} />
+      <DeskNav brand={brand} />
       <CommandMenu open={menu} onClose={closeMenu} />
       <Keys onCommandMenu={openMenu} />
     </>

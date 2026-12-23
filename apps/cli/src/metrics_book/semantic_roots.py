@@ -29,6 +29,20 @@ META_FILE = "_meta.yaml"
 ROOT_MARKERS = (STACK_FILE, MANIFEST)
 
 
+def _read_by_rules(access: Path, path: Path) -> bool:
+    """Whether a semantic rule reads this file of access/: a policy for goals, or
+    what holds an action's own policy, its tests and what it imports included."""
+    policies = access / "policies"
+    own = policies / "actions"
+    if path.is_relative_to(own):
+        return True
+    if path.is_relative_to(policies) and (access.parent / "goals").is_dir():
+        return True
+    return own.is_dir() and any(
+        path.is_relative_to(access / folder) for folder in ("policies", "tests")
+    )
+
+
 def semantic_root_of(path: Path) -> Path | None:
     """The nearest semantic root at or above path, or beside the terms folder path
     is in, or None outside every one."""
@@ -39,8 +53,14 @@ def semantic_root_of(path: Path) -> Path | None:
     for directory in (path, *path.parents):
         if (
             directory.name == "access"
-            and path.is_relative_to(directory / "policies")
-            and (directory.parent / "goals").is_dir()
+            and _read_by_rules(directory, path)
+            and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS)
+        ):
+            return directory.parent / SEMANTIC_FOLDER
+        # An action with a handler needs a test, so the check asks for that too.
+        if (
+            directory.name == "tests"
+            and path.is_relative_to(directory / "actions")
             and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS)
         ):
             return directory.parent / SEMANTIC_FOLDER
@@ -50,6 +70,7 @@ def semantic_root_of(path: Path) -> Path | None:
             "pages",
             "blocks",
             "goals",
+            "handlers",
             *WRITE_FOLDERS,
         ) and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS):
             return directory.parent / SEMANTIC_FOLDER

@@ -784,6 +784,8 @@ function SplitTable({
       ? []
       : (page?.actions?.filter(
           (entry) =>
+            // One that starts from nothing has no row to start on.
+            entry.starts_from !== "nothing" &&
             Array.isArray(inputs.actions) &&
             inputs.actions.includes(entry.name),
         ) ?? []);

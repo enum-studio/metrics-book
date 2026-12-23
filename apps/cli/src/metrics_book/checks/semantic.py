@@ -13,7 +13,10 @@ from metrics_book.checks.anfra import AML_SUFFIX
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.project import STACK_FILE
+from metrics_book.project.action_handlers import FOLDER as HANDLERS
+from metrics_book.project.action_handlers import TESTS
 from metrics_book.project.metric_values import FILE as METRIC_VALUES_FILE
+from metrics_book.project.policy_tags import POLICY_TAGS_FILE
 from metrics_book.project.slack_channels import an_alert_names_a_channel
 from metrics_book.project.writes import WRITE_FOLDERS
 from metrics_book.semantic_roots import (
@@ -31,8 +34,14 @@ def is_semantic_input(path: Path) -> bool:
     root = semantic_root_of(path)
     if root is not None and path.is_relative_to(root.parent / "goals"):
         return path.suffix == ".yml"
-    if root is not None and path.is_relative_to(root.parent / "access/policies"):
+    if root is not None and any(
+        path.is_relative_to(root.parent / folder)
+        for folder in ("access/policies", "access/tests")
+    ):
         return path.suffix in (".yaml", ".yml", ".json")
+    if root is not None and path == root.parent / POLICY_TAGS_FILE:
+        # An action's result names the tags its columns carry.
+        return True
     if (
         root is not None
         and path.parent.parent == root.parent
@@ -41,6 +50,9 @@ def is_semantic_input(path: Path) -> bool:
         return path.suffix == ".yml"
     if root is None:
         return False
+    if path.parent in (root.parent / HANDLERS, root.parent / TESTS):
+        # An action names its handler, and needs a test.
+        return path.suffix in (".py", ".yml")
     if path == root.parent / STACK_FILE:
         return an_alert_names_a_channel(root.parent)
     if path.is_relative_to(root.parent / "blocks"):

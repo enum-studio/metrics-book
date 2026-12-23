@@ -33,6 +33,7 @@ import { pageQuery, shellQuery } from "./pages/data";
 import { markNavigation } from "./pages/page-timing";
 import { brandQuery } from "./shell/brand";
 import { pathOn, uiOf } from "./shell/ui";
+import { frontScreen, reportsFront } from "./shell/front-screen";
 import { SettingsPreviewOutlet } from "./settings/admin-preview";
 import {
   alertRulesSearch,
@@ -167,7 +168,10 @@ const treeScreens = [
     getParentRoute: () => treeRoute,
     path: "catalog",
     validateSearch: catalogSearch,
-    component: lazyRouteComponent(() => import("./catalog/home/page")),
+    component: frontScreen(
+      "catalog",
+      lazyRouteComponent(() => import("./catalog/home/page")),
+    ),
   }),
   createRoute({
     getParentRoute: () => treeRoute,
@@ -291,7 +295,7 @@ const treeScreens = [
 const reportRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: "reports/$",
-  component: lazyRouteComponent(() => import("./reports/report")),
+  component: reportsFront(lazyRouteComponent(() => import("./reports/report"))),
 });
 
 /** One page of the project, as wide as the window, its filters in the URL. */
@@ -332,7 +336,10 @@ const goalsRoute = createRoute({
   getParentRoute: () => wideRoute,
   path: "goals",
   validateSearch: goalsSearch,
-  component: lazyRouteComponent(() => import("./goals/page")),
+  component: frontScreen(
+    "goals",
+    lazyRouteComponent(() => import("./goals/page")),
+  ),
 });
 /**
  * Guides: its overview, then the Metrics Book, its overview and one
@@ -445,7 +452,10 @@ const notreeScreens = [
     getParentRoute: () => notreeRoute,
     path: "/",
     validateSearch: homeSearch,
-    component: lazyRouteComponent(() => import("./home/page")),
+    component: frontScreen(
+      "home",
+      lazyRouteComponent(() => import("./home/page")),
+    ),
   }),
   createRoute({
     getParentRoute: () => notreeRoute,
@@ -459,7 +469,10 @@ const notreeScreens = [
     getParentRoute: () => notreeRoute,
     path: "questions",
     validateSearch: questionsSearch,
-    component: lazyRouteComponent(() => import("./questions/page")),
+    component: frontScreen(
+      "questions",
+      lazyRouteComponent(() => import("./questions/page")),
+    ),
   }),
   createRoute({
     getParentRoute: () => notreeRoute,

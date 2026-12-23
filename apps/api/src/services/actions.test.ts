@@ -10,7 +10,7 @@ import {
   publishRecordRowPolicy,
   RECORD_TYPES,
 } from "../../test/records.js";
-import { createAuthorizer } from "../access/authorize.js";
+import { createAuthorizer, type Question } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
@@ -587,4 +587,94 @@ it("counts a batch as one call, and refuses past the limit before anything else"
     code: "rate_limited",
     retryAfter: 7,
   });
+});
+
+it("asks the policy of an action that writes a record, before it writes", async () => {
+  const decided = createActionService({
+    limiter: noLimit,
+    logger,
+    actions: [
+      {
+        name: "decided_note",
+        label: "Decided note",
+        entity: "partners.partner",
+        roles: ["admin"],
+        // No project policy has this name, so nothing allows it.
+        policy: "absent",
+        target: { records: "partner_note" },
+        fields: [{ name: "text", type: "text", required: true }],
+      },
+    ],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer,
+    records: store,
+    audit: createAuditLog(auditPool, api),
+    catalog: {
+      names: () => ["partners"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+    },
+  });
+  const key = randomUUID();
+  for (const dryRun of [true, false])
+    await expect(
+      decided.run(
+        principal,
+        randomUUID(),
+        "decided_note",
+        { entity_key: key, fields: { text: "note" } },
+        dryRun,
+      ),
+    ).rejects.toMatchObject({ status: 403, code: "actions.refused" });
+  const { rows } = await owner.query(
+    "select id from record where entity_key=$1",
+    [key],
+  );
+  expect(rows).toEqual([]);
+});
+
+it("tells the policy whether the request adds, changes or hides a record", async () => {
+  const asked: Question[] = [];
+  const decided = createActionService({
+    limiter: noLimit,
+    logger,
+    actions: [
+      {
+        name: "decided_note",
+        label: "Decided note",
+        entity: "partners.partner",
+        roles: ["admin"],
+        policy: "own",
+        target: { records: "partner_note" },
+        fields: [{ name: "text", type: "text" }],
+      },
+    ],
+    recordTypes: RECORD_TYPES,
+    pool: api,
+    authorizer: {
+      ...authorizer,
+      ask: (question) => {
+        asked.push(question);
+        return Promise.resolve({ allowed: false, outputs: [] });
+      },
+    },
+    records: store,
+    audit: createAuditLog(auditPool, api),
+    catalog: {
+      names: () => ["partners", "sales"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+    },
+  });
+  const does = async (body: Record<string, unknown>) => {
+    asked.length = 0;
+    await expect(
+      decided.run(principal, randomUUID(), "decided_note", body, false),
+    ).rejects.toMatchObject({ code: "actions.refused" });
+    return asked.map(({ resource }) => resource.attr.does);
+  };
+  const fields = { text: "note" };
+  const record_id = randomUUID();
+  expect(await does({ entity_key: "p1", fields })).toEqual(["create"]);
+  expect(await does({ record_id, fields })).toEqual(["update"]);
+  expect(await does({ record_id, hide: true })).toEqual(["delete"]);
 });

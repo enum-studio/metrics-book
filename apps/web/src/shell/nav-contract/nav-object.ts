@@ -25,6 +25,7 @@ import { brandFile, type Brand } from "../brand";
 import { resourceSection, RESOURCE_SECTIONS } from "../section";
 import { pageAddress } from "../sub-pages";
 import { groupsOn, pathOn, sectionOn, uiOf } from "../ui";
+import { navChoice } from "./choice";
 import { pageIconName, RESOURCE_ICONS, SAVED_ICONS } from "./icons";
 import {
   CONTRACT,
@@ -50,8 +51,8 @@ export type NavInput = {
   brand: Brand;
   /** `me.kind`, undefined before the profile has come. */
   person: "person" | "service_account" | "anonymous" | undefined;
-  /** An administrator is viewing as someone. */
-  viewing: boolean;
+  /** An administrator is viewing as someone; undefined until that is read. */
+  viewing: boolean | undefined;
   /** The team the person chose last, or "". */
   team: string;
   /** The `team` search param. Only the home's address names one. */
@@ -436,7 +437,8 @@ function panelOf(input: NavInput): NavPanel | undefined {
   return id === undefined ? undefined : { id, replaces_entries: false };
 }
 
-function brandOf(brand: Brand, homeOn: boolean): NavBrand {
+/** The brand as the object carries it; the phone's top bar draws it too. */
+export function brandOf(brand: Brand, homeOn: boolean): NavBrand {
   const files = {
     logo: local(brandFile(brand, "logo", false)),
     mark: local(brandFile(brand, "mark", false)),
@@ -473,7 +475,9 @@ export function navObject(given: NavInput): NavObject {
   const input: NavInput = given.compact
     ? { ...given, open: {}, counts: {} }
     : given;
-  const own = input.person === "person" && !input.viewing;
+  // The api already leaves apps out for anyone but a person on their own
+  // account, so a person or a view not yet read hides none.
+  const own = (input.person ?? "person") === "person" && input.viewing !== true;
   // App entries leave before anything counts a group's pages or teams.
   const shell = input.shell && {
     ...input.shell,
@@ -484,6 +488,7 @@ export function navObject(given: NavInput): NavObject {
   };
   const ui = uiOf(shell);
   const withGroups = groupsOn(shell);
+  const { shows, order } = navChoice(shell);
   const section = input.path.split("/")[1] ?? "";
   const { groups, choices, selected } = teamChoice(
     shell,
@@ -492,7 +497,12 @@ export function navObject(given: NavInput): NavObject {
     input.team,
     section === "" ? input.askedTeam : undefined,
   );
-  const space = own && sectionOn(ui, "saved");
+  // Their own space waits until it is known that this is their own view.
+  const space =
+    input.person === "person" &&
+    input.viewing === false &&
+    sectionOn(ui, "saved") &&
+    shows("space");
   const bookGroup = sectionOn(ui, "book")
     ? groups.find((group) => group.book === true)
     : undefined;
@@ -503,7 +513,9 @@ export function navObject(given: NavInput): NavObject {
   const shownGroups = groups.filter(
     (group) =>
       group.book !== true &&
-      ((selected === "" && !space) ||
+      shows("groups") &&
+      // With no switcher every group is here, a team's too.
+      ((selected === "" && (!space || !shows("teams"))) ||
         group.teams === undefined ||
         group.teams.includes(selected)),
   );
@@ -541,9 +553,11 @@ export function navObject(given: NavInput): NavObject {
     ...marked(section === "" ? "page" : undefined),
     ...counted(input.counts, "home"),
   };
-  const resources = resourcesGroup({ ...input, shell }, book, addresses);
+  const resources = shows("resources")
+    ? resourcesGroup({ ...input, shell }, book, addresses)
+    : undefined;
   const entries: NavEntry[] = [
-    ...(sectionOn(ui, "home") ? [home] : []),
+    ...(sectionOn(ui, "home") && shows("home") ? [home] : []),
     ...(withGroups
       ? [
           ...(space && selected === "" ? spaceEntries(input) : []),
@@ -554,7 +568,7 @@ export function navObject(given: NavInput): NavObject {
   ];
 
   const tools: NavTool[] = [];
-  if (sectionOn(ui, "search"))
+  if (sectionOn(ui, "search") && shows("search"))
     tools.push({
       id: "search",
       label: WORDS.search,
@@ -564,7 +578,7 @@ export function navObject(given: NavInput): NavObject {
       ...(section === "search" && { current: "page" }),
     });
   // Only a signed-in person has alerts.
-  if (input.person === "person" && sectionOn(ui, "inbox"))
+  if (input.person === "person" && sectionOn(ui, "inbox") && shows("alerts"))
     tools.push({
       id: "alerts",
       label: WORDS.alerts,
@@ -574,7 +588,7 @@ export function navObject(given: NavInput): NavObject {
       ...counted(given.counts, "alerts"),
     });
   const guide = guideForScreen(sections, input.path, addresses);
-  if (guide !== undefined)
+  if (guide !== undefined && shows("help"))
     tools.push({
       id: "help",
       label: WORDS.help,
@@ -611,5 +625,9 @@ export function navObject(given: NavInput): NavObject {
     compact: input.compact,
     place: input.place,
     ...(panel !== undefined && { panel }),
+    ...(withGroups &&
+      (shows("groups") || (space && selected === "")) && { grouped: true }),
+    ...(withGroups && space && selected === "" && { own_space: true }),
+    ...(order.length > 0 && { order }),
   } satisfies NavObject);
 }

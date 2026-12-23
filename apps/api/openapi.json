@@ -5077,6 +5077,11 @@
               "actions.field_unknown",
               "actions.field_required",
               "actions.connection_not_yet",
+              "actions.press_id_required",
+              "actions.press_reused",
+              "actions.outside_within",
+              "actions.refused",
+              "actions.unconfirmed",
               "sync.unavailable",
               "sync.review_unverified",
               "sync.invalid",
@@ -7334,7 +7339,7 @@
     },
     "/api/v1/actions/sends/{id}": {
       "get": {
-        "description": "Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send.",
+        "description": "Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, while they may still run the action on that row.",
         "operationId": "get_action_send",
         "parameters": [
           {
@@ -7353,8 +7358,33 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "advice": {
+                      "type": ["string", "null"]
+                    },
                     "finished_at": {
                       "type": ["string", "null"]
+                    },
+                    "masked": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "mask": {
+                            "type": "string"
+                          },
+                          "result": {
+                            "type": "string"
+                          },
+                          "tag": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["result", "column", "tag", "mask"],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "reason": {
                       "anyOf": [
@@ -7367,7 +7397,11 @@
                             "destination_unavailable",
                             "request_refused",
                             "response_too_large",
-                            "sender_failed"
+                            "sender_failed",
+                            "answer_refused",
+                            "token_refused",
+                            "token_changes",
+                            "handler_failed"
                           ],
                           "type": "string"
                         },
@@ -7379,6 +7413,71 @@
                     "requested_at": {
                       "type": "string"
                     },
+                    "result": {
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/__schema0"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "run": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "calls": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "ms": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "operation": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "anyOf": [
+                                  {
+                                    "maximum": 9007199254740991,
+                                    "minimum": -9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": ["operation", "status", "ms"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "cause": {
+                          "type": ["string", "null"]
+                        },
+                        "error": {
+                          "type": ["string", "null"]
+                        },
+                        "message": {
+                          "type": ["string", "null"]
+                        },
+                        "status": {
+                          "enum": ["done", "failed", "unknown"],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "cause",
+                        "message",
+                        "error",
+                        "calls"
+                      ],
+                      "type": "object"
+                    },
                     "send_id": {
                       "type": "string"
                     },
@@ -7386,7 +7485,13 @@
                       "type": ["string", "null"]
                     },
                     "status": {
-                      "enum": ["pending", "sending", "done", "failed"],
+                      "enum": [
+                        "pending",
+                        "sending",
+                        "done",
+                        "failed",
+                        "unknown"
+                      ],
                       "type": "string"
                     }
                   },
@@ -7394,6 +7499,7 @@
                     "send_id",
                     "status",
                     "reason",
+                    "advice",
                     "requested_at",
                     "started_at",
                     "finished_at"
@@ -7546,7 +7652,7 @@
     },
     "/api/v1/actions/{name}": {
       "post": {
-        "description": "Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. Agents run it against a production project only when a person tells them to.",
+        "description": "Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). A send of such an action, or of one with a `within` field, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). A record action ignores press_id. Agents run it against a production project only when a person tells them to.",
         "operationId": "run_action",
         "parameters": [
           {
@@ -7580,6 +7686,11 @@
                       },
                       "fields": {
                         "$ref": "#/components/schemas/ActionFields"
+                      },
+                      "press_id": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
                       }
                     },
                     "required": ["entity_key", "fields"],
@@ -7722,6 +7833,29 @@
                     },
                     "required": ["items"],
                     "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "confirm": {
+                        "maxLength": 128,
+                        "type": "string"
+                      },
+                      "entity_key": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "fields": {
+                        "$ref": "#/components/schemas/ActionFields"
+                      },
+                      "press_id": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["fields"],
+                    "type": "object"
                   }
                 ]
               }
@@ -7804,6 +7938,9 @@
                       },
                       "type": "array"
                     },
+                    "confirm": {
+                      "type": "string"
+                    },
                     "counts": {
                       "additionalProperties": false,
                       "properties": {
@@ -7842,6 +7979,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "repeated": {
+                      "type": "boolean"
                     },
                     "replaced": {
                       "items": {
@@ -7984,6 +8124,9 @@
                       },
                       "type": "array"
                     },
+                    "confirm": {
+                      "type": "string"
+                    },
                     "counts": {
                       "additionalProperties": false,
                       "properties": {
@@ -8022,6 +8165,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "repeated": {
+                      "type": "boolean"
                     },
                     "replaced": {
                       "items": {
@@ -47458,13 +47604,61 @@
                           "confirm": {
                             "type": "boolean"
                           },
+                          "does": {
+                            "enum": ["create", "read", "delete"],
+                            "type": "string"
+                          },
                           "entity": {
                             "minLength": 1,
                             "type": "string"
                           },
                           "fields": {
                             "items": {
-                              "$ref": "#/components/schemas/PageField"
+                              "additionalProperties": false,
+                              "properties": {
+                                "max": {
+                                  "type": "number"
+                                },
+                                "min": {
+                                  "type": "number"
+                                },
+                                "name": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "options": {
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                },
+                                "scale": {
+                                  "maximum": 9,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "type": {
+                                  "enum": [
+                                    "text",
+                                    "number",
+                                    "date",
+                                    "bool",
+                                    "choice",
+                                    "person"
+                                  ],
+                                  "type": "string"
+                                },
+                                "within": {
+                                  "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["name", "type"],
+                              "type": "object"
                             },
                             "type": "array"
                           },
@@ -47484,6 +47678,98 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "result": {
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "columns": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "name": {
+                                            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                            "type": "string"
+                                          },
+                                          "policy_tags": {
+                                            "items": {
+                                              "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                              "type": "string"
+                                            },
+                                            "minItems": 1,
+                                            "type": "array"
+                                          },
+                                          "type": {
+                                            "enum": [
+                                              "text",
+                                              "integer",
+                                              "decimal",
+                                              "bool",
+                                              "date",
+                                              "timestamp"
+                                            ],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["name", "type"],
+                                        "type": "object"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "name": {
+                                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "const": "table",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["name", "type", "columns"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "max": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "name": {
+                                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "const": "text",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["name", "type", "max"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "name": {
+                                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "enum": ["number", "bool", "date", "url"],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["name", "type"],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "minItems": 1,
+                            "type": "array"
+                          },
                           "roles": {
                             "items": {
                               "minLength": 1,
@@ -47491,6 +47777,10 @@
                             },
                             "minItems": 1,
                             "type": "array"
+                          },
+                          "starts_from": {
+                            "const": "nothing",
+                            "type": "string"
                           },
                           "target": {
                             "anyOf": [
@@ -47523,6 +47813,41 @@
                                 },
                                 "required": ["connection", "operation"],
                                 "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "connection": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "handler": {
+                                    "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["connection", "handler"],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "connections": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "maxItems": 4,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  },
+                                  "handler": {
+                                    "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["connections", "handler"],
+                                "type": "object"
                               }
                             ]
                           }
@@ -47530,7 +47855,6 @@
                         "required": [
                           "name",
                           "label",
-                          "entity",
                           "fields",
                           "target",
                           "roles"
@@ -57985,6 +58309,231 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "parts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "nav": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "hide": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "order": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "template": {
+                              "enum": ["side", "top", "none"],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["template", "hide", "order"],
+                          "type": "object"
+                        },
+                        "screens": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "catalog": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "goals": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "home": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "questions": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "reports": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "page": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["page"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "app": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "screen": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "app",
+                                    "screen",
+                                    "path",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
                     },
                     "team_names": {
                       "additionalProperties": {

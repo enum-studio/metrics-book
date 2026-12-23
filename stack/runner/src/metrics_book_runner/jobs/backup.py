@@ -131,6 +131,8 @@ def run(context: JobContext) -> None:
                         "--no-owner",
                         "--exclude-table-data=access_impersonation",
                         "--exclude-table-data=query_execution",
+                        # What a service answered is kept for a day, never longer.
+                        "--exclude-table-data=action_send_result",
                         "--exclude-table-data=compiled_sql",
                         "--exclude-table-data=kept_answer",
                         "--exclude-table-data=secret_report",

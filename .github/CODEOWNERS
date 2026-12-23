@@ -36,6 +36,7 @@ apps/cli/src/metrics_book/secrets/   @mbrummerstedt
 apps/cli/src/metrics_book/project/warehouse_traits.yml @mbrummerstedt
 apps/cli/src/metrics_book/project/warehouse_traits.py @mbrummerstedt
 apps/cli/src/metrics_book/remote/    @mbrummerstedt
+apps/cli/src/metrics_book/handlers/  @mbrummerstedt
 stack/compose.yml                    @mbrummerstedt
 stack/compose.warehouse_gateway.yml  @mbrummerstedt
 stack/runner/src/metrics_book_runner/warehouse_gateway.py @mbrummerstedt

@@ -517,6 +517,27 @@ ui:
 
 Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), `sections` with `enabled: false` (`shell.sections_without_ui`), and a bad template (`shell.link_placeholder`, `shell.link_not_https`). Groups and home may name a section that is off: our web app hides those entries, and a custom frontend still reads them. A link whose section is off and has no template goes out with no link. With `apps` off the project's [apps](/docs/guides/apps-with-a-backend/) are not opened, listed or given a token, and with `pages` off there are none either. `GET /api/v1/shell` returns the compiled block as `ui`. [Build your own frontend](/docs/guides/build-your-own-frontend/) covers `mb shell`, links and the contract.
 
+## Choose each part of the screen
+
+`parts` in `shell.yml` says what the project chose for the navigation and for the front screen of a section. A part left out is ours, so a project without `parts` looks and works as before.
+
+```yaml
+parts:
+  nav:
+    template: top # side (ours), top or none
+    settings:
+      hide: [resources, help] # search, alerts, help, home, groups, resources, teams, space
+      order: [search, home, groups] # search, home, teams, space, groups, resources
+  home: { screen: { page: sales/overview } }
+  goals: { screen: { app: planning, screen: targets } }
+```
+
+`hide` takes a button or list out of the navigation, and its screen still opens by address and from links. `none` shows the logo and the account button with no list. The navigation cannot be off.
+
+`home`, `catalog`, `goals`, `questions` and `reports` take `screen`: a page under `pages/` or a screen of an [app](/docs/guides/apps-with-a-backend/). It replaces the section's front screen alone, so a metric still opens on our metric screen, and a team's home stays ours. A person who may not open the replacement gets our screen, and so does everyone while the section, or the `pages` or `apps` section the replacement needs, is off. A screen of an app is shown only in a person's own browser session.
+
+`mb shell parts` lists each part, what the project chose and what else it could choose, with `--json`. `mb help parts nav` gives the navigation's settings and rules. `mb check` refuses a part, setting or choice the core lacks and says what would pass (`shell.part_unknown`, `shell.setting_unknown`, `shell.part_choice`), and a page, app or screen that does not exist (`pages.unknown_page`, `apps.unknown_app`, `apps.unknown_screen`). It warns, without failing, when fewer people may open a replacement than see the section (`shell.screen_audience`): a page whose audience, or whose parent page's audience, is not `everyone` and does not list `viewer`, or a screen whose permission `viewer` does not hold.
+
 ## Curate a team's home
 
 The teams are the names under `teams:` on the groups in `shell.yml`, in that order. Each is also a role: give it to the team's people in **Access**. A role that no group names as a team gives access only, so it has no home and no alert editors. An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Teams** in **Settings**, select the team and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
@@ -821,9 +842,13 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ### What an action can send
 
-An action with a `connection` target sends one `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `DELETE` sends none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
+An action with a `connection` target sends one `GET`, `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `GET` and a `DELETE` send none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The screen says whether the request was accepted; a declared `result` comes back to the person who asked, in `mb actions status`. A press sends once: after a lost answer, run `mb actions run` again with its `--press-id`. `mb help actions` has the rest: creating and reading without a row, `within`, handlers and deletes.
 
-A request leaves only while the person who asked for it is not suspended and still holds the roles they asked with. One person, or one service account, may have 20 requests waiting and run 120 actions a minute, dry runs included. Over a limit the answer is `rate_limited` and says when to try again.
+`does` says what the action does: `create`, `read`, `update` or `delete`. Left out, a `DELETE` is `delete` and anything else is `update`. A `read` may use only an operation that reads: a `GET`, or a `POST` with `reads: true` under `allow`. A `create` starts from no row, and so does a `read` without an `entity`. No row rule can narrow those, so `mb check` asks for `within: markets` on a field, which holds what is typed to the person's own `markets`, or for `unscoped:` with the reason why everyone with the role may. The service must apply the value: Metrics Book holds only what may be typed. So `within` counts only where the value is sent, which for a `GET` or a `DELETE` is in the path, as in `/markets/{market}/products`. A `read` of a row needs `{entity_key}` there in the same way. `uses` lists the operations an action may call, and `result` declares a table that it gives back, of at most 1,000 rows from an answer of at most 64 KiB. `mb help actions` explains each with an example.
+
+An action that takes several calls has a handler: `target: {connection: shop, handler: add_product}` names `handlers/add_product.py`, a short Python file with `def run(action, call)`. It decides which of the operations under `uses` to call, in which order and with which body, and ends with `action.done(...)` or `action.fail("...")`. It may call up to four connections. The sender makes every call. The handler runs apart from it, without network, files or secrets, and secrets are taken out of the answers it reads. When a call that writes was made and the handler did not reach its end, the person is told to check the service, and nothing is sent again. `limits` sets how long and how much one run may take. Every handler has a test in `tests/actions/<name>.yml`, and `mb actions test <name>` runs it without sending anything. `mb check` runs it too when the action, its handler or a connection it calls changed. In a create or a read without `unscoped`, each call has to carry the values typed in the fields with `within`, or the row's key.
+
+A request leaves only while the person who asked for it is not suspended and still holds the roles and assigned values they asked with. An action with a policy of its own, or with a `within` field, is asked about again just before it leaves, with the row as it is then. One person, or one service account, may have 20 requests waiting and run 120 actions a minute, dry runs included. Over a limit the answer is `rate_limited` and says when to try again.
 
 A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to eight secrets named `CONNECTION__<NAME>__<SOMETHING>`:
 
@@ -858,7 +883,7 @@ allow:
 
 A token goes in `Authorization` as a Bearer token; `header` and `prefix` change that. Its address may be on another host, is `https` on a public one, and no operation in `allow` may reach it. The token request goes through the same checks as the call and must be answered within 7 seconds. `mb help connections` lists every setting with an example.
 
-To see what a connection sends, write `tests/connections/NAME.yml` with made-up secrets and run `mb connections test NAME`. It sends nothing, reads no secret and shows each secret as its name.
+To see what a connection sends, write `tests/connections/NAME.yml` with made-up secrets and run `mb connections test NAME`. It sends nothing, reads no secret and shows each secret as its name. `mb check` runs it when the connection or its test changed.
 
 Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
 
@@ -890,7 +915,7 @@ apps:
     links: ["stores/[store]"]
 ```
 
-The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection and every action with `confirm: true`, then posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
+The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. An action that starts from nothing takes `{fields}` alone. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection or runs a handler and every action with `confirm: true`, asks about a delete again in the server's words of what goes, and posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
 
 A `<form>` does not submit inside the frame, so save from a button's click (`type="button"`). A refused save rejects with a message the app can show.
 

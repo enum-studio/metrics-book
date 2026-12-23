@@ -68,10 +68,14 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   its every message and kills it at the job's deadline.
 - **Sync HTTP uses only `sync_sender.py`.** Reviewed core descriptors fix
   idempotent PUT/PATCH, origin and paths. Declared connection actions additionally
-  bind their deployed allow entry for one POST/PUT/PATCH send under a single-use
+  bind their deployed allow entry for one GET/POST/PUT/PATCH/DELETE under a single-use
   API grant. Before it, a connection that signs in for a token makes one POST to its
   declared token address, under the same guard with seven seconds; the token is
-  never stored or logged. Notifications bind only the core's fixed Resend and Slack endpoints.
+  never stored or logged. An action's handler (`handler_lane.py`) asks for up to its
+  `limits.calls` calls over a pipe, and each goes through `DeclaredAction.operation` and
+  this sender, with the call's own time and size from `limits` and 1 MiB back. Its process
+  is uid 1004, started only by `identity.start_handler`; no secret, uncleaned answer or
+  other descriptor may reach it. Notifications bind only the core's fixed Resend and Slack endpoints.
   An alert message is the api's rendering: the lane refuses any payload outside
   a whitelist of plain-text Slack blocks and tagged email text, then adds only
   the address, the core-built link and a fixed fallback line. The link opens
@@ -80,7 +84,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   reply in the first Slack message's thread, sent only to the reference the
   database stored.
   The public-address guard, verified TLS,
-  five-second deadline, 32 KiB request and 64 KiB response caps stay mandatory.
+  five-second deadline, 32 KiB request and 64 KiB response caps stay mandatory for
+  all but a handler's call, whose bounds the action's schema sets.
   No redirect, proxy, SDK socket or additional jobs-to-api route is permitted.
   Existing renderer and fixed-host embedding/monitoring transports retain their
   own controls. Python confinement does not weaken the TypeScript API guard.

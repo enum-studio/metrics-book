@@ -73,7 +73,7 @@ export interface paths {
     };
     /**
      * Get the status of an action send
-     * @description Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send.
+     * @description Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, while they may still run the action on that row.
      */
     get: operations["get_action_send"];
     put?: never;
@@ -95,7 +95,7 @@ export interface paths {
     put?: never;
     /**
      * Run a declared action
-     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. Agents run it against a production project only when a person tells them to.
+     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). A send of such an action, or of one with a `within` field, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). A record action ignores press_id. Agents run it against a production project only when a person tells them to.
      */
     post: operations["run_action"];
     delete?: never;
@@ -4225,6 +4225,11 @@ export interface components {
         | "actions.field_unknown"
         | "actions.field_required"
         | "actions.connection_not_yet"
+        | "actions.press_id_required"
+        | "actions.press_reused"
+        | "actions.outside_within"
+        | "actions.refused"
+        | "actions.unconfirmed"
         | "sync.unavailable"
         | "sync.review_unverified"
         | "sync.invalid"
@@ -5085,7 +5090,14 @@ export interface operations {
         };
         content: {
           "application/json": {
+            advice: string | null;
             finished_at: string | null;
+            masked?: {
+              column: string;
+              mask: string;
+              result: string;
+              tag: string;
+            }[];
             reason:
               | (
                   | "grant_expired"
@@ -5096,13 +5108,32 @@ export interface operations {
                   | "request_refused"
                   | "response_too_large"
                   | "sender_failed"
+                  | "answer_refused"
+                  | "token_refused"
+                  | "token_changes"
+                  | "handler_failed"
                 )
               | null;
             requested_at: string;
+            result?: {
+              [key: string]: components["schemas"]["__schema0"];
+            };
+            run?: {
+              calls: {
+                ms: number;
+                operation: string;
+                status: number | null;
+              }[];
+              cause: string | null;
+              error: string | null;
+              message: string | null;
+              /** @enum {string} */
+              status: "done" | "failed" | "unknown";
+            };
             send_id: string;
             started_at: string | null;
             /** @enum {string} */
-            status: "pending" | "sending" | "done" | "failed";
+            status: "pending" | "sending" | "done" | "failed" | "unknown";
           };
         };
       };
@@ -5215,6 +5246,8 @@ export interface operations {
           | {
               entity_key: string;
               fields: components["schemas"]["ActionFields"];
+              /** Format: uuid */
+              press_id?: string;
             }
           | {
               fields: components["schemas"]["ActionFields"];
@@ -5256,6 +5289,13 @@ export interface operations {
                 };
               }[];
               replace?: boolean;
+            }
+          | {
+              confirm?: string;
+              entity_key?: string;
+              fields: components["schemas"]["ActionFields"];
+              /** Format: uuid */
+              press_id?: string;
             };
       };
     };
@@ -5285,6 +5325,7 @@ export interface operations {
               old: string | null;
               version: number;
             }[];
+            confirm?: string;
             counts?: {
               changed: number;
               new: number;
@@ -5295,6 +5336,7 @@ export interface operations {
               id: string;
               version: number;
             } | null;
+            repeated?: boolean;
             replaced?: {
               /** Format: date */
               attach_from: string;
@@ -5339,6 +5381,7 @@ export interface operations {
               old: string | null;
               version: number;
             }[];
+            confirm?: string;
             counts?: {
               changed: number;
               new: number;
@@ -5349,6 +5392,7 @@ export interface operations {
               id: string;
               version: number;
             } | null;
+            repeated?: boolean;
             replaced?: {
               /** Format: date */
               attach_from: string;
@@ -25266,12 +25310,56 @@ export interface operations {
             }[][];
             actions?: {
               confirm?: boolean;
-              entity: string;
-              fields: components["schemas"]["PageField"][];
+              /** @enum {string} */
+              does?: "create" | "read" | "delete";
+              entity?: string;
+              fields: {
+                max?: number;
+                min?: number;
+                name: string;
+                options?: string[];
+                required?: boolean;
+                scale?: number;
+                /** @enum {string} */
+                type: "text" | "number" | "date" | "bool" | "choice" | "person";
+                within?: string;
+              }[];
               label: string;
               labels?: string[];
               name: string;
+              result?: (
+                | {
+                    columns: {
+                      name: string;
+                      policy_tags?: string[];
+                      /** @enum {string} */
+                      type:
+                        | "text"
+                        | "integer"
+                        | "decimal"
+                        | "bool"
+                        | "date"
+                        | "timestamp";
+                    }[];
+                    name: string;
+                    /** @constant */
+                    type: "table";
+                  }
+                | {
+                    max: number;
+                    name: string;
+                    /** @constant */
+                    type: "text";
+                  }
+                | {
+                    name: string;
+                    /** @enum {string} */
+                    type: "number" | "bool" | "date" | "url";
+                  }
+              )[];
               roles: string[];
+              /** @constant */
+              starts_from?: "nothing";
               target:
                 | {
                     /** @constant */
@@ -25281,6 +25369,14 @@ export interface operations {
                 | {
                     connection: string;
                     operation: string;
+                  }
+                | {
+                    connection: string;
+                    handler: string;
+                  }
+                | {
+                    connections: string[];
+                    handler: string;
                   };
             }[];
             areas?: {
@@ -30428,6 +30524,66 @@ export interface operations {
               }[];
               team: string;
             }[];
+            parts?: {
+              nav?: {
+                hide: string[];
+                order: string[];
+                /** @enum {string} */
+                template: "side" | "top" | "none";
+              };
+              screens?: {
+                catalog?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                goals?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                home?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                questions?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+                reports?:
+                  | {
+                      page: string;
+                    }
+                  | {
+                      app: string;
+                      label: string;
+                      path: string;
+                      screen: string;
+                    };
+              };
+            };
             team_names?: {
               [key: string]: string;
             };

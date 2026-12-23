@@ -32,4 +32,64 @@ export default defineConfig([
       },
     },
   },
+  {
+    // A navigation template draws the object it is given. It reads the
+    // contract, the icons and its own folder, and calls nothing
+    // (docs/specs/2026-12-23-parts-and-templates.md, D3).
+    files: ["apps/web/src/shell/nav-templates/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        // esquery reads no slash inside a regex, so it is written \u002F.
+        ...[
+          "ImportDeclaration[source.value!=/^(react|lucide-react|\\.\\u002F[\\w-]+|\\.\\.\\u002Fnav-contract\\u002F(types|words))$/]",
+          "ImportExpression",
+          "TSImportEqualsDeclaration",
+          "ExportAllDeclaration",
+          "ExportNamedDeclaration[source]",
+        ].map((selector) => ({
+          selector,
+          message:
+            "A navigation template imports react, lucide-react, ../nav-contract/types, ../nav-contract/words and its own folder. Ask the host for the rest through NavHost (host.ts).",
+        })),
+        {
+          selector: "JSXOpeningElement[name.name=/^(a|form|iframe|script)$/]",
+          message:
+            "A navigation template makes no link, form or frame of its own. Draw an entry with mb.Link (host.ts).",
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        ...[
+          "fetch",
+          "XMLHttpRequest",
+          "WebSocket",
+          "EventSource",
+          "localStorage",
+          "sessionStorage",
+          "indexedDB",
+          "navigator",
+          "location",
+          "history",
+          "window",
+          "document",
+          "globalThis",
+          // Other names for the window, and ways to send or open.
+          "self",
+          "top",
+          "parent",
+          "frames",
+          "open",
+          "Image",
+          "Worker",
+          "BroadcastChannel",
+        ].map((name) => ({
+          name,
+          message:
+            "A navigation template is given what it draws and makes no call, stores nothing and opens nothing. Ask the host through NavHost (host.ts).",
+        })),
+      ],
+    },
+  },
 ]);

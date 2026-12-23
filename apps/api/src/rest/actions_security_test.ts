@@ -151,6 +151,8 @@ const createBody = (text = "called") => ({
   entity_key: randomUUID(),
   fields: { text },
 });
+/** An action on a connection names its press. */
+const pressBody = () => ({ ...createBody(), press_id: randomUUID() });
 const post = (
   name: string,
   payload: unknown,
@@ -453,7 +455,7 @@ it("checks the action's stricter required fields and audits queued connections",
     error: "actions.field_required",
     field: "kind",
   });
-  const response = await post("send_task", createBody());
+  const response = await post("send_task", pressBody());
   expect(response.status).toBe(202);
   const sent = await body(response);
   const stringValue: unknown = expect.any(String);
@@ -472,7 +474,7 @@ it("checks the action's stricter required fields and audits queued connections",
 });
 
 it("reauthorizes an action send status against the current dataset and row rules", async () => {
-  const response = await post("send_task", createBody());
+  const response = await post("send_task", pressBody());
   expect(response.status).toBe(202);
   const id = z.string().parse((await body(response)).send_id);
   const status = (
@@ -485,6 +487,7 @@ it("reauthorizes an action send status against the current dataset and row rules
     send_id: id,
     status: "pending",
     reason: null,
+    advice: null,
     requested_at: requested,
     started_at: null,
     finished_at: null,

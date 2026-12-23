@@ -172,13 +172,16 @@ export async function visibleCatalog(
  * entity. `entities` are the entities that pass the second. Running one is
  * decided again, on the record it names.
  */
-export function offeredActions<T extends { entity: string }>(
+export function offeredActions<T extends { entity?: string | undefined }>(
   actions: readonly T[],
   decisions: readonly boolean[],
   entities: ReadonlySet<string>,
 ): T[] {
+  // One about nothing the warehouse holds has no entity to see.
   return actions.filter(
-    (action, index) => decisions[index] === true && entities.has(action.entity),
+    (action, index) =>
+      decisions[index] === true &&
+      (action.entity === undefined || entities.has(action.entity)),
   );
 }
 

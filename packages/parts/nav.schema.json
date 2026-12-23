@@ -55,6 +55,22 @@
     },
     "panel": {
       "$ref": "#/$defs/panel"
+    },
+    "grouped": {
+      "description": "The project lists pages or apps in groups, also when the person sees none.",
+      "const": true
+    },
+    "own_space": {
+      "description": "The person's own space is shown, also while it holds nothing.",
+      "const": true
+    },
+    "order": {
+      "description": "The lists the project puts first, in this order. The others follow in their usual order.",
+      "type": "array",
+      "items": {
+        "enum": ["search", "teams", "home", "space", "groups", "resources"]
+      },
+      "uniqueItems": true
     }
   },
   "$defs": {

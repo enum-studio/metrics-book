@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
+import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   budgetBatchFixture,
   budgetRefusal,
 } from "../../test/budget-batches.js";
+import { cerbosUrl, roleUrl } from "../../test/database.js";
+import { logger } from "../../test/log-sink.js";
+import { noLimit } from "../../test/no-limit.js";
+import { datasetAttributes } from "../../test/project-catalog.js";
+import { createAuthorizer, type Question } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { createActionService } from "./actions.js";
 
 const fixture = budgetBatchFixture();
 beforeAll(() => fixture.setup());
@@ -315,4 +323,80 @@ it("hides single budget actions without dataset query access for valid and overs
   expect(outcomes[0]).toEqual(outcomes[1]);
   expect(fixture.decisions).toEqual([]);
   expect(await fixture.count()).toBe(before);
+});
+
+it("hides no budget that the action's own policy was not asked about", async () => {
+  const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
+  try {
+    const asked: Question[] = [];
+    const own = createActionService({
+      limiter: noLimit,
+      logger,
+      actions: fixture.actions.map((each) => ({
+        ...each,
+        policy: "budgets",
+        decide_on: { fields: ["value"] },
+      })),
+      recordTypes: fixture.types,
+      pool: fixture.api,
+      authorizer: {
+        ...createAuthorizer(cerbosUrl()),
+        ask: (question) => {
+          asked.push(question);
+          return Promise.resolve({ allowed: true, outputs: [] });
+        },
+      },
+      records: fixture.store,
+      audit: createAuditLog(auditPool, fixture.api),
+      catalog: {
+        names: () => ["orders"],
+        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      },
+    });
+    const send = (replace: boolean, dryRun: boolean) =>
+      own.run(
+        fixture.principal(),
+        randomUUID(),
+        "set_budget",
+        { items: fixture.days("09"), replace },
+        dryRun,
+      );
+    await fixture.service.run(
+      fixture.principal(),
+      randomUUID(),
+      "set_budget",
+      { items: [fixture.item("310", "09")] },
+      false,
+    );
+    const before = await fixture.count();
+    for (const dryRun of [true, false])
+      expect(await budgetRefusal(send(true, dryRun))).toMatchObject({
+        status: 400,
+        code: "invalid_body",
+        field: "replace",
+      });
+    expect(await fixture.count()).toBe(before);
+    const [month] = await fixture.store.currentByAttachment(
+      "budget",
+      fixture.sales,
+      fixture.item("0", "09").attach_from,
+      fixture.item("0", "09").attach_to,
+    );
+    expect(month).toMatchObject({ hidden: false, attach_grain: "month" });
+    // Without it the batch is the policy's to decide, and a period may be taken.
+    asked.length = 0;
+    const answer = await own.run(
+      fixture.principal(),
+      randomUUID(),
+      "set_budget",
+      { items: [fixture.item("320", "09")], replace: false },
+      false,
+    );
+    expect(answer.counts?.changed).toBe(1);
+    expect(asked.map(({ resource }) => resource.attr)).toEqual([
+      expect.objectContaining({ does: "update", fields: { value: 320 } }),
+    ]);
+  } finally {
+    await auditPool.end();
+  }
 });

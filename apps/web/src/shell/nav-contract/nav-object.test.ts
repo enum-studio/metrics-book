@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Shell } from "../../pages/data";
 import { pageIcon } from "../../pages/rail";
 import { KINDS } from "../../space/order";
+import { navIcon } from "../nav-icons";
 import { RESOURCE_SECTIONS } from "../section";
 import { count, flat, input, page, SHELL } from "./fixture";
 import {
@@ -338,6 +339,25 @@ describe("navObject", () => {
     }
   });
 
+  it("hides no app before the person or the view is read", () => {
+    for (const more of [{ person: undefined }, { viewing: undefined }])
+      expect(ids({ ...more, team: "supply" })).toContain(
+        "app:purchasing/orders",
+      );
+  });
+
+  it("shows a person's own space only once it is known whose view this is", () => {
+    const loading = navObject(input({ viewing: undefined, team: "supply" }));
+    expect(flat(loading.entries).map(({ kind }) => kind)).not.toContain(
+      "space",
+    );
+    // The api leaves apps out of a view, so what it sent stays.
+    expect(flat(loading.entries).map(({ id }) => id)).toContain(
+      "app:purchasing/orders",
+    );
+    expect(navObject(input({ viewing: undefined })).own_space).toBeUndefined();
+  });
+
   it("names no team for a group that holds only an app a visitor cannot open", () => {
     const shell: Shell = {
       ...SHELL,
@@ -415,6 +435,21 @@ describe("icon names", () => {
     ];
     for (const each of pages)
       expect(component(pageIconName(each)), each.path).toBe(pageIcon(each));
+  });
+
+  it("gives the host a drawing for every name", () => {
+    const names = [
+      ...Object.values(ROUTE_ICONS),
+      ...Object.values(RESOURCE_ICONS),
+      ...Object.values(SAVED_ICONS),
+      ...flat(navObject(input({ team: "supply" })).entries).flatMap((entry) =>
+        entry.icon === undefined ? [] : [entry.icon],
+      ),
+      ...navObject(input({ path: "/pages/products/stock" })).tools.map(
+        (tool) => tool.icon,
+      ),
+    ];
+    for (const name of names) expect(navIcon(name), name).toBe(component(name));
   });
 
   it("names a real icon for every resource and saved kind", () => {

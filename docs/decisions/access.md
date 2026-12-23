@@ -355,8 +355,9 @@ No action shows a value.
   every other caller before it asks (`secretsRefusal` in
   `apps/api/src/services/secrets.ts`). No edit here lets in a token but one: a
   person's own `mb` holding `secrets:read`, for `open` and `list` and never `hint`.
-- **The resource has no name.** Cerbos logs every decision with the resource's id
-  and attributes. The id is the secret's position, such as `secret-17`, and the
+- **The resource has no name.** A question to Cerbos carries the resource's id
+  and attributes, and Cerbos can be set to log it whole (see "Cerbos keeps no
+  decision log"). The id is the secret's position, such as `secret-17`, and the
   attributes are its `area`, `origin` and `containers`. A grant for one pipeline's
   secrets alone is therefore not possible.
 - **`secret.yaml` names `admin` beside each derived role.** A project can take
@@ -378,6 +379,19 @@ No action shows a value.
 
 Stops being right when a project needs a grant for one secret. Then Cerbos must
 see something that stands for the name, and its log with it.
+
+## Cerbos keeps no decision log
+
+Cerbos logs a decision with the whole question it was asked. Since an action may
+have a policy of its own, that question can hold what a person typed, columns of
+a row and their email address. So the shipped config sets
+`decisionLogsEnabled: false`, and `mb check` holds a project's config to it.
+`audit_event` is the record of every decision: for `submit` it names the
+policy, the fields and the row's columns, never a value or an address. The
+access log stays on, which records each call to Cerbos without its content.
+
+This stops being right if Cerbos can leave the attributes out of its decision
+log, or if a decision is ever made that `audit_event` does not record.
 
 ## A project's own roles
 

@@ -167,7 +167,32 @@ export const isServed = (
   entry: ServedEntry | ProjectAppEntry,
 ): entry is ServedEntry =>
   typeof entry === "string" || !("app" in entry) || entry.app === "goals";
+/** The front screen of a section a project replaced: a page, or an app's screen. */
+const frontScreen = z.union([
+  z.strictObject({ page: name }),
+  z.strictObject({ app: appName, screen: appName }),
+]);
+/** shell.yml `parts`, checked by mb build; left out when the project chose nothing. */
+export const shellParts = z.strictObject({
+  nav: z
+    .strictObject({
+      template: z.enum(["side", "top", "none"]),
+      hide: z.array(name),
+      order: z.array(name),
+    })
+    .optional(),
+  screens: z
+    .strictObject({
+      home: frontScreen.optional(),
+      catalog: frontScreen.optional(),
+      goals: frontScreen.optional(),
+      questions: frontScreen.optional(),
+      reports: frontScreen.optional(),
+    })
+    .optional(),
+});
 const shell = z.strictObject({
+  parts: shellParts.optional(),
   groups: z
     .array(
       z.strictObject({
@@ -830,7 +855,9 @@ const connection = z.strictObject({
     .array(
       z.strictObject({
         operation: name,
-        method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
+        method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+        // A POST that only reads. Its digest does not cover it.
+        reads: z.literal(true).optional(),
         // Absent where the secret URL is the path.
         path: name.optional(),
         // Written by mb build where `auth` or `headers` is declared.
@@ -1118,6 +1145,109 @@ export const projectApp = z
       ),
     "An entry names a permission the app does not have",
   );
+const snakeName = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u);
+const resultName = z.strictObject({ name: snakeName });
+const resultTable = resultName.extend({
+  type: z.literal("table"),
+  columns: z
+    .array(
+      z.strictObject({
+        name: snakeName,
+        type: appColumnType,
+        policy_tags: z.array(snakeName).min(1).optional(),
+      }),
+    )
+    .min(1),
+});
+/**
+ * An action as mb build writes it. An absent key means what an action did before
+ * it had a kind: it updates the row it starts from, calls the operation in
+ * `target`, checks no field against the person and gives nothing back.
+ */
+const declaredAction = action.extend({
+  /** Absent for a create or a read about something the warehouse does not hold. */
+  entity: name.optional(),
+  fields: z.array(
+    field.extend({
+      /** The assigned value that must hold what is typed. */
+      within: snakeName.optional(),
+    }),
+  ),
+  does: z.enum(["create", "read", "delete"]).optional(),
+  starts_from: z.literal("nothing").optional(),
+  /** Every operation it may call, as connection.operation. */
+  uses: z.array(name).min(1).optional(),
+  /** Its own policy, `access/policies/actions/<name>.yaml`, asked `submit`. */
+  policy: snakeName.refine((value) => value !== "default").optional(),
+  /** What that policy decides on: typed fields, and columns of the row. */
+  decide_on: z
+    .strictObject({
+      fields: z.array(name).optional(),
+      row: z
+        .array(
+          z.string().regex(/^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$/u),
+        )
+        .optional(),
+    })
+    .optional(),
+  /** Why no row rule and no `within` narrows it. */
+  unscoped: name.optional(),
+  /** One table, or the values and tables a handler gives back. */
+  result: z
+    .array(
+      z.discriminatedUnion("type", [
+        resultTable,
+        resultName.extend({
+          type: z.literal("text"),
+          max: z.number().int().min(1),
+        }),
+        resultName.extend({ type: z.enum(["number", "bool", "date", "url"]) }),
+      ]),
+    )
+    .min(1)
+    .optional(),
+  target: z.union([
+    ...action.shape.target.options,
+    z.strictObject({ connection: name, handler: snakeName }),
+    z.strictObject({
+      connections: z.array(name).min(1).max(4),
+      handler: snakeName,
+    }),
+  ]),
+  /** What a run of the handler may take, written out by the build. */
+  limits: z
+    .strictObject({
+      timeout_seconds: z.number().int(),
+      calls: z.number().int(),
+      call_seconds: z.number().int(),
+      request_bytes: z.number().int(),
+    })
+    .optional(),
+  /** What a queued run of the handler is bound to, in place of the operation's. */
+  handler_digest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
+});
+
+/**
+ * The action as a screen is given it: what it is, what to ask for and what it
+ * gives back, without what only the sender and the build read.
+ */
+export const offeredAction = declaredAction.pick({
+  name: true,
+  label: true,
+  entity: true,
+  fields: true,
+  target: true,
+  roles: true,
+  confirm: true,
+  labels: true,
+  does: true,
+  starts_from: true,
+  result: true,
+});
+
 const catalog = z
   .strictObject({
     shell,
@@ -1131,7 +1261,35 @@ const catalog = z
     pages: z.array(page),
     /** Compiled references for inferred figure labels, keyed by page path. */
     figure_name_metrics: z.record(name, z.array(name)).optional(),
-    actions: z.array(action),
+    actions: z.array(
+      // Refused, so the api does not start: one left out would go unnoticed.
+      declaredAction
+        .refine(
+          ({ entity, does }) =>
+            entity !== undefined || does === "create" || does === "read",
+          "An action names its entity, unless it creates or reads",
+        )
+        .refine(
+          ({ decide_on, policy }) =>
+            decide_on === undefined || policy !== undefined,
+          "An action has decide_on only for a policy of its own",
+        )
+        .refine(({ decide_on, fields }) => {
+          const declared = new Set(fields.map((each) => each.name));
+          return (decide_on?.fields ?? []).every((each) => declared.has(each));
+        }, "decide_on names the action's own fields")
+        .refine(({ decide_on, entity, starts_from }) => {
+          const row = decide_on?.row ?? [];
+          const model = entity?.split(".")[0];
+          return (
+            row.length === 0 ||
+            (starts_from !== "nothing" &&
+              row.every((each) => each.split(".")[0] === model) &&
+              new Set(row.map((each) => each.split(".")[1])).size ===
+                row.length)
+          );
+        }, "decide_on names columns of the row the action starts from, each once"),
+    ),
     record_types: z.array(recordType),
     connections: z.array(connection),
     alert_rules: z.array(alertRule),
@@ -1283,7 +1441,7 @@ export const teamSuggestion = (
     : `Use one of the project's teams: ${teams.join(", ")}. Declare another as teams: [name] on a group in shell.yml.`;
 export type CatalogPage = z.infer<typeof page>;
 export type CatalogBlock = z.infer<typeof block>;
-export type CatalogAction = z.infer<typeof action>;
+export type CatalogAction = z.infer<typeof declaredAction>;
 export type CatalogRecordType = z.infer<typeof recordType>;
 export type CatalogAlertRule = z.infer<typeof alertRule>;
 

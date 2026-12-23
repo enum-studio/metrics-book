@@ -1073,6 +1073,8 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0153_page_export_png",
           "0154_record_publish_change",
           "0155_action_limits",
+          "0156_action_sends",
+          "0157_action_release",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1192,6 +1194,15 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0157_action_release": async () => {
+            const { rows } = await upgrade.query(
+              `select (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and (starts_with(proname,'action_send_release') or proname='action_send_next')) as releases,
+                  (select count(*)::int from information_schema.columns where table_schema='public' and table_name='action_send'
+                    and column_name=any(array['needs_release','release_wanted_at','released_until','requested_attributes'])) as columns`,
+            );
+            expect(rows).toEqual([{ releases: 0, columns: 0 }]);
+          },
           "0107_record_budget_splits": async () => {
             const { rows } = await upgrade.query<{ column_name: string }>(
               "select column_name from information_schema.columns where table_schema='public' and table_name='record_published' order by ordinal_position",
@@ -1397,6 +1408,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0157_action_release",
           "0107_record_budget_splits",
           "0106_quality_score",
           "0105_questions_docs",

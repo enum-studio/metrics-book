@@ -12,7 +12,11 @@ from pathlib import Path
 from socket import AF_UNIX, socket, socketpair
 
 from metrics_book.output.codes import MAX_CREDENTIAL_BYTES
-from metrics_book_runner.descendants import lane_processes, process_status
+from metrics_book_runner.descendants import (
+    HANDLER_UID,
+    lane_processes,
+    process_status,
+)
 
 
 def worker_command(argv: Sequence[str]) -> list[str]:
@@ -212,7 +216,7 @@ def lane_command(uid: int, argv: Sequence[str]) -> list[str]:
     status = process_status()
     if int(status[b"CapBnd"], 16):
         raise ValueError("lane_worker_bounding_set")
-    if uid not in (1000, 1002, 1003):
+    if uid not in (1000, 1002, 1003, HANDLER_UID):
         raise ValueError("lane_identity")
     return [
         "/usr/bin/setpriv",
@@ -365,6 +369,7 @@ def start_sync(
     environment: Mapping[str, str],
     action: bool = False,
     notification: bool = False,
+    pass_fds: Sequence[int] = (),
 ) -> subprocess.Popen[bytes]:
     if lane_processes("sync"):
         raise ValueError("sync_lane_not_quiescent")
@@ -392,6 +397,28 @@ def start_sync(
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        pass_fds=pass_fds,
+    )
+
+
+def start_handler(stdin: int, stdout: int) -> subprocess.Popen[bytes]:
+    """The process an action's handler runs in: a user of its own, an empty
+    environment, the two ends of its pipe and nothing else open. The module takes
+    the rest away before it runs a line of the handler."""
+    return subprocess.Popen(
+        # The kernel takes it before the worker when memory runs out, as a step.
+        step_command(
+            lane_command(
+                HANDLER_UID,
+                [sys.executable, "-I", "-m", "metrics_book.handlers.child"],
+            )
+        ),
+        env={},
+        cwd="/",
+        stdin=stdin,
+        stdout=stdout,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
 
 
@@ -403,13 +430,14 @@ def start_with_credentials(
     stdin: int | None = None,
     stdout: int | None = None,
     stderr: int | None = None,
+    pass_fds: Sequence[int] = (),
 ) -> subprocess.Popen[bytes]:
     payload = credential_payload(credentials)
     read_fd, write_fd = os.pipe()
     with os.fdopen(read_fd, "rb") as reader, os.fdopen(write_fd, "wb") as writer:
         process = subprocess.Popen(
             command(reader.fileno()),
-            pass_fds=(reader.fileno(),),
+            pass_fds=(reader.fileno(), *pass_fds),
             env=environment,
             stdin=stdin,
             stdout=stdout,

@@ -83,6 +83,9 @@ the first screen the reader may open, and `{app: purchasing, screen: orders}` is
 The sidebar shows them to people who hold the permission, and to nobody else.
 `mb shell sections off apps` turns all apps off. `pages` off leaves them on.
 
+A screen can also be the front screen of a section, as
+`parts: {home: {screen: {app: purchasing, screen: orders}}}` (mb help parts).
+
 What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
 the listed `records`; `mb.open` for the listed `links` that the person may see; and

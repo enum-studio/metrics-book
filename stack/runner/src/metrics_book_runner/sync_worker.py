@@ -8,7 +8,10 @@ from metrics_book.project.syncs import SyncDefinition
 from metrics_book_runner.records import Connection
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from metrics_book.project import Project
+    from metrics_book.project.action_kinds import DeclaredAction
     from metrics_book_runner.context import JobContext
     from metrics_book_runner.records import Request
 
@@ -248,6 +251,19 @@ def run_request(
         )
 
 
+def handler_of(root: "Path", action: object) -> "DeclaredAction | None":
+    """The action of a queued send, where the deployed files give it a handler. The
+    sender reads them again and says what is wrong with them."""
+    from metrics_book.project import ProjectError
+    from metrics_book.project.action_kinds import load_declared_action
+
+    try:
+        declared = load_declared_action(root, str(action))
+    except (ValueError, OSError, ProjectError):
+        return None
+    return declared if declared.handler is not None else None
+
+
 def run_action(project: "Project", state_uri: str) -> bool:
     import json
     import subprocess
@@ -257,7 +273,7 @@ def run_action(project: "Project", state_uri: str) -> bool:
     from metrics_book_runner.action_lane import next_pending
     from metrics_book_runner.context import action_environment
     from metrics_book_runner.descendants import stop_other_processes
-    from metrics_book_runner.identity import start_sync
+    from metrics_book_runner.identity import start_handler, start_sync
 
     with psycopg.connect(
         os.environ["SYNC_GRANT_DATABASE_URL"],
@@ -266,19 +282,40 @@ def run_action(project: "Project", state_uri: str) -> bool:
         options="-c statement_timeout=1500ms -c lock_timeout=500ms",
     ) as connection:
         pending = next_pending(connection)
-    if pending is None:
-        return False
-    send_id, name = pending
-    child = start_sync(
-        state_uri=state_uri,
-        environment=action_environment(project, name, os.environ),
-        action=True,
-    )
+        if pending is None:
+            return False
+        send_id, name = pending
+        row = connection.execute(
+            "select action from public.action_send_pending where id=%s", (send_id,)
+        ).fetchone()
+    declared = handler_of(project.root, row[0]) if row is not None else None
+    request: dict[str, object] = {"root": str(project.root), "send_id": send_id}
+    ends: dict[str, int] = {}
+    handler_seconds = 0
+    others: tuple[str, ...] = ()
+    if declared is not None:
+        handler_seconds = declared.limits.timeout_seconds
+        others = declared.connections
+        # Two one-way pipes. The sender gets one end of each, the handler the other.
+        ends["handler_in"], ends["sender_out"] = os.pipe()
+        ends["sender_in"], ends["handler_out"] = os.pipe()
+        request["handler"] = [ends["sender_in"], ends["sender_out"]]
     failed = False
     try:
+        child = start_sync(
+            state_uri=state_uri,
+            environment=action_environment(project, name, os.environ, others),
+            action=True,
+            pass_fds=(ends["sender_in"], ends["sender_out"]) if ends else (),
+        )
+        if ends:
+            start_handler(ends["handler_in"], ends["handler_out"])
+            # Held here they would keep the pipe open after either side is gone.
+            while ends:
+                os.close(ends.popitem()[1])
         child.communicate(
-            json.dumps({"root": str(project.root), "send_id": send_id}).encode(),
-            timeout=15,
+            json.dumps(request).encode(),
+            timeout=15 + handler_seconds,
         )
         failed = child.returncode != 0
     except subprocess.TimeoutExpired:
@@ -286,7 +323,10 @@ def run_action(project: "Project", state_uri: str) -> bool:
         failed = True
         sys.stderr.write("mbr: action_send_timeout\n")
     finally:
-        cleanup = stop_other_processes(lane="sync")
+        while ends:
+            os.close(ends.popitem()[1])
+        # Whatever the handler does, it ends here at the latest.
+        cleanup = stop_other_processes(lane="sync", handler=declared is not None)
         if not cleanup.quiescent:
             from metrics_book_runner.cli import park_lane
 

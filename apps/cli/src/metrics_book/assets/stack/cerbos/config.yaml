@@ -15,7 +15,10 @@ engine:
 audit:
   enabled: true
   accessLogsEnabled: true
-  decisionLogsEnabled: true
+  # A decision is logged with the whole question, so with what a person typed,
+  # columns of the row and their email. audit_event records every decision
+  # without a value (docs/decisions/access.md).
+  decisionLogsEnabled: false
   backend: file
   file:
     path: stdout

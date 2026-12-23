@@ -2,9 +2,9 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import {
-  action,
   layoutDefinition,
   navigationTeams,
+  offeredAction,
   recordType,
 } from "../access/page-catalog.js";
 import { answer } from "../admin/routes.js";
@@ -124,6 +124,37 @@ const shellProjectApp = z.object({
     }),
   ),
 });
+/** A front screen of the project's own: a page, or a screen of an app at /apps/<app><path>. */
+const frontScreen = z.union([
+  z.object({ page: z.string() }),
+  z.object({
+    app: z.string(),
+    screen: z.string(),
+    path: appPath,
+    label: z.string(),
+  }),
+]);
+const shellPartsAnswer = z.object({
+  nav: z
+    .object({
+      template: z.enum(["side", "top", "none"]),
+      /** Buttons and lists the navigation leaves out; mb help parts nav lists them. */
+      hide: z.array(z.string()),
+      /** The order of its lists. */
+      order: z.array(z.string()),
+    })
+    .optional(),
+  /** Only the screens this person may open: a section left out shows ours. */
+  screens: z
+    .object({
+      home: frontScreen.optional(),
+      catalog: frontScreen.optional(),
+      goals: frontScreen.optional(),
+      questions: frontScreen.optional(),
+      reports: frontScreen.optional(),
+    })
+    .optional(),
+});
 const shellAnswer = z.object({
   /** What a person reads for a stored value of a text dimension. Left out when nothing is named. */
   value_names: valueNamesAnswer.optional(),
@@ -237,6 +268,8 @@ const shellAnswer = z.object({
   ui: uiSchema,
   /** Left out when the person can open none, and for every caller but a person's own browser session. */
   apps: z.array(shellProjectApp).optional(),
+  /** shell.yml `parts`. Left out when the project chose nothing this person may have. */
+  parts: shellPartsAnswer.optional(),
 });
 /** How long a browser tab may show an answer again, and what ends it. */
 const cacheAnswer = z.object({
@@ -278,7 +311,7 @@ const pageAnswer = z.object({
       items: z.record(z.string(), drawnMetric),
     })
     .optional(),
-  actions: z.array(action).optional(),
+  actions: z.array(offeredAction).optional(),
   record_types: z
     .array(
       z.object(recordType.shape).pick({
