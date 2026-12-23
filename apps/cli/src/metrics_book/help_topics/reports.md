@@ -127,9 +127,14 @@ page (`report.unknown_page`).
   `innerHTML`.
 
 - Before it saves, the app shows the person a confirm dialog for every hide,
-  every action that calls a connection and every action with `confirm: true`.
+  every action that calls a connection or runs a handler, and every action with
+  `confirm: true`. A delete is then asked about again, in the server's words of
+  what goes.
   The script gets an error when they cancel. Set `confirm: true` on an action
   whose mistake costs something.
+- One call is one press, which the server sends once. After a call whose answer
+  was lost, the same call again answers with the first send.
+- An action that starts from nothing takes `mb.action(name, {fields})`.
 - One save runs per click. A save or a link at load is refused. A save, and in
   an app a link, is also refused in the first five seconds after the click that
   brought the person there.

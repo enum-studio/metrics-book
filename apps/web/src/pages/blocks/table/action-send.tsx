@@ -13,8 +13,14 @@ const reasons: Record<NonNullable<Send["reason"]>, string> = {
   request_refused:
     "The destination or request did not pass the sending checks.",
   response_too_large: "The destination's reply was too large.",
+  answer_refused:
+    "It was done, but the destination's answer could not be read.",
+  token_refused: "The destination refused the sign-in.",
+  token_changes: "The destination's sign-in answered with something else.",
+  handler_failed:
+    "The action's own code stopped before it made a call that writes.",
   sender_failed:
-    "The write could not be completed. Check the destination before trying again.",
+    "It may have gone through. Check the service before doing it again.",
 };
 export const actionSendQuery = (id: string) =>
   queryOptions({
@@ -38,13 +44,16 @@ export function ActionSendStatus({ sendId }: { sendId: string }) {
       </p>
     );
   const status = send.data?.status;
+  const why = send.data?.reason ? reasons[send.data.reason] : undefined;
   return (
     <p role="status">
       {status === "done"
         ? "Done"
         : status === "failed"
-          ? `Failed: ${send.data?.reason ? reasons[send.data.reason] : "The write could not be completed."}`
-          : "Pending"}
+          ? `Failed: ${why ?? "The write could not be completed."}`
+          : status === "unknown"
+            ? `Not known: ${why ?? reasons.sender_failed}`
+            : "Pending"}
     </p>
   );
 }

@@ -821,7 +821,11 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ### What an action can send
 
-An action with a `connection` target sends one `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `DELETE` sends none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
+An action with a `connection` target sends one `GET`, `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `GET` and a `DELETE` send none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The screen says whether the request was accepted; a declared `result` comes back to the person who asked, in `mb actions status`. A press sends once: after a lost answer, run `mb actions run` again with its `--press-id`. `mb help actions` has the rest: creating and reading without a row, `within`, handlers and deletes.
+
+`does` says what the action does: `create`, `read`, `update` or `delete`. Left out, a `DELETE` is `delete` and anything else is `update`. A `read` may use only an operation that reads: a `GET`, or a `POST` with `reads: true` under `allow`. A `create` starts from no row, and so does a `read` without an `entity`. No row rule can narrow those, so `mb check` asks for `within: markets` on a field, which holds what is typed to the person's own `markets`, or for `unscoped:` with the reason why everyone with the role may. The service must apply the value: Metrics Book holds only what may be typed. So `within` counts only where the value is sent, which for a `GET` or a `DELETE` is in the path, as in `/markets/{market}/products`. A `read` of a row needs `{entity_key}` there in the same way. `uses` lists the operations an action may call, and `result` declares a table that it gives back, of at most 1,000 rows from an answer of at most 64 KiB. `mb help actions` explains each with an example.
+
+An action that takes several calls has a handler: `target: {connection: shop, handler: add_product}` names `handlers/add_product.py`, a short Python file with `def run(action, call)`. It decides which of the operations under `uses` to call, in which order and with which body, and ends with `action.done(...)` or `action.fail("...")`. It may call up to four connections. The sender makes every call. The handler runs apart from it, without network, files or secrets, and secrets are taken out of the answers it reads. When a call that writes was made and the handler did not reach its end, the person is told to check the service, and nothing is sent again. `limits` sets how long and how much one run may take. Every handler has a test in `tests/actions/<name>.yml`, and `mb actions test <name>` runs it without sending anything. `mb check` runs it too when the action, its handler or a connection it calls changed. In a create or a read without `unscoped`, each call has to carry the values typed in the fields with `within`, or the row's key.
 
 A request leaves only while the person who asked for it is not suspended and still holds the roles they asked with. One person, or one service account, may have 20 requests waiting and run 120 actions a minute, dry runs included. Over a limit the answer is `rate_limited` and says when to try again.
 
@@ -858,7 +862,7 @@ allow:
 
 A token goes in `Authorization` as a Bearer token; `header` and `prefix` change that. Its address may be on another host, is `https` on a public one, and no operation in `allow` may reach it. The token request goes through the same checks as the call and must be answered within 7 seconds. `mb help connections` lists every setting with an example.
 
-To see what a connection sends, write `tests/connections/NAME.yml` with made-up secrets and run `mb connections test NAME`. It sends nothing, reads no secret and shows each secret as its name.
+To see what a connection sends, write `tests/connections/NAME.yml` with made-up secrets and run `mb connections test NAME`. It sends nothing, reads no secret and shows each secret as its name. `mb check` runs it when the connection or its test changed.
 
 Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
 
@@ -890,7 +894,7 @@ apps:
     links: ["stores/[store]"]
 ```
 
-The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection and every action with `confirm: true`, then posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
+The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. An action that starts from nothing takes `{fields}` alone. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection or runs a handler and every action with `confirm: true`, asks about a delete again in the server's words of what goes, and posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
 
 A `<form>` does not submit inside the frame, so save from a button's click (`type="button"`). A refused save rejects with a message the app can show.
 

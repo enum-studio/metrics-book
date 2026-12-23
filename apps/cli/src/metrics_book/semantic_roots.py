@@ -44,12 +44,20 @@ def semantic_root_of(path: Path) -> Path | None:
             and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS)
         ):
             return directory.parent / SEMANTIC_FOLDER
+        # An action with a handler needs a test, so the check asks for that too.
+        if (
+            directory.name == "tests"
+            and path.is_relative_to(directory / "actions")
+            and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS)
+        ):
+            return directory.parent / SEMANTIC_FOLDER
         if directory.name in (
             SEMANTIC_FOLDER,
             TERMS_FOLDER,
             "pages",
             "blocks",
             "goals",
+            "handlers",
             *WRITE_FOLDERS,
         ) and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS):
             return directory.parent / SEMANTIC_FOLDER

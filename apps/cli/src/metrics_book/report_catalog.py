@@ -73,7 +73,7 @@ def report_catalog(
             "name": name,
             "label": document["label"],
             "confirm": document.get("confirm", False)
-            or "connection" in document.get("target", {}),
+            or bool({"connection", "connections"} & document.get("target", {}).keys()),
         }
 
     reports = []

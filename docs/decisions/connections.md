@@ -3,9 +3,12 @@
 An action should be able to use an ordinary API: send once, send and check the
 job later, or fetch a file for a row.
 
-**Built:** credentials and signing in for a token (below), `DELETE` and `{entity_key}` in a path. **Not
-built:** handlers, `GET`, results and saved records. Without a handler an
-action sends one fixed JSON body and learns only whether it was accepted.
+**Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
+`{entity_key}` in a path, what an action does, handlers with several connections, and
+results, through the API, the sender and `mb` (below). **Not built:** `again` and
+`action.state`; files; saved records; and the screens that start an action from nothing or
+show its result. Without a handler an action sends one fixed JSON body, and gets back
+whether it was accepted and the one table its `result` declares.
 
 **The connection says what may be called. A handler says how.** A handler is a
 short Python file, written for the action by whoever builds it. It chooses the
@@ -31,6 +34,8 @@ label: Get shipping label
 entity: orders.order_id
 fields: []
 target: {connection: carrier, handler: shipping_label}
+does: update
+uses: [create_label, job, label_file]
 result:
   - {name: tracking_number, type: text, max: 100}
   - {name: label, type: file}
@@ -61,33 +66,136 @@ The same shape covers one POST with your own body, a POST checked by a GET, a
 GET that only fetches, and a DELETE. An action with `operation:` and no handler
 behaves as today.
 
+## What an action does
+
+`does`, `uses`, `within`, `unscoped` and a `result` of type `table` are in the action's
+file, checked and written to the page catalog, and the sender holds an action to them
+(23 December 2026). The api serves every one of them ("One press sends once" below).
+
+- **One function decides each call.** `DeclaredAction.operation` reads the deployed file
+  again and gives the operation, or refuses: one that is not in `uses`, or one that writes
+  for a `read`. Today's single call goes through it, and a handler's calls must too, each
+  with its connection's name. So a check that was skipped opens nothing.
+- **`reads: true` is for a `POST` only,** and is outside the operation digest, since the
+  sender asks the deployed file at each call. A project that writes it over a call that
+  changes something is wrong in a reviewed file, which no check can see. So is one that
+  lets a `read` use a `GET` that changes something.
+- **`within` holds what is typed, and the service must apply it.** It counts for
+  `actions.unscoped` only where the value is sent: in the path of a `GET` or a `DELETE`,
+  in the path or the body of any other. A `read` of a row needs the row's key sent in the
+  same way, or a `within`. Both are asked of every operation under `uses`.
+- **A handler builds its own requests,** so no file can tell what they carry. The sender
+  asks at each call of a create or a read without `unscoped`: every value typed in a field
+  with `within`, or the row's key, is in the call, whole and under any name, and what stands
+  under the field's own name is that value. Another call is refused and ends the run. It
+  cannot tell whether the service applies the value, nor stop a handler that adds another
+  market under a name of its own. Review does. An update or a delete is not asked: it has
+  its row, and often looks things up by other keys.
+- **A result is refused whole** when a column is not declared, a value has another type or
+  there are more than 1,000 rows, or the answer is over the sender's 64 KiB. A cut list would read as the full one.
+- **No row is `entity_key: null`,** in the pending row, in the digest and in the body the
+  service gets. The sender refuses a create that names a row and an update that names
+  none.
+
+## A handler as it is built
+
+23 December 2026. `mb help actions` is the reference. What follows is why.
+
+- **A process of its own, as uid 1004.** The worker starts it beside the sender with an
+  empty environment and one pipe to the sender. It loads the modules a handler may use,
+  gives up every right and only then gets the source, as text. So it needs no file, and
+  has none.
+- **The kernel takes the rights away.** A seccomp filter lets through 29 calls: to compute,
+  to read and write what is open, to wait and to end. It is a list of what is allowed, so
+  a call that is new or forgotten is refused. A process without privileges may install one,
+  so the container keeps the settings it had. User namespaces would need a wider container,
+  and Landlock would add nothing where no file can be opened.
+- **On a developer's Mac only the interpreter refuses.** `mb actions test` runs the same
+  process there, and an audit hook refuses the same things. That shows an author what will
+  happen. It does not hold against code that means harm, so the command says so and a
+  project's Claude settings ask first. `mb check` runs unasked, and on a branch that may
+  not be the author's own: off Linux it runs a handler's test in the pinned jobs image with
+  no network, or lists it as not run.
+- **The pipe carries small typed messages** (`metrics_book.handlers.protocol`). The host
+  refuses a type it does not know and ends the run. `again`, a saved record or a file will
+  each be a new type, and an answer may gain keys. No handler of today changes for them.
+- **A handler says `does` and `uses`.** One operation's method cannot tell what several
+  calls do.
+- **Done, failed or unknown.** A run that made a call which writes, and did not reach its
+  own `done` or `fail`, is unknown. So is one that ends with `fail` after such a call was
+  answered with anything but a 4xx: the handler reads that answer and may still end with
+  `done`, but nobody can say that the service did nothing. An update's `GET` counts as such
+  a call only where its answer was neither a 2xx nor a 4xx. A run that broke before any
+  call that writes reads as failed (`handler_failed`). In today's columns unknown is
+  `failed` with `sender_failed`, whose words say to check the destination.
+- **A secret is looked for in what an answer spells, too.** The sender reads off backslash,
+  HTML and percent escapes a layer at a time before it asks, and keeps nothing of a text
+  where a secret shows only then.
+- **A call without an answer ends the run.** The handler cannot catch it and go on, or a
+  careless `except` would send the same thing twice.
+- **A token is fetched once for a run.** After a 401 to one that was kept from an earlier
+  call, a call that reads is made once more with a new token. One that writes is not.
+- **Each call has an id of its own,** the send's id and the call's number, where a header
+  says `{send_id}`. A service that knows requests by that id would otherwise take the second
+  call for the first one, sent again.
+- **`limits` in the action's file** replace fixed numbers. The action's owner sets them,
+  within bounds. They are part of what a queued send is bound to.
+- **No time zones but UTC and the container's.** `zoneinfo` reads a file for each zone.
+
+This stops being right when a handler needs a library: that library would have to be loaded
+before the filter, and reviewed as part of the wall. It also stops when runs get long: one
+lane serves syncs, sends and handlers in turn, so a long run holds the others up.
+
 ## What a handler gets
 
-- `action.entity_key`, `action.fields`, `action.state`, `action.id` (usable as
-  an idempotency key).
+- `action.entity_key`, `action.fields`, `action.person` (id, email and roles) and
+  `action.id` (usable as an idempotency key). Later `action.state`, with `again`.
 - `call(operation, path=, query=, json= or form=)`: one declared operation. It
   returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
   handler reads, not a failure.
-- `action.done(...)`, `action.fail(message)` and `action.again(seconds=, ...)`.
+- `action.done(...)`, `action.fail(message)` and, not built, `action.again(seconds=, ...)`.
 
 `again` holds no process while it waits and survives a restart. An action ends
-within a declared `timeout`, 10 minutes by default and at most an hour, and
-after at most 100 calls. Longer work belongs in a scheduled job. Nothing is
+within its declared `limits`, 10 minutes by default and at most an hour, and
+after 100 calls by default. Longer work belongs in a scheduled job. Nothing is
 retried by the core: a run that dies midway fails the action, because a POST
 may already have landed. A handler may call again when it knows that is safe.
 
 ## What comes back
 
-`result` declares typed values: `text`, `number`, `bool`, `date`, `url` and
-`file`. Only declared values leave the handler, and the database checks them as
-it checks input. A `url` must be on the connection's origin or one listed in
-its `link_origins`. A file is PDF, PNG, plain text or CSV, at most 5 MiB, and
+`result` declares typed values: `text`, `number`, `bool`, `date`, `url`, `table` and
+`file`, the last not built. Only declared values leave the handler, and the database checks them as
+it checks input. A `url` must be on a connection's origin. `link_origins`, for others,
+is not built. A file is PDF, PNG, plain text or CSV, at most 5 MiB, and
 is downloaded, never rendered. Results live 24 hours, stay out of backups and
 are read only by the person who asked, while they may still run the action on
 that row.
 
-They show in the table's drawer, in `mb actions run --wait` and, for an HTML
-app, `mb.sent(send_id)`.
+The person who asked gets them with the send's status, over the API and in
+`mb actions status`. A column with a policy tag is masked or left out as in a read,
+decided when it is asked for. Not built: showing them in the table's drawer and
+giving them to an HTML app (`mb.sent(send_id)`).
+
+## One press sends once
+
+A browser repeats a request, a person presses twice, an agent runs a command again
+after a lost answer. Each would send twice. So a send names its press, a UUID from
+the caller, and the database holds one send per requester and press:
+
+- The same press with the same values answers with the first send. With other values
+  it is refused. A send without a press is refused, so no caller can leave it out.
+- A send that may have gone through reads as `unknown`, with "check the service
+  first", never as a plain failure to try again.
+- The api holds `within` and a delete's confirmation, so no door can skip them. A
+  delete is refused with the text of what goes and a value that stands for exactly
+  those values; a screen or an agent shows the text and sends the value back.
+- The database takes a run for lost after a minute more than the action's own
+  `timeout_seconds`, not after a minute, or a long handler would be marked failed
+  while it runs.
+
+This stops being right when a press must hold longer than the row it is kept in: a
+press is forgotten with its send, and a database put back from a backup does not
+know the presses made since.
 
 ## What is kept
 
@@ -147,11 +255,17 @@ host that needs more than those 3 seconds to start Python can still cut a call o
 and that send says to check the destination. The specs' 15 seconds
 for each need that limit raised first.
 
-**A lost answer is not "could not be reached".** Once the request is being written, a
-timeout, a broken connection or an answer that does not read says "check the
-destination before trying again".
-Before that, nothing was sent, and the person may simply try again. Syncs and
-notifications keep their own reasons and retries.
+**A lost answer is not "could not be reached", and only a 4xx is a refusal.** Once the
+request is being written, a timeout, a broken connection, a 5xx, a redirect, or an answer
+that does not read or is too large says "check the destination before trying again". A
+service may answer each of them after it did the work. So does a 2xx whose result cannot
+be read or kept. A 4xx says that the service refused, and stays "the destination refused".
+Before the request is written, nothing was sent, and the person may simply try again. The
+one exception is an action with `does: read`: it changes nothing, so a lost answer is
+"could not be reached". The action decides that, never the method or `reads: true`, because
+an update or a delete may call a `GET` that changes something. The same holds for a
+handler's call without an answer. Syncs and notifications keep their own reasons and
+retries.
 
 Each secret is at most 8 KiB, a key file included, and the lane's credentials
 together stay under 16 KiB.
@@ -168,10 +282,11 @@ answers before passing them on.
 - The API and the browser still never hold a secret, and the API makes no
   connection request.
 - Each call is recorded: operation, status and time, not bodies.
-- Per call: 15 seconds, 32 KiB out, 1 MiB of JSON or a 5 MiB file back.
-- A handler is reviewed code, like a pipeline. It has no credential, but the
-  jobs container has a network, so it could send what it reads elsewhere. The
-  review of `handlers/` is what stops that.
+- Per call: 15 seconds and 32 KiB out unless `limits` says otherwise, and 1 MiB back.
+- A handler is reviewed code, like a pipeline, but it holds no credential and has no
+  network, so it cannot send what it reads elsewhere. It can still put it into a call its
+  action allows, to a service its action uses. The review of `handlers/` and of `uses`
+  is what stops that.
 - **This moves a boundary:** data from a destination now reaches the app
   database and the person, through the declared result only.
 
@@ -196,14 +311,16 @@ must be sent and what must come back:
     result: {tracking_number: AB1}
 ```
 
-`call` is answered from the file: a test sends nothing, reads no secret and
-does not wait on `again`. A request the connection would not allow, or a
+`call` is answered from the file: a test sends nothing and reads no secret. `requests` may
+leave out a call that reads, and must name every one that writes. A request the connection would not allow, or a
 result outside `result`, fails the test as it would fail for real. An action
-with a handler and no test fails `mb check`. An action with `operation:` may
-have tests too: they pin the path and body it would send.
+with a handler and no test fails `mb check`. For an action with `operation:`,
+`mb connections test` shows the request.
 
-`mb actions test NAME` runs one action's tests and prints every request. A
-test proves the handler against the answers its author wrote, not that the
+`mb actions test NAME` runs one action's tests and prints every request. `mb check` runs
+the same function, and that of `mb connections test`, for what a change touches: a
+connection's own test, and the test of each action whose handler, file or connection
+changed (`outbound_tests`). A test proves the handler against the answers its author wrote, not that the
 destination really answers that way.
 
 ## Later: the row's own columns
@@ -225,8 +342,8 @@ steps, continuing after a failure and the row's own columns.
 
 ## Built in steps
 
-1. Credentials, handlers, the sender and action tests.
-2. Results, files and saved records.
+1. Credentials, handlers, the sender and action tests. Built.
+2. Results, files and saved records. Results are built.
 3. The screens and `mb.sent`.
 4. An actions lane of their own, so a person waiting for a label is not queued
    behind a sync.

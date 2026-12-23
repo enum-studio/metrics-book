@@ -117,7 +117,12 @@ def pid_namespace_is_own(proc: Path = PROC) -> bool:
 
 
 Lane = Literal["build", "sync"]
-LANE_UIDS = {"build": frozenset({1000, 1002}), "sync": frozenset({1003})}
+# An action's handler: project code beside the sender, under a user of its own.
+HANDLER_UID = 1004
+LANE_UIDS = {
+    "build": frozenset({1000, 1002}),
+    "sync": frozenset({1003, HANDLER_UID}),
+}
 
 
 @dataclass(frozen=True)
@@ -220,12 +225,14 @@ def lane_quiet(lane: Lane, proc: Path = PROC) -> bool:
     return False
 
 
-def stop_other_processes(*, lane: Lane = "build") -> LaneCleanup:
+def stop_other_processes(*, lane: Lane = "build", handler: bool = False) -> LaneCleanup:
     """Stop one lane, retaining its locks whenever quiescence is unproved.
 
     UID 1002 belongs to build cleanup for Phase 8 previews. Each uid gets its
     own unprivileged reaper; a supervisor never broadcasts across credentials.
     The caller owns lane restart policy and must keep the peer lane alive.
+    `handler`: an action's handler ran, so its uid gets a reaper too. Without one
+    that uid never had a process, and finding one still counts as a survivor.
     """
     from metrics_book_runner.identity import lane_command
 
@@ -255,7 +262,7 @@ def stop_other_processes(*, lane: Lane = "build") -> LaneCleanup:
             kill_lane_process(pid, lane)
     except (Exception, DescendantsSurvived):
         error = "lane_targeted_cleanup_failed"
-    for uid in sorted(LANE_UIDS[lane]):
+    for uid in sorted(LANE_UIDS[lane] - (set() if handler else {HANDLER_UID})):
         try:
             # Adopted zombies must not consume the PID slots the reaper needs.
             reap_lane()

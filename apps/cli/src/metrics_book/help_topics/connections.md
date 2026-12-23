@@ -22,6 +22,17 @@ allow:
 Each name is `CONNECTION__<NAME>__<SOMETHING>`, at most eight for a connection, and
 is declared in `secrets.yml` with `used_by: [jobs]`.
 
+`method` is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. A `GET` and a `DELETE` are sent without
+a body. An action with `does: read` may use only operations that read: a `GET`, or a `POST`
+that says `reads: true`, as a GraphQL query needs. Write it only where the call changes
+nothing at the service. `mb help actions` explains what an action may do.
+
+```yaml
+allow:
+  - {operation: list_categories, method: GET, path: /categories}
+  - {operation: search, method: POST, path: /graphql, reads: true}
+```
+
 ## Ways to sign in
 
 | `auth` key | For | Settings |
@@ -88,7 +99,8 @@ signed token as a Bearer to get another, as a GitHub App does.
 
 `tests/connections/<name>.yml` gives made-up secrets of at least 8 characters, a time
 and a send id, and says what must leave. `mb connections test shop` builds the requests
-as the sender does, sends nothing and shows each secret as its name.
+as the sender does, sends nothing and shows each secret as its name. `mb check` runs the
+test when it or its connection changed.
 
 ```yaml
 # tests/connections/shop.yml

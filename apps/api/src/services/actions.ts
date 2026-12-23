@@ -11,13 +11,11 @@ import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
-import {
-  connectionOperation,
-  connectionOperationDigest,
-} from "./action-send.js";
+import { actionBinding, actionDeletes, confirmation } from "./action-send.js";
 import { checkLimits } from "./action-limits.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
+import { randomUUID } from "node:crypto";
 import { invalidName } from "./audit-name.js";
 import {
   type DatasetCatalog,
@@ -69,6 +67,8 @@ export type ActionDeps = {
   >;
   /** Reads the policies of the named tags; the catalog's by default. */
   tagPolicies?: TagPolicies;
+  /** The HMAC key of sha256 masks, for a result's tagged columns. */
+  maskingKey?: Buffer;
   /** Counts each caller's runs. */
   limiter: Pick<RateLimiter, "take">;
 };
@@ -76,7 +76,11 @@ export type ActionDeps = {
 const fields = z.record(z.string(), z.json());
 /** Create on an entity key, add a version to a record, or hide a record. */
 export const singleActionBody = z.union([
-  z.strictObject({ entity_key: z.string().min(1), fields }),
+  z.strictObject({
+    entity_key: z.string().min(1),
+    fields,
+    press_id: z.uuid().optional(),
+  }),
   z.strictObject({ record_id: z.uuid(), fields }),
   z.strictObject({ record_id: z.uuid(), hide: z.literal(true) }),
   z.strictObject({
@@ -89,6 +93,17 @@ export const singleActionBody = z.union([
     fields,
   }),
 ]);
+
+/**
+ * One press of an action on a connection. A create or a read about something new
+ * names no row. A record action takes `press_id` too, and ignores it.
+ */
+export const sendBody = z.strictObject({
+  entity_key: z.string().min(1).optional(),
+  fields,
+  press_id: z.uuid().optional(),
+  confirm: z.string().max(128).optional(),
+});
 
 // A set operation uses exact decimal text. Postgres casts and checks the value.
 export const budgetItem = singleActionBody.options[3].extend({
@@ -124,6 +139,10 @@ export const budgetReplaced = budgetItem
 export const actionAnswer = z.object({
   status: z.enum(["done", "dry_run", "pending"]),
   send_id: z.string().optional(),
+  /** This press had already queued the send, and nothing more was queued. */
+  repeated: z.boolean().optional(),
+  /** A dry run of a delete: send it back as `confirm` to run these values. */
+  confirm: z.string().optional(),
   changes: z.array(budgetChange).optional(),
   replaced: z.array(budgetReplaced).optional(),
   counts: z
@@ -205,6 +224,122 @@ function checkFields(action: CatalogAction, given: Record<string, unknown>) {
       );
 }
 
+type SendBody = z.infer<typeof sendBody>;
+
+/** What a send's body has to hold before anything is looked up for it. */
+function checkPress(
+  principal: Principal,
+  action: CatalogAction,
+  body: SendBody | z.infer<typeof singleActionBody>,
+  dryRun: boolean,
+) {
+  const given = body as SendBody;
+  const nothing = action.starts_from === "nothing";
+  if ((given.entity_key === undefined) !== nothing)
+    throw new ServiceError(
+      400,
+      "invalid_body",
+      nothing
+        ? `${action.name} starts from no row.`
+        : `${action.name} starts from a row.`,
+      undefined,
+      {
+        field: "entity_key",
+        rule: nothing ? "no entity_key" : "the key of the row",
+        suggestion: nothing
+          ? "Send {fields, press_id}."
+          : "Send {entity_key, fields, press_id}.",
+      },
+    );
+  if (principal.impersonation)
+    throw new ServiceError(
+      403,
+      "access.impersonation_read_only",
+      "Exit impersonation to run an action.",
+    );
+  if (given.press_id === undefined && !dryRun)
+    throw new ServiceError(
+      400,
+      "actions.press_id_required",
+      "Name the press, so that it sends once however often it is repeated.",
+      undefined,
+      {
+        field: "press_id",
+        rule: "a UUID, new for each press",
+        suggestion:
+          "Send press_id with a new UUID. To repeat a request whose answer was lost, send the same press_id and values again.",
+      },
+    );
+}
+
+const pressReused = () =>
+  new ServiceError(
+    409,
+    "actions.press_reused",
+    "This press already sent other values.",
+    undefined,
+    {
+      field: "press_id",
+      rule: "a press_id names one send",
+      suggestion:
+        "Read what the first press did before sending again, then use a new press_id.",
+    },
+  );
+
+/** Refuses a value the person was not given, as a row rule does for a read. */
+function checkWithin(
+  principal: Principal,
+  action: CatalogAction,
+  body: SendBody,
+) {
+  for (const field of action.fields) {
+    if (field.within === undefined) continue;
+    const held = principal.attributes[field.within] ?? [];
+    const value = body.fields[field.name];
+    if (typeof value === "string" && held.includes(value)) continue;
+    throw new ServiceError(
+      403,
+      "actions.outside_within",
+      `${field.name}: not one of your ${field.within}.`,
+      undefined,
+      {
+        field: field.name,
+        rule: `one of your ${field.within}: ${held.join(", ") || "you have none"}`,
+        suggestion:
+          held.length === 0
+            ? `Ask whoever manages access to give you ${field.within}.`
+            : "Send one of your own values.",
+      },
+    );
+  }
+}
+
+/** Refused until the request carries the confirmation of these exact values. */
+function confirmRequired(
+  action: CatalogAction,
+  body: SendBody,
+  confirm: string,
+) {
+  const what = [
+    ...(body.entity_key === undefined ? [] : [body.entity_key]),
+    ...Object.entries(body.fields).map(
+      ([name, value]) => `${name} ${JSON.stringify(value)}`,
+    ),
+  ].join(", ");
+  return new ServiceError(
+    409,
+    "actions.unconfirmed",
+    `${action.label} deletes: ${what.slice(0, 500)}.`,
+    undefined,
+    {
+      field: "confirm",
+      value: confirm,
+      rule: "a delete carries the confirmation of its exact values",
+      suggestion: `Show the person what goes. When they say yes, send the same request with confirm: "${confirm}".`,
+    },
+  );
+}
+
 /**
  * The one way a declared action runs. Cerbos decides it, then audit_event
  * records the decision, then the input is checked against the action's fields,
@@ -223,6 +358,7 @@ export function createActionService({
   audit,
   records,
   tagPolicies = catalogTagPolicies(pool),
+  maskingKey,
   limiter,
 }: ActionDeps) {
   const byName = new Map(actions.map((action) => [action.name, action]));
@@ -256,6 +392,30 @@ export function createActionService({
     masking?.refuseFilters(keys, "write");
   }
   const byType = new Map(recordTypes.map((type) => [type.name, type]));
+
+  /** The send this press already queued, if it did. */
+  async function pressed(
+    principal: Principal,
+    action: CatalogAction,
+    body: SendBody,
+  ) {
+    const { rows } = await pool
+      .query<{ send: string; same: boolean }>(
+        "select send,same from public.action_send_pressed($1,$2,$3,$4,$5,$6)",
+        [
+          principal.kind,
+          principal.id,
+          body.press_id,
+          action.name,
+          body.entity_key ?? null,
+          JSON.stringify(body.fields),
+        ],
+      )
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    return rows[0] ?? null;
+  }
   const targetAccess = createTargetAccess({
     pool,
     authorizer,
@@ -382,7 +542,7 @@ export function createActionService({
     if (
       action === undefined ||
       (!("records" in action.target) &&
-        connectionOperationDigest(connections, action.target) === undefined)
+        actionBinding(connections, action) === undefined)
     ) {
       await record(principal, requestId, invalidName(name), {
         action: verb,
@@ -410,17 +570,22 @@ export function createActionService({
       typeof raw.attach_metric === "string"
         ? raw.attach_metric
         : undefined;
+    // An action about something the warehouse does not hold reads no dataset.
+    const aboutNothing =
+      !("records" in action.target) && action.entity === undefined;
     let datasets: string[];
     const asked: AccessResource[] = [actionResource(action)];
     try {
-      datasets = await recordDatasets(
-        pool,
-        declared ?? { name: action.name, entity: action.entity },
-        {
-          record_id: recordId,
-          metric: attachMetric,
-        },
-      );
+      datasets = aboutNothing
+        ? []
+        : await recordDatasets(
+            pool,
+            declared ?? { name: action.name, entity: action.entity },
+            {
+              record_id: recordId,
+              metric: attachMetric,
+            },
+          );
       for (const dataset of datasets) {
         const attr = await catalog.attributes(dataset);
         if (attr !== null) asked.push({ kind: "dataset", id: dataset, attr });
@@ -472,7 +637,7 @@ export function createActionService({
     if (
       allowed.length !== asked.length ||
       !allowed[0] ||
-      datasets.length === 0 ||
+      (datasets.length === 0 && !aboutNothing) ||
       asked.length !== datasets.length + 1 ||
       !allowed.slice(1).every(Boolean)
     ) {
@@ -514,9 +679,10 @@ export function createActionService({
         });
         throw error;
       }
-    let body: z.infer<typeof singleActionBody>;
+    const sends = !("records" in action.target);
+    let body: z.infer<typeof singleActionBody> | z.infer<typeof sendBody>;
     try {
-      const parsed = singleActionBody.safeParse(raw);
+      const parsed = (sends ? sendBody : singleActionBody).safeParse(raw);
       if (!parsed.success) throw invalidBody();
       body = parsed.data;
       if ("fields" in body) {
@@ -528,6 +694,7 @@ export function createActionService({
             : undefined;
         checkLimits(action, written, body.fields, written?.name === "budget");
       }
+      if (sends) checkPress(principal, action, body, dryRun);
     } catch (error) {
       if (error instanceof ServiceError)
         await record(principal, requestId, action.name, {
@@ -556,24 +723,59 @@ export function createActionService({
         throw error;
       }
     }
-    let keyDimension: string | null;
+    // A repeat answers with the first send, whatever has become of the row
+    // since. Nothing is queued, so nothing more has to hold.
+    if (sends && !dryRun) {
+      const earlier = await pressed(principal, action, body as SendBody);
+      if (earlier !== null) {
+        await record(principal, requestId, action.name, {
+          action: verb,
+          decision: earlier.same ? "allow" : "deny",
+          status: earlier.same ? "repeated" : "actions.press_reused",
+          ...(dataset && { dataset }),
+          ...(!earlier.same && { reason: "actions.press_reused" }),
+        });
+        if (!earlier.same) throw pressReused();
+        return { repeated: earlier.send };
+      }
+    }
+    if (sends)
+      try {
+        checkWithin(principal, action, body as SendBody);
+      } catch (error) {
+        if (error instanceof ServiceError)
+          await record(principal, requestId, action.name, {
+            action: verb,
+            decision: "deny",
+            status: error.code,
+            reason: error.code,
+            ...(dataset && { dataset }),
+          });
+        throw error;
+      }
+    // A create has no row to check, and an action about nothing has no dataset.
+    const rowless = sends && (action.starts_from === "nothing" || aboutNothing);
+    let keyDimension: string | null = null;
     let visible: boolean;
     try {
-      keyDimension =
-        "records" in action.target
+      keyDimension = rowless
+        ? null
+        : "records" in action.target
           ? (declared?.key ?? null)
-          : await actionKeyDimension(pool, action.entity);
-      visible = await actionRowVisible(
-        pool,
-        catalog,
-        queries,
-        principal,
-        datasets,
-        keyDimension,
-        declared,
-        body,
-        "records" in action.target && action.target.explanation !== undefined,
-      );
+          : await actionKeyDimension(pool, action.entity ?? "");
+      visible =
+        rowless ||
+        (await actionRowVisible(
+          pool,
+          catalog,
+          queries,
+          principal,
+          datasets,
+          keyDimension,
+          declared,
+          body,
+          "records" in action.target && action.target.explanation !== undefined,
+        ));
     } catch (cause) {
       logger.error("Action row visibility lookup failed", {
         request_id: requestId,
@@ -592,6 +794,28 @@ export function createActionService({
       });
       throw notFound("action_not_found");
     }
+    const confirm =
+      sends && actionDeletes(connections, action)
+        ? confirmation(
+            action.name,
+            actionBinding(connections, action)?.digest ?? "",
+            (body as SendBody).entity_key ?? null,
+            (body as SendBody).fields,
+          )
+        : undefined;
+    if (confirm !== undefined && !dryRun) {
+      const given = (body as SendBody).confirm;
+      if (given !== confirm) {
+        await record(principal, requestId, action.name, {
+          action: verb,
+          decision: "deny",
+          status: "actions.unconfirmed",
+          reason: "actions.unconfirmed",
+          ...(dataset && { dataset }),
+        });
+        throw confirmRequired(action, body as SendBody, confirm);
+      }
+    }
     if (!(
       deferBudgetAcceptance &&
       "records" in action.target &&
@@ -601,10 +825,19 @@ export function createActionService({
         action: verb,
         decision: "allow",
         status: "accepted",
-        dataset,
+        ...(dataset && { dataset }),
         ...(masking && { masking }),
       });
-    return { action, declared, body, dataset, datasets, keyDimension, verb };
+    return {
+      action,
+      declared,
+      body,
+      dataset,
+      datasets,
+      keyDimension,
+      verb,
+      confirm,
+    };
   }
 
   return {
@@ -617,6 +850,8 @@ export function createActionService({
       catalog,
       audit,
       queries,
+      tagPolicies,
+      maskingKey,
     }),
     async run(
       principal: Principal,
@@ -666,7 +901,7 @@ export function createActionService({
           const access = onceEach();
           for (const [index, item] of items.entries()) {
             try {
-              const { action, declared } = await prepare(
+              const prepared = await prepare(
                 principal,
                 requestId,
                 name,
@@ -675,6 +910,9 @@ export function createActionService({
                 false,
                 access,
               );
+              // A budget item is a record's body, never a send's.
+              if ("repeated" in prepared) throw invalidBody();
+              const { action, declared } = prepared;
               if (
                 !("records" in action.target) ||
                 action.target.records !== "budget" ||
@@ -719,36 +957,40 @@ export function createActionService({
           throw error;
         }
       }
-      const { action, declared, body, dataset, datasets, keyDimension, verb } =
-        await prepare(principal, requestId, name, raw, dryRun, true);
+      const prepared = await prepare(
+        principal,
+        requestId,
+        name,
+        raw,
+        dryRun,
+        true,
+      );
+      if ("repeated" in prepared)
+        return {
+          status: "pending",
+          send_id: prepared.repeated,
+          repeated: true,
+          record: null,
+        };
+      const { action, declared, dataset, datasets, keyDimension, verb } =
+        prepared;
       if (!("records" in action.target)) {
-        const operation = connectionOperation(connections, action.target);
-        const operationDigest = connectionOperationDigest(
-          connections,
-          action.target,
-        );
-        if (operation === undefined || operationDigest === undefined)
-          throw notFound("action_not_found");
-        if (!("entity_key" in body)) throw invalidBody();
-        if (principal.impersonation)
-          throw new ServiceError(
-            403,
-            "access.impersonation_read_only",
-            "Exit impersonation to run an action.",
-          );
+        const binding = actionBinding(connections, action);
+        if (binding === undefined) throw notFound("action_not_found");
+        const sent = prepared.body as SendBody;
         const client = await pool.connect().catch((cause: unknown) => {
           throw unavailable(cause);
         });
         try {
           if (dryRun) await client.query("begin");
           const result = await client.query<{ id: string }>(
-            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) as id",
+            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) as id",
             [
               action.name,
-              action.target.connection,
-              operation.operation,
-              body.entity_key,
-              JSON.stringify(body.fields),
+              binding.connection,
+              binding.operation,
+              sent.entity_key ?? null,
+              JSON.stringify(sent.fields),
               principal.kind,
               principal.id,
               principal.roles,
@@ -756,19 +998,26 @@ export function createActionService({
               principal.client_id,
               principal.sid ?? null,
               requestId,
-              dataset,
+              dataset ?? null,
               JSON.stringify(action.fields),
-              operationDigest,
-              action.entity,
+              binding.digest,
+              action.entity ?? null,
               keyDimension,
               datasets,
+              // A dry run is rolled back, so its press is never kept.
+              sent.press_id ?? randomUUID(),
+              action.limits?.timeout_seconds ?? null,
             ],
           );
           const id = result.rows[0]?.id;
           if (id === undefined)
             throw new Error("Action enqueue returned no id");
           return dryRun
-            ? { status: "dry_run", record: null }
+            ? {
+                status: "dry_run",
+                record: null,
+                ...(prepared.confirm && { confirm: prepared.confirm }),
+              }
             : { status: "pending", send_id: id, record: null };
         } catch (cause) {
           const problem = recordProblem(cause);
@@ -790,13 +1039,14 @@ export function createActionService({
           const broken = z
             .object({ code: z.literal("23514"), constraint: z.string() })
             .safeParse(cause).data?.constraint;
+          if (broken === "action_send_press_used") throw pressReused();
           if (broken === "action_send_waiting_check") {
             await record(principal, requestId, action.name, {
               action: verb,
               decision: "deny",
               status: "rate_limited",
               reason: "sends_waiting",
-              dataset,
+              ...(dataset && { dataset }),
             });
             throw new ServiceError(
               429,
@@ -841,6 +1091,7 @@ export function createActionService({
         }
       }
       const type = action.target.records;
+      const body = prepared.body as z.infer<typeof singleActionBody>;
       let written: RecordWrite;
       try {
         if (type === "budget") {

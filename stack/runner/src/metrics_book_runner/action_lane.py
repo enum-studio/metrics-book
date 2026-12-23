@@ -8,11 +8,25 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import psycopg
 
+from metrics_book.handlers.host import HandlerEnding
+from metrics_book.handlers.protocol import Channel
 from metrics_book.project import ProjectError
-from metrics_book.project.connection_operations import load_connection_operation
+from metrics_book.project.action_kinds import (
+    ActionCallRefusedError,
+    DeclaredAction,
+    load_declared_action,
+)
+from metrics_book.project.action_result import (
+    ResultTooLargeError,
+    read_result,
+)
+from metrics_book.project.connection_operations import ConnectionOperation
+from metrics_book_runner.credential_forms import answer_forms
+from metrics_book_runner.handler_lane import deliver_handler
 from metrics_book_runner.records import Connection
 from metrics_book_runner.sync_sender import SyncSender
 
@@ -26,11 +40,11 @@ _FAILURES: dict[str, str | None] = {
     "redirect": "destination_refused",
     "http": "destination_refused",
     "callback": "sender_failed",
-    # The database's list has no reason for a sign-in, so each takes the nearest.
-    "token_refused": "destination_refused",
-    "token_changes": "request_refused",
+    "token_refused": "token_refused",
+    "token_changes": "token_changes",
 }
-# sync_worker.run_action kills this process so long after starting it.
+# sync_worker.run_action kills this process so long after starting it, or so long
+# after the time an action with a handler may take.
 _CHILD_SECONDS = 15
 # Kept back for what the clock below misses, starting Python and loading this
 # module, and for writing down the outcome.
@@ -55,29 +69,52 @@ def deliver_pending(
     credentials: Mapping[str, str],
     *,
     deadline: float | None = None,
+    channel: Channel | None = None,
 ) -> bool:
+    """`channel` is the pipe to the handler's process, for an action that has one."""
     if not connection.autocommit:
         raise ValueError("action_requires_autocommit")
     row = connection.execute(
         "select connection,operation,body_digest,body,entity_key,fields,"
-        "operation_digest "
+        "operation_digest,action,requested_by,"
+        "person "
         "from public.action_send_pending where id=%s",
         (send_id,),
     ).fetchone()
     if row is None:
         return False
-    name, operation, digest, body, entity_key, fields, operation_digest = row
+    name, operation, digest, body, entity_key, fields, *rest = row
+    operation_digest, action, requested_by, person = rest
     if not all(
-        isinstance(value, str) for value in (name, operation, digest, body, entity_key)
+        isinstance(value, str)
+        for value in (name, operation, digest, body, action, requested_by)
     ):
+        raise ValueError("action_send_row")
+    # NULL is how the api says that the person started from no row.
+    if entity_key is not None and not isinstance(entity_key, str):
         raise ValueError("action_send_row")
     if not isinstance(fields, dict):
         raise ValueError("action_send_fields")
-    descriptor = None
+    declared: DeclaredAction | None = None
+    descriptor: ConnectionOperation | None = None
+    # What the deployed files bind the send to: the operation, or the handler.
+    bound: str | None = None
+    allowed = True
     try:
-        descriptor = load_connection_operation(root, name, operation)
-    except (ValueError, ProjectError):
-        descriptor = None
+        declared = load_declared_action(root, action)
+        if declared.handler is None:
+            descriptor = declared.operation(name, operation)
+            bound = descriptor.digest
+        else:
+            allowed = (name, operation) == (
+                declared.connections[0],
+                declared.handler.name,
+            )
+            bound = declared.digest
+    except ActionCallRefusedError:
+        allowed = False
+    except (ValueError, OSError, ProjectError):
+        bound = None
     taken = connection.execute(
         "select (public.action_send_take(%s,%s,%s,%s,%s)).id",
         (
@@ -91,44 +128,134 @@ def deliver_pending(
     if taken is None or taken[0] is None:
         return False
     reason: str | None = "sender_failed"
+    result: dict[str, list[dict[str, Any]]] | None = None
+    ending: HandlerEnding | None = None
     try:
         raw = body.encode("utf-8")
-        if descriptor is None or descriptor.digest != operation_digest:
+        if not allowed:
+            reason = "request_refused"
+        elif declared is None or bound is None or bound != operation_digest:
             reason = "connection_changed"
+        elif declared.from_nothing == bool(entity_key):
+            # A row where the action takes none, or none where it needs one.
+            reason = "request_refused"
         elif hashlib.sha256(raw).hexdigest() != digest or len(raw) > 32768:
             reason = "request_refused"
+        elif descriptor is None:
+            if channel is None:
+                raise RuntimeError("action_handler_process")
+            ending = deliver_handler(
+                channel,
+                declared,
+                send_id=send_id,
+                action={
+                    "id": send_id,
+                    "entity_key": entity_key,
+                    "fields": fields,
+                    "person": _person(requested_by, person),
+                },
+                credentials=credentials,
+            )
         else:
             secrets = {name: credentials[name] for name in descriptor.secret_names}
             if not all(secrets.values()):
                 raise ValueError("action_credential_missing")
-            result = asyncio.run(
+            answers: list[tuple[bytes, tuple[str, ...]]] = []
+            sent = asyncio.run(
                 SyncSender(descriptor, descriptor.origin).send(
-                    entity_key,
-                    # An action without a handler deletes by path alone.
-                    b"" if descriptor.method == "DELETE" else raw,
+                    entity_key or "",
+                    # An action without a handler gets and deletes by path alone.
+                    b"" if descriptor.method in ("GET", "DELETE") else raw,
                     "",
                     # Last, so no typed field replaces the key that was authorised.
                     fields={**fields, "entity_key": entity_key},
                     secrets=secrets,
                     send_id=send_id,
                     deadline=deadline,
+                    answered=lambda *answer: answers.append(answer),
                 )
             )
-            reason = _FAILURES[result.reason]
-            if result.began and result.reason in ("network", "timeout", "invalid"):
-                # The answer is lost or does not read, not the request: a repeat
-                # could write twice.
-                reason = "sender_failed"
+            reason = _FAILURES[sent.reason]
+            if reason is not None and sent.began and not declared.reads_only:
+                # The service had the request, and only a 4xx says that it did
+                # nothing. After a 5xx, a redirect or an answer that is lost, too
+                # large or not readable, a repeat could write twice. The action says
+                # whether it only reads. A GET does not: an update may call one.
+                refused = sent.status is not None and 400 <= sent.status < 500
+                reason = "destination_refused" if refused else "sender_failed"
+            if reason is None and declared.result:
+                # The service did what it was asked. Nothing below undoes that, so no
+                # failure here may read as one from before the call.
+                try:
+                    [(answer, carried)] = answers
+                    result = read_result(
+                        declared.result[0],
+                        answer,
+                        [form for value in carried for form in answer_forms(value)],
+                    )
+                except ResultTooLargeError:
+                    reason = (
+                        "response_too_large" if declared.reads_only else "sender_failed"
+                    )
+                except Exception:
+                    # A read changed nothing, so its answer alone was wrong.
+                    reason = (
+                        "answer_refused" if declared.reads_only else "sender_failed"
+                    )
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
     except Exception:
         # Neither driver errors nor reflected peer data are safe run evidence.
         reason = "sender_failed"
-    connection.execute(
-        "select public.action_send_finish(%s,%s,%s)",
-        (send_id, "done" if reason is None else "failed", reason),
-    )
+    if ending is not None:
+        connection.execute(
+            "select public.action_send_finish(%s,%s,%s,%s::jsonb,%s::jsonb)",
+            (
+                send_id,
+                "done" if ending.status == "done" else "failed",
+                ending.reason,
+                None
+                if ending.result is None
+                else json.dumps(ending.result, ensure_ascii=False),
+                json.dumps(run_record(ending), ensure_ascii=False),
+            ),
+        )
+    elif result is None:
+        connection.execute(
+            "select public.action_send_finish(%s,%s,%s)",
+            (send_id, "done" if reason is None else "failed", reason),
+        )
+    else:
+        connection.execute(
+            "select public.action_send_finish(%s,'done',null,%s::jsonb)",
+            (send_id, json.dumps(result, ensure_ascii=False)),
+        )
     return True
+
+
+def _person(requested_by: str, person: object) -> dict[str, Any]:
+    """Who asked, for the handler. Without the api's own word it is the id alone."""
+    known = person if isinstance(person, dict) else {}
+    email, roles = known.get("email"), known.get("roles")
+    return {
+        "id": requested_by,
+        "email": email if isinstance(email, str) else None,
+        "roles": [role for role in roles if isinstance(role, str)]
+        if isinstance(roles, list)
+        else [],
+    }
+
+
+def run_record(ending: HandlerEnding) -> dict[str, Any]:
+    """How a handler's run ended, for the person and whoever wrote it. It holds no
+    address, body or answer, and no text of an error, which could hold a value."""
+    return {
+        "status": ending.status,
+        "cause": ending.cause,
+        "message": ending.message,
+        "error": ending.error,
+        "calls": [vars(call) for call in ending.calls],
+    }
 
 
 def main() -> None:
@@ -143,10 +270,15 @@ def main() -> None:
         if len(raw) > 16384:
             raise ValueError("action_request_bound")
         request = json.loads(raw)
-        if not isinstance(request, dict) or set(request) != {"root", "send_id"}:
+        if not isinstance(request, dict):
             raise ValueError("action_request_shape")
-        if not all(isinstance(value, str) for value in request.values()):
+        # The two ends of the pipe to the handler, which the worker started.
+        pipe = request.pop("handler", None)
+        if set(request) != {"root", "send_id"} or not all(
+            isinstance(value, str) for value in request.values()
+        ):
             raise ValueError("action_request_shape")
+        channel = None if pipe is None else Channel(*map(int, pipe))
         with psycopg.connect(
             credentials["SYNC_GRANT_DATABASE_URL"],
             autocommit=True,
@@ -159,6 +291,7 @@ def main() -> None:
                 request["send_id"],
                 credentials,
                 deadline=deadline,
+                **({} if channel is None else {"channel": channel}),
             )
     except Exception:
         sys.stderr.write("action_send_failed\n")

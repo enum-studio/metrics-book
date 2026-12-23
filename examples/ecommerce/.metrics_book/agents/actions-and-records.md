@@ -44,6 +44,20 @@ refresh token, or a body signature. `mb help connections` has each with an
 example. Write `tests/connections/<name>.yml` with made-up secrets and run
 `mb connections test <name>`, which sends nothing. `headers` are public and
 may hold `{send_id}`. A path may hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
+An action on a connection says what it does with `does`: `create`, `read`, `update` or
+`delete`. Left out, a `DELETE` operation is `delete` and any other is `update`. A `read`
+uses only a `GET`, or a `POST` with `reads: true` in the connection
+(`actions.read_writes`). A `create`, or a `read` without an `entity`, starts from no row, so a
+field says `within: <assigned value>` or the action says `unscoped: <why>`
+(`actions.unscoped`). The service must apply that value, so over a `GET` or a `DELETE` the
+field stands in the path, and so does `{entity_key}` for a read of a row. `uses` lists every operation it may call, and `result` declares
+what it gives back: a table is at most 1,000 rows, from an answer of at most 64 KiB
+without a handler. An action that takes several calls names a handler,
+`target: {connection: shop, handler: add_product}`: `handlers/add_product.py` with
+`def run(action, call)`. It has no network, file, environment or secret, and imports only
+modules that compute. Write `tests/actions/<name>.yml` with made-up answers and run
+`mb actions test <name>`, which sends nothing. `mb check` runs both kinds of test for what
+a change touches. `mb help actions` has each with an example.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.
@@ -168,9 +182,16 @@ first 100 keys, and names unpublished types as not checked.
 
 ### Declared actions
 
-`mb actions list --json` reads local action declarations.
+`mb actions list --json` reads local action declarations, with what each does, starts
+from and may call.
 `mb actions run NAME --entity-key KEY --field name=value --json` runs one
-through the API with your own sign-in. For an annotation action, supply
+through the API with your own sign-in. One that starts from nothing takes no
+`--entity-key`. An action on a connection is one press, sent once: the output
+carries `press_id`, and after a lost answer the same command with
+`--press-id` asks again without a second send. A delete is refused with the
+text of what goes: show it to the person, and send back `--confirm` only when
+they say yes. `mb actions status SEND_ID --wait` says how it ended; `unknown`
+means look at the service before doing it again. For an annotation action, supply
 `--metric METRIC --from YYYY-MM-DD --field text=NOTE`, where METRIC is the bare
 metric name without its dataset (`dataset.metric` is refused as
 `records.metric_qualified`). Add `--to` for a range and repeat

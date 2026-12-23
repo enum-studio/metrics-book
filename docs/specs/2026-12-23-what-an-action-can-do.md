@@ -23,7 +23,11 @@ It widens D5 and D6 of [Apps and their contracts](2026-12-23-apps-and-their-cont
 this is built.
 
 Status: written for the maintainer's review. Nothing here is built, apart from what the text
-calls built.
+calls built. Of A1 and A2 the action file, handlers with several connections, the checks,
+the catalog, the sender and the api's half are built, so every kind of action and every
+handler runs, over the API and `mb`
+([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
+that start an action from nothing or show what came back (A3).
 
 ## What is fixed, and what is the maker's
 
@@ -62,14 +66,14 @@ roles: [buyer]
 | `does:` | Starts from | What the core does for it |
 |---|---|---|
 | `create` | nothing; a table shows it above its rows | no row to check, so `within` holds a field to the values the person was given, as row rules do for a read |
-| `read` | a row, or nothing | may use only operations that read; shows the answer, which may be a `table` of at most 1,000 rows; kept 24 hours, as every result. No confirm from our own screens; from a drawing or an app's frame it asks, since what is typed leaves the stack |
+| `read` | a row, or nothing | may use only operations that read; shows the answer, which may be a `table` of at most 1,000 rows and 64 KiB; kept 24 hours, as every result. No confirm from our own screens; from a drawing or an app's frame it asks, since what is typed leaves the stack |
 | `update` | a row | a field with `current: products.price` starts with today's value, and the confirm dialog shows "100 to 120" |
-| `delete` | a row | always asks first, and names what goes. The api refuses one that does not carry the confirmation of those exact values, so the command line asks too |
+| `delete` | a row | always asks first, and names what goes. The api refuses one that does not carry the confirmation of those exact values, so the command line asks too. The same holds for any action that has a `DELETE` among `uses` |
 
 - **Left out, the core works it out.** An action on a record creates, changes or hides,
   and which one is known from each request. A `DELETE` operation is `delete`, anything else
-  is `update`. One thing changes for a project: a `DELETE` action without a confirm gets
-  one, and `mb upgrade` says so.
+  is `update`. Nothing changes for a project: `mb check` has refused a `DELETE` action
+  without `confirm: true` since the first release that had `DELETE`, so `mb upgrade` has no step.
 - **`uses: [create_product, add_picture]`** lists the operations the handler may call for
   this action, so a `read` cannot reach one that writes. An operation that reads by another
   method than `GET`, as a GraphQL query does, says `reads: true` in the connection.
@@ -155,7 +159,8 @@ resourcePolicy:
   A second request with the same id, from the same person and with the same values, answers with
   the first send and queues nothing. With other values it is refused. Without this, a browser
   that repeats a request after a lost answer would refund twice. The id is unique in the
-  database, and `mb` and assistants send one too.
+  database, and `mb` and assistants send one too. `mb actions run` makes one and prints it, and
+  `--press-id` asks again after a lost answer. A send without an id is refused.
 - **A missing value refuses.** Cerbos runs with strict evaluation, so a rule about a column
   the person may not see says no.
 - **A refusal can say why.** A rule may carry a fixed sentence as its `output`, "Over 1,000
@@ -429,7 +434,7 @@ signature was refused, or the call was. An agent can act on each.
 
 | Code | When | Kind |
 |---|---|---|
-| `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused after `mb upgrade` |
+| `actions.delete_unconfirmed` | a `delete` with `confirm: false` | refused. No `mb upgrade` step: `mb check` refused it before, under `actions.confirm_required` |
 | `actions.unscoped` | a `create` or a `read` with no `entity`, or a `create` whose `entity` has row rules, and no `within`, `policy` or `unscoped` | refused, with the attribute |
 | `actions.policy_untested`, `actions.policy_missing` | see R3 | refused |
 | `actions.decide_on_unused`, `actions.decide_on_missing` | a policy and `decide_on` differ | refused, with the name |

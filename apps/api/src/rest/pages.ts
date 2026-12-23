@@ -2,9 +2,9 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import {
-  action,
   layoutDefinition,
   navigationTeams,
+  offeredAction,
   recordType,
 } from "../access/page-catalog.js";
 import { answer } from "../admin/routes.js";
@@ -276,7 +276,7 @@ const pageAnswer = z.object({
       items: z.record(z.string(), drawnMetric),
     })
     .optional(),
-  actions: z.array(action).optional(),
+  actions: z.array(offeredAction).optional(),
   record_types: z
     .array(
       z.object(recordType.shape).pick({

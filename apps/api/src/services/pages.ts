@@ -23,6 +23,7 @@ import {
   type PageCatalog,
   catalogDigest,
   isServed,
+  offeredAction,
   unresolvedMenuEntries,
   validPagePath,
 } from "../access/page-catalog.js";
@@ -1379,7 +1380,7 @@ export function createPageService({
             pages.value_names !== undefined ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
-            ...pages.actions.map((action) => action.entity),
+            ...pages.actions.flatMap((action) => action.entity ?? []),
             ...pages.record_types.flatMap((type) =>
               type.entity === undefined ? [] : [type.entity],
             ),
@@ -1665,7 +1666,7 @@ export function createPageService({
               pages.actions,
               actionDecisions,
               visibleEntities,
-            ),
+            ).map((action) => offeredAction.strip().parse(action)),
             record_types: pages.record_types
               .filter(
                 (type, index) =>

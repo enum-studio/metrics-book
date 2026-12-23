@@ -11,17 +11,18 @@ import { expect, it } from "vitest";
 import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test/page-layouts.js";
 import {
   alertCondition,
-  catalogDigest,
-  type PageCatalog,
   alertConditionError,
+  catalogDigest,
   layoutDefinition,
-  personalAlertConditionError,
   loadPageCatalog,
-  recordType,
+  offeredAction,
   pageResourceOf,
   pageResourcesOf,
+  personalAlertConditionError,
+  recordType,
   recordTypeResource,
   sharedAlertName,
+  type PageCatalog,
 } from "./page-catalog.js";
 
 const empty = {
@@ -154,6 +155,158 @@ it("takes each way a connection signs in, by name and never with a value", () =>
       { script: true },
     ])
       expect(() => load(auth)).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+it("serves every kind of action, with what it does and may call", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_action_kinds_"));
+  const base = {
+    label: "Hide product",
+    entity: "products.product_id",
+    fields: [{ name: "market", type: "text", max: 2, required: true }],
+    target: { connection: "shop", operation: "hide" },
+    roles: ["buyer"],
+  };
+  const result = [
+    {
+      name: "categories",
+      type: "table",
+      columns: [{ name: "id", type: "text", policy_tags: ["personal"] }],
+    },
+  ];
+  const load = (actions: unknown[], allow: unknown[] = []) => {
+    mkdirSync(join(root, "catalog"), { recursive: true });
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({
+        ...empty,
+        actions,
+        connections: [
+          {
+            name: "shop",
+            kind: "http",
+            origin: "https://shop.example.test",
+            secret_names: ["CONNECTION__SHOP__TOKEN"],
+            allow: [
+              { operation: "hide", method: "DELETE", path: "/products" },
+              ...allow,
+            ],
+          },
+        ],
+      }),
+    );
+    return loadPageCatalog(root);
+  };
+  try {
+    const nothing = { starts_from: "nothing" };
+    const limits = {
+      timeout_seconds: 600,
+      calls: 100,
+      call_seconds: 15,
+      request_bytes: 32768,
+    };
+    const served = load(
+      [
+        { name: "plain", ...base },
+        {
+          name: "removes",
+          ...base,
+          does: "delete",
+          confirm: true,
+          uses: ["shop.hide"],
+        },
+        { name: "makes", ...base, does: "create", ...nothing },
+        { name: "looks", ...base, does: "read", result },
+        {
+          name: "looks_anywhere",
+          ...base,
+          entity: undefined,
+          does: "read",
+          ...nothing,
+          unscoped: "The same for every market.",
+          result,
+        },
+        { name: "answers", ...base, result },
+        {
+          name: "handled",
+          ...base,
+          target: { connection: "shop", handler: "hide_product" },
+          uses: ["shop.hide"],
+          confirm: true,
+          limits,
+          handler_digest: "a".repeat(64),
+        },
+        {
+          name: "handled_by_two",
+          ...base,
+          target: { connections: ["shop", "books"], handler: "hide_product" },
+          uses: ["shop.hide", "books.note"],
+          limits,
+          handler_digest: "a".repeat(64),
+          result: [
+            ...result,
+            { name: "link", type: "url" },
+            { name: "note", type: "text", max: 100 },
+          ],
+        },
+        {
+          name: "narrowed",
+          ...base,
+          fields: [{ ...base.fields[0], within: "markets" }],
+        },
+      ],
+      [
+        { operation: "categories", method: "GET", path: "/categories" },
+        { operation: "search", method: "POST", path: "/q", reads: true },
+      ],
+    );
+    expect(served.actions.map(({ name }) => name)).toEqual([
+      "plain",
+      "removes",
+      "makes",
+      "looks",
+      "looks_anywhere",
+      "answers",
+      "handled",
+      "handled_by_two",
+      "narrowed",
+    ]);
+    expect(served.actions[1]).toEqual({
+      name: "removes",
+      ...base,
+      does: "delete",
+      confirm: true,
+      uses: ["shop.hide"],
+    });
+    // A screen is given what to ask for, without what only the sender reads.
+    const [shown] = served.actions
+      .slice(6)
+      .map((each) => offeredAction.strip().parse(each));
+    expect(shown).toEqual({
+      name: "handled",
+      ...base,
+      target: { connection: "shop", handler: "hide_product" },
+      confirm: true,
+    });
+    for (const wrong of [
+      // Not left out in silence: only a create or a read has no entity.
+      { ...base, entity: undefined },
+      { ...base, entity: undefined, does: "delete", confirm: true },
+      { ...base, does: "update" },
+      { ...base, does: "purge" },
+      { ...base, starts_from: "a row" },
+      { ...base, policy: "refund" },
+      { ...base, result: [{ ...result[0], type: "file" }] },
+      { ...base, handler_digest: "changed" },
+      {
+        ...base,
+        target: { ...base.target, handler: "hide_product" },
+      },
+    ])
+      expect(() => load([{ name: "wrong", ...wrong }])).toThrow(
+        "rebuild the api image",
+      );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

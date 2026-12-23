@@ -211,7 +211,11 @@ export async function visibleLabelled(
         actions.map(actionResource),
       );
       for (const [index, action] of actions.entries())
-        if (decisions[index] && (await visibleEntity(action.entity)))
+        if (
+          decisions[index] &&
+          // One about nothing the warehouse holds has no entity to see.
+          (action.entity === undefined || (await visibleEntity(action.entity)))
+        )
           found.push({
             kind: "action",
             id: `action:${action.name}`,

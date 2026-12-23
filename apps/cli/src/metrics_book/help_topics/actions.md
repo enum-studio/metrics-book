@@ -1,0 +1,248 @@
+# What an action does, and what it may call
+
+`actions/<name>.yml` is one thing a person can do from Metrics Book. Its target is a
+record kept here (`target: {records: customer_note}`) or one operation of an outside
+service (`target: {connection: shop, operation: change_price}`). This topic is about
+the second. `mb help connections` explains the service's own file.
+
+## The four kinds
+
+| `does` | Starts from | Rules |
+|---|---|---|
+| `create` | nothing | `within`, or `unscoped` with the reason, where nothing else narrows it |
+| `read` | the row of its `entity`, or nothing without one | only operations that read; may give a table back |
+| `update` | a row | what an action does when it says nothing |
+| `delete` | a row | `confirm: true` |
+
+Left out, an action over a `DELETE` operation is `delete` and any other is `update`. An
+action on a record has no `does`: each request creates, changes or hides one.
+`mb actions list --json` shows for every action what it does, what it starts from and
+what it may call, worked out where the file leaves it out.
+
+```yaml
+# actions/create_product.yml
+label: Create product
+does: create
+entity: products.product_sku
+fields:
+  - {name: title, type: text, max: 200, required: true}
+  - {name: market, type: choice, options: [DK, SE], within: markets, required: true}
+target: {connection: shop, operation: create_product}
+roles: [buyer]
+```
+
+```yaml
+# actions/list_categories.yml
+label: List categories
+does: read
+unscoped: The categories are the same for every market.
+fields: []
+target: {connection: shop, operation: list_categories}
+result:
+  - name: categories
+    type: table
+    columns:
+      - {name: id, type: text}
+      - {name: title, type: text}
+roles: [buyer]
+```
+
+## Who may do it to what
+
+An update, a delete and a read with an `entity` start from a row, so the person's row
+rules hold them to rows they may see. A create has no row yet, and neither has a read
+without an `entity`. So such an action says one of two things:
+
+- **`within: markets`** on a field: what is typed must be one of the person's own values of
+  `markets`. The field is `text` or `choice` and `required: true`. The name is one that a row
+  rule or a policy in `access/policies/` reads (`actions.within_unknown`). A person without
+  such a value can type nothing.
+- **`unscoped: <why>`**: a sentence that says why everyone with a role in `roles` may.
+
+The core holds what may be typed, and the service must apply the value: a service that
+ignores the market it is sent lists every market. So a `within` counts only where its value
+is sent. A `GET` and a `DELETE` send no body, so there the field stands in the
+operation's path, as in `path: /markets/{market}/products`. A `read` with an `entity` sends
+its row in the same way: `{entity_key}` in the path of a `GET`, or a `within`. This is asked
+of every operation under `uses`.
+
+A handler builds its own requests, so the sender asks at each call instead. In a create or a
+read without `unscoped`, each call carries every value typed in a field with `within`, or
+the row's key: whole, in its path, query or body, under any name. A field's own name holds
+that value and no other. A call without it ends the run (`call_scope` in `mb actions test`).
+Where one of the calls needs none, such as a list of categories, say `unscoped`.
+
+`mb check` refuses one with neither (`actions.unscoped`). Where the rows of a create's
+`entity` are narrowed by several values, each needs its `within`.
+
+`entity` may be left out only for a create or a read. Then no path of its operation has
+`{entity_key}`, and the service gets `"entity_key": null`.
+
+The api holds `within` as well, before anything is sent: a value the person was not given is
+refused (`actions.outside_within`), through every door.
+
+## Running it
+
+`mb actions run add_product --field title="Red mug" --json`. Leave out `--entity-key` for one
+that starts from nothing.
+
+**One press sends once.** A run is one press, named by a UUID, `press_id`, and the database
+holds one send per press. `mb actions run` makes the id and prints it; over the API
+the caller sends a new one. The same press with the same values answers with the first send
+and `repeated: true`. The same press with other values is refused (`actions.press_reused`).
+So after a lost reply, run it again with `--press-id`, never as a new press.
+
+`mb actions status <send_id> --wait` says where it is: `pending`, `sending`, `done`, `failed`
+with a `reason` and what to do (`advice`), or `unknown`. Unknown means it may have gone
+through: check the service before doing it again.
+
+**The result** is given with the status to the person who asked, for 24 hours, and to
+nobody else. It is not given to someone who no longer holds a value it was asked with. A
+column with a policy tag is masked or left out as it would be in a read.
+
+## What it may call
+
+`uses: [list_categories]` lists the operations the action may call, the one in `target`
+included. Left out, it is that one. The sender asks this list right before each call.
+
+A `read` may use only operations that read: a `GET`, or a `POST` with `reads: true` in
+the connection, as a GraphQL query needs. `mb check` refuses another
+(`actions.read_writes`), and the sender does too.
+
+## Several calls: a handler
+
+Where one call is not enough, the target names a handler in place of an operation. It is a
+short Python file, `handlers/<name>.py`, that chooses the calls, their order and their
+bodies. It then says `does` and `uses`, since no operation can tell.
+
+```yaml
+# actions/add_product.yml
+label: Add product
+does: create
+unscoped: Every buyer adds products to the one shop.
+fields:
+  - {name: title, type: text, max: 200, required: true}
+target: {connection: shop, handler: add_product}
+uses: [find_product, create_product]
+result:
+  - {name: product, type: url}
+roles: [buyer]
+```
+
+```python
+# handlers/add_product.py
+def run(action, call):
+    title = action.fields["title"]
+    found = call("shop.find_product", query={"title": title})
+    if found.json["products"]:
+        return action.fail("The shop has a product with that title.")
+    made = call("shop.create_product", json={"title": title})
+    if not made.ok:
+        return action.fail("The shop did not take the product.")
+    return action.done(product=made.json["url"])
+```
+
+| The handler has | What it is |
+|---|---|
+| `action.fields` | what the person typed |
+| `action.entity_key` | the row's key, `None` for an action that starts from no row |
+| `action.person` | `id`, `email` and `roles` of who asked; `email` may be `None` |
+| `action.id` | this run's own id, for a service that takes an idempotency key |
+| `call(operation, path=, query=, json= or form=)` | one operation under `uses`. `path` fills every `{name}` of its path |
+| `.status`, `.ok`, `.json`, `.text` | the answer. A 4xx or 5xx is an answer too, so ask `.ok` |
+| `return action.done(name=value)` | the end, with the values `result` declares |
+| `return action.fail("...")` | the end, with a sentence for the person |
+
+**Several services:** `target: {connections: [shop, books], handler: add_product}`, at most
+four. Each operation is then written as `connection.operation`.
+
+**It computes and calls, and nothing else.** It has no network, file, environment,
+process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,
+`decimal` and `hashlib` (`actions.handler_import` lists them). Secrets and tokens are taken
+out of every answer before the handler reads it. It prints nothing: a `print` fails it.
+
+**Another row is not reached by its key.** `{entity_key}` in a path takes only the key of
+the action's own row. What goes into other path fields, the query and the body is the
+handler's choice, so read it as you would any code that writes.
+
+**How it can end for the person.** Done, failed, or unknown. Unknown means that the service
+may have something and nobody can say how the action stands, so the person is told to look
+there first. That is so where a call which writes was made and the handler did not reach its
+own end, and after a call without an answer, unless the action has `does: read`. After
+`action.fail` it reads as failed only where every call that writes was refused with a 4xx,
+or none was made. After any other write it reads as unknown, with your sentence: after a 5xx,
+look with a read and end with `action.done` if it is there. Nothing is ever sent again by
+itself. Check with a read before a write, so a second try does no harm.
+
+In an action that does more than read, a `GET` answered with neither a 2xx nor a 4xx
+counts as a call that may have written.
+
+**`limits`** are the action's own, each with bounds:
+
+| `limits` | Left out | At most |
+|---|---|---|
+| `timeout_seconds` | 600 | 3600 |
+| `calls` | 100 | 1000 |
+| `call_seconds` | 15 | 120 |
+| `request_bytes` | 32768 | 1048576 |
+
+Syncs and other sends wait while a handler runs, so keep it short. An answer is at most
+1 MiB. Longer work belongs in a job.
+
+**Read a handler before you run its test.** On Linux the kernel keeps it from files and
+the network. On another system `mb actions test` runs it on your computer with only the
+interpreter holding it back, which hostile code gets past. It says so on stderr.
+
+**A test is required** (`actions.handler_untested`). It gives the answers and says what
+must be sent and come back. `mb actions test add_product` runs it, sends nothing and reads
+no secret. `mb check` runs it too when the action, its handler or a connection it calls
+changed.
+
+```yaml
+# tests/actions/add_product.yml
+- name: a new product
+  fields: {title: Red mug}
+  responses:
+    - {operation: shop.find_product, json: {products: []}}
+    - {operation: shop.create_product, status: 201, json: {url: "https://shop.example.com/p1"}}
+  expect:
+    requests:
+      - {operation: shop.create_product, json: {title: Red mug}}
+    result: {product: "https://shop.example.com/p1"}
+- name: the title is taken
+  fields: {title: Red mug}
+  responses:
+    - {operation: shop.find_product, json: {products: [{id: p1}]}}
+  expect: {fail: The shop has a product with that title.}
+```
+
+`responses` are in the order the handler calls. `requests` may leave out a call that only
+reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`
+are given beside `fields`.
+
+## What comes back
+
+A handler gives back up to 20 named values: `text` (with `max`), `number`, `bool`, `date`,
+`url` and `table`. A `url` is `https` on the origin of a service the action uses. A
+`number` comes out as exact text. A value left out is empty, and one that is not declared
+or has another type refuses the whole result.
+
+Without a handler `result` declares one table, read from the answer. A column has a `name`, a `type` (`text`, `integer`,
+`decimal`, `bool`, `date` or `timestamp`) and, where it holds something a policy tag
+covers, `policy_tags`, as declared in `access/policy_tags.yml`.
+
+The service answers with a list of objects, or with an object that holds the list under
+the result's name. The whole answer is refused where a row has a column that is not
+declared, a value has another type, there are more than 1,000 rows, or the answer is over
+64 KiB. A list with many columns reaches 64 KiB first. A missing value is empty. A `decimal` may be a number or exact text. A `timestamp` says its offset. Secrets
+and tokens are taken out before anything is kept.
+
+## Deleting
+
+The api refuses a delete that is not confirmed (`actions.unconfirmed`), through every door.
+This holds for an action with `does: delete` and for any that has a `DELETE` among `uses`.
+The refusal says what goes and gives a `confirm` value for exactly those values: show the
+person the text, and only when they say yes send the same request with it
+(`mb actions run --confirm`). `--dry-run` gives the value too. `mb check` refuses a delete
+with `confirm: false` (`actions.delete_unconfirmed`) and a `DELETE` that leaves `confirm`
+out (`actions.confirm_required`).

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PageCatalog } from "../access/page-catalog.js";
-import { connectionOperationDigest } from "./action-send.js";
+import { actionBinding } from "./action-send.js";
 
 export interface DeliveryConfiguration {
   project: string;
@@ -15,15 +15,12 @@ export function deliveryDeclaration(
 ): DeliveryConfiguration {
   const actions = catalog.actions
     .flatMap((action) => {
-      if (!("connection" in action.target)) return [];
-      const digest = connectionOperationDigest(
-        catalog.connections,
-        action.target,
-      );
-      if (digest === undefined)
+      if ("records" in action.target) return [];
+      const binding = actionBinding(catalog.connections, action);
+      if (binding === undefined)
         throw new Error("delivery.configuration_invalid");
       return [
-        `${action.name}/${action.target.connection}/${action.target.operation}/${digest}`,
+        `${action.name}/${binding.connection}/${binding.operation}/${binding.digest}`,
       ];
     })
     .sort();

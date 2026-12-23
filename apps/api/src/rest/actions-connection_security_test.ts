@@ -89,7 +89,11 @@ const post = (
   from(target, `/api/v1/actions/send_task${suffix}`, {
     method: "POST",
     headers: { origin: BASE, cookie, "content-type": "application/json" },
-    body: JSON.stringify({ entity_key: key, fields: { text } }),
+    body: JSON.stringify({
+      entity_key: key,
+      fields: { text },
+      press_id: randomUUID(),
+    }),
   });
 const get = (id: string, cookie = writer) =>
   from(app, `/api/v1/actions/sends/${id}`, { headers: { cookie } });

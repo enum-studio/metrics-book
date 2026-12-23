@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -304,7 +305,7 @@ def test_connection_action_pending_to_isolated_tls_delivery(
     action_mode = stack.root.parent / "recipient/action_mode"
     action_mode.write_text("hold")
     try:
-        response = admin.post(endpoint, json=payload)
+        response = admin.post(endpoint, json={**payload, "press_id": str(uuid4())})
         assert response.status_code == 202, response.text
         send_id = response.json()["send_id"]
         assert response.json()["status"] == "pending"
