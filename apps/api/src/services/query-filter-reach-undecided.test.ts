@@ -85,7 +85,11 @@ const decide = (
     dimensions,
     "m",
     filter,
-    uncatalogued,
+    uncatalogued.map(([a = "", b = ""]) => ({
+      name: null,
+      models: [a, b],
+      active: true,
+    })),
   );
 
 it("decides a plain measure, so each undecided case below is its guard's", () => {

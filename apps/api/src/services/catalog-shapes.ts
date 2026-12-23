@@ -520,6 +520,27 @@ export const uncataloguedJoins = z.object({
     .array(z.tuple([z.string(), z.string(), z.boolean()]))
     .default([]),
 });
+/**
+ * Each of those joins on its own: the name of its Relationship block, by which
+ * a metric switches it, null for an inline join, and whether it is active.
+ */
+const uncataloguedJoinState = z.object({
+  name: z.string().nullable(),
+  models: modelPair,
+  active: z.boolean(),
+});
+export type UncataloguedJoinState = z.infer<typeof uncataloguedJoinState>;
+/** Both markers, as the query service reads them: pairs missing is unread. */
+export const uncataloguedMarkers = z.object({
+  pairs: z
+    .array(modelPair)
+    .nullish()
+    .transform((pairs) => pairs ?? undefined),
+  states: z
+    .array(uncataloguedJoinState)
+    .nullish()
+    .transform((states) => states ?? []),
+});
 
 /**
  * A field of a model, as the ERD lists it. `hidden` is AML's display flag: a
