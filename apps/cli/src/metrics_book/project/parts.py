@@ -96,7 +96,10 @@ def nav_help() -> str:
         f"- {label}: {_fields(shape)}"
         for label, shape in (
             ("object", schema),
-            *((name, defs[name]) for name in ("entry", "tool", "count")),
+            *(
+                (name, defs[name])
+                for name in ("brand", "team", "entry", "tool", "count", "uncounted")
+            ),
         )
     )
     values = "\n".join(
