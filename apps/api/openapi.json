@@ -49125,6 +49125,12 @@
                       },
                       "type": "object"
                     },
+                    "live_tagged": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "metric_descriptors": {
                       "additionalProperties": false,
                       "properties": {

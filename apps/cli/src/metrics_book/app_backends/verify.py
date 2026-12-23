@@ -107,14 +107,14 @@ class AppClient:
             },
         )
 
-    def post_unsigned(self, path: str, origin: str, body: object) -> Answer:
-        """A POST with no token and no other credential."""
-        return self._call(
-            "POST",
-            path,
-            {"Origin": origin, "Content-Type": "application/json"},
-            json.dumps(body).encode(),
-        )
+    def post(
+        self, path: str, origin: str, body: object, token: str | None = None
+    ) -> Answer:
+        """A POST as a page at `origin` sends it, with no other credential."""
+        sent = {"Origin": origin, "Content-Type": "application/json"}
+        if token is not None:
+            sent["Authorization"] = f"Bearer {token}"
+        return self._call("POST", path, sent, json.dumps(body).encode())
 
     def _call(
         self,
@@ -197,7 +197,9 @@ def _encoded(value: object) -> str:
     return base64.urlsafe_b64encode(text).rstrip(b"=").decode()
 
 
-def refused_tokens(app: AppFile, origin: str, stack: str) -> dict[str, str]:
+def refused_tokens(
+    app: AppFile, origin: str, stack: str, use: str = "app"
+) -> dict[str, str]:
     """Tokens no app may take. Each holds every permission, so an app that reads
     one without checking it answers with data and not with a refusal."""
     key = Ed25519PrivateKey.generate()
@@ -206,7 +208,7 @@ def refused_tokens(app: AppFile, origin: str, stack: str) -> dict[str, str]:
         "iss": stack,
         "aud": origin,
         "contract": str(app.document["contract"]),
-        "use": "app",
+        "use": use,
         "sub": "mb-apps-verify",
         "email": "verify@example.com",
         "name": "mb apps verify",
@@ -384,22 +386,24 @@ def _part_checks(client: AppClient, app: AppFile, stack: str | None) -> Iterator
     """Each part a page asks from a browser (provides)."""
     origin = stack or ANY_STACK
     body = {"contract": str(app.document["contract"]), "keys": []}
-    for part in app.document.get("provides", {}).values():
+    for name, part in app.document.get("provides", {}).items():
         path = str(part["path"])
         yield _preflight_check(client.preflight(path, origin), path, stack)
-        status = client.post_unsigned(path, origin, body).status
-        failed = status >= 500
-        yield Check(
-            codes.APPS_NOT_ANSWERING if failed else codes.APPS_TOKEN_ACCEPTED,
-            path,
-            f"POST with no token: {status}",
-            "the part answers 401 to a POST with no token",
-            status == 401,
-            "See the app's log."
-            if failed
-            else "Check the token before anything else: provides() of "
-            "@metrics-book/app does.",
-        )
+        tokens = refused_tokens(app, client.origin, origin, f"part:{name}")
+        for what, token in {"no token": None, **tokens}.items():
+            status = client.post(path, origin, body, token).status
+            failed = status >= 500
+            yield Check(
+                codes.APPS_NOT_ANSWERING if failed else codes.APPS_TOKEN_ACCEPTED,
+                path,
+                f"POST with {what}: {status}",
+                "the part answers 401 to a POST with no token or a wrong one",
+                status == 401,
+                "See the app's log."
+                if failed
+                else "Check the token before anything else: provides() of "
+                "@metrics-book/app does.",
+            )
 
 
 def verify_app(app: AppFile, origin: str, stack: str | None) -> list[Check]:

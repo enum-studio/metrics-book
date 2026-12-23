@@ -27,6 +27,8 @@ export type LivePart = {
 export type LivePage = {
   live_parts?: Readonly<Record<string, LivePart>>;
   live_left_out?: readonly { app: string; label: string }[];
+  /** The `app.part` left out because what names its rows is tagged. */
+  live_tagged?: readonly string[];
 };
 
 /** One `live` entry of a table: `from` is `<app>.<part>`. */
@@ -85,13 +87,16 @@ export function liveKeys(
       ? [String(value)]
       : [];
   });
-  return [...new Set(keys)];
+  // In one order, so sorting the rows asks nothing again.
+  return [...new Set(keys)].sort();
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const TIMESTAMP =
   /^(\d{4}-\d{2}-\d{2})[T ](?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/iu;
 const DECIMAL = /^-?\d+(?:\.\d+)?$/u;
+/** A number or a time is no longer than this: an app cannot fill the page. */
+const LIVE_WRITTEN = 64;
 
 const isDate = (value: string) => {
   if (!DATE.test(value)) return false;
@@ -103,12 +108,16 @@ const HELD: Readonly<Record<LiveType, (value: unknown) => boolean>> = {
   text: (value) => typeof value === "string",
   integer: (value) => Number.isSafeInteger(value),
   decimal: (value) =>
-    typeof value === "string" ? DECIMAL.test(value) : Number.isFinite(value),
+    typeof value === "string"
+      ? value.length <= LIVE_WRITTEN && DECIMAL.test(value)
+      : Number.isFinite(value),
   bool: (value) => typeof value === "boolean",
   date: (value) => typeof value === "string" && isDate(value),
   timestamp: (value) => {
     const day =
-      typeof value === "string" ? TIMESTAMP.exec(value)?.[1] : undefined;
+      typeof value === "string" && value.length <= LIVE_WRITTEN
+        ? TIMESTAMP.exec(value)?.[1]
+        : undefined;
     return day !== undefined && isDate(day);
   },
 };

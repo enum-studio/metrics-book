@@ -1,27 +1,41 @@
 /*
  * The one place the browser asks an app for a live column. The api calls
  * nobody (D17): the browser does, with a token for that one part, and what
- * comes back is untrusted until live-data.ts has read it.
+ * comes back is untrusted until live-data.ts has read it. The limits of what
+ * may leave are held here, beside the call.
  */
+import { drawableOrigin } from "../../../apps/address";
+import { LIVE_KEYS } from "./live-data";
 
 /** How long an app has to answer. */
 export const LIVE_MS = 10_000;
 /** The largest answer read. */
 export const LIVE_BYTES = 512 * 1024;
 
+/** Whether `url` is an address at the app's own origin, never ours. */
+export const appAddress = (url: string, origin: string) =>
+  drawableOrigin(origin, window.location) && new URL(url).origin === origin;
+
 export async function askPart({
   url,
+  origin,
   token,
   contract,
   keys,
   signal,
 }: {
   url: string;
+  /** The app's origin, as its file declares it. */
+  origin: string;
   token: string;
   contract: string;
   keys: readonly string[];
   signal: AbortSignal;
 }): Promise<unknown> {
+  if (!appAddress(url, origin))
+    throw new Error("The app's address is not one a page can ask.");
+  if (keys.length > LIVE_KEYS)
+    throw new Error("Too many keys for one request.");
   const limit = new AbortController();
   const stop = () => {
     limit.abort();

@@ -2,6 +2,8 @@ import type { Authorizer } from "../access/authorize.js";
 import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { openApps } from "./apps.js";
+import type { ReadPool } from "./catalog.js";
+import { keysMayLeave } from "./part-keys.js";
 
 type Provided = NonNullable<ProjectApp["provides"]>[string];
 
@@ -21,6 +23,8 @@ export type LiveColumns = {
   live_parts?: Record<string, LivePart>;
   /** The apps with a column on the page that is not asked for this reader. */
   live_left_out?: { app: string; label: string }[];
+  /** The `app.part` left out because what names its rows is tagged. */
+  live_tagged?: string[];
 };
 
 /** Each `app.part` the tables of these sections take, and its columns. */
@@ -36,12 +40,13 @@ function asked(sections: PageCatalog["pages"][number]["sections"]) {
 /**
  * What a page tells this reader of its tables' live columns. A part is given
  * to a person's own signed-in browser session alone, for an app they may open
- * and whose permission they hold (openApps); everyone else is told only which
- * apps are left out. Neither key is there for a page without live columns, or
+ * and whose permission they hold (openApps), and only while what names its rows
+ * may leave (keysMayLeave); everyone else is told only which apps are left
+ * out. No key of these is there for a page without live columns, or
  * while the project's apps are off (`apps` is then empty).
  */
 export async function liveColumns(
-  authorizer: Authorizer,
+  { authorizer, pool }: { authorizer: Authorizer; pool: ReadPool },
   principal: Principal,
   apps: readonly ProjectApp[],
   sections: PageCatalog["pages"][number]["sections"],
@@ -63,6 +68,7 @@ export async function liveColumns(
   );
   const parts: Record<string, LivePart> = {};
   const leftOut = new Map<string, string>();
+  const tagged: string[] = [];
   for (const { from, app, part, columns } of refs) {
     const declared = Object.hasOwn(app.provides ?? {}, part)
       ? app.provides?.[part]
@@ -72,6 +78,11 @@ export async function liveColumns(
       opened.get(app.name)?.includes(declared.permission) !== true
     ) {
       leftOut.set(app.name, app.label);
+      continue;
+    }
+    if (!(await keysMayLeave({ pool, authorizer }, principal, declared))) {
+      leftOut.set(app.name, app.label);
+      tagged.push(from);
       continue;
     }
     parts[from] = {
@@ -92,6 +103,7 @@ export async function liveColumns(
     ...(leftOut.size > 0 && {
       live_left_out: [...leftOut].map(([app, label]) => ({ app, label })),
     }),
+    ...(tagged.length > 0 && { live_tagged: tagged }),
   };
 }
 

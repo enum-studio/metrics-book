@@ -178,6 +178,7 @@ export type PageAnswer = Omit<
 > & {
   live_parts?: LiveColumns["live_parts"];
   live_left_out?: LiveColumns["live_left_out"];
+  live_tagged?: LiveColumns["live_tagged"];
   header?: ReaderHeader;
   family: PageFamily | null;
   actions: PageCatalog["actions"];
@@ -1657,7 +1658,12 @@ export function createPageService({
               entityFound,
               // A plan reads nothing of an app.
               mode === "display"
-                ? liveColumns(authorizer, principal, servedApps(pages), visible)
+                ? liveColumns(
+                    { authorizer, pool },
+                    principal,
+                    servedApps(pages),
+                    visible,
+                  )
                 : undefined,
             ]),
           );

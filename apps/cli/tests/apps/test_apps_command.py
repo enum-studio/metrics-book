@@ -141,6 +141,15 @@ def test_live_columns_for_a_page_are_served(root: Path) -> None:
     assert run("show", "purchasing")["not_served"] == ["work"]
     text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
     assert "Live values for pages:" in text
+    assert "needs see_orders; not served yet" not in text
+
+    # One figure for a tile has no key, and nothing draws it yet.
+    del part["by"]
+    (root / "apps/purchasing.yml").write_text(
+        yaml.safe_dump({**APP, "provides": {"on_order": part}}, sort_keys=False)
+    )
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    assert "needs see_orders; not served yet" in text
 
 
 def test_show_refuses_an_unknown_app_with_the_nearest(root: Path) -> None:

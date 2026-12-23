@@ -106,3 +106,15 @@ it("puts no more than 200 keys in one request", () => {
   expect(liveBatches(keys).flat()).toEqual(keys);
   expect(liveBatches([])).toEqual([]);
 });
+
+it("holds a number and a time to 64 characters", () => {
+  const columns = {
+    total: { type: "decimal" as const },
+    at: { type: "timestamp" as const },
+  };
+  for (const row of [
+    { total: "1".repeat(65) },
+    { at: `2026-12-23T10:00:00.${"1".repeat(64)}Z` },
+  ])
+    expect(() => liveAnswer({ rows: { a: row } }, ["a"], columns)).toThrow();
+});

@@ -59,6 +59,7 @@ async function show({
   app,
   live = HELD,
   masked,
+  key = "shop.name",
   rows = [
     { "shop.name": "A-1", sales: 20 },
     { "shop.name": null, sales: 10 },
@@ -67,6 +68,8 @@ async function show({
   app: typeof fetch;
   live?: object;
   masked?: string[];
+  /** The column the table's own rows are read by. */
+  key?: string;
   rows?: Record<string, string | number | null>[];
 }) {
   vi.stubGlobal("fetch", app);
@@ -86,7 +89,7 @@ async function show({
       tableQuery(INPUTS, FILTERS, null, undefined, "person:viewer").queryKey,
       {
         rows,
-        key: "shop.name",
+        key,
         types: {},
         data: { columns: [], rows: [] },
         formats: {},
@@ -292,4 +295,37 @@ it("asks the app again when a send from the page ends", async () => {
   act(() => {
     root.unmount();
   });
+});
+
+it("sends the column the part is matched on, not the key the rows are read by", async () => {
+  const app = answered({ rows: {} });
+  await show({
+    app,
+    key: "shop.id",
+    rows: [
+      { "shop.id": "7", "shop.name": "B-2", sales: 20 },
+      { "shop.id": "8", "shop.name": "A-1", sales: 10 },
+    ],
+  });
+  await vi.waitFor(() => {
+    expect(sentToApps(app)).toHaveLength(1);
+  });
+  expect(sentToApps(app)[0]?.[1]?.body).toBe(
+    JSON.stringify({ contract: "trial-1", keys: ["A-1", "B-2"] }),
+  );
+});
+
+it("says why a part is left out when its rows are tagged", async () => {
+  const { token } = await show({
+    app: answered({ rows: {} }),
+    live: {
+      live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+      live_tagged: ["purchasing.on_order"],
+    },
+  });
+  expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
+  expect(said()).toContain(
+    "Columns from Purchasing are left out: what names these rows is tagged.",
+  );
+  expect(said()).not.toContain("lack its permission");
 });

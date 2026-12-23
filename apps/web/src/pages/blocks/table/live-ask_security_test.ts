@@ -12,6 +12,7 @@ afterEach(() => {
 const ask = (signal = new AbortController().signal) =>
   askPart({
     url: "https://purchasing.example.com/metrics-book/provides/on_order",
+    origin: "https://purchasing.example.com",
     token: "part-token",
     contract: "trial-1",
     keys: ["A-1"],
@@ -67,4 +68,25 @@ it("gives up on an app that does not answer in ten seconds", async () => {
   const refused = expect(ask()).rejects.toThrow("aborted");
   await vi.advanceTimersByTimeAsync(LIVE_MS);
   await refused;
+});
+
+it.each([
+  ["an address off the app's origin", { url: "https://other.example.com/x" }],
+  ["our own origin", { url: `${window.origin}/x`, origin: window.origin }],
+  ["more than 200 keys", { keys: Array.from({ length: 201 }, String) }],
+])("sends nothing to %s", async (_name, over) => {
+  const sent = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", sent);
+  await expect(
+    askPart({
+      url: "https://purchasing.example.com/metrics-book/provides/on_order",
+      origin: "https://purchasing.example.com",
+      token: "part-token",
+      contract: "trial-1",
+      keys: ["A-1"],
+      signal: new AbortController().signal,
+      ...over,
+    }),
+  ).rejects.toThrow();
+  expect(sent).not.toHaveBeenCalled();
 });

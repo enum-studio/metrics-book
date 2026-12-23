@@ -783,11 +783,12 @@ function SplitTable({
   const liveColumns = useLiveColumns({
     live: inputs["live"],
     rows: shown,
-    keyName: key,
+    // The part's `by`, which is `rows`: the table may read its rows by another
+    // key, and that one was never checked for what may leave.
+    keyName: text(inputs.rows),
     masked:
-      [key, text(inputs.rows)].some((name) =>
-        answer.data?.masked?.includes(name),
-      ) || withheld(declared[0]) !== undefined,
+      answer.data?.masked?.includes(text(inputs.rows)) === true ||
+      withheld(declared[0]) !== undefined,
     file: print !== null || pdf || preview !== undefined,
     unseen: inputs.screen === "collapsed" && !viewing,
   });

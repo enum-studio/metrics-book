@@ -129,6 +129,9 @@ def _contract_lines(key: str, entries: Any) -> list[str]:
             parts.append("columns " + ", ".join(entry["columns"]))
         if "permission" in entry:
             parts.append(f"needs {entry['permission']}")
+        # One figure for a tile has no key, and nothing draws it yet.
+        if key == "provides" and "by" not in entry:
+            parts.append(NOT_SERVED)
         lines.append(f"  {name}: {'; '.join(parts)}")
     return lines
 

@@ -337,6 +337,11 @@ const pageAnswer = z.object({
   live_left_out: z
     .array(z.object({ app: z.string(), label: z.string() }))
     .optional(),
+  /**
+   * The `app.part` left out because what names its rows is tagged and may not
+   * leave for the app, for this reader.
+   */
+  live_tagged: z.array(z.string()).optional(),
   /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */
   data_freshness: pageDataFreshness.optional(),
   metric_descriptors: z

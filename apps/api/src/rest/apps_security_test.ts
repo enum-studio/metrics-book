@@ -9,7 +9,7 @@ import {
   type JSONWebKeySet,
   jwtVerify,
 } from "jose";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cerbosUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import {
@@ -1165,6 +1165,7 @@ describe("the token for one live part", () => {
 });
 
 describe("what a page says of its live columns", () => {
+  const live = () => ({ authorizer: counting, pool });
   const person: Principal = {
     kind: "person",
     id: "someone",
@@ -1193,12 +1194,10 @@ describe("what a page says of its live columns", () => {
   };
 
   it("gives a person's own browser the parts they hold, and names the rest", async () => {
-    expect(await liveColumns(counting, person, liveApps, liveSections)).toEqual(
-      {
-        live_parts: { "purchasing.on_order": onOrder },
-        live_left_out: both,
-      },
-    );
+    expect(await liveColumns(live(), person, liveApps, liveSections)).toEqual({
+      live_parts: { "purchasing.on_order": onOrder },
+      live_left_out: both,
+    });
   });
 
   it.each([
@@ -1245,12 +1244,7 @@ describe("what a page says of its live columns", () => {
     "gives %s no address of any app",
     async (_, principal) => {
       asked.length = 0;
-      const told = await liveColumns(
-        counting,
-        principal,
-        liveApps,
-        liveSections,
-      );
+      const told = await liveColumns(live(), principal, liveApps, liveSections);
       expect(told).toEqual({ live_left_out: both });
       expect(JSON.stringify(told)).not.toContain("example.com");
       expect(asked).toEqual([]);
@@ -1258,8 +1252,8 @@ describe("what a page says of its live columns", () => {
   );
 
   it("says nothing without live columns, or while the apps are off", async () => {
-    expect(await liveColumns(counting, person, liveApps, [])).toEqual({});
-    expect(await liveColumns(counting, person, [], liveSections)).toEqual({});
+    expect(await liveColumns(live(), person, liveApps, [])).toEqual({});
+    expect(await liveColumns(live(), person, [], liveSections)).toEqual({});
   });
 
   it("is in the page's answer, for that person alone", async () => {
@@ -1290,5 +1284,81 @@ describe("what a page says of its live columns", () => {
       "Live columns from Payroll are not in this file.",
     ]);
     expect(notInTheFile(live, {}, (label) => label)).toEqual([]);
+  });
+});
+
+describe("a key column a run has tagged since the build", () => {
+  const tagged = (unmask?: string[]): ProjectApp[] => [
+    {
+      ...purchasing,
+      provides: {
+        on_order: { ...provided("see_orders"), ...(unmask && { unmask }) },
+      },
+    },
+  ];
+  const reader: Principal = {
+    kind: "person",
+    id: "reader",
+    roles: ["buyer", "pii_reader"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const id = "dimension:products.product_sku";
+  const sections: PageCatalog["pages"][number]["sections"] = [
+    {
+      blocks: [
+        {
+          table: {
+            rows: "products.product_sku",
+            columns: [],
+            live: [{ from: "purchasing.on_order", column: "units" }],
+          },
+        },
+      ],
+    },
+  ];
+  const told = (apps: ProjectApp[], principal: Principal) =>
+    liveColumns({ authorizer: counting, pool }, principal, apps, sections);
+  const token = async (apps: ProjectApp[], roles: string[]) => {
+    const person = await personOf(await signIn(built, roles));
+    return ask(person, { part: "on_order" }, withApps(apps).app);
+  };
+
+  beforeAll(async () => {
+    await pool.query(
+      `insert into catalog_node (id, kind, layer, name, attrs)
+       values ($1, 'dimension', 'semantic', 'product_sku', $2::jsonb)`,
+      [id, JSON.stringify({ type: "text", policy_tags: ["pii"] })],
+    );
+  });
+  afterAll(async () => {
+    await pool.query("delete from catalog_node where id = $1", [id]);
+  });
+
+  it.each([
+    ["the part does not list the tag", undefined, ["buyer", "pii_reader"]],
+    ["the reader may not unmask it", ["pii"], ["buyer"]],
+  ])(
+    "gives no address and signs nothing while %s",
+    async (_, unmask, roles) => {
+      expect(await told(tagged(unmask), { ...reader, roles })).toEqual({
+        live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+        live_tagged: ["purchasing.on_order"],
+      });
+      const response = await token(tagged(unmask), roles);
+      expect(response.status).toBe(403);
+      expect(await body(response)).toMatchObject({ field: "part" });
+    },
+  );
+
+  it("gives both once the tag is listed and the reader sees it", async () => {
+    const roles = ["buyer", "pii_reader"];
+    expect(await told(tagged(["pii"]), reader)).toHaveProperty([
+      "live_parts",
+      "purchasing.on_order",
+    ]);
+    expect((await token(tagged(["pii"]), roles)).status).toBe(200);
   });
 });

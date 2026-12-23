@@ -25739,6 +25739,7 @@ export interface operations {
                 url: string;
               };
             };
+            live_tagged?: string[];
             metric_descriptors?: {
               items: {
                 [key: string]: {

@@ -10,6 +10,7 @@ import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { AppStatement, AppToken } from "../auth/app-token.js";
 import { invalidName } from "./audit-name.js";
+import { keysMayLeave } from "./part-keys.js";
 import {
   APP_TOKEN_LIMIT,
   createRateLimiter,
@@ -309,8 +310,8 @@ export type AppsDeps = {
   authorizer: Authorizer;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
-  /** Reads the person's own name and address, with a deadline. */
-  pool: Pick<Pool, "query">;
+  /** Reads the person's own name and address, and a key column's tags. */
+  pool: Pick<Pool, "query" | "connect">;
   /** Signs with the token issuer's key (auth/app-token.ts). */
   sign: (statement: AppStatement) => Promise<AppToken>;
   /** Counts the tokens a person asks for (appTokenLimiter). */
@@ -409,6 +410,25 @@ export function createApps({
     const { app } = opened;
     if (shown.origin !== app.origin) throw changed("origin");
     const permissions = granted(opened, shown.part);
+    // Asked again at each token: a tab left open holds rows, not the right.
+    const declared =
+      shown.part === undefined ? undefined : app.provides?.[shown.part];
+    if (
+      declared !== undefined &&
+      !(await keysMayLeave({ pool, authorizer }, principal, declared))
+    )
+      throw new ServiceError(
+        403,
+        "forbidden",
+        "What names this part's rows may not leave Metrics Book.",
+        undefined,
+        {
+          field: "part",
+          rule: "A part whose `by` column is tagged is signed for only when its `unmask` lists each tag and you see them in the clear.",
+          suggestion:
+            "List the tag under the part's unmask in apps/<name>.yml, or match the part on a column without it.",
+        },
+      );
     const { rows } = await pool
       .query<{ email: string; name: string }>(
         'select email, name from "user" where id = $1',

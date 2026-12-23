@@ -71,7 +71,7 @@ CORS = {
 @contextmanager
 def serving(
     answer: Callable[[str, str | None], Reply],
-    part: Callable[[str], Reply] | None = None,
+    part: Callable[[str, str | None], Reply] | None = None,
 ) -> Iterator[tuple[str, list[Request]]]:
     """An app at its own port of this machine, and every request it was sent."""
     heard: list[Request] = []
@@ -82,7 +82,7 @@ def serving(
             heard.append((self.command, self.path, sent))
             self.rfile.read(int(sent.get("content-length", 0)))
             status, headers, body = (
-                part(self.command)
+                part(self.command, sent.get("authorization"))
                 if part is not None and self.path == PART
                 else answer(self.path, sent.get("authorization"))
             )
@@ -429,8 +429,10 @@ def test_it_calls_https_or_this_machine_and_never_repeats_a_login(url: str) -> N
     assert "me:word" not in result.output
 
 
-def a_part(preflight: dict[str, str] = CORS, post: int = 401) -> Callable[[str], Reply]:
-    def answer(method: str) -> Reply:
+def a_part(
+    preflight: dict[str, str] = CORS, post: int = 401
+) -> Callable[[str, str | None], Reply]:
+    def answer(method: str, _: str | None) -> Reply:
         return (204, preflight, b"") if method == "OPTIONS" else (post, {}, b"{}")
 
     return answer
@@ -445,11 +447,13 @@ def test_a_part_is_asked_as_a_browser_would_and_with_no_credential(
 
     assert done["refusals"] == []
     asked = [(method, sent) for method, path, sent in heard if path == PART]
-    assert [method for method, _ in asked] == ["OPTIONS", "POST"]
+    # The preflight, a POST with no token, then one with each wrong token.
+    assert [method for method, _ in asked] == ["OPTIONS", *["POST"] * 5]
     for _, sent in asked:
         assert sent["origin"] == STACK
-        assert "authorization" not in sent
         assert "cookie" not in sent
+    carried = ["authorization" in sent for _, sent in asked]
+    assert carried == [False] * 2 + [True] * 4
 
 
 @pytest.mark.parametrize(
@@ -489,4 +493,18 @@ def test_a_part_that_answers_a_post_with_no_token_is_found(
     with serving(an_app(), a_part(post=status)) as (url, _):
         done = verify(url, "--stack", STACK, exit_code=1)
 
-    assert refused(done) == [(code, PART)]
+    assert refused(done) == [(code, PART)] * 5
+
+
+def test_a_part_that_takes_any_bearer_token_is_found(project: Path) -> None:
+    (project / "apps/purchasing.yml").write_text(APP + PROVIDES)
+
+    def careless(method: str, token: str | None) -> Reply:
+        if method == "OPTIONS":
+            return (204, CORS, b"")
+        return (200 if token else 401, {}, b"{}")
+
+    with serving(an_app(), careless) as (url, _):
+        done = verify(url, "--stack", STACK, exit_code=1)
+
+    assert refused(done) == [(codes.APPS_TOKEN_ACCEPTED, PART)] * 4

@@ -174,7 +174,8 @@ const { provides } = metricsBook({ stack, origin });
 return provides(request, "on_order", async ({ person, keys }) => ({ "A-1": { units: 3 } }));
 ```
 
-A live column has no sort, filter or total, and no file holds it: use a feed for
+A live column has no sort, filter or total, and no file holds it: load the data
+with a pipeline, until feeds are served, for
 those. See mb help mixing for when to use which.
 
 ## Build the app
@@ -240,7 +241,8 @@ has the check in Python.
   address and that origin. The option is for that start alone.
 - `mb apps verify purchasing --stack https://metrics.example.com` asks a running app
   for its manifest, its `frame-ancestors` and a 401 to no token and to four wrong ones.
-  Each part under `provides` gets a browser's preflight and a POST with no token.
+  Each part under `provides` gets a browser's preflight and the same: a 401 to no
+  token and to four wrong ones.
   With `--stack`, `frame-ancestors` names that address and no other site.
   Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
   shows that the app checks the signature. The audience and the time of a well signed

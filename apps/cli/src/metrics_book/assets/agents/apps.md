@@ -6,8 +6,9 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
 `mb help apps` has every key, with an example. What is easy to get wrong:
 
 - This version opens an app's screens in the sidebar, gives its page a token, its
-  declared reads, the listed record types and the listed pages. It checks every other
-  contract and does not run it: `mb apps show <name>` marks those "not served yet".
+  declared reads, the listed record types and the listed pages, and shows the columns
+  of `provides` in a page's table (`mb help mixing`). It checks every other contract
+  and does not run it: `mb apps show <name>` marks those "not served yet".
   Do not tell a person that an app works because `mb check` passes: only
   `mb apps verify <name>` asks the app.
 - Start a new app with `mb apps new <name> --starter <folder>` and change what it

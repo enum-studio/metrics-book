@@ -4,15 +4,14 @@
  * here stays in these columns. An app's answer is never kept past the tab's
  * memory, and no token is kept at all.
  */
-import { useQueries, useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
 import { accountQueryReference } from "../../../api/account-reference";
-import { api, read } from "../../../api/client";
-import { drawableOrigin } from "../../../apps/address";
+import { api, ApiError, read } from "../../../api/client";
 import type { Column } from "../../../shell/data-table";
 import { usePageDefinition } from "../records/data";
 import { NoValue } from "../no-value";
-import { askPart } from "./live-ask";
+import { appAddress, askPart, LIVE_MS } from "./live-ask";
 import {
   appOf,
   liveAnswer,
@@ -29,8 +28,60 @@ import {
 /** An answer is asked again after this long. */
 const KEPT_MS = 60_000;
 
+/** Rows that change again this soon are asked about once. */
+const SETTLES_MS = 250;
+
+/**
+ * The tokens in hand, in this tab's memory alone: a part's token lasts a
+ * minute, and the person's allowance is spent by each one signed.
+ */
+const tokens = new Map<string, { token: string; until: number }>();
+
 /** One id for this load of the page, for the app's own log. */
 let visit: string | undefined;
+
+async function tokenFor(
+  part: LivePart,
+  person: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const held = JSON.stringify([person, part.origin, part.app, part.part]);
+  const kept = tokens.get(held);
+  // Ten seconds are left for the app to answer in.
+  if (kept !== undefined && kept.until - LIVE_MS > Date.now())
+    return kept.token;
+  tokens.delete(held);
+  visit ??= crypto.randomUUID();
+  const body = { person, origin: part.origin, visit, part: part.part };
+  const { token, expires_at } = await read(
+    api.POST("/api/v1/apps/{name}/token", {
+      params: { path: { name: part.app } },
+      body,
+      signal,
+    }),
+  );
+  tokens.set(held, { token, until: expires_at * 1000 });
+  return token;
+}
+
+/** The keys once they have stood a moment; the first rows are asked at once. */
+function useSettled(keys: readonly string[]): readonly string[] {
+  const written = JSON.stringify(keys);
+  const [settled, setSettled] = useState(written);
+  useEffect(() => {
+    if (written === settled) return;
+    const timer = setTimeout(
+      () => {
+        setSettled(written);
+      },
+      settled === "[]" ? 0 : SETTLES_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [written, settled]);
+  return JSON.parse(settled) as string[];
+}
 
 async function readPart(
   part: LivePart,
@@ -38,25 +89,15 @@ async function readPart(
   keys: readonly string[],
   signal: AbortSignal,
 ): Promise<LiveRows> {
-  // A token goes to the app's own origin, never ours.
-  if (
-    !drawableOrigin(part.origin, window.location) ||
-    new URL(part.url).origin !== part.origin
-  )
+  // No token is signed for an address this page would not ask.
+  if (!appAddress(part.url, part.origin))
     throw new Error("The app's address is not one a page can ask.");
-  visit ??= crypto.randomUUID();
-  const body = { person, origin: part.origin, visit, part: part.part };
-  const { token } = await read(
-    api.POST("/api/v1/apps/{name}/token", {
-      params: { path: { name: part.app } },
-      body,
-      signal,
-    }),
-  );
+  const token = await tokenFor(part, person, signal);
   const rows = new Map<string, LiveRow>();
   for (const batch of liveBatches(keys)) {
     const answer = await askPart({
       url: part.url,
+      origin: part.origin,
       token,
       contract: part.contract,
       keys: batch,
@@ -124,7 +165,7 @@ export function useLiveColumns({
   const drawn = file || masked ? [] : found;
   const froms = [...new Set(drawn.map(({ ref }) => ref.from))];
   const parts = froms.flatMap((from) => partOf(from) ?? []);
-  const keys = drawn.length === 0 ? [] : liveKeys(rows, keyName);
+  const keys = useSettled(drawn.length === 0 ? [] : liveKeys(rows, keyName));
   const answers = useQueries({
     queries: parts.map((part) => ({
       queryKey: [
@@ -146,6 +187,16 @@ export function useLiveColumns({
       meta: { keep: () => false },
     })),
   });
+
+  // The api refused the token: the page's account of this reader is old.
+  const client = useQueryClient();
+  const stale = answers.some(
+    ({ error }) =>
+      error instanceof ApiError && [403, 404, 409].includes(error.status),
+  );
+  useEffect(() => {
+    if (stale) void client.invalidateQueries({ queryKey: ["pages", "page"] });
+  }, [stale, client]);
 
   const names = drawn.map(({ ref, part, column }) => ({
     name:
@@ -191,7 +242,9 @@ export function useLiveColumns({
           at === saysAt &&
           drawn.findIndex((each) => each.ref.from === ref.from) === index ? (
             <span role="status" data-live-silent>
-              {part.label} isn't answering{" "}
+              {answer.error instanceof ApiError
+                ? answer.error.message
+                : `${part.label} isn't answering`}{" "}
               <button
                 type="button"
                 className="mb-button"
@@ -206,7 +259,7 @@ export function useLiveColumns({
           ) : (
             <NoValue />
           );
-      else if (answer.data === undefined)
+      else if (answer.data === undefined || !keys.includes(key))
         content = (
           <span data-live-loading>
             <span aria-hidden="true">…</span>
@@ -241,16 +294,26 @@ export function useLiveColumns({
   const absent = refs
     .filter((ref) => partOf(ref.from) === undefined)
     .map((ref) => ref.from);
-  const read = answers.filter((answer) => answer.data !== undefined);
+  const read = answers.filter(
+    (answer) => answer.data !== undefined && !answer.isError,
+  );
+  const tagged = absent.filter((from) => page?.live_tagged?.includes(from));
   const lines = file
     ? labels(refs.map((ref) => ref.from)).map((label) =>
         line(label, `Live columns from ${label} are not in this file.`),
       )
     : [
-        ...labels(absent).map((label) =>
+        ...labels(absent.filter((from) => !tagged.includes(from))).map(
+          (label) =>
+            line(
+              `permission ${label}`,
+              `Columns from ${label} are left out: you lack its permission.`,
+            ),
+        ),
+        ...labels(tagged).map((label) =>
           line(
-            `permission ${label}`,
-            `Columns from ${label} are left out: you lack its permission.`,
+            `tagged ${label}`,
+            `Columns from ${label} are left out: what names these rows is tagged.`,
           ),
         ),
         ...(masked ? labels(found.map(({ ref }) => ref.from)) : []).map(

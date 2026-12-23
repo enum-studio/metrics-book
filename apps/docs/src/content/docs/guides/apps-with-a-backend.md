@@ -177,7 +177,7 @@ A page's table takes a column after its own. Its `rows` is the part's `by`:
       - {from: purchasing.on_order, column: units}
 ```
 
-The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. Give the data back as a feed for those. A table with `draw`, `code` or `splits` takes none.
+The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. Load the data with a pipeline for those, until feeds are served. A table with `draw` or a list of `rows` takes none.
 
 The app answers its path with `provides` of `@metrics-book/app/server`, which handles the browser's preflight, the headers that let your Metrics Book's origin alone read the answer, and the token:
 
@@ -330,7 +330,7 @@ It calls the app from your machine, holds no secret and changes nothing. It chec
 - The manifest names the same permissions, operations and feeds as `apps/purchasing.yml`.
 - The page names your Metrics Book in `frame-ancestors`, and no other site.
 - `protected` answers 401 without a token, and to four tokens it must refuse: one signed with another key, one not signed, one for another app and an expired one.
-- Each part under `provides` answers a browser's preflight for your Metrics Book alone, with no credentials, and 401 to a `POST` with no token.
+- Each part under `provides` answers a browser's preflight for your Metrics Book alone, with no credentials, and 401 to a `POST` with no token or a wrong one.
 
 Your Metrics Book signs none of the four, so a pass proves that the app checks the signature. Test the audience and the time of a well signed token with `vectors.json`, as the starter does. An app has one minute for all of its answers.
 
