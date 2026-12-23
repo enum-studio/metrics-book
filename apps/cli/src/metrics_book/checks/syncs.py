@@ -30,6 +30,7 @@ from metrics_book.project import (
 )
 from metrics_book.project.codeowners import (
     CODEOWNERS_PATHS,
+    WHEN_PRESENT,
     compare_ownership,
     git,
     read_ownership,
@@ -624,7 +625,16 @@ def check_build_root(
             raise _package_lock_error("uncommitted")
         base = git(root, "rev-parse", "HEAD^1").decode().strip()
         trusted = frozenset(read_ownership(root, revision=base).owners_for("syncs.yml"))
-        compare_ownership(root, base, "HEAD", trusted)
+        _, head = compare_ownership(root, base, "HEAD", trusted)
+        # The build copies the folder on disk, which HEAD may not hold.
+        head.require_data_owners(
+            trusted,
+            tuple(
+                each
+                for each in WHEN_PRESENT
+                if os.path.lexists(root / each.removesuffix("/"))
+            ),
+        )
         if any(sync.owner.lower() not in trusted for sync in syncs):
             raise refuse(
                 codes.SYNC_REVIEW_REQUIRED,

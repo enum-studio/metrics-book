@@ -12,6 +12,7 @@ import {
   inspectSyncReview,
   MAX_REVIEWED_MERGES,
 } from "./sync-review.js";
+import definitionPaths from "./definition-paths.json" with { type: "json" };
 import { definitionDigest } from "./definition-digest.js";
 let host: Awaited<ReturnType<typeof reviewHost>>;
 beforeAll(async () => {
@@ -353,6 +354,104 @@ it("allows a symlink outside covered paths", async () => {
       })
     ).verified,
   ).toBe(true);
+});
+
+const PATHS_WITHOUT_APPS = [
+  ...definitionPaths.files,
+  ...definitionPaths.directories
+    .filter((path) => !["apps", "handlers"].includes(path))
+    .map((path) => `${path}/`),
+  ".github/CODEOWNERS",
+  "CODEOWNERS",
+  "docs/CODEOWNERS",
+]
+  .map((path) => `/${path} @owner\n`)
+  .join("");
+const TIP_TREE = "e".repeat(40);
+const PARENT_TREE = "f".repeat(40);
+const blob = (path: string) => ({
+  path,
+  mode: "100644",
+  type: "blob",
+  sha: "d".repeat(40),
+});
+/** The same CODEOWNERS on both sides, and a folder in the trees named by `held`. */
+function inspectFolder(
+  owners: string,
+  held: string[],
+  entry: { path: string; mode: string; type: string; sha: string },
+) {
+  owned(BASE_SHA, owners);
+  owned(SHA, owners);
+  const treeOf = (sha: string) =>
+    held.includes(sha) ? [blob("syncs.yml"), entry] : [blob("syncs.yml")];
+  for (const sha of [TIP_TREE, PARENT_TREE])
+    host.replies.set(`/git/trees/${sha}?recursive=1`, {
+      body: { sha, truncated: false, tree: treeOf(sha) },
+    });
+  return inspect({
+    ...host.deployment,
+    ownership_digest: createHash("sha256").update(owners).digest("hex"),
+    definition_digest: definitionDigest(treeOf(TIP_TREE)),
+  });
+}
+
+it("asks no owner for apps and handlers that no reviewed commit holds", async () => {
+  expect(definitionPaths.owners_when_present).toEqual(["apps", "handlers"]);
+  expect(
+    (await inspectFolder(PATHS_WITHOUT_APPS, [], blob("unused"))).verified,
+  ).toBe(true);
+});
+
+it.each(
+  ["apps", "handlers"].flatMap((folder) => [
+    { folder, side: "merged", held: [TIP_TREE] },
+    { folder, side: "parent", held: [PARENT_TREE] },
+    { folder, side: "both", held: [TIP_TREE, PARENT_TREE] },
+  ]),
+)(
+  "refuses $folder without an owner when the $side tree holds it",
+  async ({ folder, held }) => {
+    const entry = blob(`${folder}/note.md`);
+    expect(
+      (await inspectFolder(PATHS_WITHOUT_APPS, held, entry)).verified,
+    ).toBe(false);
+    const stranger = `${PATHS_WITHOUT_APPS}/${folder}/ @attacker\n`;
+    expect((await inspectFolder(stranger, held, entry)).verified).toBe(false);
+    const own = `${PATHS_WITHOUT_APPS}/${folder}/ @owner\n`;
+    expect((await inspectFolder(own, held, entry)).verified).toBe(true);
+  },
+);
+
+it.each(["apps", "handlers"])(
+  "refuses a link or a submodule in the parent tree at %s",
+  async (path) => {
+    for (const [mode, type] of [
+      ["120000", "blob"],
+      ["160000", "commit"],
+    ] as const)
+      expect(
+        (
+          await inspectFolder(PATHS_WITHOUT_APPS, [PARENT_TREE], {
+            path,
+            mode,
+            type,
+            sha: BASE_SHA,
+          })
+        ).verified,
+      ).toBe(false);
+  },
+);
+
+it("refuses every other path without an owner, whether or not it is in a tree", async () => {
+  const lines = PATHS_WITHOUT_APPS.trimEnd().split("\n");
+  for (const line of lines) {
+    const others = lines.filter((each) => each !== line).join("\n") + "\n";
+    expect(
+      (await inspectFolder(others, [], blob("unused"))).verified,
+      line,
+    ).toBe(false);
+  }
 });
 
 it("refuses a submodule at a CODEOWNERS location", async () => {

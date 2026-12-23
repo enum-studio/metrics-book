@@ -14,8 +14,10 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project.codeowners import (
     CODEOWNERS_PATHS,
     REVIEW_PATHS,
+    WHEN_PRESENT,
     Ownership,
     compare_ownership,
+    parse_ownership,
     read_ownership,
 )
 
@@ -221,6 +223,8 @@ def test_invalid_overrides_refuse(
     with pytest.raises(RefusalError) as caught:
         if kind == "coverage":
             pattern = path + "future/deep.py" if path.endswith("/") else path
+            if path in WHEN_PRESENT:
+                write(tmp_path, path + "held.yml", "")
             result = committed(tmp_path, f"* @example/data\n/{pattern} {owners}\n")
             result.require_data_owners(OWNERS)
         elif kind == "link":
@@ -482,3 +486,96 @@ def test_non_utf8_tree_name_refuses(tmp_path: Path) -> None:
     assert refusal.code == codes.CODEOWNERS_ENCODING
     assert refusal.field == "tree:0"
     assert refusal.value == "\ufffd"
+
+
+UNOWNED = "".join(
+    f"/{path} @example/data\n" for path in REVIEW_PATHS if path not in WHEN_PRESENT
+)
+
+
+def test_only_apps_and_handlers_may_go_without_an_owner(tmp_path: Path) -> None:
+    assert WHEN_PRESENT == ("apps/", "handlers/")
+    committed(tmp_path, UNOWNED).require_data_owners(OWNERS)
+    for path in REVIEW_PATHS:
+        if path in WHEN_PRESENT:
+            continue
+        source = "".join(
+            line
+            for line in UNOWNED.splitlines(keepends=True)
+            if line != f"/{path} @example/data\n"
+        )
+        with pytest.raises(RefusalError) as caught:
+            committed(tmp_path, source).require_data_owners(OWNERS)
+        assert caught.value.refusals[0].code == codes.CODEOWNERS_COVERAGE
+        assert caught.value.refusals[0].value == path
+
+
+@pytest.mark.parametrize("folder", WHEN_PRESENT)
+@pytest.mark.parametrize("entry", ["file", "hidden", "name", "link", "submodule"])
+def test_any_entry_of_the_folder_in_the_commit_needs_an_owner(
+    tmp_path: Path, folder: str, entry: str
+) -> None:
+    name = folder.removesuffix("/")
+    first = committed(tmp_path, UNOWNED)
+    if entry == "file":
+        write(tmp_path, folder + "deep/x.txt", "")
+    elif entry == "hidden":
+        write(tmp_path, folder + ".gitkeep", "")
+    elif entry == "name":
+        write(tmp_path, name, "")
+    elif entry == "link":
+        (tmp_path / name).symlink_to("jobs")
+    else:
+        mode = f"160000,{first.revision},{name}"
+        git(tmp_path, "update-index", "--add", "--cacheinfo", mode)
+        git(tmp_path, "commit", "-qm", "Add a submodule")
+    if entry != "submodule":
+        commit(tmp_path)
+    with pytest.raises(RefusalError) as caught:
+        read_ownership(tmp_path).require_data_owners(OWNERS)
+    assert caught.value.refusals[0].code in (
+        codes.CODEOWNERS_COVERAGE,
+        codes.CODEOWNERS_UNSAFE,
+    )
+    assert caught.value.refusals[0].value == folder
+    # The commit before the folder is still judged by its own tree.
+    read_ownership(tmp_path, revision=first.revision).require_data_owners(OWNERS)
+
+
+@pytest.mark.parametrize("folder", WHEN_PRESENT)
+def test_each_commit_is_judged_by_its_own_tree(tmp_path: Path, folder: str) -> None:
+    write(tmp_path, folder + "held.yml", "")
+    held = committed(tmp_path, UNOWNED).revision
+    git(tmp_path, "rm", "-q", folder + "held.yml")
+    lacking = commit(tmp_path)
+    for base, proposed in ((held, lacking), (lacking, held)):
+        with pytest.raises(RefusalError) as caught:
+            compare_ownership(tmp_path, base, proposed, OWNERS)
+        assert caught.value.refusals[0].value == folder
+    write(tmp_path, folder + "held.yml", "")
+    owned = committed(tmp_path, UNOWNED + f"/{folder} @example/data\n").revision
+    compare_ownership(tmp_path, lacking, owned, OWNERS)
+    stranger = committed(tmp_path, UNOWNED + f"/{folder} @intruder\n").revision
+    with pytest.raises(RefusalError):
+        compare_ownership(tmp_path, lacking, stranger, OWNERS)
+
+
+def test_the_working_tree_never_decides_what_a_commit_holds(tmp_path: Path) -> None:
+    write(tmp_path, "apps/held.yml", "")
+    committed(tmp_path, UNOWNED)
+    (tmp_path / "apps/held.yml").unlink()
+    with pytest.raises(RefusalError):
+        read_ownership(tmp_path).require_data_owners(OWNERS)
+
+
+@pytest.mark.parametrize("folder", WHEN_PRESENT)
+def test_a_named_path_and_a_file_without_a_commit_stay_strict(
+    tmp_path: Path, folder: str
+) -> None:
+    with pytest.raises(RefusalError):
+        committed(tmp_path, UNOWNED).require_data_owners(OWNERS, (folder,))
+    other = next(each for each in WHEN_PRESENT if each != folder)
+    source = f"{UNOWNED}/{other} @example/data\n".encode()
+    with pytest.raises(RefusalError) as caught:
+        parse_ownership(source, "CODEOWNERS").require_data_owners(OWNERS)
+    assert caught.value.refusals[0].value == folder

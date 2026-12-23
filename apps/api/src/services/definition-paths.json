@@ -16,6 +16,7 @@
     "alerts",
     "goals"
   ],
+  "owners_when_present": ["apps", "handlers"],
   "excluded_paths": [
     "transform/target",
     "transform/dbt_packages",

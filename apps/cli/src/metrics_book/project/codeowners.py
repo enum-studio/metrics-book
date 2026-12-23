@@ -9,7 +9,7 @@ import hashlib
 import os
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from metrics_book import definition_digest
@@ -21,6 +21,11 @@ REVIEW_PATHS = (
     *definition_digest.FILES,
     *(f"{name}/" for name in definition_digest.DIRECTORIES),
     *CODEOWNERS_PATHS,
+)
+# Owned only by a commit that holds them. A project older than these folders
+# keeps the CODEOWNERS its activation recorded; every other path is unconditional.
+WHEN_PRESENT = tuple(
+    f"{name}/" for name in definition_digest.PATHS["owners_when_present"]
 )
 MAX_BYTES = 3_000_000
 IDENTITY = re.compile(
@@ -78,6 +83,9 @@ class Ownership:
     revision: str
     rules: tuple[OwnershipRule, ...]
     unsafe_paths: tuple[str, ...] = field(repr=False)
+    # Of WHEN_PRESENT, those this commit's own tree lacks. Empty without a commit,
+    # so ownership read from a working file is held to every path.
+    absent_paths: tuple[str, ...] = ()
 
     def owners_for(self, path: str) -> tuple[str, ...]:
         """Resolve an existing or future relative path with last-match exclusions."""
@@ -112,9 +120,17 @@ class Ownership:
         return name
 
     def require_data_owners(
-        self, data_owners: frozenset[str], paths: tuple[str, ...] = REVIEW_PATHS
+        self, data_owners: frozenset[str], paths: tuple[str, ...] | None = None
     ) -> None:
-        """Prove blanket future coverage; ambiguous override intersections refuse."""
+        """Prove blanket future coverage; ambiguous override intersections refuse.
+
+        Without paths: every review path, less the ones this commit lacks. A path
+        named by the caller is always required.
+        """
+        if paths is None:
+            paths = tuple(
+                each for each in REVIEW_PATHS if each not in self.absent_paths
+            )
         trusted = {owner.lower() for owner in data_owners}
         for path in paths:
             name = self._safe(path)
@@ -216,8 +232,15 @@ def read_ownership(
         if size >= MAX_BYTES:
             raise _error(codes.CODEOWNERS_SIZE, size, f"{location}:0")
         content = git(root, "cat-file", "blob", identifier)
-        return parse_ownership(
-            content, location, revision=revision, unsafe_paths=unsafe
+        # A file, link or submodule of the folder's own name counts as the folder.
+        absent = tuple(
+            folder
+            for folder in WHEN_PRESENT
+            if not any((name + "/").startswith(folder) for name in entries)
+        )
+        return replace(
+            parse_ownership(content, location, revision=revision, unsafe_paths=unsafe),
+            absent_paths=absent,
         )
     raise _error(codes.CODEOWNERS_MISSING, "absent")
 
