@@ -722,8 +722,10 @@ across a two-way relationship. The field reaches the metric when it reaches one
 of those models. `of_all` and `exclude_grains` remove the fields they name
 unless they keep filters; `with_relationships` switches the joins it names, on
 or off. A field a `where` condition compares adds no model. A call or a metric in
-the condition, such as `max(dates.day)`, reads rows of its own: a filter that
-reaches only those is left undecided. The rule never sees the query's
+the condition, such as `max(dates.day)`, reads rows of its own, and so does a
+bare model, as in `orders | group(dates.day) | select(...)`. A filter that
+reaches only such rows, on the metric's joins or on the dataset's, is left
+undecided. The rule never sees the query's
 literal, so it needs no special case for another value or an `or`. It executes
 no SQL, compares no numbers and reads no warehouse.
 
@@ -765,8 +767,11 @@ states, written by an older runner, counts each join as on.
 
 anfra 0.28.0 works the days a filter selects out once per query. Where a dataset
 has such a join and metrics in one query switch different joins, a metric can
-read days a filter chose for the one beside it. So `filter_not_applied` is not
-said there; the answer carries `warnings_not_checked`. `breakdown_not_applied`
+read days a filter chose for the one beside it (`mayShareDays`). So
+`filter_not_applied` is not said there of a filter that reaches another metric
+of the query; the answer carries `warnings_not_checked`. A page's note on the
+figures a filter misses follows the same rule over all the page's metrics of a
+dataset. `breakdown_not_applied`
 is still said, since it also rests on the values the answer holds. This stops
 being right when anfra keeps the days of two such metrics apart.
 

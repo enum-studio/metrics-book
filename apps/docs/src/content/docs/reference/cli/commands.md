@@ -70,7 +70,9 @@ with two or more fields is not checked. A filter clause is checked only when it
 names one distinct field: use separate comma clauses or same-field `and`.
 Multi-field `and` and `or`, structured aggregate filters and multiple explores
 are not checked. A metric definition the api cannot read, such as `keep_grains` or
-`of_all` of a whole model, and a field near a `many_to_many` join are not checked. An
+`of_all` of a whole model, is not checked. Nor is a field that could reach the metric
+only through a `many_to_many` join, or one that reaches another metric of the query
+where such a join is in the dataset and the two switch different joins. An
 empty catalog read is not checked. Missing dependency definitions,
 `dimensionalize` and relationships overridden inside a metric also leave those
 path or breakdown checks undecided. Queries over 64 KiB are not checked either.

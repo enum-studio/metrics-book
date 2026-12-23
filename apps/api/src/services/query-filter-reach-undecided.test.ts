@@ -6,7 +6,12 @@ import type {
 } from "./catalog-shapes.js";
 import type { JoinState } from "./dataset-joins.js";
 import { expectLinearCost } from "../../test/linear-cost.js";
-import { filterReaches, metricLeaves, picksDays } from "./query.js";
+import {
+  filterReaches,
+  mayShareDays,
+  metricLeaves,
+  picksDays,
+} from "./query.js";
 
 // filterReaches answers undefined, which settles as warnings_not_checked,
 // wherever its reading of a definition could differ from anfra's compile.
@@ -275,6 +280,70 @@ describe("a metric that switches its joins", () => {
         { ...inForce, active: false } as UncataloguedJoinState,
       ]),
     ).toBeUndefined();
+  });
+
+  it.each([
+    // The rows of a bare model decide what is listed, so a filter on them counts.
+    [
+      "a model whose rows are grouped",
+      "orders | group(dates.month) | select(c: returns.cost) | sum(c)",
+      "orders.channel",
+    ],
+    ["a model in a count", "returns.cost + count(orders)", "orders.channel"],
+    [
+      "a model in a condition",
+      "returns.cost | where(returns.cost > count(orders))",
+      "orders.channel",
+    ],
+    // Whether the pipe after it governs a condition is not modelled.
+    [
+      "a condition under joins switched later",
+      `returns.cost | where(returns.reason == max(orders.date_id)) | ${off}`,
+      "dates.month",
+    ],
+    [
+      "a condition under a later of_all",
+      "returns.cost | where(returns.reason == max(orders.date_id)) | of_all(orders.channel)",
+      "orders.channel",
+    ],
+    [
+      "a field with a space at its dot",
+      "count(orders . date_id) + returns.cost",
+      "orders.channel",
+    ],
+    [
+      "a one-to-one sign for a many-to-one join",
+      "orders.amount | with_relationships(relationship(orders.date_id - dates.date_id, false))",
+      "dates.month",
+    ],
+  ])("claims no missed filter for %s", (_, definition, filter) => {
+    expect(says(definition, filter, [])).toBeUndefined();
+  });
+
+  it("does not trust an exclusion beside an open range join", () => {
+    const without = "count(rates.rate) | of_all(dates.month)";
+    expect(says(without, "dates.month", [])).toBe(false);
+    expect(says(without, "dates.month")).toBeUndefined();
+  });
+
+  it("tells metrics that may share a filter's days", () => {
+    const metrics = {
+      plain: "orders.amount",
+      other: "returns.cost",
+      switched: `orders.amount | ${off}`,
+      both: `orders.amount | with_relationships(relationship(${RETURNED}, true, 'two_way'))`,
+      without: "orders.amount | of_all(dates.month)",
+      unread: "orders.amount | keep_grains(orders.channel)",
+    };
+    const share = (names: (keyof typeof metrics)[], open = states) =>
+      mayShareDays(shown(metrics), joins, names, open);
+    expect(share(["plain", "other"])).toBe(false);
+    expect(share(["switched"])).toBe(false);
+    for (const each of ["switched", "both", "without", "unread"] as const) {
+      expect(share(["plain", each]), each).toBe(true);
+      // Without a range join anfra keeps them apart.
+      expect(share(["plain", each], []), each).toBe(false);
+    }
   });
 
   it("claims nothing for rows read only to pick a condition's value", () => {
