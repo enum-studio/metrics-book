@@ -59,6 +59,8 @@ REFUSALS = [
     ("connections test crm", 2, NOT_A_PROJECT),
     ("apps list", 2, NOT_A_PROJECT),
     ("apps show purchasing", 2, NOT_A_PROJECT),
+    ("apps new purchasing", 2, NOT_A_PROJECT),
+    ("apps verify purchasing", 2, NOT_A_PROJECT),
     ("python-packages-lock", 2, NOT_A_PROJECT),
     ("upgrade 9.8.7", 2, NOT_A_PROJECT),
     ("dev up", 2, NOT_A_PROJECT),

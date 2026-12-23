@@ -20,6 +20,7 @@ stack/monitoring/host_metrics.py    @mbrummerstedt
 stack/monitoring/host_metrics.service @mbrummerstedt
 stack/monitoring/host_metrics.timer @mbrummerstedt
 
+packages/app/                        @mbrummerstedt
 apps/api/src/spa/                    @mbrummerstedt
 apps/web/src/reports/                @mbrummerstedt
 apps/api/src/auth/                   @mbrummerstedt

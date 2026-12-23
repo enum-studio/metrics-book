@@ -22,8 +22,10 @@ security review of the design. Built so far: the project side of step B1 without
 which is the file, its checks, policies and catalog, and `mb apps list` and `show`
 ([decisions](../decisions/apps.md)); and of B2 the token, the frame and the bridge with
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
-opens in the web app. Not built of B2: `/brand/app.css`, the development address and the
-table of visits.
+opens in the web app. Not built of B2: `/brand/app.css` and the table of visits. Of B3:
+`@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
+and `mb dev up --app`. Not built of B3: `mb apps try` and `preview`, and the SDK's session
+for an app that has its own (D3).
 
 ## The design on one page
 
