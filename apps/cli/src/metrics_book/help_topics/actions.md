@@ -256,8 +256,8 @@ take the last of it. What waits, what is being sent, what was done and what read
 counts. What was refused or surely failed does not, and neither does a dry run. While a press is
 being decided it counts too, so another at that moment may be refused because of one that is then
 refused itself: try again. With `per: everyone` anybody who may run the action can cause that, and
-can work out the shared sum: a dry run is decided with the total in it, so trying amounts finds
-how much is left.
+can work out the shared sum: `mb actions show` says how much is left of a plain limit, and a dry
+run is decided with the total in it, so trying amounts finds it too.
 
 An action with `does: read` whose read failed, because the answer was lost, too large or not the
 declared result, does not count toward a `count` total, though the service may have been asked.
@@ -385,15 +385,16 @@ mb actions show refund --entity-key 1001 --json
 ```
 
 It asks `GET /api/v1/actions/refund?entity_key=1001` with your own sign-in and prints one line,
-such as "amount at most 1,000 EUR; more rules apply". It runs nothing, and the read of the row
-and the question are audited.
+such as "amount at most 1,000 EUR; 800 EUR left of refunded within 1d". It runs nothing and holds
+nothing of a total, and the read of the row and the question are audited.
 
 | In the answer (`data`) | What it says |
 |---|---|
-| `allowed` | `false` where no value could pass: you cannot do this, or not on this row |
-| `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>` or `row.<column>` |
+| `allowed` | `false` where no value could pass: you cannot do this, or not on this row, or nothing is left of a total |
+| `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>`, `row.<column>` or `totals.<name>`, a running total with the press in it |
 | `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
-| `fields` | each number with a most: `per_press` with its `unit`. `left` is for a running total, and always `null` today |
+| `fields` | each number with a most, with its `unit`: `per_press`, `left` and which of the two is `tighter`. `left` is `{total, op, value, within}`: what the running total over it still takes now, the least where several do |
+| `presses_left` | how many more times you may run it, where a total has `count: true`; else `null` |
 | `text` | the same in one line |
 
 - **It is read from the policy, with nothing written a second time.** A number is given only
@@ -401,6 +402,12 @@ and the question are audited.
   loosest of several upper bounds joined by `||`. A field that also stands in a `!`, a function or
   a choice with a column gets no number. Write a limit as `R.attr.fields.amount <= 1000.0` or
   against an assigned number, and it can be shown.
+- **A total is shown too**, where the policy compares it plainly: `R.attr.totals.refunded <= 5000.0`.
+  What is left is read now, for you or, with `per: everyone`, for all together, and in the unit of
+  the row. It is not held for you: somebody else may take it before you press. A total in a choice
+  with a column or in a function gives no number, and neither does the field it sums.
+- **Nothing left is `allowed: false`:** no press left of a `count`, or less left of a `sum` than the
+  field's `min`. A field that may be 0 still passes at 0.
 - **It is a help.** The press asks the policy again with the real values.
 - **It is for you and your door.** A policy that reads `P.attr.asked_via` may give another limit in
   the browser than here.

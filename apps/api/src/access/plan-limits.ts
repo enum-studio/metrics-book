@@ -5,9 +5,9 @@ import type { AttributeValue, Plan } from "./authorize.js";
 export const LIMIT_OPS = ["<", "<=", ">", ">=", "==", "!=", "in"] as const;
 type Scalar = string | number | boolean;
 
-/** One condition that must hold: a typed field or a column against a value. */
+/** One condition that must hold: a typed field, a column or a total against a value. */
 export type PlainLimit = {
-  /** `fields.<name>` or `row.<column>`. */
+  /** `fields.<name>`, `row.<column>` or `totals.<name>`. */
   subject: string;
   op: (typeof LIMIT_OPS)[number];
   value: Scalar | Scalar[];
@@ -29,7 +29,7 @@ export const UNREAD: PlanReading = { allowed: true, limits: [], more: true };
 
 /** Every name a whole subject has in a plan, and nothing shorter or longer. */
 const SUBJECT =
-  /^(?:request\.resource|R)\.attr\.((?:fields|row)\.[A-Za-z_]\w*)$/u;
+  /^(?:request\.resource|R)\.attr\.((?:fields|row|totals)\.[A-Za-z_]\w*)$/u;
 
 const COMPARISONS = {
   lt: "<",
@@ -97,11 +97,12 @@ function plain(node: PlanExpressionOperand): PlainLimit | undefined {
   return { subject, op, value };
 }
 
-const isUpper = ({ op }: PlainLimit) => op === "<" || op === "<=";
+/** Whether the limit is a most. */
+export const isUpper = ({ op }: PlainLimit) => op === "<" || op === "<=";
 const isLower = ({ op }: PlainLimit) => op === ">" || op === ">=";
 
 /** Whether bound a lets through less than b, both of one direction. */
-function tighter(a: PlainLimit, b: PlainLimit): boolean {
+export function tighter(a: PlainLimit, b: PlainLimit): boolean {
   if (a.value === b.value) return !a.op.endsWith("=") && b.op.endsWith("=");
   return isUpper(a) ? a.value < b.value : a.value > b.value;
 }
@@ -149,8 +150,14 @@ function names(node: PlanExpressionOperand): string[] {
  * Any other name left open says nothing of any subject. A value of the person
  * is known unless they lack it, and then no press passes. What a write to a
  * record does (`does`) may choose between two limits.
+ *
+ * A total and the field it sums (`sums`) limit the same press, so one that is not
+ * read leaves neither a number. Only a most of a total is read.
  */
-export function readPlan(plan: Plan): PlanReading {
+export function readPlan(
+  plan: Plan,
+  sums: ReadonlyMap<string, string> = new Map(),
+): PlanReading {
   if (plan.kind === "denied") return DENIED;
   if (plan.kind !== "conditional") return NO_LIMIT;
   const read: PlainLimit[] = [];
@@ -160,7 +167,11 @@ export function readPlan(plan: Plan): PlanReading {
     if ("value" in node && node.value === true) continue;
     if ("value" in node && node.value === false) return DENIED;
     const limit = plain(node) ?? loosest(node);
-    if (limit !== undefined) read.push(limit);
+    if (
+      limit !== undefined &&
+      (isUpper(limit) || !limit.subject.startsWith("totals."))
+    )
+      read.push(limit);
     else {
       more = true;
       unread.push(...names(node));
@@ -168,6 +179,11 @@ export function readPlan(plan: Plan): PlanReading {
   }
   const hidden = new Set(unread.map((name) => SUBJECT.exec(name)?.[1]));
   if (hidden.has(undefined)) return UNREAD;
+  const pairs = [...sums].map(
+    ([total, field]) => [`totals.${total}`, `fields.${field}`] as const,
+  );
+  for (const [total, field] of pairs) if (hidden.has(total)) hidden.add(field);
+  for (const [total, field] of pairs) if (hidden.has(field)) hidden.add(total);
   const limits = settled(read.filter(({ subject }) => !hidden.has(subject)));
   return limits === null ? DENIED : { allowed: true, limits, more };
 }
@@ -234,6 +250,10 @@ function settledOne(own: readonly PlainLimit[]): PlainLimit[] | null {
     ...not.filter(({ value }) => bounds.every((each) => passes(value, each))),
   ];
 }
+
+/** Whether some value of each subject passes every one of its limits. */
+export const leaveSomething = (limits: readonly PlainLimit[]): boolean =>
+  settled(limits) !== null;
 
 /** What is left of limits that must all hold; null where no value is left. */
 function settled(all: readonly PlainLimit[]): PlainLimit[] | null {

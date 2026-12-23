@@ -297,6 +297,8 @@ asks after:
   the press read it, and a send is asked about again in the unit it was pressed in. A count has none.
 - **A press counts once.** Its id finds its reservation again, for the same amount and unit only.
   A record has no such id, so each write counts.
+- **What is left is shown by the same function** that counts (`action_total_used`), less from the cap that
+  Cerbos' plan leaves. It reserves nothing, so it is true when it is read and may be gone at the press.
 - **A total that cannot be read is an error, never 0,** and a send without a part in one is refused.
 
 `action_total` is in the backup with its rows. After a restore a total lacks what was pressed

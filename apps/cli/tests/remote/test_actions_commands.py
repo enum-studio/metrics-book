@@ -391,8 +391,19 @@ LIMITS = {
         {"subject": "fields.amount", "op": "<=", "value": 1000, "unit": "EUR"},
     ],
     "more_rules": True,
-    "fields": [],
-    "text": "amount at most 1,000 EUR; \x1b[31mmore rules apply",
+    "fields": [
+        {
+            "name": "amount",
+            "unit": "EUR",
+            "unit_column": None,
+            "per_press": {"op": "<=", "value": 1000},
+            "left": {"total": "refunded", "op": "<=", "value": 800, "within": "1d"},
+            "tighter": "left",
+        }
+    ],
+    "presses_left": None,
+    "text": "amount at most 1,000 EUR; 800 EUR left of refunded within 1d; "
+    "\x1b[31mmore rules apply",
 }
 
 
@@ -416,7 +427,10 @@ def test_show_prints_what_the_api_says_you_may_do(
     shown = CliRunner().invoke(app, given)
     assert shown.exit_code == 0
     # Whatever a row holds, it cannot steer the terminal.
-    assert shown.stdout == "amount at most 1,000 EUR; [31mmore rules apply\n"
+    assert shown.stdout == (
+        "amount at most 1,000 EUR; 800 EUR left of refunded within 1d; "
+        "[31mmore rules apply\n"
+    )
     document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
     assert document["data"] == LIMITS
     request = {"path_parameters": {"name": "refund"}}

@@ -27,6 +27,7 @@ import {
 } from "./action-row-scope.js";
 import {
   type ActionLimits,
+  capsOf,
   limitsAnswer,
   limitsOf,
 } from "./action-limits-shown.js";
@@ -36,7 +37,7 @@ import {
   type QueryService,
   ServiceError,
 } from "./query.js";
-import type { CountedTotals } from "./action-totals.js";
+import { type CountedTotals, leftInTotals } from "./action-totals.js";
 import { recordDatasets } from "./records.js";
 
 /** What of a request the decision reads: the row it names, and what was typed. */
@@ -555,17 +556,25 @@ export function createActionDecision({
           named &&
           units !== null &&
           columns.every((each) => known.has(each.split(".")[1] ?? ""));
-        const reading = await limitsOf(authorizer, action, question, {
-          rowKnown: whole,
-          rowMissing: named && !whole,
-        });
+        const reading = heldWithin(
+          principal,
+          action,
+          await limitsOf(authorizer, action, question, {
+            rowKnown: whole,
+            rowMissing: named && !whole,
+          }),
+        );
+        // Last, so nobody learns of a sum who may not learn of the action. Where
+        // no row is named, a fixed unit is known and one from the row is not.
+        const counted = whole ? units : null;
+        const left = await leftInTotals(
+          pool,
+          principal,
+          action,
+          capsOf(action, reading, counted),
+        );
         return {
-          answer: limitsAnswer(
-            action,
-            heldWithin(principal, action, reading),
-            whole ? units : null,
-            named,
-          ),
+          answer: limitsAnswer(action, reading, counted, named, left),
           submitted: submittedOf(action, policy),
         };
       } catch (cause) {

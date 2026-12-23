@@ -208,6 +208,41 @@ export function holdTotals(
 }
 export type TotalHold = ReturnType<typeof holdTotals>;
 
+/** The most a total may reach, and the unit it is asked in: empty for a count. */
+export type Cap = { most: number; unit: string };
+
+/**
+ * What each capped total leaves this caller now, by its name: the cap less what
+ * counts in its unit, as exact decimals. It may be below 0 where a limit was
+ * lowered. It reserves nothing and holds nothing for the press that follows.
+ */
+export async function leftInTotals(
+  pool: Pick<Pool, "query">,
+  principal: Principal,
+  action: CatalogAction,
+  caps: ReadonlyMap<string, Cap>,
+): Promise<Map<string, number>> {
+  const asked = spans(action).flatMap((span) => {
+    const cap = caps.get(span.name);
+    return cap === undefined
+      ? []
+      : [{ ...span, unit: cap.unit, cap: String(cap.most) }];
+  });
+  if (asked.length === 0) return new Map();
+  const { rows } = await pool.query<{ total: string; remains: string }>(
+    `select a.name as total,
+        (a.cap::numeric-public.action_total_used($1,a.name,a.unit,$2,$3,a.only_person,a.seconds))::text as remains
+      from jsonb_to_recordset($4::jsonb) as a(name text,unit text,only_person boolean,seconds integer,cap text)`,
+    [action.name, principal.kind, principal.id, JSON.stringify(asked)],
+  );
+  const left = new Map(
+    rows.map(({ total, remains }) => [total, Number(remains)]),
+  );
+  if (asked.some(({ name }) => !Number.isFinite(left.get(name))))
+    throw new Error("a total could not be read");
+  return left;
+}
+
 /**
  * The totals of a send that waits, as it stands in them now. One it has no
  * reservation for, such as a total added since it was pressed, refuses it. Each is

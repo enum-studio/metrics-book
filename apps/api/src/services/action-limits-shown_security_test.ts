@@ -14,10 +14,12 @@ import {
 } from "../access/authorize.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
-import { limitsAnswer, limitsOf } from "./action-limits-shown.js";
+import { capsOf, limitsAnswer, limitsOf } from "./action-limits-shown.js";
 
 const AMOUNT = "R.attr.fields.amount";
 const DANISH = 'R.attr.row.country == "DK"';
+const SUM = "R.attr.totals.refunded";
+const TIMES = "R.attr.totals.times";
 type Rule = { when: string[]; effect?: "DENY"; role?: string };
 /** Each rule's conditions must all hold. */
 const POLICIES: Record<string, Rule[]> = {
@@ -71,6 +73,18 @@ const POLICIES: Record<string, Rule[]> = {
   by_kind: [
     { when: ['R.attr.does == "update"', `${AMOUNT} <= 200.0`] },
     { when: ['R.attr.does == "create"', `${AMOUNT} <= 1000.0`] },
+  ],
+  sum: [{ when: [`${AMOUNT} <= 1000.0`, `${SUM} <= 5000.0`] }],
+  sum_under: [{ when: [`${SUM} < 5000.0`] }],
+  sum_own: [{ when: [`${SUM} <= P.attr.daily`] }],
+  sum_per_role: [
+    { when: [`${SUM} <= 500.0`] },
+    { when: [`${SUM} <= 5000.0`], role: "lead" },
+  ],
+  count: [{ when: [`${TIMES} <= 3.0`] }],
+  sum_or: [{ when: [`${AMOUNT} <= 1000.0`, `${SUM} <= 5000.0 || ${DANISH}`] }],
+  sum_function: [
+    { when: [`${AMOUNT} <= 1000.0`, `double(int(${SUM})) <= 5000.0`] },
   ],
   update_only: [{ when: ['R.attr.does == "update"', `${AMOUNT} <= 200.0`] }],
 };
@@ -311,6 +325,251 @@ describe("no number is stated", () => {
       text: "You may run refund.",
     });
     expect(await submit("lead_free", LEAD, {}, 1e12)).toBe(true);
+  });
+});
+
+describe("a running total", () => {
+  type Totals = NonNullable<CatalogAction["totals"]>;
+  const refunded = { sum: "amount", per: "person", within: "1d" } as const;
+  const times = { count: true, per: "everyone", within: "7d" } as const;
+  const counting = (
+    name: string,
+    totals: Totals = name === "count" ? { times } : { refunded },
+    field: Partial<CatalogAction["fields"][number]> = {},
+  ): CatalogAction => ({
+    ...action(name),
+    decide_on: {
+      ...(JSON.stringify(POLICIES[name]).includes(AMOUNT) && {
+        fields: ["amount"],
+      }),
+      ...(name === "sum_or" && { row: ["orders.country"] }),
+      totals: Object.keys(totals),
+    },
+    totals,
+    fields: [
+      {
+        name: "amount",
+        type: "number",
+        unit: "EUR",
+        min: 0,
+        required: true,
+        ...field,
+      },
+    ],
+  });
+  const asked = (
+    of: CatalogAction,
+    { roles = ["support"], attributes = {} }: Who,
+    row: Row,
+    amount?: number,
+    totals?: Record<string, number>,
+  ) =>
+    submitQuestion(
+      of,
+      of.policy ?? "",
+      "update",
+      { id: "u1", kind: "person", roles, attributes },
+      { email: null, via: "browser", asked_via: "browser" },
+      amount === undefined ? {} : { amount },
+      row,
+      totals,
+    );
+  const reading = (of: CatalogAction, who: Who = {}, row?: Row) =>
+    limitsOf(authorizer, of, asked(of, who, row ?? {}), {
+      rowKnown: row !== undefined,
+      rowMissing: false,
+    });
+
+  it.each<[string, Who, string, string, number]>([
+    ["sum", {}, "refunded", "<=", 5000],
+    ["sum_under", {}, "refunded", "<", 5000],
+    ["sum_own", { attributes: { daily: 99.5 } }, "refunded", "<=", 99.5],
+    ["sum_per_role", {}, "refunded", "<=", 500],
+    ["sum_per_role", LEAD, "refunded", "<=", 5000],
+    ["count", {}, "times", "<=", 3],
+  ])("%s for %j is held at its cap", async (name, who, total, op, value) => {
+    const of = counting(name);
+    const { allowed, more, limits: stated } = await reading(of, who);
+    expect({ allowed, more }).toEqual({ allowed: true, more: false });
+    expect(stated).toContainEqual({ subject: `totals.${total}`, op, value });
+    const at = async (sum: number) =>
+      (await authorizer.ask?.(asked(of, who, {}, 1, { [total]: sum })))
+        ?.allowed;
+    expect(await at(value - 0.01)).toBe(true);
+    expect(await at(value)).toBe(op === "<=");
+    expect(await at(value + 0.01)).toBe(false);
+  });
+
+  it("states none without the person's number, in an or or in a function", async () => {
+    for (const name of ["sum_own", "sum_or", "sum_function"]) {
+      const { allowed, more, limits: stated } = await reading(counting(name));
+      expect(allowed && !more).toBe(false);
+      expect(stated).toEqual([]);
+    }
+    // With the row in hand the `or` is settled one way or the other.
+    expect((await reading(counting("sum_or"), {}, SE)).limits).toHaveLength(2);
+    expect((await reading(counting("sum_or"), {}, DK)).limits).toEqual([
+      { subject: "fields.amount", op: "<=", value: 1000 },
+    ]);
+  });
+
+  it.each<[string, (sum: unknown) => boolean]>([
+    ["a no at the cap", () => false],
+    ["a yes past the cap", () => true],
+  ])("states nothing on %s", async (_, answers) => {
+    const of = counting("sum_under");
+    const by: Authorizer = {
+      ...authorizer,
+      ask: ({ resource }) =>
+        Promise.resolve({
+          allowed: answers((resource.attr.totals as Row).refunded),
+          outputs: [],
+        }),
+    };
+    expect(
+      await limitsOf(by, of, asked(of, {}, {}), {
+        rowKnown: false,
+        rowMissing: false,
+      }),
+    ).toEqual({ allowed: true, limits: [], more: true });
+  });
+
+  const shown = (
+    of: CatalogAction,
+    stated: Parameters<typeof limitsAnswer>[1]["limits"],
+    left: Record<string, number>,
+  ) =>
+    limitsAnswer(
+      of,
+      { allowed: true, limits: stated, more: false },
+      null,
+      false,
+      new Map(Object.entries(left)),
+    );
+  const amount = { subject: "fields.amount", op: "<=" as const, value: 1000 };
+  const sum = { subject: "totals.refunded", op: "<=" as const, value: 5000 };
+  const count = { subject: "totals.times", op: "<=" as const, value: 3 };
+
+  it.each([
+    [4200, "per_press"],
+    [1000, "per_press"],
+    [999.99, "left"],
+  ])("says which is the lower with %d left: %s", (left, tighter) => {
+    const answer = shown(counting("sum"), [amount, sum], { refunded: left });
+    expect(answer).toMatchObject({ allowed: true, presses_left: null });
+    expect(answer.limits).toContainEqual({ ...sum, unit: "EUR" });
+    expect(answer.fields).toEqual([
+      {
+        name: "amount",
+        unit: "EUR",
+        unit_column: null,
+        per_press: { op: "<=", value: 1000 },
+        left: { total: "refunded", op: "<=", value: left, within: "1d" },
+        tighter,
+      },
+    ]);
+    expect(answer.text).toBe(
+      `amount at most 1,000 EUR; ${left.toLocaleString("en")} EUR left of refunded within 1d`,
+    );
+  });
+
+  it("holds one press to the field's own most beside what is left", () => {
+    const answer = shown(counting("sum", undefined, { max: 500 }), [sum], {
+      refunded: 800,
+    });
+    expect(answer.fields[0]).toMatchObject({
+      per_press: { op: "<=", value: 500 },
+      tighter: "per_press",
+    });
+  });
+
+  it("takes the least of several totals of one field", () => {
+    const week = { ...refunded, within: "7d" };
+    const answer = shown(
+      counting("sum", { refunded, week }),
+      [sum, { ...sum, subject: "totals.week" }],
+      { refunded: 900, week: 20 },
+    );
+    expect(answer.fields[0]?.left).toMatchObject({ total: "week", value: 20 });
+    expect(answer.fields[0]?.tighter).toBe("left");
+  });
+
+  it.each<[string, number, "<" | "<=", number, boolean]>([
+    ["a field that may be 0, at the cap", 0, "<=", 0, true],
+    ["a field that may be 0, under the cap", 0, "<", 0, false],
+    ["a field above 0", 1, "<=", 0, false],
+    ["a field above what is left", 1, "<=", 0.5, false],
+    ["a limit that was lowered", 0, "<=", -5, false],
+  ])("may take a press with %s", (_, min, op, left, allowed) => {
+    const answer = shown(
+      counting("sum", undefined, { min }),
+      [{ ...sum, op }],
+      {
+        refunded: left,
+      },
+    );
+    expect(answer.allowed).toBe(allowed);
+    expect(answer.fields[0]?.left?.value).toBe(Math.max(0, left));
+    if (!allowed)
+      expect(answer.text).toMatch(
+        /^You cannot run refund: (nothing|0\.5 EUR) left of refunded within 1d\.$/u,
+      );
+  });
+
+  it("does not call a record's hiding impossible for a sum that is full", () => {
+    const of = {
+      ...counting("sum", undefined, { min: 1 }),
+      target: { records: "adjustment" },
+    };
+    expect(shown(of, [sum], { refunded: 0 }).allowed).toBe(true);
+    expect(shown(of, [sum], { refunded: -1 }).allowed).toBe(false);
+    // Hiding gives no amount, which this policy reads.
+    expect(shown(of, [amount, sum], { refunded: 0 }).allowed).toBe(false);
+  });
+
+  it.each<["<" | "<=", number, number]>([
+    ["<=", 2, 2],
+    ["<=", 1.5, 1],
+    ["<", 2, 1],
+    ["<", 1.5, 1],
+    ["<=", 0, 0],
+    ["<=", -4, 0],
+  ])("leaves whole presses: %s with %d left is %d", (op, left, whole) => {
+    const answer = shown(counting("count"), [{ ...count, op }], {
+      times: left,
+    });
+    expect(answer).toMatchObject({
+      presses_left: whole,
+      allowed: whole > 0,
+      fields: [],
+    });
+    expect(answer.text).toContain(
+      whole === 0
+        ? "You cannot run refund: no presses left of times within 7d."
+        : `${String(whole)} ${whole === 1 ? "press" : "presses"} left of times within 7d`,
+    );
+  });
+
+  it("has no number where the row says the unit and none was named", () => {
+    const of = counting("sum", undefined, { unit: { column: "currency" } });
+    const stated = { allowed: true, limits: [sum], more: false };
+    expect(capsOf(of, stated, null)).toEqual(new Map());
+    expect(capsOf(of, stated, { amount: "DKK" })).toEqual(
+      new Map([["refunded", { most: 5000, unit: "DKK" }]]),
+    );
+    const answer = shown(of, [sum], {});
+    expect(answer.limits).toEqual([{ ...sum, value: null, unit: null }]);
+    expect(answer.fields).toEqual([
+      {
+        name: "amount",
+        unit: null,
+        unit_column: "currency",
+        per_press: null,
+        left: null,
+        tighter: null,
+      },
+    ]);
+    expect(answer.text).toBe("refunded has a limit in the currency of the row");
   });
 });
 

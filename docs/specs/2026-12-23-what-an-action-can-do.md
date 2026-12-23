@@ -29,8 +29,8 @@ handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
 that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
 `submit`, the release before sending, the decision log turned off, numbers as assigned
-values, `totals`, `mb access policies new`, `mb actions can`, units and the filter shown (R6)
-over the API and `mb actions show` are built; the filter on the screens and in an assistant's
+values, `totals` for each unit, `mb access policies new`, `mb actions can`, units and the filter
+shown (R6), with what is left of a total, over the API and `mb actions show` are built; the filter on the screens and in an assistant's
 tool, and `roles: everyone` are not. `mb actions can` asks `run`, `within` and `submit`, and says
 in its answer that it does not ask who may query the dataset or see the row. It never prints
 a limit.
@@ -292,7 +292,12 @@ admin rights. `GET /api/v1/actions/{name}` gives what it says, for a row too wit
 
 A number is stated only where it can be read exactly: a plain comparison that must hold, or the
 loosest of upper bounds on one field alone. A field that also stands in a `not`, a function or
-an `or` with a column gets none, and the answer says "more rules apply". Before a number is given,
+an `or` with a column gets none, and the answer says "more rules apply". A total is read by the same
+rules, and one that is not read leaves the field it sums without a number too.
+What is left of it is the cap less what counts now, for this person or for everyone, in the unit
+of the row: "800 EUR left of refunded within 1d". The answer says for each number what one press
+may take, what is left and which is lower, and how many presses are left where a total counts them.
+Nothing left is a no. It is not held: another press may take it first. Before a number is given,
 Cerbos is asked for a yes at it and a no one step past it. Where more rules apply, a no at the
 number may be theirs, so there only the no past it is proven. What a policy makes of a record
 action may hang on whether the press creates, changes or hides (`does`). That is not known yet, so
@@ -302,7 +307,8 @@ each time.
 
 **A number has a unit.** A `number` under `decide_on` says `unit:`, a word of a metric's `unit:`
 tag, a currency, or `{column: currency_code}` where each row says it. 1,000 is then 1,000 of
-each, and a total counts each on its own. The unit is read from the row and never typed. A row
+each, and a total counts each on its own (`action_total.unit`): 1,000 a day is 1,000 in each
+currency. The unit is read from the row and never typed. A row
 without one refuses. A send whose number counts something else by the release, because its row or
 a deployed action says so, is not sent.
 

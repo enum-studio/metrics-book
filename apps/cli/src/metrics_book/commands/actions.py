@@ -395,7 +395,9 @@ def show(
     that others apply which cannot be said exactly, so a press may still be
     refused. `allowed: false` says that no value would pass, and exits 0: it is an
     answer. A number has its unit. Where each row says the unit, name one with
-    --entity-key to see the number.
+    --entity-key to see the number. What is left of a running total is printed too,
+    such as "800 EUR left of refunded within 1d" or "2 presses left": `left` and
+    `presses_left` in the answer. It is as of now, and nothing is held for you.
 
     An action you may not run answers like one that does not exist. `mb actions
     can` asks about somebody else from the project's files, with values.

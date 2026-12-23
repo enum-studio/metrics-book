@@ -152,6 +152,41 @@ const actions: CatalogAction[] = [
   },
   {
     ...deal,
+    name: "share_deal",
+    policy: "share",
+    decide_on: { fields: ["amount"], totals: ["shared"] },
+    totals: { shared: { sum: "amount", per: "everyone", within: "7d" } },
+    fields: [
+      { name: "amount", type: "number", min: 1, required: true, unit: "EUR" },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
+    name: "either_deal",
+    policy: "either",
+    decide_on: {
+      fields: ["amount"],
+      row: ["deals.country"],
+      totals: ["spent"],
+    },
+    totals: { spent: { sum: "amount", per: "person", within: "1d" } },
+    fields: [
+      { name: "amount", type: "number", min: 1, required: true, unit: "EUR" },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
+    name: "twice_deal",
+    policy: "twice",
+    decide_on: { totals: ["times"] },
+    totals: { times: { count: true, per: "person", within: "1d" } },
+    fields: [{ name: "amount", type: "number", required: true }],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
     name: "own_deal",
     policy: "own",
     decide_on: { row: ["deals.owner"] },
@@ -241,9 +276,10 @@ const serve = (
     catalog?: Partial<DatasetCatalog>;
     releases?: Partial<ActionReleaseDeps>;
   } = {},
+  on: pg.Pool = pool,
 ) => {
   const service = createActionService({
-    pool,
+    pool: on,
     logger,
     authorizer: by,
     audit,
@@ -427,6 +463,15 @@ beforeAll(async () => {
         "R.attr.totals.spent <= 1000.0",
         'R.attr.row.currency in ["DKK", "EUR"]',
       ]),
+      "actions/share.yaml": policy("share", [
+        "R.attr.fields.amount <= 800.0",
+        "R.attr.totals.shared <= 1000.0",
+      ]),
+      "actions/either.yaml": policy("either", [
+        "R.attr.fields.amount <= 800.0",
+        'R.attr.totals.spent <= 1000.0 || R.attr.row.country == "DK"',
+      ]),
+      "actions/twice.yaml": policy("twice", ["R.attr.totals.times <= 2.0"]),
       "actions/own.yaml": policy("own", [
         "R.attr.row.owner == P.attr.email",
         'P.attr.via == "browser"',
@@ -1531,6 +1576,7 @@ describe("the limits shown", () => {
             tighter: "per_press",
           },
         ],
+        presses_left: null,
         text: `amount at most ${most === 1000 ? "1,000" : "200"} ${unit}`,
       });
       await queued(await run(cookie, "pay_deal", pay(most)));
@@ -1753,6 +1799,7 @@ describe("the limits shown", () => {
       limits: [],
       more_rules: false,
       fields: [],
+      presses_left: null,
       text: "You may run plain_deal.",
     });
     for (const [name, query] of [
@@ -1761,6 +1808,180 @@ describe("the limits shown", () => {
       ["plain_deal", "?entity_key="],
     ] as const)
       expect((await ask(cookie, name, query)).status).toBe(400);
+  });
+
+  describe("of a total", () => {
+    const left = async (cookie: string, name: string, query = "") => {
+      const answer = await limits(cookie, name, query);
+      const [field] = answer.fields as {
+        left: { value: number } | null;
+        tighter: string | null;
+      }[];
+      return {
+        allowed: answer.allowed,
+        left: field?.left?.value ?? null,
+        tighter: field?.tighter ?? null,
+      };
+    };
+    const held = async () =>
+      (await migrator.query("select from action_total")).rowCount;
+
+    it("are what is left after each press, and submit agrees", async () => {
+      const cookie = await person();
+      const shown = await limits(cookie, "share_deal");
+      expect(shown).toMatchObject({
+        allowed: true,
+        more_rules: false,
+        presses_left: null,
+        fields: [
+          {
+            name: "amount",
+            unit: "EUR",
+            per_press: { op: "<=", value: 800 },
+            left: { total: "shared", op: "<=", value: 1000, within: "7d" },
+            tighter: "per_press",
+          },
+        ],
+        text: "amount at most 800 EUR; 1,000 EUR left of shared within 7d",
+      });
+      // Asking holds nothing.
+      expect(await held()).toBe(0);
+      await queued(await run(cookie, "share_deal", refund(699.9)));
+      expect(await left(cookie, "share_deal")).toEqual({
+        allowed: true,
+        left: 300.1,
+        tighter: "left",
+      });
+      expect((await run(cookie, "share_deal", refund(300.11))).status).toBe(
+        403,
+      );
+      await queued(await run(cookie, "share_deal", refund(300.1)));
+      // Nothing is left, and the field takes at least 1.
+      expect(await limits(cookie, "share_deal")).toMatchObject({
+        allowed: false,
+        text: "You cannot run share_deal: nothing left of shared within 7d.",
+      });
+      expect((await run(cookie, "share_deal", refund(1))).status).toBe(403);
+    });
+
+    it("come back after a send that surely failed, and not after one nobody knows of", async () => {
+      const cookie = await person();
+      const id = await queued(await run(cookie, "share_deal", refund(800)));
+      const ended = (reason: string) =>
+        migrator.query(
+          `update action_send set status='failed',reason=$2,
+              started_at=clock_timestamp(),finished_at=clock_timestamp() where id=$1`,
+          [id, reason],
+        );
+      await ended("sender_failed");
+      expect((await left(cookie, "share_deal")).left).toBe(200);
+      await ended("request_refused");
+      expect((await left(cookie, "share_deal")).left).toBe(1000);
+    });
+
+    it("are of each currency on its own, and none without the row", async () => {
+      const cookie = await person();
+      rows = [{ deal: "d1", currency: "EUR" }];
+      await queued(await run(cookie, "spend_deal", refund(1000)));
+      expect(await left(cookie, "spend_deal", ON_ROW)).toMatchObject({
+        left: 0,
+      });
+      rows = [{ deal: "d1", currency: " dkk" }];
+      expect(await limits(cookie, "spend_deal", ON_ROW)).toMatchObject({
+        fields: [
+          {
+            unit: "DKK",
+            unit_column: "currency",
+            per_press: null,
+            left: { op: "<=", value: 1000 },
+            tighter: "left",
+          },
+        ],
+        text: "1,000 DKK left of spent within 1d",
+      });
+      expect(await limits(cookie, "spend_deal")).toMatchObject({
+        allowed: true,
+        fields: [{ unit: null, per_press: null, left: null, tighter: null }],
+      });
+    });
+
+    it("are one's own, or everyone's together", async () => {
+      const [one, two] = [await person(), await person()];
+      rows = [{ deal: "d1", currency: "EUR", country: "SE" }];
+      await queued(await run(one, "spend_deal", refund(400)));
+      await queued(await run(one, "share_deal", refund(400)));
+      expect((await left(one, "spend_deal", ON_ROW)).left).toBe(600);
+      expect((await left(two, "spend_deal", ON_ROW)).left).toBe(1000);
+      expect((await left(two, "share_deal")).left).toBe(600);
+    });
+
+    it("are how many presses, and none left is a no", async () => {
+      const cookie = await person();
+      for (const presses_left of [2, 1]) {
+        expect(await limits(cookie, "twice_deal")).toMatchObject({
+          allowed: true,
+          presses_left,
+          fields: [],
+        });
+        await queued(await run(cookie, "twice_deal", refund(5)));
+      }
+      expect(await limits(cookie, "twice_deal")).toMatchObject({
+        allowed: false,
+        presses_left: 0,
+      });
+      expect((await run(cookie, "twice_deal", refund(5))).status).toBe(403);
+    });
+
+    it("are not said of a total in an or, nor of the field it sums", async () => {
+      const cookie = await person();
+      const open = await limits(cookie, "either_deal");
+      expect(open).toMatchObject({
+        allowed: true,
+        more_rules: true,
+        limits: [],
+        fields: [],
+        text: "more rules apply",
+      });
+      rows = [{ deal: "d1", country: "SE" }];
+      expect((await left(cookie, "either_deal", ON_ROW)).left).toBe(1000);
+      rows = [{ deal: "d1", country: "DK" }];
+      expect(await left(cookie, "either_deal", ON_ROW)).toEqual({
+        allowed: true,
+        left: null,
+        tighter: "per_press",
+      });
+    });
+
+    it("are not read for somebody the action or its row is hidden from", async () => {
+      const cookie = await person();
+      await queued(await run(cookie, "share_deal", refund(800)));
+      const sums: unknown[] = [];
+      const watched = {
+        query: (...asked: [string, unknown[]]) => {
+          if (JSON.stringify(asked).includes("action_total")) sums.push(asked);
+          return pool.query(...asked);
+        },
+        connect: () => pool.connect(),
+      } as unknown as typeof pool;
+      const target = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: serve(authorizer, actions, connections, {}, watched)
+          .service,
+      });
+      const hidden = await person(["DK"], ["viewer"]);
+      expect((await ask(hidden, "share_deal", "", target)).status).toBe(404);
+      rows = [];
+      expect((await ask(cookie, "either_deal", ON_ROW, target)).status).toBe(
+        404,
+      );
+      expect(sums).toEqual([]);
+      // It does see a read where there is one.
+      expect((await ask(cookie, "share_deal", "", target)).status).toBe(200);
+      expect(sums).toHaveLength(1);
+    });
   });
 
   describe("a unit from the row", () => {

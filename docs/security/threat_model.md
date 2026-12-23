@@ -12630,7 +12630,8 @@ the totals, never an amount. What remains: an api that is taken over can leave t
 it can queue a send without asking. Somebody who may run an action with `per: everyone` can hold
 others up: each of their presses counts while it is decided, a batch while the policy is asked about
 each of up to 400 items and they are written, and any of them for five minutes after a crash of the
-api. The action allowance bounds how often. They can also work out the shared sum from dry runs,
+api. The action allowance bounds how often. They can also work out the shared sum: `GET /api/v1/actions/{name}` tells what is left
+of a plain cap and the cap, and so do dry runs,
 which are decided with the total in them and reserve nothing. A read (`does: read`) that failed with
 its answer lost, too large or unreadable ends as failed, so it does not count toward a `count` total
 although the service may have been asked. A person with two accounts has two totals. After a restore
@@ -12661,6 +12662,13 @@ nothing passes for a person who was given no such value. The
 answer tells a person the policy's own limits on them, and that a column exists that the policy
 reads; it holds no value of a masked column. The audit row (`limits`) names the policy, the fields and the
 columns. `submit` with the real values still decides each press.
+What is left of a running total is shown the same way. The plan leaves the total open, and only an
+upper bound on it that must hold is its cap; one that stands anywhere else leaves no number for it
+or for the field it sums. Cerbos is asked with the total at the cap and one step past it. The sum is
+read by `action_total_used`, the function a press counts with, in the unit of the row or of the
+field, after every decision that could hide the action and never where a row is hidden. It
+reserves nothing. The answer tells a caller their own sum and, for `per: everyone`, everyone's
+together, never whose it is.
 Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
 `services/action-release_security_test.ts`.
 

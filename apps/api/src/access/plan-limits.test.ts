@@ -7,7 +7,13 @@ import {
 } from "@cerbos/core";
 import { expect, it } from "vitest";
 import type { Plan } from "./authorize.js";
-import { beside, passing, readPlan, withOwnBounds } from "./plan-limits.js";
+import {
+  beside,
+  leaveSomething,
+  passing,
+  readPlan,
+  withOwnBounds,
+} from "./plan-limits.js";
 
 /**
  * A condition as Cerbos sends it over HTTP. The shape is that of
@@ -210,6 +216,76 @@ it.each<[string, Wire]>([
     more: true,
     limits: [],
   });
+});
+
+const total: Wire = { variable: "request.resource.attr.totals.refunded" };
+const times: Wire = { variable: "request.resource.attr.totals.times" };
+const cap = (value: number) => call("le", total, known(value));
+/** `refunded` and `weekly` sum the amount, and `times` counts. */
+const withTotals = (wire: Wire) =>
+  readPlan(
+    { kind: "conditional", condition: received(wire) },
+    new Map([
+      ["refunded", "amount"],
+      ["weekly", "amount"],
+    ]),
+  );
+
+it("reads the most of a total as that of a field", () => {
+  expect(
+    withTotals(call("and", most(1000), cap(5000), call("gt", known(3), times))),
+  ).toEqual(
+    said(
+      limit("<=", 1000),
+      limit("<=", 5000, "totals.refunded"),
+      limit("<", 3, "totals.times"),
+    ),
+  );
+  expect(withTotals(call("or", cap(200), cap(5000)))).toEqual(
+    said(limit("<=", 5000, "totals.refunded")),
+  );
+});
+
+it.each<[string, Wire]>([
+  ["an or with a column", call("or", cap(5000), danish)],
+  ["an or with the field", call("or", cap(5000), most(10))],
+  ["a not", call("not", call("gt", total, known(5000)))],
+  ["a least", call("ge", total, known(5))],
+  ["a fixed value", call("eq", total, known(5))],
+])("states no number for a total in %s, nor for its field", (_, other) => {
+  // Neither its own plain bound nor another total of the field helps.
+  const weekly = call(
+    "le",
+    { variable: "request.resource.attr.totals.weekly" },
+    known(9),
+  );
+  expect(
+    withTotals(
+      call(
+        "and",
+        most(1000),
+        cap(9000),
+        weekly,
+        other,
+        call("le", times, known(2)),
+      ),
+    ),
+  ).toEqual({
+    allowed: true,
+    limits: [limit("<=", 2, "totals.times")],
+    more: true,
+  });
+});
+
+it("states no number for a total whose field is not read", () => {
+  const odd = call("le", call("abs", amount), known(200));
+  expect(withTotals(call("and", cap(5000), odd))).toEqual(none);
+});
+
+it("says whether any value passes several limits", () => {
+  const under = { subject: "fields.amount", op: "<" as const, value: 5 };
+  expect(leaveSomething([under, { ...under, op: ">=", value: 4 }])).toBe(true);
+  expect(leaveSomething([under, { ...under, op: ">=", value: 5 }])).toBe(false);
 });
 
 it("keeps what is certain beside a rule about something else", () => {
