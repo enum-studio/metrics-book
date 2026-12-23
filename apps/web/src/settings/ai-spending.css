@@ -1,0 +1,39 @@
+/* Wide enough that the people stay a table beside the rail at 1280. */
+.resource-settings.ai-spending {
+  max-width: 64rem;
+}
+
+.ai-amount input[type="text"] {
+  width: 8rem;
+}
+
+/* The shared form sizes every input; a checkbox keeps its own. */
+.ai-amount input[type="checkbox"] {
+  width: 1rem;
+}
+
+.ai-amount {
+  flex-wrap: wrap;
+}
+
+.ai-amount label {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+.ai-person-form {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.ai-person-form .resource-field input[type="email"] {
+  width: min(18rem, 100%);
+}
+
+/* A card has no use for the empty cell. */
+@container data-table (width < 56rem) {
+  .ai-spending .data-table tr.data-row > .data-actions:empty {
+    display: none;
+  }
+}
