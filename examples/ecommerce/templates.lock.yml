@@ -14,7 +14,7 @@ templates:
       actions/set_budget.yml: 3361fada3f0e8252480de169bc8ae803af818b978cca0aed82a4b2bb7d5c5e37
       alerts/net_sales_down.yml: db0d5250fc885f05b5b67f41e70f48c9f99ed6445bd3e213781e5cc0427e93f6
       blocks/bullet.js: 8283e5f027a1888bc815a2d3f7b92b46b3506619fdb7dab7233342909d1a6549
-      blocks/net_sales_walk.js: b9e3783b330d1fc5e7050d95dbba872ec52c720d4c70f04b3ac32bdb62e3c9c5
+      blocks/net_sales_walk.js: cb565b25edba759fee5845113c018861ebe0a1d646d7554d4330bb566bd0abd2
       blocks/reorder_planner.js: 965e4983e5ffb8ce57abdffc704ea6c014dd102a4f89f806cd65048ff36a433d
       blocks/step_chart.js: 12d024c44539ebc08047bcfd2c6862b73d39b7b12e29ad3bc31434fdb37e86b0
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79

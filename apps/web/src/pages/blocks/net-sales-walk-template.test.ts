@@ -31,7 +31,12 @@ afterEach(() => {
 
 function draw(
   entries: ReturnType<typeof entry>[],
-  filters = { period: "year_to_date", compare: "prior_year" },
+  filters: {
+    period: string;
+    compare: string;
+    soFar?: boolean;
+    whole?: { start: string; end: string };
+  } = { period: "year_to_date", compare: "prior_year" },
 ) {
   vi.stubGlobal("Anfra", {
     block: { data: entries, filters, inputs: {} },
@@ -156,6 +161,44 @@ it("asks for a comparison when none is chosen", () => {
   draw(moved().map((each) => ({ ...each, comparison: null })));
   expect(rows()).toHaveLength(0);
   expect(document.querySelector("p")?.textContent).toMatch(/comparison/u);
+});
+
+it("says there is no complete day yet, not that a comparison is missing", () => {
+  const nothing = moved().map((each) => ({ ...each, comparison: null }));
+  draw(nothing, { period: "today", compare: "prior_year", soFar: true });
+  expect(document.querySelector("p")?.textContent).toBe(
+    "No complete day to compare yet.",
+  );
+  document.body.replaceChildren();
+  draw(nothing, { period: "today", compare: "none", soFar: true });
+  expect(document.querySelector("p")?.textContent).toMatch(/^Choose/u);
+});
+
+it("sets complete days against the comparison, and names the last of them", () => {
+  const whole = [150, 38, 160, 10];
+  draw(
+    moved().map((each, at) => ({ ...each, whole: whole[at] })),
+    {
+      period: "month_to_date",
+      compare: "prior_year",
+      whole: { start: "2026-12-01", end: "2026-12-22" },
+    },
+  );
+  expect(rows()[4]?.number).toBe("€150");
+  expect(rows()[4]?.name).toMatch(/^This period to .*22/u);
+});
+
+// The install command leaves a copy that was edited alone, so nothing else
+// says that a change reached the example but not the template.
+it("is the same script in the template and in the example shop", () => {
+  const example = readFileSync(
+    fileURLToPath(import.meta.url).replace(
+      /apps\/web\/src\/pages\/blocks\/[^/]+$/u,
+      "examples/ecommerce/blocks/net_sales_walk.js",
+    ),
+    "utf8",
+  );
+  expect(example).toBe(script);
 });
 
 // A trend by month compares with a year earlier whatever the page's comparison
