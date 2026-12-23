@@ -24,8 +24,8 @@ import {
   API_KEY_RATE_LIMIT,
   type ApiKeyRuntime,
   apiKeyPrincipalId,
-  appReadKeyId,
-  isAppRead,
+  appCallKeyId,
+  isAppCall,
   failurePrincipalId,
   findLiveApiKey,
   isApiKey,
@@ -354,19 +354,19 @@ export function createAuthenticate(
     }
     const { id, principal } = live;
     c.set("auditPrincipal", principal);
-    // An app's server sends all its people's reads with one key, so a declared
-    // read is counted apart, and by person in services/app-reads.ts.
-    const read = isAppRead(c.req.method, c.req.path);
-    const taken = await (read ? runtime.appReads.limiter : runtime.keyLimiter)
+    // An app's server sends all its people's reads and work with one key, so its
+    // calls are counted apart, and again by services/app-reads.ts and app-work.ts.
+    const forApp = isAppCall(c.req.method, c.req.path);
+    const taken = await (forApp ? runtime.appCalls.limiter : runtime.keyLimiter)
       .take({
         ...principal,
-        id: read ? appReadKeyId(id) : apiKeyPrincipalId(id),
+        id: forApp ? appCallKeyId(id) : apiKeyPrincipalId(id),
       })
       .catch(failedRead);
     if (!taken.allowed)
       throw limited(
-        read
-          ? `This API key sent more than ${String(runtime.appReads.perMinute)} calls of an app's reads in a minute. Retry in ${String(taken.retryAfter)} seconds, and stop the loop that sends them.`
+        forApp
+          ? `This API key sent more than ${String(runtime.appCalls.perMinute)} calls for its app in a minute. Retry in ${String(taken.retryAfter)} seconds, and stop the loop that sends them.`
           : `This API key made more than ${String(API_KEY_RATE_LIMIT.limit)} requests in a minute. Retry in ${String(taken.retryAfter)} seconds.`,
         taken.retryAfter,
       );

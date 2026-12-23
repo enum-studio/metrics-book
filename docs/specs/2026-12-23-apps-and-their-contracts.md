@@ -484,7 +484,9 @@ PUT /api/v1/apps/purchasing/work/order_to_approve/PO-1042
  "open": {"name": "order", "key": "PO-1042"}, "due": "2027-01-04"}
 ```
 
-`DELETE` on the same address ends it. From that the core draws the count beside
+`DELETE` on the same address ends it, and answers the same for a key that is not open.
+The app's own account alone may call either. The list and the counts are worked out when a
+person looks (`GET /api/v1/me/work`), so no row is kept for each person. From that the core draws the count beside
 the screen, an inbox entry that opens the right place, the email or Slack message
 in each person's own settings, and its removal everywhere when it is done.
 
@@ -495,22 +497,33 @@ in each person's own settings, and its removal everywhere when it is done.
   the team sees what waits, and someone who left does not.
 - **`open`** names one of the app's own entries, never an address.
 - **The title** is plain text, at most 140 characters, always beside the app's name,
-  and is shown and sent only to a person who holds the permission
-  of the entry it opens.
+  and is shown, counted and sent only to a person who holds the permission
+  of the entry it opens and the permission of the screen its `work` entry names.
 - **Limits:** 10,000 open pieces of work for an app, and 20 messages a day to one
   person from one app, counted across pieces that were ended and set again. Past that
   the count still moves and no message goes out. Both are settings.
 - The answer does not say whether a named person exists.
+- A piece that ended is kept for 30 days, then removed.
 
 ### D10. People: who can this be given to
 
 An app that assigns work needs names, some of people who never opened it. `GET
 /api/v1/apps/{name}/people?permission=edit_orders`, asked by the app's service
-account, answers the id, name, email and permissions of those who hold a
+account, answers the id, name and permissions of those who hold that
 permission in this app, and nobody else. It lists people who have signed in to
 Metrics Book at least once, since an invited person has no id yet. A person who
-loses access is gone from the next answer. There is no user list to copy or keep
-in step.
+loses access is gone within a minute, which is how long an answer is kept. There
+is no user list to copy or keep in step.
+
+**No address is in it, not even when asked for.** An app needs a name to show and an id to
+name in a piece of work, and Metrics Book sends the messages itself. A list of
+addresses would leave with an app that is taken over, for people who never opened
+it. A person with no name of their own, or whose sign-in gave their address as the
+name, is `Unnamed person`. An address reaches an app only in the token of the
+person who opened it (D3).
+
+`complete: false` says that more than 1,000 people have access to this deployment, so
+some were not looked at. Those with a role the app's file names are looked at first.
 
 Only the account named in the app's file may call this and the work routes, and an account serves one app. These
 routes and the token's have request limits of their own.

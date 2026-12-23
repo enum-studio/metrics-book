@@ -230,6 +230,12 @@ export const openApiApp = createApp({
     origins: [],
   },
   appReads: { read: notCalled },
+  appWork: {
+    set: notCalled,
+    end: notCalled,
+    people: notCalled,
+    mine: notCalled,
+  },
 
   recordService: {
     listByKeys: notCalled,
@@ -461,6 +467,12 @@ export const contractDependencies = {
     origins: [],
   },
   appReads: { read: invalidInput },
+  appWork: {
+    set: invalidInput,
+    end: invalidInput,
+    people: invalidInput,
+    mine: invalidInput,
+  },
 
   recordService: {
     listByKeys: invalidInput,

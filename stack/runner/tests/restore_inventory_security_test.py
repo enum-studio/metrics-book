@@ -78,6 +78,7 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         "action_send",
         "action_send_grant",
         "action_total",
+        "app_work",
         "delivery_configuration",
         "policy_tag_lineage",
         "policy_tag_lineage_column",

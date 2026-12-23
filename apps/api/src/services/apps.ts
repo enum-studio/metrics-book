@@ -54,6 +54,32 @@ export function holdsAccount(principal: Principal): boolean {
   );
 }
 
+/**
+ * Whether a service account may do this for an app: it is the account the app's
+ * file names, and Cerbos allows it on `app_service`. Cerbos failing answers 503.
+ */
+export async function servesApp(
+  authorizer: Authorizer,
+  account: Principal,
+  app: ProjectApp,
+  action: "read" | "set_work" | "list_people",
+): Promise<boolean> {
+  if (!holdsAccount(account) || app.service_account !== account.id)
+    return false;
+  const [allowed] = await authorizer
+    .authorize(account, action, [
+      {
+        kind: "app_service",
+        id: app.name,
+        attr: { app: app.name, service_account: app.service_account },
+      },
+    ])
+    .catch((cause: unknown) => {
+      throw unavailable(cause);
+    });
+  return allowed === true;
+}
+
 /** The project's apps, or none while its `apps` section is off (shell.yml). */
 export const servedApps = (pages: PageCatalog): readonly ProjectApp[] =>
   served(catalogUi(pages), "apps") ? (pages.apps ?? []) : [];
@@ -166,7 +192,7 @@ export async function decideApps(
  * The person's assigned values the app's file asks for; [] for one they have none
  * of. A number stays here: an app is told of lists of text alone.
  */
-const attributesFor = (app: ProjectApp, principal: Principal) =>
+export const attributesFor = (app: ProjectApp, principal: Principal) =>
   Object.fromEntries(
     (app.attributes ?? []).map((name) => [
       name,

@@ -3,9 +3,11 @@ import {
   ALERT_PREVIEW_MULTIPLE,
   APP_READ_KEY_LIMIT,
   APP_SERVER_READ_LIMIT,
+  APP_OPEN_WORK_LIMIT,
   APP_READ_LIMIT,
   APP_READ_ROW_LIMIT,
   APP_TOKEN_LIMIT,
+  APP_WORK_LIMIT,
   RECORD_READ_LIMIT,
 } from "./services/rate-limit.js";
 import { readDatabaseUrl } from "./database-url.js";
@@ -47,6 +49,10 @@ export type Config = {
   appReadsPerMinute: number;
   /** MB_APP_SERVER_READS_PER_MINUTE: the declared reads one app's server may send in a minute. */
   appServerReadsPerMinute: number;
+  /** MB_APP_WORK_PER_MINUTE: the pieces of work one app's server may set or end in a minute. */
+  appWorkPerMinute: number;
+  /** MB_APP_OPEN_WORK: the pieces of work one app may have open. */
+  appOpenWork: number;
   /** MB_APP_READ_KEYS: the keys one app read may name. */
   appReadKeys: number;
   /** MB_APP_READ_ROWS: the rows one app read answers. */
@@ -114,6 +120,8 @@ export function loadConfig(
     recordReadsPerMinute: readRecordReadsPerMinute(environment),
     appReadsPerMinute: readAppReadsPerMinute(environment),
     appServerReadsPerMinute: readAppServerReadsPerMinute(environment),
+    appWorkPerMinute: readAppWorkPerMinute(environment),
+    appOpenWork: readAppOpenWork(environment),
     appReadKeys: readAppReadKeys(environment),
     appReadRows: readAppReadRows(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
@@ -619,6 +627,11 @@ export function readAppServerReadsPerMinute(environment: Environment) {
     );
   return total;
 }
+/** What an app's work may take: the sets and ends in a minute, and the pieces open at once. */
+export const readAppWorkPerMinute = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_WORK_PER_MINUTE", APP_WORK_LIMIT);
+export const readAppOpenWork = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_OPEN_WORK", APP_OPEN_WORK_LIMIT);
 export const readAppReadKeys = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READ_KEYS", APP_READ_KEY_LIMIT);
 export const readAppReadRows = (environment: Environment) =>

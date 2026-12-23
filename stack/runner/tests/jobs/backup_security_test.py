@@ -53,6 +53,8 @@ BACKUP_IN = frozenset(
     {
         "action_send",
         "action_send_grant",
+        "action_total",
+        "app_work",
         "alert_check",
         "alert_follow_up",
         "notification",

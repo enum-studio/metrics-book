@@ -3633,6 +3633,87 @@ export const actionTotal = pgTable(
   ],
 );
 
+/**
+ * Something that waits for people in an app of the project
+ * (docs/specs/2026-12-23-apps-and-their-contracts.md, D9), set by the app's own
+ * service account. It is for the people named, or for everyone who holds a
+ * permission and whose assigned values match `where_values`; who that is, is
+ * worked out when someone looks. An ended row stays for 30 days. Only the
+ * functions of 0162 read or write it.
+ */
+export const appWork = pgTable(
+  "app_work",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    app: text("app").notNull(),
+    work: text("work").notNull(),
+    /** The app's own name for the piece, such as an order's number. */
+    key: text("key").notNull(),
+    /** As the app named them: an id nobody has is kept and matches nobody. */
+    forPeople: text("for_people").array(),
+    forPermission: text("for_permission"),
+    whereValues: jsonb("where_values")
+      .$type<Record<string, string[]>>()
+      .notNull()
+      .default({}),
+    title: text("title").notNull(),
+    /** An entry of the app's `opens`, never an address. */
+    openName: text("open_name").notNull(),
+    openKey: text("open_key"),
+    due: date("due"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    check(
+      "app_work_names_check",
+      sql`${t.app} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.work} ~ '^[a-z][a-z0-9_]{0,62}$' and ${t.openName} ~ '^[a-z][a-z0-9_]{0,62}$'`,
+    ),
+    check(
+      "app_work_key_check",
+      sql`char_length(${t.key}) >= 1 and char_length(${t.key}) <= 200 and ${t.key} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "app_work_title_check",
+      sql`char_length(${t.title}) >= 1 and char_length(${t.title}) <= 140 and ${t.title} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "app_work_open_key_check",
+      sql`${t.openKey} is null or (char_length(${t.openKey}) >= 1 and char_length(${t.openKey}) <= 200 and ${t.openKey} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "app_work_for_check",
+      sql`(${t.forPeople} is null) <> (${t.forPermission} is null)`,
+    ),
+    check(
+      "app_work_people_check",
+      sql`${t.forPeople} is null or (cardinality(${t.forPeople}) >= 1 and cardinality(${t.forPeople}) <= 50 and array_position(${t.forPeople}, null) is null)`,
+    ),
+    check(
+      "app_work_where_check",
+      sql`jsonb_typeof(${t.whereValues}) = 'object' and octet_length(${t.whereValues}::text) <= 65536 and (${t.forPermission} is not null or ${t.whereValues} = '{}'::jsonb)`,
+    ),
+    check("app_work_due_check", sql`${t.due} is null or isfinite(${t.due})`),
+    uniqueIndex("app_work_open_idx")
+      .on(t.app, t.work, t.key)
+      .where(sql`${t.endedAt} is null`),
+    index("app_work_permission_idx")
+      .on(t.app, t.forPermission)
+      .where(sql`${t.endedAt} is null`),
+    index("app_work_people_idx")
+      .using("gin", t.forPeople)
+      .where(sql`${t.endedAt} is null`),
+    index("app_work_ended_idx")
+      .on(t.endedAt)
+      .where(sql`${t.endedAt} is not null`),
+  ],
+);
+
 export const pageExport = pgTable(
   "page_export",
   {

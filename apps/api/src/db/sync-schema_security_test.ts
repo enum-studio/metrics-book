@@ -1078,6 +1078,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0158_assigned_numbers",
           "0159_action_totals",
           "0160_action_units",
+          "0162_app_work",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({
@@ -1197,6 +1198,14 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           ).rows[0]?.inserts;
         expect(await intentInserts()).toBe(false);
         const afterDown: Record<string, () => Promise<void>> = {
+          "0162_app_work": async () => {
+            const { rows } = await upgrade.query(
+              `select to_regclass('public.app_work') as relation,
+                  (select count(*)::int from pg_proc where pronamespace='public'::regnamespace
+                    and starts_with(proname,'app_work_')) as functions`,
+            );
+            expect(rows).toEqual([{ relation: null, functions: 0 }]);
+          },
           "0160_action_units": async () => {
             const { rows } = await upgrade.query(
               `select (select count(*)::int from information_schema.columns where table_schema='public'
@@ -1434,6 +1443,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
         }
         // Every check above ran, in down order: a skipped down file fails here.
         expect(ran).toEqual([
+          "0162_app_work",
           "0160_action_units",
           "0159_action_totals",
           "0158_assigned_numbers",

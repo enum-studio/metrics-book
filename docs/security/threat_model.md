@@ -14955,8 +14955,9 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   calls past their own limit take nothing from the account's. One person's loop therefore does
   not stop the app for the others, short of the ceiling below. The api refuses to start on a total under twenty times
   `MB_APP_READS_PER_MINUTE`. A token that names nobody is counted apart and not in the total.
-  An API key's 120 a minute does not count declared reads; a key stops at ten times the
-  account's limit on this path, a ceiling on a flood that a loop of one person can reach.
+  An API key's 120 a minute does not count what an app's server calls: its declared reads, its
+  work and its people. A key stops at ten times the account's limits on reads and work together,
+  a ceiling on a flood that a loop of one person can reach.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read
   and, for a server, the account. It is written before the queries run and again with the
   outcome. Each query has its own row besides.
@@ -14979,7 +14980,51 @@ Residual risks:
   the first answers 403 with the permission's words.
 - The service account's own numbers follow its roles. Give it the roles the app needs.
 
-Tests: `vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),
+### Work that waits, and an app's people
+
+Two things cross here: text an app chose reaches people in our pages, and the names of people
+reach an app's server (`apps/api/src/services/app-work.ts`, `app-holders.ts`).
+
+- **Who may ask.** `PUT` and `DELETE /api/v1/apps/{name}/work/{work}/{key}` and
+  `GET /api/v1/apps/{name}/people` take the service account the app's file names, which
+  Cerbos lets `set_work` and `list_people` for its own app and no other. Another account and
+  an app that does not exist get the same 404. A person is refused, an administrator too.
+- **What an app learns of people.** The id, name and permissions in this app of those who
+  hold the permission it asks about. Never an address: `nameFor` refuses a service account a
+  name that holds one, and such a person, or one with no name, is `Unnamed person`. This is
+  the one place a service account is given a list of names. Setting work never says whether
+  a named person exists, is suspended or may see it.
+- **Who sees a piece.** It is worked out when a person looks, from their roles and values of
+  that moment, and a title and a count follow one rule: it is for them, they hold the
+  permission of what it opens, and that of the screen its work stands on. `where` takes only
+  attributes the app's file lists. A person with no value for one does not match, and neither
+  does anybody once the file no longer lists it. `GET /api/v1/me/work` answers a person's own
+  browser session alone.
+- **What a piece can say.** One line of plain text, at most 140 characters, without control
+  characters or marks that turn the direction of text, beside the app's name. It names an entry of the app's
+  `opens` and a key, never an address. Our link is built from the reviewed path. A
+  key that could leave that path, however often it is decoded, is refused.
+- **How much.** 10,000 open pieces an app (`MB_APP_OPEN_WORK`), held by one lock an app, 600
+  sets and ends a minute (`MB_APP_WORK_PER_MINUTE`) and 60 reads of the people. Refused calls
+  count too. Cerbos is asked about at most 1,000 people, 8 at a time, once a minute an app.
+- **The table.** `app_work` is read and written through three functions alone; the api's role
+  has no right on the table. It is in the backup. An ended piece is removed 30 days later, by
+  a later set of any app.
+- **The audit.** Every set, end and read of the people is recorded for the account, before
+  it is done and with its outcome, with the app and the work. The key is the app's own text,
+  so its digest is recorded.
+
+Residual risks:
+
+- An app that is taken over can put up to 10,000 lines of its own text in the lists of people who
+  may open it, under its own name, and learns the names of those people.
+- A person who lost a permission can be in an app's list of people for up to a minute. Their
+  own list of work follows at once.
+- An app can guess at what a person's values are only from what its own people tell it: no
+  answer says whom a piece reached.
+
+Tests: `rest/app-work_security_test.ts` for this part. For the whole section:
+`vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),
 `apps_verify_security_test.py`, `guide_python_security_test.py` and
 `app_origins_security_test.py` (CLI), `rest/records_security_test.ts`,
 `rest/apps_security_test.ts`, `rest/app-reads_security_test.ts`,

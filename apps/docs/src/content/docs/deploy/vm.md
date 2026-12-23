@@ -420,6 +420,13 @@ keep their limit of 120 a minute.
 The operator owns them. Set them the same way. Every query of a read also counts against
 the person's own query rate.
 
+## App work allowance
+
+An app's server says what waits for its people. `MB_APP_WORK_PER_MINUTE` says how many pieces
+it may set or end in a minute: default 600, from 60 to 6000. `MB_APP_OPEN_WORK` says how many
+pieces one app may have open at once: default 10000, from 1 to 100000. Past it a new piece is
+refused with `app_work_limit` until one is ended. The operator owns them. Set them the same way.
+
 ## Public sample demo
 
 Follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).

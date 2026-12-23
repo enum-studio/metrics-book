@@ -8,6 +8,14 @@ import {
   appReadInput,
 } from "../services/app-read-shapes.js";
 import type { AppReads } from "../services/app-reads.js";
+import {
+  appPeopleAnswer,
+  appWorkAnswer,
+  appWorkInput,
+  appWorkKey,
+  myWorkAnswer,
+} from "../services/app-work-shapes.js";
+import type { AppWork } from "../services/app-work.js";
 import type { Apps } from "../services/apps.js";
 import {
   callers,
@@ -24,12 +32,23 @@ import {
 callers("session", "create_app_token");
 // A person's own browser session, or the app's service account (services/app-reads.ts decides).
 callers("session_or_service_account", "read_app_data");
+// The service account the app's file names, and no person (services/app-work.ts decides).
+callers("service_account", "set_app_work", "end_app_work", "list_app_people");
+// A person's own browser session, never one viewing as someone (services/app-work.ts decides).
+callers("session", "list_own_work");
 
 const readParams = z.object({ name: text(1024), read: text(1024) });
 const readHeaders = z.object({
   /** The token the app's page was given for the person, when its server asks for them. */
   [APP_PERSON_HEADER]: z.string().min(1).max(8192).optional(),
 });
+
+const workParams = z.object({
+  name: text(1024),
+  work: text(256),
+  key: appWorkKey,
+});
+const peopleQuery = z.strictObject({ permission: text(256) });
 
 const tokenInput = z.strictObject({
   /** The id of the person the page was drawn for, as GET /api/v1/me gives it. */
@@ -54,8 +73,8 @@ const tokenAnswer = z.object({
 });
 
 /**
- * The signed statement an app's page gets of the person in front of it, and
- * the reads an app's file declares.
+ * The signed statement an app's page gets of the person in front of it, the
+ * reads an app's file declares, and the work an app's server sets for people.
  */
 export function appRoutes(
   authenticate: Authenticate,
@@ -63,9 +82,13 @@ export function appRoutes(
   apps: Pick<Apps, "token">,
   /** Absent, the reads route is not served. */
   reads: AppReads | undefined,
+  /** Absent, the work and people routes are not served. */
+  work: AppWork | undefined,
   crossSite: (c: Context) => Response | null,
 ) {
   const routes = new Hono<RestEnv>();
+  if (work !== undefined)
+    workRoutes(routes, authenticate, resource, work, crossSite);
   routes.post(
     "/apps/:name/token",
     async (c, next) => {
@@ -142,4 +165,135 @@ export function appRoutes(
       }),
   );
   return routes;
+}
+
+/** What waits for people in the apps, and who an app can give it to (D9, D10). */
+function workRoutes(
+  routes: Hono<RestEnv>,
+  authenticate: Authenticate,
+  resource: Resource,
+  work: AppWork,
+  crossSite: (c: Context) => Response | null,
+) {
+  const signedIn = async (c: Context<RestEnv>, next: () => Promise<void>) => {
+    const principal = await authenticate(c, resource);
+    c.set("principal", principal);
+    return credentialRefusal(c, principal) ?? crossSite(c) ?? next();
+  };
+  const noStore = { "cache-control": "no-store" };
+  routes.put(
+    "/apps/:name/work/:work/:key",
+    signedIn,
+    describe(
+      "set_app_work",
+      {
+        summary: "Say that something waits for an app's people",
+        description:
+          "For the app's own server, with the key of the service account apps/<name>.yml names. The key is the app's own name for the piece, such as an order's number; setting an open one again updates it. for is up to 50 people by id, or everyone who holds a permission, narrowed by where to those whose assigned values match. A person sees it only if they also hold the permission of what it opens and of the screen its work stands on. The answer never says whether a named person exists. 409 app_work_limit means the app has too many open pieces.",
+      },
+      appWorkAnswer,
+    ),
+    validate("param", workParams),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with for, title, open and, if it has one, due.",
+    ),
+    validate("json", appWorkInput),
+    (c) =>
+      answer(c, async () => {
+        const { name, work: kind, key } = c.req.valid("param");
+        return c.json(
+          await work.set(
+            c.get("principal"),
+            c.get("requestId"),
+            name,
+            kind,
+            key,
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        );
+      }),
+  );
+  routes.delete(
+    "/apps/:name/work/:work/:key",
+    signedIn,
+    describe(
+      "end_app_work",
+      {
+        summary: "Say that something no longer waits",
+        description:
+          "For the app's own server, as set_app_work. It leaves every list and count at once. A key that is not open answers the same, so a call can be repeated.",
+      },
+      appWorkAnswer,
+    ),
+    validate("param", workParams),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () => {
+        const { name, work: kind, key } = c.req.valid("param");
+        return c.json(
+          await work.end(
+            c.get("principal"),
+            c.get("requestId"),
+            name,
+            kind,
+            key,
+          ),
+          200,
+          noStore,
+        );
+      }),
+  );
+  routes.get(
+    "/apps/:name/people",
+    signedIn,
+    describe(
+      "list_app_people",
+      {
+        summary: "List who holds a permission in an app",
+        description:
+          "For the app's own server, with the key of the service account apps/<name>.yml names: the id, name and permissions of those who hold the permission in this app and have signed in here once, and of nobody else. Never an address: a person without a name of their own is Unnamed person. An answer is up to a minute old. complete is false when more people have access here than were looked at.",
+      },
+      appPeopleAnswer,
+    ),
+    validate("param", nameInput),
+    validate("query", peopleQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await work.people(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param").name,
+            c.req.valid("query").permission,
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.get(
+    "/me/work",
+    signedIn,
+    describe(
+      "list_own_work",
+      {
+        summary: "List what waits for you in the apps",
+        description:
+          "For the web app: the open pieces of work the person's apps set for them, at most 200, and how many wait on each screen of an app they may open. link is the address here that opens the piece.",
+      },
+      myWorkAnswer,
+    ),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await work.mine(c.get("principal"), c.get("requestId")),
+          200,
+          noStore,
+        ),
+      ),
+  );
 }

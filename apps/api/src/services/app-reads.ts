@@ -40,10 +40,12 @@ import {
   decideApps,
   holdsAccount,
   ownBrowserSession,
+  servesApp,
   type OpenedApp,
 } from "./apps.js";
 import { invalidName } from "./audit-name.js";
 import type { CatalogService } from "./catalog.js";
+import { count, unrecorded } from "./counted.js";
 import { pageAsks } from "./page-asks.js";
 import { catalogLookups } from "./page-read.js";
 import type { DatasetCatalog, QueryAnswer, QueryService } from "./query.js";
@@ -126,31 +128,6 @@ export const appServerReadLimiter = (
   pool: Pool,
   perMinute: number = APP_SERVER_READ_LIMIT.default,
 ) => createRateLimiter(pool, { limit: perMinute, windowSeconds: 60 });
-
-/** Refusals past a window's first, which a loop would fill the log with. */
-const unrecorded = new WeakSet<ServiceError>();
-
-/** Takes `tokens` from the bucket `id` names, or refuses. */
-async function count(
-  limiter: Pick<RateLimiter, "take">,
-  principal: Principal,
-  id: string,
-  message: string,
-  tokens = 1,
-) {
-  for (let taken = 0; taken < tokens; taken += 1) {
-    const answer = await limiter.take({ ...principal, id }, true);
-    if (answer.allowed) continue;
-    const refusal = new ServiceError(
-      429,
-      "rate_limited",
-      `${message} Retry after ${String(answer.retryAfter)} s.`,
-      answer.retryAfter,
-    );
-    if (answer.first !== true) unrecorded.add(refusal);
-    throw refusal;
-  }
-}
 
 /** Who the numbers are for, and who asked for them. */
 type Asker = {
@@ -259,8 +236,7 @@ export function createAppReads(deps: AppReadsDeps) {
     if (holdsAccount(caller)) {
       if (
         app === undefined ||
-        app.service_account !== caller.id ||
-        !(await serves(caller, app))
+        !(await servesApp(deps.authorizer, caller, app, "read"))
       )
         throw notFound("app_not_found");
       if (token === undefined)
@@ -314,27 +290,6 @@ export function createAppReads(deps: AppReadsDeps) {
       app.service_account === caller.id
       ? await deps.verify(token, app)
       : null;
-  }
-
-  /** Whether Cerbos lets this account speak for the app (`app_service`: read). */
-  async function serves(account: Principal, app: ProjectApp) {
-    const [allowed] = await deps.authorizer
-      .authorize(account, "read", [
-        {
-          kind: "app_service",
-          id: app.name,
-          attr: {
-            app: app.name,
-            ...(app.service_account !== undefined && {
-              service_account: app.service_account,
-            }),
-          },
-        },
-      ])
-      .catch((cause: unknown) => {
-        throw unavailable(cause);
-      });
-    return allowed === true;
   }
 
   function declared(found: Asker, name: string): Read {
