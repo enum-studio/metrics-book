@@ -76,9 +76,13 @@ exist. That is the safe side of a rule nothing asks yet.
   with its connection's name. So a check that was skipped opens nothing.
 - **`reads: true` is for a `POST` only,** and is outside the operation digest, since the
   sender asks the deployed file at each call. A project that writes it over a call that
-  changes something is wrong in a reviewed file, which no check can see.
+  changes something is wrong in a reviewed file, which no check can see. So is one that
+  lets a `read` use a `GET` that changes something.
+- **`within` holds what is typed, and the service must apply it.** It counts for
+  `actions.unscoped` only where the value is sent: in the path of a `GET` or a `DELETE`,
+  in the path or the body of any other.
 - **A result is refused whole** when a column is not declared, a value has another type or
-  there are more than 1,000 rows. A cut list would read as the full one.
+  there are more than 1,000 rows, or the answer is over the sender's 64 KiB. A cut list would read as the full one.
 - **No row is `entity_key: null`,** in the pending row, in the digest and in the body the
   service gets. The sender refuses a create that names a row and an update that names
   none.
@@ -172,7 +176,10 @@ for each need that limit raised first.
 **A lost answer is not "could not be reached".** Once the request is being written, a
 timeout, a broken connection or an answer that does not read says "check the
 destination before trying again".
-Before that, nothing was sent, and the person may simply try again. Syncs and
+Before that, nothing was sent, and the person may simply try again. The one exception is
+an action with `does: read`: it changes nothing, so a lost answer is "could not be
+reached". The action decides that, never the method or `reads: true`, because an update
+or a delete may call a `GET` that changes something. Syncs and
 notifications keep their own reasons and retries.
 
 Each secret is at most 8 KiB, a key file included, and the lane's credentials

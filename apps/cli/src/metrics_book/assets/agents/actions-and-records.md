@@ -49,8 +49,9 @@ An action on a connection says what it does with `does`: `create`, `read`, `upda
 uses only a `GET`, or a `POST` with `reads: true` in the connection
 (`actions.read_writes`). A `create`, or a `read` without an `entity`, starts from no row, so a
 field says `within: <assigned value>` or the action says `unscoped: <why>`
-(`actions.unscoped`). `uses` lists every operation it may call, and `result` declares the
-table it gives back. `mb help actions` has each with an example. Creates, reads, results
+(`actions.unscoped`). The service must apply that value, so over a `GET` or a `DELETE` the
+field stands in the path. `uses` lists every operation it may call, and `result` declares the
+table it gives back, at most 1,000 rows and 64 KiB. `mb help actions` has each with an example. Creates, reads, results
 and `within` are checked and not run yet.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
