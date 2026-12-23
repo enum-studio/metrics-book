@@ -1,7 +1,11 @@
 /**
- * Every no an action can give, as the caller reads it and as the audit keeps it.
- * Each fault stands alone and beside every other one, so the order of the
- * questions shows: whichever is asked first answers, and nothing else is told.
+ * The noes of the decision on an action, as the caller reads them and as the
+ * audit keeps them. For an action on a connection each fault stands alone and
+ * beside every other one, so the order of the questions shows: whichever is asked
+ * first answers, and nothing else is told. For a budget, alone and in a batch,
+ * the order is shown for the pairs named here. Not here: a rate limit,
+ * impersonation, a masked split, a new version or a hide of a record, and what
+ * the record store refuses.
  */
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -33,7 +37,7 @@ import { apiKeyRuntime } from "../auth/api-keys.js";
 import { actionBinding, confirmation } from "./action-send.js";
 import { createActionService } from "./actions.js";
 import { invalidName } from "./audit-name.js";
-import type { QueryService } from "./query.js";
+import type { DatasetCatalog, QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
 import { ServiceError } from "./service-error.js";
 
@@ -245,26 +249,69 @@ const appOf = (
     apiKeys: apiKeyRuntime(pool),
     actionService,
   });
-const deals = () =>
+/** Of these three, a case replaces the one that fails. */
+type Reads = {
+  by?: Authorizer;
+  attributes?: DatasetCatalog["attributes"];
+  read?: typeof queryDataset;
+};
+const deals = ({
+  by = authorizer,
+  attributes = () => Promise.resolve(datasetAttributes(["domain:sales"])),
+  read = queryDataset,
+}: Reads = {}) =>
   createActionService({
     pool,
     logger,
-    authorizer,
+    authorizer: by,
     audit,
     actions,
     connections,
     recordTypes: [],
-    records: createRecordStore(pool, authorizer, { actions, record_types: [] }),
+    records: createRecordStore(pool, by, { actions, record_types: [] }),
     limiter: noLimit,
-    queries: { queryDataset } as unknown as Pick<
+    queries: { queryDataset: read } as unknown as Pick<
       QueryService,
       "queryDataset" | "metricReading"
     >,
     catalog: {
       names: () => ["sales"],
-      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      attributes,
       semanticSourceDigest: DIGEST,
       rowRules: () => [{ field: "deals.country", attribute: "markets" }],
+    },
+  });
+/** With `queries`, whether a metric's value is withheld is asked of them. */
+const budgetActions = (
+  queries?: Pick<QueryService, "queryDataset" | "metricReading">,
+) =>
+  createActionService({
+    pool,
+    logger,
+    authorizer,
+    audit,
+    limiter: noLimit,
+    actions: batches.actions.map((each) => ({
+      ...each,
+      fields: [
+        {
+          name: "value",
+          type: "number",
+          min: 0,
+          required: true,
+          unit: "DKK",
+        },
+      ],
+      policy: "budgets",
+      decide_on: { fields: ["value"], totals: ["planned"] },
+      totals: { planned: { sum: "value", per: "person", within: "1d" } },
+    })),
+    recordTypes: batches.types,
+    records: batches.store,
+    ...(queries && { queries }),
+    catalog: {
+      names: () => ["orders"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
     },
   });
 
@@ -361,6 +408,26 @@ const refused = (
     suggestion: "Send other values, or ask someone who may do it with these.",
   });
 const REFUSED = refused("void_deal", "void");
+const UNKNOWN = no(
+  "actions.field_unknown",
+  "amuont: not a field of void_deal.",
+  {
+    field: "amuont",
+    value: "amuont",
+    rule: "a field of void_deal: amount, desk, note",
+    suggestion: 'Send "amount", the nearest field.',
+  },
+);
+const UNAVAILABLE = no(
+  "unavailable",
+  "The api cannot decide or record this request right now. Retry in a few seconds.",
+  {
+    field: "request",
+    value: "unavailable",
+    rule: "Required services and audit persistence must be available.",
+    suggestion: "Retry in a few seconds.",
+  },
+);
 const REQUIRED = no(
   "actions.field_required",
   "amount: required by void_deal.",
@@ -419,7 +486,7 @@ const confirmOf = ({ payload, fields }: Press) =>
     typeof payload.entity_key === "string" ? payload.entity_key : null,
     fields,
   );
-async function send(made: Press, dry: boolean) {
+async function send(made: Press, dry: boolean, on = app) {
   const { cookie, id } = await person(made.who);
   if (made.before > 0)
     await pool.query(
@@ -448,6 +515,7 @@ async function send(made: Press, dry: boolean) {
       },
       { cookie },
       dry,
+      on,
     ),
   );
 }
@@ -544,12 +612,7 @@ const FAULTS: Fault[] = [
     of: "unknown field",
     break: field("amuont", 1),
     status: 400,
-    answer: no("actions.field_unknown", "amuont: not a field of void_deal.", {
-      field: "amuont",
-      value: "amuont",
-      rule: "a field of void_deal: amount, desk, note",
-      suggestion: 'Send "amount", the nearest field.',
-    }),
+    answer: UNKNOWN,
   },
   {
     fault: "a required field left out",
@@ -720,6 +783,51 @@ const FAULTS: Fault[] = [
   },
 ];
 
+const down = () => Promise.reject(new Error("down"));
+/** What does not answer while a press is decided: nobody said no, and nothing is sent. */
+const FAILURES: (Expected & { failure: string; reads: () => Reads })[] = [
+  {
+    failure: "the lookup of its dataset",
+    reads: () => ({ attributes: down }),
+    status: 404,
+    answer: MISSING,
+    reason: "dataset_catalog_unavailable",
+    dataset: null,
+  },
+  {
+    failure: "the question who may run it",
+    reads: () => ({ by: { ...authorizer, authorize: down } }),
+    status: 404,
+    answer: MISSING,
+    reason: "authorizer_unavailable",
+    dataset: null,
+  },
+  {
+    failure: "the look whether the row is theirs",
+    reads: () => ({ read: down }),
+    ...HIDDEN,
+  },
+  {
+    failure: "the read of the row's columns",
+    reads: () => ({
+      read: (principal, asked) =>
+        asked.aql.includes("deals.status")
+          ? down()
+          : queryDataset(principal, asked),
+    }),
+    status: 503,
+    answer: UNAVAILABLE,
+    reason: "submit_undecided",
+  },
+  {
+    failure: "the question to its own policy",
+    reads: () => ({ by: { ...authorizer, ask: down } }),
+    status: 503,
+    answer: UNAVAILABLE,
+    reason: "submit_undecided",
+  },
+];
+
 /** The audit row of a no. */
 const denied = (
   action: string,
@@ -779,36 +887,7 @@ beforeAll(async () => {
   unpublish = await publishRecordRowPolicy(migrator, "sales", DIGEST);
   await batches.setup();
   app = appOf(deals());
-  budgets = appOf(
-    createActionService({
-      pool,
-      logger,
-      authorizer,
-      audit,
-      limiter: noLimit,
-      actions: batches.actions.map((each) => ({
-        ...each,
-        fields: [
-          {
-            name: "value",
-            type: "number",
-            min: 0,
-            required: true,
-            unit: "DKK",
-          },
-        ],
-        policy: "budgets",
-        decide_on: { fields: ["value"], totals: ["planned"] },
-        totals: { planned: { sum: "value", per: "person", within: "1d" } },
-      })),
-      recordTypes: batches.types,
-      records: batches.store,
-      catalog: {
-        names: () => ["orders"],
-        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
-      },
-    }),
-  );
+  budgets = appOf(budgetActions());
 }, 180_000);
 const clear = async () => {
   await migrator.query("delete from action_total");
@@ -871,6 +950,38 @@ describe.each([
       audit: [denied(verb, "void_deal", first)],
     });
     expect((await migrator.query("select from action_send")).rowCount).toBe(0);
+  });
+
+  it.each(FAILURES)("is not taken when $failure fails", async (each) => {
+    expect(await send(press(), dry, appOf(deals(each.reads())))).toEqual({
+      status: each.status,
+      answer: each.answer,
+      audit: [denied(verb, "void_deal", each)],
+    });
+    expect((await migrator.query("select from action_send")).rowCount).toBe(0);
+  });
+
+  it("is refused for a dataset they may not query, before a qualified metric", async () => {
+    const sent = press();
+    sent.payload.attach_metric = "sales.net";
+    expect(await send(sent, dry)).toEqual({
+      status: 400,
+      answer: SHAPE,
+      audit: [denied(verb, "void_deal", { status: 400, answer: SHAPE })],
+    });
+    without("viewer")(sent);
+    expect(await send(sent, dry)).toEqual({
+      status: 404,
+      answer: MISSING,
+      audit: [
+        denied(verb, "void_deal", {
+          status: 404,
+          answer: MISSING,
+          reason: "dataset_not_queryable",
+          dataset: null,
+        }),
+      ],
+    });
   });
 
   // Postgres holds a connection's values to their types and limits, after the yes.
@@ -1117,7 +1228,7 @@ describe.each([
   });
 });
 
-it("repeated answers with the first send before what is wrong with it now", async () => {
+it("repeated answers with the first send before what is wrong with its row or total now", async () => {
   const made = press();
   const first = await send(made, false);
   expect(first.status).toBe(202);
@@ -1127,6 +1238,17 @@ it("repeated answers with the first send before what is wrong with it now", asyn
     status: 202,
     answer: { ...first.answer, repeated: true },
     audit: [{ ...accepted("run", "void_deal", null), status: "repeated" }],
+  });
+  // What is wrong with its fields comes before the repeat.
+  expect(
+    await send(
+      { ...made, before: 0, fields: { ...made.fields, amuont: 1 } },
+      false,
+    ),
+  ).toEqual({
+    status: 400,
+    answer: UNKNOWN,
+    audit: [denied("run", "void_deal", { status: 400, answer: UNKNOWN })],
   });
   const answer = no(
     "actions.press_reused",
@@ -1240,38 +1362,158 @@ describe("a question about the limits", () => {
   });
 });
 
-describe("a batch", () => {
-  const OWNER = { roles: ["viewer", "finance_budget_owner"], attributes: {} };
-  const PLANNED = {
-    submitted: {
-      policy: "budgets",
-      fields: ["value"],
-      row: [],
-      totals: ["planned"],
+const OWNER = { roles: ["viewer", "finance_budget_owner"], attributes: {} };
+const PLANNED = {
+  submitted: {
+    policy: "budgets",
+    fields: ["value"],
+    row: [],
+    totals: ["planned"],
+  },
+};
+const NOT = refused("set_budget", "budgets");
+const saidNo = {
+  status: 403,
+  answer: NOT,
+  reason: "submit_not_allowed",
+  after: PLANNED,
+};
+const nowhere = {
+  status: 404,
+  answer: MISSING,
+  dataset: null,
+} as const;
+const below = no("records.field_out_of_range", "value: at least 0", {
+  field: "value",
+  value: "-5",
+  rule: "at least 0",
+  suggestion: "Send a number within the field's limits.",
+});
+
+describe("a single budget", () => {
+  const WITHHELD = new ServiceError(
+    403,
+    "masked_field_denied",
+    "It is withheld.",
+    undefined,
+    { value: "pii", rule: "the tag pii" },
+  );
+  /** To this api the value of every metric is withheld from everyone. */
+  const blind = () =>
+    appOf(
+      budgetActions({
+        metricReading: () =>
+          Promise.resolve({
+            refusal: WITHHELD,
+            masking: { unmasked: [], masked: ["pii"] },
+          }),
+      } as unknown as Pick<QueryService, "queryDataset" | "metricReading">),
+    );
+  const { sales } = batches;
+  const rule = "Records attach to a metric's bare name, without its dataset.";
+  const malformed = { ...batches.item("300"), extra: 1 };
+  /** May run it, and may query nothing. */
+  const unread = { roles: ["finance_budget_owner"], attributes: {} };
+  const SINGLES: (Expected & {
+    budget: string;
+    payload: Record<string, unknown>;
+    who?: Who;
+    on?: typeof blind;
+  })[] = [
+    { budget: "over the limit", payload: batches.item("1001"), ...saidNo },
+    {
+      budget: "below the least",
+      payload: batches.item("-5"),
+      status: 400,
+      answer: below,
     },
+    {
+      budget: "of another shape",
+      payload: malformed,
+      status: 400,
+      answer: SHAPE,
+    },
+    {
+      budget: "for a value withheld from them, before another shape",
+      payload: malformed,
+      on: blind,
+      status: 403,
+      answer: no(
+        "masked_field_denied",
+        `You cannot set a target for ${sales}, because its value is withheld from you.`,
+        {
+          field: "metric",
+          value: "pii",
+          rule: "the tag pii",
+          suggestion: `Ask an admin for access to the value of ${sales}.`,
+        },
+      ),
+      after: { unmasked: [], masked: ["pii"] },
+    },
+    {
+      budget: "of a dataset they may not query",
+      payload: batches.item("300"),
+      who: unread,
+      ...nowhere,
+      reason: "dataset_not_queryable",
+    },
+    {
+      // Its name with the dataset finds none, so no dataset is asked about.
+      budget: "of a qualified metric, though they may not query its dataset",
+      payload: batches.item("300", "01", `orders.${sales}`),
+      who: unread,
+      status: 400,
+      answer: no("records.metric_qualified", `attach_metric: ${rule}`, {
+        field: "attach_metric",
+        value: `orders.${sales}`,
+        rule,
+        suggestion: `Send attach_metric ${sales}.`,
+      }),
+      dataset: null,
+    },
+    {
+      budget: "of a qualified metric, without the role",
+      payload: batches.item("300", "01", `orders.${sales}`),
+      who: { roles: ["viewer"], attributes: {} },
+      ...nowhere,
+      reason: "run_not_allowed",
+    },
+  ];
+  const set = async (
+    payload: Record<string, unknown>,
+    who: Who,
+    dry: boolean,
+    on = budgets,
+  ) => {
+    const { cookie } = await person(who);
+    return whole(post("set_budget", payload, { cookie }, dry, on));
   };
+  it.each(SINGLES)("is refused $budget", async (each) => {
+    for (const dry of [false, true])
+      expect(
+        await set(each.payload, each.who ?? OWNER, dry, each.on?.()),
+      ).toEqual({
+        status: each.status,
+        answer: each.answer,
+        audit: [denied(dry ? "dry_run" : "run", "set_budget", each, "orders")],
+      });
+    expect(await batches.count()).toBe(0);
+  });
+
+  it("within both is accepted", async () => {
+    expect(await set(batches.item("300"), OWNER, true)).toEqual({
+      status: 200,
+      answer: { status: "dry_run", record: null },
+      audit: [accepted("dry_run", "set_budget", PLANNED, "orders")],
+    });
+  });
+});
+
+describe("a batch", () => {
   const said = (at: number, field: string, answer: ReturnType<typeof no>) => ({
     ...answer,
     message: `items[${String(at)}]: ${answer.message}`,
     field: `items[${String(at)}].${field}`,
-  });
-  const NOT = refused("set_budget", "budgets");
-  const saidNo = {
-    status: 403,
-    answer: NOT,
-    reason: "submit_not_allowed",
-    after: PLANNED,
-  };
-  const nowhere = {
-    status: 404,
-    answer: MISSING,
-    dataset: null,
-  } as const;
-  const below = no("records.field_out_of_range", "value: at least 0", {
-    field: "value",
-    value: "-5",
-    rule: "at least 0",
-    suggestion: "Send a number within the field's limits.",
   });
   const unasked = no(
     "invalid_body",

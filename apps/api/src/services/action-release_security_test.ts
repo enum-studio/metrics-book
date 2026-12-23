@@ -995,17 +995,34 @@ describe("a send that waits", () => {
       ...each,
       origin: "https://elsewhere.example.test",
     }));
-    for (const changed of [
-      serve(authorizer, []),
-      serve(authorizer, actions, elsewhere),
-      serve(
-        authorizer,
-        actions.map((each) => ({ ...each, fields: [note] })),
-      ),
-    ]) {
+    // Its fields are looked at last, once the dataset is known.
+    for (const [changed, dataset] of [
+      [serve(authorizer, []), null],
+      [serve(authorizer, actions, elsewhere), null],
+      [
+        serve(
+          authorizer,
+          actions.map((each) => ({ ...each, fields: [note] })),
+        ),
+        "sales",
+      ],
+    ] as const) {
       const id = await waiting(await person());
       expect(await changed.releases.drain()).toEqual(["refused"]);
       expect(await state(id)).toMatchObject({ reason: "access_changed" });
+      const { rows } = await migrator.query(
+        `select decision,status,reason,dataset,after from audit_event
+          where resource_kind='action' and action='release' order by id desc limit 1`,
+      );
+      expect(rows).toEqual([
+        {
+          decision: "deny",
+          status: "access_changed",
+          reason: "action_changed",
+          dataset,
+          after: null,
+        },
+      ]);
     }
   });
 
