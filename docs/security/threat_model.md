@@ -12816,8 +12816,8 @@ against real Postgres and Cerbos.
 
 **The boundary moved on 23 December 2026: a destination's answer is kept in the
 app database and read by a person.** `action_send_finish` stores a declared
-result, a handler's run record and the one refused call of an action without a
-handler (operation, HTTP status, time and flags) in `action_send_result`: at most 2 MiB and
+result, a handler's run record and, for an action without a handler that was refused
+or did not reach the service, its one call (operation, HTTP status, time and flags) in `action_send_result`: at most 2 MiB and
 512 KiB by constraint, deleted after 24 hours by the hourly recovery and the
 api's reconcile, left out of backups (`backup_reader` holds MAINTAIN, not
 SELECT) and readable by no role. `api_rw` reaches it through
@@ -13125,8 +13125,9 @@ no automatic resend occurs after an uncertain destination response. Once the chi
 has begun to write the request, a timeout, a broken connection, a 408, a 5xx, a redirect, an
 answer it cannot read or finds too large, or a failure while it reads the result of a 2xx is
 recorded as `sender_failed`, which tells the person to check the destination first and keeps
-what the send holds of a running total. Any other 4xx, and a refusal inside a 2xx where the
-connection says one stands, is `destination_refused`, which gives it back.
+what the send holds of a running total. Any other 4xx, and for an action without a handler a
+refusal inside a 2xx where the connection says one stands, is `destination_refused`, which
+gives it back.
 `destination_unavailable` means that nothing was sent; a failed token request is one. For
 an action with `does: read` it also covers a lost answer, since a repeat changes nothing.
 The action's file decides that, never the method: an update may call a GET.
@@ -13213,32 +13214,46 @@ What stands between the two, each on its own:
   child is done or the time is up, the lane stops every process of both users and checks
   that none is left. A run that hangs, floods the pipe, prints or dies is a failure. One
   that had made a call which writes is `unknown`, unless the service refused every such
-  call: the person is told to check the service, and nothing is sent again. So is one whose
+  call with a 4xx other than 408: the person is told to check the service, and nothing is sent again. So is one whose
   call got no answer, unless its action has `does: read`, and anything nobody foresaw after
   its first call. In an action that does more than read, a `GET` counts as a write where its
-  answer is neither a 2xx nor a refusal. One that changes something and answers 2xx is not seen.
+  answer is neither a 2xx nor such a 4xx. One that changes something and answers 2xx is not seen.
 - **What a send held of a total is given back only on proof.** The database gives it back for a
   `failed` send with any reason but `sender_failed`. After a call left, the child writes such a
   reason only where the record shows that no call that writes was started or that each was
-  refused, by a 4xx other than 408 or inside a 2xx. A 408, a part that was done, an answer
-  that is lost or unclear, and a child that died hold it. So does a run that ended with `done`.
-  A handler cannot give an amount back by its word: `action.fail` is weighed by the same record.
+  refused by a 4xx other than 408. A refusal inside a 2xx counts only for an action without a
+  handler, whose body the core builds. A handler could put a second change or an alias in the
+  same request, which moves money while the answer reads as refused. A 408, a part that was
+  done, an answer that is lost or unclear, and a child that died hold it. A handler cannot give
+  an amount back by its word: `action.fail` is weighed by the same record. A run that ended with
+  `done` holds it, unless every write was refused by such a 4xx and the handler did not name
+  each: then the child ends it as failed. By naming one a handler can only keep an amount held.
 - **What was done is never understated.** The trusted host notes each call before it
   leaves, with whether the connection declares it a read; the handler has no say. A sender
   that is killed stores no record, which reads as the effect `unknown`. `none` needs a
-  record in which no write started or each was refused, with a 4xx other than 408 or by a
-  refusal inside a 2xx (below), or a reason that is only given where no write was made. It
-  never stands beside the status `unknown`, which holds what the send took of a total.
+  record in which no write started or each was refused as above, or a reason that is only given
+  where no write was made. The reasons that an earlier version gave after a write too are not
+  among them: without a record they read as `unknown`. `none` never stands beside the status
+  `unknown` or `done`, which hold what the send took of a total.
+- **A handler's word never stands against the calls.** Where it said done and the send failed, or
+  the effect is `part` or `unknown`, the api leaves `result` out. What the handler gave back is in
+  `run.result`, masked as a result is, and only for whoever asked. So a handler that writes
+  "Refunded" cannot have it read as what happened, as far as the calls show.
 - **A handler names a refusal, and no more.** `expect` lists statuses of one call. The child
   refuses all but a 4xx other than 408 before the call leaves, and notes on the record whether
-  the answer was one of them. A named refusal keeps a finished run from reading `part`. It is
-  never counted as a write that was done.
+  the answer was one of them. A named refusal keeps a finished run from reading `part`, and where
+  no write was taken from ending as failed: such a run reads `all`, and the amount counts. So a
+  handler that names a refusal it should not makes an undone thing read as done. Review of
+  `handlers/` is what stops that.
 - **The child reads a refusal inside a 2xx.** Where the connection declares `refused_at`,
   `ConnectionOperation.verdict` says of the body one of three words: taken, refused or unclear.
   Only that word is kept, never a value of the answer. A body that is no JSON object, or
-  cannot be followed to the path, is unclear: a write then ends as `unknown`. The declaration is
-  trusted: one that names a place which is also filled after a change was made reads as refused,
-  and gives back what the send held. Review of `connections/` is what stops that.
+  cannot be followed to the path, is unclear: a write then ends as `unknown`. A name before the
+  last that is missing or null is one, so a GraphQL answer with `errors` alone never reads as
+  done. In a handler's run a refusal here only makes `.ok` false. For an action without a handler
+  the declaration is trusted: one that names a place which is also filled after a change was made,
+  as a bulk mutation's errors are, reads as refused and gives back what the send held. Review of
+  `connections/` is what stops that.
 
 What it does not hold against:
 

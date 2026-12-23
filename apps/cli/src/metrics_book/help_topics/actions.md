@@ -485,16 +485,24 @@ through: check the service before doing it again.
 |---|---|
 | `none` | nothing was changed: no write was made, or the service refused every one |
 | `part` | at least one write was done, and another was not or the run broke off. Repeating it does that part twice. A refusal the handler named (`expect`) does not make a finished run `part` |
-| `all` | everything it asked for was done |
+| `all` | everything it asked for was done, or the handler named every refusal it met and said done |
 | `unknown` | nobody can tell. Check the service first. Where the status is `unknown`, this is `unknown` or `part`, never `none` |
 | `null` | it has not ended, or it is a handler's done run from more than 24 hours ago |
 
 A write is every call but a `GET` or an operation with `reads: true`. So say `reads: true`
 only of one that changes nothing: a `GET` that does is not counted. A refusal is a 4xx other
-than 408, or a 2xx with a refusal where the connection says one stands (`refused_at` in
-`mb help connections`). After 24 hours the calls are forgotten, and a refused or partly done send reads
-`unknown`. The person who asked also sees each call of a handler in `run`, with `write`,
-`expected`, `refused` and `unclear`.
+than 408. For an action without a handler it is also a 2xx with a refusal where the connection
+says one stands (`refused_at` in `mb help connections`). A handler writes its own requests, so
+there such an answer proves nothing: another change in the same request may have been made. After
+24 hours the calls are forgotten, and a send that was refused, partly done or did not reach the
+service reads `unknown`. So does one from an earlier version, which kept no calls. The person
+who asked also sees each call of a handler in `run`, with `write`, `expected`, `refused` and
+`unclear`. `advice` is there whenever the effect is `part` or `unknown`, also for a done run.
+
+**The service's answers decide, not the handler's word.** Where a handler said done and the send
+failed, or its effect is `part` or `unknown`, there is no `result`. What the handler gave back is
+then in `run.result`, beside the calls and only for the person who asked, so a page never shows
+"Refunded" over a refund that was refused.
 
 **The result** is given with the status to the person who asked, for 24 hours, and to
 nobody else. It is not given to someone who no longer holds a value it was asked with. A
@@ -567,8 +575,14 @@ if made.status == 409:
 
 `expect` takes 4xx statuses, never 408, which does not say that nothing was done. Any other
 value ends the run before the call is made (`call_expect` in `mb actions test`). It counts for
-that call alone. A refusal you did not name still makes the run `part`, also after `action.done`.
-A named one is a refusal all the same: where every write was refused, nothing was done.
+that call alone. After `action.done`, a refusal you did not name makes the run:
+
+| What the writes met | How it ends |
+|---|---|
+| every refusal was named | done, `all`. What it held of a running total counts, also where no write was taken |
+| one was taken, and one refused that was not named | done, `part` |
+| none was taken, one refusal was not named, and each was a 4xx other than 408 | failed (`destination_refused`), `none`, and what it held is given back. `cause` in `run` is `refusal_unnamed` |
+| none was taken, and one was a 408, a 5xx or a refusal inside a 200 | done, `unknown`, and what it held counts |
 
 **It computes and calls, and nothing else.** It has no network, file, environment,
 process or secret. It imports only modules that compute, such as `json`, `datetime`, `re`,
@@ -583,18 +597,18 @@ handler's choice, so read it as you would any code that writes.
 may have something and nobody can say how the action stands, so the person is told to look
 there first. A run that ends without `action.done`, with `action.fail` or because it broke
 off, reads as failed only where that is sure: no call that writes was made, or every one was
-refused, with a 4xx other than 408 or inside a 200 (`refused_at`). After any other write, and
+refused with a 4xx other than 408. A refusal inside a 200 is not sure. After any other write, and
 after a call without an answer unless the action has `does: read`, it reads as unknown, with your
 sentence: after a 5xx, look with a read and end with `action.done` if it is there. Nothing is
 ever sent again by itself. Check with a read before a write, so a second try does no harm.
 
 **What it held is given back only when it failed.** An amount in a running total (`totals`)
 comes back where nothing was done, so also after a run that broke off once every write was
-refused. After `unknown` it still counts, and after `action.done` as well, whatever the
-service refused: say `action.fail` where nothing came of it.
+refused. After `unknown` it still counts. After `action.done` it counts too, unless every write
+was refused and you did not name each: say `action.fail` where nothing came of it.
 
-In an action that does more than read, a `GET` answered with neither a 2xx nor such a
-refusal counts as a call that may have written.
+In an action that does more than read, a `GET` answered with neither a 2xx nor such a 4xx
+counts as a call that may have written.
 
 **`limits`** are the action's own, each with bounds:
 
@@ -638,7 +652,10 @@ changed.
 `responses` are in the order the handler calls. `requests` may leave out a call that only
 reads, and names every one that writes. `entity_key` and `person: {id, email, roles}`
 are given beside `fields`. Left out, `roles` are those of the action, and none for
-`roles: everyone`.
+`roles: everyone`. In the answer `status` says how the run would end for the person: `done`,
+`failed` or `unknown`. After `action.fail` the sentence is the same for the last two, so look
+there: only `failed` gives back what was held. A response with a 3xx ends the run, as it does
+when it is sent: the sender follows no redirect.
 
 ## What comes back
 

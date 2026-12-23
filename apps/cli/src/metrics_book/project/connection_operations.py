@@ -444,15 +444,17 @@ def _address_tokens(target: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def _refusal_at(document: Any, path: str) -> Verdict:
-    """What stands at a path that is empty unless the service refused the call."""
-    at = document
-    for name in path.split("."):
-        if at is None:
-            return "taken"
-        if not isinstance(at, dict):
+def _refusal_at(document: Mapping[str, Any], path: str) -> Verdict:
+    """What stands at a path that is empty unless the service refused the call. What
+    holds its last name must be there: a GraphQL answer with `errors` alone has none."""
+    *parents, last = path.split(".")
+    holder = document
+    for name in parents:
+        inner = holder.get(name)
+        if not isinstance(inner, dict):
             return "unclear"
-        at = at.get(name)
+        holder = inner
+    at = holder.get(last)
     if at is None or at == [] or at == {}:
         return "taken"
     # An empty text, a zero or a false may say either.

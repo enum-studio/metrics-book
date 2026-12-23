@@ -95,10 +95,14 @@ REFUSED_AT = ["errors", "data.create.userErrors"]
 @pytest.mark.parametrize(
     "answer,verdict",
     [
-        (b"{}", "taken"),
-        (b'{"errors": null, "data": null}', "taken"),
         (b'{"errors": [], "data": {"create": {"userErrors": []}}}', "taken"),
-        (b'{"errors": {}, "data": {"create": null}}', "taken"),
+        (b'{"errors": {}, "data": {"create": {"userErrors": null}}}', "taken"),
+        (b'{"data": {"create": {}}}', "taken"),
+        # What would hold the refusal is not there, so nothing says it was done.
+        (b"{}", "unclear"),
+        (b'{"errors": null, "data": null}', "unclear"),
+        (b'{"errors": [], "data": {}}', "unclear"),
+        (b'{"errors": {}, "data": {"create": null}}', "unclear"),
         (b'{"data": {"create": {"userErrors": [{"message": "No"}]}}}', "refused"),
         (b'{"errors": [{"message": "No"}], "data": []}', "refused"),
         (b'{"errors": "No"}', "refused"),
@@ -132,6 +136,19 @@ def test_a_2xx_is_taken_only_where_no_refusal_stands_in_it(
     assert operation.verdict(answer) == verdict
     # Outside the digest, so the api's own reading of it still matches.
     assert operation.digest == before.digest
+
+
+def test_an_answer_with_errors_alone_never_reads_as_done(declared: Path) -> None:
+    document = yaml.safe_load((declared / "connections/crm.yml").read_text())
+    document["allow"][0]["refused_at"] = ["data.create.userErrors"]
+    write(declared, "connections/crm.yml", document)
+    operation = load_connection_operation(declared, "crm", "create_task")
+    for answer in (
+        b'{"errors": [{"message": "No"}]}',
+        b'{"errors": [{"message": "No"}], "data": null}',
+        b'{"errors": [{"message": "No"}], "data": {"create": null}}',
+    ):
+        assert operation.verdict(answer) == "unclear"
 
 
 @pytest.mark.parametrize(

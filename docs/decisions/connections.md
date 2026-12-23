@@ -125,7 +125,7 @@ file, checked and written to the page catalog, and the sender holds an action to
   calls do.
 - **Done, failed or unknown.** A run that does not reach its own `done` is failed only where
   its record proves that nothing was written: no call that writes was made, or the service
-  refused every one, with a 4xx other than 408 or by a refusal inside a 2xx. Then what it held
+  refused every one with a 4xx other than 408. Then what it held
   of a total is given back. Any other is unknown and holds it: the handler reads the answer and
   may still end with `done`, but nobody can say that the service did nothing. An update's `GET`
   counts as a call that writes only where its answer was neither a 2xx nor such a refusal. A run
@@ -194,12 +194,26 @@ the caller, and the database holds one send per requester and press:
   `all` or `unknown` from that. The record is stored when the run ends, so a sender that
   is killed leaves none, and that reads `unknown`. Where a write may have gone through,
   it is never `none`. "Nothing was done" and giving back a held amount ask for the same
-  proof, so a send whose status is `unknown` never reads `none`.
+  proof, so a send whose status is `unknown` never reads `none`. Four reasons alone are no
+  proof, since earlier senders gave them after a write as well: `destination_refused`,
+  `destination_unavailable`, `request_refused` and `response_too_large`. The sender keeps the
+  call beside each, and without that record the effect is `unknown`.
 - A handler names the refusals it reckons with at the call (`expect=[409]`), so a finished
-  run with one is not `part`. A named refusal is still a refusal: it never counts as done.
+  run with one is not `part`. Where it named every refusal and said done, its word stands: the
+  effect is `all` and the amount counts, also where no write was taken. Where it did not name
+  one, nothing was taken and each was a 4xx other than 408, the host ends the run as failed
+  (`refusal_unnamed`) and the amount is given back.
+- **What a handler says never stands against the calls.** Where it said done and the send
+  failed, or the effect is `part` or `unknown`, the api gives no `result`. What it said is in
+  `run.result`, for whoever asked, so the missing name is easy to find.
 - A service may refuse inside a 200. The connection says where (`refused_at`), since the
   handler must not judge what was done, and the sender reads it from the deployed file. It is
-  outside the operation digest, as `reads` is. An answer that cannot be read there is unclear.
+  outside the operation digest, as `reads` is. An answer that cannot be read there is unclear,
+  and so is one that lacks what would hold the refusal, as a GraphQL answer with `errors` alone.
+- Such a refusal proves that nothing was done only for an action without a handler, whose
+  body the core builds. A handler writes the request, and a second mutation or an alias in it
+  can be done while the first reads as refused. There it is noted and `.ok` is false, and the
+  amount stays held.
 - The api holds `within` and a delete's confirmation, so no door can skip them. A
   delete is refused with the text of what goes and a value that stands for exactly
   those values; a screen or an agent shows the text and sends the value back.
@@ -402,7 +416,8 @@ host that needs more than those 3 seconds to start Python can still cut a call o
 and that send says to check the destination. The specs' 15 seconds
 for each need that limit raised first.
 
-**A lost answer is not "could not be reached", and only a 4xx is a refusal.** Once the
+**A lost answer is not "could not be reached", and a refusal is a 4xx other than 408 or, for
+an action without a handler, one that stands inside a 2xx where the connection says so.** Once the
 request is being written, a timeout, a broken connection, a 408, a 5xx, a redirect, or an answer
 that does not read or is too large says "check the destination before trying again". A
 service may answer each of them after it did the work. So does a 2xx whose result cannot

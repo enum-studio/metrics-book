@@ -11,7 +11,7 @@ import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
-import { actionBinding, sendRun, sendStatus } from "./action-send.js";
+import { actionBinding, sendRun, sendStatus, withKept } from "./action-send.js";
 import { maskResult } from "./action-result-mask.js";
 import { invalidName } from "./audit-name.js";
 import {
@@ -256,6 +256,6 @@ export function createActionStatus({
     }
     if (row === undefined || did === undefined)
       throw notFound("action_not_found");
-    return { ...sendStatus(row, did), ...answered };
+    return withKept(sendStatus(row, did), answered);
   };
 }

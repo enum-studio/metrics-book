@@ -709,6 +709,9 @@ def test_only_a_refusal_that_says_nothing_was_done_can_be_named(
     assert (ended.cause, ended.detail) == ("call_refused", "call_expect")
 
 
+REFUSED = json.dumps({"errors": [{"message": "Taken by Ida"}]})
+
+
 def test_a_refusal_is_expected_only_at_the_call_that_names_it(declared: Path) -> None:
     handler_action(
         declared,
@@ -716,11 +719,58 @@ def test_a_refusal_is_expected_only_at_the_call_that_names_it(declared: Path) ->
         "call('create_task', expect=(404,))\nreturn action.done()",
     )
     ended = held(declared, lambda *_: Reply(409, "{}"))
-    assert ended.status == "done"
+    # One it did not name ends the run, whatever it says itself.
+    assert (ended.status, ended.reason) == ("failed", "destination_refused")
     assert [each.expected for each in ended.calls] == [True, False, False]
 
 
-REFUSED = json.dumps({"errors": [{"message": "Taken by Ida"}]})
+@pytest.mark.parametrize(
+    "answers,ends",
+    [
+        # Named each time, so it reckoned with this and its word stands.
+        ([409, 409], ("done", None)),
+        ([409, 200], ("done", None)),
+        ([409, 422], ("failed", "destination_refused")),
+        ([422, 422], ("failed", "destination_refused")),
+        # Something was done, or may have been. The calls say so, and it stays done.
+        ([201, 422], ("done", None)),
+        ([422, 408], ("done", None)),
+        ([422, 503], ("done", None)),
+        ([422, REFUSED], ("done", None)),
+        ([409, REFUSED], ("done", None)),
+    ],
+)
+def test_a_run_that_says_done_is_failed_where_an_unnamed_refusal_did_nothing(
+    declared: Path, answers: list[int | str], ends: tuple[str, str | None]
+) -> None:
+    asked = "call('create_task', expect=[409])\n" * len(answers)
+    handler_action(declared, f"{asked}return action.done(note='Refunded')")
+    refuses_inside(declared)
+    waiting = list(answers)
+
+    def send(*_: object) -> Reply:
+        given = waiting.pop(0)
+        return Reply(200, given) if isinstance(given, str) else Reply(given, "{}")
+
+    ended = held(declared, send)
+    assert (ended.status, ended.reason) == ends
+    # What it said is kept beside its calls, for whoever looks for the missing name.
+    assert ended.result == {"note": "Refunded"}
+    if ends[0] == "failed":
+        refused = next(each for each in answers if each != 409)
+        assert ended.cause == "refusal_unnamed"
+        assert ended.detail == f"crm.create_task answered {refused}"
+
+
+@pytest.mark.parametrize("status,ends", [(200, "failed"), (408, "done"), (500, "done")])
+def test_a_read_that_may_have_written_keeps_a_refused_run_from_failing(
+    declared: Path, status: int, ends: str
+) -> None:
+    handler_action(declared, "call('find')\ncall('create_task')\nreturn action.done()")
+    waiting = [status, 422]
+    ended = held(declared, lambda *_: Reply(waiting.pop(0), "{}"))
+    # The api reads the second as unknown, and nothing is given back.
+    assert ended.status == ends
 
 
 def refuses_inside(root: Path) -> None:
@@ -734,7 +784,8 @@ def refuses_inside(root: Path) -> None:
     "answer,ok,flags,ends",
     [
         ('{"errors": []}', True, (False, False), "unknown"),
-        (REFUSED, False, (True, False), "failed"),
+        # The handler wrote the request, so another change in it may have been made.
+        (REFUSED, False, (True, False), "unknown"),
         ("<html>", False, (False, True), "unknown"),
         (None, False, (False, True), "unknown"),
     ],
@@ -775,6 +826,30 @@ def test_mb_actions_test_reads_a_refusal_as_the_sender_does(declared: Path) -> N
         )
         [test] = run_action_tests(declared, NAME)
         assert test.refusals == ()
+        # The sentence is the same, and what the person is told is not.
+        assert test.status == ("unknown" if status == 200 else "failed")
+    test_file(
+        declared,
+        responses=[{"operation": "create_task", "status": 303}],
+        expect={"fail": "Not made: 303.", "requests": sent},
+    )
+    [test] = run_action_tests(declared, NAME)
+    # The sender follows no redirect, and the handler is given no answer.
+    assert test.refusals and test.status == "unknown"
+    assert test.ended == {"status": "unknown", "cause": "call_unanswered"}
+    handler_action(declared, "call('create_task')\nreturn action.done()")
+    test_file(
+        declared,
+        responses=[{"operation": "create_task", "status": 409}],
+        expect={"result": {}, "requests": [{"operation": "create_task"}]},
+    )
+    [test] = run_action_tests(declared, NAME)
+    assert test.ended == {
+        "status": "failed",
+        "cause": "refusal_unnamed",
+        "detail": "crm.create_task answered 409",
+    }
+    assert "expect=[409]" in test.refusals[0].suggestion
     handler_action(declared, "call('create_task', expect=[408])\nreturn action.done()")
     assert ending(declared) == {
         "status": "failed",

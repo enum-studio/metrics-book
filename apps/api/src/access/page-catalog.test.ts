@@ -387,6 +387,19 @@ it("serves every kind of action, with what it does and may call", () => {
       expect(() => load([{ name: "wrong", ...wrong }])).toThrow(
         "rebuild the api image",
       );
+    const change = { operation: "change", method: "POST", path: "/q" };
+    for (const refused_at of [
+      [],
+      ["a", "b", "c", "d", "e", "f"],
+      ["a".repeat(201)],
+      [""],
+      ["a..b"],
+      ["a.0"],
+      ["$.a"],
+    ])
+      expect(() => load([], [{ ...change, refused_at }])).toThrow(
+        "rebuild the api image",
+      );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

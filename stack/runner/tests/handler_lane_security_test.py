@@ -539,15 +539,35 @@ def test_the_record_says_which_refusals_were_expected(
     )
     answers(monkeypatch, (409, b""), (409, b""))
     row, _, run = ran(database, root)
-    assert row == ("done", None)
+    # The second was not named, so the run is not done, whatever the handler says.
+    assert row == ("failed", "destination_refused")
     assert run is not None
+    assert run["cause"] == "refusal_unnamed"
     assert [each["expected"] for each in run["calls"]] == [True, False]
+
+
+def test_what_a_handler_said_is_kept_beside_the_calls_that_say_otherwise(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = crm(
+        tmp_path,
+        "call('create', path={'list': 1}, json={})\n"
+        "return action.done(note='Refunded')",
+        result=[{"name": "note", "type": "text", "max": 20}],
+    )
+    answers(monkeypatch, (422, b""))
+    row, result, run = ran(database, root)
+    assert row == ("failed", "destination_refused")
+    assert result == {"note": "Refunded"}
+    assert run is not None and "Refunded" not in json.dumps(run)
+    assert (run["status"], run["message"]) == ("failed", None)
 
 
 @pytest.mark.parametrize(
     "answer,row,ok",
     [
-        (b'{"errors": [{"message": "Ida has it"}]}', "destination_refused", False),
+        # Another change in the same request may have been made.
+        (b'{"errors": [{"message": "Ida has it"}]}', "sender_failed", False),
         (b"Ida has it", "sender_failed", False),
         (b'{"errors": [], "id": "Ida"}', "sender_failed", True),
     ],
@@ -577,6 +597,7 @@ def test_the_sender_judges_a_200_and_keeps_nothing_of_it(
 WRITE = "call('create', path={'list': 1}, json={}, expect=[409])\n"
 BREAKS = "raise ValueError"
 FAILS = "return action.fail('No.')"
+DONE = "return action.done()"
 
 
 @pytest.mark.parametrize(
@@ -592,8 +613,15 @@ FAILS = "return action.fail('No.')"
         (
             f"{WRITE}{BREAKS}",
             [(200, b'{"errors": ["No"]}')],
-            "handler_failed",
-            False,
+            "sender_failed",
+            True,
+        ),
+        (f"{WRITE}{FAILS}", [(200, b'{"errors": ["No"]}')], "sender_failed", True),
+        (
+            WRITE * 2 + DONE,
+            [(422, b""), (200, b'{"errors": ["No"]}')],
+            None,
+            True,
         ),
         # A part was done.
         (WRITE * 2 + BREAKS, [(201, b"{}"), (422, b"")], "sender_failed", True),
@@ -605,8 +633,14 @@ FAILS = "return action.fail('No.')"
         (WRITE * 2 + BREAKS, [(422, b""), (503, b"")], "sender_failed", True),
         (WRITE * 2 + BREAKS, [(422, b""), None], "sender_failed", True),
         (f"{WRITE}{BREAKS}", [(200, b"<html>")], "sender_failed", True),
-        # The handler says that all is well, so it stands as done.
-        (f"{WRITE}return action.done()", [(422, b"")], None, True),
+        # It named the refusal, so its word stands and the amount counts.
+        (f"{WRITE}{DONE}", [(409, b"")], None, True),
+        # It did not, and nothing was done.
+        (f"{WRITE}{DONE}", [(422, b"")], "destination_refused", False),
+        (WRITE * 2 + DONE, [(409, b""), (422, b"")], "destination_refused", False),
+        (WRITE * 2 + DONE, [(201, b"{}"), (422, b"")], None, True),
+        (WRITE * 2 + DONE, [(422, b""), (408, b"")], None, True),
+        (f"call('find')\n{WRITE}{DONE}", [(500, b""), (422, b"")], None, True),
     ],
 )
 def test_what_a_send_held_of_a_total_comes_back_only_on_proof(

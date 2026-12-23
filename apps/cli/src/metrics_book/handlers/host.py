@@ -53,6 +53,8 @@ Cause = Literal[
     "call_limit",
     "call_unanswered",
     "result_refused",
+    # It ended with `done`, but every write was refused, and not all as it named.
+    "refusal_unnamed",
 ]
 
 
@@ -113,7 +115,8 @@ class CallRecord:
     # Refused with a status the handler named when it made the call.
     expected: bool = False
     # A 2xx whose body holds a refusal, or one nobody can read for a refusal. Both by
-    # the connection's own `refused_at`, and judged here.
+    # the connection's own `refused_at`, and judged here. Neither proves that a write of
+    # a handler did nothing: it wrote the request, which may hold a second change.
     refused: bool = False
     unclear: bool = False
 
@@ -125,6 +128,8 @@ class HandlerEnding:
     reason: Reason | None = None
     # A sentence of the handler's own, for the person.
     message: str | None = None
+    # What it gave back with `done`. Beside another status it is only what the handler
+    # said, never how the action stands.
     result: Mapping[str, Any] | None = None
     # Where the handler's code stopped, for whoever wrote it.
     error: str | None = None
@@ -270,7 +275,7 @@ def run_handler(
     calls: list[CallRecord] = []
     # How many went out, the ones a sender made again included.
     spent = 0
-    # A call left, and no answer proves that the service did nothing with it. A failed
+    # A call left, and no status proves that the service did nothing with it. A failed
     # run gives back what it held of a total, so without that proof it is unknown.
     wrote = False
 
@@ -333,11 +338,12 @@ def run_handler(
                     if 200 <= status < 300:
                         said = call.operation.verdict(reply.body)
                     # A GET of an action that changes something may change it too.
-                    # Only a 2xx or a refusal says that it did not.
+                    # Only a 2xx or a 4xx says that it did not. A refusal inside a 2xx
+                    # proves nothing of a write: the handler wrote the request, so a
+                    # second change in it may be done and this one refused.
                     wrote = wrote or not (
                         declared.reads_only
                         or is_refusal(status)
-                        or said == "refused"
                         or (call.operation.reads and said is not None)
                     )
                 except CallUnansweredError as error:
@@ -383,6 +389,18 @@ def run_handler(
                     # The names of a rule, apart from what Python says of a value.
                     detail = str(error) if isinstance(error, ResultRefusedError) else ""
                     return ended("result_refused", "sender_failed", detail=detail)
+                unnamed = [each for each in calls if each.write and not each.expected]
+                if unnamed and not wrote:
+                    # Every write was refused, and the handler did not reckon with this
+                    # one, so its word is not how the action stands.
+                    return HandlerEnding(
+                        "failed",
+                        "refusal_unnamed",
+                        "destination_refused",
+                        result=result,
+                        detail=f"{unnamed[0].operation} answered {unnamed[0].status}",
+                        calls=tuple(calls),
+                    )
                 return HandlerEnding("done", result=result, calls=tuple(calls))
             elif kind == "fail" and message.keys() == {"type", "message"}:
                 text = message["message"]

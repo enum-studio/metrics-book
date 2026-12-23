@@ -280,7 +280,7 @@
             "suggestion": "Write reads: true, or leave reads out."
           },
           "refused_at": {
-            "description": "Where a refusal stands in a 2xx answer, for a service that refuses inside a 200. Each is names joined by dots, and must be empty: missing, null, an empty list or an empty object. Anything else there means that nothing was done.",
+            "description": "Where a refusal stands in a 2xx answer, for a service that refuses inside a 200. Each is names joined by dots. The last must be empty: missing, null, an empty list or an empty object, and anything else there means that nothing was done. Where a name before it is missing or null, nobody can tell. Send one mutation in a document and no alias, and never name a bulk mutation that reports a partial success: its errors stand beside changes it made.",
             "type": "array",
             "minItems": 1,
             "maxItems": 5,

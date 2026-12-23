@@ -60,6 +60,9 @@ class ActionTest:
     requests: tuple[dict[str, Any], ...]
     # How the handler ended: `result`, `fail`, or `status` with what went wrong.
     ended: dict[str, Any]
+    # How the run would end for the person: `done`, `failed` or `unknown`. A sentence
+    # of `fail` stands beside either of the last two.
+    status: str
     refusals: tuple[Refusal, ...]
 
 
@@ -186,6 +189,9 @@ def _run(
             )
             raise CallUnansweredError("sender_failed", began=False)
         answer = waiting.pop(0)
+        if 300 <= answer.get("status", 200) < 400:
+            # The sender follows no redirect and gives the handler no answer.
+            raise CallUnansweredError("destination_refused", began=True)
         body = answer.get("text", "")
         if "json" in answer:
             body = json.dumps(answer["json"], ensure_ascii=False)
@@ -242,7 +248,9 @@ def _run(
         ),
         *([] if stray else _ending_differences(expect, ended, where)),
     ]
-    return ActionTest(printable(case["name"]), sent, ended, tuple(refusals))
+    return ActionTest(
+        printable(case["name"]), sent, ended, ending.status, tuple(refusals)
+    )
 
 
 def _check_input(
@@ -393,6 +401,9 @@ def _ending_differences(
             f"The test expects the handler to end with {kind}",
             "Correct the handler. at names its line."
             if "at" in ended
+            else "Name the status it reckons with, as in call(..., expect=[409]), or "
+            "end with action.fail."
+            if ended.get("cause") == "refusal_unnamed"
             else "Correct the handler, or what the test expects.",
         )
         return

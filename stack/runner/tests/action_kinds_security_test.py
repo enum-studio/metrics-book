@@ -339,6 +339,38 @@ def test_a_refusal_inside_a_200_is_never_taken_for_done(
     assert len(transport.requests) == 1
 
 
+def test_a_send_that_never_left_keeps_the_record_that_says_so(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An earlier version gave these reasons after a write too. So the api takes one
+    without a record for unknown."""
+
+    async def unreached(*_: Any, **__: Any) -> sync_sender.SendResult:
+        return sync_sender.SendResult("network", None, 0, 0, 0)
+
+    monkeypatch.setattr(sync_sender.SyncSender, "send", unreached)
+    root = operation_project(tmp_path / "project")
+    digest = load_connection_operation(root, "crm", "create_task").digest
+    rows = []
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        for entity_key in ("entity", None):
+            send_id = enqueue(connection, digest, entity_key=entity_key)
+            assert deliver_pending(connection, root, send_id, CREDENTIALS)
+            rows += connection.execute(
+                "select s.reason,r.run from action_send s "
+                "join action_send_result r on r.send_id=s.id where s.id=%s",
+                (send_id,),
+            ).fetchall()
+    [(unavailable, tried), (refused, none)] = rows
+    assert unavailable == "destination_unavailable"
+    assert [(call["status"], call["started"]) for call in tried["calls"]] == [
+        (None, False)
+    ]
+    # No row where the action needs one: no call was made at all.
+    assert (refused, none) == ("request_refused", {"calls": []})
+    assert transport.requests == []
+
+
 def test_a_body_too_large_to_send_is_not_a_lost_answer(
     tmp_path: Path, transport: Receiver
 ) -> None:

@@ -202,6 +202,7 @@ text of what goes: show it to the person, and send back `--confirm` only when
 they say yes. `mb actions status SEND_ID --wait` says how it ended; `unknown`
 means look at the service before doing it again. `effect` says what was done there:
 `none`, `part`, `all` or `unknown`. Only `none` is safe to do again as it was.
+`run.result` is what a handler said, which its calls do not bear out: never report it as done.
 For an annotation action, supply
 `--metric METRIC --from YYYY-MM-DD --field text=NOTE`, where METRIC is the bare
 metric name without its dataset (`dataset.metric` is refused as

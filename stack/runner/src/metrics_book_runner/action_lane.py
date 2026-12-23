@@ -43,6 +43,15 @@ _FAILURES: dict[str, str | None] = {
     "token_refused": "token_refused",
     "token_changes": "token_changes",
 }
+# The reasons that alone do not prove that nothing was written: an earlier version gave
+# each after a write as well. So the send keeps the call it made beside them, or none,
+# and without that record the api says that nobody can tell.
+_RECORDED = (
+    "destination_refused",
+    "destination_unavailable",
+    "request_refused",
+    "response_too_large",
+)
 # sync_worker.run_action kills this process so long after starting it, or so long
 # after the time an action with a handler may take.
 _CHILD_SECONDS = 15
@@ -140,7 +149,7 @@ def deliver_pending(
     reason: str | None = "sender_failed"
     result: dict[str, list[dict[str, Any]]] | None = None
     ending: HandlerEnding | None = None
-    refusal: CallRecord | None = None
+    made: list[CallRecord] = []
     try:
         raw = body.encode("utf-8")
         if not allowed:
@@ -202,17 +211,6 @@ def deliver_pending(
                 reason = "destination_refused"
             elif said == "unclear":
                 reason = "answer_refused" if declared.reads_only else "sender_failed"
-            if reason == "destination_refused":
-                # The reason alone does not tell what the service refused from an
-                # address that was refused before anything was sent.
-                refusal = CallRecord(
-                    f"{name}.{operation}",
-                    sent.status,
-                    sent.elapsed_ms,
-                    not descriptor.reads,
-                    sent.began,
-                    refused=said == "refused",
-                )
             if reason is None and declared.result:
                 # The service did what it was asked. Nothing below undoes that, so no
                 # failure here may read as one from before the call.
@@ -232,6 +230,16 @@ def deliver_pending(
                     reason = (
                         "answer_refused" if declared.reads_only else "sender_failed"
                     )
+            made.append(
+                CallRecord(
+                    f"{name}.{operation}",
+                    sent.status,
+                    sent.elapsed_ms,
+                    not descriptor.reads,
+                    sent.began,
+                    refused=said == "refused",
+                )
+            )
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
     except Exception:
@@ -250,11 +258,11 @@ def deliver_pending(
                 json.dumps(run_record(ending), ensure_ascii=False),
             ),
         )
-    elif refusal is not None:
+    elif reason in _RECORDED:
         # Without a status of its own it is no handler's run, so nobody is shown one.
         connection.execute(
             "select public.action_send_finish(%s,'failed',%s,null::jsonb,%s::jsonb)",
-            (send_id, reason, json.dumps({"calls": [vars(refusal)]})),
+            (send_id, reason, json.dumps({"calls": [vars(call) for call in made]})),
         )
     elif result is None:
         connection.execute(

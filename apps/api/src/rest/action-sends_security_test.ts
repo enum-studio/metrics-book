@@ -47,6 +47,20 @@ const actions: CatalogAction[] = [
   },
   {
     ...base,
+    name: "refund_partner",
+    target: { connection: "crm", handler: "refund_partner" },
+    uses: ["crm.create_task"],
+    handler_digest: "a".repeat(64),
+    limits: {
+      timeout_seconds: 600,
+      calls: 100,
+      call_seconds: 15,
+      request_bytes: 32768,
+    },
+    result: [{ name: "note", type: "text", max: 100 }],
+  },
+  {
+    ...base,
     name: "make_partner",
     does: "create",
     starts_from: "nothing",
@@ -565,6 +579,50 @@ it("never says that nothing was done where a write may have gone through", async
     expect(answer).toMatchObject({ reason, effect });
     // The sender's note on one operation is no handler's run.
     expect(answer).not.toHaveProperty("run");
+  }
+});
+
+it("never gives what a handler said as what stands, where the calls say otherwise", async () => {
+  const cookie = await sender();
+  const said = { note: "Refunded" };
+  const unnamed = { ...recorded(422), expected: false };
+  for (const [ending, reason, calls, shown] of [
+    ["failed", "destination_refused", [unnamed], "none"],
+    ["done", null, [recorded(201), unnamed], "part"],
+    ["done", null, [recorded(502)], "unknown"],
+  ] as const) {
+    const id = await sent(cookie, "refund_partner", {
+      entity_key: "p1",
+      fields: {},
+      press_id: randomUUID(),
+    });
+    await take(id);
+    const ran = {
+      status: ending,
+      cause: ending === "failed" ? "refusal_unnamed" : null,
+      message: null,
+      error: null,
+      calls,
+    };
+    await consumer.query(
+      "select public.action_send_finish($1,$2,$3,$4::jsonb,$5::jsonb)",
+      [id, ending, reason, JSON.stringify(said), JSON.stringify(ran)],
+    );
+    const own = await status(cookie, id);
+    expect(own).toMatchObject({ status: ending, effect: shown });
+    expect(own.advice).toBeTypeOf("string");
+    expect(own).not.toHaveProperty("result");
+    // Beside the calls, for whoever asked, who may have to add the missing name.
+    expect(own.run).toMatchObject({
+      result: said,
+      calls: calls.map(({ status: code }) => ({ status: code })),
+    });
+    const seen = await status(
+      await signIn(built, ["admin", "account_manager"]),
+      id,
+    );
+    expect(seen).toMatchObject({ status: ending, effect: shown });
+    expect(JSON.stringify(seen)).not.toContain("Refunded");
   }
 });
 

@@ -876,8 +876,17 @@ const connection = z.strictObject({
         // A POST that only reads. Its digest does not cover it.
         reads: z.literal(true).optional(),
         // Where a refusal stands in a 2xx answer. The sender alone reads it, from
-        // the deployed file.
-        refused_at: z.array(name).min(1).optional(),
+        // the deployed file. As connection.schema.json bounds it.
+        refused_at: z
+          .array(
+            z
+              .string()
+              .max(200)
+              .regex(/^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)*$/),
+          )
+          .min(1)
+          .max(5)
+          .optional(),
         // Absent where the secret URL is the path.
         path: name.optional(),
         // Written by mb build where `auth` or `headers` is declared.

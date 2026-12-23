@@ -89,6 +89,8 @@ def test_action(
     Reads tests/actions/NAME.yml, runs handlers/<handler>.py in a process of its own
     and answers each call from the file. It compares the calls and the ending with
     `expect`. It sends nothing and reads no secret. `mb help actions` has the format.
+    `status` says how the run would end for the person: `done`, `failed`, which gives
+    back what it held of a running total, or `unknown`, which keeps it.
 
     On Linux the kernel keeps the handler from files and the network. Elsewhere only
     the interpreter does, which hostile code gets past: run only code you have read.
@@ -120,6 +122,7 @@ def test_action(
                         "passed": not test.refusals,
                         "requests": list(test.requests),
                         "ended": test.ended,
+                        "status": test.status,
                     }
                     for test in tests
                 ],
@@ -129,7 +132,11 @@ def test_action(
         text="\n".join(
             f"passed  {test.name}\n"
             + json.dumps(
-                {"requests": test.requests, "ended": test.ended},
+                {
+                    "requests": test.requests,
+                    "ended": test.ended,
+                    "status": test.status,
+                },
                 indent=2,
                 ensure_ascii=False,
             )
@@ -637,7 +644,9 @@ def status(
     `unknown` means it may have gone through: check the service before doing it
     again. `effect` says what was done at the service: `none`, `part`, `all` or
     `unknown`. After `part` a repeat does the done part twice. Who sent it is also
-    given the result, for 24 hours, and each call of a handler, with `write`.
+    given the result, for 24 hours, and each call of a handler, with `write`. Where a
+    handler said done and the calls do not bear it out, what it said is in
+    `run.result`, never in `result`.
 
     Example: mb actions status <send_id> --wait --json
     """
