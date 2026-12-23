@@ -162,7 +162,7 @@ COPIED = {
         ("semantic", "/project/semantic"),
         ("terms", "/project/terms"),
         (
-            "--parents stack.yml shell.ym[l] page[s] block[s] action[s] "
+            "--parents stack.yml shell.ym[l] page[s] block[s] shel[l] action[s] "
             "record[s] connection[s] app[s] handler[s] alert[s] goal[s]",
             "/project/",
         ),

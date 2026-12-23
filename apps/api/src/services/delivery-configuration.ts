@@ -16,11 +16,10 @@ export function deliveryDeclaration(
   const actions = catalog.actions
     .flatMap((action) => {
       if ("records" in action.target) return [];
-      const binding = actionBinding(catalog.connections, action);
-      if (binding === undefined)
-        throw new Error("delivery.configuration_invalid");
+      const sent = actionBinding(catalog.connections, action);
+      if (sent === undefined) throw new Error("delivery.configuration_invalid");
       return [
-        `${action.name}/${binding.connection}/${binding.operation}/${binding.digest}`,
+        `${action.name}/${sent.connection}/${sent.operation}/${sent.digest}`,
       ];
     })
     .sort();

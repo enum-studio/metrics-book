@@ -3,7 +3,6 @@ carries, and what mb shell parts and mb help parts nav say
 (docs/specs/2026-12-23-parts-and-templates.md, D1, D5 and D7)."""
 
 import json
-from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -156,9 +155,8 @@ def test_what_a_part_does_not_have_is_refused_with_what_would_pass(
     assert (problem.code, problem.severity) == (code, "error")
     if suggestion is not None:
         assert problem.suggestion == suggestion
-    # mb build refuses the parts codes too. An unknown page only fails mb check.
-    refused = code.startswith("shell.")
-    with pytest.raises(RefusalError) if refused else nullcontext():
+    # mb build refuses each of them too: a part nobody can open is no build.
+    with pytest.raises(RefusalError):
         page_catalog_json(page_project)
 
 
