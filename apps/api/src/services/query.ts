@@ -5133,7 +5133,7 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
   const detail = error instanceof AnfraError ? error.detail() : undefined;
   if (error instanceof AnfraError && error.reason === "relationship_not_found")
     return unrelatedDimensions(detail);
-  // Nothing is broken, the engine is full, also after its retry (semantic/engine.ts).
+  // Nothing is broken, the engine is full. It usually was tried twice (semantic/engine.ts).
   if (error instanceof AnfraError && error.reason === "out_of_memory")
     return new ServiceError(
       503,

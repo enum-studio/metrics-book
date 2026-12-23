@@ -562,8 +562,8 @@ export function createAnswerWarmUp(deps: {
      * too: the engine failed (500 or more), or a 429, which the warm
      * account's queries no longer get from the query rate limit
      * (rate-limit.ts) but may from anything else that sheds load. A query that
-     * ran out of memory was tried twice already: read again and again, it would
-     * hold what readers need.
+     * ran out of memory is not read again either: it would hold what readers
+     * need, and seldom fits the next time.
      */
     const failedOf = (error: unknown) => {
       const { status, code } = error as { status?: number; code?: string };
