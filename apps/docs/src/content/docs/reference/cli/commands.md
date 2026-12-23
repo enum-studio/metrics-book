@@ -1076,6 +1076,7 @@ mb alerts recipients [OPTIONS]
 **Options**
 
 - `--cursor VALUE`: Continue from next_cursor.
+- `--email VALUE`: Find one person by their whole email address.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
@@ -1087,7 +1088,7 @@ mb alerts recipients --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
 
 ### `mb alerts remove`
 

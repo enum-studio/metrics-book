@@ -27,6 +27,7 @@ import {
 } from "./query.js";
 import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
 import type { QueryService } from "./query.js";
+import { ACTION_RATE_LIMIT, type RateLimiter } from "./rate-limit.js";
 import { recordDatasets, refuseQualifiedMetric } from "./records.js";
 import {
   createTargetAccess,
@@ -68,6 +69,8 @@ export type ActionDeps = {
   >;
   /** Reads the policies of the named tags; the catalog's by default. */
   tagPolicies?: TagPolicies;
+  /** Counts each caller's runs. */
+  limiter: Pick<RateLimiter, "take">;
 };
 
 const fields = z.record(z.string(), z.json());
@@ -134,6 +137,17 @@ export const actionAnswer = z.object({
   record: z.object({ id: z.string(), version: z.number() }).nullable(),
 });
 export type ActionAnswer = z.infer<typeof actionAnswer>;
+
+/**
+ * The sends of one caller that may wait at once, as action_send_enqueue
+ * refuses the next one. One lane sends for everyone, and gives up on a send
+ * after 15 seconds, so a full 20 are five minutes of sending: half the ten
+ * minutes another caller's send may wait before its permission expires. Syncs
+ * and notifications share the lane, so the wait can be longer.
+ */
+const MAX_WAITING_SENDS = 20;
+/** One send's longest time: a hint, since others may wait in front. */
+const WAITING_RETRY_SECONDS = 15;
 
 const invalidBody = () =>
   new ServiceError(
@@ -209,6 +223,7 @@ export function createActionService({
   audit,
   records,
   tagPolicies = catalogTagPolicies(pool),
+  limiter,
 }: ActionDeps) {
   const byName = new Map(actions.map((action) => [action.name, action]));
 
@@ -313,6 +328,44 @@ export function createActionService({
     } catch (cause) {
       throw unavailable(cause);
     }
+  }
+
+  /**
+   * Counts the run before any decision, since each one is audited: a window's
+   * first refusal leaves an audit row, and no later one does.
+   */
+  async function counted(
+    principal: Principal,
+    requestId: string,
+    name: string,
+    dryRun: boolean,
+  ) {
+    const taken = await limiter
+      .take(principal, "action")
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    if (taken.allowed) return;
+    if (taken.first === true)
+      await record(principal, requestId, invalidName(name), {
+        action: dryRun ? "dry_run" : "run",
+        decision: "deny",
+        status: "rate_limited",
+        reason: "rate_limited",
+      });
+    throw new ServiceError(
+      429,
+      "rate_limited",
+      `You have run ${String(ACTION_RATE_LIMIT.limit)} actions in the last minute. Retry after ${String(taken.retryAfter)} s.`,
+      taken.retryAfter,
+      {
+        field: "actions",
+        value: ACTION_RATE_LIMIT.limit,
+        rule: `at most ${String(ACTION_RATE_LIMIT.limit)} actions a minute for one caller`,
+        suggestion:
+          "Wait, or send budgets together: one call takes up to 400 of them.",
+      },
+    );
   }
 
   async function prepare(
@@ -572,6 +625,7 @@ export function createActionService({
       raw: unknown,
       dryRun: boolean,
     ): Promise<ActionAnswer> {
+      await counted(principal, requestId, name, dryRun);
       if (typeof raw === "object" && raw !== null && "items" in raw) {
         try {
           const parsed = z
@@ -733,14 +787,32 @@ export function createActionService({
                 : null;
             return recordRefusal(action.name, problem, nearest);
           }
-          if (
-            z
-              .object({
-                code: z.literal("23514"),
-                constraint: z.literal("action_send_body_check"),
-              })
-              .safeParse(cause).success
-          )
+          const broken = z
+            .object({ code: z.literal("23514"), constraint: z.string() })
+            .safeParse(cause).data?.constraint;
+          if (broken === "action_send_waiting_check") {
+            await record(principal, requestId, action.name, {
+              action: verb,
+              decision: "deny",
+              status: "rate_limited",
+              reason: "sends_waiting",
+              dataset,
+            });
+            throw new ServiceError(
+              429,
+              "rate_limited",
+              `${String(MAX_WAITING_SENDS)} of your sends are waiting. Send more when some of them are done.`,
+              WAITING_RETRY_SECONDS,
+              {
+                field: "sends",
+                value: MAX_WAITING_SENDS,
+                rule: `at most ${String(MAX_WAITING_SENDS)} sends of one caller waiting at once`,
+                suggestion:
+                  "Read a send's status, and send more when it is done.",
+              },
+            );
+          }
+          if (broken === "action_send_body_check")
             throw new ServiceError(
               400,
               "invalid_body",

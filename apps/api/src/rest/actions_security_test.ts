@@ -1,4 +1,5 @@
 import { datasetAttributes } from "../../test/project-catalog.js";
+import { noLimit } from "../../test/no-limit.js";
 import { z } from "zod";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
@@ -123,6 +124,7 @@ function application(
       audit,
     }),
     actionService: createActionService({
+      limiter: noLimit,
       actions,
       connections: [
         {
@@ -865,6 +867,7 @@ it("refuses a narrow on a masked key before the row rule, so a value inside the 
   const digest = "e".repeat(64);
   onTestFinished(await publishRecordRowPolicy(migrator, "orders", digest));
   const scoped = createActionService({
+    limiter: noLimit,
     actions,
     recordTypes: types,
     authorizer,

@@ -408,7 +408,13 @@ file and grants no read or write operation.
   the shared `sameOrigin` middleware.
 - `GET /api/v1/catalog/sources` uses the same dataset visibility and metadata
   redaction as lineage for dlt packages, resources and loaded raw tables. Each
-  returned node and each traversed parent must be visible. Reverse ETL
+  returned node and each traversed parent must be visible. One kind of source
+  has no dataset to decide by: one the project declares and no row of which ever
+  reached the warehouse. Only a signed-in person who may read load history
+  (`read` on ops `source_history`) is told its name, description, code owner,
+  schedule and loads. A viewer, a service account, an impersonated session, an
+  anonymous visitor and every MCP tool are not told of it. Nor is anyone
+  told of a source that did load and feeds no dataset. Reverse ETL
   inventory at `GET /api/v1/catalog/syncs` returns a bounded projection of
   the current build's declarations after the existing ops list authorizes
   live syncs, and the caller must be able to describe every listed dataset.
@@ -1025,7 +1031,14 @@ file and grants no read or write operation.
   lets read access (an admin), in their own browser session and `mb`, never over
   MCP. A name that holds an address counts as one. This paginated,
   audited directory excludes suspended accounts, impersonation and anonymous
-  sessions. Named recipients are resolved against current access at evaluation. Creating or removing a
+  sessions. A signed-in person who already has somebody's whole address can ask
+  who it belongs to (`POST /me/alert-recipients`, `email` in
+  `list_alert_recipients`) and gets the id and the same name, or nobody, for a
+  suspended person too. So they can learn whether an address has access here. Each
+  such look-up takes ten queries from the person's allowance, six look-ups a
+  minute by default, and leaves an audit row that names who was found and never
+  the address asked for. The address travels in the body, never in a URL. Named
+  recipients are resolved against current access at evaluation. Creating or removing a
   personal alert through MCP requires the person's consent to `alerts:write`.
   A personal alert belongs to its creator and can deliver only to that person.
   A saved view belongs to its owner alone and has no MCP tool; see Saved views.
@@ -1841,25 +1854,59 @@ file and grants no read or write operation.
   request's signature first, so a forged request writes no row. The row says what the person
   answered, so a request the provider refuses after it still has one. A client
   that comes back while its consent stands is not asked about again, and gets no
-  new row. Signing out and ending a session write no row yet.
+  new row.
+- Each browser session a person ends writes one row: `sign_out` for signing out,
+  `end_session` for ending one or more in the session routes. It names the
+  session that ended and the one the request came with, and holds no token
+  (`auth/session-audit.ts`). The session ends first. If the row cannot be
+  written, that is logged and the session stays ended, because a refusal would
+  keep somebody signed in on a computer they are leaving. Two others end sessions
+  the other way round: sign out everywhere is recorded under
+  `sign_out_everywhere` before it runs and after, and a new password under
+  `password_set` in the transaction that ends the sessions. If the first of those
+  rows cannot be written, the request is refused and the sessions stay. A session that reaches
+  its end by itself writes nothing (`session-audit_security_test`). An admin who
+  signs out while viewing as another person gets the row for their own session,
+  and the end of the view is in the impersonation record. Without the cookie that
+  names the admin, only the view ends, and nothing says that the person viewed
+  signed out. Two requests that end one session at the same moment can each write
+  a row. The library deletes a person's sessions even when it could not read them
+  first, or when they are more than 10,000; then no row is written for those. A view that the viewed person ends with their
+  other sessions gets an `end_session` row, and its impersonation record stays
+  open until the admin's next request.
 - An ordinary CLI sign-in (`metrics:read`) is not read only. Within the
   person's roles it also runs the project's actions, asks, answers and verifies
   questions, and changes that person's alerts and settings and the alerts of
   teams they may edit. It cannot change access, curation, owners, titles or
   warehouse limits (`access:write`), run jobs or syncs (`ops:write`) or read the
   names of secrets (`secrets:read`). An admin's also reads who has access, with
-  email addresses, and the audit log. A declared app and a connector hold the
-  same scope and only read. The approval pages say this in
+  email addresses, and the audit log. With a role that may read operations it
+  also reads the checks, jobs, syncs, step times and server load. That includes
+  the compiled SQL and plans of other people's queries on datasets the person may
+  query, literals included, and the names of service accounts. No read under
+  `/ops/` names who started a run: the audit log and the `ops_busy` refusal do, to
+  an admin. A declared app and a connector hold the same scope and only read; they
+  are refused everything under `/ops/`. The approval pages say this in
   `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
   `grants_security_test` fails when the contract opens an operation to a CLI
-  token that changes something or reads under `/admin/`, or an MCP tool changes
-  something, that no line names.
+  token that changes something, or reads what only an admin or an operator may, or
+  an MCP tool changes something, that no line names. Role reads outside `/admin/`
+  and `/ops/` stand in a list in that test, kept by hand.
   `grant-scopes_security_test` sends an admin's ordinary sign-in to every
   operation the contract keeps for `access:write` and expects the refusal.
 - A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour
-  and is a signed token with no row, so "My connected apps" cannot list it. The
-  page after the approval says so. Signing out of the browser session that
-  approved it ends it at once. What it made outlives it: an API key for at most
+  and is a signed token with no refresh token. The transaction that issues it
+  also writes a row in `oauth_access_token`, so an admin's list of connections
+  and "My connected apps" show it until it or its browser session ends. A grant
+  from before the upgrade that brought this is not listed, for its hour, nor is
+  one past the 500 connections a list holds, which says that it is cut. The row
+  only lists: it holds no token and no digest of one, and a
+  request is still held to the live session and the revocations. Revoking it, or
+  any other sign-in of `mb` that the same browser session approved, ends all of
+  them, because a revocation names a person, a client and a session. Signing out
+  of that browser session ends it at once too. Issuing locks the person,
+  then the session, then the code, the order a sign-out takes, so neither can make
+  Postgres give the other up. What it made outlives it: an API key for at most
   90 days, a signing key until it is revoked. The approval page says that too.
 - The shipped CLI selects an origin before credentials: leaf `--url`, then
   `MB_URL`, then the saved active origin. Credential precedence is `MB_API_KEY`,
@@ -6307,29 +6354,30 @@ and the shared switch, so masking follows its generation as any publish's; it
 switches on the generation's views and writes the tables after, as a large
 run's publish always could. A writer saving in a loop gets at most one run
 every five seconds, each a build of only what reads the type, and a type whose
-run failed gets no new one until the next save, except a run that refused
-because an earlier one was never served: that is asked for again after the next
-good chain. The worker asks for none on a
-warehouse that would build the whole project, so a save cannot spend billable
-builds outside the chain's daily limits. Nor does a save publish over a
-rollback a person chose, or over a generation another version of the code
-built: the worker checks that when it asks, and the run again when it starts.
-Both also refuse while a `publish_intent` is later than the last recorded
-switch, and the run when the warehouse serves another run than that record
-names, so a rollback that landed without its record is not undone by a save.
-Both refuse as well after a run that loaded or built and was never served,
-until a chain has built the whole project and was served. So a save is built on
-rows of runs that were served, not on what a failed run, a run that stopped or a
-load on its own left. Two limits remain. A chain that builds a selection loads
-every source and tests what it selects; once served, it holds nothing back. And
-a target's own run that failed after its load does not hold back its own type,
-whose next run builds and tests the same models again; it holds back the others.
-So a record that no build accepts delays every other type's saves until it is
-corrected, and once a chain has failed on it too, every save waits for a good
-chain. So does every save after a target's run that failed or was killed while
-it loaded.
-These are delays only: each save is kept. On `duckdb` its generation takes the served
-run's place among the kept runs, so a rollback goes to the chain before it.
+run failed gets no new one until the next save, with two exceptions. A run that
+refused because an earlier one was never served is asked for again after the
+next good chain, and one that a restart told to stop outside its load and its
+publish, once the worker is back on the same code; a killed run is not. The
+worker asks for none on a warehouse that would build the whole project, so a
+save cannot spend billable builds outside the chain's daily limits. Nor does a
+save publish over a rollback a person chose, or over a generation another
+version of the code built: the worker checks that when it asks, and the run
+again when it starts. Both also refuse while a `publish_intent` is later than
+the last recorded switch, and the run when the warehouse serves another run than
+that record names, so a rollback that landed without its record is not undone by
+a save. Both refuse as well after a run that loaded or built and was never
+served, until a chain has built the whole project and was served. So a save is
+built on rows of runs that were served, not on what a failed run, a run that
+stopped or a load on its own left. Two limits remain. A chain that builds a
+selection loads every source and tests what it selects; once served, it holds
+nothing back. And a target's own run that failed after its load does not hold
+back its own type, whose next run builds and tests the same models again; it
+holds back the others. So a record that no build accepts delays every other
+type's saves until it is corrected, and once a chain has failed on it too, every
+save waits for a good chain. So does every save after a target's run that failed
+or was killed while it loaded. These are delays only: each save is kept. On
+`duckdb` its generation takes the served run's place among the kept runs, so a
+rollback goes to the chain before it.
 Tests: `rollback_test.py`, `test_records_refresh.py` and, for what a person is
 told, `target-waits.test.ts`. A
 refresh counts as a complete load for a later `skip_load` only once its
@@ -12382,6 +12430,15 @@ constraint leaves neither send nor grant. Dry runs exercise the same database
 constraints in a rolled-back transaction, leaving only the dry-run audit.
 The complete JSON body, `{action, entity_key, fields}`, is capped at 32 KiB.
 
+Every declared action, records and sends alike, counts once a call in the
+`action` allowance: 120 a minute for each caller, dry runs included
+(`ACTION_RATE_LIMIT`). It is counted before the decision, since each decision is
+audited, and only a window's first refusal is audited. It bounds calls, not
+audit rows: a batch writes a row for each of its targets, for a caller who may
+set them. One lane sends for
+everyone, so a caller has at most 20 sends waiting: `action_send_enqueue` counts
+them under a lock for each caller, and the api answers 429.
+
 The grant binds the send id, connection, operation, the deployed operation digest
 and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
@@ -12391,7 +12448,14 @@ isolated lane credential, `sync_grant_consumer`, can read only
 It cannot insert a send, create a grant, change a binding or extend expiry.
 `jobs_rw` has no action-send rights. Taking locks the pending row, compares
 all bindings and consumes the grant once before returning the sending row.
-An expired take marks the send failed with `grant_expired`. Finishing accepts
+An expired take marks the send failed with `grant_expired`. Taking a person's
+send also reads their access as it is then: when they are suspended, gone, or no
+longer hold a role they queued it with, it ends as `access_changed` and nothing
+is sent. Row attributes are not compared, so a send that waits when only those
+change may still leave within its ten minutes. A service account's
+waiting sends are not checked again, and revoking a key, a session or a connector
+ends none that wait: they leave or expire within ten minutes. Removing the
+action's connection binding ends them. Finishing accepts
 only done or a failure from the closed reason list, and only once after take.
 
 API startup and a ten-second timer call `delivery_reconcile` even when the last

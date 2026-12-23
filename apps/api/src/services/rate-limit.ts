@@ -23,6 +23,14 @@ export const CHAIN_START_RATE_LIMIT: RateLimit = {
   limit: 5,
   windowSeconds: 3600,
 };
+/**
+ * Declared actions a caller may run in a minute, dry runs included. A save on
+ * the Targets screen is two calls, the review and the save, and `mb budgets
+ * set` is one, each with up to 400 targets, so a call counts once whatever it
+ * holds. `mb` takes over half a second to start, so a backfill that runs it
+ * once per metric in a loop stays under two calls a second.
+ */
+export const ACTION_RATE_LIMIT: RateLimit = { limit: 120, windowSeconds: 60 };
 /** Questions a person may file in an hour, on top of the database's 50 a day. */
 export const QUESTION_RATE_LIMIT: RateLimit = {
   limit: 10,
@@ -101,6 +109,7 @@ export type RateBucket =
   | "alert_preview"
   | "ops_request"
   | "chain_start"
+  | "action"
   | "question"
   | "question_answer"
   | "question_verify"
@@ -230,6 +239,7 @@ export function createRateLimiter(
   ): RateLimit => {
     if (bucket === "ops_request") return OPS_REQUEST_RATE_LIMIT;
     if (bucket === "chain_start") return CHAIN_START_RATE_LIMIT;
+    if (bucket === "action") return ACTION_RATE_LIMIT;
     if (bucket === "question") return QUESTION_RATE_LIMIT;
     if (bucket === "question_answer") return QUESTION_ANSWER_RATE_LIMIT;
     if (bucket === "question_verify") return QUESTION_VERIFY_RATE_LIMIT;
@@ -405,7 +415,9 @@ export function createRateLimiter(
           : "query";
       // Both audit a window's first refusal and no later one.
       const reportFirstRefusal =
-        bucketOrFirstRefusal === true || bucket === "chain_start";
+        bucketOrFirstRefusal === true ||
+        bucket === "chain_start" ||
+        bucket === "action";
       if (options.warmUncounted === true && warmQuery(principal, bucket))
         return { allowed: true };
       if (purpose === "prefetch") {

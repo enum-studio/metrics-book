@@ -1,4 +1,5 @@
 import { describeError } from "./database-errors.js";
+import { recordSessionEnd } from "./session-audit.js";
 import { AuthorizerUnavailable } from "../access/authorize.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -393,11 +394,20 @@ export function impersonationPlugin(deps: AuthDeps) {
             await transaction.execute(
               sql`delete from public.session where id=${context.target_session_id}`,
             );
-            if (ctx.body?.sign_out)
-              await transaction.execute(
-                sql`delete from public.session where id=${context.actor_session_id}`,
-              );
+            const signedOut = ctx.body?.sign_out
+              ? await transaction.execute(
+                  sql`delete from public.session where id=${context.actor_session_id} returning id`,
+                )
+              : null;
             return {
+              // The admin's own session, when this ended a live one.
+              signedOut:
+                signedOut?.rows.length === 1 && context.actor_live
+                  ? {
+                      personId: context.actor_person_id,
+                      sessionId: context.actor_session_id,
+                    }
+                  : null,
               original,
               session:
                 !ctx.body?.sign_out &&
@@ -408,6 +418,20 @@ export function impersonationPlugin(deps: AuthDeps) {
                   : null,
             };
           });
+          if (result.signedOut)
+            await recordSessionEnd(
+              {
+                pool: deps.deadlinePool,
+                audit: deps.audit,
+                logger: deps.logger,
+              },
+              {
+                ...result.signedOut,
+                action: "sign_out",
+                by: result.signedOut.sessionId,
+                requestId: requestId(ctx),
+              },
+            );
           deleteSessionCookie(ctx);
           expireCookie(ctx, result.original);
           if (result.session) await setSessionCookie(ctx, result.session);

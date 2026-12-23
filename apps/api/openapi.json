@@ -6818,7 +6818,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, and the audit log. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -7357,6 +7357,7 @@
                         {
                           "enum": [
                             "grant_expired",
+                            "access_changed",
                             "connection_changed",
                             "destination_refused",
                             "destination_unavailable",
@@ -21386,6 +21387,9 @@
                               "loading_since": {
                                 "type": ["string", "null"]
                               },
+                              "no_new_rows_since": {
+                                "type": "string"
+                              },
                               "state": {
                                 "enum": [
                                   "fresh",
@@ -21393,7 +21397,9 @@
                                   "loading",
                                   "never",
                                   "unscheduled",
-                                  "failed"
+                                  "failed",
+                                  "copy",
+                                  "quiet"
                                 ],
                                 "type": "string"
                               }
@@ -21462,6 +21468,16 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "one_time_copy": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "copied_on": {
+                                "type": ["string", "null"]
+                              }
+                            },
+                            "required": ["copied_on"],
+                            "type": "object"
                           },
                           "owner": {
                             "type": ["string", "null"]
@@ -28021,6 +28037,214 @@
           }
         ],
         "summary": "List who personal alerts can be sent to",
+        "tags": ["Alerts"]
+      },
+      "post": {
+        "operationId": "find_alert_recipient",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "email": {
+                    "maxLength": 254,
+                    "minLength": 3,
+                    "type": "string"
+                  }
+                },
+                "required": ["email"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next_cursor": {
+                      "type": ["string", "null"]
+                    },
+                    "people": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "email": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["id"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "roles": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["people", "roles", "next_cursor"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Find who personal alerts can be sent to by their whole address",
         "tags": ["Alerts"]
       }
     },

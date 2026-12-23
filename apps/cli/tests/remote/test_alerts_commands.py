@@ -38,6 +38,36 @@ def serve() -> Serve:
     return serving
 
 
+def test_recipients_finds_one_person_by_address_and_keeps_it_out_of_the_url(
+    serve: Serve,
+) -> None:
+    asked: list[tuple[str, str, JsonValue]] = []
+
+    def respond(handler: BaseHTTPRequestHandler) -> None:
+        length = int(handler.headers.get("content-length", "0"))
+        asked.append(
+            (handler.command, handler.path, json.loads(handler.rfile.read(length)))
+        )
+        page = {
+            "people": [{"id": "person_sample", "name": None}],
+            "roles": ["viewer"],
+            "next_cursor": None,
+        }
+        send(handler, json.dumps(page).encode())
+
+    arguments = ["alerts", "recipients", "--email", "mia@example.com", "--json"]
+    with serve(respond) as origin:
+        reply = CliRunner().invoke(app, [*arguments, "--url", origin])
+        both = CliRunner().invoke(app, [*arguments, "--cursor", "x", "--url", origin])
+    assert reply.exit_code == 0, reply.output
+    assert "person_sample" in reply.stdout
+    assert asked == [
+        ("POST", "/api/v1/me/alert-recipients", {"email": "mia@example.com"})
+    ]
+    assert both.exit_code == 2
+    assert json.loads(both.stdout)["refusals"][0]["field"] == "email"
+
+
 def test_alert_test_requires_explicit_dry_run() -> None:
     reply = CliRunner().invoke(app, ["alerts", "test", "sales_down", "--json"])
     assert reply.exit_code == 2
