@@ -649,6 +649,295 @@
         ],
         "type": "object"
       },
+      "AskLimitChange": {
+        "additionalProperties": false,
+        "properties": {
+          "people": {
+            "description": "A named person's own line; {\"email\", \"default\": true} removes it.",
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "maxLength": 320,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    "month_micro_usd": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+                    }
+                  },
+                  "required": ["email", "month_micro_usd"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "default": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "email": {
+                      "maxLength": 320,
+                      "minLength": 3,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["email", "default"],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "person_month_micro_usd": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+          },
+          "project_day_micro_usd": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+          },
+          "project_month_micro_usd": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+          }
+        },
+        "type": "object"
+      },
+      "AskLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "people": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "limit_micro_usd": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+                },
+                "marked_right": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "own_limit": {
+                  "description": "Whether this person has a line of their own.",
+                  "type": "boolean"
+                },
+                "questions": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "spent_micro_usd": {
+                  "description": "Integer micro-dollars.",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "email",
+                "own_limit",
+                "limit_micro_usd",
+                "spent_micro_usd",
+                "questions",
+                "marked_right"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "person_month": {
+            "additionalProperties": false,
+            "description": "What each person without a line of their own may spend.",
+            "properties": {
+              "limit_micro_usd": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+              }
+            },
+            "required": ["limit_micro_usd"],
+            "type": "object"
+          },
+          "project": {
+            "additionalProperties": false,
+            "properties": {
+              "day": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit_micro_usd": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+                  },
+                  "resets_at": {
+                    "description": "When it starts again, in UTC.",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  "spent_micro_usd": {
+                    "description": "Integer micro-dollars.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": ["limit_micro_usd", "spent_micro_usd", "resets_at"],
+                "type": "object"
+              },
+              "month": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit_micro_usd": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+                  },
+                  "resets_at": {
+                    "description": "When it starts again, in UTC.",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  "spent_micro_usd": {
+                    "description": "Integer micro-dollars.",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": ["limit_micro_usd", "spent_micro_usd", "resets_at"],
+                "type": "object"
+              }
+            },
+            "required": ["day", "month"],
+            "type": "object"
+          }
+        },
+        "required": ["project", "person_month", "people"],
+        "type": "object"
+      },
+      "AskUse": {
+        "additionalProperties": false,
+        "properties": {
+          "limit_micro_usd": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit."
+          },
+          "questions": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "resets_at": {
+            "description": "When it starts again, in UTC.",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "spent_micro_usd": {
+            "description": "Integer micro-dollars.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit_micro_usd",
+          "spent_micro_usd",
+          "resets_at",
+          "questions"
+        ],
+        "type": "object"
+      },
       "AuditPage": {
         "additionalProperties": false,
         "properties": {
@@ -5165,6 +5454,8 @@
               "expiry_too_long",
               "forbidden",
               "invalid_body",
+              "ask_in_search.admin_required",
+              "ask_in_search.person_unknown",
               "warehouse_resources.admin_required",
               "warehouse_resources.changed",
               "warehouse_resources.unsupported",
@@ -6818,7 +7109,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.), limits:write (For one hour: change how much Ask AI in search and search may spend on AI, for everyone and for one person. At most one hour, no refresh token. Never granted to a connector, a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -14652,6 +14943,428 @@
         ],
         "summary": "Mark an answer as verified",
         "tags": ["Questions"]
+      }
+    },
+    "/api/v1/ask-in-search/limits": {
+      "get": {
+        "operationId": "get_ask_limits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskLimits"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the limits of AI spend and what has been spent",
+        "tags": ["Ask AI"]
+      },
+      "put": {
+        "operationId": "set_ask_limits",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskLimitChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskLimits"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read", "limits:write"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change the limits of AI spend",
+        "tags": ["Ask AI"]
+      }
+    },
+    "/api/v1/ask-in-search/use": {
+      "get": {
+        "operationId": "get_ask_use",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskUse"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get your own use of Ask AI this month",
+        "tags": ["Ask AI"]
       }
     },
     "/api/v1/book": {
@@ -27691,6 +28404,10 @@
                     "access_version": {
                       "type": "string"
                     },
+                    "ask_in_search": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "email": {
                       "type": "string"
                     },
@@ -34750,6 +35467,10 @@
                   "properties": {
                     "access_version": {
                       "type": "string"
+                    },
+                    "ask_in_search": {
+                      "const": true,
+                      "type": "boolean"
                     },
                     "email": {
                       "type": "string"
@@ -62090,6 +62811,10 @@
     {
       "description": "Syncs of published marts to a destination, and their review.",
       "name": "Sync"
+    },
+    {
+      "description": "What Ask AI in search and search itself may spend on AI, and what has been spent. These answer 404 where a project has not turned Ask AI on.",
+      "name": "Ask AI"
     },
     {
       "description": "People, access, service accounts, team curation and settings. Changes need a person's own sign-in.",

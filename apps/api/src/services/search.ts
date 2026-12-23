@@ -10,6 +10,7 @@ import {
   type Usage,
 } from "../embedding/embedder.js";
 import { recordQueryUsage } from "../embedding/usage.js";
+import { createAskLedger } from "../ask/ledger.js";
 import type { ReadPool } from "./catalog.js";
 import { aliasLookup, distinctionOf, shortTextFor } from "./metric-text.js";
 import { nodeAttrs, summaryOf } from "./catalog-shapes.js";
@@ -83,6 +84,11 @@ export type SearchDeps = {
   audit: AuditLog;
   limiter: RateLimiter;
   embedder: QueryEmbedder | null;
+  /**
+   * The project has Ask AI on, so its limits cover search embeddings too: at a
+   * limit a search matches on words (decision 10).
+   */
+  aiLimited?: boolean;
   /** Warns when a search miss cannot be counted; the warning never holds the query. */
   logger?: Logger;
 };
@@ -491,6 +497,13 @@ export function createSearchService(deps: SearchDeps): SearchService {
           reason = "documents_not_embedded";
           notice =
             "The documents are not embedded yet; search used words only.";
+        } else if (
+          deps.aiLimited === true &&
+          !(await createAskLedger(client).projectOpen())
+        ) {
+          reason = "ai_budget";
+          notice =
+            "The project's AI budget is used up; search used words only.";
         } else {
           let vector: number[] | null = null;
           try {

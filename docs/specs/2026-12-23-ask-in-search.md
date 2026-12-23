@@ -501,8 +501,10 @@ mb ask limits set --project-month 25 --dry-run
 mb ask limits set --person alex@example.com --month none
 ```
 
-Both take `--json`. `--dry-run` shows the value before and after. A refusal names
-a code, the field, the rule and a suggestion that would pass.
+`set` also takes `--project-day` and `--person-month`, what each person may
+spend. `--month default` puts a person back on everyone's limit. Both commands
+take `--json`. `--dry-run` shows the value before and after. A refusal names a
+code, the field, the rule and a suggestion that would pass.
 
 **An agent cannot raise its own limit.** A change from `mb` needs a scope of its
 own, `limits:write`, granted by device sign-in by a person, for at most one hour

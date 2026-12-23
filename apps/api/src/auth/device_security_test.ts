@@ -696,6 +696,8 @@ it.each([
   ["secrets:read access:write", "access:write", "secrets:read"],
   ["ops:write access:write", "ops:write", "access:write"],
   ["secrets:read ops:write", "ops:write", "secrets:read"],
+  ["limits:write access:write", "access:write", "limits:write"],
+  ["limits:write secrets:read", "secrets:read", "limits:write"],
   [
     "ops:write access:write secrets:read",
     "ops:write",

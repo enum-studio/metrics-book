@@ -12,11 +12,14 @@ export function requireOAuthGrant(
     curation = false,
     baseUrl,
     area,
+    scope = "access:write",
   }: {
     write?: boolean;
     curation?: boolean;
     baseUrl: URL;
-    area?: "access" | "curation" | "owners" | "titles";
+    area?: "access" | "curation" | "owners" | "titles" | "Ask AI limit";
+    /** The restricted scope a change needs. */
+    scope?: "access:write" | "limits:write";
   },
 ): void {
   const connection = principal.connection;
@@ -25,19 +28,19 @@ export function requireOAuthGrant(
   const label = area ?? (curation ? "curation" : "access");
   if (
     write &&
-    (!principal.scopes?.includes("access:write") ||
+    (!principal.scopes?.includes(scope) ||
       (curation && connection.expiresAt <= Date.now()))
   )
     throw new ServiceError(
       403,
       "access.scope_required",
-      `${label.charAt(0).toUpperCase()}${label.slice(1)} changes require access:write.`,
+      `${label.charAt(0).toUpperCase()}${label.slice(1)} changes require ${scope}.`,
       undefined,
       {
         field: "scope",
         value: principal.scopes?.join(" ") ?? "",
-        rule: `${label} changes require access:write`,
-        suggestion: `mb login --scopes access:write --url ${baseUrl.origin}`,
+        rule: `${label} changes require ${scope}`,
+        suggestion: `mb login --scopes ${scope} --url ${baseUrl.origin}`,
       },
     );
   if (

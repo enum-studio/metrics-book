@@ -62,6 +62,8 @@ _ALLOWED = {
     "reset_personal_alert",
     "set_personal_alert_limit",
     "reset_team_alert",
+    "get_ask_limits",
+    "set_ask_limits",
     "get_warehouse_resources",
     "set_warehouse_resources",
     "reset_warehouse_resources",

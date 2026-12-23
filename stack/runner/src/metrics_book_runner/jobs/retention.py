@@ -14,6 +14,10 @@ def run(context: JobContext) -> None:
             deleted = context.connection.execute(
                 "delete from query_execution where at < now() - interval '30 days'"
             ).rowcount
+            # What each Ask AI call cost; a month's limit reads at most 31 days.
+            asks = context.connection.execute(
+                "delete from ask_in_search_use where at < now() - interval '90 days'"
+            ).rowcount
             plans = context.connection.execute(
                 """with expired as (
                     select step.id from run_step step join run on run.id=step.run_id
@@ -88,6 +92,7 @@ def run(context: JobContext) -> None:
                     "deleted": deleted,
                     "sign_in_addresses_hashed": anonymized,
                     "sync_callers_deleted": callers,
+                    "ask_uses_deleted": asks,
                     "plans_cleared": plans,
                     "plan_batch_limit": 1000,
                     "plans_remaining": remaining[0],

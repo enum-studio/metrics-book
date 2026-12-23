@@ -3,6 +3,7 @@ import { APP_SCOPE_CEILING, SECRETS_READ_SCOPE } from "../auth/client-ids.js";
 import {
   ACCESS_WRITE_SCOPE,
   DATA_SCOPE,
+  LIMITS_WRITE_SCOPE,
   OPS_WRITE_SCOPE,
 } from "../auth/oauth.js";
 import { CLI_GRANTS, grantTexts } from "../auth/grants.js";
@@ -130,6 +131,12 @@ export const TAGS: readonly {
     prefixes: ["/sync", "/verify"],
   },
   {
+    name: "Ask AI",
+    description:
+      "What Ask AI in search and search itself may spend on AI, and what has been spent. These answer 404 where a project has not turned Ask AI on.",
+    prefixes: ["/ask-in-search"],
+  },
+  {
     name: "Administration",
     description:
       "People, access, service accounts, team curation and settings. Changes need a person's own sign-in.",
@@ -183,6 +190,7 @@ export const SCOPE_DESCRIPTIONS: Record<string, string> = {
     "Read the metrics, dimensions and data the person's roles let them read.",
   [OPS_WRITE_SCOPE]: `${opened(OPS_WRITE_SCOPE)} At most one hour, no refresh token. Never granted to a declared app or a service account.`,
   [ACCESS_WRITE_SCOPE]: `${opened(ACCESS_WRITE_SCOPE)} At most one hour, no refresh token. Never granted to a declared app.`,
+  [LIMITS_WRITE_SCOPE]: `${opened(LIMITS_WRITE_SCOPE)} At most one hour, no refresh token. Never granted to a connector, a declared app or a service account.`,
   [SECRETS_READ_SCOPE]:
     "Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.",
 };
@@ -212,7 +220,7 @@ export function oauth2Scheme() {
 export const SECURITY_SCHEMES_DESCRIPTIONS = {
   bearerAuth:
     "A service account's credential: its API key (mb_ prefix) or an access token made from its signing key. Send it as Authorization: Bearer <token>. It acts as the account, with the roles its declaration names, never as a person.",
-  cliToken: `The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds ${DATA_SCOPE} (${opened(DATA_SCOPE)}), and for at most one hour ${ACCESS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[ACCESS_WRITE_SCOPE] ?? ""}), ${OPS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[OPS_WRITE_SCOPE] ?? ""}) or ${SECRETS_READ_SCOPE} (${SCOPE_DESCRIPTIONS[SECRETS_READ_SCOPE] ?? ""}), with no refresh token. An operation lists the scope it needs.`,
+  cliToken: `The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds ${DATA_SCOPE} (${opened(DATA_SCOPE)}), and for at most one hour ${ACCESS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[ACCESS_WRITE_SCOPE] ?? ""}), ${OPS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[OPS_WRITE_SCOPE] ?? ""}), ${LIMITS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[LIMITS_WRITE_SCOPE] ?? ""}) or ${SECRETS_READ_SCOPE} (${SCOPE_DESCRIPTIONS[SECRETS_READ_SCOPE] ?? ""}), with no refresh token. An operation lists the scope it needs.`,
   sessionCookie:
     "The browser session of a signed-in person. Only the web app calls with it; its writes also pass the same-origin check.",
   renderTicket:

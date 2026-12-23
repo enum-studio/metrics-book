@@ -158,6 +158,8 @@ REMOTE_ARGV = {
     "curation alert-editors set": (
         "curation alert-editors set finance --clear --expect-revision 0"
     ),
+    "ask limits show": "ask limits show",
+    "ask limits set": "ask limits set --project-month 25",
     "warehouse resources": "warehouse resources",
     "warehouse reset-resources": "warehouse reset-resources --expect-revision 0",
     "alerts recipients": "alerts recipients",
