@@ -742,30 +742,17 @@ width and the app's title sits in the top bar. `mb apps preview` takes pictures 
 
 ## Agents
 
-### D14. An assistant runs an action only where the action allows it
+### D14. An assistant gets the app's tools, with rights of its own
 
-The pages spec of 24 November said actions would later be callable through MCP.
-What a person may do on a screen and what an assistant may do for them are two
-decisions, so both are asked:
+An action that names a level under `assistants:` becomes a tool of the MCP connector, for a
+person who may use it and has switched the app on. An assistant never has more rights than the
+person and may have less, and a change waits for the person's own press. The whole design,
+with the levels, the ceiling and the command line, is in [what an assistant may
+do](2026-12-23-what-an-assistant-may-do.md).
 
-- An action says `assistants: true`. Without it no MCP tool lists or runs it.
-- The person allows it when connecting, through a new scope, `actions:ask`, that
-  is off by default. A service account cannot have it.
-- Two tools: `list_actions`, and `run_action`, which never runs anything itself. The
-  api stores the exact action, key and values, and the person finds it in their
-  inbox. They see all of it, and their press runs that stored request, once, after a
-  new check. It needs their own browser session, expires after a day, and is refused
-  if the action changed in between. So the write is the person's, and no assistant
-  holds a credential that can write (rule 14).
-- Only the core makes this kind of inbox entry. An app's work always carries the
-  app's name.
-- Cerbos decides as the person, and `audit_event` names the assistant.
-
-This amends "MCP has no write tool" in [the pages decision](../decisions/pages.md), and
-`docs/security/agents.md` gains the rule. Definitions still change in git alone.
-
-An app's data reaches an assistant as governed metrics through its feed. An app may
-also run an MCP server of its own; we do not proxy it.
+It amends "MCP has no write tool" in [the pages decision](../decisions/pages.md), and
+`docs/security/agents.md` gains the rule. Definitions still change in git alone. An app's
+history reaches an assistant as governed metrics through its feed.
 
 ### D15. Everything from the command line
 
@@ -875,7 +862,7 @@ It needs a security review for each phase, and a section in
 | A sibling subdomain plants a cookie | browsers treat `purchasing.example.com` and `metrics.example.com` as one site, so `SameSite` does not help. The exact `Origin` check stays, and the session cookie's prefix goes from `__Secure-` to `__Host-`, which no other host can set. Everyone signs in again once. Plain `http` on localhost keeps its name |
 | An app imitates our sign-in or our dialog | no full screen, no moving the window, the app's name always in view, and sign-in never happens in a frame |
 | A forged, moved or repeated operation | a signature over the operation, the audience, the body, the id and the time, and a store of handled ids |
-| An assistant is talked into an action | `assistants: true`, a scope, and always the person's own press on the exact values |
+| An assistant is talked into an action | a level in git, the company's ceiling, the person's choice, and their own press on the exact values |
 | A backend asks for a person who is not there | the person's token, at most 60 seconds old and made for that app, beside the service account's credential; declared reads only; both named in the audit row |
 | A page sends keys to an app | only to a declared origin, for a person who holds its permission, the keys on the screen, masked ones left out |
 | An app puts a false number beside a true one | the column names the app, has no metric card and enters no total; keys nobody asked for are dropped |
@@ -920,7 +907,7 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 | **8b** | 8 | Pages with both: `provides` in tables, tiles and drawings, `views` as blocks, `mb help mixing` | page schema and blocks, the frame | the page draws while the app hangs; a wrong type, key or size; a tagged key is not sent; a token of one live part opens nothing else; what a PDF, a CSV and `get_page` say |
 | **9** | B3 | Feeds; the starter gains one | `jobs/load.py` with dlt and a guarded session | the chain publishes while every feed hangs; two rows saved at once, a late one and a forgotten deletion all arrive right; a changed type keeps the last good load; a redirect, a private address and an address that changed after the check are refused; no answer in a log or a dlt table |
 | **10** | B3 | Work, people, counts in the navigation | a migration, inbox and delivery services | someone who left sees nothing and is sent nothing; the limits hold across delete and set; one app's account is refused on another |
-| **11** | 7, 10 | Assistants | `apps/api/src/mcp` | nothing runs without the flag, the scope and the press; two presses run it once |
+| **11** | 7, 10 | Assistants: steps M1 to M3 of [their spec](2026-12-23-what-an-assistant-may-do.md) | `apps/api/src/mcp`, `access/`, `mb assistants` | in that spec |
 | **12** | all of round 2 | One existing app moved in, the three flows of the acceptance, the docs | a project | the acceptance below |
 
 Every step except A3 and B3 gets a security review.
@@ -960,6 +947,6 @@ Each has a recommendation, and the spec is written as if it were taken.
 1. **Records do not grow into an app database.** Small lists with a life of their
    own go to an app's backend, which the starter makes cheap. Recommended.
    Reconsider when three apps' backends exist only to hold one such list.
-2. **Assistants may run actions that allow it** (D14). The assistant only asks, and
-   the person's press runs it. Recommended, and near the end, so it can be left out without
-   touching the rest.
+2. **Assistants may ask for actions that allow it** (D14), and the person's press runs them.
+   Recommended. The maintainer asked for assistants on 23 December 2026, so they move from
+   round 3 to round 2.
