@@ -541,8 +541,12 @@ def collected(root: Path, paths: list[str], run: Runner) -> dict[str, set[str]]:
 def found_by_pytest(root: Path, targets: list[str], run: Runner) -> dict[str, set[str]]:
     """The test ids pytest itself finds in some files or folders, by file."""
     argv = ["uv", "run", "--frozen", "pytest", "--collect-only", "-q"]
+    return test_ids(run([*argv, "-p", "no:cacheprovider", *targets], root))
+
+
+def test_ids(listing: str) -> dict[str, set[str]]:
     ids: dict[str, set[str]] = {}
-    for line in run([*argv, "-p", "no:cacheprovider", *targets], root).splitlines():
+    for line in listing.splitlines():
         path, separator, test = line.partition("::")
         if separator and path.endswith(".py"):
             ids.setdefault(path, set()).add(GROUP.sub("", test.rstrip()))
@@ -555,24 +559,32 @@ def pytest_runs(
     """Compare the Python test files pytest finds with those the results passed.
 
     pytest makes the list, one area at a time, so no name pattern of ours can
-    leave a file out. A file that defines a test and that pytest leaves out, such
-    as one its conftest gates, is named too."""
+    leave a file out. A file its conftest leaves out of the area is asked for by
+    name. One that defines a test and that pytest still cannot collect, such as a
+    site test before the site is built, is named and stops nothing."""
     valid(version)
     commit = run(["git", "rev-parse", "HEAD"], root).strip()
     listed = run(["git", "ls-files", *PYTEST_PATHSPECS], root).splitlines()
-    areas = sorted({"/".join(p.split("/")[:2]) for p in listed if p.count("/") > 1})
+
+    def found(targets: list[str]) -> dict[str, set[str]]:
+        try:
+            return found_by_pytest(root, targets, run)
+        except subprocess.CalledProcessError as error:
+            # pytest lists what it could collect before it exits on an error.
+            return test_ids(error.output or "")
+
     ids: dict[str, set[str]] = {}
-    for area in areas:
-        ids |= found_by_pytest(root, [area], run)
+    for area in sorted({"/".join(path.split("/")[:2]) for path in listed}):
+        ids |= found([area])
     left_out = [
         path
         for path in sorted(set(listed) - set(ids))
         if TEST_DEFINITION.search((root / path).read_text())
     ]
+    for path in left_out:
+        ids |= {name: tests for name, tests in found([path]).items() if name == path}
     outcomes = Outcomes(sorted(ids))
-    ignored = [
-        str(folder) for folder in results if not read_result(folder, commit, outcomes)
-    ]
+    ignored = read_results(results, commit, outcomes, "its log names no test found")
     passed = {
         path: tests <= outcomes.passed.get(path, set()) for path, tests in ids.items()
     }
@@ -587,16 +599,22 @@ def pytest_runs(
         failed=sorted(outcomes.failed),
         partly_run=sorted(path for path in rest if outcomes.passed.get(path)),
         not_run=sorted(path for path in rest if not outcomes.passed.get(path)),
-        left_out_by_pytest=left_out,
+        not_collected=[path for path in left_out if path not in ids],
         ignored_results=ignored,
     )
 
 
-def read_result(folder: Path, commit: str, outcomes: Outcomes) -> bool:
-    """Take in a result folder of this commit; whether it named a listed file."""
-    if json.loads((folder / "summary.json").read_text())["sha"] != commit:
-        return False
-    return outcomes.read((folder / "log.txt").read_text(errors="replace")) > 0
+def read_results(
+    results: list[Path], commit: str, outcomes: Outcomes, nothing: str
+) -> list[dict[str, str]]:
+    """Take in the result folders of this commit; say why each other is ignored."""
+    ignored: list[dict[str, str]] = []
+    for folder in results:
+        if json.loads((folder / "summary.json").read_text())["sha"] != commit:
+            ignored.append(dict(results=str(folder), reason="another commit"))
+        elif not outcomes.read((folder / "log.txt").read_text(errors="replace")):
+            ignored.append(dict(results=str(folder), reason=nothing))
+    return ignored
 
 
 def security_runs(
@@ -613,13 +631,7 @@ def security_runs(
     areas = changed_areas(root, version, run)
     required = security_files_of(files, areas) | {ALWAYS_RUN}
     outcomes = Outcomes(files)
-    ignored: list[dict[str, str]] = []
-    for folder in results:
-        if json.loads((folder / "summary.json").read_text())["sha"] != commit:
-            ignored.append(dict(results=str(folder), reason="another commit"))
-        elif not outcomes.read((folder / "log.txt").read_text(errors="replace")):
-            reason = "its log names no security test"
-            ignored.append(dict(results=str(folder), reason=reason))
+    ignored = read_results(results, commit, outcomes, "its log names no security test")
     failed = outcomes.failed
     ran = sorted(set(outcomes.passed) - failed)
     ids = collected(root, ran, run) if ran else {}
