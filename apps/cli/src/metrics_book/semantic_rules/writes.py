@@ -1629,6 +1629,24 @@ def check_writes(
         for file, read in own_policies.items()
         if read.unfinished
     ]
+    found += [
+        Problem(
+            file,
+            1,
+            "No assistant comes through this door yet",
+            "actions.assistant_door",
+            "resourcePolicy.rules.condition",
+            "assistant",
+            "No assistant comes through this door yet: an agent that uses mb counts "
+            "as the person",
+            "Do not count on this rule to hold an agent back. Limit the person, or "
+            "do not give the role that may run it to whoever hands their sign-in "
+            "to an agent.",
+            severity="warning",
+        )
+        for file, read in own_policies.items()
+        if read.names_assistant
+    ]
     if any(
         for_everyone(d.document) for d in definitions["actions"].values()
     ) and not everyone_may_run(root.parent):

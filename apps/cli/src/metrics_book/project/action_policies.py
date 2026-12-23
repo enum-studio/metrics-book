@@ -98,6 +98,8 @@ class ActionPolicy:
     texts: frozenset[tuple[str, str]] = frozenset()
     # Whether a rule still says the sentence it was written with.
     unfinished: bool = False
+    # Whether a condition tells an assistant apart, which no press is yet.
+    names_assistant: bool = False
 
 
 def action_policy_files(root: Path) -> list[Path]:
@@ -329,6 +331,18 @@ def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]
     return reads, unnamed
 
 
+_DOOR = re.compile(r"\.\s*(?:via|asked_via|principal_kind)\b")
+_ASSISTANT = re.compile(r"""(["'])assistant\1""")
+
+
+def _names_assistant(expressions: list[str]) -> bool:
+    """Whether the conditions read the door or the kind and name the assistant.
+    Taken together, since a variable may hold the one the condition compares."""
+    return any(map(_DOOR.search, expressions)) and any(
+        map(_ASSISTANT.search, expressions)
+    )
+
+
 def read_action_policy(root: Path, path: Path) -> ActionPolicy:
     """What one file under access/policies/actions/ reads, and what is wrong with
     its shape."""
@@ -428,6 +442,7 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
         tuple(_minimums(policy)),
         frozenset(_texts(expressions)),
         unfinished,
+        _names_assistant(expressions),
     )
 
 
