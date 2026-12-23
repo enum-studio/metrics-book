@@ -103,6 +103,7 @@ import { type Auth, sessionCookieName } from "./auth/auth.js";
 import {
   challenge,
   createAuthenticate,
+  type publishedKeys,
   resourcesFor,
   sessionPerson,
 } from "./auth/authenticate.js";
@@ -316,6 +317,8 @@ export type AppDeps = {
   apps?: Apps;
   /** The reads an app's file declares; served with `apps`. */
   appReads?: AppReads;
+  /** The provider's public keys, when the runtime reads them elsewhere too. */
+  signingKeys?: ReturnType<typeof publishedKeys>;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
   pagePreviews?: ReturnType<typeof createReportPreviews>;
   pagePreview?: Spa;
@@ -398,6 +401,7 @@ export function createApp(
     createCredentialHold((earlier) =>
       checkChanges(deps.auth.deadlinePool, "auth", earlier),
     ),
+    deps.signingKeys,
   );
   // Resolving a credential is the request's auth time (http/timing.ts).
   // Every answer names whom it was read for, the principal a route resolved.

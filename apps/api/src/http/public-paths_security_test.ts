@@ -126,6 +126,7 @@ const deps = {
   },
   actionService: { run: unreachable, limits: unreachable, status: unreachable },
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
+  appReads: { read: unreachable },
   pagePreviews: {
     get: unreachable,
     recordRefusal: () => Promise.resolve(false),
@@ -831,6 +832,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/apps/:name/reads/:read",
   "/api/v1/apps/:name/token",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
@@ -1039,7 +1041,10 @@ describe("every REST endpoint", () => {
     // 155: /api/v1/apps/:name/token, the signed statement an app's page gets of
     // the person in front of it. The walk above proves it refuses without a
     // credential, and rest/apps_security_test.ts who may have one for which app.
-    expect(paths.size).toBe(155);
+    // 156: /api/v1/apps/:name/reads/:read, the answer of a read an app declares.
+    // The walk above proves it refuses without a credential, and
+    // rest/app-reads_security_test.ts who is answered, with whose numbers.
+    expect(paths.size).toBe(156);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1089,6 +1094,7 @@ describe("every REST endpoint", () => {
       "/api/v1/pages/:path{.+}/read",
       "/api/v1/pages/:path{.+}/opened",
       "/api/v1/apps/:name/token",
+      "/api/v1/apps/:name/reads/:read",
     ])
       expect(paths.has(path), path).toBe(true);
     expect(paths.has("/api/v1/me")).toBe(true);

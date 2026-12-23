@@ -770,6 +770,7 @@ describe("the shell", () => {
         },
         actions: ["approve_order"],
         records: ["product_note"],
+        reads: [],
         // Not the one kept from them, nor one that is not there.
         pages: ["products/overview"],
         opens: { order: { path: "/orders/{key}", permission: "see_orders" } },
