@@ -16,6 +16,7 @@ import { maskResult } from "./action-result-mask.js";
 import { invalidName } from "./audit-name.js";
 import {
   notFound,
+  ServiceError,
   unavailable,
   type DatasetCatalog,
   type QueryService,
@@ -201,6 +202,8 @@ export function createActionStatus({
     let did: Parameters<typeof sendStatus>[1] | undefined;
     let answered: Awaited<ReturnType<typeof kept>> = {};
     let masking: MaskingAudit | undefined;
+    // A check that could not be made is no answer, and the caller may ask again.
+    let failed: unknown;
     try {
       if (z.uuid().safeParse(id).success) {
         const {
@@ -240,6 +243,13 @@ export function createActionStatus({
         request_id: requestId,
         error: cause instanceof Error ? cause.name : typeof cause,
       });
+      // What refuses this caller stays hidden as a send that is not there.
+      if (
+        !(cause instanceof ServiceError) ||
+        cause.status >= 500 ||
+        cause.status === 429
+      )
+        failed = cause;
     }
     try {
       await audit.record({
@@ -248,12 +258,18 @@ export function createActionStatus({
         resource: { kind: "action", id: invalidName(id) },
         action: "status",
         decision: row === undefined ? "deny" : "allow",
-        status: row === undefined ? "action_not_found" : "ok",
+        status:
+          row !== undefined
+            ? "ok"
+            : failed === undefined
+              ? "action_not_found"
+              : "unavailable",
         ...(masking && { masking }),
       });
     } catch (cause) {
       throw unavailable(cause);
     }
+    if (row === undefined && failed !== undefined) throw unavailable(failed);
     if (row === undefined || did === undefined)
       throw notFound("action_not_found");
     return withKept(sendStatus(row, did), answered);

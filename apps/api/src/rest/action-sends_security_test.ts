@@ -5,7 +5,7 @@
 import { datasetAttributes } from "../../test/project-catalog.js";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   BASE,
   body,
@@ -556,6 +556,21 @@ it("tells whoever may see the status that a part was done, and only the requeste
     [id],
   );
   expect(await status(cookie, id)).toMatchObject({ effect: "unknown" });
+});
+
+it("says that it cannot tell just now where a check fails, and hides nothing less", async () => {
+  const cookie = await sender();
+  const id = await made(cookie);
+  const down = vi
+    .spyOn(authorizer, "authorize")
+    .mockRejectedValue(new Error("down"));
+  expect(await status(cookie, id)).toMatchObject({ error: "unavailable" });
+  // Somebody else's send is stopped by the database, before anything can fail.
+  expect(await status(await sender(), id)).toMatchObject({
+    error: "action_not_found",
+  });
+  down.mockRestore();
+  expect(await status(cookie, id)).toMatchObject({ send_id: id });
 });
 
 it("never says that nothing was done where a write may have gone through", async () => {

@@ -12816,7 +12816,9 @@ and returns status, effect, closed reason and times to the requester (including
 principal kind) or an admin. The effect is one of four words. The api reads the run's
 record as the requester to decide it, so an admin is told the same word and never a
 call, a sentence or a result. Hidden, invalid and missing ids return the same
-not-found answer. It returns no connection declaration and no field value.
+not-found answer. A check that could not be made, such as an authorizer that is down,
+answers 503 so that the poll asks again. The database's scope is asked first, so past a
+failed connection only the sender of that send, or an administrator, can meet it. It returns no connection declaration and no field value.
 The CLI and drawer poll this route; neither can create delivery authority.
 Proofs: `rest/actions-connection_security_test.ts`,
 `rest/action-sends_security_test.ts` and `rest/actions_security_test.ts`,
