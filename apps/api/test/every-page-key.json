@@ -1758,6 +1758,33 @@
           },
           {
             "table": {
+              "rows": "dim_products_base__products.product",
+              "columns": [
+                {
+                  "metric": "total_net_sales_excl_vat",
+                  "dataset": "ecommerce_sales",
+                  "follows_period": true
+                }
+              ],
+              "live": [
+                {
+                  "from": "purchasing.on_order",
+                  "column": "units"
+                }
+              ],
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ],
+              "csv": true,
+              "dataset": "ecommerce_sales"
+            }
+          },
+          {
+            "table": {
               "rows": "fct_orders_base__orders.order",
               "label": "fct_orders_base__orders.order_number",
               "columns": [
@@ -2571,6 +2598,20 @@
                 "text": "/* global mb, document */\n// The least a drawing does: it takes the data and says so.\nmb.onData(() => {\n  document.body.textContent = \"drawn\";\n});\n",
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
               }
+            }
+          },
+          {
+            "app": {
+              "view": "purchasing.order_timeline",
+              "height": 400,
+              "width": "half",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
             }
           }
         ]

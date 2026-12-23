@@ -64,6 +64,7 @@ An ambiguous name lists only visible candidates.
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
 | `app_changed` | 409 | Read `GET /api/v1/shell` again, then open the app from it: the person or the origin is no longer the one the page was drawn for. |
 | `app_not_found` | 404 | Read the shell for the apps you can open, then use one of them. |
+| `app_part_not_found` | 404 | Use a name under `provides` in `apps/<name>.yml`, as `mb apps show` lists them. |
 | `app_read_not_found` | 404 | Use a name under `reads` in `apps/<name>.yml`, as `mb apps show` lists them. |
 | `app_token_refused` | 403 | An app's token lasts 60 seconds and names one app. Read with the one the page just sent with its call. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |

@@ -127,6 +127,32 @@ def test_show_says_who_can_do_what_and_what_is_not_served(root: Path) -> None:
     assert "In the sidebar: Supply (orders)" in text
 
 
+def test_live_columns_for_a_page_are_served(root: Path) -> None:
+    part = {
+        "path": "/metrics-book/provides/on_order",
+        "by": "products.product_sku",
+        "permission": "see_orders",
+        "columns": {"units": {"type": "integer", "label": "On order"}},
+    }
+    (root / "apps/purchasing.yml").write_text(
+        yaml.safe_dump({**APP, "provides": {"on_order": part}}, sort_keys=False)
+    )
+
+    assert run("show", "purchasing")["not_served"] == ["work"]
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    assert "Live values for pages:" in text
+    assert "needs see_orders; not served yet" not in text
+
+    # One figure for a tile has no key, and a tile draws it.
+    del part["by"]
+    (root / "apps/purchasing.yml").write_text(
+        yaml.safe_dump({**APP, "provides": {"on_order": part}}, sort_keys=False)
+    )
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    assert "needs see_orders; not served yet" not in text
+    assert run("show", "purchasing")["not_served"] == ["work"]
+
+
 def test_show_refuses_an_unknown_app_with_the_nearest(root: Path) -> None:
     [refusal] = run("show", "purchase", exit_code=1)["refusals"]
 

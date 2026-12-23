@@ -77,6 +77,8 @@ A handler writes the document itself, and nobody checks what it holds. There a r
 
 `sign`, `headers` and the public `headers` beside `auth` combine with the others. A
 connection has one of `client_credentials`, `jwt` and `refresh_token`.
+The `headers` beside `auth` are public: put no secret in them. They may hold
+`{send_id}`.
 
 The token of those three goes in `Authorization` after `Bearer `. `header` and
 `prefix` change that, such as `header: X-Shopify-Access-Token`. The two that ask for

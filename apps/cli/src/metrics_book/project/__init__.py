@@ -125,7 +125,18 @@ def _pattern(
         yield ValidationError(f"does not match {pattern}")
 
 
-def _number(_checker: object, instance: object) -> bool:
+# JSON Schema counts 1.0 as an integer, but a YAML 1.0 loads as a float, and
+# every integer here is typed int, so the file has to write it as one.
+_Validator = validators.extend(
+    Draft202012Validator,
+    validators={"pattern": _pattern},
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
+        "integer", lambda _checker, instance: type(instance) is int
+    ),
+)
+
+
+def _finite_number(_checker: object, instance: object) -> bool:
     if not isinstance(instance, int | float | Decimal) or isinstance(instance, bool):
         return False
     try:
@@ -134,15 +145,13 @@ def _number(_checker: object, instance: object) -> bool:
         return False
 
 
-# JSON Schema counts 1.0 as an integer, but a YAML 1.0 loads as a float, and
-# every integer here is typed int, so the file has to write it as one. A YAML .nan
-# passes any minimum and maximum, and the api takes neither it nor .inf as a number.
-_Validator = validators.extend(
-    Draft202012Validator,
-    validators={"pattern": _pattern},
-    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
-        "integer", lambda _checker, instance: type(instance) is int
-    ).redefine("number", _number),
+# A number assigned to a principal is the most it may do. A YAML .nan passes any
+# minimum and maximum, and the api takes neither it nor .inf as a number. Only
+# these schemas: the other files refuse such a value in words of their own.
+ASSIGNS_NUMBERS = {"service_accounts"}
+_FiniteValidator = validators.extend(
+    _Validator,
+    type_checker=_Validator.TYPE_CHECKER.redefine("number", _finite_number),
 )
 
 
@@ -613,7 +622,8 @@ def schema_errors(
 @cache
 def _validator(schema: str) -> Draft202012Validator:
     path = resources.files("metrics_book") / "schemas" / f"{schema}.schema.json"
-    return _Validator(json.loads(path.read_text()))
+    kind = _FiniteValidator if schema in ASSIGNS_NUMBERS else _Validator
+    return kind(json.loads(path.read_text()))
 
 
 def describe(error: ValidationError, file: str = "") -> str:

@@ -130,6 +130,114 @@ export type FrameEvents = {
   onFailure: (failure: TokenFailure) => void;
 };
 
+/** What one frame's port answers, as whoever opens the frame builds it. */
+export type Wired = Pick<
+  Parameters<typeof openBridge>[0],
+  "hello" | "calls" | "unlisted"
+> & {
+  /** Another document, or none: what the one before it said of itself is gone. */
+  onDocument?: () => void;
+};
+
+/**
+ * The channel of one frame and how far it has got: an app's own screen and a
+ * view on a page (pages/blocks/app-view). `app` and the first `connect` hold
+ * for the frame's life, so a change in either is a new frame.
+ */
+export function useBridgedFrame(
+  app: Pick<ShellApp, "origin" | "version">,
+  connect: (send: Bridge["send"]) => Wired,
+) {
+  const [phase, setPhase] = useState<"waiting" | "open" | "silent" | "blocked">(
+    "waiting",
+  );
+  const [wire] = useState(() => connect);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const bridge = useRef<Bridge>(undefined);
+
+  // Before the frame's first script can run.
+  useLayoutEffect(() => {
+    const { onDocument, ...wired } = wire((event, value) => {
+      bridge.current?.send(event, value);
+    });
+    const opened = openBridge({
+      ...wired,
+      view: () => frame.current?.contentWindow,
+      origin: app.origin,
+      onOpen: () => {
+        onDocument?.();
+        setPhase("open");
+      },
+      onClose: () => {
+        onDocument?.();
+        setPhase("waiting");
+      },
+    });
+    bridge.current = opened;
+    return () => {
+      bridge.current = undefined;
+      opened.close();
+    };
+  }, [app, wire]);
+
+  useEffect(() => {
+    if (phase !== "waiting") return;
+    const timer = setTimeout(() => {
+      setPhase("silent");
+    }, SILENT_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [phase]);
+
+  // The policy came with the document, so an app the person was given since is
+  // blocked until the document is loaded again.
+  useLayoutEffect(() => {
+    const blocked = (event: SecurityPolicyViolationEvent) => {
+      if (framesBlocked(event, app.origin) && !reloadOnce(app))
+        setPhase("blocked");
+    };
+    document.addEventListener("securitypolicyviolation", blocked);
+    return () => {
+      document.removeEventListener("securitypolicyviolation", blocked);
+    };
+  }, [app]);
+
+  const theme = useShownTheme();
+  useEffect(() => {
+    bridge.current?.send("theme", theme);
+  }, [theme]);
+
+  return { frame, bridge, phase };
+}
+
+/** The frame itself (D11), the same wherever an app is drawn. */
+export function BridgedIframe({
+  channel: { frame, bridge, phase },
+  label,
+  src,
+}: {
+  channel: ReturnType<typeof useBridgedFrame>;
+  label: string;
+  src: string;
+}) {
+  return (
+    <iframe
+      ref={frame}
+      className="app-frame"
+      title={label}
+      sandbox={SANDBOX}
+      allow="clipboard-write"
+      referrerPolicy="strict-origin"
+      data-silent={phase === "silent" || phase === "blocked" ? "" : undefined}
+      src={src}
+      onLoad={() => {
+        bridge.current?.loaded();
+      }}
+    />
+  );
+}
+
 /**
  * One opening of an app: its frame, its port and its visit. Whoever draws it
  * gives it a key of the person, the declaration and the attempt, so a change
@@ -148,15 +256,10 @@ export function AppFrame({
   address: string;
   onRetry: () => void;
 } & FrameEvents) {
-  const [phase, setPhase] = useState<"waiting" | "open" | "silent" | "blocked">(
-    "waiting",
-  );
   // What this opening was given: a new menu that says the same is no new app.
   const [app] = useState(declared);
   // The address the frame opened at. Later ones go over the port.
   const [src] = useState(() => app.origin + address);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const bridge = useRef<Bridge>(undefined);
   /** The address the app is at, as it or the shell last said. */
   const known = useRef(address);
   const latest = useRef({ address, events });
@@ -164,17 +267,15 @@ export function AppFrame({
     latest.current = { address, events };
   });
 
-  // Before the frame's first script can run.
-  useLayoutEffect(() => {
+  const channel = useBridgedFrame(app, (send) => {
     let held: readonly string[] = app.permissions;
     const tell = () => latest.current.events;
-    const fresh = () => {
-      tell().onTitle("");
-      tell().onUnsaved(false);
-    };
-    const opened = openBridge({
-      view: () => frame.current?.contentWindow,
-      origin: app.origin,
+    return {
+      // Another document: what the one before it said of itself is gone.
+      onDocument: () => {
+        tell().onTitle("");
+        tell().onUnsaved(false);
+      },
       hello: () => {
         known.current = latest.current.address;
         return {
@@ -219,7 +320,7 @@ export function AppFrame({
             )
               return;
             held = now;
-            opened.send("permissions", now);
+            send("permissions", now);
             tell().onPermissions();
           },
           onFailure: (failure) => {
@@ -227,72 +328,20 @@ export function AppFrame({
           },
         }),
       }),
-      // Another document: what the one before it said of itself is gone.
-      onOpen: () => {
-        fresh();
-        setPhase("open");
-      },
-      onClose: () => {
-        fresh();
-        setPhase("waiting");
-      },
-    });
-    bridge.current = opened;
-    return () => {
-      bridge.current = undefined;
-      opened.close();
     };
-  }, [app, person]);
+  });
+  const { bridge, phase } = channel;
 
-  useEffect(() => {
-    if (phase !== "waiting") return;
-    const timer = setTimeout(() => {
-      setPhase("silent");
-    }, SILENT_AFTER_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [phase]);
-
-  // The policy came with the document, so an app the person was given since is
-  // blocked until the document is loaded again.
-  useLayoutEffect(() => {
-    const blocked = (event: SecurityPolicyViolationEvent) => {
-      if (framesBlocked(event, app.origin) && !reloadOnce(app))
-        setPhase("blocked");
-    };
-    document.addEventListener("securitypolicyviolation", blocked);
-    return () => {
-      document.removeEventListener("securitypolicyviolation", blocked);
-    };
-  }, [app]);
-
-  const theme = useShownTheme();
-  useEffect(() => {
-    bridge.current?.send("theme", theme);
-  }, [theme]);
   // The person moved with the shell; where the app moved itself, it knows.
   useEffect(() => {
     if (known.current === address) return;
     known.current = address;
     bridge.current?.send("path", address);
-  }, [address]);
+  }, [address, bridge]);
 
   return (
     <>
-      <iframe
-        ref={frame}
-        className="app-frame"
-        title={app.label}
-        sandbox={SANDBOX}
-        allow="clipboard-write"
-        referrerPolicy="strict-origin"
-        data-silent={phase === "silent" || phase === "blocked" ? "" : undefined}
-        src={src}
-        onLoad={() => {
-          bridge.current?.loaded();
-        }}
-      />
+      <BridgedIframe channel={channel} label={app.label} src={src} />
       {phase === "waiting" && (
         <Later>
           <div className="app-cover">

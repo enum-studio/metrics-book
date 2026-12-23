@@ -207,6 +207,7 @@ def test_actions_wait_backs_off_and_stops(
         "send_id": send_id,
         "status": "pending",
         "reason": None,
+        "advice": None,
         "requested_at": "2026-11-25T00:00:00Z",
         "started_at": None,
         "finished_at": None,
@@ -221,6 +222,9 @@ def test_actions_wait_backs_off_and_stops(
         if terminal is not None and len(delays) == 3:
             payload["status"] = terminal
             payload["reason"] = "destination_refused" if terminal == "failed" else None
+            payload["advice"] = (
+                "The service refused it." if terminal == "failed" else None
+            )
 
     monkeypatch.setattr(actions, "monotonic", lambda: elapsed)
     monkeypatch.setattr(actions, "sleep", advance)

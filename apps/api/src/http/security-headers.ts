@@ -18,19 +18,23 @@ const FRAMES = `${CONTENT_SECURITY_POLICY}; frame-src 'self' `;
 
 /**
  * Our policy for the page of a person who may open these apps of the project:
- * the same, and it frames them beside our own pages. Only their own page
- * carries it (spa/spa.ts), since a policy that names an app says it exists.
+ * the same, and it frames them beside our own pages and may ask them for a
+ * table's live columns. Only their own page carries it (spa/spa.ts), since a
+ * policy that names an app says it exists.
  */
 export const shellPolicy = (origins: readonly string[]) =>
-  FRAMES + origins.join(" ");
+  `${FRAMES}${origins.join(" ")}; connect-src 'self' ${origins.join(" ")}`;
 
 /** Whether a route's policy is shellPolicy of apps this stack declares, and no more. */
-const isShellPolicy = (own: string, declared: ReadonlySet<string>) =>
-  own.startsWith(FRAMES) &&
-  own
-    .slice(FRAMES.length)
-    .split(" ")
-    .every((origin) => declared.has(origin));
+const isShellPolicy = (own: string, declared: ReadonlySet<string>) => {
+  if (!own.startsWith(FRAMES)) return false;
+  const [framed = ""] = own.slice(FRAMES.length).split(";");
+  const origins = framed.split(" ");
+  return (
+    origins.every((origin) => declared.has(origin)) &&
+    own === shellPolicy(origins)
+  );
+};
 
 const REFERRER_POLICY = "strict-origin-when-cross-origin";
 

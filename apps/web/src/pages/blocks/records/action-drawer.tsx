@@ -99,6 +99,7 @@ export function ActionDrawer({
         await Promise.all([
           client.invalidateQueries({ queryKey: ["pages", "records"] }),
           client.invalidateQueries({ queryKey: ["pages", "custom-data"] }),
+          client.invalidateQueries({ queryKey: ["live"] }),
         ]);
     },
   });

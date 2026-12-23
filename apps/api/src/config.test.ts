@@ -287,6 +287,7 @@ describe("loadConfig", () => {
       appTokensPerMinute: 120,
       recordReadsPerMinute: 600,
       appReadsPerMinute: 30,
+      appServerReadsPerMinute: 1200,
       appReadKeys: 200,
       appReadRows: 1000,
       anonymousDiskPath: "/",

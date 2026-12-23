@@ -1,0 +1,454 @@
+"""What mb check refuses of a live column, a live figure and an app's view on a
+page, each with what would pass."""
+
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from difflib import get_close_matches
+from pathlib import Path
+from typing import Any, Final, NamedTuple
+
+from metrics_book.output import codes
+from metrics_book.project import ProjectError
+from metrics_book.project.live_columns import TAKES, is_live
+
+# A mapping under one of these holds a project's own words, so its `from` is one.
+OWN_WORDS = ("settings", "where", "about", "ignores", "segments")
+# What mb build refuses too, so each reaches the reader with its own words.
+LIVE_CODES: Final = (
+    codes.APPS_UNKNOWN_APP,
+    codes.APPS_UNKNOWN_PART,
+    codes.APPS_UNKNOWN_COLUMN,
+    codes.APPS_PROVIDES_KEY,
+    codes.APPS_LIVE_NOT_SERVED,
+    codes.APPS_LIVE_ORDER,
+    codes.APPS_LIVE_REPEATED,
+    codes.APPS_LIVE_SORT,
+    codes.APPS_LIVE_NO_METRIC,
+    codes.APPS_UNKNOWN_VIEW,
+    codes.APPS_VIEW_ENTITY,
+    codes.APPS_VIEW_LIMIT,
+    codes.APPS_VIEW_TAKES,
+    codes.APPS_MASKED_FILTER,
+)
+# A view is a frame of the app's own page, so a page stays light.
+VIEWS_MOST: Final = 3
+
+
+class LiveProblem(NamedTuple):
+    where: tuple[str | int, ...]
+    code: str
+    value: object
+    rule: str
+    suggestion: str
+
+
+def live_apps(home: Path) -> Mapping[str, Mapping[str, Any]] | None:
+    """Each app's file by the app's name, or None where apps/ does not read: the
+    apps check reports that file."""
+    # app_files reads pages' rules, so it is imported when first asked.
+    from metrics_book.project.app_files import load_app_files
+
+    try:
+        return {app.name: app.document for app in load_app_files(home)}
+    except (ProjectError, OSError):
+        return None
+
+
+def _froms(
+    value: object, where: tuple[str | int, ...] = ()
+) -> Iterator[tuple[tuple[str | int, ...], object]]:
+    """Each mapping of a page file that writes `from`, with its place."""
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _froms(item, (*where, index))
+    elif isinstance(value, dict):
+        if "from" in value:
+            yield where, value["from"]
+        for key, item in value.items():
+            if key not in OWN_WORDS:
+                yield from _froms(item, (*where, key))
+
+
+def written_elsewhere(value: object) -> list[LiveProblem]:
+    """A `from` anywhere but in a table's columns or a tile block's metrics:
+    charts and the header take no live value yet."""
+    return [
+        LiveProblem(
+            (*where, "from"),
+            codes.APPS_LIVE_NOT_SERVED,
+            named,
+            "Only a table's columns and a kpi_tiles block's metrics take a value "
+            "from an app; a chart or the header is not served yet",
+            "Move it after a table's columns or a kpi_tiles block's metrics, or "
+            "remove it",
+        )
+        for where, named in _froms(value)
+        if not (
+            len(where) == 7
+            and (where[0], where[2]) == ("sections", "blocks")
+            and (where[4], where[5]) in TAKES
+        )
+    ]
+
+
+def _blocks(
+    value: object, kind: str, listed: str
+) -> Iterator[tuple[tuple[str | int, ...], dict[str, Any]]]:
+    """Each block of this kind that lists `listed`, with its place."""
+    if not isinstance(value, dict) or not isinstance(value.get("sections"), list):
+        return
+    for i, section in enumerate(value["sections"]):
+        blocks = section.get("blocks") if isinstance(section, dict) else None
+        for j, block in enumerate(blocks if isinstance(blocks, list) else []):
+            inputs = block.get(kind) if isinstance(block, dict) else None
+            if isinstance(inputs, dict) and isinstance(inputs.get(listed), list):
+                yield ("sections", i, "blocks", j, kind), inputs
+
+
+def _near(value: str, choices: Collection[str], otherwise: str) -> str:
+    return next(
+        iter(get_close_matches(value, sorted(choices), n=1, cutoff=0)), otherwise
+    )
+
+
+def _declared(
+    where: tuple[str | int, ...],
+    source: str,
+    column: str,
+    apps: Mapping[str, Mapping[str, Any]],
+) -> LiveProblem | Mapping[str, Any]:
+    """The part the app's file declares with this column, or what is missing."""
+    app, _, part = source.partition(".")
+    if app not in apps:
+        return LiveProblem(
+            (*where, "from"),
+            codes.APPS_UNKNOWN_APP,
+            app,
+            "A live column's from names an app in apps/ and a part it provides",
+            _near(app, apps, "Add apps/<name>.yml before naming it here"),
+        )
+    provides = apps[app].get("provides", {})
+    if part not in provides:
+        return LiveProblem(
+            (*where, "from"),
+            codes.APPS_UNKNOWN_PART,
+            part,
+            f"The part is one under provides in apps/{app}.yml",
+            _near(part, provides, f"Declare provides.{part} in apps/{app}.yml"),
+        )
+    declared: Mapping[str, Any] = provides[part]
+    if column not in declared["columns"]:
+        return LiveProblem(
+            (*where, "column"),
+            codes.APPS_UNKNOWN_COLUMN,
+            column,
+            f"The column is one of provides.{part}.columns in apps/{app}.yml",
+            _near(column, declared["columns"], ""),
+        )
+    return declared
+
+
+def _row_key(
+    where: tuple[str | int, ...],
+    source: str,
+    by: str | None,
+    rows: str,
+    dimensions: Mapping[str, Sequence[str]],
+) -> LiveProblem | None:
+    """A table's column is matched on the key its rows are."""
+    app, _, part = source.partition(".")
+    if by is None:
+        return LiveProblem(
+            (*where, "from"),
+            codes.APPS_PROVIDES_KEY,
+            source,
+            f"A table's column is matched on the rows' key, and provides.{part} "
+            f"in apps/{app}.yml names none in by",
+            f"Add by: {rows} to provides.{part}, if the app answers by that key",
+        )
+    if by != rows and list(dimensions.get(rows, [])) != [by]:
+        return LiveProblem(
+            (*where, "from"),
+            codes.APPS_PROVIDES_KEY,
+            source,
+            f"{source} is answered by {by}, so the table's rows are {by}",
+            f"Set rows: {by}, or remove the columns of {source}",
+        )
+    return None
+
+
+def _tile_key(
+    where: tuple[str | int, ...],
+    source: str,
+    by: str | None,
+    entities: Collection[str],
+) -> LiveProblem | None:
+    """A tile has no rows: a part answered by a key asks with the open
+    entity's, so it stands on that entity's page."""
+    if by is None or by in entities:
+        return None
+    app, _, part = source.partition(".")
+    return LiveProblem(
+        (*where, "from"),
+        codes.APPS_PROVIDES_KEY,
+        source,
+        f"{source} is answered by {by}, and only the page of one {by} has a key "
+        "to ask it with",
+        f"Move it to the page of pages/.../[{by.rpartition('.')[2]}].yml, or remove "
+        f"by from provides.{part} in apps/{app}.yml if the app answers one figure",
+    )
+
+
+def _not_served(
+    at: tuple[str | int, ...], kind: str, inputs: Mapping[str, Any]
+) -> Iterator[LiveProblem]:
+    """What a block that writes `from` may not be yet."""
+    if kind == "table" and isinstance(inputs.get("rows"), list):
+        yield LiveProblem(
+            (*at, "rows"),
+            codes.APPS_LIVE_NOT_SERVED,
+            "rows",
+            "A live column on a table that splits its rows is not served yet",
+            "Remove the list of rows, or the columns with from",
+        )
+    if kind == "kpi_tiles" and "draw" in inputs:
+        yield LiveProblem(
+            (*at, "draw"),
+            codes.APPS_LIVE_NOT_SERVED,
+            "draw",
+            "A live figure in drawn tiles is not served yet: a drawing gets live "
+            "values with a table's rows",
+            "Remove draw, or the metrics entries with from",
+        )
+
+
+def live_problems(
+    value: object,
+    home: Path,
+    metrics: Collection[str],
+    dimensions: Mapping[str, Sequence[str]],
+    entities: Collection[str],
+) -> list[LiveProblem]:
+    """Every rule of the tables and tile blocks that write `from`. `entities`
+    is the dimension this page is one entity of, none for another page."""
+    found: list[LiveProblem] = []
+    apps: Mapping[str, Mapping[str, Any]] | None = None
+    read = False
+    for kind, listed in TAKES:
+        table = kind == "table"
+        noun = "column" if table else "figure"
+        holder = "table" if table else "kpi_tiles block"
+        for at, inputs in _blocks(value, kind, listed):
+            entries = inputs[listed]
+            live = [k for k, entry in enumerate(entries) if is_live(entry)]
+            if not live:
+                continue
+            rows = inputs.get("rows") if table else None
+            found.extend(_not_served(at, kind, inputs))
+            if late := [k for k in range(live[0], len(entries)) if k not in live]:
+                found.append(
+                    LiveProblem(
+                        (*at, listed, live[0]),
+                        codes.APPS_LIVE_ORDER,
+                        entries[live[0]]["from"],
+                        f"Entries with from stand after the {holder}'s own {listed}",
+                        f"Move the {len(late)} {noun}(s) after it above it",
+                    )
+                )
+            own = [entry for k, entry in enumerate(entries) if k not in live]
+            if not any(
+                (isinstance(entry, str) and entry in metrics)
+                or (isinstance(entry, dict) and "metric" in entry)
+                for entry in own
+            ):
+                found.append(
+                    LiveProblem(
+                        (*at, listed),
+                        codes.APPS_LIVE_NO_METRIC,
+                        rows if isinstance(rows, str) else None,
+                        f"A {holder} has a metric {noun} of its own: it is read "
+                        "first and stands without the app",
+                        "Add a metric before the entries with from",
+                    )
+                )
+            seen: set[tuple[str, str]] = set()
+            names: set[str] = set()
+            for k in live:
+                where = (*at, listed, k)
+                source, column = entries[k].get("from"), entries[k].get("column")
+                if not isinstance(source, str) or not isinstance(column, str):
+                    continue  # the schema refuses it
+                part = source.partition(".")[2]
+                names |= {source, column, f"{source}.{column}", f"{part}.{column}"}
+                if (source, column) in seen:
+                    found.append(
+                        LiveProblem(
+                            where,
+                            codes.APPS_LIVE_REPEATED,
+                            f"{source}.{column}",
+                            f"A {holder} takes a {noun} from an app once",
+                            f"Remove the second {column} of {source}",
+                        )
+                    )
+                seen.add((source, column))
+                if not read:
+                    apps, read = live_apps(home), True
+                if apps is None or (table and not isinstance(rows, str)):
+                    continue
+                declared = _declared(where, source, column, apps)
+                if isinstance(declared, LiveProblem):
+                    found.append(declared)
+                    continue
+                by = declared.get("by")
+                if problem := (
+                    _row_key(where, source, by, str(rows), dimensions)
+                    if table
+                    else _tile_key(where, source, by, entities)
+                ):
+                    found.append(problem)
+            sort = inputs.get("sort") if table else None
+            if isinstance(sort, str) and sort in names - _own_names(inputs, own):
+                found.append(
+                    LiveProblem(
+                        (*at, "sort"),
+                        codes.APPS_LIVE_SORT,
+                        sort,
+                        "A table is not sorted by a column from an app: only the "
+                        "rows on the screen have been asked about",
+                        "Remove sort, or load the app's data with a feed or a "
+                        "pipeline and sort by its metric",
+                    )
+                )
+    return found
+
+
+def _own_names(table: Mapping[str, Any], own: Sequence[object]) -> set[str]:
+    """What `sort` may name without meaning a live column."""
+    named = {table.get("rows"), table.get("label")}
+    for column in own:
+        if isinstance(column, str):
+            named.add(column)
+        elif isinstance(column, dict):
+            named |= {column.get(key) for key in ("metric", "dimension", "label")}
+    return {name for name in named if isinstance(name, str)}
+
+
+def drop_live_sort(value: object, problems: Sequence[LiveProblem]) -> None:
+    """A refused sort is said once: the table rules do not see it again."""
+    for at, table in _blocks(value, "table", "columns"):
+        if any(
+            p.code == codes.APPS_LIVE_SORT and p.where == (*at, "sort")
+            for p in problems
+        ):
+            table.pop("sort")
+            table.pop("direction", None)
+
+
+def _views(value: object) -> Iterator[tuple[tuple[str | int, ...], str]]:
+    """Each `app` block of a page, by the place of its `view`."""
+    if not isinstance(value, dict) or not isinstance(value.get("sections"), list):
+        return
+    for i, section in enumerate(value["sections"]):
+        blocks = section.get("blocks") if isinstance(section, dict) else None
+        for j, block in enumerate(blocks if isinstance(blocks, list) else []):
+            entry = block.get("app") if isinstance(block, dict) else None
+            if isinstance(entry, dict) and isinstance(entry.get("view"), str):
+                yield ("sections", i, "blocks", j, "app", "view"), entry["view"]
+
+
+def view_problems(
+    value: object,
+    home: Path,
+    entities: Collection[str],
+    filters: Mapping[str, str],
+    tags: Callable[[str], set[str]],
+) -> list[LiveProblem]:
+    """Every rule of a page's `app` blocks. `entities` is the dimension this
+    page is one entity of, none for another page; `filters` the dimension of
+    each dimension filter the page has; `tags` a dimension's policy tags."""
+    found: list[LiveProblem] = []
+    written = list(_views(value))
+    if not written:
+        return found
+    if len(written) > VIEWS_MOST:
+        found.append(
+            LiveProblem(
+                written[VIEWS_MOST][0],
+                codes.APPS_VIEW_LIMIT,
+                len(written),
+                f"A page holds at most {VIEWS_MOST} views: each is a page of its own",
+                "Move a view to a sub page, or make the app's screen hold them",
+            )
+        )
+    apps = live_apps(home)
+    if apps is None:
+        return found
+    taken_names = ["period", *filters]
+    for where, source in written:
+        app, _, name = source.partition(".")
+        if app not in apps:
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_UNKNOWN_APP,
+                    app,
+                    "A view names an app in apps/ and a view it declares",
+                    _near(app, apps, "Add apps/<name>.yml before naming it here"),
+                )
+            )
+            continue
+        views = apps[app].get("views", {})
+        if name not in views:
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_UNKNOWN_VIEW,
+                    name,
+                    f"The view is one under views in apps/{app}.yml",
+                    _near(name, views, f"Declare views.{name} in apps/{app}.yml"),
+                )
+            )
+            continue
+        view = views[name]
+        entity = view.get("entity")
+        if entity is not None and entity not in entities:
+            key = entity.rpartition(".")[2]
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_VIEW_ENTITY,
+                    source,
+                    f"{source} shows one {entity}, so it stands on that entity's page",
+                    f"Move it to the page of pages/.../[{key}].yml, or remove "
+                    f"entity from views.{name} in apps/{app}.yml",
+                )
+            )
+        for taken in view.get("takes", ()):
+            if taken == "period":
+                continue
+            if taken not in filters:
+                found.append(
+                    LiveProblem(
+                        where,
+                        codes.APPS_VIEW_TAKES,
+                        taken,
+                        f"views.{name}.takes in apps/{app}.yml holds period or the "
+                        "name of a dimension filter this page has, never compare "
+                        "or currency",
+                        _near(taken, taken_names, "period"),
+                    )
+                )
+                continue
+            if masked := tags(filters[taken]) - set(view.get("unmask", ())):
+                listed = ", ".join(sorted(masked))
+                found.append(
+                    LiveProblem(
+                        where,
+                        codes.APPS_MASKED_FILTER,
+                        filters[taken],
+                        f"The filter {taken} holds a column tagged {listed}, and "
+                        "its chosen values would leave for the app",
+                        f"Remove {taken} from views.{name}.takes, or add unmask: "
+                        f"[{listed}] so the person's own right decides",
+                    )
+                )
+    return found

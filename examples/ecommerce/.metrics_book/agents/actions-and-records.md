@@ -36,37 +36,16 @@ roles: [sales_viewer]
 confirm: false
 ```
 
-`connections/<name>.yml` declares an HTTPS origin, allowed HTTP operations
-and secret names declared in `secrets.yml`, with `used_by: [jobs]`. `auth`
-says how the service is signed in to: headers, Basic, a secret webhook URL,
-a key in the address, a token traded for an id and secret, a private key or a
-refresh token, or a body signature. `mb help connections` has each with an
-example. Write `tests/connections/<name>.yml` with made-up secrets and run
-`mb connections test <name>`, which sends nothing. `headers` are public and
-may hold `{send_id}`. A path may hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
-An action on a connection says what it does with `does`: `create`, `read`, `update` or
-`delete`. Left out, a `DELETE` operation is `delete` and any other is `update`. A `read`
-uses only a `GET`, or a `POST` with `reads: true` in the connection
-(`actions.read_writes`). A `create`, or a `read` without an `entity`, starts from no row, so a
-field says `within: <assigned value>` or the action says `unscoped: <why>`
-(`actions.unscoped`). The service must apply that value, so over a `GET` or a `DELETE` the
-field stands in the path, and so does `{entity_key}` for a read of a row. `uses` lists every operation it may call, and `result` declares
-what it gives back: a table is at most 1,000 rows, from an answer of at most 64 KiB
-without a handler. An action that takes several calls names a handler,
-`target: {connection: shop, handler: add_product}`: `handlers/add_product.py` with
-`def run(action, call)`. It has no network, file, environment or secret, and imports only
-modules that compute. Write `tests/actions/<name>.yml` with made-up answers and run
-`mb actions test <name>`, which sends nothing. `mb check` runs both kinds of test for what
-a change touches. `mb help actions` has each with an example.
-A rule on what is typed or on the row, such as a limit, is a Cerbos policy of the action's
-own: `policy: <name>` and `decide_on` in the action. `mb access policies new <name>` writes
-the policy and its test, and `mb actions can <action> --role <role> --field amount=800
---row status=open` answers yes or no from the files, with no stack running. A number it
-decides on has a `unit`. A limit over time, such as 5,000 a day, is `totals` in the action.
-`roles: everyone`, the word and not a list, lets every signed-in person ask that policy, and
-never a service account.
-`mb actions show <action> --entity-key <row>` prints the limit that holds for whoever is
-signed in, such as "Amount at most 1,000 EUR.", and what is left of the day's total.
+`connections/<name>.yml` says which service an action may call and how it signs
+in. It names secrets and never holds one. An action on a connection says what it
+does (`does`), what holds what may be typed (`within`, or `unscoped` with the
+reason) and, for several calls, a handler. A rule such as a limit is a Cerbos
+policy of the action's own (`mb access policies new <name>`), a limit over time
+is `totals`, and `roles: everyone` lets every signed-in person ask that policy,
+never a service account. Read `mb help connections` and `mb help actions` before
+you write either file. `mb connections test`, `mb actions test` and
+`mb actions can` send nothing, and `mb actions show <action> --entity-key <row>`
+prints your own limit.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.

@@ -5195,6 +5195,7 @@
               "map_tile_not_found",
               "app_not_found",
               "app_read_not_found",
+              "app_part_not_found",
               "ambiguous_name",
               "app_changed",
               "app_token_refused",
@@ -15807,7 +15808,7 @@
     },
     "/api/v1/apps/{name}/token": {
       "post": {
-        "description": "For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.",
+        "description": "For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. With part it signs for one live part or view of a page: use is part:<name>, only that one's permission is named, an unknown part answers 404 and a permission the person lacks 403. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.",
         "operationId": "create_app_token",
         "parameters": [
           {
@@ -15829,6 +15830,11 @@
                 "properties": {
                   "origin": {
                     "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "part": {
+                    "maxLength": 256,
                     "minLength": 1,
                     "type": "string"
                   },
@@ -49493,6 +49499,161 @@
                         }
                       },
                       "required": ["path", "title"],
+                      "type": "object"
+                    },
+                    "live_left_out": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["app", "label"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "live_parts": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "type": "string"
+                          },
+                          "by": {
+                            "type": "string"
+                          },
+                          "columns": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "enum": [
+                                    "text",
+                                    "integer",
+                                    "decimal",
+                                    "bool",
+                                    "date",
+                                    "timestamp"
+                                  ],
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["type", "label"],
+                              "type": "object"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "contract": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "type": "string"
+                          },
+                          "part": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "app",
+                          "part",
+                          "label",
+                          "origin",
+                          "url",
+                          "contract",
+                          "columns"
+                        ],
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "live_tagged": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "live_views": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "app": {
+                            "type": "string"
+                          },
+                          "contract": {
+                            "type": "string"
+                          },
+                          "entity": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "links": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "origin": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "permission": {
+                            "type": "string"
+                          },
+                          "permission_label": {
+                            "type": "string"
+                          },
+                          "takes": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "view": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "app",
+                          "view",
+                          "label",
+                          "origin",
+                          "path",
+                          "contract",
+                          "permission",
+                          "permission_label"
+                        ],
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
                       "type": "object"
                     },
                     "metric_descriptors": {

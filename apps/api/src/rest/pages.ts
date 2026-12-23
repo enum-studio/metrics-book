@@ -293,6 +293,86 @@ const cacheAnswer = z.object({
 });
 const pageAnswer = z.object({
   reference_date: z.iso.date().optional(),
+  /**
+   * The parts of apps the page's tables take live columns from, and its tiles
+   * live figures (their `live` names each as app.part), for a person's own signed-in browser
+   * session and an app they may open and hold the part's permission in. The
+   * browser asks `url` with a token for that part alone (create_app_token).
+   */
+  live_parts: z
+    .record(
+      z.string(),
+      z.object({
+        app: z.string(),
+        part: z.string(),
+        label: z.string(),
+        origin: z.string(),
+        url: z.string(),
+        contract: z.string(),
+        /**
+         * The dimension whose keys are sent: a table's `rows`, or the entity
+         * of a tile's page. Absent for one figure, asked with the key "".
+         */
+        by: z.string().optional(),
+        /** Only the columns a block of this page asks for. */
+        columns: z.record(
+          z.string(),
+          z.object({
+            type: z.enum([
+              "text",
+              "integer",
+              "decimal",
+              "bool",
+              "date",
+              "timestamp",
+            ]),
+            label: z.string(),
+            unit: z.string().optional(),
+          }),
+        ),
+      }),
+    )
+    .optional(),
+  /**
+   * The views the page's `app` blocks frame (a block's `view` names each as
+   * app.view), for a person's own signed-in browser session and an app they
+   * may open and hold the view's permission in. The frame is at origin + path,
+   * with a token for that view alone (create_app_token, part = view).
+   */
+  live_views: z
+    .record(
+      z.string(),
+      z.object({
+        app: z.string(),
+        view: z.string(),
+        label: z.string(),
+        origin: z.string(),
+        path: z.string(),
+        contract: z.string(),
+        /** The dimension whose open entity replaces {key} in path. */
+        entity: z.string().optional(),
+        /** `period` and dimension filters of the page, sent in the address. */
+        takes: z.array(z.string()).optional(),
+        permission: z.string(),
+        permission_label: z.string(),
+        /** The app's listed pages this person may open. */
+        links: z.array(z.string()).optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * The apps with a live column, figure or view on the page that this reader is
+   * not given: a column or figure whose `from` is not in live_parts is not drawn, and a view
+   * that is not in live_views is left out.
+   */
+  live_left_out: z
+    .array(z.object({ app: z.string(), label: z.string() }))
+    .optional(),
+  /**
+   * The `app.part` and `app.view` left out because what names them is tagged
+   * and may not leave for the app, for this reader.
+   */
+  live_tagged: z.array(z.string()).optional(),
   /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */
   data_freshness: pageDataFreshness.optional(),
   metric_descriptors: z

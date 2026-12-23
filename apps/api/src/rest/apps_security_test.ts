@@ -9,7 +9,7 @@ import {
   type JSONWebKeySet,
   jwtVerify,
 } from "jose";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { cerbosUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import {
@@ -35,12 +35,15 @@ import {
 import type { PageCatalog, ProjectApp } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
+import { appTokenVerifier } from "../auth/app-token.js";
 import {
   CONTENT_SECURITY_POLICY,
   securityHeaders,
   shellPolicy,
 } from "../http/security-headers.js";
 import { appTokenLimiter, createApps, servedApps } from "../services/apps.js";
+import { liveColumns } from "../services/live-columns.js";
+import { notInTheFile, viewNotInTheFile } from "../services/live-files.js";
 import { createPageService } from "../services/pages.js";
 import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
@@ -164,12 +167,18 @@ function withApps(
   declared: readonly ProjectApp[] = apps,
   over: Partial<Parameters<typeof createApps>[0]> = {},
   ui = DEFAULT_UI,
+  listed: PageCatalog["pages"] = catalog.pages,
 ): Built {
   // The app signs with its own auth, which build makes: read when first used.
   const made: { built?: Built } = {};
   const pages: PageCatalog = {
     ...catalog,
-    shell: { ...catalog.shell, ui },
+    pages: listed,
+    shell: {
+      ...catalog.shell,
+      ui,
+      ...(over.filters !== undefined && { filters: over.filters }),
+    },
     apps: [...declared],
   };
   const service = createApps({
@@ -242,6 +251,7 @@ const ask = (
     person?: string;
     origin?: string;
     visit?: string;
+    part?: string;
   } = {},
   target: Built["app"] = built.app,
 ) =>
@@ -770,6 +780,7 @@ describe("the shell", () => {
         },
         actions: ["approve_order"],
         records: ["product_note"],
+        reads: [],
         // Not the one kept from them, nor one that is not there.
         pages: ["products/overview"],
         opens: { order: { path: "/orders/{key}", permission: "see_orders" } },
@@ -940,7 +951,7 @@ describe("the browser policy of a page", () => {
       const response = await page(buyer.cookie, path);
       expect(response.status, path).toBe(200);
       expect(response.headers.get("content-security-policy"), path).toBe(
-        `${CONTENT_SECURITY_POLICY}; frame-src 'self' ${purchasing.origin}`,
+        `${CONTENT_SECURITY_POLICY}; frame-src 'self' ${purchasing.origin}; connect-src 'self' ${purchasing.origin}`,
       );
       // One person's list, so no cache keeps it.
       expect(response.headers.get("cache-control"), path).toBe("no-store");
@@ -1025,5 +1036,789 @@ describe("the browser policy of a page", () => {
         path === "/declared" ? policy : `${CONTENT_SECURITY_POLICY}, ${policy}`,
       );
     }
+  });
+});
+
+/** Purchasing answers two parts, one behind a permission the buyer lacks. */
+const provided = (permission: string) => ({
+  path: `/metrics-book/provides/${permission}`,
+  by: "products.product_sku",
+  permission,
+  columns: {
+    units: { type: "integer" as const, label: "On order", unit: "units" },
+    expected: { type: "date" as const, label: "Expected" },
+  },
+});
+const liveApps: ProjectApp[] = [
+  {
+    ...purchasing,
+    provides: {
+      on_order: provided("see_orders"),
+      cost: provided("see_cost"),
+    },
+  },
+  { ...payroll, provides: { pay: provided("see_pay") } },
+];
+const liveSections: PageCatalog["pages"][number]["sections"] = [
+  {
+    blocks: [
+      {
+        table: {
+          rows: "products.product_sku",
+          columns: [],
+          live: [
+            { from: "purchasing.on_order", column: "units" },
+            { from: "purchasing.cost", column: "units" },
+            { from: "payroll.pay", column: "units" },
+          ],
+        },
+      },
+    ],
+  },
+];
+
+/** What liveColumns reads with: shell.yml's filters, and the links they open. */
+const unlinked = (
+  filters: PageCatalog["shell"]["filters"] = [],
+  linked: string[] = [],
+) => ({
+  authorizer: counting,
+  pool,
+  filters,
+  mayOpen: (paths: readonly string[]) =>
+    Promise.resolve(new Set(paths.filter((path) => linked.includes(path)))),
+});
+
+/** Every caller but a person's own browser session, made from such a person. */
+const strangers = (person: Principal): [string, Principal][] =>
+  [
+    [
+      "an assistant",
+      {
+        ...person,
+        via: "mcp",
+        connection: {
+          kind: "oauth",
+          id: "assistant",
+          sessionId: "s1",
+          issuedAt: 0,
+          expiresAt: 1,
+        },
+      },
+    ],
+    [
+      "an admin viewing as someone",
+      {
+        ...person,
+        impersonation: {
+          id: "i1",
+          actor_person_id: "admin",
+          actor_session_id: "s2",
+          expires_at: "2026-12-23T12:00:00Z",
+        },
+      },
+    ],
+    [
+      "an API key",
+      {
+        ...person,
+        kind: "service_account",
+        via: "api",
+        connection: { kind: "api_key", id: "k1" },
+      },
+    ],
+    [
+      "a visitor of an open demo",
+      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "browser"),
+    ],
+  ] as [string, Principal][];
+
+/** A part without `by`: one figure, which takes no key. */
+const oneFigure = (permission: string) => {
+  const { path, columns } = provided(permission);
+  return { path, permission, columns };
+};
+/** Purchasing answers one figure a buyer sees, one they do not, and by key. */
+const tileApps: ProjectApp[] = [
+  {
+    ...purchasing,
+    provides: {
+      ad_spend: oneFigure("see_orders"),
+      on_order: provided("see_orders"),
+      cost: oneFigure("see_cost"),
+    },
+  },
+  { ...payroll, provides: { pay: oneFigure("see_pay") } },
+];
+const tileSections = (
+  ...parts: string[]
+): PageCatalog["pages"][number]["sections"] => [
+  {
+    blocks: [
+      {
+        kpi_tiles: {
+          metrics: [],
+          live: parts.map((from) => ({ from, column: "units" })),
+        },
+      },
+    ],
+  },
+];
+
+describe("the token for one live part", () => {
+  const live = withApps(liveApps);
+  const forPart = async (part: string, name = "purchasing") =>
+    ask(buyer, { part, name }, live.app);
+
+  it("names that part alone, with its permission alone, and is audited with it", async () => {
+    events.length = 0;
+    const response = await forPart("on_order");
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as {
+      token: string;
+      permissions: string[];
+    };
+    expect(answer.permissions).toEqual(["see_orders"]);
+    const claims = decodeJwt(answer.token);
+    expect(claims).toMatchObject({
+      use: "part:on_order",
+      permissions: ["see_orders"],
+      aud: purchasing.origin,
+      sub: buyer.id,
+      attributes: { markets: ["DK", "SE"], regions: [] },
+      visit,
+    });
+    expect(claims).not.toHaveProperty("part");
+    expect(decodeProtectedHeader(answer.token).typ).toBe("mb-app+jwt");
+    expect(events).toEqual([
+      expect.objectContaining({
+        action: "open_app",
+        decision: "allow",
+        reason: JSON.stringify({
+          visit,
+          part: "on_order",
+          permissions: ["see_orders"],
+        }),
+      }),
+    ]);
+  });
+
+  it("is not taken by this API, which reads for a whole app's token alone", async () => {
+    const tokenOf = async (response: Response) =>
+      ((await response.json()) as { token: string }).token;
+    const part = await tokenOf(await forPart("on_order"));
+    const whole = await tokenOf(await ask(buyer, {}, live.app));
+    const keys = await publishedKeys();
+    const verify = appTokenVerifier(new URL(BASE), () => Promise.resolve(keys));
+    expect(await verify(whole, purchasing)).toBe(buyer.id);
+    expect(await verify(part, purchasing)).toBeNull();
+    for (const path of ["/api/v1/me", "/api/v1/shell"])
+      expect(
+        (
+          await from(live.app, path, {
+            headers: { authorization: `Bearer ${part}` },
+          })
+        ).status,
+      ).toBe(401);
+  });
+
+  it.each([
+    ["a part it does not provide", "purchasing", "stock", 404],
+    ["a name of the prototype", "purchasing", "constructor", 404],
+    ["a part behind a permission they lack", "purchasing", "cost", 403],
+    ["a part of an app they may not open", "payroll", "pay", 404],
+  ] as const)("signs nothing for %s", async (_, name, part, status) => {
+    events.length = 0;
+    const response = await forPart(part, name);
+    expect(response.status).toBe(status);
+    const text = await response.text();
+    expect(text).not.toContain("eyJ");
+    const code = {
+      404: name === "payroll" ? "app_not_found" : "app_part_not_found",
+      403: "forbidden",
+    }[status];
+    expect(JSON.parse(text)).toMatchObject({ error: code });
+    expect(events).toEqual([
+      expect.objectContaining({ decision: "deny", status: code }),
+    ]);
+  });
+
+  it("counts in the same allowance as the app's own token", async () => {
+    const limited = withApps(liveApps, {
+      limiter: appTokenLimiter(pool, 1),
+    });
+    const person = await personOf(await signIn(built, ["buyer"]));
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 10_000)
+      await new Promise((resolve) => setTimeout(resolve, left + 100));
+    expect((await ask(person, {}, limited.app)).status).toBe(200);
+    expect((await ask(person, { part: "on_order" }, limited.app)).status).toBe(
+      429,
+    );
+  }, 90_000);
+});
+
+describe("what a page says of its live columns", () => {
+  const live = () => unlinked();
+  const person: Principal = {
+    kind: "person",
+    id: "someone",
+    roles: ["buyer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const both = [
+    { app: "purchasing", label: "Purchasing" },
+    { app: "payroll", label: "Payroll" },
+  ];
+  const onOrder = {
+    app: "purchasing",
+    part: "on_order",
+    label: "Purchasing",
+    origin: purchasing.origin,
+    url: `${purchasing.origin}/metrics-book/provides/see_orders`,
+    contract: "trial-1",
+    by: "products.product_sku",
+    // Only the column the table asks for.
+    columns: {
+      units: { type: "integer", label: "On order", unit: "units" },
+    },
+  };
+
+  it("gives a person's own browser the parts they hold, and names the rest", async () => {
+    expect(await liveColumns(live(), person, liveApps, liveSections)).toEqual({
+      live_parts: { "purchasing.on_order": onOrder },
+      live_left_out: both,
+    });
+  });
+
+  it.each(strangers(person))(
+    "gives %s no address of any app",
+    async (_, principal) => {
+      asked.length = 0;
+      const told = await liveColumns(live(), principal, liveApps, liveSections);
+      expect(told).toEqual({ live_left_out: both });
+      expect(JSON.stringify(told)).not.toContain("example.com");
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("says nothing without live columns, or while the apps are off", async () => {
+    expect(await liveColumns(live(), person, liveApps, [])).toEqual({});
+    expect(await liveColumns(live(), person, [], liveSections)).toEqual({});
+  });
+
+  it("is in the page's answer, for that person alone", async () => {
+    const shown = withApps(liveApps, {}, DEFAULT_UI, [
+      { ...page("products/overview", "everyone"), sections: liveSections },
+    ]);
+    const read = async (cookie: string) =>
+      body(
+        await from(shown.app, "/api/v1/pages/products/overview", {
+          headers: { cookie },
+        }),
+      );
+    expect(await read(buyer.cookie)).toMatchObject({
+      live_parts: { "purchasing.on_order": onOrder },
+      live_left_out: both,
+    });
+    const theirs = await read(outsider.cookie);
+    expect(theirs).toMatchObject({ live_left_out: both });
+    expect(theirs).not.toHaveProperty("live_parts");
+  });
+
+  it("is said in a file as not there, once for each app", () => {
+    const live = liveSections[0]?.blocks[0]?.table?.live ?? [];
+    expect(
+      notInTheFile(live, { live_left_out: both }, (label) => label),
+    ).toEqual([
+      "Live columns from Purchasing are not in this file.",
+      "Live columns from Payroll are not in this file.",
+    ]);
+    expect(notInTheFile(live, {}, (label) => label)).toEqual([]);
+  });
+});
+
+describe("a key column a run has tagged since the build", () => {
+  const tagged = (unmask?: string[]): ProjectApp[] => [
+    {
+      ...purchasing,
+      provides: {
+        on_order: { ...provided("see_orders"), ...(unmask && { unmask }) },
+      },
+    },
+  ];
+  const reader: Principal = {
+    kind: "person",
+    id: "reader",
+    roles: ["buyer", "pii_reader"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const id = "dimension:products.product_sku";
+  const columns = {
+    rows: "products.product_sku",
+    columns: [],
+    live: [{ from: "purchasing.on_order", column: "units" }],
+  };
+  /** The three places of a page that send a part its keys. */
+  const surfaces: [string, PageCatalog["pages"][number]["sections"]][] = [
+    ["a table", [{ blocks: [{ table: columns }] }]],
+    ["a drawing", [{ blocks: [{ table: { ...columns, draw: "orders" } }] }]],
+    ["a tile", tileSections("purchasing.on_order")],
+  ];
+  const told = (
+    apps: ProjectApp[],
+    principal: Principal,
+    sections = surfaces[0]?.[1] ?? [],
+  ) => liveColumns(unlinked(), principal, apps, sections);
+  const token = async (apps: ProjectApp[], roles: string[]) => {
+    const person = await personOf(await signIn(built, roles));
+    return ask(person, { part: "on_order" }, withApps(apps).app);
+  };
+
+  // The catalog is the sync's to write; the api's role only reads it.
+  beforeAll(async () => {
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs)
+       values ($1, 'dimension', 'semantic', 'product_sku', $2::jsonb)`,
+      [id, JSON.stringify({ type: "text", policy_tags: ["pii"] })],
+    );
+  });
+  afterAll(async () => {
+    await migrator.query("delete from catalog_node where id = $1", [id]);
+  });
+
+  describe.each(surfaces)("for %s", (_, sections) => {
+    it.each([
+      ["the part does not list the tag", undefined, ["buyer", "pii_reader"]],
+      ["the reader may not unmask it", ["pii"], ["buyer"]],
+    ])(
+      "gives no address and signs nothing while %s",
+      async (_, unmask, roles) => {
+        expect(
+          await told(tagged(unmask), { ...reader, roles }, sections),
+        ).toEqual({
+          live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+          live_tagged: ["purchasing.on_order"],
+        });
+        const response = await token(tagged(unmask), roles);
+        expect(response.status).toBe(403);
+        expect(await body(response)).toMatchObject({ field: "part" });
+      },
+    );
+
+    it("gives both once the tag is listed and the reader sees it", async () => {
+      expect(await told(tagged(["pii"]), reader, sections)).toHaveProperty([
+        "live_parts",
+        "purchasing.on_order",
+      ]);
+      const response = await token(tagged(["pii"]), ["buyer", "pii_reader"]);
+      expect(response.status).toBe(200);
+    });
+  });
+
+  it("holds a tile's keyed part as a table's, and not a part that takes no key", async () => {
+    const [app] = tagged();
+    const apps: ProjectApp[] = [
+      {
+        ...purchasing,
+        provides: { ...app?.provides, ad_spend: oneFigure("see_orders") },
+      },
+    ];
+    const told = await liveColumns(
+      unlinked(),
+      reader,
+      apps,
+      tileSections("purchasing.on_order", "purchasing.ad_spend"),
+    );
+    expect(told).toMatchObject({
+      live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+      live_tagged: ["purchasing.on_order"],
+    });
+    expect(Object.keys(told.live_parts ?? {})).toEqual(["purchasing.ad_spend"]);
+  });
+});
+
+describe("a live figure in a tile", () => {
+  const person: Principal = {
+    kind: "person",
+    id: "someone",
+    roles: ["buyer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const sections = tileSections(
+    "purchasing.ad_spend",
+    "purchasing.on_order",
+    "purchasing.cost",
+    "payroll.pay",
+  );
+  const both = [
+    { app: "purchasing", label: "Purchasing" },
+    { app: "payroll", label: "Payroll" },
+  ];
+  const columns = {
+    units: { type: "integer", label: "On order", unit: "units" },
+  };
+  const shared = {
+    app: "purchasing",
+    label: "Purchasing",
+    origin: purchasing.origin,
+    url: `${purchasing.origin}/metrics-book/provides/see_orders`,
+    contract: "trial-1",
+    columns,
+  };
+  const parts = {
+    // No `by`: the part takes no key.
+    "purchasing.ad_spend": { ...shared, part: "ad_spend" },
+    "purchasing.on_order": {
+      ...shared,
+      part: "on_order",
+      by: "products.product_sku",
+    },
+  };
+
+  it("gives a person's own browser the parts they hold, with and without by", async () => {
+    const told = await liveColumns(unlinked(), person, tileApps, sections);
+    expect(told).toStrictEqual({ live_parts: parts, live_left_out: both });
+  });
+
+  it.each(strangers(person))(
+    "gives %s no address of any app",
+    async (_, principal) => {
+      asked.length = 0;
+      const told = await liveColumns(unlinked(), principal, tileApps, sections);
+      expect(told).toEqual({ live_left_out: both });
+      expect(JSON.stringify(told)).not.toContain("example.com");
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("still leaves a part without by out of a table, whose rows' keys it would be sent", async () => {
+    const table: PageCatalog["pages"][number]["sections"] = [
+      {
+        blocks: [
+          {
+            table: {
+              rows: "products.product_sku",
+              columns: [],
+              live: [{ from: "purchasing.ad_spend", column: "units" }],
+            },
+          },
+        ],
+      },
+    ];
+    const left = { live_left_out: [both[0]] };
+    expect(await liveColumns(unlinked(), person, tileApps, table)).toEqual(
+      left,
+    );
+    // Beside a tile of the same part as well.
+    expect(
+      await liveColumns(unlinked(), person, tileApps, [
+        ...tileSections("purchasing.ad_spend"),
+        ...table,
+      ]),
+    ).toEqual(left);
+  });
+
+  it("is in the page's answer, for that person alone", async () => {
+    const shown = withApps(tileApps, {}, DEFAULT_UI, [
+      { ...page("products/overview", "everyone"), sections },
+    ]);
+    const read = async (cookie: string) =>
+      body(
+        await from(shown.app, "/api/v1/pages/products/overview", {
+          headers: { cookie },
+        }),
+      );
+    expect(await read(buyer.cookie)).toMatchObject({
+      live_parts: parts,
+      live_left_out: both,
+    });
+    const theirs = await read(outsider.cookie);
+    expect(theirs).toMatchObject({ live_left_out: both });
+    expect(theirs).not.toHaveProperty("live_parts");
+  });
+
+  it("is signed for with its permission alone, and only for who holds it", async () => {
+    const app = withApps(tileApps).app;
+    const signed = await ask(buyer, { part: "ad_spend" }, app);
+    expect(signed.status).toBe(200);
+    expect(await body(signed)).toMatchObject({ permissions: ["see_orders"] });
+    expect((await ask(buyer, { part: "cost" }, app)).status).toBe(403);
+  });
+});
+
+/** Purchasing frames two views, one behind a permission the buyer lacks. */
+const viewApps: ProjectApp[] = [
+  {
+    ...purchasing,
+    views: {
+      timeline: {
+        path: "/views/timeline?sku={key}",
+        entity: "products.product_sku",
+        permission: "see_orders",
+        takes: ["period", "region"],
+      },
+      cost: { path: "/views/cost", permission: "see_cost" },
+    },
+  },
+  {
+    ...payroll,
+    views: { pay: { path: "/views/pay", permission: "see_pay" } },
+  },
+];
+const viewFilters: PageCatalog["shell"]["filters"] = [
+  { name: "period", kind: "period" },
+  { name: "region", kind: "dimension", dimension: "suppliers.region" },
+];
+const viewSections: PageCatalog["pages"][number]["sections"] = [
+  {
+    blocks: ["purchasing.timeline", "purchasing.cost", "payroll.pay"].map(
+      (view) => ({ app: { view, height: 400 } }),
+    ),
+  },
+];
+const timeline = {
+  app: "purchasing",
+  view: "timeline",
+  label: "Purchasing",
+  origin: purchasing.origin,
+  path: "/views/timeline?sku={key}",
+  contract: "trial-1",
+  entity: "products.product_sku",
+  takes: ["period", "region"],
+  permission: "see_orders",
+  permission_label: "See purchase orders",
+  // Of the three the app lists, the one this person may open.
+  links: ["products/overview"],
+};
+const viewsLeftOut = [
+  { app: "purchasing", label: "Purchasing" },
+  { app: "payroll", label: "Payroll" },
+];
+
+describe("a view of an app on a page", () => {
+  const framing = () => withApps(viewApps, { filters: viewFilters });
+  const person: Principal = {
+    kind: "person",
+    id: "someone",
+    roles: ["buyer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const read = () => unlinked(viewFilters, ["products/overview"]);
+
+  it("gives a person's own browser the views they hold, and names the rest", async () => {
+    expect(await liveColumns(read(), person, viewApps, viewSections)).toEqual({
+      live_views: { "purchasing.timeline": timeline },
+      live_left_out: viewsLeftOut,
+    });
+  });
+
+  it.each(strangers(person))(
+    "gives %s no address of any view",
+    async (_, principal) => {
+      asked.length = 0;
+      const told = await liveColumns(read(), principal, viewApps, viewSections);
+      expect(told).toEqual({ live_left_out: viewsLeftOut });
+      expect(JSON.stringify(told)).not.toContain("example.com");
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("says nothing while the apps are off", async () => {
+    expect(await liveColumns(read(), person, [], viewSections)).toEqual({});
+  });
+
+  it("is in the page's answer with the links that person may open", async () => {
+    const shown = withApps(viewApps, { filters: viewFilters }, DEFAULT_UI, [
+      { ...page("products/overview", "everyone"), sections: viewSections },
+      page("finance/margins", ["finance_lead"]),
+    ]);
+    const answered = async (cookie: string) =>
+      body(
+        await from(shown.app, "/api/v1/pages/products/overview", {
+          headers: { cookie },
+        }),
+      );
+    expect(await answered(buyer.cookie)).toMatchObject({
+      live_views: { "purchasing.timeline": timeline },
+      live_left_out: viewsLeftOut,
+    });
+    const theirs = await answered(outsider.cookie);
+    expect(theirs).toMatchObject({ live_left_out: viewsLeftOut });
+    expect(theirs).not.toHaveProperty("live_views");
+    expect(JSON.stringify(theirs)).not.toContain("/views/");
+  });
+
+  it("signs for the one view, with its permission alone, and audits it", async () => {
+    events.length = 0;
+    const target = framing();
+    const response = await ask(buyer, { part: "timeline" }, target.app);
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as {
+      token: string;
+      permissions: string[];
+    };
+    expect(answer.permissions).toEqual(["see_orders"]);
+    expect(decodeJwt(answer.token)).toMatchObject({
+      use: "part:timeline",
+      permissions: ["see_orders"],
+      aud: purchasing.origin,
+      sub: buyer.id,
+    });
+    expect(events).toEqual([
+      expect.objectContaining({
+        decision: "allow",
+        reason: JSON.stringify({
+          visit,
+          part: "timeline",
+          permissions: ["see_orders"],
+        }),
+      }),
+    ]);
+    const keys = await publishedKeys();
+    const verify = appTokenVerifier(new URL(BASE), () => Promise.resolve(keys));
+    expect(await verify(answer.token, purchasing)).toBeNull();
+  });
+
+  it.each([
+    ["a view it does not declare", "purchasing", "calendar", 404],
+    ["a view behind a permission they lack", "purchasing", "cost", 403],
+    ["a view of an app they may not open", "payroll", "pay", 404],
+  ] as const)("signs nothing for %s", async (_, name, part, status) => {
+    const response = await ask(buyer, { part, name }, framing().app);
+    expect(response.status).toBe(status);
+    expect(await response.text()).not.toContain("eyJ");
+  });
+
+  it("signs for nobody while the apps are off", async () => {
+    const off: Ui = {
+      ...DEFAULT_UI,
+      sections: { ...DEFAULT_UI.sections, off: ["apps"] },
+    };
+    const target = withApps(viewApps, { filters: viewFilters }, off);
+    const response = await ask(buyer, { part: "timeline" }, target.app);
+    expect(response.status).toBe(404);
+  });
+
+  it("is said in a file as not there, and names no app while apps are off", () => {
+    const written = (label: string) => label;
+    expect(
+      viewNotInTheFile(
+        "purchasing.timeline",
+        { live_left_out: viewsLeftOut },
+        written,
+      ),
+    ).toEqual({
+      app: "purchasing",
+      line: "A view from Purchasing is not in this file.",
+    });
+    expect(
+      viewNotInTheFile("purchasing.timeline", {}, written),
+    ).toBeUndefined();
+  });
+});
+
+describe("what a view's address holds, tagged by a run since the build", () => {
+  const unmasking = (unmask?: string[]): ProjectApp[] => [
+    {
+      ...purchasing,
+      views: {
+        timeline: {
+          path: "/views/timeline?sku={key}",
+          entity: "products.product_sku",
+          permission: "see_orders",
+          takes: ["region"],
+          ...(unmask && { unmask }),
+        },
+      },
+    },
+  ];
+  const reader: Principal = {
+    kind: "person",
+    id: "reader",
+    roles: ["buyer", "pii_reader"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const sections: PageCatalog["pages"][number]["sections"] = [
+    { blocks: [{ app: { view: "purchasing.timeline", height: 400 } }] },
+  ];
+  const nodes = [
+    "dimension:products.product_sku",
+    "dimension:suppliers.region",
+  ];
+  const told = (apps: ProjectApp[], principal: Principal) =>
+    liveColumns(unlinked(viewFilters), principal, apps, sections);
+  const token = async (apps: ProjectApp[], roles: string[]) => {
+    const person = await personOf(await signIn(built, roles));
+    const target = withApps(apps, { filters: viewFilters });
+    return ask(person, { part: "timeline" }, target.app);
+  };
+  /** Both dimensions in the catalog, the named one tagged. */
+  const tag = async (tagged: string) => {
+    for (const id of nodes)
+      await migrator.query(
+        `insert into catalog_node (id, kind, layer, name, attrs)
+         values ($1, 'dimension', 'semantic', $2, $3::jsonb)`,
+        [
+          id,
+          id.split(".")[1],
+          JSON.stringify({
+            type: "text",
+            policy_tags: id === tagged ? ["pii"] : [],
+          }),
+        ],
+      );
+  };
+  afterEach(async () => {
+    await migrator.query("delete from catalog_node where id = any($1)", [
+      nodes,
+    ]);
+  });
+
+  describe.each([
+    ["the open entity's key", "dimension:products.product_sku"],
+    ["a taken filter", "dimension:suppliers.region"],
+  ])("on %s", (_, tagged) => {
+    it.each([
+      ["the view does not list the tag", undefined, ["buyer", "pii_reader"]],
+      ["the reader may not unmask it", ["pii"], ["buyer"]],
+    ])(
+      "gives no address and signs nothing while %s",
+      async (_, unmask, roles) => {
+        await tag(tagged);
+        expect(await told(unmasking(unmask), { ...reader, roles })).toEqual({
+          live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+          live_tagged: ["purchasing.timeline"],
+        });
+        const response = await token(unmasking(unmask), roles);
+        expect(response.status).toBe(403);
+        expect(await body(response)).toMatchObject({ field: "part" });
+      },
+    );
+
+    it("gives both once the tag is listed and the reader sees it", async () => {
+      await tag(tagged);
+      const roles = ["buyer", "pii_reader"];
+      expect(await told(unmasking(["pii"]), reader)).toHaveProperty([
+        "live_views",
+        "purchasing.timeline",
+      ]);
+      expect((await token(unmasking(["pii"]), roles)).status).toBe(200);
+    });
   });
 });

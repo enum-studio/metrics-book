@@ -141,6 +141,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "map_tile_not_found",
     "app_not_found",
     "app_read_not_found",
+    "app_part_not_found",
     "ambiguous_name",
     "app_changed",
     "app_token_refused",

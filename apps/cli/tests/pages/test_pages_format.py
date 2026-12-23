@@ -11,9 +11,11 @@ from typer.testing import CliRunner
 from metrics_book.checks.project_files import project_of
 from metrics_book.checks.semantic import is_semantic_input
 from metrics_book.cli import app
+from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError, load_project
+from metrics_book.project.app_files import app_file_problems, load_app_files
 from metrics_book.project.pages import block_catalog, load_pages, load_shell
 from metrics_book.semantic_rules.__main__ import main
 from metrics_book.semantic_rules.aml import read_repo
@@ -43,6 +45,7 @@ BLOCKS = {
     "profit_and_loss",
     "waterfall",
     "custom",
+    "app",
 }
 
 
@@ -91,6 +94,33 @@ def test_partner_dashboard_and_catalog_examples_pass(pivot_project: Path) -> Non
     (pivot_project / "semantic/metric_values.yml").write_text(
         "datasets:\n  sales:\n    date: partners.joined_date\n"
         "  stock:\n    date: inventory.day\n"
+    )
+    (pivot_project / "apps").mkdir()
+    (pivot_project / "apps/purchasing.yml").write_text(
+        yaml.safe_dump(
+            {
+                "label": "Purchasing",
+                "owner": "supply@example.com",
+                "contract": "trial-1",
+                "origin": "https://purchasing.example.com",
+                "permissions": {
+                    "see_orders": {"label": "See orders", "roles": ["viewer"]}
+                },
+                "screens": {
+                    "orders": {
+                        "label": "Orders",
+                        "path": "/orders",
+                        "permission": "see_orders",
+                    }
+                },
+                "views": {
+                    "order_timeline": {
+                        "path": "/views/timeline",
+                        "permission": "see_orders",
+                    }
+                },
+            }
+        )
     )
     catalog = block_catalog()
     assert set(catalog) == BLOCKS
@@ -1072,13 +1102,13 @@ def test_draw_requires_a_builtin_data_function(page_project: Path) -> None:
     assert problem.field.endswith(".custom.draw")
     assert problem.value == "custom" and problem.rule
     assert problem.suggestion == "Use draw on: " + ", ".join(
-        sorted(BLOCKS - {"custom", "waterfall"})
+        sorted(BLOCKS - {"app", "custom", "waterfall"})
     )
     assert {
         name
         for name, definition in block_catalog().items()
         if "draw" in definition["properties"]
-    } == BLOCKS - {"custom", "waterfall"}
+    } == BLOCKS - {"app", "custom", "waterfall"}
 
 
 def test_block_script_refuses_invalid_utf8(page_project: Path) -> None:
@@ -1172,7 +1202,7 @@ def test_table_can_change_only_its_drawing(page_project: Path) -> None:
     assert "draw" in block_catalog()["table"]["properties"]
 
 
-@pytest.mark.parametrize("name", sorted(BLOCKS - {"custom", "waterfall"}))
+@pytest.mark.parametrize("name", sorted(BLOCKS - {"app", "custom", "waterfall"}))
 def test_each_block_with_a_drawing_function_can_change_its_drawing(
     pivot_project: Path, name: str
 ) -> None:
@@ -1487,10 +1517,32 @@ def test_shell_accepts_goals_without_a_page_definition(page_project: Path) -> No
     assert built["shell"]["groups"][0]["pages"][1] == {"app": "goals"}
 
 
+@pytest.mark.parametrize("name", ["unknown", "golas"])
+def test_shell_reads_an_app_no_file_declares_and_check_and_build_refuse_it(
+    page_project: Path, name: str
+) -> None:
+    # shell.yml may name an app of the project, so the loader cannot tell.
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    shell["groups"][0]["pages"].append({"app": name})
+    path.write_text(yaml.safe_dump(shell))
+    assert load_shell(page_project) == shell
+
+    [found] = app_file_problems(page_project, load_app_files(page_project), ())
+    assert (found.code, found.severity, found.value, found.suggestion) == (
+        codes.APPS_UNKNOWN_APP,
+        "error",
+        name,
+        "goals",
+    )
+    with pytest.raises(RefusalError) as caught:
+        page_catalog_json(page_project)
+    assert [each.code for each in caught.value.refusals] == [codes.APPS_UNKNOWN_APP]
+
+
 @pytest.mark.parametrize(
     "entry",
     [
-        {"app": "unknown"},
         {"app": "goals", "page": "partners/overview"},
         {"app": "goals", "badge": "number_of_partners"},
     ],

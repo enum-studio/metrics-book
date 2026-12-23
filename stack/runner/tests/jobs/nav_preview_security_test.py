@@ -16,8 +16,9 @@ import pytest
 
 from metrics_book.kit.nav_render import MANY, NONE, OWN
 from metrics_book.kit.render import NAVIGATION
-from metrics_book_runner.jobs import kit_preview, nav_preview, report_previews
-from metrics_book_runner.jobs.nav_preview import PROBE, AppRequests
+from metrics_book_runner import nav_preview
+from metrics_book_runner.jobs import kit_preview, report_previews
+from metrics_book_runner.nav_preview import PROBE, AppRequests
 
 API = "http://api:3000"
 PUBLIC = "http://localhost:31234"

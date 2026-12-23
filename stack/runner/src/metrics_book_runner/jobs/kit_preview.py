@@ -1025,7 +1025,7 @@ def shoot(
     main_console: list[str] = []
     drawing = None
     if target["kind"] == "nav":
-        from metrics_book_runner.jobs.nav_preview import NavDrawing
+        from metrics_book_runner.nav_preview import NavDrawing
 
         drawing = NavDrawing(target)
 

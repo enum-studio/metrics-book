@@ -47,7 +47,7 @@ from metrics_book_runner.jobs.report_previews import (
 )
 
 # Ships in this package, so it is the image's own copy.
-PROBE = Path(__file__).resolve().parent.parent / "nav_measure.js"
+PROBE = Path(__file__).resolve().parent / "nav_measure.js"
 # Where the navigation is drawn (apps/web/src/shell/nav.tsx, nav-top.tsx and
 # nav-frame/own.tsx): the column or the bar, and the drawer below 1024 px.
 BESIDE = (

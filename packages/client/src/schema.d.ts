@@ -613,7 +613,7 @@ export interface paths {
     put?: never;
     /**
      * Get a token for an app on the screen
-     * @description For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.
+     * @description For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. With part it signs for one live part or view of a page: use is part:<name>, only that one's permission is named, an unknown part answers 404 and a permission the person lacks 403. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.
      */
     post: operations["create_app_token"];
     delete?: never;
@@ -4310,6 +4310,7 @@ export interface components {
         | "map_tile_not_found"
         | "app_not_found"
         | "app_read_not_found"
+        | "app_part_not_found"
         | "ambiguous_name"
         | "app_changed"
         | "app_token_refused"
@@ -9649,6 +9650,7 @@ export interface operations {
       content: {
         "application/json": {
           origin: string;
+          part?: string;
           person: string;
           /** Format: uuid */
           visit: string;
@@ -25890,6 +25892,51 @@ export interface operations {
             list?: {
               path: string;
               title: string;
+            };
+            live_left_out?: {
+              app: string;
+              label: string;
+            }[];
+            live_parts?: {
+              [key: string]: {
+                app: string;
+                by?: string;
+                columns: {
+                  [key: string]: {
+                    label: string;
+                    /** @enum {string} */
+                    type:
+                      | "text"
+                      | "integer"
+                      | "decimal"
+                      | "bool"
+                      | "date"
+                      | "timestamp";
+                    unit?: string;
+                  };
+                };
+                contract: string;
+                label: string;
+                origin: string;
+                part: string;
+                url: string;
+              };
+            };
+            live_tagged?: string[];
+            live_views?: {
+              [key: string]: {
+                app: string;
+                contract: string;
+                entity?: string;
+                label: string;
+                links?: string[];
+                origin: string;
+                path: string;
+                permission: string;
+                permission_label: string;
+                takes?: string[];
+                view: string;
+              };
             };
             metric_descriptors?: {
               items: {

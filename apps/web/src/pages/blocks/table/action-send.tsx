@@ -1,5 +1,6 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock } from "lucide-react";
+import { useEffect } from "react";
 import { api, read } from "../../../api/client";
 import type { operations } from "../../../api/schema";
 import { sentence } from "../../../shell/text";
@@ -220,6 +221,12 @@ export function ActionSendStatus({
   const send = useQuery(actionSendQuery(sendId));
   const state = sendState(send.data, send.error !== null);
   const over = ended(send.data);
+  const client = useQueryClient();
+  const finished = over !== undefined;
+  // What an app says live may have changed with the send (D17).
+  useEffect(() => {
+    if (finished) void client.invalidateQueries({ queryKey: ["live"] });
+  }, [finished, client]);
   const said =
     state === "waiting"
       ? [

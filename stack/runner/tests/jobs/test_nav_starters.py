@@ -22,7 +22,7 @@ from playwright.sync_api import Browser, sync_playwright
 from metrics_book.kit.nav_render import OWN, WIDE, Shot, nav_findings
 from metrics_book.kit.render import PROJECT, Measurement
 from metrics_book_runner.jobs.kit_preview import SCRIPT
-from metrics_book_runner.jobs.nav_preview import NavDrawing
+from metrics_book_runner.nav_preview import NavDrawing
 
 ROOT = Path(__file__).resolve().parents[4]
 STARTERS = ROOT / "apps/cli/src/metrics_book/assets/shell"
