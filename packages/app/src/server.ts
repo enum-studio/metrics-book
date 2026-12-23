@@ -165,13 +165,14 @@ export function metricsBook({
   exactOrigin("the origin of keys", address.origin);
   // Of a clock that only runs forward: a corrected one must not close the app.
   let quietUntil = 0;
+  const quiet = new Error("the keys could not be read a moment ago");
   const keySet = createRemoteJWKSet(address, {
     timeoutDuration: 5_000,
     cooldownDuration: 30_000,
     cacheMaxAge: 600_000,
     [customFetch]: (url, options) =>
       performance.now() < quietUntil
-        ? Promise.reject(new Error("the keys could not be read a moment ago"))
+        ? Promise.reject(quiet)
         : fetch(url, options),
   });
   return {
@@ -193,7 +194,9 @@ export function metricsBook({
           cause.code !== errors.JWKSInvalid.code
         )
           throw invalid(cause.message, cause);
-        if (performance.now() >= quietUntil)
+        // Only a read that failed starts the quiet, not one the quiet refused:
+        // a flood of bad tokens could keep it going after the keys are back.
+        if (cause !== quiet && performance.now() >= quietUntil)
           quietUntil = performance.now() + QUIET_MS;
         throw new Refused(
           503,

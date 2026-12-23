@@ -290,8 +290,8 @@ A framed page cannot be trusted to enforce anything, so the backend checks the
 token on every request. We cannot see inside that backend. We can remove the
 reasons it goes wrong:
 
-- **`@metrics-book/app`**, on npm beside the client: `person(request)` verifies the
-  token and returns the person, and `need(person, "edit_orders")` refuses with one
+- **`@metrics-book/app`**, on npm beside the client once a maintainer has published it:
+  `person(request)` verifies the token and returns the person, and `need(person, "edit_orders")` refuses with one
   standard answer that the shell shows as "You can't do this in Purchasing. Ask an
   administrator for: Create and change purchase orders."
 - **Test vectors** in the package: valid, expired, wrong audience, wrong type,

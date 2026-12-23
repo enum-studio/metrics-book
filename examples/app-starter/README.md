@@ -30,7 +30,7 @@ Nobody signs in here, and the app keeps no session and no cookie. The app holds 
 git clone --depth 1 --branch v<version> https://github.com/enum-studio/metrics-book.git
 cd metrics-book
 corepack enable && pnpm install --frozen-lockfile
-pnpm --dir packages/app pack --pack-destination <this folder>
+pnpm --dir packages/app pack --pack-destination <full path of this folder>
 ```
 
 Commit the `.tgz` with your app, so a server and a colleague install the same bytes. Inside Metrics Book's own repository there is no file to make: `pnpm install` at the root links the package.
@@ -82,7 +82,7 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Store data.** Use any database. Keep `who.id` as the person's key, since an address and a name can change.
 
-**Work on phones.** The page is as wide as its frame, not as the window: beside the sidebar a window of 1280 pixels leaves about 1010. A CSS width such as `min-width: 860px` means the frame's. Below 860 each order is a card, and from there on it is a row, since that is where the columns fit. Keep that when you add a column, move the 860 when the row needs more, and look at the screen in windows of 1920, 1280, 768 and 375.
+**Work on phones.** The page is as wide as its frame, not as the window: beside the sidebar a window of 1280 pixels leaves about 1010. A CSS width such as `min-width: 920px` means the frame's. Below 860 each order is a card, and from there on it is a row, since that is where the columns fit. Keep that when you add a column, move the 860 when the row needs more, and look at the screen in windows of 1920, 1280, 768 and 375.
 
 **Keep the look.** `src/style.css` uses the `--mb-` names your Metrics Book serves in `/brand/palette.css` and `/brand/look.css`, so a change of the project's colours reaches the app. Your Metrics Book serves the project's fonts to the origins of its declared apps, so the app draws them too. The page's background is `--mb-surface`, the panel around the frame.
 

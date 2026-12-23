@@ -84,7 +84,7 @@ button:disabled {
   opacity: 0.6;
 }
 
-@media (min-width: 860px) {
+@media (min-width: 920px) {
   main {
     padding: var(--mb-space-6);
   }
