@@ -294,6 +294,14 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   a yes at it and a no one step past it. Where the answer says that more rules apply, only the no
   past it is proven, since a no at it may be another rule's.
   This stops being right when Cerbos gives such a bound itself.
+- **Who may do what is the same reading, for somebody else.** The access screens' table and one
+  person's reading (`services/action-rights.ts`) ask Cerbos too, and no file says what a rule
+  means in words. A role has no assigned values, so the plan is asked with stand-ins whose
+  values are turned back into names, and then checked against everyone who holds the role, since
+  a rule that names one value does not show for a stand-in. That is a question for each holder
+  and policy, at most 500, on a page an administrator opens now and then. This stops being right
+  when Cerbos says which attributes a policy reads, or when a role is held by so many that the
+  check says little.
 - **A number has a unit, and the row may say it.** The unit of each number the policy
   decides on is stored with the send, by field (`decided_units`), and the release compares it:
   the policy may allow the same number of either currency, and the row or the deployed action may

@@ -29,7 +29,9 @@ declarations stay in git. Read people with `mb access people list --json`,
 assignments with `mb access assignments list --json`, invitations with
 `mb access invitations list --json`, the roles, what each opens and how many
 hold it with `mb access roles --json`, what one person can do and which role
-or assignment gives it with `mb access people explain ADDRESS --json`, and conditional
+or assignment gives it with `mb access people explain ADDRESS --json`, what each
+role may do with the project's actions with `mb access actions --json`, one person's
+limits and what is left of them with `mb access people actions ADDRESS --json`, and conditional
 matches with `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:

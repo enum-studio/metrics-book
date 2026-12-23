@@ -145,6 +145,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/access/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the actions, and what each role may do with them
+     * @description Each action with the services it calls and one line for each role that may run it: how many people hold it, on which rows, how much each time and how much in total. The words are read from the action's policy as Cerbos leaves it, its row rules and its fields, with a person's own values as names, such as own markets. What cannot be read says more rules apply. The role that may do the most stands first.
+     */
+    get: operations["list_action_rights"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/access/assignments": {
     parameters: {
       query?: never;
@@ -342,6 +362,26 @@ export interface paths {
      * @description What the person's roles and attributes open together, as the policies decide it now, and what each role opens by itself. It also lists the policy tags whose values stay hidden from them and the rules that give the roles.
      */
     get: operations["get_person_access"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/people/{id}/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show what one person may do with each action
+     * @description One sentence or two for each action, with the person's own values and what is left of their totals now, or why they may not. It is what get_action_limits tells that person in the browser, with the row rules and no row named. A help and never the decision, which a press makes with the real values.
+     */
+    get: operations["get_person_actions"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3070,6 +3110,34 @@ export interface components {
     ActionFields: {
       [key: string]: unknown;
     };
+    ActionRights: {
+      actions: {
+        action: string;
+        label: string;
+        roles: {
+          /** @description How much one press takes: "1,000 DKK". */
+          each_time: string;
+          everyone: boolean;
+          /** @description Each running total: `amount` "5,000 DKK" and `span` "in 7 days". One entry without a span says that there is no limit, or that more rules apply. */
+          in_total: {
+            amount: string;
+            span: string | null;
+          }[];
+          /** @description Something else decides too, which the columns do not say, or somebody who holds the role may more or less than they say. */
+          more_rules: boolean;
+          /** @description Which rows: "Own markets, status is open", or "Every row". */
+          on: string;
+          /** @description How many people hold it now. Suspended people do not count. */
+          people: number;
+          /** @description Whether the role alone may query what the action is about. False: whoever runs it needs another role that may. Null where it depends on a metric. */
+          reads_data: boolean | null;
+          /** @description `everyone` with `everyone: true` is every signed-in person. */
+          role: string;
+        }[];
+        /** @description The services it calls, by name. Empty for one on a record. */
+        services: string[];
+      }[];
+    };
     AddedKey: {
       alg: string;
       created_at: string;
@@ -4055,6 +4123,35 @@ export interface components {
     };
     PasswordLinkRequest: {
       email: string;
+    };
+    PersonActionRights: {
+      actions: {
+        action: string;
+        allowed: boolean;
+        /** @description The action is for every signed-in person, whatever role. */
+        everyone: boolean;
+        label: string;
+        more_rules: boolean;
+        /** @description The services it calls, by name. Empty for one on a record. */
+        services: string[];
+        /** @description What they may do with it now, or why they may not. */
+        text: string;
+        /** @description Their roles that the action names. Empty where not allowed. */
+        through: string[];
+      }[];
+      attributes: {
+        [key: string]: string[] | number;
+      };
+      /**
+       * @description The door the reading is for. A policy may say less by another.
+       * @constant
+       */
+      door: "browser";
+      email: string;
+      id: string;
+      roles: string[];
+      suspended: boolean;
+      title: string | null;
     };
     QueryValue: QueryValue;
     Question: {
@@ -6029,6 +6126,98 @@ export interface operations {
       };
     };
   };
+  list_action_rights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActionRights"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
   list_access_assignments: {
     parameters: {
       query?: {
@@ -7381,6 +7570,118 @@ export interface operations {
             /** @description Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet. */
             unread_target_folders: string[];
           };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_person_actions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonActionRights"];
         };
       };
       /** @description The request is invalid. */

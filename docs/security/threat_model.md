@@ -12756,6 +12756,27 @@ to name, and tells it to whoever may run it and whom the policy does not refuse 
 Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
 `services/action-release_security_test.ts`.
 
+**An administrator reads what others may do.** `GET /admin/access/actions` says it for each role
+and `GET /admin/people/{id}/actions` for one person. Both need a person with `read_access`, in
+their own browser or `mb`, are decided by Cerbos before anything is looked up and audited, the
+second with the person's id. Everyone else gets the same 403, which names no action, also about
+themselves. An administrator now learns of another person: which actions they may run and through
+which role, the limits with their assigned values filled in, and how much is left of each running
+total of their own, so how much they have used of it in its span, such as 4,360 DKK in 7 days. They
+do not learn of the presses behind it here. A total for everyone gives its cap alone. They also
+learn conditions of the policies, such as a status or a limit, without reading the project's files.
+No row is read, so no value of one is in the answer. Asking holds nothing, and counts on the
+administrator's own rate: 10 a minute for the table, 60 for a person.
+The table asks Cerbos about made-up people with random values. A condition that still holds such
+a value once the names are put back is left out and the line says "more rules apply"; so does one
+that is not true of somebody who holds the role. That check sends the id, verified address, roles
+and values of at most 500 holders of each role to Cerbos, as their own presses do, and the answer
+names none of them. Beyond 500 the line says that more rules apply. Reads run one at a time and take
+at most half of the questions Cerbos answers at once. A Cerbos or Postgres that does not answer
+refuses the whole answer. It is a help and never the decision.
+Proof: `services/action-rights_security_test.ts`, `rest/admin-people_security_test.ts` and
+`rest/authorization-matrix_security_test.ts`.
+
 **A number counts what its row says.** A field's `unit` may be a column of the row, such as
 its currency. It is read with the row, never from what is typed, and a row that says none
 refuses the press after the policy's yes. The send keeps the unit of each number the policy

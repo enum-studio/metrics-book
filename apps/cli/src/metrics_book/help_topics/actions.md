@@ -322,7 +322,8 @@ two plainly (`actions.assigned_minimum`).
 
 Somebody without the number is refused by the rule that needs it. A missing number is neither
 no limit nor 0. `mb access people explain ADDRESS` shows the number that holds and the rule that
-gives it. A test gives one to its principals:
+gives it. An administrator reads what each role may do with every action with `mb access actions`,
+and what one person may with `mb access people actions ADDRESS`. A test gives one to its principals:
 `attr: {principal_kind: person, refund_limit: 1000}`. A row rule and `within` read lists, and
 find nothing in a number.
 

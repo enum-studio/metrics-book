@@ -9,7 +9,12 @@ from typer.testing import CliRunner
 from metrics_book.cli import app
 from metrics_book.output.refusal import RefusalError
 from metrics_book.remote import JsonObject, store
-from metrics_book.remote.access import person_id, person_text
+from metrics_book.remote.access import (
+    action_rights_text,
+    person_actions_text,
+    person_id,
+    person_text,
+)
 from metrics_book.remote.client import ApiClient
 
 ASSIGNMENT = "f6cce546-f39c-444e-9d01-65ab4af16c7a"
@@ -197,6 +202,81 @@ RIGHTS: JsonObject = {
     "policy_tags": [],
     "secrets": False,
 }
+
+
+def test_action_rights_text_has_a_line_for_each_role() -> None:
+    line: JsonObject = {
+        "role": "support",
+        "everyone": False,
+        "people": 1,
+        "on": "Own markets, status is open",
+        "each_time": "1,000 DKK",
+        "in_total": [{"amount": "5,000 DKK", "span": "in 7 days"}],
+        "more_rules": False,
+        "reads_data": True,
+    }
+    everyone: JsonObject = {
+        **line,
+        "role": "everyone",
+        "everyone": True,
+        "people": 12,
+        "on": "More rules apply",
+        "in_total": [{"amount": "More rules apply", "span": None}],
+        "more_rules": True,
+        "reads_data": False,
+    }
+    data: JsonObject = {
+        "actions": [
+            {
+                "action": "refund",
+                "label": "Refund order",
+                "services": ["Example Shop"],
+                "roles": [line, everyone],
+            },
+            {"action": "note", "label": "Add note", "services": [], "roles": []},
+        ]
+    }
+    assert action_rights_text(data).splitlines() == [
+        "Refund order (Example Shop)",
+        "  support, 1 person. On: Own markets, status is open. "
+        "Each time: 1,000 DKK. In total: 5,000 DKK in 7 days.",
+        "  Everyone signed in, 12 people. On: More rules apply. "
+        "Each time: 1,000 DKK. In total: More rules apply.",
+        "    Needs another role that may read its data.",
+        "Add note",
+    ]
+    assert action_rights_text({"actions": []}) == "The project has no actions."
+
+
+def test_person_actions_text_says_what_they_may_and_why_not() -> None:
+    data: JsonObject = {
+        "email": "sam@example.com",
+        "suspended": False,
+        "roles": ["support", "viewer"],
+        "attributes": {"refund_limit": 1000, "markets": ["DK", "SE"]},
+        "actions": [
+            {
+                "label": "Refund order",
+                "services": ["Example Shop"],
+                "text": "Up to 1,000 DKK each time.",
+                "through": ["support"],
+            },
+            {
+                "label": "Close order",
+                "services": [],
+                "text": "Not allowed. Lead may.",
+                "through": [],
+            },
+        ],
+    }
+    assert person_actions_text(data).splitlines() == [
+        "sam@example.com",
+        "Roles: support, viewer",
+        "markets: DK, SE",
+        "refund_limit: 1000",
+        "Refund order (Example Shop): Up to 1,000 DKK each time. (through support)",
+        "Close order: Not allowed. Lead may.",
+    ]
 
 
 def test_person_text_names_the_roles_that_give_each_right() -> None:

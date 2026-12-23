@@ -98,7 +98,7 @@ function plain(node: PlanExpressionOperand): PlainLimit | undefined {
 }
 
 /** Whether the limit is a most. */
-const isUpper = ({ op }: PlainLimit) => op === "<" || op === "<=";
+export const isUpper = ({ op }: PlainLimit) => op === "<" || op === "<=";
 const isLower = ({ op }: PlainLimit) => op === ">" || op === ">=";
 
 /** Whether bound a lets through less than b, both of one direction. */
@@ -158,6 +158,19 @@ export function readPlan(
   plan: Plan,
   sums: ReadonlyMap<string, string> = new Map(),
 ): PlanReading {
+  const { allowed, limits, more } = readConditions(plan, sums);
+  const left = allowed ? settled(limits) : null;
+  return left === null ? DENIED : { allowed, limits: left, more };
+}
+
+/**
+ * The same before the limits of one subject are made one: each condition as the
+ * policy states it, so one that another person's values would loosen still shows.
+ */
+export function readConditions(
+  plan: Plan,
+  sums: ReadonlyMap<string, string> = new Map(),
+): PlanReading {
   if (plan.kind === "denied") return DENIED;
   if (plan.kind !== "conditional") return NO_LIMIT;
   const read: PlainLimit[] = [];
@@ -184,8 +197,11 @@ export function readPlan(
   );
   for (const [total, field] of pairs) if (hidden.has(total)) hidden.add(field);
   for (const [total, field] of pairs) if (hidden.has(field)) hidden.add(total);
-  const limits = settled(read.filter(({ subject }) => !hidden.has(subject)));
-  return limits === null ? DENIED : { allowed: true, limits, more };
+  return {
+    allowed: true,
+    limits: read.filter(({ subject }) => !hidden.has(subject)),
+    more,
+  };
 }
 
 const sameSide = (a: PlainLimit, b: PlainLimit) =>
@@ -256,7 +272,7 @@ export const leaveSomething = (limits: readonly PlainLimit[]): boolean =>
   settled(limits) !== null;
 
 /** What is left of limits that must all hold; null where no value is left. */
-function settled(all: readonly PlainLimit[]): PlainLimit[] | null {
+export function settled(all: readonly PlainLimit[]): PlainLimit[] | null {
   const limits: PlainLimit[] = [];
   for (const subject of new Set(all.map((each) => each.subject))) {
     const own = settledOne(all.filter((each) => each.subject === subject));

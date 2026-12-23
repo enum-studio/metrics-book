@@ -58,6 +58,7 @@ import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
 import { createAccessRoles } from "./services/access-roles.js";
+import { createActionRights } from "./services/action-rights.js";
 import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
@@ -1219,6 +1220,13 @@ const app = createApp({
       pages,
       reports,
       access: config.access,
+    }),
+    actionRights: createActionRights({
+      pool: limiterPool,
+      authorizer,
+      catalog,
+      pages,
+      decision: actionService.decision,
     }),
     authorizer,
     adminActions,

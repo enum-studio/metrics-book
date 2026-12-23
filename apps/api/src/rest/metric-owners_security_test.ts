@@ -2,6 +2,7 @@ import { datasetAttributes } from "../../test/project-catalog.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { createAdminPeople } from "../services/admin-people.js";
 import { noAccessRoles } from "../../test/no-access-roles.js";
+import { noActionRights } from "../../test/no-action-rights.js";
 import { createAdminActions } from "../services/admin-action.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
 import { z } from "zod";
@@ -61,6 +62,7 @@ const service = createMetricOwners({
 const built = build([]);
 const adminPeople = createAdminPeople({
   accessRoles: noAccessRoles,
+  actionRights: noActionRights,
   authorizer,
   pool,
   access: built.access,
