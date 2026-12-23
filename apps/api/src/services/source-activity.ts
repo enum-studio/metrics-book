@@ -5,7 +5,7 @@ import {
   readStages,
   RUN_STATUS,
 } from "./models-state.js";
-import type { SourceCatalog } from "./pipeline-catalog.js";
+import { HISTORY_SOURCES, type SourceCatalog } from "./pipeline-catalog.js";
 import {
   dayCounts,
   describeSchedule,
@@ -25,6 +25,8 @@ const RECENT_RUNS = 500;
 
 type LoadsRow = {
   id: string;
+  loaded: boolean;
+  good_run_id: string | null;
   finished_at: string | null;
   latest_status: string | null;
   latest_run_id: string | null;
@@ -89,8 +91,7 @@ export async function addSourceActivity(
   const names = [...sources.values()].flatMap((s) =>
     s.resources.map((r) => s.name + "." + r.name),
   );
-  const visible = `where n.id=any($1::text[]) and cardinality(n.datasets)>0 and n.datasets <@ $2::text[]
-      and not (n.attrs @> '{"hidden":true}'::jsonb)`;
+  const visible = `where ${HISTORY_SOURCES}`;
   const visibleArguments = [[...sources.keys()], unrestricted, names];
   const runs = await db.query<Row>(
     // The runs and their rows are read once, then matched to each pipeline.
@@ -159,7 +160,8 @@ export async function addSourceActivity(
        ), died as materialized (
          select id, started_at from recent where job='load' and status='failed'
           order by started_at desc limit 1)
-       select n.id, to_char(good.finished_at at time zone 'UTC',
+       select n.id, not (n.attrs @> '{"loaded":false}'::jsonb) as loaded,
+              good.run_id as good_run_id, to_char(good.finished_at at time zone 'UTC',
                 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
               latest.status as latest_status, latest.run_id as latest_run_id,
               latest.started_at as latest_at, died.id as died_run_id, died.started_at as died_at,
@@ -174,7 +176,7 @@ export async function addSourceActivity(
               loading.started_at as loading_since
          from catalog_node n
          left join lateral (
-           select s.started_at + s.wall_ms * interval '1 millisecond' as finished_at
+           select s.run_id, s.started_at + s.wall_ms * interval '1 millisecond' as finished_at
              from run_step s
             where s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
               and s.run_id=any(array(select id from recent))
@@ -244,6 +246,11 @@ export async function addSourceActivity(
     );
     for (const row of rows) Object.assign(good.get(row.id) ?? {}, row);
   }
+  const silent = await silentSince(
+    db,
+    loads.filter((row) => !sources.get(row.id)?.one_time_copy),
+    names,
+  );
   // It covers runs that never reached the sample, so the demo does not get it.
   if (good.size && !demo) answer.models = await readModelsState(db);
   for (const [id, source] of sources) {
@@ -314,9 +321,46 @@ export async function addSourceActivity(
       now,
       last ? newestLoad(last, demo) : null,
       last?.loading_since?.toISOString() ?? null,
+      {
+        loaded: last?.loaded ?? true,
+        copy: source.one_time_copy !== undefined,
+        silentSince: silent.get(id) ?? null,
+      },
     );
   }
   return countsSince;
+}
+
+/**
+ * When rows last came to each pipeline whose newest good load read nothing at
+ * all, by id. A resource that asked its source and got no rows says it was
+ * answered, so a source without changes is not among them. Nor is one whose
+ * load an older runner recorded, which says neither.
+ */
+async function silentSince(
+  db: Queryable,
+  loads: readonly LoadsRow[],
+  names: readonly string[],
+): Promise<Map<string, string>> {
+  const known = loads.filter((row) => row.loaded && row.good_run_id);
+  if (!known.length) return new Map();
+  const { rows } = await db.query<{ id: string; since: string | null }>(
+    `with silent as materialized (
+       select n.id, n.name from unnest($1::text[], $2::uuid[]) newest(id, run_id)
+         join catalog_node n on n.id=newest.id
+        where not exists (
+          select 1 from run_step k where k.run_id=newest.run_id and k.kind='dlt_resource'
+            and starts_with(k.name,n.name||'.') and k.detail->'answered' is distinct from 'false'::jsonb))
+     select silent.id, to_char(max(s.started_at + s.wall_ms * interval '1 millisecond') at time zone 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as since
+       from silent join run_step s on s.kind='dlt_resource' and s.name=any($3::text[])
+        and starts_with(s.name,silent.name||'.') and s.status='passed' and s.rows>0
+      group by silent.id`,
+    [known.map((row) => row.id), known.map((row) => row.good_run_id), names],
+  );
+  return new Map(
+    rows.flatMap((row) => (row.since ? [[row.id, row.since]] : [])),
+  );
 }
 
 /**

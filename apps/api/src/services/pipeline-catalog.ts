@@ -137,9 +137,22 @@ const freshness = z.object({
   /**
    * `failed` when the pipeline's latest load failed, or the newest `load` run
    * ended before it had loaded this one, whatever the schedule says;
-   * `loading` when it is behind, or never loaded, and a run is loading it now.
+   * `loading` when it is behind, or never loaded, and a run is loading it now;
+   * `never` also when its loads pass and no row has ever come, such as one that
+   * waits for its login; `copy` for a declared one-time copy; `quiet` when its
+   * newest load read nothing at all and no rows came for 36 hours. A load that
+   * asked and got none is not quiet.
    */
-  state: z.enum(["fresh", "late", "loading", "never", "unscheduled", "failed"]),
+  state: z.enum([
+    "fresh",
+    "late",
+    "loading",
+    "never",
+    "unscheduled",
+    "failed",
+    "copy",
+    "quiet",
+  ]),
   last_success_at: z.string().nullable(),
   age_seconds: z.number().nullable(),
   expected_after: z.string().nullable(),
@@ -147,6 +160,8 @@ const freshness = z.object({
   failed_run_id: z.uuid().nullable(),
   failed_at: z.string().nullable(),
   loading_since: z.string().nullable(),
+  /** When rows last came; only while the state is `quiet`. */
+  no_new_rows_since: z.string().optional(),
 });
 /** The models after the loads, now, whatever period was asked for. */
 const modelsState = z.object({
@@ -184,6 +199,8 @@ const source = sourceNode.extend({
   resource_loads: z.array(resourceLoad).optional(),
   history_visible: z.boolean().optional(),
   execution: executionSummary.optional(),
+  /** Set for a source the project declares a one-time copy, with the day it was copied where that is declared. */
+  one_time_copy: z.object({ copied_on: z.string().nullable() }).optional(),
 });
 export const sourceCatalog = z.object({
   sources: z.array(source),
@@ -195,7 +212,8 @@ export const sourceCatalog = z.object({
   models: modelsState.nullable().optional(),
 });
 
-type SourceNode = z.infer<typeof sourceNode>;
+type SourceNode = z.infer<typeof sourceNode> &
+  Pick<z.infer<typeof source>, "one_time_copy">;
 export type SourceCatalog = z.infer<typeof sourceCatalog>;
 export type SourceRow = {
   source: SourceNode;
@@ -203,6 +221,33 @@ export type SourceRow = {
   raw_table: SourceNode | null;
 };
 export const SOURCE_LIMIT = 5000;
+
+/** One source as JSON, from a catalog_node called `source`. */
+const SOURCE_JSON = `jsonb_build_object('id', source.id, 'name', source.name, 'label', source.label,
+                             'description', source.description, 'schedule', source.attrs->>'schedule', 'owner', source.attrs->>'owner')
+           || case when source.attrs ? 'refresh_schedules' then jsonb_build_object('refresh_schedules',source.attrs->'refresh_schedules') else '{}'::jsonb end
+           || case when source.attrs @> '{"frozen": true}'::jsonb then jsonb_build_object('one_time_copy', jsonb_build_object('copied_on', source.attrs->'copied_on')) else '{}'::jsonb end`;
+
+/**
+ * A source the project declares and no row of which was ever loaded. It feeds no
+ * dataset yet, so no dataset's access rule can say who may see it: only the sources
+ * read uses this, for a signed-in person who may read load history. A source
+ * that did load and feeds nothing is not one of these, and stays unlisted.
+ */
+const NEVER_LOADED = (node: string) =>
+  `(${node}.kind = 'source' and ${node}.datasets = '{}' and ${node}.attrs @> '{"loaded": false}'::jsonb)`;
+
+export const NEVER_LOADED_STATEMENT = `select ${SOURCE_JSON} as source, null as resource, null as raw_table
+      from catalog_node source
+     where ${NEVER_LOADED("source")} and source.id not like 'template:%'
+       and not (source.attrs @> '{"hidden": true}'::jsonb)
+     order by source.name collate "C", source.id
+     limit $1`;
+
+/** The sources whose load history a reader of it may see: those whose datasets, $2, carry no row rule, and those that hold no row yet. */
+export const HISTORY_SOURCES = `n.id=any($1::text[])
+      and ((cardinality(n.datasets)>0 and n.datasets <@ $2::text[]) or ${NEVER_LOADED("n")})
+      and not (n.attrs @> '{"hidden":true}'::jsonb)`;
 
 export const SOURCES_STATEMENT = `with recursive visible as materialized (
       select id, kind, name, label, description, attrs from catalog_node
@@ -223,8 +268,7 @@ export const SOURCES_STATEMENT = `with recursive visible as materialized (
         join visible raw on raw.id = edge.child_id and raw.kind = 'raw_table'
        where edge.level = 'table' and edge.edge_type = 'child_table'
     )
-    select jsonb_build_object('id', source.id, 'name', source.name, 'label', source.label,
-                             'description', source.description, 'schedule', source.attrs->>'schedule', 'owner', source.attrs->>'owner') || case when source.attrs ? 'refresh_schedules' then jsonb_build_object('refresh_schedules',source.attrs->'refresh_schedules') else '{}'::jsonb end as source,
+    select ${SOURCE_JSON} as source,
            case when resource.id is not null then
              jsonb_build_object('id', resource.id, 'name', resource.name, 'label', resource.label,
                                 'description', resource.description, 'write_disposition', resource.attrs->>'write_disposition') end as resource,
@@ -483,8 +527,7 @@ export async function addLoadHistory(
       from run_step s join run r on r.id=s.run_id join stamp on stamp.git_sha=r.git_sha
       where r.job in ('load','chain') and s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
     ) successful on true
-    where n.id=any($1::text[]) and cardinality(n.datasets)>0 and n.datasets <@ $2::text[]
-    and not (n.attrs @> '{"hidden":true}'::jsonb)`,
+    where ${HISTORY_SOURCES}`,
     [[...sources.keys()], unrestricted, names],
   );
   for (const row of result.rows) {

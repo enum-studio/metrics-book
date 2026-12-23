@@ -20,11 +20,13 @@ from typing import Any
 
 import dlt
 from dlt.common.destination import Destination
-from dlt.common.schema.utils import get_root_table
+from dlt.common.schema.utils import get_root_table, has_table_seen_data
 
 from metrics_book.project import ProjectError, Schedule
-from metrics_book.project.pipelines import load_pipeline_settings
+from metrics_book.project.pipelines import PipelineSettings, load_pipeline_settings
 from metrics_book.project.source_docs import (
+    name_key,
+    name_taken,
     read_source_doc,
     refused_keys,
     reported,
@@ -74,8 +76,17 @@ def read_sources(
     if not isinstance(records, list) or len(records) != len(packages):
         raise malformed(records)
     plans = refresh_schedules(schedules, datetime.now(UTC))
+    named: dict[str, str] = {}
     for package, tables in zip(packages, records, strict=True):
         timings = [entry.cron for entry in schedules if entry.job in ("chain", "load")]
+        try:
+            settings = load_pipeline_settings(project_root, package)
+        except ProjectError as unreadable:
+            # mb check and the next load refuse the file; here it marks nothing.
+            settings = PipelineSettings()
+            if ignored is not None:
+                ignored.append(str(unreadable))
+        frozen = settings.frozen is not None
         graph.add_node(
             Node(
                 source_id(package),
@@ -85,16 +96,15 @@ def read_sources(
                 attrs={
                     "refresh_schedules": plans,
                     **({"schedule": ", ".join(timings) + " UTC"} if timings else {}),
+                    **({"frozen": True} if frozen else {}),
+                    **(
+                        {"copied_on": settings.copied_on.isoformat()}
+                        if settings.copied_on
+                        else {}
+                    ),
                 },
             )
         )
-        try:
-            frozen = load_pipeline_settings(project_root, package).frozen is not None
-        except ProjectError as unreadable:
-            # mb check and the next load refuse the file; here it marks nothing.
-            frozen = False
-            if ignored is not None:
-                ignored.append(str(unreadable))
         try:
             _add_tables(graph, package, tables, frozen=frozen)
             if (project_root / "access/anonymous.yml").is_file():
@@ -112,7 +122,7 @@ def read_sources(
                     if ignored is not None:
                         ignored.append(str(unreadable))
             if doc is not None:
-                refused = apply_source_docs(graph, package, doc)
+                refused = apply_source_docs(graph, package, doc, named)
                 if ignored is not None:
                     ignored.extend(refused)
 
@@ -121,11 +131,20 @@ def read_sources(
     return graph
 
 
-def apply_source_docs(graph: Graph, package: str, doc: object) -> list[str]:
+def apply_source_docs(
+    graph: Graph, package: str, doc: object, named: dict[str, str] | None = None
+) -> list[str]:
     """Adds the words of one source, and returns what of them it left out or
-    shortened. They are display text, so nothing in them fails a run."""
+    shortened. They are display text, so nothing in them fails a run. `named` is
+    the package each name went to so far: a second source keeps its folder's."""
     problems = source_doc_problems(doc)
     words: dict[str, Any] = usable(doc, problems)
+    name = words.get("name")
+    if name and named is not None:
+        first = named.setdefault(name_key(name), package)
+        if first != package:
+            problems.append(name_taken(name, first))
+            name = None
     labels = words.get("labels", [])
     owner = words.get("owner")
     description = words.get("description")
@@ -133,6 +152,7 @@ def apply_source_docs(graph: Graph, package: str, doc: object) -> list[str]:
     source = graph.nodes[source_id(package)]
     graph.nodes[source.id] = replace(
         source,
+        label=name.strip() if name else None,
         description=description,
         attrs={
             **source.attrs,
@@ -190,6 +210,7 @@ def destination_tables(
                                 get_root_table(schema.tables, name).get(
                                     "write_disposition"
                                 ),
+                                has_table_seen_data(table),
                             ]
                         )
             records.append(tables)
@@ -202,17 +223,20 @@ def _add_tables(
     if not isinstance(tables, list):
         raise malformed(tables)
     parsed = {}
+    loaded = False
     for row in tables:
         if (
             not isinstance(row, list)
-            or len(row) not in (4, 5)
+            or len(row) not in (4, 5, 6)
             or type(row[0]) is not str
             or any(value is not None and type(value) is not str for value in row[1:3])
             or not isinstance(row[3], list)
             or row[0] in parsed
         ):
             raise malformed(row)
-        disposition = row[4] if len(row) == 5 else None
+        # A resource that declares its columns has a table before its first row.
+        loaded = loaded or len(row) < 6 or row[5] is True
+        disposition = row[4] if len(row) > 4 else None
         if disposition not in (None, "merge", "replace", "append", "skip"):
             disposition = None
         columns = []
@@ -224,6 +248,8 @@ def _add_tables(
                 raise malformed(column)
             columns.append((pair[0], pair[1], len(column) == 3 and column[2] is True))
         parsed[row[0]] = (row[1], row[2], columns, disposition)
+    source = graph.nodes[source_id(package)]
+    graph.nodes[source.id] = replace(source, attrs={**source.attrs, "loaded": loaded})
     for resource in sorted({row[1] for row in parsed.values() if row[1]}):
         modes = {
             row[3] for row in parsed.values() if row[1] == resource and row[0] is None

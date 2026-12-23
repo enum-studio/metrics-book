@@ -1,5 +1,6 @@
 """A pipeline package's pipeline.yml, as the load job and mb check read it."""
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -75,6 +76,9 @@ def test_the_file_sets_the_knobs_and_the_columns(tmp_path: Path) -> None:
         ("frozen:\n", "frozen", "NoneType"),
         ("frozen: ' '\n", "frozen", " "),
         (f"frozen: {'a' * 201}\n", "frozen", "a" * 201),
+        ("copied_on: 2024-06-30\n", "copied_on", "2024-06-30"),
+        ("frozen: Copy.\ncopied_on: June 2024\n", "copied_on", "June 2024"),
+        ("frozen: Copy.\ncopied_on:\n", "copied_on", "None"),
         ("resources: [customers]\n", "resources", "list"),
         ("resources:\n  Customers: {drop: [a]}\n", "resources.Customers", "Customers"),
         ("resources:\n  customers: {}\n", "resources.customers", "dict"),
@@ -120,14 +124,18 @@ def test_a_wrong_setting_refuses_with_the_field_and_a_suggestion(
     assert refusal.suggestion
 
 
-def test_a_frozen_source_says_why(tmp_path: Path) -> None:
-    root = package(tmp_path, "frozen: One-time copy of the old shop system.\n")
+def test_a_frozen_source_says_why_and_when_it_was_copied(tmp_path: Path) -> None:
+    root = package(
+        tmp_path,
+        "frozen: One-time copy of the old shop system.\ncopied_on: 2024-06-30\n",
+    )
     package(root, "extract_workers: 2\n", name="ads")
 
     assert (
         load_pipeline_settings(root, "shop").frozen
         == "One-time copy of the old shop system."
     )
+    assert load_pipeline_settings(root, "shop").copied_on == date(2024, 6, 30)
     assert load_pipeline_settings(root, "ads").frozen is None
     assert pipeline_settings_findings(root) == []
 

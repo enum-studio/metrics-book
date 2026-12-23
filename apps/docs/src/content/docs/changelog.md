@@ -9,13 +9,21 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **To upgrade**
 
-1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
+1. Upgrade `mb` together with the deployment: `mb source list` of an older version refuses the new fields and states in the answer.
+2. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
 
 **Security**
 
 - The sign-in library `better-auth` moves from 1.7.12 to 1.7.16. It closes [GHSA-q747-mqgr-4gh7](https://github.com/advisories/GHSA-q747-mqgr-4gh7), a flaw in its phone number sign-in. Metrics Book does not use phone number sign-in, so no deployment was open to it.
 
+**Added**
+
+- A data source can have a name readers know: `name` in `pipelines/<name>/catalog.json`, at most 60 characters. `mb check` refuses a name two sources share (`pipelines.catalog_invalid`). Without one the folder's name shows, as before.
+- `copied_on: 2024-06-30` in a `pipeline.yml` beside `frozen:` says when a one-time copy was made.
+
 **Changed**
+
+- Data sources says where each source stands. A source marked `frozen:` reads "One-time copy, 30 Jun 2024". A source the project declares and that never loaded a row is listed as "Not loaded yet", for people who may read load history; it was missing. A source whose loads pass and read nothing reads "No new rows since 8 Dec 2026" after 36 hours. One that asked for changes and got none stays up to date: its resource yields the empty page it got. The headline counts only sources that load. `mb source list` gives the states `copy` and `quiet`, `one_time_copy` and `no_new_rows_since`.
 
 - When the api starts, it removes apps that registered themselves more than 30 days ago and that nobody ever allowed. An app that is connected, was disconnected or is disabled stays
 - The list of people a shared alert can go to (`mb alerts recipients`, `GET /me/alert-recipients`) now gives names. Only admins get email addresses, as in the list of people. Until now every signed-in person's browser session and `mb` got the addresses

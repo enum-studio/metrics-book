@@ -406,7 +406,13 @@ file and grants no read or write operation.
   the shared `sameOrigin` middleware.
 - `GET /api/v1/catalog/sources` uses the same dataset visibility and metadata
   redaction as lineage for dlt packages, resources and loaded raw tables. Each
-  returned node and each traversed parent must be visible. Reverse ETL
+  returned node and each traversed parent must be visible. One kind of source
+  has no dataset to decide by: one the project declares and no row of which ever
+  reached the warehouse. Only a signed-in person who may read load history
+  (`read` on ops `source_history`) is told its name, description, code owner,
+  schedule and loads. A viewer, a service account, an impersonated session, an
+  anonymous visitor and every MCP tool are told nothing of it, as is anyone of a
+  source that did load and feeds no dataset. Reverse ETL
   inventory at `GET /api/v1/catalog/syncs` returns a bounded projection of
   the current build's declarations after the existing ops list authorizes
   live syncs, and the caller must be able to describe every listed dataset.

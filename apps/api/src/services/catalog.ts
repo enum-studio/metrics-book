@@ -58,6 +58,7 @@ import {
   addDeliveryHistory,
   groupSources,
   SOURCE_LIMIT,
+  NEVER_LOADED_STATEMENT,
   SOURCES_STATEMENT,
   type ReverseEtlCatalog,
   type SourceCatalog,
@@ -2775,6 +2776,32 @@ function catalogService(
               ...allowed,
               SOURCE_LIMIT + 1,
             ]);
+            const demo = principal.kind === "anonymous";
+            const canReadHistory =
+              !principal.impersonation &&
+              (demo
+                ? rows.length > 0 && deps.allowAnonymousModelPaths === true
+                : (
+                    await authorizer.authorize(principal, "read", [
+                      { kind: "ops", id: "source_history", attr: {} },
+                    ])
+                  )[0] === true);
+            // No dataset says who may see a source that never loaded: a person
+            // who may read load history is told of it, and nobody else is.
+            if (canReadHistory && principal.kind === "person") {
+              const waiting = await db.query<SourceRow>(
+                NEVER_LOADED_STATEMENT,
+                [SOURCE_LIMIT + 1],
+              );
+              rows.push(...waiting.rows);
+              rows.sort((left, right) =>
+                left.source.name < right.source.name
+                  ? -1
+                  : left.source.name > right.source.name
+                    ? 1
+                    : 0,
+              );
+            }
             const hasDescription = rows.some(
               (row) =>
                 row.source.description ||
@@ -2790,17 +2817,6 @@ function catalogService(
             const now = Date.now();
             const period = resolvePeriod(query, now);
             describeSchedules(answer, period.tz, now);
-            const demo = principal.kind === "anonymous";
-            const canReadHistory =
-              !principal.impersonation &&
-              answer.sources.length > 0 &&
-              (demo
-                ? deps.allowAnonymousModelPaths === true
-                : (
-                    await authorizer.authorize(principal, "read", [
-                      { kind: "ops", id: "source_history", attr: {} },
-                    ])
-                  )[0] === true);
             if (canReadHistory)
               await addLoadHistory(
                 db,

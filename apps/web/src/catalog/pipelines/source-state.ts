@@ -1,5 +1,12 @@
 import type { Sources } from "./queries";
-import { clockIn, dateIn, momentWords, shiftDate, stampIn } from "./period";
+import {
+  clockIn,
+  dateIn,
+  dayWords,
+  momentWords,
+  shiftDate,
+  stampIn,
+} from "./period";
 import { failedSteps, listed } from "./status";
 
 type Source = Sources["sources"][number];
@@ -24,7 +31,15 @@ export function whenWords(
 }
 
 type Kind =
-  "hidden" | "failed" | "late" | "loading" | "never" | "unscheduled" | "fresh";
+  | "hidden"
+  | "failed"
+  | "late"
+  | "loading"
+  | "never"
+  | "unscheduled"
+  | "fresh"
+  | "copy"
+  | "quiet";
 export type SourceState = {
   kind: Kind;
   /** Only `bad` asks the reader to act. */
@@ -38,7 +53,9 @@ export type SourceState = {
 /** The api judges; an answer without its judgement says only what loaded. */
 const kindOf = (source: Source): Kind =>
   !source.history_visible
-    ? "hidden"
+    ? source.one_time_copy
+      ? "copy"
+      : "hidden"
     : (source.freshness?.state ??
       (source.execution?.latest_status === "failed"
         ? "failed"
@@ -46,9 +63,10 @@ const kindOf = (source: Source): Kind =>
           ? "unscheduled"
           : "never"));
 
-/** The newest good load, null when none or not for this reader. */
+/** The newest good load, null when none or not for this reader. A load that
+ * passes without a row, and one of a copy, is no news of the data. */
 export const lastGood = (source: Source) =>
-  source.history_visible
+  source.history_visible && !["never", "copy"].includes(kindOf(source))
     ? (source.freshness?.last_success_at ??
       source.execution?.last_success_at ??
       null)
@@ -101,7 +119,7 @@ export function sourceState(
       return {
         kind,
         tone: "bad",
-        words: good ? `No load since ${at(good)}` : "No load yet",
+        words: good ? `No load since ${at(good)}` : "Not loaded yet",
         note: source.freshness?.expected_after
           ? `Planned for ${at(source.freshness.expected_after)}`
           : null,
@@ -116,7 +134,35 @@ export function sourceState(
         at: loading ?? null,
       };
     case "never":
-      return { kind, tone: "idle", words: "No load yet", note: null, at: null };
+      return {
+        kind,
+        tone: "idle",
+        words: "Not loaded yet",
+        note: null,
+        at: null,
+      };
+    case "copy": {
+      const day = source.one_time_copy?.copied_on;
+      return {
+        kind,
+        tone: "idle",
+        words: `One-time copy${day ? `, ${dayWords(day, "UTC")}` : ""}`,
+        note: null,
+        at: null,
+      };
+    }
+    case "quiet": {
+      const since = source.freshness?.no_new_rows_since ?? null;
+      return {
+        kind,
+        tone: "idle",
+        words: since
+          ? `No new rows since ${dayWords(since, zone)}`
+          : "No new rows",
+        note: loading ? "Loading now" : null,
+        at: since,
+      };
+    }
     default:
       return {
         kind,
@@ -144,7 +190,8 @@ const BROKE = {
 /**
  * Whether the data can be trusted now, worst first. It says all is well only
  * when every source on the page is known to be on time and the reports show
- * what was loaded. A source the reader may not follow is left out of it.
+ * what was loaded. A source the reader may not follow is left out of it, and
+ * one that never loaded, or is a copy, is neither late nor on time.
  */
 export function verdict(
   data: Sources,
@@ -189,11 +236,6 @@ export function verdict(
   const never = of("never");
   if (never.length === stands.length)
     return { tone: "idle", words: "Nothing has loaded yet" };
-  if (never.length)
-    return {
-      tone: "idle",
-      words: say(never, "has not loaded yet", "have not loaded yet"),
-    };
   if (models?.state === "waiting")
     return { tone: "idle", words: "Some reports still show an earlier build" };
   const fresh = of("fresh");

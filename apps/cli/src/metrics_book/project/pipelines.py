@@ -12,6 +12,7 @@ buffer_max_items: 1000
 file_max_bytes: 67108864
 extract_workers: 5
 frozen: One-time copy of the shop system we left in 2024.
+copied_on: 2024-06-30
 resources:
   customers:
     drop: [notes]
@@ -26,6 +27,7 @@ import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from metrics_book.output import codes
@@ -105,6 +107,8 @@ class PipelineSettings:
     # Why the source brings no new rows, such as a one-time copy. Its inputs are
     # then never behind on a page. None for a source that loads.
     frozen: str | None = None
+    # The day a frozen source was copied, which the load's own date does not say.
+    copied_on: date | None = None
     resources: Mapping[str, ResourceColumns] = field(default_factory=dict)
 
     @property
@@ -145,7 +149,7 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
         raise PipelineSettingsError(
             relative, "file", document, "is a mapping of settings"
         )
-    known = {*LIMITS, "frozen", "resources", "store"}
+    known = {*LIMITS, "copied_on", "frozen", "resources", "store"}
     for key in document:
         if key not in known:
             raise PipelineSettingsError(
@@ -193,6 +197,25 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
             suggestion="Write why it is frozen, such as frozen: One-time copy of "
             "the old shop system. Remove frozen from a source that still loads.",
         )
+    copied_on = document.get("copied_on")
+    # YAML reads 2024-06-30 as a date, and a day with a time as a datetime.
+    if "copied_on" in document and type(copied_on) is not date:
+        raise PipelineSettingsError(
+            relative,
+            "copied_on",
+            str(copied_on),
+            "is the day the copy was made, as YYYY-MM-DD without quotes",
+            suggestion="Write the day, such as copied_on: 2024-06-30.",
+        )
+    if copied_on is not None and frozen is None:
+        raise PipelineSettingsError(
+            relative,
+            "copied_on",
+            str(copied_on),
+            "goes with frozen, which says the source is a copy",
+            suggestion="Add frozen with the reason, or remove copied_on from a "
+            "source that still loads.",
+        )
     resources = parse_resources(relative, document.get("resources", {}))
     return PipelineSettings(
         timeout_minutes=numbers.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES),
@@ -201,6 +224,7 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
         extract_workers=numbers.get("extract_workers"),
         store=store,
         frozen=frozen.strip() if isinstance(frozen, str) else None,
+        copied_on=copied_on,
         resources=resources,
     )
 

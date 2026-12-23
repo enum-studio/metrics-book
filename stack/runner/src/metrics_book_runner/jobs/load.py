@@ -154,6 +154,10 @@ class ResourceReport:
     # Records each pipeline.yml column was dropped or pseudonymized in, by
     # column; empty when the resource names none.
     before_load: dict[str, dict[str, int]] = field(default_factory=dict)
+    # Whether the resource handed dlt anything, an empty page included: it asked
+    # its source. One that yields nothing at all did not, such as a source that
+    # waits for its login or a file that has not changed.
+    answered: bool = False
 
     @property
     def wall_ms(self) -> int:
@@ -321,6 +325,7 @@ def load_packages(
                     "normalize_ms": report.normalize_ms,
                     "load_ms": report.load_ms,
                     "tables": report.tables,
+                    "answered": report.answered,
                 }
                 if report.before_load:
                     detail["before_load"] = report.before_load
@@ -707,6 +712,7 @@ def read_reports(result: Path) -> list[ResourceReport]:
         "rows": int,
         "tables": dict,
         "before_load": dict,
+        "answered": bool,
     }
     for value in document["resources"]:
         report = fields(value, shape)
@@ -813,6 +819,7 @@ def load_in_child(
             f"{type(data).__name__}, not a dlt source; decorate it with @dlt.source"
         )
     maps = apply_column_maps(data, settings, key)
+    answered = note_answers(data)
     warehouse = load_warehouse(load_project(project_root).stack.warehouse)
     in_lake = settings.store == LAKE_STORE
     warehouse.refuse_moved_raw(f"raw_{package}", in_lake=in_lake)
@@ -839,7 +846,27 @@ def load_in_child(
         else report
         for report in report_resources(pipeline, data, steps)
     ]
+    reports = [replace(report, answered=report.name in answered) for report in reports]
     result.write_text(json.dumps({"resources": [asdict(r) for r in reports]}))
+
+
+def note_answers(data: DltSource) -> set[str]:
+    """The names of the resources that hand dlt anything, filled in while they
+    run. Noted before the incremental step, which leaves out rows already loaded."""
+    answered: set[str] = set()
+
+    def noting(name: str) -> Callable[[Any, Any], Any]:
+        def note(items: Any, meta: Any = None) -> Any:
+            answered.add(name)
+            # dlt drops an item a step returns as None, and an imported file
+            # carries no data of its own: an empty list keeps it in the pipe.
+            return [] if items is None else items
+
+        return note
+
+    for name, selected in data.resources.selected.items():
+        selected.add_step(noting(name), insert_at=1)
+    return answered
 
 
 def record_engine() -> "Engine":
