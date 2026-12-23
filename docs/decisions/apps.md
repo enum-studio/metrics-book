@@ -8,8 +8,9 @@ design. This page holds the decisions of the parts that are built.
 Built so far: the file, its checks, its policies, the compiled catalog, `@metrics-book/app`,
 the starter, and `mb apps list`, `show`, `new` and `verify`. In the api: the token, the reads, the apps in `/shell`,
 the page's `frame-src` and `APP_ORIGINS`. In the web app: the frame, the bridge and the entries in
-the navigation. An app opens and reads. What it accepts, feeds and tells people of its work is
-checked and not run.
+the navigation. In the runner: the feeds job. An app opens, reads and gives its tables back. What
+it accepts and tells people of its work is checked and not run. `mb apps show` does not say so of
+feeds yet.
 
 ## Decision
 

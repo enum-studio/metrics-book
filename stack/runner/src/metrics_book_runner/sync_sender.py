@@ -1,4 +1,5 @@
-"""Single-attempt sync upserts and declared connection actions. No grants issued.
+"""Single-attempt sync upserts, declared connection actions and app feed pages. No
+grants issued.
 
 Only reviewed adapters or deployed connection operations bind a sender.
 Each call resolves and vets all
@@ -531,3 +532,75 @@ class SyncSender:
             int((time.monotonic() - started) * 1000),
             answer.began,
         )
+
+
+# One page of an app's feed, decoded, and the longest one request may take.
+FEED_PAGE_BYTES = 5 * 1024 * 1024
+FEED_SECONDS = 30.0
+
+
+@dataclass(frozen=True)
+class FeedPage:
+    reason: Reason
+    status: int | None
+    # What the app sent. The reader checks it and nothing prints it.
+    body: bytes = field(default=b"", repr=False)
+
+
+class FeedReader:
+    """GET the pages of one declared feed, with the app's credential.
+
+    The origin and the path are fixed here; a caller supplies the app's own `after`
+    alone. Every page resolves, vets and dials again, under the same guard as a send:
+    https on port 443, a public address dialled as checked, no redirect, no proxy."""
+
+    def __init__(self, origin: str, path: str, credential: str) -> None:
+        host = urlsplit(origin).hostname
+        if (
+            not public_origin(origin)
+            or host is None
+            or not path.startswith("/")
+            or path.startswith("//")
+            or not all(c.isascii() and (c.isalnum() or c in "/._~-") for c in path)
+            or not _header_value(credential, 8192)
+        ):
+            raise ValueError("feed reader configuration refused")
+        self._host = host
+        self._path = path
+        self._credential = credential
+
+    async def _read(self, after: str | None, seconds: float) -> FeedPage:
+        answer = _Answer()
+        reason: Reason = "ok"
+        target = self._path
+        try:
+            if after is not None:
+                target += "?after=" + quote(after, safe="")
+            async with asyncio.timeout(min(seconds, FEED_SECONDS)):
+                await _exchange(
+                    answer,
+                    self._host,
+                    "GET",
+                    target,
+                    [
+                        ("Authorization", f"Bearer {self._credential}"),
+                        ("Accept", "application/json"),
+                        ("User-Agent", "metrics-book"),
+                    ],
+                    b"",
+                    FEED_PAGE_BYTES,
+                )
+            if answer.status != 200:
+                raise _RefusedError("http")
+        except _RefusedError as error:
+            reason = error.reason
+        except TimeoutError:
+            reason = "timeout"
+        except (OSError, ssl.SSLError, h11.ProtocolError, zlib.error, ValueError):
+            # TLS, DNS and protocol errors can contain peer-controlled text.
+            reason = "network"
+        return FeedPage(reason, answer.status, answer.body if reason == "ok" else b"")
+
+    def page(self, after: str | None, seconds: float) -> FeedPage:
+        """One page after the app's token, or the first of the whole table."""
+        return asyncio.run(self._read(after, seconds))

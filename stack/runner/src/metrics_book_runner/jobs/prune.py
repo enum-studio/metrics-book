@@ -13,6 +13,7 @@ from metrics_book.templates import TemplateError
 from metrics_book.templates.paths import project_path
 from metrics_book_runner import artifacts
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.feed_read import apps_with_feeds
 from metrics_book_runner.jobs.load import find_packages
 from metrics_book_runner.warehouses import PrunePlan, WarehouseError
 from metrics_book_runner.warehouses.pruning import PruneApplyError
@@ -154,6 +155,7 @@ def plan_prune(context: JobContext) -> tuple[PrunePlan, ...]:
     active = frozenset(find_packages(context.project.root / "pipelines"))
     if published_types(context.project.root):
         active |= {"records"}
+    active |= {app.name for app in apps_with_feeds(context.project.root)}
     try:
         current = artifacts.read_run_manifest(
             context, run_id, current=True, published=True

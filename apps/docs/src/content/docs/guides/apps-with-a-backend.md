@@ -12,9 +12,10 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Tables the app gives back (`feeds`), and `work` |
+| A token that says who the person is, what they may do and the `attributes` you list | `work` |
 | Governed numbers under `reads`, for the app's page and its server | Opening the app from a page (`opens`), and pausing an app |
 | The record types under `records` | |
+| Tables the app gives back (`feeds`), loaded each hour into `raw_<app>` | |
 | Opening the pages under `links`, for a person who may see them | |
 | [Live columns and figures](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table or tiles (`provides`) | |
 | [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
@@ -178,7 +179,7 @@ A page's table takes a column after its own. Its `rows` is the part's `by`:
       - {from: purchasing.on_order, column: units}
 ```
 
-The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. Load the data with a pipeline for those, until feeds are served. A table with `draw` gets the values in the drawing's data. A table with a list of `rows` takes none.
+The page draws its numbers first and never waits for the app. The person's browser then asks the app for the rows on the screen, at most 200 keys in a request, with a token for that one part. A key that is masked or missing is never sent. An app that does not answer in 10 seconds, or answers something else than the file declares, shows "isn't answering" in its column, with Try again. A live column has no sort, filter or total, and it is not in a CSV, a PDF, a message or an assistant's answer. Give the data back as a feed for those. A table with `draw` gets the values in the drawing's data. A table with a list of `rows` takes none.
 
 A tile takes a column too, after the block's own metrics:
 
@@ -224,6 +225,39 @@ views:
 `height` is what the block opens at, from 120 to 800, and the app's page may then ask for 60 to 800. A page holds three views at most. A view with `entity` stands on that entity's page. The address carries the key, and for each name in `takes` the reader's choice: `period_from` and `period_to`, or `<filter>=<value>` once for each chosen value.
 
 The view's page gets a token for that view alone, with `use` set to `part:order_timeline` and the view's one permission. It may ask for its height, show a notice and open the pages under `links`. It reads no numbers and no records: open the app for those. A tagged entity or filter needs its tag under `unmask`, and then the person's own right decides. A reader without the permission sees one line in the block's place. A PDF, a scheduled message and `get_page` say that the view is not in them. `mb apps verify` checks that each view's page names your Metrics Book in `frame-ancestors`.
+
+## Give tables back
+
+What people do in the app becomes data when the app gives its tables back. Declare each one under `feeds` in `apps/purchasing.yml`:
+
+```yaml
+feeds:
+  orders:
+    path: /feeds/orders
+    key: id
+    full: weekly
+    columns:
+      id: {type: text, description: The order's number}
+      total: {type: decimal, unit: EUR, description: What we pay}
+      changed_at: {type: timestamp, description: When the order last changed}
+```
+
+Add `SOURCES__PURCHASING__TOKEN` with `used_by: [jobs]` to `secrets.yml`, and set its value with `mb secrets set`. Give the app the same value. It answers nothing without it.
+
+Each hour the `feeds` job asks the app and loads the rows into `raw_purchasing.orders`. On a development stack, `mb dev run feeds` does it now. The request is `GET /feeds/orders?after=<token>` with `Authorization: Bearer <the value>`, and the answer is:
+
+```json
+{"contract": "trial-1", "rows": [{"id": "A-1", "total": "12.50", "changed_at": "2026-12-23T09:30:00Z"}], "after": "42", "more": false}
+```
+
+- `after` is your own text, at most 1,024 characters. We store the last one and send it back the next time. Use a number that goes up with every change, not a time: two rows saved in the same moment would be one too few. Without `after` in the request, answer with the whole table.
+- `more: true` asks for the next page at once. A page holds at most 5 MiB and must come within 30 seconds. An app gets 5 minutes, 2,000 pages and 1,000,000 rows a run.
+- A deleted row is `{"id": "A-1", "_deleted": true}`. The whole table is also read again as often as `full` says, so a deletion you forgot to report does not stay.
+- Every declared column is in every row, with `null` where there is no value. A `decimal` and a `text` are strings, an `integer` is a whole number, a `date` is `"2026-12-23"`, and a `timestamp` has an offset.
+
+A wrong value, a redirect or an app that does not answer fails that feed. Its last good table stays, the chain builds from it on time, and the run names the feed, the rule and the column, never the value. The job calls only an https address on the internet, so it skips an app on your own machine.
+
+A model reads the table as a dbt source, `raw_purchasing.orders`. The table is there, empty, before the first load.
 
 ## Check who is asking, on every request
 

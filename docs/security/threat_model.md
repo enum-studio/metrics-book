@@ -14920,6 +14920,46 @@ Residual risks:
   not check the signature. It cannot find one that ignores the audience of a well signed
   token, since it holds none.
 
+### The feeds an app gives back
+
+The feeds job calls the project's apps, each hour, with a credential, and loads what they
+answer into the warehouse. That is a new way out of `jobs` and a new way in for data nobody
+here wrote. The app is as little trusted as above.
+
+- **Where the call goes.** To the declared path, at the origin the reviewed file or the
+  operator's `APP_ORIGINS` names, by the rules the api starts by
+  (`apps/cli/src/metrics_book/project/app_origins.py`; the cases both must answer alike are in
+  `stack/tests/fixtures/app_origins.json`). `FeedReader` in the runner's `sync_sender.py`
+  holds the send's guard: https on port 443, verified TLS, every address public and the
+  checked one dialled, for each page again, no redirect and no proxy. An app on a
+  developer's machine is not called.
+- **The credential.** `SOURCES__<APP>__TOKEN`, one for each app and apart from every signing
+  key. The feeds worker holds the apps' own and no other source's secret. The child that
+  loads the rows gets none.
+- **What comes back.** At most 5 MiB decoded and 30 seconds a page; 2,000 pages, 1,000,000
+  rows and 5 minutes an app. The worker parses the JSON and compares each value with the
+  declared type, without changing it to fit. One wrong value, or a limit reached, fails that
+  feed, and the last good table stays. A column nobody declared is left out.
+- **What is said.** App, feed, counts, HTTP status, the rule and column names. An undeclared
+  column's name is said only when it reads as a name. No answer, value, `after` or
+  credential is in a step, a log or an error. The load child silences dlt and the
+  drivers and gives error types, since a warehouse quotes the value it refused.
+- **What it can hold up.** Nothing that builds: reading holds the feeds lane's lock alone.
+  One load holds the build lock for at most 30 minutes, for rows on disk already.
+- **State.** What the next read goes on from is stored in the warehouse with the rows. The
+  worker's note of it is its own, mode 0700. When the two differ, as after a restore, the
+  whole table is read again.
+
+Residual risks:
+
+- An app that is taken over can put any value of the right type in its own tables, and so in
+  the models that read them. It reaches no other table.
+- A text column can hold instructions to an assistant that reads it later. It is data, as
+  every source is.
+- The worker, which holds the app database's login, parses the answers' TLS, HTTP and JSON.
+  It does so in Python alone, within the limits above.
+- A feed's `policy_tags` protect a column once the dbt source and models carry them.
+
 ### The reads an app declares
 
 `POST /api/v1/apps/{name}/reads/{read}` hands governed numbers to the app's origin and to
