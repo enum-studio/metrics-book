@@ -395,10 +395,12 @@ it.each([
     });
     expect(result.records.flat()).toContain(seen);
     for (const principal of [cleared, caller(["viewer"])])
-      for (const text of [mine.name, mine.key])
-        expect(await find(principal, text)).toEqual(
-          await find(principal, "zzqx nobody"),
-        );
+      for (const text of [mine.name, mine.key]) {
+        const found = await find(principal, text);
+        expect(found).toEqual(await find(principal, "zzqx nobody"));
+        // Nor does the answer say that a list was held back.
+        expect(found.unsearched).toBeUndefined();
+      }
   },
 );
 
