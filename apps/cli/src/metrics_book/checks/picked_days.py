@@ -19,14 +19,15 @@ from typing import Literal
 from sqlglot import exp, parse_one
 from sqlglot.errors import SqlglotError
 
-# What the serving warehouses' SQL reads as. DuckDB's reads Postgres' too.
-DIALECTS = ("duckdb", "bigquery", "snowflake")
+from metrics_book.project.warehouse_traits import warehouse_traits
 
 How = Literal["rows", "days"]
 
 
 def parsed(sql: str) -> exp.Select | None:
-    for dialect in DIALECTS:
+    """The SQL as the first warehouse that can read it does. sqlglot calls its
+    dialects by the same names as the core does its warehouses."""
+    for dialect in warehouse_traits():
         try:
             tree = parse_one(sql, read=dialect)
         except SqlglotError:
