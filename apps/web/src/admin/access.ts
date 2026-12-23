@@ -62,8 +62,10 @@ export const actionRightsQuery = queryOptions({
   queryKey: ["access", "actions"],
   queryFn: () => read(api.GET("/api/v1/admin/access/actions")),
   // The api keeps a finished table for 30 seconds, so nothing is kept here on top
-  // of that: the tab reads again each time it is opened.
+  // of that: the tab reads again each time it is opened. Every read counts
+  // against the few a minute, so looking back at the window is not one.
   staleTime: 0,
+  refetchOnWindowFocus: false,
 });
 /** What one person may do with each action now, and what is left of it. */
 export const personActionsQuery = (id: string) =>
