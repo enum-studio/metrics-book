@@ -751,6 +751,26 @@ describe("a list that a condition outside it narrows", () => {
     }
   });
 
+  it.each([
+    "rank(order: returns.cost | desc())",
+    "rank(order: returns.cost | desc()) + 1",
+    "window_sum(returns.cost)",
+    "window_sum(returns.cost, order: dates.month)",
+    "percent_of_total(returns.cost, 'grand_total')",
+    "returns.cost | percent_of_total('grand_total')",
+  ])("is undecided beside any breakdown for %s", (definition) => {
+    // Worked out over the rows of the answer, which the filter still picks.
+    const by = (breakdowns: string[] | "unknown") =>
+      reaches(definition, "one_way", [], {
+        filters: ["orders.channel"],
+        breakdowns,
+      });
+    expect(by(["rates.rate"])).toBeUndefined();
+    expect(by(["dates.month"])).toBeUndefined();
+    expect(by("unknown")).toBeUndefined();
+    expect(by([])).toBe(false);
+  });
+
   it("is decided without a condition, and without a list", () => {
     expect(reaches("daily", "two_way")).toBe(false);
     expect(reaches("returns.cost | where(rates.rate > 1)", "two_way")).toBe(

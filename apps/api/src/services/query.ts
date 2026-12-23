@@ -414,9 +414,10 @@ export interface QueryService {
    * what `filter_not_applied` says of a query (`filterReaches`), for a page's
    * figures, whose own queries put a metric under `where` and cannot be
    * checked. A field that only picks days (`picksDays`) does not reach either.
-   * A pair it cannot decide is left out, as is every metric that lists rows: how
-   * a page's blocks split a figure is not known here. `named` is false for a field
-   * this reader sees masked, and for every field when that cannot be decided:
+   * A pair it cannot decide is left out. So a metric that lists, ranks or shares
+   * out rows is never said to miss a field, only to pick days by one: how a page's
+   * blocks split a figure is not known here. `named` is false for a field this
+   * reader sees masked, and for every field when that cannot be decided:
    * the caller then says that something is missed and not what. `hidden` is
    * AML's flag on the metric. The caller has already decided which metrics the
    * reader may see.
@@ -1427,6 +1428,8 @@ const READ_ELSEWHERE = new Set([
   "select",
   "where",
 ]);
+/** Functions that make a list of the fields they name, and of nothing else. */
+const LISTS = new Set(["group", "unique"]);
 /** Functions of one row: in a condition they read no rows of their own. */
 const ROW_FUNCTIONS = new Set([
   "abs",
@@ -1513,6 +1516,12 @@ type LeavesFound = {
   listed: Set<string>;
   /** The models whose fields its conditions compare. */
   compared: Set<string>;
+  /**
+   * It calls a function this reading does not know, such as `rank`, `window_sum`
+   * or `percent_of_total`. That may work a row's number out from the answer's
+   * other rows, and a filter that misses the metric still picks those.
+   */
+  overRows: boolean;
 };
 
 /**
@@ -1657,6 +1666,7 @@ function leafReader(
     joinsUnknown: false,
     listed: new Set(),
     compared: new Set(),
+    overRows: false,
   });
   /** Found so far, which a walk under way records for its word. */
   let recording = nothing();
@@ -1912,6 +1922,7 @@ function leafReader(
     recording.joinsUnknown ||= found.joinsUnknown;
     for (const model of found.listed) recording.listed.add(model);
     for (const model of found.compared) recording.compared.add(model);
+    recording.overRows ||= found.overRows;
   };
   /** `context` with the models whose fields these conditions name, for `listing`. */
   const narrowed = (
@@ -2053,6 +2064,7 @@ function leafReader(
     if (listing || ROW_FUNCTIONS.has(name) || READ_ELSEWHERE.has(name)) return;
     const { fields } = fieldsIn(tokens, ranges);
     if (fields.size > 1 || !AGGREGATES.has(name)) list(fields);
+    recording.overRows ||= !AGGREGATES.has(name) && !LISTS.has(name);
   };
   /**
    * The conditions one stretch selects by. Fields of one model they compare
@@ -2459,6 +2471,8 @@ export function queryLists(
  * by, or that nobody can name those. anfra finds the rows a metric lists together
  * with both, through whatever connects them. So for such a metric a filter is
  * ruled out only where it is the one thing asked about a model outside the list.
+ * Beside a breakdown none is ruled out for a metric worked out over the rows of
+ * the answer, such as a rank.
  */
 export function filterCheck(
   definition: ShowDataset,
@@ -2475,7 +2489,8 @@ export function filterCheck(
   const filters = [...new Set(asked.filters)];
   const modelOf = (field: string) => field.slice(0, field.indexOf("."));
   const narrowing = new Set(filters.map(modelOf));
-  const withOthers = (listed: ReadonlySet<string>) => {
+  const withOthers = (listed: ReadonlySet<string>, overRows: boolean) => {
+    if (overRows && breakdowns.length > 0) return true;
     const outside = (field: string) => !listed.has(modelOf(field));
     return (
       listed.size > 0 &&
@@ -2509,7 +2524,8 @@ export function filterCheck(
   const readMetric = (metric: string) => {
     let known = read.get(metric);
     if (!known) {
-      const { unknown, leaves, listed, compared } = reader.metric(metric);
+      const { unknown, leaves, listed, compared, overRows } =
+        reader.metric(metric);
       const excluded = new Set<string>();
       for (const leaf of leaves.values()) {
         budget.spend(1 + leaf.excluded.size);
@@ -2520,7 +2536,7 @@ export function filterCheck(
         excluded,
         acrossModels:
           listed.size > 1 ||
-          withOthers(listed) ||
+          withOthers(listed, overRows) ||
           narrowsList(listed, new Set([...compared, ...narrowing]), [
             { relationships, uncatalogued },
             ...leaves.values(),
@@ -3327,7 +3343,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     if (scoped)
       answer.push(
         notChecked(
-          "Combined-field expressions, metric definitions the api cannot read (such as keep_grains, dimensionalize or of_all of a whole model), a field that could reach a metric only through a many-to-many join, metrics with different joins in one query, more columns and filters than one check covers, dataset-defined dimensions, missing dependency metadata and overridden relationship paths are not checked.",
+          "Combined-field expressions, metric definitions the api cannot read (such as keep_grains, dimensionalize or of_all of a whole model), a field that could reach a metric only through a many-to-many join, metrics with different joins in one query, more columns and filters than one check covers, a metric that lists, ranks or shares out rows beside a breakdown, another filter or a row rule, dataset-defined dimensions, missing dependency metadata and overridden relationship paths are not checked.",
         ),
       );
     if (fields.size && adhocMeasures)
