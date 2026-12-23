@@ -101,6 +101,25 @@ const actions: CatalogAction[] = [
   },
   {
     ...deal,
+    name: "pay_deal",
+    policy: "pay",
+    decide_on: { fields: ["amount"], row: ["deals.country", "deals.currency"] },
+    fields: [
+      {
+        name: "amount",
+        type: "number",
+        min: 1,
+        max: 5000,
+        required: true,
+        unit: { column: "currency" },
+      },
+      // Named as the column, so a typed one would show if it were ever read.
+      { name: "currency", type: "text", max: 100 },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
     name: "own_deal",
     policy: "own",
     decide_on: { row: ["deals.owner"] },
@@ -367,6 +386,10 @@ beforeAll(async () => {
       ]),
       "actions/credit.yaml": policy("credit", [
         "R.attr.fields.amount <= P.attr.refund_limit",
+      ]),
+      "actions/pay.yaml": policy("pay", [
+        `(R.attr.row.country == "DK" && R.attr.fields.amount <= 1000.0) || (R.attr.row.country != "DK" && R.attr.fields.amount <= 200.0)`,
+        'R.attr.row.currency in ["DKK", "EUR"]',
       ]),
       "actions/own.yaml": policy("own", [
         "R.attr.row.owner == P.attr.email",
@@ -1375,4 +1398,294 @@ it("writes no typed value, row value or address to Cerbos's log", async () => {
     users[0]?.email ?? "",
   ])
     expect(written).not.toContain(value);
+});
+
+describe("the limits shown", () => {
+  const ask = (cookie: string, name: string, query = "", target = app) =>
+    from(target, `/api/v1/actions/${name}${query}`, { headers: { cookie } });
+  const limits = async (cookie: string, name: string, query = "") => {
+    const response = await ask(cookie, name, query);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return body(response);
+  };
+  const ON_ROW = "?entity_key=d1";
+  const paid = { deal: "d1", country: "DK", currency: "EUR" };
+  const pay = (amount: number, fields = {}) => ({
+    ...refund(amount),
+    fields: { amount, ...fields },
+  });
+
+  it("are another number on another row, and submit agrees at each", async () => {
+    const cookie = await person();
+    for (const [country, currency, most] of [
+      ["DK", "EUR", 1000],
+      ["SE", " dkk ", 200],
+    ] as const) {
+      rows = [{ deal: "d1", country, currency }];
+      const unit = currency.trim().toUpperCase();
+      expect(await limits(cookie, "pay_deal", ON_ROW)).toEqual({
+        action: "pay_deal",
+        allowed: true,
+        limits: [{ subject: "fields.amount", op: "<=", value: most, unit }],
+        more_rules: false,
+        fields: [
+          {
+            name: "amount",
+            unit,
+            unit_column: "currency",
+            per_press: { op: "<=", value: most },
+            left: null,
+            tighter: "per_press",
+          },
+        ],
+        text: `amount at most ${most === 1000 ? "1,000" : "200"} ${unit}`,
+      });
+      await queued(await run(cookie, "pay_deal", pay(most)));
+      expect((await run(cookie, "pay_deal", pay(most + 0.01))).status).toBe(
+        403,
+      );
+    }
+  });
+
+  it("are each person's own, and never a free hand without the number", async () => {
+    for (const refund_limit of [1000, 5000]) {
+      const cookie = await holding({ refund_limit });
+      const answer = await limits(cookie, "credit_deal");
+      // The field declares no unit, so the number stays out.
+      expect(answer).toMatchObject({
+        allowed: true,
+        more_rules: false,
+        limits: [{ subject: "fields.amount", op: "<=", value: null }],
+      });
+      const { service } = serve(
+        authorizer,
+        actions.map((each) => ({
+          ...each,
+          fields: each.fields.map((field) =>
+            field.type === "number" ? { ...field, unit: "EUR" } : field,
+          ),
+        })),
+      );
+      const with_unit = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: service,
+      });
+      expect(
+        await body(await ask(cookie, "credit_deal", "", with_unit)),
+      ).toMatchObject({
+        limits: [{ op: "<=", value: refund_limit, unit: "EUR" }],
+      });
+    }
+    for (const attributes of [{}, { refund_limit: ["1000"] }]) {
+      const answer = await limits(await holding(attributes), "credit_deal");
+      expect(answer.allowed === false || answer.more_rules === true).toBe(true);
+      expect(answer.limits).toEqual([]);
+    }
+  });
+
+  it("name no number where the row says the unit and none was named", async () => {
+    // Without the row the country decides too, so nothing certain is left.
+    const answer = await limits(await person(), "pay_deal");
+    expect(answer).toMatchObject({ allowed: true, more_rules: true });
+    expect(answer.fields).toEqual([]);
+    expect(answer.text).not.toMatch(/\d/u);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("say before anything is typed that this row is not for them", async () => {
+    rows = [{ deal: "d1", status: "closed", country: "DK" }];
+    expect(await limits(await person(), "refund_deal", ON_ROW)).toMatchObject({
+      allowed: false,
+      limits: [],
+      text: "You cannot run refund_deal on this row.",
+    });
+  });
+
+  it("name no number where a column the policy reads is masked, withheld or empty", async () => {
+    const cookie = await person();
+    const none = { allowed: true, more_rules: true, limits: [], fields: [] };
+    rows = [paid];
+    masked = ["country"];
+    expect(await limits(cookie, "pay_deal", ON_ROW)).toMatchObject(none);
+    masked = [];
+    denied = ["currency"];
+    expect(await limits(cookie, "pay_deal", ON_ROW)).toMatchObject(none);
+    denied = [];
+    rows = [{ ...paid, currency: " " }];
+    expect(await limits(cookie, "pay_deal", ON_ROW)).toMatchObject(none);
+    expect((await run(cookie, "pay_deal", pay(1))).status).toBe(403);
+  });
+
+  it("read the row as the caller, and put the names on record without a value", async () => {
+    const cookie = await person();
+    const { id } = await body(
+      await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
+    );
+    rows = [paid];
+    await limits(cookie, "pay_deal", ON_ROW);
+    expect(read).toHaveBeenCalledOnce();
+    expect(read.mock.calls[0]?.[0]).toMatchObject({ id });
+    const recorded = await decisions("limits");
+    expect(recorded).toMatchObject([
+      {
+        decision: "allow",
+        status: "accepted",
+        after: {
+          submitted: {
+            policy: "pay",
+            fields: ["amount"],
+            row: ["deals.country", "deals.currency"],
+          },
+        },
+      },
+    ]);
+    expect(JSON.stringify(recorded)).not.toContain("EUR");
+    expect(await count()).toBe(0);
+  });
+
+  it("answer a hidden action, dataset or row like a missing action, and nobody without a credential", async () => {
+    const cookie = await person();
+    const missing = await ask(cookie, "absent");
+    expect(missing.status).toBe(404);
+    const said = await body(missing);
+    const hidden = await ask(await person(["DK"], ["viewer"]), "refund_deal");
+    expect(hidden.status).toBe(404);
+    expect(await body(hidden)).toEqual(said);
+    const { service } = serve(authorizer, actions, connections, {
+      catalog: { attributes: () => Promise.resolve(null) },
+    });
+    const unqueryable = createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      actionService: service,
+    });
+    const withheld = await ask(cookie, "refund_deal", "", unqueryable);
+    expect(withheld.status).toBe(404);
+    expect(await body(withheld)).toEqual(said);
+    rows = [];
+    const gone = await ask(cookie, "refund_deal", ON_ROW);
+    expect(gone.status).toBe(404);
+    expect(await body(gone)).toEqual(said);
+    expect((await ask("", "refund_deal")).status).toBe(401);
+    expect((await ask("", "absent")).status).toBe(401);
+    expect((await decisions("limits")).map(({ reason }) => reason)).toEqual([
+      "action_not_found",
+      "run_not_allowed",
+      "dataset_not_queryable",
+      "row_not_queryable",
+    ]);
+  });
+
+  it("answer 503 while Cerbos is down, for an action that exists and one that does not", async () => {
+    const cookie = await person();
+    const down = () => Promise.reject(new Error("down"));
+    for (const [broken, name] of [
+      [{ authorize: down }, "refund_deal"],
+      [{ authorize: down }, "absent"],
+      [{ plan: down }, "refund_deal"],
+      [{ ask: down }, "refund_deal"],
+    ] as const) {
+      const target = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: serve({ ...authorizer, ...broken }).service,
+      });
+      expect((await ask(cookie, name, "", target)).status).toBe(503);
+    }
+  });
+
+  it("are none for an action without a policy, and refuse a row where there is none", async () => {
+    const cookie = await person();
+    expect(await limits(cookie, "plain_deal")).toEqual({
+      action: "plain_deal",
+      allowed: true,
+      limits: [],
+      more_rules: false,
+      fields: [],
+      text: "You may run plain_deal.",
+    });
+    for (const [name, query] of [
+      ["make_deal", ON_ROW],
+      ["plain_deal", "?metric=revenue"],
+      ["plain_deal", "?entity_key="],
+    ] as const)
+      expect((await ask(cookie, name, query)).status).toBe(400);
+  });
+
+  describe("a unit from the row", () => {
+    it("is never what was typed", async () => {
+      const cookie = await person();
+      rows = [paid];
+      const id = await queued(
+        await run(cookie, "pay_deal", pay(800, { currency: "DKK" })),
+      );
+      const { rows: sent } = await migrator.query(
+        "select decided_units from action_send where id=$1",
+        [id],
+      );
+      expect(sent).toEqual([{ decided_units: { currency: "EUR" } }]);
+      // A row that says none takes no press, whatever was typed.
+      rows = [{ ...paid, currency: null }];
+      const refused = await run(
+        cookie,
+        "pay_deal",
+        pay(800, { currency: "EUR" }),
+      );
+      expect(refused.status).toBe(403);
+    });
+
+    it("refuses a press the policy allows without hearing the unit", async () => {
+      rows = [{ ...paid, currency: null }];
+      const { service } = serve({
+        ...authorizer,
+        ask: () => Promise.resolve({ allowed: true, outputs: ["Fine."] }),
+      });
+      const target = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: service,
+      });
+      const refused = await from(target, "/api/v1/actions/pay_deal", {
+        method: "POST",
+        headers: {
+          origin: BASE,
+          cookie: await person(),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(pay(1)),
+      });
+      expect(refused.status).toBe(403);
+      expect(await body(refused)).toMatchObject({
+        message: "You may not run pay_deal with these values.",
+      });
+      expect((await decisions("run"))[0]).toMatchObject({
+        reason: "unit_missing",
+      });
+    });
+
+    it.each([
+      ["DKK", ["refused"]],
+      [" eur", ["released"]],
+    ])("that reads %j by the release: %j", async (currency, outcome) => {
+      rows = [paid];
+      await queued(await run(await person(), "pay_deal", pay(800)));
+      expect(await next()).toBeUndefined();
+      // The policy allows 800 of either, so the unit alone decides.
+      rows = [{ ...paid, currency }];
+      expect(await serve().releases.drain()).toEqual(outcome);
+      expect((await decisions())[0]).toMatchObject({
+        reason: outcome[0] === "refused" ? "unit_changed" : null,
+      });
+    });
+  });
 });

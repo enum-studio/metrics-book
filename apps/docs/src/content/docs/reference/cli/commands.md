@@ -910,6 +910,33 @@ mb actions run add_note --entity-key P1 --field text=Called --json
 
 `usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `actions.press_id_required`, `actions.press_reused`, `actions.outside_within`, `actions.unconfirmed`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.metric_qualified`, `records.filter_form`, `records.filter_not_choice`, `records.filter_value`, `records.find_period_type`, `records.find_needs_metric`, `records.cursor_invalid`, `records.period_overlaps`, `records.days_incomplete`, `records.replace_uncovered`, `records.period_closed`, `records.period_closed_has_target`, `usage`.
 
+### `mb actions show`
+
+Say what you may do with an action, before you try: "amount at most 1,000 EUR".
+
+**Usage**
+
+```text
+mb actions show [OPTIONS] NAME
+```
+
+**Options**
+
+- `--entity-key VALUE`: The key of one row: the limits then hold for that row.
+- `--metric VALUE`: Bare METRIC name, for an action on a metric.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb actions show refund --entity-key 1001 --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `actions.press_id_required`, `actions.press_reused`, `actions.outside_within`, `actions.unconfirmed`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.metric_qualified`, `records.filter_form`, `records.filter_not_choice`, `records.filter_value`, `records.find_period_type`, `records.find_needs_metric`, `records.cursor_invalid`, `records.period_overlaps`, `records.days_incomplete`, `records.replace_uncovered`, `records.period_closed`, `records.period_closed_has_target`, `usage`.
+
 ### `mb actions status`
 
 Read a connection action's status as its requester or an admin.

@@ -1,4 +1,4 @@
-import { PlanKind } from "@cerbos/core";
+import { type PlanExpressionOperand, PlanKind } from "@cerbos/core";
 import { HTTP } from "@cerbos/http";
 import {
   type DecisionMemo,
@@ -105,7 +105,19 @@ export interface Authorizer {
    * Without it a caller has no answer, so it refuses.
    */
   ask?: (question: Question) => Promise<Decision>;
+  /**
+   * What is left to decide of a question with values left out: an attribute it
+   * does not carry is open, not missing. Never a decision, since `ask` is made
+   * with the real values. Asked of Cerbos itself each time.
+   */
+  plan?: (question: Question) => Promise<Plan>;
 }
+
+/** Whatever the open values are, yes or no, or the condition they must meet. */
+export type Plan =
+  | { kind: "allowed" }
+  | { kind: "denied" }
+  | { kind: "conditional"; condition: PlanExpressionOperand };
 
 /** One decision and the values its activated rules output for the action. */
 export type Decision = { allowed: boolean; outputs: unknown[] };
@@ -475,45 +487,73 @@ export function createAuthorizer(
         .map((each) => each.value),
     };
   }
+  /** One planResources round trip. */
+  async function planned(
+    request: Extract<
+      Parameters<typeof cerbos.planResources>[0],
+      { actions: string[] }
+    >,
+  ) {
+    const plan = await limited(() =>
+      cerbos
+        .planResources(request, {
+          signal: AbortSignal.timeout(DECISION_TIMEOUT_MS),
+        })
+        .catch((cause: unknown) => {
+          shared.clear();
+          throw new AuthorizerUnavailable({ cause });
+        }),
+    );
+    if (plan.validationErrors.length > 0) {
+      shared.clear();
+      throw new AuthorizerUnavailable();
+    }
+    return plan;
+  }
   return {
     async hasAdminPermission(principal, actions) {
       if (!principal.roles.length) return false;
       const plans = await Promise.all(
         actions.map((action) =>
-          limited(() =>
-            cerbos
-              .planResources(
-                {
-                  principal: {
-                    id: principal.id,
-                    roles: principal.roles,
-                    attr: {
-                      ...principal.attributes,
-                      principal_kind: principal.kind,
-                    },
-                  },
-                  resource: { kind: "admin" },
-                  actions: [action],
-                },
-                { signal: AbortSignal.timeout(DECISION_TIMEOUT_MS) },
-              )
-              .catch((cause: unknown) => {
-                shared.clear();
-                throw new AuthorizerUnavailable({ cause });
-              }),
-          ),
+          planned({
+            principal: {
+              id: principal.id,
+              roles: principal.roles,
+              attr: {
+                ...principal.attributes,
+                principal_kind: principal.kind,
+              },
+            },
+            resource: { kind: "admin" },
+            actions: [action],
+          }),
         ),
       );
-      if (plans.some((plan) => plan.validationErrors.length > 0)) {
-        shared.clear();
-        throw new AuthorizerUnavailable();
-      }
       // Conditional resource grants also make the person an admin target.
       return plans.some((plan) => plan.kind !== PlanKind.ALWAYS_DENIED);
     },
     decide: (principal, action, resource) =>
       decided({ principal: cerbosPrincipal(principal), resource, action }),
     ask: decided,
+    async plan({ principal, resource, action }) {
+      // As in `ask`: no policy can allow a principal without a role.
+      if (principal.roles.length === 0) return { kind: "denied" };
+      const { kind, policyVersion, attr } = cerbosResource(resource);
+      const plan = await planned({
+        principal: structuredClone(principal),
+        resource: {
+          kind,
+          attr,
+          ...(policyVersion !== undefined && { policyVersion }),
+        },
+        actions: [action],
+      });
+      if (plan.kind === PlanKind.CONDITIONAL)
+        return { kind: "conditional", condition: plan.condition };
+      return {
+        kind: plan.kind === PlanKind.ALWAYS_ALLOWED ? "allowed" : "denied",
+      };
+    },
     async authorize(principal, action, resources, options) {
       const syncSignal = options
         ? AbortSignal.any([

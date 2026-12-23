@@ -519,3 +519,110 @@ def test_cerbos_keeps_no_decision_log(config: Path) -> None:
 def test_a_row_is_read_only_where_its_model_has_a_primary_key(refund: Path) -> None:
     edit(refund, "semantic/models/orders.model.aml", "    primary_key: true\n", "")
     assert ("actions.invalid", ["orders.status", "orders.country"]) in codes(refund)
+
+
+UNIT = "required: true, unit: EUR"
+BY_ROW = "required: true, unit: {column: currency}"
+CURRENCY = """  dimension currency {
+    type: 'text'
+    definition: @sql {{ #SOURCE.currency }};;
+  }
+}
+"""
+
+
+@pytest.fixture
+def by_row(refund: Path) -> Path:
+    """The refund, where each order says its currency."""
+    model = refund / "semantic/models/orders.model.aml"
+    model.write_text(model.read_text().rstrip().removesuffix("}") + CURRENCY)
+    edit(refund, ACTION, UNIT, BY_ROW)
+    edit(refund, ACTION, "orders.country]", "orders.country, orders.currency]")
+    edit(
+        refund,
+        POLICY,
+        'R.attr.row.status == "open"',
+        'R.attr.row.status == "open" && R.attr.row.currency in ["DKK", "EUR"]',
+    )
+    return refund
+
+
+def test_a_number_a_policy_decides_on_has_a_unit(refund: Path) -> None:
+    edit(refund, ACTION, UNIT, "required: true")
+    assert codes(refund) == [("actions.unit_missing", "missing")]
+
+
+@pytest.mark.parametrize("unit", ["count", "duration", "DKK"])
+def test_a_unit_is_a_word_of_a_metric_or_a_currency(refund: Path, unit: str) -> None:
+    edit(refund, ACTION, UNIT, f"required: true, unit: {unit}")
+    assert found(refund) == []
+
+
+@pytest.mark.parametrize(
+    "unit,suggested",
+    [
+        ("money", "unit: EUR"),
+        ("eur", "EUR"),
+        ("counts", "count"),
+        ("XXY", "EUR"),
+    ],
+)
+def test_another_unit_is_refused_with_one_that_would_pass(
+    refund: Path, unit: str, suggested: str
+) -> None:
+    edit(refund, ACTION, UNIT, f"required: true, unit: {unit}")
+    [problem] = found(refund)
+    assert (problem.code, problem.value) == ("actions.unit_unknown", unit)
+    assert suggested in problem.suggestion
+
+
+def test_only_a_number_has_a_unit(refund: Path) -> None:
+    edit(
+        refund,
+        ACTION,
+        "fields:\n",
+        "fields:\n  - {name: paid, type: bool, unit: EUR}\n",
+    )
+    assert [code for code, _ in codes(refund)] == ["actions.invalid"]
+
+
+def test_the_row_may_say_the_unit(by_row: Path) -> None:
+    assert found(by_row) == []
+    catalog = json.loads(page_catalog_json(by_row))["actions"]
+    [refund] = [each for each in catalog if each["name"] == "refund"]
+    assert refund["fields"][0]["unit"] == {"column": "currency"}
+
+
+def test_a_unit_is_never_a_field_somebody_types(by_row: Path) -> None:
+    edit(
+        by_row,
+        ACTION,
+        "fields:\n",
+        "fields:\n  - {name: chosen, type: choice, options: [EUR, DKK]}\n",
+    )
+    edit(by_row, ACTION, "{column: currency}", "{column: chosen}")
+    assert codes(by_row) == [("actions.unit_unknown", "chosen")]
+
+
+@pytest.mark.parametrize(
+    "roles,field,warned",
+    [
+        (["support"], "currency", True),
+        (["finance"], "currency", False),
+        (["support"], "comment", False),
+    ],
+)
+def test_a_role_that_may_write_the_unit_is_warned_about(
+    by_row: Path, roles: list[str], field: str, warned: bool
+) -> None:
+    fields = [{"name": field, "type": "text", "max": 100}]
+    about = {"entity": "orders.order_id", "fields": fields}
+    record = {**about, "key": "orders.order_id", "edit": "own"}
+    write(by_row, "records/order_detail.yml", record)
+    target = {"records": "order_detail"}
+    action = {**about, "label": "Set", "target": target, "roles": roles}
+    write(by_row, "actions/set_order_detail.yml", action)
+    problems = [each for each in found(by_row) if each.code.startswith("actions.unit")]
+    assert [(each.code, each.severity) for each in problems] == (
+        [("actions.unit_editable", "warning")] if warned else []
+    )

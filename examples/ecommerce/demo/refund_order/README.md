@@ -28,5 +28,8 @@ mb actions can refund_order --role support --attr markets=DK --field amount=800 
 mb check
 ```
 
+With the stack running, `mb actions show refund_order --entity-key <order>` prints your own limit
+on that order.
+
 `mb check` prints the command that writes `compose.yml` again for the lane.
 `mb help actions` and `mb help connections` explain every key.

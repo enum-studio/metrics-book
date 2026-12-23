@@ -9,6 +9,7 @@ from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
+from metrics_book.brand.check import CURRENCIES
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.project import ProjectError
@@ -70,7 +71,7 @@ from metrics_book.project.writes import (
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.manifest import read_entries
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField
-from metrics_book.semantic_rules.rules import Problem
+from metrics_book.semantic_rules.rules import UNITS, Problem
 from metrics_book.semantic_rules.terms import Document, read_document
 from metrics_book.templates.library import MANIFEST as TEMPLATE_MANIFEST
 
@@ -1099,6 +1100,100 @@ def check_writes(
                 ),
             )
 
+    def check_units(d: WriteDefinition, columns: set[str]) -> None:
+        """A number a policy decides on says what it counts: 1,000 of nothing is no
+        limit anybody can read."""
+        doc = d.document
+        asked = doc.get("decide_on", {}).get("fields", [])
+        words = [word for word in UNITS if word != "money"]
+        for field in doc["fields"]:
+            at = f"fields.{field['name']}.unit"
+            unit = field.get("unit")
+            if unit is None:
+                if field["type"] == "number" and field["name"] in asked:
+                    refuse(
+                        d,
+                        "unit_missing",
+                        at,
+                        "missing",
+                        "A number the policy decides on says its unit",
+                        "Add unit: EUR or another currency, one of "
+                        f"{', '.join(words)}, or {{column: <column under "
+                        "decide_on.row>} where each row says it.",
+                    )
+            elif isinstance(unit, dict):
+                column = unit["column"]
+                if column not in columns:
+                    refuse(
+                        d,
+                        "unit_unknown",
+                        at,
+                        column,
+                        "A unit from the row names a column under decide_on.row, never "
+                        "a field somebody types",
+                        nearest(
+                            column,
+                            columns,
+                            f"List <model>.{column} under decide_on.row.",
+                        ),
+                    )
+                    continue
+                for record, action in unit_writers(doc, column):
+                    refuse(
+                        d,
+                        "unit_editable",
+                        at,
+                        column,
+                        "Whoever is held to a limit does not choose what it counts",
+                        f"{action} lets the same roles write {column} of {record}. "
+                        "Take the unit from a column they cannot write, or give the "
+                        "two actions different roles.",
+                        severity="warning",
+                    )
+            elif unit == "money":
+                refuse(
+                    d,
+                    "unit_unknown",
+                    at,
+                    unit,
+                    "money does not say which currency",
+                    "Write the currency, such as unit: EUR, or {column: "
+                    "currency_code} where each row says it.",
+                )
+            elif unit not in words and unit not in CURRENCIES:
+                refuse(
+                    d,
+                    "unit_unknown",
+                    at,
+                    unit,
+                    f"A unit is one of {', '.join(words)}, or an ISO 4217 code",
+                    unit.upper()
+                    if unit.upper() in CURRENCIES
+                    else "Write the currency's ISO 4217 code, such as EUR."
+                    if re.fullmatch("[A-Za-z]{3}", unit)
+                    else nearest(unit, words, "Write unit: count, or EUR."),
+                )
+
+    def unit_writers(doc: dict[str, Any], column: str) -> list[tuple[str, str]]:
+        """The record types about the same thing with a field of the column's name,
+        each with an action by which one of these roles writes it."""
+        entity = dimensions.get(str(doc.get("entity")))
+        model = (entity.model or entity.owner) if entity else None
+        found = []
+        for other in definitions["actions"].values():
+            record = records.get(other.document["target"].get("records", ""))
+            if record is None or not set(other.document["roles"]) & set(doc["roles"]):
+                continue
+            about = dimensions.get(str(record.document.get("entity")))
+            if (
+                model is not None
+                and about is not None
+                and (about.model or about.owner) == model
+                and any(f["name"] == column for f in other.document["fields"])
+            ):
+                found.append((record.name, other.name))
+        return found
+
     def check_decide_on(d: WriteDefinition) -> None:
         """What the action tells its policy is its own, and exactly what it reads."""
         doc = d.document
@@ -1175,6 +1270,7 @@ def check_writes(
                 f"Declare one primary_key: true dimension in {model}, or remove "
                 "decide_on.row.",
             )
+        check_units(d, named)
         if "policy" not in doc:
             return
         name = doc["policy"]

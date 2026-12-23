@@ -219,6 +219,15 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   (`apps/cli/src/metrics_book/project/action_questions.py`), so that it needs no api.
   `apps/api/test/action-questions.json` holds both to the same cases. This stops being right
   when the api's image has a command that asks, as the tests of an action are to use.
+- **A limit is read from the policy, never declared beside it.** `GET /api/v1/actions/{name}`
+  asks Cerbos to plan the same `submit` with the fields open, and states what is left. A
+  number declared in the action would be a second copy that can differ. It is a help: a press
+  is decided as before. A number too high is worse than none, so a field that stands in a
+  form the reader does not know gets none, and each number is put to Cerbos, at it and one
+  step past it, before it is given. This stops being right when Cerbos gives such a bound itself.
+- **A number has a unit, and the row may say it.** The unit is stored with the send
+  (`decided_units`), and the release compares it, since the policy may allow the same number
+  of either currency.
 - **It holds for a record's action too.** That one writes at once, so it is asked once. The
   policy hears what the request does: `delete` for a hide, `create` where the write can only
   add, else `update`, as for a budget, whose period may hold one. `replace` in a batch of

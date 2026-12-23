@@ -50,6 +50,53 @@ function typedValue(
   return typeof value === "string" ? value : undefined;
 }
 
+/** The columns that say what a field of the action counts, each once. */
+const unitColumns = (action: CatalogAction): Set<string> =>
+  new Set(
+    action.fields.flatMap(({ unit }) =>
+      typeof unit === "object" ? [unit.column] : [],
+    ),
+  );
+
+/**
+ * A row as the policy and the units read it. A column that is a unit stands
+ * trimmed and in capitals, so " eur" and "EUR" are one currency to a rule, a
+ * limit and a total. An empty one is missing.
+ */
+function rowAsRead(
+  action: CatalogAction,
+  row: Readonly<Record<string, AttributeValue>>,
+): Record<string, AttributeValue> {
+  const columns = unitColumns(action);
+  return Object.fromEntries(
+    Object.entries(row).flatMap(([name, value]) => {
+      if (!columns.has(name) || typeof value !== "string")
+        return [[name, value]];
+      const unit = value.trim().toUpperCase();
+      return unit === "" ? [] : [[name, unit]];
+    }),
+  );
+}
+
+/**
+ * What each column of units says on this row: never something typed. Null where
+ * one of them is empty, masked or no text, since a number would then count
+ * nothing.
+ */
+export function unitsOf(
+  action: CatalogAction,
+  row: Readonly<Record<string, AttributeValue>>,
+): Record<string, string> | null {
+  const read = rowAsRead(action, row);
+  const units: Record<string, string> = {};
+  for (const column of unitColumns(action)) {
+    const unit = read[column];
+    if (typeof unit !== "string") return null;
+    units[column] = unit;
+  }
+  return units;
+}
+
 /**
  * The question an action's own policy answers before anything is queued or
  * written, and again before a send leaves. It reads no database and no network,
@@ -111,11 +158,22 @@ export function submitQuestion(
         ...(action.entity !== undefined && { entity: action.entity }),
         ...(connection !== undefined && { connection }),
         fields,
-        row: { ...row },
+        row: rowAsRead(action, row),
       },
     },
     action: "submit",
   };
+}
+
+/**
+ * The same question before anything is typed: the fields stay open, and so does
+ * the row until one is in hand (`Authorizer.plan`).
+ */
+export function openQuestion(question: Question, rowKnown: boolean): Question {
+  const { row, ...known } = question.resource.attr;
+  delete known.fields;
+  if (rowKnown && row !== undefined) known.row = row;
+  return { ...question, resource: { ...question.resource, attr: known } };
 }
 
 /** The longest sentence a refusal passes on. */

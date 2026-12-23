@@ -91,7 +91,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Get what you may do with an action
+     * @description What the caller may do with an action before anything is typed: `limits` are plain conditions that must all hold, read from the action's own policy as Cerbos leaves it for this person and this door. It is a help and never the decision, which run_action makes with the real values. A limit is stated only where it can be read exactly; `more_rules: true` says that others apply. `allowed: false` says that no value could pass. With entity_key the row is read as the caller, as a press reads it, decided and audited, and its columns are part of the question; a row they may not see answers like a missing action. A number carries its unit: where the row says it (`unit_column`) and no row was named, the limit has a null value. `fields` has each number with a most: `per_press`, and `left` for a running total, which is always null today. An action without a policy has no limits. For an action on a record it answers for a new one. A hidden or unknown action answers like a missing one. Counted with the caller's runs, 120 a minute.
+     */
+    get: operations["get_action_limits"];
     put?: never;
     /**
      * Run a declared action
@@ -5135,6 +5139,153 @@ export interface operations {
             started_at: string | null;
             /** @enum {string} */
             status: "pending" | "sending" | "done" | "failed" | "unknown";
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_action_limits: {
+    parameters: {
+      query?: {
+        /** @description The key of the row the action would start from. */
+        entity_key?: string;
+        /** @description The bare metric name, for an action on a metric, such as a budget. */
+        metric?: string;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            action: string;
+            allowed: boolean;
+            fields: {
+              left: {
+                total: string;
+                value: number;
+                within: string;
+              } | null;
+              name: string;
+              per_press: {
+                /** @enum {string} */
+                op: "<" | "<=";
+                value: number;
+              } | null;
+              tighter: ("per_press" | "left") | null;
+              unit: string | null;
+              unit_column: string | null;
+            }[];
+            limits: {
+              /** @enum {string} */
+              op: "<" | "<=" | ">" | ">=" | "==" | "!=" | "in";
+              subject: string;
+              unit: string | null;
+              value:
+                | ((string | number | boolean) | (string | number | boolean)[])
+                | null;
+            }[];
+            more_rules: boolean;
+            text: string;
           };
         };
       };
@@ -25323,6 +25474,11 @@ export interface operations {
                 scale?: number;
                 /** @enum {string} */
                 type: "text" | "number" | "date" | "bool" | "choice" | "person";
+                unit?:
+                  | string
+                  | {
+                      column: string;
+                    };
                 within?: string;
               }[];
               label: string;

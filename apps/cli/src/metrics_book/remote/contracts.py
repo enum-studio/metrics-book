@@ -72,6 +72,7 @@ _ALLOWED = {
     "read_notifications",
     "count_notifications",
     "run_action",
+    "get_action_limits",
     "get_action_send",
     "read_sync_review",
     "list_syncs",

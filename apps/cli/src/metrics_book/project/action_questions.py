@@ -90,6 +90,32 @@ def _typed(kind: str, value: Any) -> Value | None:
     return value if isinstance(value, bool if kind == "bool" else str) else None
 
 
+def unit_columns(action: Mapping[str, Any]) -> set[str]:
+    """The columns of the row that say what a field counts."""
+    return {
+        each["unit"]["column"]
+        for each in action["fields"]
+        if isinstance(each.get("unit"), dict)
+    }
+
+
+def _row(action: Mapping[str, Any], row: Mapping[str, Value | None]) -> dict[str, Any]:
+    """The row as the policy reads it: a unit trimmed and in capitals, an empty one
+    missing."""
+    units = unit_columns(action)
+    return {
+        name: read
+        for name, value in _given(row).items()
+        if (
+            read := value.strip().upper()
+            if name in units and isinstance(value, str)
+            else value
+        )
+        != ""
+        or name not in units
+    }
+
+
 def submit_question(
     action: Mapping[str, Any],
     does: Does,
@@ -131,7 +157,7 @@ def submit_question(
                 **({"entity": action["entity"]} if "entity" in action else {}),
                 **({"connection": connections[0]} if connections else {}),
                 "fields": fields,
-                "row": _given(row),
+                "row": _row(action, row),
             },
         },
         "action": "submit",

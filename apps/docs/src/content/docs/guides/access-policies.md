@@ -96,6 +96,14 @@ mb actions can refund --role support --attr markets=DK --field amount=800 --row 
 
 It asks Cerbos what the api asks and names the policy. Where you left out a value the policy reads, it names that value and gives no answer. `--field note=` says there is none. It does not check whether the person may see the row. `mb help actions` has every key and option.
 
+To see your own limit, ask the running stack:
+
+```bash
+mb actions show refund --entity-key 1001
+```
+
+It prints a line such as "amount at most 1,000 EUR; more rules apply". The limit comes from the policy itself, for you and for that row, so nothing is written twice. A rule that cannot be said exactly is only said to be there. Each number a policy decides on has a `unit` in the action: a currency, a word such as `count`, or the column of the row that says it.
+
 ## Test both allowed and refused requests
 
 Put Cerbos suites in `access/tests/`, named with the `_test.yaml` suffix. The generated project includes `default_roles_test.yaml` and test principals and resources under `testdata/`.

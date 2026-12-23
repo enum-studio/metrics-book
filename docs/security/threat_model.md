@@ -12575,6 +12575,35 @@ an api that is taken over can release what it could also have queued.
 Proof: `services/action-release_security_test.ts`, `action_lane_security_test.py` and,
 over a whole stack's logs, `test_a_decided_action_leaves_no_value_in_any_log`.
 
+**What a person may do is shown before they try, and never decided there.**
+`GET /api/v1/actions/{name}` takes the credentials of the POST and counts in the same
+allowance. It asks `run` and `query` first, so a hidden or unknown action, a dataset they may
+not query and a row they may not see answer like a missing one. While Cerbos is down an
+unknown name gets the same 503 as a known one. Then Cerbos plans `submit` of the action's
+own policy (`PlanResources`) with the person, door and action of the real question and the
+fields left open. With `entity_key` the row's columns are read as the person, through the
+governed query of a press, with its audit row and masks. The danger is a number that is too
+high, so four things hold it. Only a plain comparison, or the loosest of upper bounds on one
+field alone, is read (`access/plan-limits.ts`), and a field that stands anywhere else in the
+condition gets none. Before a number is given, `submit` is asked at it and one step past it,
+and a reading that Cerbos does not confirm states nothing. Where an `or`, a function or an
+open column leaves more rules, only the step past it can prove a number, and the answer says that
+more rules apply. A column that is empty or masked for the person leaves no number at all. The
+answer tells a person the policy's own limits on them, and that a column exists that the policy
+reads; it holds no value of a masked column. The audit row (`limits`) names the policy, the fields and the
+columns. `submit` with the real values still decides each press.
+Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
+`services/action-release_security_test.ts`.
+
+**A number counts what its row says.** A field's `unit` may be a column of the row, such as
+its currency. It is read with the row, never from what is typed, and a row that says none
+refuses the press after the policy's yes. The send keeps it (`decided_units`), and the release
+ends one whose row says another by then, since a policy that allows 1,000 of either would not
+notice. `api_rw` can no longer call the enqueue that leaves it out. What remains: whoever can
+change that column chooses what a limit counts. `mb check` warns where a role of the action may
+write a field of that name on a record type of the same model, and does not see a column that
+got another name on its way through the warehouse.
+
 **What is typed is held to what was given.** For a field with `within`, the api
 refuses a value that is not among the person's assigned values, before anything
 is queued, through every door. An action that can delete (`does: delete`, or a
