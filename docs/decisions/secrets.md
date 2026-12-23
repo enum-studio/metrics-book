@@ -286,6 +286,40 @@ Stops being right when an approved adapter
 takes a credential other than one header value: then the suffixes move onto
 `AdapterDescriptor`, per adapter, and both readers take them from there.
 
+## A setting lists its plain values
+
+A pipeline's own setting, such as a mode or a date, has to be declared in
+`secrets.yml` to reach the pipeline, and jobs treat every declared value as a
+secret. A value that is part of a model's name then stopped a whole build: a
+record that would hold a secret is refused, and the model's name held it.
+
+`plain_values` on the entry lists the values that are no secret:
+
+```yaml
+- name: SOURCES__SHOP__MODE
+  used_by: [jobs]
+  description: Which orders to load
+  required: true
+  rotate_days: 365
+  plain_values: [full, recent]
+```
+
+- **The list is of values, not a mark on the name.** Only a value equal to a
+  listed one is left out of `secret_values` in the runner. A real key put in the
+  same variable by mistake is not on the list, so jobs redact it and refuse it as
+  before. The comparison is exact: another case or a space makes it a secret.
+- **It belongs to one name.** The same text under another name stays a secret.
+- **`SOURCES__` names only, and not with `hint` or `generate`**, which describe a
+  secret. `mb check` refuses the rest as `secrets.refused` and never quotes a
+  listed value, since someone may paste a key there.
+- **A listed value is public**, because the file is in git. Leaving it out of the
+  redaction tells nobody more than the file does.
+- **Only the runner reads the list.** `mb secrets` and `mb check` go on treating
+  the value as a secret in what they print, which costs nothing.
+
+Stops being right when settings get a place of their own in the project, which
+no secret shares.
+
 ## What a container reports of its own secrets
 
 api and jobs each write a report on the secrets in their own environment to the

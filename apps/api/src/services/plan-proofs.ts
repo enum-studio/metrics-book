@@ -68,7 +68,12 @@ const weigh = (outputs: readonly MaskedOutput[]) => {
   let bytes = PROOF_BYTES;
   for (const output of outputs) {
     bytes += SLOT_BYTES + 2 * output.name.length;
-    for (const each of [output.masked, output.aggregates, output.reads])
+    for (const each of [
+      output.masked,
+      output.aggregates,
+      output.aggregated,
+      output.reads,
+    ])
       for (const value of each) bytes += SLOT_BYTES + 2 * value.length;
   }
   return bytes;
@@ -127,6 +132,7 @@ const frozen = (outputs: MaskedOutput[]): readonly MaskedOutput[] =>
           ...output,
           masked: Object.freeze([...output.masked]),
           aggregates: Object.freeze([...output.aggregates]),
+          aggregated: Object.freeze([...output.aggregated]),
           reads: Object.freeze([...output.reads]),
         }) as MaskedOutput,
     ),
