@@ -833,7 +833,7 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 An action with a `connection` target sends one `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `DELETE` sends none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
 
-A request leaves only while the person who asked for it is not suspended and still holds the roles they asked with. One person, or one service account, may have 20 requests waiting and run 120 actions a minute, dry runs included. Over a limit the answer is `rate_limited` and says when to try again.
+A request leaves only while the person who asked for it is not suspended, still holds the roles they asked with and has the same row attributes. It also stops when they signed out everywhere, set a new password or had that sign-in of `mb` revoked. A service account's request stops when the key it asked with was revoked. A stopped request ends as failed with the reason `access_changed`. One person, or one service account, may have 20 requests waiting and run 120 actions a minute, dry runs included. Over a limit the answer is `rate_limited` and says when to try again.
 
 A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to four secrets named `CONNECTION__<NAME>__<SOMETHING>`:
 

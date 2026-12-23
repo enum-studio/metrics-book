@@ -57,6 +57,28 @@ const connections = [
   },
 ];
 const built = build([]);
+const makeActions = (
+  audit = createAuditLog(auditPool, pool),
+  configured = connections,
+) =>
+  createActionService({
+    pool,
+    logger,
+    authorizer,
+    audit,
+    actions,
+    connections: configured,
+    recordTypes: [],
+    records: createRecordStore(pool, authorizer, {
+      actions,
+      record_types: [],
+    }),
+    limiter: createRateLimiter(pool),
+    catalog: {
+      names: () => ["sales"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+    },
+  });
 const makeApp = (
   audit = createAuditLog(auditPool, pool),
   configured = connections,
@@ -68,24 +90,7 @@ const makeApp = (
     apiKeys: apiKeyRuntime(pool),
     logger,
     gitSha: "test",
-    actionService: createActionService({
-      pool,
-      logger,
-      authorizer,
-      audit,
-      actions,
-      connections: configured,
-      recordTypes: [],
-      records: createRecordStore(pool, authorizer, {
-        actions,
-        record_types: [],
-      }),
-      limiter: createRateLimiter(pool),
-      catalog: {
-        names: () => ["sales"],
-        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
-      },
-    }),
+    actionService: makeActions(audit, configured),
   });
 const app = makeApp();
 let writer: string;
@@ -518,14 +523,33 @@ it("never sends what a revoked sign-in of mb had waiting, and sends for the othe
     "insert into oauth_client(id,client_id,redirect_uris,created_at,updated_at) select $1,'mb-cli','{}',now(),now() where not exists(select from oauth_client where client_id='mb-cli')",
     [randomUUID()],
   );
+  // As authenticate() names a person's sign-in of mb.
   const asked = async (session: string) => {
-    const { rows } = await pool.query<{ id: string }>(
-      `select public.action_send_enqueue('send_task','crm','create_task',$1,'{}','person',$2,array['viewer'],
-         'api','mb-cli',$3,$4,'sales','[]',repeat('a',64),'partners.partner',null,array['sales'],now(),
-         public.access_person($2)->'attributes',null) as id`,
-      [randomUUID(), person, session, randomUUID()],
+    const now = Date.now();
+    const answer = await makeActions().run(
+      {
+        kind: "person",
+        id: person,
+        roles: ["account_manager", "viewer"],
+        attributes: {},
+        via: "api",
+        client_id: "mb-cli",
+        sid: session,
+        connection: {
+          kind: "oauth",
+          id: "mb-cli",
+          sessionId: session,
+          issuedAt: now,
+          expiresAt: now + 3_600_000,
+        },
+      },
+      randomUUID(),
+      "send_task",
+      { entity_key: randomUUID(), fields: { text: "Follow up" } },
+      false,
     );
-    return rows[0]?.id ?? "";
+    if (!("send_id" in answer)) throw new Error("missing send id");
+    return String(answer.send_id);
   };
   const revoked = await asked("revoked-session");
   const live = await asked("live-session");

@@ -1308,15 +1308,70 @@ describe("a link and the grant it was made with", () => {
     expect(await works(await (await maker()).make("web"))).toBe(true);
   });
 
-  it("ends when its maker is suspended", async () => {
+  it("ends when its maker is suspended, also once they have access again", async () => {
     const { id, make } = await maker();
+    const other = await maker();
     const link = await make("web");
-    await owner.query(
-      'update "user" set banned = true, ban_reason = $2 where id = $1',
-      [id, "Test suspension"],
+    for (const change of [
+      { kind: "suspend", person_id: id, reason: "Test suspension" },
+      { kind: "unsuspend", person_id: id },
+    ]) {
+      await pool.query("select public.access_apply($1,$2,'web',null,$3,$4)", [
+        other.id,
+        other.sessionId,
+        randomUUID(),
+        JSON.stringify(change),
+      ]);
+      expect(await works(link)).toBe(false);
+      expect((await setPassword(link, newPassword())).status).toBe(400);
+    }
+  });
+
+  it("does not work once its maker has no access left", async () => {
+    const { id, make } = await maker();
+    const link = await make("cli");
+    expect(await works(link)).toBe(true);
+    const { rowCount } = await migrator.query(
+      `update access_assignment set state = 'revoked', revoked_at = now(), revision = revision + 1
+       where accepted_user_id = $1 and state = 'active'`,
+      [id],
     );
+    expect(rowCount).toBe(1);
     expect(await works(link)).toBe(false);
-    expect((await setPassword(link, newPassword())).status).toBe(400);
+  });
+
+  it("ends when a revoke came while it was being made", async () => {
+    const { id, sessionId } = await maker();
+    const target = await invited();
+    const { token, digest } = newLinkToken();
+    const making = await pool.connect();
+    const ending = await pool.connect();
+    try {
+      await making.query("begin");
+      await making.query("select lock_access_state()");
+      await making.query(
+        'select u.id from "user" u join session s on s.user_id = u.id where u.id = $1 and s.id = $2 for share of u,s',
+        [id, sessionId],
+      );
+      await ending.query("begin");
+      const locked = ending.query(
+        'select id from "user" where id = $1 for update',
+        [id],
+      );
+      await making.query(
+        "select public.password_link_issue($1,$2,'cli',$3,$4,$5,$6)",
+        [id, sessionId, CLI, randomUUID(), target, digest],
+      );
+      await making.query("commit");
+      await locked;
+      expect(await works(token)).toBe(true);
+      await endGrant(ending, { userId: id, clientId: CLI, sessionId });
+      await ending.query("commit");
+    } finally {
+      making.release();
+      ending.release();
+    }
+    expect(await works(token)).toBe(false);
   });
 
   it("outlasts the hour and an ordinary sign-out", async () => {

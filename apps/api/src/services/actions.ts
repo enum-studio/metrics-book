@@ -630,8 +630,9 @@ export function createActionService({
       name: string,
       raw: unknown,
       dryRun: boolean,
+      /** When the request came: a sign-in ended since then stops its send. */
+      asked = new Date(),
     ): Promise<ActionAnswer> {
-      const asked = new Date();
       await counted(principal, requestId, name, dryRun);
       if (typeof raw === "object" && raw !== null && "items" in raw) {
         try {

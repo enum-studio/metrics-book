@@ -1924,7 +1924,9 @@ file and grants no read or write operation.
   is revoked, and an unused set-password link for the rest of its 24 hours. The
   approval page says that too. Revoking the grant ends its unused links
   (`password_link_live`), and so do Sign out everywhere, a new password and a
-  suspension of the person who made them. The keys stay until somebody revokes
+  suspension of the person who made them; lifting the suspension brings none
+  back. None works while that person holds no role. One who only lost the admin
+  role keeps the links they made. The keys stay until somebody revokes
   them. An ordinary sign-out, or ending one browser session, ends no link. After
   the hour the grant is not listed: Sign out everywhere or a newer link for the
   address ends its links then. Tests: `password_security_test`.

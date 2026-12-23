@@ -50,7 +50,7 @@ The link opens a page where the person types a new password twice: 12 to 128
 characters, not their address, not a common password. It lives 24 hours and
 works once. It outlasts the hour of the `access:write` grant it was made with,
 and ends unused when somebody revokes that grant, or when the admin who made it
-signs out everywhere, sets a new password or is suspended. A newer link replaces an unused one, so the same command resets a
+signs out everywhere, sets a new password, is suspended or loses all access. A newer link replaces an unused one, so the same command resets a
 forgotten password; setting it ends every session and connection the person
 held. The admin hands the link over themselves; it is a credential, so keep it
 out of logs, tickets and chat history. `--dry-run` shows the change without the

@@ -42,40 +42,7 @@ create or replace function public.password_link_email(digest bytea) returns text
 language sql stable security definer set search_path = pg_catalog, public, pg_temp as $$
   select email from public.password_link where token_digest=digest and used_at is null
     and revoked_at is null and expires_at > clock_timestamp()
-$$;--> statement-breakpoint
-revoke all on function public.password_link_email(bytea) from public;--> statement-breakpoint
--- Spends a live link on the password person its address names: the link is
--- used once, the hash replaces any earlier one, and the event names the link,
--- never the token or the hash. The caller ends the person's sessions and
--- connections in the same transaction.
-create function public.password_link_redeem(digest bytea, person_id text, hash text, request uuid) returns jsonb
-language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
-declare link public.password_link; person public."user"; replaced boolean;
-begin
-  perform public.lock_access_state();
-  select * into link from public.password_link where token_digest=digest and used_at is null
-    and revoked_at is null and expires_at > clock_timestamp() for update;
-  if not found then
-    raise exception 'The link is expired, used or replaced' using errcode='23514', constraint='password_link_unusable';
-  end if;
-  select * into person from public."user" where id=person_id;
-  if not found or person.provider <> 'password' or public.access_fold(person.email) <> link.email then
-    raise exception 'The link names another person' using errcode='23514', constraint='password_link_person_check';
-  end if;
-  -- Access removed after the link was issued ends the link's use too.
-  if not exists(select from public.access_assignment a where a.email is not null and a.provider='password'
-      and public.access_fold(a.email)=link.email
-      and (a.state='active' or (a.state='pending' and a.expires_at > clock_timestamp()))) then
-    raise exception 'No password assignment names this address' using errcode='23514', constraint='password_link_no_assignment';
-  end if;
-  update public.password_link set used_at=clock_timestamp() where id=link.id;
-  replaced=exists(select from public.password_credential where user_id=person_id);
-  insert into public.password_credential(user_id,password_hash) values(person_id,hash)
-    on conflict(user_id) do update set password_hash=excluded.password_hash, set_at=clock_timestamp();
-  perform public.access_event(person_id,null,'web',null,request,'password_set',link.email,'allow','ok',null,
-    jsonb_build_object('link_id',link.id,'email',link.email,'replaced',replaced),null);
-  return jsonb_build_object('link_id',link.id,'email',link.email,'replaced',replaced);
-end $$;
+$$;
 --> statement-breakpoint
 create or replace function public.password_link_redeem(digest bytea, person_id text, hash text, request uuid) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
@@ -106,13 +73,87 @@ begin
   return jsonb_build_object('link_id',link.id,'email',link.email,'replaced',replaced);
 end $$;
 --> statement-breakpoint
+create or replace function public.access_apply(person_id text, session_id text, channel text, client text,
+  request uuid, change jsonb) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+declare operation text=change->>'kind'; prior jsonb; result jsonb;
+  assignment public.access_assignment; target_user public."user"; address_user public."user";
+  actor_roles text[];
+begin
+  perform public.lock_access_state();
+  if channel not in ('web','cli') or not exists(select from public.session s join public."user" u on u.id=s.user_id
+      where s.id=session_id and u.id=person_id and s.expires_at > clock_timestamp() and not u.banned)
+    or exists(select from public.access_impersonation where target_session_id=session_id)
+  then raise exception 'Live original person session required' using errcode='42501'; end if;
+  actor_roles=array(select jsonb_array_elements_text(public.access_person(person_id)->'roles'));
+  if not ('admin'=any(actor_roles)) then raise insufficient_privilege; end if;
+  if operation='create' then
+    select * into assignment from public.access_assignment where state='pending' and claim_kind='ordinary'
+      and provider=change->>'provider' and public.access_fold(email)=public.access_fold(change->>'email')
+      and expires_at <= clock_timestamp();
+    if found then
+      update public.access_assignment set state='revoked',revoked_at=clock_timestamp(),revision=revision+1 where id=assignment.id;
+      perform public.access_event(person_id,session_id,channel,client,request,'access_expire',assignment.id::text,'allow','ok',to_jsonb(assignment),null);
+    end if;
+    select * into address_user from public."user" where email_verified_at_sign_in
+      and provider=change->>'provider' and public.access_fold(email)=public.access_fold(change->>'email');
+    insert into public.access_assignment(email,domain,idp_group,provider,roles,attributes,created_by,state,expires_at,accepted_user_id,accepted_at)
+      values(change->>'email',change->>'domain',change->>'idp_group',change->>'provider',
+        array(select jsonb_array_elements_text(change->'roles')),change->'attributes',person_id,
+        case when change->>'email' is not null and address_user.id is null then 'pending' else 'active' end,
+        case when change->>'email' is not null and address_user.id is null then now()+interval '7 days' end,
+        address_user.id,case when address_user.id is not null then clock_timestamp() end) returning * into assignment;
+    result=jsonb_build_object('assignment',to_jsonb(assignment) || jsonb_build_object('revision',assignment.revision::text));
+  elsif operation in ('update','revoke') then
+    select * into assignment from public.access_assignment where id=(change->>'id')::uuid and claim_kind='ordinary';
+    if not found then raise exception 'Unavailable' using errcode='P0002'; end if;
+    prior=to_jsonb(assignment);
+    if not (operation='revoke' and assignment.state='revoked') then
+      if assignment.revision <> (change->>'revision')::bigint then
+        raise exception 'Revision changed' using errcode='23514',constraint='access_revision_check'; end if;
+      if assignment.state='revoked' then raise exception 'Unavailable' using errcode='P0002'; end if;
+      if operation='revoke' then
+        update public.access_assignment set state='revoked',revoked_at=clock_timestamp(),revision=revision+1 where id=assignment.id returning * into assignment;
+      else
+        update public.access_assignment set roles=array(select jsonb_array_elements_text(change->'roles')),
+          attributes=change->'attributes',revision=revision+1 where id=assignment.id returning * into assignment;
+      end if;
+    end if;
+    result=jsonb_build_object('assignment',to_jsonb(assignment) || jsonb_build_object('revision',assignment.revision::text));
+  elsif operation in ('suspend','unsuspend') then
+    select * into target_user from public."user" where id=change->>'person_id';
+    if not found then raise exception 'Unavailable' using errcode='P0002'; end if;
+    prior=jsonb_build_object('id',target_user.id,'banned',target_user.banned,'ban_reason',target_user.ban_reason);
+    update public."user" set banned=(operation='suspend'),ban_reason=case when operation='suspend' then change->>'reason' end
+      where id=target_user.id and banned is distinct from (operation='suspend');
+    if operation='suspend' then
+      perform public.impersonation_end(id,'access_revocation',request) from public.access_impersonation
+        where ended_at is null and (actor_person_id=target_user.id or target_person_id=target_user.id);
+      update public.session set expires_at=clock_timestamp() where id in
+        (select target_session_id from public.access_impersonation where actor_person_id=target_user.id or target_person_id=target_user.id);
+      delete from public.oauth_access_token where user_id=target_user.id;
+      delete from public.oauth_refresh_token where user_id=target_user.id;
+      delete from public.device_code where user_id=target_user.id;
+      delete from public.verification where value like '{"type":"authorization_code",%'
+        and (case when value like '{"type":"authorization_code",%' then value::jsonb end)->>'userId'=target_user.id;
+      update public.session set expires_at=clock_timestamp() where user_id=target_user.id;
+      delete from public.session s where user_id=target_user.id and not exists
+        (select from public.access_impersonation where actor_session_id=s.id or target_session_id=s.id);
+    end if;
+    result=jsonb_build_object('person',jsonb_build_object('id',target_user.id,'banned',operation='suspend'));
+  else raise exception 'Unknown change' using errcode='22023'; end if;
+  perform public.access_event(person_id,session_id,channel,client,request,'access_' || operation,
+    coalesce(assignment.id::text,target_user.id),'allow','ok',prior,coalesce(result->'assignment',result->'person'),actor_roles);
+  return result;
+end $$;
+--> statement-breakpoint
 drop function public.password_link_live(public.password_link);
 --> statement-breakpoint
 reset role;
 --> statement-breakpoint
 revoke create on schema public from access_owner;
 --> statement-breakpoint
-revoke select on public.oauth_revocation from access_owner;
+revoke select, insert(user_id) on public.oauth_revocation from access_owner;
 --> statement-breakpoint
 drop function public.action_send_enqueue(text,text,text,text,jsonb,text,text,text[],text,text,text,uuid,text,jsonb,text,text,text,text[],timestamptz,jsonb,text);
 --> statement-breakpoint
