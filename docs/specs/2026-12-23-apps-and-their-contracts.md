@@ -104,7 +104,7 @@ opens:                               # what a page or another app may open here
   new_order: {path: "/orders/new?sku={key}", entity: products.product_sku, permission: edit_orders}
 
 operations:                          # what the backend accepts from an action
-  approve_order: {path: /metrics-book/operations/approve_order, object: purchase_order}
+  approve_order: {path: /metrics-book/operations/approve_order, object: purchase_order, permission: edit_orders}
 
 # What the app's page may ask the shell for. Nothing is allowed that is not listed.
 actions: [approve_order]
@@ -134,7 +134,9 @@ work:
 
 `shell.yml` places it, as it places a page. `{app: purchasing}` brings every
 screen the reader may open; `{app: purchasing, screen: orders}` brings one.
-`goals` is taken by the core's own screen, so no app may have that name.
+`goals` is taken by the core's own screen, so no app may have that name. Nor may an
+app share a name with a connection, a pipeline or a frontend: they would share the
+names of secrets, and a pipeline and a feed would load over each other.
 
 ```yaml
 groups:
@@ -171,9 +173,11 @@ without knowing its roles.
   is not exempt, as with actions: a list that should include admins names
   `admin`.
 - **A private area stays private by default, not by force.** An administrator does
-  not see pay because they are one. They can give themselves the role. When a role
-  holds a `sensitive` permission, taking it for oneself is refused if another
-  administrator can do it, and is always recorded and sent to the app's owner.
+  not see pay because they are one. They can give themselves the role. Whenever anyone gains a `sensitive`
+  permission, the change is recorded and the app's owner is told. Giving one to
+  yourself is refused while another administrator could do it. The database decides
+  that on what the person can do before and after the change, so a team, a sign-in rule
+  or an edited role is caught as a direct assignment is.
 - **A screen needs a permission,** and so does each `opens` entry. A person who
   holds none of an app's permissions does not see it: it is absent from the
   navigation, not greyed out, and its address answers like an unknown one.
@@ -184,8 +188,8 @@ without knowing its roles.
   sign-in rules and direct assignments, and Access shows where each came from.
 
 Cerbos decides. Three resource kinds join the shipped policies: `app` (`open`),
-`app_permission` (`hold`) and `app_service` (`set_work`, `list_people`), the last
-for the app's own service account. A project without the new policy files denies
+`app_permission` (`hold`) and `app_service` (`set_work`,
+`list_people`, `read`), the last for the app's own service account. A project without the new policy files denies
 every app, and `mb check` says to run `mb access policies sync`.
 
 ### D3. The app gets a short, signed statement of the person
@@ -222,13 +226,16 @@ decides through Cerbos and signs:
   origin the project has left.
 - **Only a person's own browser session gets one.** A service account, an
   assistant, a visitor on an open demo and an administrator viewing as someone
-  else are refused, on every `/api/v1/apps/` route. While viewing as someone the
+  else get no token. The last three are refused on every `/api/v1/apps/` route; the
+  app's own service account has the read, work and people routes alone. While viewing as someone the
   frame is not loaded at all, since it would open that person's private data.
 - **No cookies needed.** Safari blocks and Firefox isolates another site's
   cookies in a frame, so the contract does not rest on them.
-- **An existing app may trade the token for its own session.** That session must
-  end when no fresh token for the same person has arrived for 5 minutes. The SDK
-  does this. For such an app, taking a role away takes up to those 5 minutes.
+- **An existing app may trade the token for its own session.** Each fresh token
+  replaces that session's permissions and attributes, and the session ends when none
+  has arrived for 5 minutes. What a person may do inside the frame comes from the
+  token alone, never from rights the app kept from before. The SDK does this. For such
+  an app, taking a role away takes up to those 5 minutes.
 
 The api writes one `audit_event` when a person opens an app and another when their
 permissions change during the visit. The table `app_visit` holds the visit and a
@@ -271,25 +278,28 @@ project an action on it:
 # actions/approve_order.yml
 label: Approve purchase order
 target: {app: purchasing, operation: approve_order}
-permission: purchasing.edit_orders
 fields: [{name: comment, type: text, max: 500}]
 confirm: true
 ```
 
 - **The object is the app's.** Its operation names an `object`, not an `entity` of
   the semantic layer: an order made a minute ago is not in the warehouse yet. Cerbos
-  decides the action and the permission. The backend decides whether this person
-  may touch this order, with the attributes it is given.
-- **`permission:`** replaces `roles:` where the right is one an app already names,
-  so it is written once. An action has one or the other.
-- **Checked twice.** At the click, through Cerbos. Again when the send is taken: the
-  database refuses it if the person is suspended or no longer holds the roles they
-  asked with. That second check arrives with a change now in review, and step 7
-  needs it. A send that waits longer than ten minutes expires.
+  decides the permission. The backend decides whether this person may touch this
+  order, with the attributes it is given. This is its own path through the api and the
+  database, chosen by the `app` target. An action with any other target still
+  needs an `entity` and its row check, and one with an app target may not have
+  `reads:`.
+- **The permission is the operation's own,** named in the app's file. The action has no
+  `roles:`, so a second action cannot open the same operation to more people.
+- **Only a person runs one.** A service account is refused.
+- **Checked twice.** At the click, through Cerbos. Again when the send is taken:
+  the database refuses it if the person is suspended, no longer holds the roles they
+  asked with, or has other attributes than those in the request. The check of roles
+  arrives with a change now in review; step 7 adds the attributes. A send that waits longer than ten minutes expires.
 - **The request is signed** by the Standard Webhooks scheme, which connections
   support today, with `CONNECTION__PURCHASING__SIGNING_KEY`. Each environment has
   its own key. The signed body carries the contract version, our address, the app's
-  origin, the operation, the send's id, the person's id, email and attributes, the
+  origin, the operation, its permission, the send's id, the person's id, email and attributes, the
   object's key and the fields. The SDK checks every one, so a request taken from one
   operation or environment is refused at another.
 - **A repeat changes nothing.** The SDK takes a store for the ids it has handled and
@@ -333,9 +343,9 @@ secret. This spec adds what trying real integrations showed was missing.
   is a new send with its own check, audit row and grant. It works for the same
   person, on the same version of the handler, and reads the row again.
 - **One id for the whole chain.** `action.chain_id` stays the same through waiting and
-  continuing, so it is the key to send to a service that supports one. A run that
-  dies in the middle of a call offers no Continue, because nobody knows whether
-  the call landed. The person sees the last step that finished, and a handler should
+  continuing, so it is the key to send to a service that supports one. A run that dies in the middle of a call, or in which a call that writes got no
+  answer, offers no Continue: nobody knows whether the call landed, so the core
+  refuses `resume` there whatever the handler asks. The person sees the last step that finished, and a handler should
   look before it creates.
 - **The row's own columns.** `reads: [products.product_name]` gives the handler
   those columns of the row, read at the click through the person's own governed
@@ -367,7 +377,8 @@ session, so row rules, masks, the audit row and the cache are the page read's ow
   app's origin, so a tagged column arrives masked even for a person who may see it.
   With `unmask: [tag]` in the file, which is reviewed, the person's own right
   decides. The same holds for the columns an action reads, and for the service
-  account.
+  account. A masked column cannot be a key, a filter or a sort either, since the rows
+  that come back would tell its value. `mb.records` follows the same rules and limits.
 - **A read has limits:** 200 keys or 1,000 rows, and its own share of the person's
   query rate, so an app that is taken over cannot copy the warehouse through the one
   person who may see most. The numbers are settings with those defaults.
@@ -427,11 +438,13 @@ in each person's own settings, and its removal everywhere when it is done.
 
 - **`for`** is up to 50 people by id, or everyone who holds a permission. `where`
   narrows that to people whose assigned values match, so a title about one market
-  does not reach another. The core works it out when it shows it: someone who joins
+  does not reach another. A person with no value for it does not match, and `where`
+  takes only attributes the app's file lists. The core works it out when it shows it: someone who joins
   the team sees what waits, and someone who left does not.
 - **`open`** names one of the app's own entries, never an address.
 - **The title** is plain text, at most 140 characters, always beside the app's name,
-  and goes only to a person who may open the app.
+  and is shown and sent only to a person who holds the permission
+  of the entry it opens.
 - **Limits:** 10,000 open pieces of work for an app, and 20 messages a day to one
   person from one app, counted across pieces that were ended and set again. Past that
   the count still moves and no message goes out. Both are settings.
@@ -447,8 +460,8 @@ Metrics Book at least once, since an invited person has no id yet. A person who
 loses access is gone from the next answer. There is no user list to copy or keep
 in step.
 
-Only the account named in the app's file may call this and the work routes, and an
-account serves one app.
+Only the account named in the app's file may call this and the work routes, and an account serves one app. These
+routes and the token's have request limits of their own.
 
 ## The frame
 
@@ -471,7 +484,8 @@ The app's page loads in a frame from its declared origin:
 - **It cannot take over the window.** `allow-top-navigation` and `fullscreen` stay
   out, so an app cannot cover the shell and draw something that looks like our
   sign-in or our confirm dialog. The app's declared name stays in the top bar beside
-  whatever title it sets.
+  whatever title it sets. The shell sends `Cross-Origin-Opener-Policy: same-origin`, so
+  a window the app opens has no hold on ours.
 - **Only declared origins load,** and the list is private. The page sent to a
   signed-in person has a `frame-src` with the apps that person may open. Signed-out
   answers name none, since a policy that lists every app tells everyone they exist.
@@ -558,11 +572,12 @@ decisions, so both are asked:
 - An action says `assistants: true`. Without it no MCP tool lists or runs it.
 - The person allows it when connecting, through a new scope, `actions:run`, that
   is off by default. Service accounts and the project's own frontends cannot have it.
-- Two tools: `list_actions`, and `run_action` with a dry run. An action with
-  `confirm: true`, and every action that sends something outside, does not run at
-  once. The api stores the exact action, key and values, and the person finds it in
-  their inbox. They see all of it, and their press runs that stored request, once,
-  after a new check. It needs their own browser session and expires after a day.
+- Two tools: `list_actions`, and `run_action`, which never runs anything itself. The
+  api stores the exact action, key and values, and the person finds it in their
+  inbox. They see all of it, and their press runs that stored request, once, after a
+  new check. It needs their own browser session, expires after a day, and is refused
+  if the action changed in between. So the write is the person's, and no assistant
+  holds a credential that can write (rule 14).
 - Only the core makes this kind of inbox entry. An app's work always carries the
   app's name.
 - Cerbos decides as the person, and `audit_event` names the assistant.
@@ -580,7 +595,7 @@ also run an MCP server of its own; we do not proxy it.
 | `mb apps new purchasing` | writes `apps/purchasing.yml` with every key explained; `--starter DIR` also writes a working backend and page to a folder of their own |
 | `mb apps list`, `mb apps show purchasing` | who can do what, in words, and what the app reads, feeds and accepts |
 | `mb apps try purchasing` | on a developer's machine: signed operations, the same one twice, a feed page by page, every test vector, with throwaway keys |
-| `mb apps verify purchasing` | on a deployed app, changing nothing and holding no secret: the manifest against git, `frame-ancestors`, and that it refuses no token, a token with another key, an unsigned operation and a feed without a credential |
+| `mb apps verify purchasing` | on a deployed app, changing nothing and holding no secret: the manifest against git, `frame-ancestors`, and that it refuses no token, a token with another key and a feed without a credential. It sends an unsigned request to an operation name no app may declare, so a backend that forgot the check is found and nothing is written |
 | `mb apps preview purchasing` | pictures at four sizes, light and dark, on a development stack |
 | `mb apps feed purchasing` | writes the models and dataset of each feed |
 
@@ -598,6 +613,7 @@ refusal has a code, the value, the rule and a suggestion.
 |---|---|---|
 | `apps.owner_missing` | `apps/` or `handlers/` has no owner in `CODEOWNERS` | refused |
 | `apps.origin_not_https`, `apps.origin_shared` | the origin cannot be framed safely | refused |
+| `apps.name_taken` | a connection, pipeline, frontend or core screen has the name, compared as secrets are named | refused |
 | `apps.unknown_permission`, `apps.unknown_action`, `apps.unknown_record_type`, `apps.unknown_page` | a name the project lacks | refused, with the nearest |
 | `apps.unknown_role` | a role no person, team, page or policy uses, close to one that is | warned, with the nearest |
 | `apps.permission_unheld` | no role holds a permission | warned |
@@ -605,7 +621,8 @@ refusal has a code, the value, the rule and a suggestion.
 | `apps.sensitive_for_everyone` | a `sensitive` permission is held by the role everyone has | refused |
 | `apps.write_without_mark` | an operation's permission lacks `writes: true` | refused |
 | `apps.open_not_entity_key` | an `opens` entity is not a model's unique key | refused, with the key |
-| `apps.feed_without_secret` | a feed's secret is not in `secrets.yml` | refused |
+| `apps.secret_missing` | the secret of a feed, or the signing key of an operation, is not in `secrets.yml` | refused |
+| `apps.masked_filter` | a read has a tagged column as key, filter or sort without `unmask` | refused |
 | `apps.feed_untagged_personal` | a column that reads like personal data has no tag | refused |
 | `apps.feed_type_changed` | a feed column changes type against the branch's base | refused, with how to add a new one |
 | `apps.contract_newer` | the app needs a contract this core lacks | refused |
@@ -674,7 +691,7 @@ It needs a security review for each phase, and a section in
 | A sibling subdomain plants a cookie | browsers treat `purchasing.example.com` and `metrics.example.com` as one site, so `SameSite` does not help. The exact `Origin` check stays, and the session cookie's prefix goes from `__Secure-` to `__Host-`, which no other host can set. Everyone signs in again once. Plain `http` on localhost keeps its name |
 | An app imitates our sign-in or our dialog | no full screen, no moving the window, the app's name always in view, and sign-in never happens in a frame |
 | A forged, moved or repeated operation | a signature over the operation, the audience, the body, the id and the time, and a store of handled ids |
-| An assistant is talked into an action | `assistants: true`, a scope, and the person's own press on the exact values |
+| An assistant is talked into an action | `assistants: true`, a scope, and always the person's own press on the exact values |
 | A feed sends something unexpected | declared columns and types only, a guarded session, text never drawn as markup |
 
 New outbound paths: none from the api. The jobs lane reads feeds through the guarded
@@ -699,17 +716,17 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 
 | Step | Needs | What | Mostly in | Proof |
 |---|---|---|---|---|
-| **A1** | | Handlers, `GET`, `client_credentials`, action tests | `stack/runner` sender and action lane, `project/connection_operations.py`, `mb actions test` | the two-process security tests; a handler run against a fake API that answers 200 with an error; the token never reaches a handler, a log or an answer |
-| **A2** | A1 | Results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `reads`; continue takes a new grant; nothing of it in a backup |
+| **A1** | | Handlers that finish in one run, `GET`, `client_credentials`, action tests | `stack/runner` sender and action lane, `project/connection_operations.py`, `mb actions test` | the two-process security tests; a handler run against a fake API that answers 200 with an error; the token never reaches a handler, a log or an answer, in any encoding |
+| **A2** | A1 | Waiting with `again`, results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `reads`; continue takes a new grant and is refused after a call with no answer; nothing of it in a backup |
 | **A3** | A2 | The screens and `mb.sent`; an actions lane of its own | `apps/web` table drawer and HTML app bridge, `sync_worker.py` | web tests; an action is not queued behind a sync |
-| **B1** | | `apps/`, its checks, owners and policies; permissions in Access | `schemas`, `checks`, `upgrade`, `access-roles.ts` | one case per refusal; an older project denies and does not fail |
-| **B2** | B1 | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app |
+| **B1** | | `apps/`, its checks, owners and policies; permissions in Access; the rule on `sensitive` ones | `schemas`, `checks`, `upgrade`, `access-roles.ts` | one case per refusal; an older project denies and does not fail; a `sensitive` right gained through a role, a team or a sign-in rule |
+| **B2** | B1 | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app, on another port either; a deployed stack refuses `--app`; a popup cannot move the shell in Chrome, Firefox and Safari |
 | **B3** | B2 | `@metrics-book/app`, the starter with a screen and a permission, `mb apps new`, `list`, `show`, `try`, `verify`, `preview` | `packages/app`, `examples/app-starter`, `commands/apps.py` | the starter passes `verify`; pictures at four sizes, light and dark |
-| **7** | A3, B3 | Operations, `permission:` and `mb.action`; the starter gains one | both tracks | a forged, moved or repeated operation is refused, also after a restart; a role taken away between click and send stops it |
+| **7** | A3, B3 | Operations and `mb.action`, with their own path to queue, take and follow a send; the starter gains one | a migration, both tracks | a forged, moved or repeated operation is refused, also after a restart; a role or attribute changed between click and send stops it |
 | **8** | B3 | Reads, `mb.read`, and lineage to the app | page planner, catalog | the same answer as a drawn table; masked unless declared; limits hold |
-| **9** | B3 | Feeds; the starter gains one | `jobs/load.py` with dlt and a guarded session | a changed type keeps the last good load; a redirect and a private address are refused |
-| **10** | B3 | Work, people, counts in the navigation | a migration, inbox and delivery services | someone who left sees nothing and is sent nothing; the limits hold across delete and set |
-| **11** | 7, 10 | Assistants | `apps/api/src/mcp` | nothing runs without the flag, the scope and, where asked, the press |
+| **9** | B3 | Feeds; the starter gains one | `jobs/load.py` with dlt and a guarded session | a changed type keeps the last good load; a redirect, a private address and an address that changed after the check are refused; no answer in a log or a dlt table |
+| **10** | B3 | Work, people, counts in the navigation | a migration, inbox and delivery services | someone who left sees nothing and is sent nothing; the limits hold across delete and set; one app's account is refused on another |
+| **11** | 7, 10 | Assistants | `apps/api/src/mcp` | nothing runs without the flag, the scope and the press; two presses run it once |
 | **12** | all | One existing app moved in, the three flows of the acceptance, the docs | a project | the acceptance below |
 
 Every step except A3 and B3 gets a security review.
@@ -754,6 +771,6 @@ Each has a recommendation, and the spec is written as if it were taken.
 1. **Records do not grow into an app database.** Small lists with a life of their
    own go to an app's backend, which the starter makes cheap. Recommended.
    Reconsider when three apps' backends exist only to hold one such list.
-2. **Assistants may run actions that allow it** (D14). It is the first business
-   write through MCP. Recommended, and near the end, so it can be left out without
+2. **Assistants may run actions that allow it** (D14). The assistant only asks, and
+   the person's press runs it. Recommended, and near the end, so it can be left out without
    touching the rest.
