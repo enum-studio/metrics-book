@@ -1732,6 +1732,9 @@ A data block's `title` is drawn by the page, round whatever draws the block
 (`apps/web/src/pages/content.tsx`), with the block's (?) beside it. A drawing
 that drew it itself would differ between our drawing and a project's script, and
 tiles a project drew lost it. A saved card does not repeat the name it already
-shows. The script host still names its frame and its CSV file by the title.
+shows. The script host still names its frame and its CSV file by the title: that
+is a name for a screen reader and a file, not a drawn heading. A drawing that
+gives nothing, such as an empty table on paper, gets no heading and no (?), and
+a title never makes its section count as filled.
 This stops being right if a kind needs its title inside its own drawing, such as
 a heading that is part of a printed sheet.

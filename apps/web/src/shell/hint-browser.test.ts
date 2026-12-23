@@ -17,6 +17,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import "/src/space/space.css";
   import "/src/pages/guide.css";
   import "/src/pages/blocks/breakdown/breakdown.css";
+  import "/src/pages/block-title.css";
   import { createElement as h, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { Hint } from "/src/shell/hint.tsx";

@@ -1,0 +1,114 @@
+/* A block's own title, which the page draws above whatever draws the block
+   (content.tsx). */
+
+/* A drawing that gives nothing, such as an empty table on paper, gets no
+   heading over it, nor its (?). What stands beside a drawing is no drawing. */
+.block-titled:not(
+    :has(
+      > :not(
+        .title-hinted,
+        [data-block-title],
+        [data-block-csv],
+        [data-reach-note],
+        .reach-corner,
+        [hidden],
+        dialog:not([open])
+      )
+    )
+  )
+  > :is([data-block-title], .title-hinted) {
+  display: none;
+}
+
+/* A look that joins the tiles draws the row's background as their hairlines.
+   The heading's text starts where a tile's label does. */
+:root[data-kpi-layout="joined"]
+  .dashboard-metrics
+  .block-titled
+  > :is([data-block-title], .title-hinted) {
+  padding: calc(var(--mb-density-pad) * 0.75);
+  background: var(--mb-surface);
+}
+
+/* A block's title, drawn by the page round whatever draws the block
+   (content.tsx), stands above it. */
+.block-titled > :is([data-block-title], .title-hinted) {
+  flex: 0 0 auto;
+  margin-block-end: calc(var(--mb-density-pad) - var(--mb-space-1));
+}
+
+/* The kit's joined look draws its frame round a row of tiles' own lines, so
+   under a heading the frame is the two's and the row inside is bare. */
+:root[data-kpi-layout="joined"] .block-titled:has(> .mb-kpi-row) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-surface);
+  box-shadow: var(--mb-shadow-card);
+}
+
+:root[data-kpi-layout="joined"]
+  .block-titled:has(> .mb-kpi-row)
+  > :is([data-block-title], .title-hinted) {
+  margin-block-end: 0;
+}
+
+/* Inside the joined frame the heading starts where the tiles' labels do,
+   not at the frame's edge, with the same room above and below it. On a
+   dashboard the row is display: contents, so there is no frame, and its own
+   rule (dashboard.css) pads the heading. */
+:root[data-kpi-layout="joined"]
+  .block-titled:has(> .mb-kpi-row):not(.dashboard-metrics .block-titled)
+  > :is([data-block-title], .title-hinted, .tiles-left-out) {
+  padding: calc(var(--mb-density-pad) * 0.75);
+}
+
+:root[data-kpi-layout="joined"] .block-titled > .mb-kpi-row {
+  overflow: visible;
+  border: 0;
+  border-radius: var(--radius-none);
+  background: none;
+  box-shadow: var(--shadow-none);
+}
+
+@media (prefers-contrast: more) {
+  .block-titled > :is([data-block-title], .title-hinted) {
+    --mb-ink-muted: var(--mb-ink-secondary);
+    --mb-border: var(--mb-input);
+  }
+
+  .block-titled:has(> .mb-kpi-row) {
+    --mb-ink-muted: var(--mb-ink-secondary);
+    --mb-border: var(--mb-input);
+  }
+}
+
+/* A block's own small heading, across the block. */
+[data-block-title] {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--mb-ink-muted);
+  font-family: var(--mb-font-labels);
+  font-size: var(--type-meta);
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: var(--mb-label-tracking);
+  text-transform: var(--mb-label-case);
+}
+
+/* With a (?) beside it, the line takes the row and the heading its words. */
+.title-hinted {
+  flex: 1 1 100%;
+}
+
+.title-hinted > [data-block-title] {
+  flex: 0 1 auto;
+}
+
+:root[data-kpi-layout="joined"]
+  .dashboard-metrics
+  :is(.title-hinted, .block-hint) {
+  background: var(--mb-surface);
+}
