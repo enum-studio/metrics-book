@@ -1315,8 +1315,8 @@ the order in which a dataset writes its joins.
 
 **Two measures that anfra would answer wrong beside each other do not go into one
 query.** A page's tiles, goals and the values in the guide read them in queries of
-their own. Any other query, from MCP, the CLI, a report, a table or a page's own
-script, is refused with `measures_not_together`, and the refusal lists the
+their own. Any other query, from MCP, the CLI, a report, a table, a
+profit and loss statement or a page's own script, is refused with `measures_not_together`, and the refusal lists the
 measures of each query to send instead. The rows behind a number are then listed
 without a count beside the number.
 

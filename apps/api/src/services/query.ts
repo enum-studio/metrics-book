@@ -1988,6 +1988,8 @@ function leafReader(
   ) => {
     const [operand, ...pipes] = split(tokens, start, end, "|");
     let inner = context;
+    /** `isArithmetic` of the operand: one scan, however many pipes ask. */
+    let arithmetic: boolean | undefined;
     for (const [from, to] of pipes.reverse()) {
       const name = tokens[from] ?? "";
       const close = closing(tokens, from + 1);
@@ -1999,7 +2001,7 @@ function leafReader(
       if (
         CONTEXT_CHANGES.has(name) &&
         operand &&
-        !isArithmetic(tokens, operand[0], operand[1])
+        !(arithmetic ??= isArithmetic(tokens, operand[0], operand[1]))
       )
         unreadJoins();
       const argumentRanges = split(tokens, from + 2, close, ",");
@@ -5728,12 +5730,13 @@ export const measuresApart = (
   const named = groups.map((group) => [
     ...new Set(group.map(calledBy(definition))),
   ]);
-  const fewest = named.reduce((a, b) => (b.length < a.length ? b : a));
   const all = [...new Set(named.flat())];
   const who =
-    all.length === 2
-      ? `${all.join(" and ")} cannot be shown together yet`
-      : `${fewest.slice(0, 3).join(", ")}${fewest.length > 3 ? " and others" : ""} cannot be shown together with the other numbers here yet`;
+    all.length === 1
+      ? `Two numbers called ${all.join("")} cannot be shown together yet`
+      : all.length === 2 && named.flat().length === 2
+        ? `${all.join(" and ")} cannot be shown together yet`
+        : `Not all of these numbers can be shown together yet: ${all.slice(0, 6).join(", ")}${all.length > 6 ? " and others" : ""}`;
   return new ServiceError(
     400,
     "measures_not_together",
@@ -5748,7 +5751,7 @@ export const measuresApart = (
   );
 };
 
-/** A measure no query answers right under this filter (shared-lists.ts). */
+/** A measure no query answers right here (shared-lists.ts). */
 const measureCountsTwoWays = (
   measure: string,
   definition: Pick<ShowDataset, "metrics">,
@@ -5756,14 +5759,14 @@ const measureCountsTwoWays = (
   new ServiceError(
     400,
     "measure_counts_two_ways",
-    `${calledBy(definition)(measure)} cannot be shown right under this filter or breakdown yet.`,
+    `${calledBy(definition)(measure)} cannot be shown right here yet.`,
     undefined,
     {
       field: "aql",
       value: clipped(measure),
       rule: LISTS_RULE,
       suggestion:
-        "Ask for the metrics it is built from, each in a query of its own, and combine them yourself, or leave out the filter or breakdown on what they count.",
+        "Ask for the metrics it is built from, each in a query of its own, and combine them yourself. Where a filter or breakdown of the query causes it, leaving that out helps too.",
     },
   );
 

@@ -570,6 +570,17 @@ it("names the numbers as a page's reader knows them", () => {
     "rent and spend cannot be shown",
   );
   // The same metric in two of a page's windows is one number to its reader.
+  const windows = [
+    ["a: rent | where(dates.day >= @2026-11-01)"],
+    ["b: rent | where(dates.day < @2026-11-01)"],
+  ];
+  expect(message(windows)).toContain(
+    "Two numbers called Rent cannot be shown together yet.",
+  );
+  // Rent and spend share a query here, so they are not said to clash.
+  expect(message([["a: rent", "s: spend"], windows[1] ?? []])).toContain(
+    "Not all of these numbers can be shown together yet: Rent, spend.",
+  );
   expect(
     message([
       ["a: spend", "b: sales"],
@@ -578,5 +589,7 @@ it("names the numbers as a page's reader knows them", () => {
         "d: rent | where(dates.day < @2026-11-01)",
       ],
     ]),
-  ).toContain("Rent cannot be shown together with the other numbers here yet.");
+  ).toContain(
+    "Not all of these numbers can be shown together yet: spend, sales, Rent.",
+  );
 });

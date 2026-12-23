@@ -6393,7 +6393,9 @@ still run on anfra's compiled SQL for every query it lets through or splits.
   steps and the characters scanned and used as keys, not time
   (`shared-lists.test.ts`).
 - **What a refusal says.** The caller's own measures, cut at 2,000 characters. It
-  names no join, no model from a definition and no row rule.
+  names no join, no model from a definition and no row rule. Its message calls a
+  metric by its label, except a hidden one. The dataset's description gives the
+  same label to who may read it.
 - **Residual.** Two measures that run together for one reader and are refused for
   another show that a row rule applies, and trying more pairs narrows down the
   model it is on. No rule value and no row shows.
