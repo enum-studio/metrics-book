@@ -610,6 +610,42 @@ def test_a_mart_whose_rows_differ_is_read_whole_once_and_the_others_again(
     ]
 
 
+def over_cap(copier: Copier, **script: Any) -> None:
+    copier.script(query_error="bytesBilledLimitExceeded", status=400, **script)
+
+
+def test_partitions_that_bigquery_cannot_read_alone_are_read_with_the_whole_mart(
+    copier: Copier,
+) -> None:
+    mart, readings = stale(copier)
+    over_cap(copier, failing_in_part=True)
+    copier.copy(mart.table(), **readings)
+    assert mart.served() == mart.held()
+    assert [" where " in run["queries"][0]["sql"] for run in copier.runs] == [
+        True,
+        False,
+    ]
+    assert copier.reserved == [LEAST, LEAST]
+    steps = [step for step in copier.context.steps if step["name"] == "marts_copy"]
+    assert steps[1]["detail"]["marts"]["fct_days"]["reason"] == (
+        "BigQuery would have read more than the changed partitions hold"
+    )
+
+
+def test_a_whole_mart_over_its_cap_is_refused_and_never_read_a_third_time(
+    copier: Copier,
+) -> None:
+    mart, readings = stale(copier)
+    over_cap(copier)
+    with pytest.raises(StepRefusal, match="query_over_cap"):
+        copier.copy(mart.table(), **readings)
+    assert len(copier.runs) == len(copier.reserved) == 2
+    copier.reserved.clear()
+    with pytest.raises(StepRefusal, match="query_over_cap"):
+        copier.copy(mart.table())
+    assert len(copier.reserved) == 1
+
+
 def test_the_second_read_and_the_first_fit_one_limit_or_it_is_not_started(
     copier: Copier,
 ) -> None:

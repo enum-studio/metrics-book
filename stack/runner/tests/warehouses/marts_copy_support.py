@@ -204,8 +204,10 @@ class StandIn:
             ]
         self.saw["events"].append(["submitted", mart])
         self.write()
-        if self.script.get("failing_mart", mart) == mart and (
-            reason := self.script.get("query_error")
+        if (
+            self.script.get("failing_mart", mart) == mart
+            and (" where " in sql or not self.script.get("failing_in_part"))
+            and (reason := self.script.get("query_error"))
         ):
             from google.api_core.exceptions import from_http_status
 

@@ -188,6 +188,8 @@ def test_deletion_requires_every_label_the_recorded_run_and_the_owner_alone(
     if ownership == "wrong_prefix":
         label_id = str(uuid.uuid4())
         assert run_schema(label_id) != dataset
+        # Known, so that its label alone is what keeps the dataset.
+        record_run(context, label_id)
     elif ownership == "same_prefix_other_uuid":
         label_id = str(uuid.UUID(int=uuid.UUID(run_id).int ^ 1))
         assert label_id != run_id and run_schema(label_id) == dataset

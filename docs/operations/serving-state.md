@@ -329,7 +329,7 @@ removed, no source was read, and what is published stays served.
 `lake/` folder), so a large project's marts are most of its disk. Every build
 starts by restoring the catalog from the served generation, so a catalog a step
 damaged costs nothing served; orphaned data files are deleted by that step. The
-dbt build, `lake_maintain` and `lake_prepare` stop with `build.disk_floor` when
+dbt build, `lake_maintain` and `lake_prepare` (`lake_restore` on BigQuery) stop with `build.disk_floor` when
 free space on any disk they write falls under `BUILD_DISK_FLOOR_BYTES`. Each load and
 build first removes what a stopped raw lake copy left (`docs/specs/2026-12-18-raw-lake.md`,
 D7), so a full disk that a copy caused needs nobody.
@@ -376,7 +376,8 @@ sources no longer hold would be gone.
 
 A run that passed can show a failed `marts_copy` step before one that passed. The copy
 of the changed partitions of a mart gave another number of rows, was dropped, and the
-mart was read whole. The second step says which. One such run needs nothing. If it is
+mart was read whole. Or BigQuery would have read more than the changed partitions
+hold. The second step says which mart and why. One such run needs nothing. If it is
 the same mart every run, look for what writes to the run's dataset.
 
 `{"full_refresh": true}` ends the first three. A person decides it: it builds **every**

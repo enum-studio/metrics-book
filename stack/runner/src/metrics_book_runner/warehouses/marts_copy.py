@@ -36,6 +36,7 @@ from metrics_book_runner.disk_floor import (
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import cloud_sql, lake
 from metrics_book_runner.warehouses.changed_partitions import (
+    OVER_ITS_PARTITIONS,
     ROWS_DIFFERED,
     Layout,
     Read,
@@ -71,6 +72,7 @@ LIMIT_SETTING = "warehouse.settings.max_copy_bytes_per_run"
 CAP_SETTING = "warehouse.settings.max_bytes_billed_per_query"
 DEADLINE_SETTING = "warehouse.settings.job_timeout_seconds"
 AGAIN = "Run the job again; the served marts did not change."
+QUERY_OVER_CAP = "query_over_cap"
 # The rule and the suggestion for each word the child may answer with, but
 # rows_differ, which has a code of its own.
 FAILURES: Mapping[str, tuple[str, str]] = {
@@ -97,7 +99,7 @@ FAILURES: Mapping[str, tuple[str, str]] = {
         "Each mart is a table of the run's dataset until it is copied",
         "Look for what deleted it, then run the job again.",
     ),
-    "query_over_cap": (
+    QUERY_OVER_CAP: (
         f"Reading one mart bills at most {CAP_SETTING}, and no more than BigQuery's "
         "own record of what is read",
         f"Raise {CAP_SETTING} in stack.yml or make the mart smaller if it is larger "
@@ -421,7 +423,8 @@ def copy_marts(
     takes bytes from the project's daily limit or refuses.
 
     When rows differ and each such mart was copied by its partitions, those marts are
-    read whole in a second step. There is never a third."""
+    read whole in a second step. So is every mart copied by its partitions when
+    BigQuery would read more for one than those hold. There is never a third."""
     cloud_sql.refuse_name(source.dataset)
     marts = {
         table.name: mart_plan(table, sorted_by.get(table.name, ())) for table in tables
@@ -481,12 +484,24 @@ def copy_marts(
             detail=step_detail(reads),
         )
 
-    differing = step(0)
+    reason = ROWS_DIFFERED
+    try:
+        differing = step(0)
+    except StepRefusal as error:
+        read = reads.get(error.refused.field)
+        over = (error.code, error.refused.value) == (codes.COPY_FAILED, QUERY_OVER_CAP)
+        if not over or read is None or read.whole is not None:
+            raise
+        reason = OVER_ITS_PARTITIONS
+        differing = [
+            name
+            for name, read in reads.items()
+            if read.whole is None and not read.nothing
+        ]
     if differing and all(reads[name].whole is None for name in differing):
         first = sum(read.logical_bytes for read in reads.values())
         again = {
-            name: Read(by_name[name].logical_bytes, whole=ROWS_DIFFERED)
-            for name in differing
+            name: Read(by_name[name].logical_bytes, whole=reason) for name in differing
         }
         warn_of_large_whole_marts(again)
         reads |= again

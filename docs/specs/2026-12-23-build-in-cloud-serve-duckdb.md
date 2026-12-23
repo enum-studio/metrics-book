@@ -329,6 +329,11 @@ The step checks every mart and names all that differ. The full read is a second
 second plan is reserved whole, and both plans together fit `max_copy_bytes_per_run`, or it
 does not start. There is no third. The first step is recorded as failed.
 
+A query may bill what was reserved for its mart and no more. If BigQuery refuses the
+query of changed partitions for that, every mart copied by its partitions is read in full
+in that same second step: the condition does not keep BigQuery to the partitions, and the
+next run would meet the same refusal.
+
 **In the lake**, a mart that is partitioned in BigQuery is partitioned by month, or by
 year when BigQuery's is by year. Every mart is sorted by its `sorted_by`, else by its
 partition column and `cluster_by`. A changed day then rewrites one month's file, and

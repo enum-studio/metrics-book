@@ -8542,9 +8542,10 @@ reads anywhere.
   partitions of a mart that is copied in part, and the whole of any other. Before a
   row is read they are reserved in the day's allowance, each mart that is read for at
   least the 10 MiB that BigQuery bills a query for, and its query may bill no more
-  than that. The two readings of the partitions' metadata are outside this limit: each
+  than was reserved for it. The two readings of the partitions' metadata are outside this limit: each
   may bill 100 MiB, and reserves it of the same allowance. When the rows of a mart copied in
-  part differ, a second step reads it whole, once. Its plan is reserved first, and
+  part differ, or BigQuery would read more than its changed partitions, a second step
+  reads it whole, once. Its plan is reserved first, and
   both plans fit the same limit. The manifest that names the marts is read only once
   no process that ran the project's code is left.
   Column names and types reach SQL only as quoted identifiers and through the
@@ -13695,8 +13696,8 @@ The worker stops a package's child once its folder passes
 Unset, the ceiling is half the scratch disk's free space above the floor when
 the package starts, at least 8 GiB. The floor, not the ceiling, is what keeps
 a hostile package from filling the disk.
-The same floor guards the dbt build, `lake_prepare` and `lake_maintain`, on
-the build volume and on `LAKE_URI`'s disk.
+The same floor guards the dbt build, `lake_prepare` (`lake_restore` on BigQuery) and
+`lake_maintain`, on the build volume and on `LAKE_URI`'s disk.
 
 What changed for an attacker: raw records now rest on the VM's disk while a
 package loads, as the DuckDB build file already does. They were in memory,

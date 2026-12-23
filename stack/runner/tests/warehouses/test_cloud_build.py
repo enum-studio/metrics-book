@@ -357,6 +357,15 @@ def test_a_lost_serving_volume_never_costs_the_old_rows(
     assert not kept & shop.cloud.runs()
 
 
+def test_a_run_that_is_refused_drops_nothing(shop: Shop, tmp_path: Path) -> None:
+    shop.cloud.source([(1, "ann")])
+    shop.run()
+    failed = shop.build()
+    lose_the_volumes(tmp_path)
+    shop.failed(WarehouseRefusal)
+    assert run_schema(failed.run_id) in shop.cloud.runs()
+
+
 def test_a_server_from_an_older_backup_drops_no_newer_run(
     shop: Shop, tmp_path: Path
 ) -> None:

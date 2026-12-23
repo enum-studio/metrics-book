@@ -362,6 +362,15 @@ def test_a_foreign_run_dataset_is_never_dropped(warehouse: RecordedWarehouse) ->
     assert warehouse.cloud.writes() == []
 
 
+def test_a_dataset_that_names_a_known_run_of_another_dataset_is_never_dropped(
+    warehouse: RecordedWarehouse,
+) -> None:
+    named, dataset = str(uuid.uuid4()), run_schema(str(uuid.uuid4()))
+    warehouse.cloud.add_dataset(dataset, run_labels(named), [OWNER])
+    assert warehouse.drop_run_datasets(()) == ()
+    assert warehouse.cloud.writes() == []
+
+
 def test_the_dataset_of_a_run_the_app_database_forgot_is_never_dropped(
     warehouse: RecordedWarehouse, caplog: pytest.LogCaptureFixture
 ) -> None:

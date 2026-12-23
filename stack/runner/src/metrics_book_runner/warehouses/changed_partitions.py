@@ -38,6 +38,7 @@ UNKNOWN_PARTITION = "it has a partition the core does not know"
 OUT_OF_RANGE_CHANGED = "rows with a date before 1960 or after 2159 changed"
 TOO_MANY_RANGES = f"it changed in more than {MAX_RANGES} separate ranges of dates"
 ROWS_DIFFERED = "its rows differed after its changed partitions were copied"
+OVER_ITS_PARTITIONS = "BigQuery would have read more than the changed partitions hold"
 
 type Range = tuple[datetime, datetime]
 
