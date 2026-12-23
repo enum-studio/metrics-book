@@ -12,6 +12,10 @@ that something waits for them. It also finishes multi-step actions, which were
 designed in [Calling outside APIs from an action](../decisions/connections.md)
 and never built.
 
+The frame around the pages, how a project draws its own navigation and what an own
+frontend can do are in [Every part of the screen has a contract and a
+template](2026-12-23-parts-and-templates.md). Both land on the same branch.
+
 Status: written for the maintainer's review, and changed after a general and a
 security review of the design. Nothing here is built.
 
@@ -224,7 +228,8 @@ decides through Cerbos and signs:
   the shell is showing. The api refuses when either has changed, so a tab left open
   cannot hand a new person's token to the last person's frame, or a token to an
   origin the project has left.
-- **Only a person's own browser session gets one.** A service account, an
+- **Only a person's own browser session gets one,** until step P4 of the parts spec
+  adds the frontends an app lists. A service account, an
   assistant, a visitor on an open demo and an administrator viewing as someone
   else get no token. The last three are refused on every `/api/v1/apps/` route; the
   app's own service account has the read, work and people routes alone. While viewing as someone the
@@ -555,7 +560,10 @@ the project's colours, for light and dark. An app links that one file. The hello
 carries the theme and the language, and the shell says when the theme changes. A
 project that changes its colours changes its apps with it.
 
-`/brand/app.css` and its fonts are public, as `/brand/*` is.
+`/brand/app.css` and its fonts are public, as `/brand/*` is. The fonts must answer
+another origin, which today they do not. How the kit and an app's own CSS live
+together, and what is never renamed, is in [the parts
+spec](2026-12-23-parts-and-templates.md) (D6).
 
 The frame fills the space beside the navigation. Below 1024 it takes the full
 width and the app's title sits in the top bar. `mb apps preview` takes pictures at
@@ -570,8 +578,8 @@ What a person may do on a screen and what an assistant may do for them are two
 decisions, so both are asked:
 
 - An action says `assistants: true`. Without it no MCP tool lists or runs it.
-- The person allows it when connecting, through a new scope, `actions:run`, that
-  is off by default. Service accounts and the project's own frontends cannot have it.
+- The person allows it when connecting, through a new scope, `actions:ask`, that
+  is off by default. A service account cannot have it.
 - Two tools: `list_actions`, and `run_action`, which never runs anything itself. The
   api stores the exact action, key and values, and the person finds it in their
   inbox. They see all of it, and their press runs that stored request, once, after a
@@ -720,7 +728,7 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 | **A2** | A1 | Waiting with `again`, results, files, steps, continue, the chain id, saved records, the row's columns | a migration, `services/actions.ts` | database constraint tests; masks on `reads`; continue takes a new grant and is refused after a call with no answer; nothing of it in a backup |
 | **A3** | A2 | The screens and `mb.sent`; an actions lane of its own | `apps/web` table drawer and HTML app bridge, `sync_worker.py` | web tests; an action is not queued behind a sync |
 | **B1** | | `apps/`, its checks, owners and policies; permissions in Access; the rule on `sensitive` ones | `schemas`, `checks`, `upgrade`, `access-roles.ts` | one case per refusal; an older project denies and does not fail; a `sensitive` right gained through a role, a team or a sign-in rule |
-| **B2** | B1 | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app, on another port either; a deployed stack refuses `--app`; a popup cannot move the shell in Chrome, Firefox and Safari |
+| **B2** | B1, P1 of the parts spec | The token, the frame, the bridge with `can`, `title`, `path`, `unsaved`, `notice`, `open`, `records` and `token`; `__Host-`; `/brand/app.css`; the development address | `auth`, `spa`, `http`, `apps/web/src/apps` | token vectors; an undeclared origin, a changed person, a moved frame and viewing as someone get nothing; no cookie of ours reaches the app, on another port either; a deployed stack refuses `--app`; a popup cannot move the shell in Chrome, Firefox and Safari |
 | **B3** | B2 | `@metrics-book/app`, the starter with a screen and a permission, `mb apps new`, `list`, `show`, `try`, `verify`, `preview` | `packages/app`, `examples/app-starter`, `commands/apps.py` | the starter passes `verify`; pictures at four sizes, light and dark |
 | **7** | A3, B3 | Operations and `mb.action`, with their own path to queue, take and follow a send; the starter gains one | a migration, both tracks | a forged, moved or repeated operation is refused, also after a restart; a role or attribute changed between click and send stops it |
 | **8** | B3 | Reads, `mb.read`, and lineage to the app | page planner, catalog | the same answer as a drawn table; masked unless declared; limits hold |
