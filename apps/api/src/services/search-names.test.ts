@@ -70,15 +70,17 @@ function search(
     allowed?: boolean;
     lost?: Error;
     who?: Principal;
-    before?: () => Promise<void>;
+    before?: (signal: AbortSignal | undefined) => Promise<void>;
   } = {},
 ) {
   const asked: string[] = [];
   const handed: Row[][] = [];
+  const signals: (AbortSignal | undefined)[] = [];
   const queryPageDataset = async (
     _: Principal,
     input: QueryInput,
     options: {
+      responseSignal?: AbortSignal;
       keepRows: (
         fields: string[],
         decided: { unmasked: string[]; masked: string[] } | null,
@@ -86,7 +88,8 @@ function search(
     },
   ) => {
     asked.push(input.aql);
-    await before();
+    signals.push(options.responseSignal);
+    await before(options.responseSignal);
     const reply = Object.entries(lists).find(([field]) =>
       input.aql.includes(field),
     )?.[1];
@@ -119,7 +122,8 @@ function search(
   return {
     asked,
     handed,
-    find: (query: string, limit = 10) =>
+    signals,
+    find: (query: string, limit = 10, signal?: AbortSignal) =>
       find(who, {
         query,
         visible: pages,
@@ -127,6 +131,7 @@ function search(
         valueNames: {},
         limit,
         requestId: "r1",
+        signal,
       }),
   };
 }
@@ -268,6 +273,7 @@ it("answers a refused list as one without the name, and tells of one it could no
     [refused(503), ["Partner"]],
     [refused(429), ["Partner"]],
     [refused(400, "demo_result_too_large"), ["Partner"]],
+    [refused(400, "engine_query_failed"), ["Partner"]],
     [
       Array.from({ length: NAMES_MAX }, (_, index) => [String(index), "Palm"]),
       ["Partner"],
@@ -348,6 +354,42 @@ it("asks a visitor's lists one after the other and starts none past the demo's d
   } finally {
     clock.mockRestore();
   }
+});
+
+it("stops a visitor's lists when they leave, and lets a signed-in reader's run on", async () => {
+  const lists = {
+    "partners.partner": [["AE:1", "Palm"]],
+    "venues.venue": [["V1", "Palm Beach"]],
+  };
+  const visitor = { ...reader, kind: "anonymous" } as const;
+  const gone = new AbortController();
+  const left = search(lists, undefined, undefined, {
+    who: visitor,
+    before: (signal) => {
+      gone.abort();
+      // As the engine's client ends a call: with the signal's own error.
+      signal?.throwIfAborted();
+      return Promise.resolve();
+    },
+  });
+  expect(await left.find("palm", 10, gone.signal)).toEqual({
+    anchors: [],
+    truncated: false,
+    unsearched: ["Partner", "Venue"],
+  });
+  expect(left.asked).toHaveLength(1);
+
+  // A list that has answered holds nothing until the request ends.
+  const stayed = search(lists, undefined, undefined, { who: visitor });
+  const open = new AbortController();
+  expect((await stayed.find("palm", 10, open.signal)).anchors).toHaveLength(2);
+  expect(stayed.signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+
+  // The app drops a search at every letter: the next one finds the names read.
+  const signedIn = search(lists);
+  const typed = AbortSignal.abort();
+  expect((await signedIn.find("palm", 10, typed)).anchors).toHaveLength(2);
+  expect(signedIn.signals).toEqual([undefined, undefined]);
 });
 
 it("refuses the search where a list's audit row was lost, whatever the list answered", async () => {

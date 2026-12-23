@@ -161,6 +161,8 @@ type Row = {
   run: () => void;
 };
 type Group = { title: string; rows: Row[] };
+/** The menu's rows, and the kinds of entity this search did not look through. */
+type Found = { groups: Group[]; unsearched: string[] };
 
 /** The metrics the app's search finds for `q`: by name, alias and meaning. */
 export const metricSearch = (q: string) =>
@@ -239,7 +241,7 @@ export function CommandMenu({
   );
 }
 
-function useRows(query: string, close: () => void): Group[] {
+function useRows(query: string, close: () => void): Found {
   const navigate = useNavigate();
   const ui = useUi();
   const on = (section: Section) => sectionOn(ui, section);
@@ -447,20 +449,22 @@ function useRows(query: string, close: () => void): Group[] {
   ];
 
   if (words.length === 0)
-    return [
-      { title: "Go to", rows: goTo },
-      { title: "Actions", rows: actions },
-    ];
+    return {
+      groups: [
+        { title: "Go to", rows: goTo },
+        { title: "Actions", rows: actions },
+      ],
+      unsearched: [],
+    };
 
   const labels = new Map(
     (tree?.domains ?? []).flatMap((domain) =>
       domain.metrics.map((metric) => [metric.name, metric.label] as const),
     ),
   );
-  const hits =
-    searched === query.trim() && kinds !== ""
-      ? (found.data?.anchors ?? [])
-      : [];
+  const answer =
+    searched === query.trim() && kinds !== "" ? found.data : undefined;
+  const hits = answer?.anchors ?? [];
   const nameRows: Row[] = hits
     .filter((hit) => hit.kind === "entity")
     .map((hit) => ({
@@ -500,7 +504,7 @@ function useRows(query: string, close: () => void): Group[] {
       };
     });
   const trimmed = query.trim();
-  return [
+  const groups: Group[] = [
     { title: "By name", rows: nameRows },
     {
       title: "Pages",
@@ -530,6 +534,7 @@ function useRows(query: string, close: () => void): Group[] {
         : [],
     },
   ].filter((group) => group.rows.length > 0);
+  return { groups, unsearched: answer?.unsearched ?? [] };
 }
 
 function MenuBody({ close }: { close: () => void }) {
@@ -537,7 +542,7 @@ function MenuBody({ close }: { close: () => void }) {
   // The row the reader moved to, by its id: rows that arrive later, above it,
   // never change what Enter opens. Null is the first row.
   const [active, setActive] = useState<string | null>(null);
-  const groups = useRows(query, close);
+  const { groups, unsearched } = useRows(query, close);
   const rows = groups.flatMap((group) => group.rows);
   const list = useId();
   const optionId = (index: number) => `${list}-option-${String(index)}`;
@@ -685,6 +690,11 @@ function MenuBody({ close }: { close: () => void }) {
           </div>
         ))}
       </div>
+      {unsearched.length > 0 && (
+        <p className="command-note">
+          Not searched by name: {unsearched.join(", ")}.
+        </p>
+      )}
       <div className="command-foot" aria-hidden="true">
         <span>
           <kbd className="kbd">↑</kbd>
