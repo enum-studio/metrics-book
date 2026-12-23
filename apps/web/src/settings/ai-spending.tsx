@@ -1,5 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type Ref, type SubmitEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type Dispatch,
+  type Ref,
+  type SetStateAction,
+  type SubmitEvent,
+} from "react";
 import { flushSync } from "react-dom";
 import { ConfirmButton, Page, Refused } from "../admin/ui";
 import { api, ApiError, read } from "../api/client";
@@ -342,7 +350,7 @@ function PersonForm({
   onSave,
 }: {
   own: Own;
-  setOwn: (own: Own) => void;
+  setOwn: Dispatch<SetStateAction<Own>>;
   amountRef: Ref<HTMLInputElement>;
   onSave: Save;
 }) {
@@ -362,7 +370,8 @@ function PersonForm({
     save.run(
       { people: [{ email: email.trim(), month_micro_usd: amount }] },
       () => {
-        setOwn(NOBODY);
+        // Not where another person was picked while this one saved.
+        setOwn((now) => (now.email === email ? NOBODY : now));
       },
     );
   }
@@ -438,6 +447,8 @@ export function AiSpendingView({
   const { project, people, person_month: everyone } = spending;
   const [own, setOwn] = useState(NOBODY);
   const amount = useRef<HTMLInputElement>(null);
+  /** Counts the rows picked: the form starts over for each, with no old "Saved". */
+  const [picked, setPicked] = useState(0);
   const removal = useSave(onSave);
   return (
     <div className="resource-settings ai-spending">
@@ -537,6 +548,7 @@ export function AiSpendingView({
                         onClick={() => {
                           // Rendered at once, so that the field can take focus.
                           flushSync(() => {
+                            setPicked((count) => count + 1);
                             setOwn({
                               email: person.email,
                               value: typedOf(limit),
@@ -580,6 +592,7 @@ export function AiSpendingView({
           </p>
         </header>
         <PersonForm
+          key={picked}
           own={own}
           setOwn={setOwn}
           amountRef={amount}

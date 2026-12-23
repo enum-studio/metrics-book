@@ -229,6 +229,18 @@ it("fills the form from a person's row, and puts them back", async () => {
   ]);
 });
 
+it("drops the last save's word when another row is picked", async () => {
+  fill("Their email", "sam@example.com");
+  fill("Their monthly limit", "1");
+  await press("Set their limit");
+  const form = () => input("Their email").closest("form");
+  expect(form()?.textContent).toContain("Saved.");
+  await press("Change limit");
+  expect(form()?.textContent).not.toContain("Saved.");
+  expect(input("Their email").value).toBe("alex@example.com");
+  expect(document.activeElement).toBe(input("Their monthly limit"));
+});
+
 it("says who has used up their own month", () => {
   draw({
     ...SPENDING,
