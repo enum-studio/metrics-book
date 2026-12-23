@@ -11,6 +11,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - Run `mb check` with this version before you deploy. In a project that tags a column it now refuses a source column that a model reads and no YAML declares (`policy_tags.source_column_undeclared`). Declare the column, with a policy tag when it points to a person.
 
+**Security**
+
+- A model's row preview, its column profile and the details of its dbt tests now follow a policy tag that is written on a dimension and not on the column it reads, as queries already did. Before, a reader without the tag saw the column's values there. A tag declared on the column was always followed. `mb check` now names each dimension whose tag its column does not declare (`policy_tags.unplaced_dimension`, a warning): declare the tag on the column too, then run `mb tags apply TAG COLUMN --downstream`.
+
 **Changed**
 
 - `mb check` names each source column a model reads that no YAML declares. Such a column can carry no policy tag, so a model that showed it under a new name would show its values in full. A read through `select *`, in a filter or in a join counts too.

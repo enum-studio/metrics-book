@@ -150,6 +150,28 @@ async function column(
   );
 }
 
+/**
+ * A dimension over the column that carries its own `policy:` tags, which the
+ * column's YAML does not declare, as the catalog sync writes one.
+ */
+async function dimensionOver(
+  model: string,
+  name: string,
+  attrs: Record<string, unknown>,
+) {
+  const id = `dimension:exits_${model}.${name}`;
+  await fixture.db.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1, 'dimension', 'semantic', $2, $3::jsonb, $4)`,
+    [id, name, JSON.stringify(attrs), [fixture.sales, fixture.eu]],
+  );
+  await fixture.db.query(
+    `insert into catalog_edge (child_id, parent_id, level, edge_type)
+     values ($1, $2, 'column', 'reads')`,
+    [id, `dbt_column:${model}.${name}`],
+  );
+}
+
 const EMAIL = "alice@example.com";
 const SALARY = "52340";
 
@@ -438,6 +460,35 @@ describe("model preview", () => {
     ]);
   });
 
+  it("follows a tag only the dimension over the column carries", async () => {
+    await tagColumns();
+    await column(seed.model, "email", { data_type: "text" });
+    await column(seed.model, "vault", { data_type: "text" });
+    await column(seed.model, "note", { data_type: "text" });
+    await dimensionOver(seed.model, "email", { policy_tags: ["pii"] });
+    await dimensionOver(seed.model, "vault", { policy_tags: ["vault"] });
+    await dimensionOver(seed.model, "note", {
+      policy_tags: ["pii"],
+      policy_tags_unfit: ["pii"],
+    });
+    await dimensionOver(seed.model, "id", {});
+    await publish();
+    const answer = await previews().get(viewer(), seed.model, requestId());
+
+    expect(answer.columns).toEqual(["id", "email", "salary"]);
+    expect(answer.rows[0]).toEqual([1, hash(EMAIL), "52000"]);
+    expect(answer.masked_fields).toEqual([
+      { field: "email", tag: "pii", mask: "sha256" },
+      { field: "salary", tag: "salary", mask: "round" },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain(EMAIL);
+    // Whoever may unmask the tag sees the column as before.
+    const reader = await previews().get(piiReader(), seed.model, requestId());
+    expect(reader.rows[0]).toEqual([1, EMAIL, "52000", "private note"]);
+    const everything = await previews().get(admin(), seed.model, requestId());
+    expect(everything.columns).toEqual(COLUMNS);
+  });
+
   it("shows an admin every column in the clear", async () => {
     await tagColumns();
     await publish();
@@ -613,6 +664,32 @@ describe("model profile", () => {
     ]);
   });
 
+  it("follows a tag only the dimension over the column carries", async () => {
+    await tagColumns();
+    await column(seed.model, "email", {
+      data_type: "text",
+      profile_role: "category",
+      profile_categories: ["alice.example"],
+    });
+    await dimensionOver(seed.model, "email", { policy_tags: ["pii"] });
+    await profile(await publish());
+    const email = async (reader: ReturnType<typeof who>) =>
+      (
+        await profiles().get(reader, seed.model, requestId())
+      ).profile?.columns.find((entry) => entry.name === "email");
+
+    expect(await email(viewer())).toEqual({
+      name: "email",
+      null_count: 0,
+      non_null_count: 20,
+      distinct_count: 2,
+      statistics_suppressed: true,
+    });
+    expect((await email(piiReader()))?.category_frequencies?.buckets).toEqual([
+      { label: "alice.example", count: 12 },
+    ]);
+  });
+
   it("shows full statistics for a column whose every tag the reader may unmask", async () => {
     await tagColumns();
     await profile(await publish());
@@ -731,6 +808,21 @@ describe("dbt test details", () => {
       answer.tests.find((entry) => entry.column === "id")?.latest?.status,
     ).toBe("pass");
     expect(await masking(request)).toEqual([{ unmasked: [], masked: ["pii"] }]);
+  });
+
+  it("follows a tag only the dimension over the column carries", async () => {
+    await declare("pii", "sha256");
+    await column(seed.model, "email", {});
+    await dimensionOver(seed.model, "email", { policy_tags: ["pii"] });
+    await results();
+    const { answer, found } = await emailTest(viewer());
+
+    expect(found).toMatchObject({
+      latest: { status: "fail", failures: null, message: null },
+      arguments: null,
+    });
+    expect(JSON.stringify(answer)).not.toContain("Got 3 results");
+    expect((await emailTest(piiReader())).found?.latest?.failures).toBe(3);
   });
 
   it("shows the details to a reader who may unmask every tag on the column", async () => {

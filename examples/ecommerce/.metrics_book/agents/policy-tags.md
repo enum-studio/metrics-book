@@ -78,8 +78,9 @@ private detail in either.
   (`policy_tags.declassify_unchanged`). An AML
   dimension or measure adds a tag with `@tag('policy:<tag>')` and never drops
   one. Declare the tag on the column a dimension shows too: a tag on the
-  dimension alone leaves the column clear under its own name
-  (`policy_tags.unplaced_dimension`). `mb tags candidates <tag> --json` gives hints to review, never tags to
+  dimension alone guards no other column that holds the value, and unless a model
+  writes the dimension with `#SOURCE.` or without a definition it leaves the column
+  clear under its own name (`policy_tags.unplaced_dimension`, a warning). `mb tags candidates <tag> --json` gives hints to review, never tags to
   apply unread.
 - A tag's `mask` is `sha256`, `sha256_number`, `null`, `constant`, `deny`,
   `last4`, `year` or `{round: {step: 10000}}`. `sha256_number` and `round`

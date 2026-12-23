@@ -7,6 +7,7 @@ import {
 } from "../access/policy-tags.js";
 import type { QueryColumn } from "../semantic/types.js";
 import type { CatalogNames } from "./catalog-names.js";
+import { carried } from "./column-tags-sql.js";
 import type { Queryable } from "./freshness.js";
 import {
   type Mask,
@@ -51,7 +52,7 @@ export type ColumnNode = {
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
+    ? [...new Set(value.filter((item) => typeof item === "string"))]
     : [];
 
 /**
@@ -88,7 +89,8 @@ export function columnNode(
 }
 
 /**
- * The nodes of a model's columns, by column name. A column with no node is
+ * The nodes of a model's columns, by column name, each with the tags of the
+ * dimensions that read it beside its own (column-tags-sql.ts). A column with no node is
  * absent, unless the served run's lineage step flags it: the flags come from
  * that step's table (lineage-flags.ts), never the catalog's copy, so a column
  * flagged in a generation the catalog has not caught up with is withheld and
@@ -103,7 +105,10 @@ export async function readColumnNodes(
 ): Promise<Map<string, ColumnNode>> {
   const columnKind = kind === "dbt_model" ? "dbt_column" : "raw_column";
   const { rows } = await db.query<{ name: string; attrs: unknown }>(
-    "select name, attrs from catalog_node where kind=$1 and id=any($2::text[])",
+    `select name, attrs || jsonb_build_object(
+              'policy_tags', ${carried("policy_tags")},
+              'policy_tags_unfit', ${carried("policy_tags_unfit")}) as attrs
+       from catalog_node where kind=$1 and id=any($2::text[])`,
     [columnKind, columns.map((column) => `${columnKind}:${model}.${column}`)],
   );
   const flagged = new Map(

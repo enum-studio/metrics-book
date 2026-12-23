@@ -2,6 +2,7 @@
 value, the rule and a suggestion, and declassifications are listed."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -753,6 +754,11 @@ Model fct_notes {{
 }}
 """
 
+# The definition of customer_email: without it, it reads the column of its name.
+BOUND_EMAIL = re.compile(
+    r"^    definition: .*#SOURCE\.customer_email.*\n", re.MULTILINE
+)
+
 
 def notes_project(
     tmp_path: Path, meta: str = "{ policy_tags: [pii] }", own: str = ""
@@ -831,6 +837,27 @@ def test_a_dimensions_own_tag_that_sits_on_no_column_warns(
     assert warning["value"] == "fct_notes.channel_key"
     assert "pii" in str(warning["what"])
     assert "on fct_notes.channel." in str(warning["suggestion"])
+
+
+@pytest.mark.parametrize("bare", [False, True])
+def test_a_dimensions_own_tag_its_column_does_not_declare_warns(
+    tmp_path: Path, bare: bool
+) -> None:
+    # The own tag sits on customer_email, over a column that declares none.
+    root = notes_project(tmp_path, meta="{}", own="  @tag('policy:pii')")
+    if bare:
+        aml = root / "semantic/models/fct_notes.model.aml"
+        written = aml.read_text()
+        aml.write_text(BOUND_EMAIL.sub("", written))
+        assert aml.read_text() != written
+
+    (warning,) = by_code(root)[codes.POLICY_TAGS_UNPLACED_DIMENSION]
+
+    assert warning["severity"] == "warning"
+    assert warning["value"] == "fct_notes.customer_email"
+    assert "on fct_notes.customer_email." in str(warning["suggestion"])
+    # A query already follows the tag to that column, so it is not called open.
+    assert "can still read" not in str(warning["rule"])
 
 
 def test_a_dimensions_tag_on_its_column_does_not_warn(tmp_path: Path) -> None:

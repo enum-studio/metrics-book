@@ -695,16 +695,17 @@ def _unplaced_dimensions(
     blocks: Iterable[AmlBlock],
     fields: TaggedFields,
 ) -> Iterator[Finding]:
-    """Warns on each dimension whose own `policy:` tag the catalog sync can
-    put on no column: one a dataset declares, or one a model writes without a
-    `#SOURCE.` reference, over columns that do not declare the tag themselves."""
+    """Warns on each dimension whose own `policy:` tag no column it reads
+    declares. The API follows a tag to the column of a model's dimension that
+    names it with `#SOURCE.` or writes no definition, but the lineage check
+    reads the YAML alone, so it guards no other column that holds the value."""
     for block in blocks:
         for field in block.fields:
-            if field.kind != "dimension" or (
-                block.kind == "model"
-                and (field.definition is None or SOURCE_COLUMN.search(field.definition))
-            ):
+            if field.kind != "dimension":
                 continue
+            bound = block.kind == "model" and (
+                field.definition is None or SOURCE_COLUMN.search(field.definition)
+            )
             tags = {tag for tag in aml_tags(field.tags) if tag in names}
             if not tags:
                 continue
@@ -728,11 +729,18 @@ def _unplaced_dimensions(
                 f"{listed}, which no column it reads declares",
                 f"{file}:{dimension}",
                 dimension,
-                "A tag masks columns. The API puts this one on the columns "
-                "anfra compiles the dimension to, only for a query that names "
-                "it: a reader the tag is masked for can still read and filter "
-                "those columns by their own names. "
-                "A warning: it does not fail the check.",
+                (
+                    "A tag masks columns. The API follows this one to the column "
+                    "the dimension reads, and to no other model that holds the "
+                    "value. The column's YAML does not declare it, so mb check "
+                    "cannot tell which other columns need it. "
+                    if bound
+                    else "A tag masks columns. The API puts this one on the columns "
+                    "anfra compiles the dimension to, only for a query that names "
+                    "it: a reader the tag is masked for can still read and filter "
+                    "those columns by their own names. "
+                )
+                + "A warning: it does not fail the check.",
                 f"Declare meta: {{ policy_tags: [{listed}] }} on "
                 + (
                     ", ".join(sorted(columns))

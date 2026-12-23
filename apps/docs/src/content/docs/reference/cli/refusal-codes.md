@@ -983,10 +983,12 @@ reader the tag is masked for sees the value masked as a query shows it, and a
 or to keep it when masked narrows are what you want.
 
 `policy_tags.unplaced_dimension`, a warning that never fails the check: field
-`<file>:<model>.<dimension>`, value the dimension. A dimension a dataset
-declares, or one a model writes without a `#SOURCE.` reference, carries a
-`policy:` tag that no column it reads declares, so the tag sits on no column.
-The suggestion is to declare the tag on the column behind it.
+`<file>:<model>.<dimension>`, value the dimension. A dimension carries a
+`policy:` tag that no column it reads declares. Where a model writes it with
+`#SOURCE.` or without a definition, the tag still holds on that one column, but
+`mb check` cannot tell which other columns hold the value. Any other dimension's
+tag holds only in a query that names the dimension. The suggestion is to declare
+the tag on the column behind it.
 
 `policy_tags.new_locks_held`: field `<model>.<column>`, value the tags. A chain
 stopped before publish, because publishing would lock a column that fields,
@@ -1377,6 +1379,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   length is a warning: a run shows it shortened.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
+- 2026-12-23: `policy_tags.unplaced_dimension` also warns about a dimension with
+  a `#SOURCE.` reference or without a definition, when its column does not
+  declare the tag.
 - 2026-12-21: `lake.catalog_missing` added. A raw lake's data files are there and
   its catalog is not. Loads and builds stop, nothing is removed, and no source is
   read from its start.
