@@ -312,7 +312,6 @@ export const BLOCK_SEARCH_SQL = `with asked as (
 ), rare as (
   select word, ln(1 + ((select count(*) from blocks) - count(*) + 0.5) / (count(*) + 0.5)) as value
     from held group by word
-)
 ), ranked as (
   select n, sum(weight * value) as score from held join rare using (word) group by n
 )

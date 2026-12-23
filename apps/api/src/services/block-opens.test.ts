@@ -1,8 +1,10 @@
+import { parse } from "libpg-query";
 import { describe, expect, it } from "vitest";
 import { asks, blockPage } from "../../test/search-block-pages.js";
 import { openingAsks, opensOf } from "./block-opens.js";
 import { blockMarkdown } from "./page-markdown-words.js";
 import { visibleSections } from "./pages.js";
+import { BLOCK_SEARCH_SQL } from "./search-blocks.js";
 
 const metric = (ref: string) => {
   const [dataset = "", name = ""] = ref.split(".");
@@ -80,4 +82,9 @@ describe("a question's press", () => {
       undefined,
     );
   });
+});
+
+// Parsed by Postgres's own parser, so a broken statement shows without one.
+it("finds blocks with one statement that parses", async () => {
+  expect((await parse(BLOCK_SEARCH_SQL)).stmts).toHaveLength(1);
 });
