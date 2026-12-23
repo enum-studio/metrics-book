@@ -80,6 +80,9 @@ refuse both keys.
 
 Write what a colleague would type rather than the metric's name, only what the block answers as it opens or after one of its own buttons, and no figure. Another word for a metric or a value, such as Facebook for Meta, belongs in the definition. Leave `title` out where the section's title already names the block. An agent may draft a block's questions for a person to review, and never makes up a `decision` or an `action`.
 
+`get_page` and the Markdown export head each block with its `title` and list
+what its `about:` says under it, so an agent knows what each part is for.
+
 Nothing is required by default, and a project without these keys still passes. `mb check` warns about:
 
 | Code | When |
