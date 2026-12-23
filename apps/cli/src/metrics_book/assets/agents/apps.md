@@ -6,13 +6,14 @@ Read it before you add or change a file in `apps/`, or list an app in `shell.yml
 `mb help apps` has every key, with an example. What is easy to get wrong:
 
 - This version opens an app's screens in the sidebar, gives its page a token, its
-  declared reads, the listed record types and the listed pages, and shows the columns
+  declared reads, the listed record types, actions and pages, sends an action to the
+  operation it targets, and shows the columns
   of `provides` in a page's table or tiles and its `views` as `app` blocks
   (`mb help mixing`), and loads its `feeds` each hour. It takes the `work` that waits
   for its people from the app's server, lists, counts and messages it, and answers the
   server who holds a permission.
-  It checks every other contract, such as `actions`,
-  and does not run it: `mb apps show <name>` marks those "not served yet".
+  It checks every other contract and does not run it: `mb apps show <name>` marks
+  those "not served yet".
   Do not tell a person that an app works because `mb check` passes: only
   `mb apps verify <name>` asks the app.
   `mb apps try <name>` sends one of its operations to the app on this machine,
