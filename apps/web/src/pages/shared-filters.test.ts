@@ -397,6 +397,63 @@ describe("each tab's own copy", () => {
     expect(readShared("bob", b)).toEqual({ customer: ["Havn"] });
   });
 
+  it("counts no tab's copy once the browser's store was wiped after a sign-out", () => {
+    const { last, a, b } = tabs();
+    writeShared({ customer: ["Acme"] }, "bob", b);
+    // A copy stored where no clearing could be: nothing vouches for it.
+    b.tab.removeItem(SHARED_CLEARED_KEY);
+    clearShared(a);
+    last.kept.clear();
+    expect(sharedText(b)).toBeNull();
+    expect(readShared("bob", b)).toEqual({});
+  });
+
+  it("counts no tab's copy after a sign-out that found the browser's store full", () => {
+    const { last, a, b } = tabs();
+    writeShared({ customer: ["Acme"] }, "bob", b);
+    const full = {
+      ...last,
+      setItem: () => {
+        throw new DOMException("Full", "QuotaExceededError");
+      },
+    };
+    clearShared({ tab: a.tab, last: full });
+    expect(sharedText(b)).toBeNull();
+    expect(readShared("bob", { tab: b.tab, last: full })).toEqual({});
+    expect(readShared("bob", b)).toEqual({});
+  });
+
+  it("does not take what it reads or writes for current when a clearing comes in between", () => {
+    const { last, a, b } = tabs();
+    /** A store that is cleared from the other tab right after `method` on the filters. */
+    const crossed = (store: ReturnType<typeof memory>, method: string) => {
+      let left = 1;
+      const then = () => {
+        if (left-- > 0) clearShared(a);
+      };
+      return {
+        ...store,
+        getItem: (key: string) => {
+          const value = store.getItem(key);
+          if (method === "read" && key === SHARED_FILTERS_KEY) then();
+          return value;
+        },
+        setItem: (key: string, value: string) => {
+          store.setItem(key, value);
+          if (method === "write" && key === SHARED_FILTERS_KEY) then();
+        },
+      };
+    };
+    writeShared({ customer: ["Acme"] }, "bob", a);
+    readShared("bob", { tab: b.tab, last: crossed(last, "read") });
+    expect(readShared("bob", b)).toEqual({});
+    writeShared({ customer: ["Acme"] }, "bob", {
+      tab: crossed(b.tab, "write"),
+      last,
+    });
+    expect(readShared("bob", b)).toEqual({});
+  });
+
   it("takes the choice made since the clearing in a tab that has not looked since", () => {
     const { a, b } = tabs();
     writeShared({ customer: ["Acme"] }, "bob", b);

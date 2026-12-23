@@ -517,7 +517,9 @@ file and grants no read or write operation.
   Sign-out and the start or end of a view remove the entry in `localStorage` and
   that of the tab they happen in, and end every other tab's: they put a new
   random marker in `localStorage` (`mb-shared-cleared`), and a tab's entry
-  counts only beside the marker it was stored with. So an entry in a sleeping,
+  counts only beside the marker it was stored with. Where either is missing, as
+  after `localStorage` was wiped or had no room for a new one, the entry counts
+  for nothing. So an entry in a sleeping,
   duplicated or restored tab is never read after them, though its text stays
   in that tab's `sessionStorage` until the tab next opens a page with filters
   or is closed. An open page's read can start from the
