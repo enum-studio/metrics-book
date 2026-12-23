@@ -461,8 +461,9 @@ export function createMetricValuesService(deps: {
           value:
             of.get(bucket)?.value ?? (member && rollup === "sum" ? "0" : null),
           partial:
+            // A window of days can begin inside its first week or month.
             (!inMonths &&
-              grain === "month" &&
+              grain !== "day" &&
               bucket === buckets[0] &&
               start !== bucket) ||
             (bucket === current &&

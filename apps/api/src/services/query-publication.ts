@@ -113,8 +113,8 @@ export async function waitForPublication(
           [id, owner.kind, owner.id],
         );
         if (failed.rows[0]?.interrupted) throw interrupted();
-        // The publishing transaction already locked its row. Its commit or rollback decides.
-        throw preparing();
+        // Its writer or another reader holds the row at this moment. Whichever
+        // it is, its commit or rollback decides, so this reader looks again.
       }
       if (performance.now() >= until) throw preparing();
       await delay(pause, undefined, { signal });

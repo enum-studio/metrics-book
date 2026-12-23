@@ -826,6 +826,7 @@ class BigQueryWarehouse(PruningWarehouse):
         manifest: Mapping[str, object] | None = None,
         export_models: Collection[str],
         tables_later: bool = False,  # Only duckdb serves tables.
+        replace_served: bool = False,  # And only duckdb builds part of a project.
     ) -> None:
         # No export is read on this warehouse, so export_models is ignored.
         require_export_models(export_models)

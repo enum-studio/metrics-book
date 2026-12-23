@@ -999,10 +999,16 @@ export function unfinishedWords(
 ): string | null {
   const unfinished = unfinishedStep(step, grain, filters);
   if (unfinished === null) return null;
-  if (unfinished === "running") return "to date";
+  return unfinished === "running"
+    ? "to date"
+    : heldDays(step, grain, filters.range);
+}
+
+/** How many of a step's days a range holds: "(4 of 7 days)". */
+export function heldDays(step: string, grain: TrendGrain, range: Range) {
   const days = ({ start, end }: Range) =>
     Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1;
-  const held = days(pointDays(step, { grain, range: filters.range }));
+  const held = days(pointDays(step, { grain, range }));
   const whole = days(
     pointDays(step, {
       grain,

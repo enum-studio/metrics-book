@@ -3535,6 +3535,9 @@
                       "type": "string"
                     },
                     "type": "array"
+                  },
+                  "waits_for_run": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3545,7 +3548,8 @@
                   "scale",
                   "owners_from",
                   "can_set",
-                  "owner_closed"
+                  "owner_closed",
+                  "waits_for_run"
                 ],
                 "type": "object"
               },
@@ -6850,7 +6854,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.35"
+    "version": "0.5.36"
   },
   "openapi": "3.1.0",
   "paths": {

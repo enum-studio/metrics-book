@@ -11,6 +11,7 @@ import {
   type FormatStatus,
 } from "./number-format.js";
 import { dateTimeFormat, numberFormat } from "./intl.js";
+import { heldDays } from "./page-filters.js";
 
 export { dateTimeFormat, numberFormat } from "./intl.js";
 export { namedReferences, sentence, spelled } from "./references.js";
@@ -928,7 +929,7 @@ export function valuesOption(
           ? null
           : relativeChange(first ?? null, second ?? null);
         return [
-          `${point === undefined ? "" : fullDate(point.start, answer.grain)}${point?.partial === true ? " (so far)" : ""}`,
+          `${point === undefined ? "" : fullDate(point.start, answer.grain)}${point?.partial !== true ? "" : point.start.slice(0, 10) < answer.from && index < current.points.length - 1 ? ` ${heldDays(point.start, answer.grain, { start: answer.from, end: answer.to })}` : " (so far)"}`,
           ...shown.map(
             (item) =>
               `${opts.tooltipMode === "richText" ? (item.seriesName ?? "") : escaped(item.seriesName ?? "")}: ${formatValue(lines[item.seriesIndex ?? -1]?.series.points[item.dataIndex]?.value ?? value(item), answer.format ?? null, opts.brand)}`,
