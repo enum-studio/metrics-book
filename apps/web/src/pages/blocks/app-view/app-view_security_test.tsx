@@ -1,0 +1,404 @@
+/**
+ * A view of an app as a block (D17): a frame on the app's origin with less than
+ * the app's own screen has. It gets a token for that one view and hears of its
+ * own permission alone, and it reads nothing of the project.
+ */
+import { act } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "../../../api/client";
+import { hearReader } from "../../../api/reader";
+import { CONTRACT } from "../../../apps/bridge";
+import { SILENT_AFTER_MS } from "../../../apps/frame";
+import { pageQuery } from "../../data";
+import { close, openAt, PAGE } from "../../test-open";
+
+const ORIGIN = "https://purchasing.example.com";
+const VIEW = {
+  app: "purchasing",
+  view: "order_timeline",
+  label: "Purchasing",
+  origin: ORIGIN,
+  path: "/views/timeline",
+  contract: "trial-1",
+  permission: "see_orders",
+  permission_label: "See purchase orders",
+  links: ["products/overview"],
+};
+const NAME = "purchasing.order_timeline";
+const LIVE = { live_views: { [NAME]: VIEW } };
+
+const stop: (() => void)[] = [];
+beforeEach(() => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: false },
+  });
+});
+afterEach(() => {
+  for (const each of stop.splice(0)) each();
+  close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  Reflect.deleteProperty(navigator, "userActivation");
+});
+
+const pageWith = (live: object, height = 300) => ({
+  ...PAGE,
+  ...live,
+  exports: ["pdf" as const],
+  sections: [{ blocks: [{ app: { view: NAME, height } }] }],
+});
+const show = async (live: object = LIVE, search = "") =>
+  openAt(`/pages/sales/overview${search}`, (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, pageWith(live));
+  });
+
+const block = () => document.querySelector("[data-block=app]");
+const said = () => block()?.textContent ?? "";
+const box = () => document.querySelector<HTMLElement>("[data-app-view]");
+const frame = () =>
+  document.querySelector<HTMLIFrameElement>("iframe.app-frame");
+const change = (make: () => void = () => undefined) =>
+  act(async () => {
+    make();
+    await new Promise((done) => setTimeout(done, 0));
+  });
+/** The block's code loads on its own, so what it draws is waited for. */
+const shows = (check: () => void) =>
+  vi.waitFor(async () => {
+    await change();
+    check();
+  });
+const drawn = () =>
+  shows(() => {
+    expect(frame()).not.toBeNull();
+  });
+
+/** A hello from the frame's window, as the app's page at this origin sends it. */
+function hello(origin = ORIGIN) {
+  const view = frame()?.contentWindow;
+  if (view == null) throw new Error("No frame");
+  const post = vi
+    .spyOn(view, "postMessage")
+    .mockImplementation(() => undefined);
+  act(() => {
+    dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: view,
+        origin,
+        data: { type: "mb.hello", contract: CONTRACT },
+      }),
+    );
+  });
+  return post;
+}
+
+function greet() {
+  const sent = hello().mock.calls[0] as unknown as [
+    unknown,
+    string,
+    MessagePort[],
+  ];
+  const [message, target, ports] = sent;
+  const port = ports[0];
+  if (port === undefined) throw new Error("No port");
+  stop.push(() => {
+    port.close();
+  });
+  const heard: Record<string, unknown>[] = [];
+  port.onmessage = ({ data }: MessageEvent<Record<string, unknown>>) => {
+    heard.push(data);
+  };
+  let id = 0;
+  return {
+    message,
+    target,
+    port,
+    heard,
+    ask: async (call: string, args?: unknown) => {
+      id += 1;
+      const mine = id;
+      await act(async () => {
+        port.postMessage({ id: mine, call, args });
+        await vi.waitFor(() => {
+          expect(heard.some((each) => each.id === mine)).toBe(true);
+        });
+      });
+      return heard.find((each) => each.id === mine);
+    },
+  };
+}
+
+it("draws the frame of an app, at its height, under its name", async () => {
+  await show();
+  await drawn();
+  expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/views/timeline`);
+  expect(frame()?.getAttribute("sandbox")).toBe(
+    "allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox",
+  );
+  expect(frame()?.getAttribute("allow")).toBe("clipboard-write");
+  expect(frame()?.getAttribute("referrerpolicy")).toBe("strict-origin");
+  expect(frame()?.title).toBe("Purchasing");
+  expect(box()?.style.height).toBe("300px");
+  expect(block()?.querySelector("h3")?.textContent).toBe("Purchasing live");
+  const port = greet();
+  expect(port.target).toBe(ORIGIN);
+  expect(port.message).toEqual({
+    type: "mb.port",
+    contract: "trial-1",
+    theme: "light",
+    language: document.documentElement.lang,
+    path: "/views/timeline",
+    permissions: ["see_orders"],
+    labels: { see_orders: "See purchase orders" },
+  });
+});
+
+it("gives no port to another origin", async () => {
+  await show();
+  await drawn();
+  expect(hello("https://elsewhere.example.com")).not.toHaveBeenCalled();
+});
+
+it("signs a token for that view alone, and tells it of its own permission alone", async () => {
+  const signed = vi.spyOn(api, "POST").mockImplementation((() =>
+    Promise.resolve({
+      data: {
+        token: "view-token",
+        expires_at: 1,
+        permissions: ["see_orders", "edit_orders"],
+      },
+      response: new Response(),
+    })) as never);
+  await show();
+  await drawn();
+  const port = greet();
+  expect(await port.ask("token")).toMatchObject({
+    ok: true,
+    value: { token: "view-token", permissions: ["see_orders"] },
+  });
+  expect(signed).toHaveBeenCalledWith(
+    "/api/v1/apps/{name}/token",
+    expect.objectContaining({
+      params: { path: { name: "purchasing" } },
+      body: expect.objectContaining({
+        person: "viewer",
+        origin: ORIGIN,
+        part: "order_timeline",
+      }) as unknown,
+    }),
+  );
+  expect(await port.ask("can", "see_orders")).toMatchObject({ value: true });
+  expect(await port.ask("can", "edit_orders")).toMatchObject({ value: false });
+  // Nothing was sent that the app did not ask for.
+  expect(port.heard.filter((each) => "event" in each)).toEqual([]);
+});
+
+it("reads nothing and runs nothing for a view", async () => {
+  const posted = vi.spyOn(api, "POST");
+  const got = vi.spyOn(api, "GET");
+  await show();
+  await drawn();
+  const port = greet();
+  for (const call of [
+    "read",
+    "records",
+    "action",
+    "actions",
+    "sent",
+    "constructor",
+    "anything",
+  ])
+    expect(await port.ask(call, { read: "stock" })).toMatchObject({
+      ok: false,
+      error: {
+        code: "not_available",
+        message: `A view on a page has no ${call}. Open the app for it.`,
+      },
+    });
+  for (const call of ["title", "path", "unsaved"])
+    expect(await port.ask(call, "x")).toMatchObject({ ok: true });
+  const paths = [posted, got].flatMap((spy) =>
+    (spy.mock.calls as unknown as unknown[][]).map(([path]) => String(path)),
+  );
+  expect(paths.filter((path) => /apps|records|actions/u.test(path))).toEqual(
+    [],
+  );
+});
+
+it("opens a listed page on the person's press, and no other", async () => {
+  const { router } = await show();
+  await drawn();
+  const port = greet();
+  const open = { key: "-", page: "products/overview" };
+  // Nobody pressed anything.
+  expect(await port.ask("open", open)).toMatchObject({ ok: false });
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: true },
+  });
+  expect(
+    await port.ask("open", { key: "-", page: "people/pay" }),
+  ).toMatchObject({ ok: false });
+  expect(router.state.location.pathname).toBe("/pages/sales/overview");
+  // The view leaves with the page, so its answer is not waited for.
+  port.port.postMessage({ id: 100, call: "open", args: open });
+  await shows(() => {
+    expect(router.state.location.pathname).toBe("/pages/products/overview");
+  });
+});
+
+it("takes a height within bounds, and not too often", async () => {
+  await show();
+  await drawn();
+  const port = greet();
+  // No time passes, so the allowance does not refill on a slow machine.
+  vi.spyOn(performance, "now").mockReturnValue(performance.now());
+  for (const height of [59, 801, 100.5, "400", null, Number.NaN])
+    expect(await port.ask("height", height)).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+  expect(box()?.style.height).toBe("300px");
+  expect(await port.ask("height", 60)).toMatchObject({ ok: true });
+  expect(await port.ask("height", 800)).toMatchObject({ ok: true });
+  expect(box()?.style.height).toBe("800px");
+  const answers = [];
+  for (let turn = 0; turn < 12; turn++)
+    answers.push(await port.ask("height", 200));
+  expect(answers.at(-1)).toMatchObject({
+    error: { code: "too_many_calls" },
+  });
+});
+
+it("is a new frame when its address changes", async () => {
+  const { client } = await show();
+  await drawn();
+  const first = frame();
+  await change(() => {
+    client.setQueryData(
+      pageQuery(PAGE.path).queryKey,
+      pageWith({
+        live_views: { [NAME]: { ...VIEW, path: "/views/other" } },
+      }),
+    );
+  });
+  await shows(() => {
+    expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/views/other`);
+  });
+  expect(frame()).not.toBe(first);
+});
+
+it("goes when another person's answer arrives", async () => {
+  await show();
+  await drawn();
+  await change(() => {
+    hearReader("person:other:v1");
+  });
+  await shows(() => {
+    expect(frame()).toBeNull();
+  });
+});
+
+it("waits until the person scrolls near it", async () => {
+  let near: (() => void) | undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(
+        private readonly tell: (entries: { isIntersecting: boolean }[]) => void,
+      ) {}
+      observe(target: Element) {
+        if (target.hasAttribute("data-app-view"))
+          near = () => {
+            this.tell([{ isIntersecting: true }]);
+          };
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    },
+  );
+  await show();
+  await shows(() => {
+    expect(near).toBeDefined();
+  });
+  expect(frame()).toBeNull();
+  expect(box()?.style.height).toBe("300px");
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  act(() => near?.());
+  expect(frame()).not.toBeNull();
+  expect(said()).not.toContain("Loading Purchasing");
+  act(() => {
+    vi.advanceTimersByTime(300);
+  });
+  expect(said()).toContain("Loading Purchasing");
+  act(() => {
+    vi.advanceTimersByTime(SILENT_AFTER_MS);
+  });
+  expect(said()).toContain("Purchasing isn't answering");
+  expect(box()?.style.height).toBe("300px");
+  const first = frame();
+  act(() => {
+    block()?.querySelector<HTMLButtonElement>("[role=alert] button")?.click();
+  });
+  expect(frame()).not.toBeNull();
+  expect(frame()).not.toBe(first);
+});
+
+it.each([
+  [
+    "lacked",
+    { live_left_out: [{ app: "purchasing", label: "Purchasing" }] },
+    "A view from Purchasing is left out: you lack its permission.",
+  ],
+  [
+    "tagged",
+    {
+      live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+      live_tagged: [NAME],
+    },
+    "A view from Purchasing is left out: what names this page is tagged.",
+  ],
+])("draws one line and no frame where it is %s", async (_name, live, line) => {
+  await show(live);
+  await shows(() => {
+    expect(said()).toContain(line);
+  });
+  expect(frame()).toBeNull();
+});
+
+it("draws nothing on a page that names no app", async () => {
+  await show({});
+  await shows(() => {
+    expect(block()).not.toBeNull();
+    expect(block()?.querySelector("[data-loading]")).toBeNull();
+  });
+  expect(said()).toBe("");
+  expect(frame()).toBeNull();
+});
+
+it("is not in a file", async () => {
+  await show(LIVE, "?export=pdf");
+  await shows(() => {
+    expect(said()).toContain("A view from Purchasing is not in this file.");
+  });
+  expect(frame()).toBeNull();
+});
+
+it("draws no frame on our own host", async () => {
+  await show({
+    live_views: {
+      [NAME]: { ...VIEW, origin: `http://${window.location.hostname}:9999` },
+    },
+  });
+  await shows(() => {
+    expect(said()).toContain("can't be shown");
+  });
+  expect(frame()).toBeNull();
+});

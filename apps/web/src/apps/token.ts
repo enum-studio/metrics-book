@@ -21,6 +21,7 @@ export function tokenCall({
   person,
   origin,
   visit,
+  part,
   onPermissions,
   onFailure,
 }: {
@@ -28,6 +29,8 @@ export function tokenCall({
   person: string;
   origin: string;
   visit: string;
+  /** A view on a page: the token holds that view's permission alone. */
+  part?: string;
   /** What the person holds, as the api just decided it. */
   onPermissions: (permissions: readonly string[]) => void;
   /** The person, the origin or the app is no longer what the screen shows. */
@@ -39,7 +42,7 @@ export function tokenCall({
       const { token, expires_at, permissions } = await read(
         api.POST("/api/v1/apps/{name}/token", {
           params: { path: { name } },
-          body: { person, origin, visit },
+          body: { person, origin, visit, ...(part !== undefined && { part }) },
           signal,
         }),
       );
