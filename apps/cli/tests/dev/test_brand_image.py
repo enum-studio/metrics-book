@@ -330,7 +330,9 @@ def test_the_sign_in_panel_under_light_only_keeps_the_dark_roles_under_dark(
     # The gradient's two ends are in .dark too: the panel's glows read them there.
     expected = rule(":root", palette["light"]) + rule(".dark", palette["dark"])
     assert (folder / "palette.css").read_text() == "\n".join(expected) + "\n"
-    assert "--mb-gradient-start" in rule(".dark", palette["dark"])[-3]
+    dark = (folder / "palette.css").read_text().split(".dark {")[1]
+    for role in GRADIENT_ROLES:
+        assert f"  --mb-{role}: {palette['dark'][role]};\n" in dark
     document = json.loads((folder / "brand.json").read_text())
     assert document["modes"] == ["light"]
 
