@@ -77,7 +77,7 @@ Allowed through a route out:
 | Replies on established connections from the trusted reverse proxy, including Traefik on a shared network | `stack/compose.yml`, `services.api.ports`; `apps/docs/src/content/docs/deploy/dokploy-coolify.md`, step 5 |
 
 Google and Microsoft key endpoints are excluded because `socialProvidersFor`
-sets `disableIdTokenSignIn: true`. With Better Auth 1.7.12, `getUserInfo`
+sets `disableIdTokenSignIn: true`. With Better Auth 1.7.16, `getUserInfo`
 only decodes their ID tokens; `verifyProviderIdToken` is not reached.
 Do not allow `www.googleapis.com`: it also serves Cloud Storage uploads.
 

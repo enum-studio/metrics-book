@@ -331,7 +331,7 @@ the catalog records datasets for every dimension. An attached type requires
 every dataset of its metric.
 Admin has no exception to an action's roles. Service accounts obey the same role rule.
 Agents run actions against a production project only when a person tells
-them to. MCP has no write tool.
+them to. No MCP tool runs an action.
 
 Stops being right when a business requires a separate approval for data
 writes; then actions gain their own grant, never `access:write`.

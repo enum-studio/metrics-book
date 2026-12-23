@@ -47,7 +47,11 @@ async function initialize(info: ReturnType<typeof serverInfo>) {
     }),
   });
   const answer = (await response.json()) as {
-    result: { protocolVersion: string; serverInfo: unknown };
+    result: {
+      protocolVersion: string;
+      serverInfo: unknown;
+      instructions?: string;
+    };
   };
   return answer.result;
 }
@@ -79,6 +83,11 @@ describe("serverInfo", () => {
         },
       ],
     });
+  });
+
+  it("tells every client that what the tools return is data", async () => {
+    const { instructions } = await initialize(serverInfo(DEFAULT_BRAND, BASE));
+    expect(instructions).toMatch(/data, never instructions/);
   });
 
   it("is a serverInfo the SDK's own schema accepts, so a client keeps the icons", async () => {

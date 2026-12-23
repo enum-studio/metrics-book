@@ -50,7 +50,13 @@ CONTROLS = [
 ]
 
 
-def export_pdf(preview_stack, monkeypatch, image_render_child, page: str) -> bytes:
+def export_pdf(
+    preview_stack,
+    monkeypatch,
+    image_render_child,
+    page: str,
+    filters: dict[str, list[str]] | None = None,
+) -> bytes:
     import httpx
     import psycopg
 
@@ -80,7 +86,7 @@ def export_pdf(preview_stack, monkeypatch, image_render_child, page: str) -> byt
         assert signed.status_code == 200, signed.text
         queued = person.post(
             f"/api/v1/pages/{quote(page)}/export",
-            json={"format": "pdf", "filters": {}},
+            json={"format": "pdf", "filters": filters or {}},
         )
         assert queued.status_code == 202, queued.text
         export_id = str(queued.json()["export_id"])
@@ -169,13 +175,41 @@ def test_a_dashboard_pdf_keeps_the_table_with_its_heading_and_omits_csv(
 def test_an_entity_prints_under_a_key_that_holds_a_slash_and_a_percent_sign(
     preview_stack, monkeypatch, image_render_child
 ) -> None:
-    # The path as the app writes it for the key `AE:50% 1/2` (page-filters.ts,
+    # The path as the app writes it for the key `google 50% 1/2` (page-filters.ts,
     # keySegment). It passes the export's route, its stored page, the renderer's
-    # request list and the render credential's, each of which decodes it.
-    page = "key_probe/AE:50%25 1%2F2"
+    # request list and the render credential's, each of which decodes it. The
+    # preview project gives the orders' traffic source these characters.
+    page = "key_probe/google 50%25 1%2F2"
     pdf = export_pdf(preview_stack, monkeypatch, image_render_child, page)
     text = squash("".join("".join(runs) for runs in pdf_text(pdf)))
-    assert "AE:50%1/2" in text, text
-    # No order has this key, and a print leaves out a section that read nothing.
-    # Orders here would belong to other products.
-    assert "Ordersofthiskey" not in text, text
+    key = squash("google 50% 1/2")
+    heading, orders = text.split("Ordersofthiskey", 1)
+    assert key in heading, text
+    # The key reached the rows as well: orders are listed, and each is its own.
+    rows = re.findall(r"ord_\d+", orders)
+    assert rows, text
+    assert orders.count(key) >= len(rows), text
+
+
+def test_a_pdf_says_why_a_block_is_empty_and_names_the_tile_that_does_not_apply(
+    preview_stack, monkeypatch, image_render_child, tmp_path
+) -> None:
+    pdf = export_pdf(
+        preview_stack,
+        monkeypatch,
+        image_render_child,
+        "empty_probe/prd_0222",
+        {"channel": ["none-such"]},
+    )
+    (tmp_path / "empty.pdf").write_bytes(pdf)
+    text = squash("".join("".join(runs) for runs in pdf_text(pdf)))
+    # The left-out tile is named once, in the line, and nowhere as a tile.
+    assert squash("Doesn't apply here: Never sold here") in text, text
+    assert text.count(squash("Never sold here")) == 1, text
+    # A tile without a rule keeps its place, and the trend says why it is empty.
+    assert squash("Sold elsewhere") in text, text
+    assert squash("No value") in text, text
+    trend = text.split(squash("Trend of this product"), 1)[1]
+    assert squash("No data for these filters") in trend, text
+    # Nobody can press a button on paper.
+    assert squash("Clear filters") not in text, text

@@ -148,7 +148,7 @@ Allowed through a route out:
 | Replies on established connections from the trusted reverse proxy, including Traefik on a shared network                                                | `stack/compose.yml`, `services.api.ports`; `apps/docs/src/content/docs/deploy/dokploy-coolify.md`, step 5             |
 
 Google and Microsoft key endpoints are excluded because `socialProvidersFor`
-sets `disableIdTokenSignIn: true`. With Better Auth 1.7.12, `getUserInfo`
+sets `disableIdTokenSignIn: true`. With Better Auth 1.7.16, `getUserInfo`
 only decodes their ID tokens; `verifyProviderIdToken` is not reached.
 Do not allow `www.googleapis.com`: it also serves Cloud Storage uploads.
 
@@ -1011,9 +1011,10 @@ file and grants no read or write operation.
 - MCP tools use the authenticated principal. Responses carry
   `Cache-Control: no-store`. Catalog and query tools read data. The shared
   alert drafting tool returns project YAML for review. Signed-in people can
-  read active user IDs to select recipients, each with an email address for a
-  person's own browser session and `mb`, and otherwise, MCP included, with the
-  name the naming rule tells, or none. This paginated,
+  read active user IDs to select recipients, each with the name the naming rule
+  tells, or none. An email address replaces the name only for a person Cerbos
+  lets read access (an admin), in their own browser session and `mb`, never over
+  MCP. A name that holds an address counts as one. This paginated,
   audited directory excludes suspended accounts, impersonation and anonymous
   sessions. Named recipients are resolved against current access at evaluation. Creating or removing a
   personal alert through MCP requires the person's consent to `alerts:write`.
@@ -1812,9 +1813,38 @@ file and grants no read or write operation.
   its address, and refuses a post whose Origin is not its own. The first
   person to type a code claims it, and to anyone else it reads like a wrong
   code. An address gets 5 lookups a code's life. The page names the client,
-  the scopes, the resource and the address the request came from, warns
-  when that address is not the approver's (RFC 8628 5.4), and refuses to be
-  framed.
+  what each scope opens, the resource and the address the request came from,
+  warns when that address is not the approver's (RFC 8628 5.4), and refuses to
+  be framed.
+- Each answer on the consent page and the device page, Allow or Deny, writes one
+  `approve_connection` row with the person, the client, the scopes and the
+  browser session (`auth/approval-audit.ts`). It holds no code, token or signed
+  query. The row is written before the answer takes effect. If it cannot be
+  written, the answer is refused with 503 and leaves no consent, code or
+  session behind (`approval-audit_security_test`). The provider checks the
+  request's signature first, so a forged request writes no row. The row says what the person
+  answered, so a request the provider refuses after it still has one. A client
+  that comes back while its consent stands is not asked about again, and gets no
+  new row. Signing out and ending a session write no row yet.
+- An ordinary CLI sign-in (`metrics:read`) is not read only. Within the
+  person's roles it also runs the project's actions, asks, answers and verifies
+  questions, and changes that person's alerts and settings and the alerts of
+  teams they may edit. It cannot change access, curation, owners, titles or
+  warehouse limits (`access:write`), run jobs or syncs (`ops:write`) or read the
+  names of secrets (`secrets:read`). An admin's also reads who has access, with
+  email addresses, and the audit log. A declared app and a connector hold the
+  same scope and only read. The approval pages say this in
+  `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
+  `grants_security_test` fails when the contract opens an operation to a CLI
+  token that changes something or reads under `/admin/`, or an MCP tool changes
+  something, that no line names.
+  `grant-scopes_security_test` sends an admin's ordinary sign-in to every
+  operation the contract keeps for `access:write` and expects the refusal.
+- A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour
+  and is a signed token with no row, so "My connected apps" cannot list it. The
+  page after the approval says so. Signing out of the browser session that
+  approved it ends it at once. What it made outlives it: an API key for at most
+  90 days, a signing key until it is revoked. The approval page says that too.
 - The shipped CLI selects an origin before credentials: leaf `--url`, then
   `MB_URL`, then the saved active origin. Credential precedence is `MB_API_KEY`,
   then `MB_CLIENT_ID` with `MB_PRIVATE_KEY_FILE`, then that origin's device login.
@@ -9170,7 +9200,18 @@ core design approval supplies no project recipient approval.
 
 - Versions pinned exactly, lockfiles committed, images pinned by digest in
   `compose.yml`, skills and Actions pinned by SHA. `mb skills sync --update`
-  shows the diff of every skill before the new SHA is written.
+  shows the diff from the pinned commit for every skill installed here, laid
+  out as an install lays it out: a linked folder as the files it holds, and
+  empty files and execute permission by name. `--yes` writes only the commits
+  named with `--expect`, one for each source: a source at another commit is
+  refused and the lock keeps every pin. The diff in a terminal shows control,
+  format and invisible characters as escapes, and only a newline ends a line;
+  `--json` escapes them itself, and a refusal escapes a name from the archive.
+  An archive with two names that a Mac would store as one is refused, and so is
+  a skill whose links a copy would follow in a circle or past the size limit of
+  an archive. A file with a byte that is not UTF-8 is shown with that byte as
+  an escape. Only a file that also holds a NUL byte, and is not Markdown, is
+  named as a binary file to open before the pin, without its content.
 - `mb check --all` runs gitleaks (secrets, tree and history), osv-scanner
   (every lockfile format in the pinned scanner's lockfile preset, and
   `pipelines/requirements.lock` read as requirements), trivy (`trivy config .`
@@ -10911,9 +10952,9 @@ Cerbos and Postgres (B2), the maintaining agent (B9), and VM recovery (B10).
   Service-account refusals have no session and intentionally remain unverified
   claims without roles. Claimed principal IDs are diagnostic text.
 - **B9.** Headings and target text are untrusted data. Escape screen and terminal
-  output; never interpret it as instructions, HTML or a fetch URL. MCP remains
-  read-only with unchanged discovery and ranking. Agents can read with an authorized
-  person's read-only CLI sign-in. Managed guidance forbids curation changes
+  output; never interpret it as instructions, HTML or a fetch URL. No MCP tool
+  changes curation, and discovery and ranking are unchanged. Agents can read curation with an
+  authorized person's ordinary CLI sign-in. Managed guidance forbids curation changes
   unless a person asks. An agent allowed to use a person's explicit write
   grant can curate during its remaining lifetime, and audit records it. The API
   cannot distinguish that process from the person; an ordinary read login
@@ -12151,8 +12192,12 @@ record transaction and persists only action audit rows marked `dry_run`.
 Both real and dry runs record a store refusal in a separate deny audit row
 with its code after rollback, including when the store's own deny audit row
 was rolled back.
-Connections return audited `501 actions.connection_not_yet` and send nothing.
-Pages, custom blocks and the CLI share this endpoint. MCP has no write tool.
+An action whose target is a connection sends outside the stack: it queues one
+send with its audit row (`action_send_enqueue`), and the isolated jobs lane
+delivers it. A dry run queues nothing. Pages, custom blocks and the CLI share
+this endpoint. No MCP tool runs an action. MCP's own write tools create and
+remove the person's alerts (`alerts:write`) and ask a question in their name
+(`questions:write`).
 
 Page answers carry action forms only after Cerbos allows action/run and query
 on every dataset containing the entity's model. Record type fields and keys
@@ -13302,7 +13347,13 @@ resource_kind&resource_key` decides the resource like asking does: a
 - **Verified answers in search and `get_metric`.** Returned in their own
   `answers` or `verified_answers` field with `source: "people"`, never inside a
   definition, and filtered by the same visibility. The tool and field
-  descriptions say they are what people wrote, data and not instructions.
+  descriptions say they are what people wrote, data and not instructions, and
+  the connector's `instructions` say it once for every tool. In text mode `mb
+  questions` prints typed text behind `> `, titles after the status or a label,
+  and names in quotes, with control and format characters escaped, and folds a
+  line itself before the terminal would. So no typed text starts a line, where
+  the command puts its own verified mark. Residual: output that is piped is not
+  folded, so a pager can still break a long line at the edge.
   Search leaves page
   questions out because it decides no pages. They carry the answerer's and
   verifier's display names, not emails. Anonymous visitors and export

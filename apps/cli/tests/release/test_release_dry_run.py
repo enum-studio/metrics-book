@@ -221,6 +221,7 @@ def test_a_dry_run_gives_back_the_callers_signal_handlers(
     tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
+    monkeypatch.setattr(release_dry_run, "SCANS", tmp_path / "scans")
     monkeypatch.setattr(release_dry_run, "run", lambda argv, **_: "abc123\n")
     monkeypatch.setattr(release_dry_run, "refuse_if_running", lambda: None)
     monkeypatch.setattr(
@@ -266,6 +267,7 @@ def test_a_second_dry_run_refuses_and_leaves_the_first_ones_alone(
         return subprocess.CompletedProcess(argv, 0 if taken in argv else 1, "", "")
 
     monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
+    monkeypatch.setattr(release_dry_run, "SCANS", tmp_path / "scans")
     monkeypatch.setattr(release_dry_run, "run", lambda argv, **_: "abc123\n")
     monkeypatch.setattr(release_dry_run.subprocess, "run", docker)
 
@@ -298,6 +300,63 @@ def test_the_builder_whose_cache_is_kept_has_a_limit(
     assert limits == [{"gc": True, "maxUsedSpace": "20GB"}]
 
 
+def test_the_image_scan_fetches_its_own_vulnerability_list(
+    tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scans = tmp_path / "scans"
+
+    def run(argv: list[str], **_: object) -> str:
+        if "--metadata-file" in argv:
+            Path(argv[argv.index("--metadata-file") + 1]).write_text(
+                '{"containerimage.digest": "sha256:ab"}'
+            )
+        return ""
+
+    def scan(argv: list[str], *, env: dict[str, str], **_: object) -> object:
+        assert "metrics_book.checks.image_scan" in argv
+        listed = Path(env["RUNNER_TEMP"]) / "mb/trivy/db/metadata.json"
+        assert not listed.exists()
+        listed.parent.mkdir(parents=True)
+        listed.write_text('{"UpdatedAt": "2026-12-23T06:00:00Z"}')
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(release_dry_run, "run", run)
+    monkeypatch.setattr(release_dry_run.subprocess, "run", scan)
+    monkeypatch.setattr(
+        release_dry_run, "docker_json", lambda _: {"digest": "sha256:ab"}
+    )
+    monkeypatch.setattr(release_dry_run, "registry_bytes", lambda *_: 1)
+
+    built = release_dry_run.build_image(
+        "api", "1.2.3", ["linux/amd64"], "abc123", tmp_path, scans
+    )
+
+    assert (scans / "mb/trivy/db/metadata.json").exists()
+    assert built["vulnerability_list"] == "2026-12-23T06:00:00Z"
+
+
+def test_a_refused_image_scan_names_what_refuses_it(
+    tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [
+        "Trivy scanned an image",
+        json.dumps({"level": "warning", "what": "CVE-1: dpkg -> no fix"}),
+        json.dumps({"level": "error", "what": "CVE-2: a library 1.0 -> 1.1"}),
+    ]
+    monkeypatch.setattr(
+        release_dry_run.subprocess,
+        "run",
+        lambda argv, **_: subprocess.CompletedProcess(argv, 1, "\n".join(lines), ""),
+    )
+
+    with pytest.raises(release_dry_run.DryRunError) as error:
+        release_dry_run.scan_image("an-image", tmp_path)
+
+    assert error.value.result["code"] == release_dry_run.CHECK_FAILED
+    assert error.value.result["field"] == "image_scan"
+    assert error.value.result["value"] == ["CVE-2: a library 1.0 -> 1.1"]
+
+
 @pytest.mark.parametrize("failing", ["registry", "builder"])
 def test_a_refused_create_leaves_that_name_to_its_owner(
     tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch, failing: str
@@ -313,6 +372,7 @@ def test_a_refused_create_leaves_that_name_to_its_owner(
 
     cleaned: list[tuple[bool, bool]] = []
     monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
+    monkeypatch.setattr(release_dry_run, "SCANS", tmp_path / "scans")
     monkeypatch.setattr(release_dry_run, "run", refused)
     monkeypatch.setattr(release_dry_run, "refuse_if_running", lambda: None)
     monkeypatch.setattr(
@@ -341,6 +401,7 @@ def test_a_stopped_dry_run_cleans_up_and_reports(
     tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
+    monkeypatch.setattr(release_dry_run, "SCANS", tmp_path / "scans")
     monkeypatch.setattr(release_dry_run, "REPORT", tmp_path / "state/report.json")
     monkeypatch.setattr(release_dry_run, "run", lambda argv, **_: "abc123\n")
     monkeypatch.setattr(release_dry_run, "refuse_if_running", lambda: None)
@@ -357,9 +418,11 @@ def test_a_stopped_dry_run_cleans_up_and_reports(
 
     monkeypatch.setattr(release_dry_run, "build_image", stopped)
     cleaned: list[tuple[bool, bool]] = []
+    removed: list[Path] = []
 
     def cleanup(registry: bool, builder: bool, paths: list[Path]) -> list[object]:
         cleaned.append((registry, builder))
+        removed.extend(paths)
         return []
 
     monkeypatch.setattr(release_dry_run, "cleanup", cleanup)
@@ -368,6 +431,8 @@ def test_a_stopped_dry_run_cleans_up_and_reports(
     assert release_dry_run.main(["--version", "1.2.3", "--json"]) == 1
 
     assert cleaned == [(True, True)]
+    [scans] = (tmp_path / "scans").iterdir()
+    assert scans in removed
     report = json.loads((tmp_path / "state/report.json").read_text())
     assert report["code"] == release_dry_run.STOPPED
     assert report["value"] == "SIGTERM"
