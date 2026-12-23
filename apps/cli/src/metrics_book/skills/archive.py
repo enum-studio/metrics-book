@@ -7,8 +7,10 @@ before any file is written.
 
 import posixpath
 import tarfile
+import unicodedata
 from pathlib import Path, PurePosixPath
 
+from metrics_book.remote.display import visible
 from metrics_book.skills.errors import UnsafeArchiveError
 from metrics_book.skills.lock import LOCK_NAME
 
@@ -24,8 +26,9 @@ def extract_archive(archive: Path, destination: Path, sha: str) -> Path:
     under one top-level directory named <repo>-<sha>. Raises UnsafeArchiveError
     before writing anything if the archive is not commit sha, a member has an
     absolute path, climbs out with `..`, is a link that points outside the
-    repository, is not a file, folder or link, or if the archive has more than
-    one top-level entry or is too big. It also raises for an archive that cannot
+    repository, is not a file, folder or link, if two names differ only in case
+    or Unicode form, or if the archive has more than one top-level entry or is
+    too big. It also raises for an archive that cannot
     be read, such as a download that was cut short.
     """
     try:
@@ -39,6 +42,10 @@ def extract_archive(archive: Path, destination: Path, sha: str) -> Path:
             tar.extractall(destination, members=members, filter="data")
     except (tarfile.TarError, EOFError) as error:
         raise UnsafeArchiveError(f"the archive cannot be unpacked: {error}") from error
+    except OSError as error:
+        # Without the file's name, which the archive chose.
+        reason = error.strerror or type(error).__name__
+        raise UnsafeArchiveError(f"the archive cannot be unpacked: {reason}") from error
     return destination / top
 
 
@@ -46,7 +53,7 @@ def _check_commit(tar: tarfile.TarFile, sha: str) -> None:
     # GitHub and `git archive` both record the commit in a pax header.
     commit = tar.pax_headers.get("comment")
     if commit != sha:
-        named = f"commit {commit}" if commit else "no commit"
+        named = f"commit {visible(commit, keep='')}" if commit else "no commit"
         raise UnsafeArchiveError(
             f"the archive names {named}, but {LOCK_NAME} pins {sha}"
         )
@@ -54,6 +61,7 @@ def _check_commit(tar: tarfile.TarFile, sha: str) -> None:
 
 def check_members(members: list[tarfile.TarInfo]) -> str:
     tops: set[str] = set()
+    names: dict[str, PurePosixPath] = {}
     total = 0
     for member in members:
         path = PurePosixPath(member.name)
@@ -61,6 +69,8 @@ def check_members(members: list[tarfile.TarInfo]) -> str:
             raise UnsafeArchiveError(f"{member.name!r} is outside the target")
         if not (member.isreg() or member.isdir() or member.issym() or member.islnk()):
             raise UnsafeArchiveError(f"{member.name!r} is not a file, folder or link")
+        for each in (path, *path.parents):
+            _check_name(names, each)
         tops.add(path.parts[0])
         total += member.size
     if total > MAX_UNPACKED_BYTES:
@@ -74,6 +84,17 @@ def check_members(members: list[tarfile.TarInfo]) -> str:
         if member.issym() or member.islnk():
             _check_link(member, top)
     return top
+
+
+def _check_name(names: dict[str, PurePosixPath], path: PurePosixPath) -> None:
+    # A Mac keeps one of two such files and Linux both, so a person reviewing on
+    # one would not see what is installed on the other.
+    key = unicodedata.normalize("NFC", str(path)).casefold()
+    other = names.setdefault(unicodedata.normalize("NFC", key), path)
+    if other != path:
+        raise UnsafeArchiveError(
+            f"{str(other)!r} and {str(path)!r} are one name on some systems"
+        )
 
 
 def _check_link(member: tarfile.TarInfo, top: str) -> None:

@@ -13,7 +13,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
-- `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. In a terminal the diff shows control and invisible characters as escapes.
+- `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. With `--json` the command is `pin_command`. The diff starts from the pinned commit, not from the folders installed now, and names empty files and files that become executable. In a terminal it shows control and invisible characters as escapes. A source with two file names that differ only in case is refused.
 
 ## 0.5.35 (2026-12-23)
 

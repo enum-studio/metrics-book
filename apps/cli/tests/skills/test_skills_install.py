@@ -182,6 +182,27 @@ def test_a_link_leading_out_of_its_skill_is_refused_naming_skill_and_link(
     assert not (root / ".claude/skills/query").exists()
 
 
+def test_a_refusal_shows_a_name_from_the_archive_with_its_control_characters_escaped(
+    tmp_path: Path, root: Path, upstream: LocalUpstream
+) -> None:
+    lock = locked(upstream)
+    name = "out\x1b[2K\rfine\n"
+    archive = write_archive(
+        tmp_path / "a.tar.gz",
+        {
+            "repo-abc/skills/query/SKILL.md": "query\n",
+            "repo-abc/other.md": "other\n",
+            f"repo-abc/skills/query/{name}": link(tarfile.SYMTYPE, "../../other.md"),
+        },
+        lock.sources[0].sha,
+    )
+
+    with pytest.raises(UnsafeArchiveError) as refused:
+        install(plan_placements(lock, "core"), root, CraftedUpstream(archive))
+
+    assert r"a link out\u001b[2K\rfine\n that leads outside" in str(refused.value)
+
+
 def test_a_copy_that_fails_is_a_skills_error_and_leaves_no_half_copy(
     upstream: LocalUpstream, root: Path, tmp_path: Path
 ) -> None:

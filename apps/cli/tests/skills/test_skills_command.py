@@ -9,8 +9,11 @@ from typer.testing import CliRunner
 
 from metrics_book.cli import app
 from metrics_book.commands import skills as skills_command
+from metrics_book.output.refusal import RefusalError
 from metrics_book.skills import install as skills_install
 from metrics_book.skills.areas import AREAS
+from metrics_book.skills.lock import load_lock
+from metrics_book.skills.update import SourceUpdate
 
 DUCKDB = "duckdb/duckdb-skills"
 HONO = "honojs/skills"
@@ -223,14 +226,26 @@ def test_a_source_that_moved_after_the_review_is_refused_and_no_pin_changes(
     assert (result.exit_code, refusal["code"], refusal["field"], refusal["value"]) == (
         1,
         "skills.commit_not_reviewed",
-        "--expect",
-        newest,
+        "source",
+        DUCKDB,
     )
-    assert DUCKDB in refusal["rule"]
+    assert newest not in result.stdout
     assert refusal["suggestion"] == f"review `mb skills sync {DUCKDB} --update` again"
     assert len(document["refusals"]) == 1
     assert document["changed"] == []
     assert (core.root / "skills.lock.yml").read_text() == before
+
+
+def test_one_expected_commit_pins_one_source(core: Repository) -> None:
+    # A source and its fork can be at one commit. Only one was reviewed.
+    new = "c" * 40
+    updates = [SourceUpdate(source, new, "") for source in load_lock(core.root).sources]
+
+    with pytest.raises(RefusalError) as refused:
+        skills_command._refuse_unreviewed(updates, [new])
+
+    assert [each.value for each in refused.value.refusals] == [HONO]
+    skills_command._refuse_unreviewed(updates, [new, new])
 
 
 def test_an_expected_commit_no_source_is_at_is_refused(
@@ -259,6 +274,7 @@ def test_the_diff_in_a_terminal_shows_control_characters_as_escapes(
 
     shown = run("--update").stdout
     details = json.loads(run("--update", "--json").stdout)
+    assert details["pin_command"] in shown
 
     assert (
         "+\tone\\rtwo\\u001b[2K \\u202ethree\\u2028four "

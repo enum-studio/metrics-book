@@ -12,6 +12,7 @@ from metrics_book import __version__
 from metrics_book.assets import ASSETS
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
+from metrics_book.remote.display import visible
 from metrics_book.skills.archive import extract_archive
 from metrics_book.skills.areas import AREAS, RepoKind, area_path, repo_kind_of
 from metrics_book.skills.errors import LockError, SkillsError, UnsafeArchiveError
@@ -233,7 +234,7 @@ def locate_skill(tree: Path, source: Source, skill: Skill) -> Path:
     for marker in folder.rglob(OWNER_FILE):
         raise LockError(
             f"third-party skill {skill.name} contains reserved file "
-            f"{marker.relative_to(tree)}"
+            f"{visible(str(marker.relative_to(tree)), keep='')}"
         )
     _check_links(folder, skill)
     return folder
@@ -250,8 +251,9 @@ def _check_links(folder: Path, skill: Skill) -> None:
             if path.is_symlink() and not Path(os.path.realpath(path)).is_relative_to(
                 inside
             ):
+                link = visible(str(path.relative_to(folder)), keep="")
                 raise UnsafeArchiveError(
-                    f"skill {skill.name} has a link {path.relative_to(folder)} "
+                    f"skill {skill.name} has a link {link} "
                     "that leads outside the skill folder"
                 )
 

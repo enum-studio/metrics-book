@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -54,9 +55,9 @@ def placements(lock: Lock) -> list[Placement]:
 
 
 def test_a_source_that_has_not_moved_has_no_diff(
-    upstream: LocalUpstream, root: Path, lock: Lock, placements: list[Placement]
+    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
 ) -> None:
-    result = diff_against_newest(lock.sources[0], placements, root, upstream)
+    result = diff_against_newest(lock.sources[0], placements, upstream)
 
     assert not result.moved
     assert result.diff == ""
@@ -64,15 +65,14 @@ def test_a_source_that_has_not_moved_has_no_diff(
 
 
 def test_the_diff_shows_changed_added_and_removed_files_against_what_is_installed(
-    upstream: LocalUpstream, root: Path, lock: Lock, placements: list[Placement]
+    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
 ) -> None:
-    install(placements, root, upstream)
     (upstream.base / REPO / SKILL / "old.md").unlink()
     newest = upstream.commit(
         REPO, {f"{SKILL}/SKILL.md": "run\nwithout care\n", f"{SKILL}/new.md": "new\n"}
     )
 
-    result = diff_against_newest(lock.sources[0], placements, root, upstream)
+    result = diff_against_newest(lock.sources[0], placements, upstream)
 
     assert result.moved
     assert result.newest_sha == newest
@@ -87,21 +87,51 @@ def test_the_diff_shows_changed_added_and_removed_files_against_what_is_installe
     assert "logo.bin" not in result.diff
 
 
-def test_a_skill_that_is_not_installed_yet_shows_as_all_new(
-    upstream: LocalUpstream, root: Path, lock: Lock, placements: list[Placement]
+def test_the_diff_starts_from_the_pinned_commit_whatever_is_installed(
+    upstream: LocalUpstream,
+    root: Path,
+    lock: Lock,
+    placements: list[Placement],
 ) -> None:
-    upstream.commit(REPO, {f"{SKILL}/SKILL.md": "changed\n"})
+    newest = upstream.commit(REPO, {f"{SKILL}/SKILL.md": "run\nchanged\n"})
+    newer = Lock((replace(lock.sources[0], sha=newest),))
+    install(plan_placements(newer, "core"), root, upstream)
 
-    result = diff_against_newest(lock.sources[0], placements, root, upstream)
+    result = diff_against_newest(lock.sources[0], placements, upstream)
 
-    assert f"--- /dev/null\n+++ b/{INSTALLED}/SKILL.md\n" in result.diff
-    assert "+changed\n" in result.diff
+    assert "-with care\n+changed\n" in result.diff
+
+
+def test_the_diff_shows_every_change_an_install_would_make(
+    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
+) -> None:
+    folder = upstream.base / REPO / SKILL
+    (folder / "linked").symlink_to("real")
+    (folder / "old.md").chmod(0o755)
+    upstream.commit(REPO, {f"{SKILL}/real/a.md": "a\n", f"{SKILL}/empty": ""})
+
+    diff = diff_against_newest(lock.sources[0], placements, upstream).diff
+
+    assert f"+++ b/{INSTALLED}/linked/a.md\n" in diff
+    assert f"+++ b/{INSTALLED}/real/a.md\n" in diff
+    assert f"Empty file {INSTALLED}/empty is added\n" in diff
+    assert f"{INSTALLED}/old.md is now executable\n" in diff
+
+
+def test_a_markdown_file_that_is_not_text_is_still_shown(
+    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
+) -> None:
+    (upstream.base / REPO / SKILL / "SKILL.md").write_bytes(b"run\n\xffhidden\n")
+    upstream.commit(REPO, {})
+
+    result = diff_against_newest(lock.sources[0], placements, upstream)
+
+    assert "+\\xffhidden\n" in result.diff
 
 
 def test_only_a_newline_ends_a_line_of_the_diff_and_a_file_name_stays_on_one(
-    upstream: LocalUpstream, root: Path, lock: Lock, placements: list[Placement]
+    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
 ) -> None:
-    install(placements, root, upstream)
     upstream.commit(
         REPO,
         {
@@ -110,29 +140,28 @@ def test_only_a_newline_ends_a_line_of_the_diff_and_a_file_name_stays_on_one(
         },
     )
 
-    result = diff_against_newest(lock.sources[0], placements, root, upstream)
+    result = diff_against_newest(lock.sources[0], placements, upstream)
 
     assert "-with care\n+with\rgreat care\n" in result.diff
     assert f"+++ b/{INSTALLED}/a\\n+b.md\n" in result.diff
 
 
 def test_a_file_that_is_not_text_is_reported_as_differing(
-    upstream: LocalUpstream, root: Path, lock: Lock, placements: list[Placement]
+    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
 ) -> None:
-    install(placements, root, upstream)
     (upstream.base / REPO / SKILL / "logo.bin").write_bytes(b"\xff\xfe\x00")
     upstream.commit(REPO, {})
 
-    result = diff_against_newest(lock.sources[0], placements, root, upstream)
+    result = diff_against_newest(lock.sources[0], placements, upstream)
 
     assert f"Binary file {INSTALLED}/logo.bin differs\n" in result.diff
 
 
 def test_a_skill_the_newest_commit_no_longer_has_stops_the_update(
-    upstream: LocalUpstream, root: Path, lock: Lock, placements: list[Placement]
+    upstream: LocalUpstream, lock: Lock, placements: list[Placement]
 ) -> None:
     (upstream.base / REPO / SKILL / "SKILL.md").unlink()
     upstream.commit(REPO, {})
 
     with pytest.raises(LockError, match=SKILL):
-        diff_against_newest(lock.sources[0], placements, root, upstream)
+        diff_against_newest(lock.sources[0], placements, upstream)
