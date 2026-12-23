@@ -213,41 +213,42 @@ function SourceOverview({ source }: { source: Source }) {
           </p>
         </div>
       )}
-      <dl className="kpi-tiles pipeline-stats">
-        <Stat label="Latest load">
-          {source.history_visible ? (
-            <>
-              {apart?.kind === "never" ? (
-                <strong className="font-medium">
-                  {latestRun ? "Brought no rows" : "None yet"}
-                </strong>
-              ) : (
-                <StatusPill status={execution?.latest_status} />
-              )}
-              {latestRun && (
-                <span className="text-meta text-ink-muted">
-                  <ExecutionTime value={latestRun.started_at} />
-                </span>
-              )}
-            </>
-          ) : (
-            "Unavailable"
-          )}
-        </Stat>
-        <Stat label="Last good load">
-          <strong className="font-medium">
-            {apart?.kind === "never" ? (
-              "None yet"
-            ) : execution?.last_success_at ? (
-              <ExecutionTime value={execution.last_success_at} />
-            ) : source.history_visible ? (
-              "None recorded"
+      {/* The nightly loads of a copy say nothing of its data; its history keeps them. */}
+      {!copy && (
+        <dl className="kpi-tiles pipeline-stats">
+          <Stat label="Latest load">
+            {source.history_visible ? (
+              <>
+                {apart?.kind === "never" ? (
+                  <strong className="font-medium">
+                    {latestRun ? "Brought no rows" : "None yet"}
+                  </strong>
+                ) : (
+                  <StatusPill status={execution?.latest_status} />
+                )}
+                {latestRun && (
+                  <span className="text-meta text-ink-muted">
+                    <ExecutionTime value={latestRun.started_at} />
+                  </span>
+                )}
+              </>
             ) : (
               "Unavailable"
             )}
-          </strong>
-        </Stat>
-        {!copy && (
+          </Stat>
+          <Stat label="Last good load">
+            <strong className="font-medium">
+              {apart?.kind === "never" ? (
+                "None yet"
+              ) : execution?.last_success_at ? (
+                <ExecutionTime value={execution.last_success_at} />
+              ) : source.history_visible ? (
+                "None recorded"
+              ) : (
+                "Unavailable"
+              )}
+            </strong>
+          </Stat>
           <Stat label="Next run">
             <strong className="font-medium">
               {next ? (
@@ -264,22 +265,22 @@ function SourceOverview({ source }: { source: Source }) {
               </span>
             )}
           </Stat>
-        )}
-        <Stat label="Rows in the latest load">
-          <strong className="font-medium tabular-nums">
-            {latestRun?.loaded_rows != null
-              ? latestRun.loaded_rows.toLocaleString("en-GB")
-              : source.history_visible
-                ? "Not recorded"
-                : "Unavailable"}
-          </strong>
-          {latestRun && (
-            <span className="text-meta text-ink-muted">
-              across {count(latestRun.resource_count, "resource")}
-            </span>
-          )}
-        </Stat>
-      </dl>
+          <Stat label="Rows in the latest load">
+            <strong className="font-medium tabular-nums">
+              {latestRun?.loaded_rows != null
+                ? latestRun.loaded_rows.toLocaleString("en-GB")
+                : source.history_visible
+                  ? "Not recorded"
+                  : "Unavailable"}
+            </strong>
+            {latestRun && (
+              <span className="text-meta text-ink-muted">
+                across {count(latestRun.resource_count, "resource")}
+              </span>
+            )}
+          </Stat>
+        </dl>
+      )}
       {schedules !== undefined && !copy && (
         <SourceSchedules schedules={schedules} />
       )}

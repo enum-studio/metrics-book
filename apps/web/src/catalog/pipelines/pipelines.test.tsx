@@ -450,7 +450,8 @@ it("counts a source that never loaded and a copy neither late nor on time, and s
 
   await openAt("/catalog/data-sources/source%3Aold_shop", seed);
   expect(text("main")).toContain("One-time copy, 30 Jun 2024");
-  expect(text("main")).not.toContain("Next run");
+  for (const nightly of ["Next run", "Latest load", "Succeeded"])
+    expect(text("main")).not.toContain(nightly);
 });
 
 it("opens a failed pipeline on a plain notice and four numbers", async () => {
