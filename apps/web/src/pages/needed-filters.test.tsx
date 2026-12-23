@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { metricQuery } from "../catalog/metric/queries";
+import { useDialogs } from "../shell/dialog-test";
 import {
   optionsQuery,
   optionsSourceQuery,
@@ -16,6 +17,8 @@ import { readShared, writeShared } from "./shared-filters";
 import { close, openAt, PAGE, SHELL } from "./test-open";
 import { viewsQuery } from "./views";
 
+// The metric sheet is a dialog.
+useDialogs();
 afterEach(() => {
   vi.unstubAllGlobals();
   close();
