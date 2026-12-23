@@ -413,7 +413,7 @@
     "dataset": "ecommerce_customers",
     "value": "917",
     "error": null,
-    "codes": ["filter_not_applied", "warnings_not_checked"]
+    "codes": ["warnings_not_checked"]
   },
   {
     "name": "N concat dataset dim none",
