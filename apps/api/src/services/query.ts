@@ -1406,7 +1406,10 @@ export type ReachLeaf = {
   model: string;
   excluded: ReadonlySet<string>;
   relationships: JoinState[];
-  uncatalogued: UncataloguedJoinState[];
+  /** With the direction a metric wrote for one; the catalog names none. */
+  uncatalogued: (UncataloguedJoinState & {
+    direction?: RelationshipAnswer["direction"];
+  })[];
   /**
    * Read only to pick the rows of other leaves: inside a `where` condition, as
    * max(dates.day) is in `where(dates.day == max(dates.day))`, or as a bare
@@ -1466,7 +1469,10 @@ export function metricLeaves(
           }
           return each;
         }),
-        context.uncatalogued.map(({ active }) => active),
+        context.uncatalogued.map(({ active, direction }) => [
+          active,
+          direction,
+        ]),
         context.condition,
       ]);
       keys.set(context, key);
@@ -1551,6 +1557,7 @@ export function metricLeaves(
       return keepFilters ? context : { ...context, excluded };
     }
     if (name !== "with_relationships") return undefined;
+    if (argumentRanges.length === 0) unknown = true;
     let next = context;
     const seen = new Set<number>();
     for (const [start, end] of argumentRanges) {
@@ -1620,7 +1627,9 @@ export function metricLeaves(
           : each,
       ),
       uncatalogued: context.uncatalogued.map((each) =>
-        each === leftOut[0] ? { ...each, active } : each,
+        each === leftOut[0]
+          ? { ...each, active, ...(direction && { direction }) }
+          : each,
       ),
     };
   };
@@ -1637,7 +1646,7 @@ export function metricLeaves(
         const leaf = leaves.get(key) ?? { model, ...read };
         leaves.set(key, leaf);
         recording?.set(key, leaf);
-      }
+      } else if (column !== undefined) unknown = true;
       return;
     }
     if (visiting.has(word)) {
@@ -1671,6 +1680,16 @@ export function metricLeaves(
     const argumentRanges = split(tokens, at + 2, close, ",");
     if (UNMODELLED_CONTEXT.has(name)) unknown = true;
     const [first, ...rest] = argumentRanges;
+    // Joins alone switch them for no metric here: the call is an argument of a
+    // function that applies it to one, which this reading does not model.
+    if (
+      name === "with_relationships" &&
+      first &&
+      (/^(?:'|relationship$)/.test(tokens[first[0]] ?? "") ||
+        (first[1] - first[0] === 3 &&
+          [">", "<", "-"].includes(tokens[first[0] + 1] ?? "")))
+    )
+      unknown = true;
     const inner = first && modified(name, tokens, rest, context);
     if (first && (inner || name === "where")) {
       segment(tokens, first[0], first[1], inner || context);
@@ -1823,7 +1842,9 @@ export function filterReaches(
       : reaches;
   });
   if (decided.includes(true)) return true;
-  return decided.includes(undefined) ? undefined : false;
+  return decided.length === 0 || decided.includes(undefined)
+    ? undefined
+    : false;
 }
 
 /**
@@ -1838,27 +1859,29 @@ export function mayShareDays(
   metrics: readonly string[],
   uncatalogued: UncataloguedJoinState[] = [],
 ) {
-  if (uncatalogued.length === 0) return false;
-  const contexts = metrics.map((metric) => {
+  if (uncatalogued.length === 0 || metrics.length < 2) return false;
+  // Over all of them: two ratios may each read one part under other joins.
+  const contexts = new Set<string>();
+  for (const metric of metrics) {
     const leaves = metricLeaves(
       definition,
       metric,
       relationships,
       uncatalogued,
     );
-    const read = leaves?.map((leaf) =>
-      JSON.stringify([
-        [...leaf.excluded].sort(),
-        leaf.relationships.map(({ active, direction }) => active && direction),
-        leaf.uncatalogued.map(({ active }) => active),
-      ]),
-    );
-    return read && [...new Set(read)].sort().join();
-  });
-  return (
-    metrics.length > 1 &&
-    (contexts.includes(undefined) || new Set(contexts).size > 1)
-  );
+    if (!leaves) return true;
+    for (const leaf of leaves)
+      contexts.add(
+        JSON.stringify([
+          [...leaf.excluded].sort(),
+          leaf.relationships.map(
+            ({ active, direction }) => active && direction,
+          ),
+          leaf.uncatalogued.map(({ active, direction }) => [active, direction]),
+        ]),
+      );
+  }
+  return contexts.size > 1;
 }
 
 /**
@@ -2335,16 +2358,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
       );
     };
     // Decided from definitions and relationships alone: no compile reaches anfra.
+    const answers = new Map<string, boolean | undefined>();
     const decided = (metric: string, field: string) => {
       if (!relationships?.value) return undefined;
-      const reaches = filterReaches(
-        definition,
-        relationships.value,
-        relationships.fields ?? new Map(),
-        metric,
-        field,
-        relationships.uncatalogued,
-      );
+      const key = `${metric}\0${field}`;
+      if (!answers.has(key))
+        answers.set(
+          key,
+          filterReaches(
+            definition,
+            relationships.value,
+            relationships.fields ?? new Map(),
+            metric,
+            field,
+            relationships.uncatalogued,
+          ),
+        );
+      const reaches = answers.get(key);
       if (reaches === undefined) state.refused = true;
       return reaches === undefined ? undefined : { reaches };
     };

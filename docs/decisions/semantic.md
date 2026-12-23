@@ -752,8 +752,9 @@ How a metric switches its joins, each read as anfra 0.28.0 compiles it
 - Of two `with_relationships`, one inside the other or one after the other in a
   pipe, the inner or earlier one wins.
 - A pipe applies to the arguments of the pipes before it, `select` included.
-- One call that names a join twice, a join written the other way round, and one
-  the dataset does not have leave the metric undecided.
+- One call that names a join twice, a join written the other way round or with
+  the other sign, one the dataset does not have, and a switch handed to `eval`
+  leave the metric undecided.
 
 The catalog leaves out a `many_to_many` join and an inline join written with
 `<`, `=`, `==`, `>=`, `<=` or `!=` (anfra 0.24.0 reads each as one_to_one, and
@@ -766,8 +767,8 @@ effect on it, and one that reaches it only so is undecided. A catalog without th
 states, written by an older runner, counts each join as on.
 
 anfra 0.28.0 works the days a filter selects out once per query. Where a dataset
-has such a join and metrics in one query switch different joins, a metric can
-read days a filter chose for the one beside it (`mayShareDays`). So
+has such a join and the metrics of one query are read under more than one set of
+joins, directions or excluded fields, a metric can read days a filter chose for the one beside it (`mayShareDays`). So
 `filter_not_applied` is not said there of a filter that reaches another metric
 of the query; the answer carries `warnings_not_checked`. A page's note on the
 figures a filter misses follows the same rule over all the page's metrics of a

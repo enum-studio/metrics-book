@@ -295,6 +295,33 @@ describe("a metric that switches its joins", () => {
       "returns.cost | where(returns.cost > count(orders))",
       "orders.channel",
     ],
+    // A switch handed to another function, or with nothing to switch.
+    [
+      "a switch by name handed to a function",
+      "eval(orders.amount, with_relationships('order_day', 'in_force'))",
+      "returns.reason",
+    ],
+    [
+      "a switch with a flag handed to a function",
+      `orders.amount | eval(with_relationships(relationship(${RETURNED}, false), 'in_force'))`,
+      "returns.reason",
+    ],
+    [
+      "a switch by its fields handed to a function",
+      `eval(orders.amount, with_relationships(${RETURNED}, 'in_force'))`,
+      "returns.reason",
+    ],
+    [
+      "a switch without a metric",
+      "orders.amount + with_relationships('order_day')",
+      "returns.reason",
+    ],
+    [
+      "a field of a model the dataset lacks",
+      "orders.amount + count(elsewhere.id)",
+      "returns.reason",
+    ],
+    ["a metric that reads no model", "1", "orders.channel"],
     // Whether the pipe after it governs a condition is not modelled.
     [
       "a condition under joins switched later",
@@ -333,12 +360,16 @@ describe("a metric that switches its joins", () => {
       switched: `orders.amount | ${off}`,
       both: `orders.amount | with_relationships(relationship(${RETURNED}, true, 'two_way'))`,
       without: "orders.amount | of_all(dates.month)",
+      // Each reads one part under the dataset's joins and one under others.
+      ratio: `orders.amount / (returns.cost | ${off})`,
+      mirrored: `returns.cost / (orders.amount | ${off})`,
       unread: "orders.amount | keep_grains(orders.channel)",
     };
     const share = (names: (keyof typeof metrics)[], open = states) =>
       mayShareDays(shown(metrics), joins, names, open);
     expect(share(["plain", "other"])).toBe(false);
     expect(share(["switched"])).toBe(false);
+    expect(share(["ratio", "mirrored"])).toBe(true);
     for (const each of ["switched", "both", "without", "unread"] as const) {
       expect(share(["plain", each]), each).toBe(true);
       // Without a range join anfra keeps them apart.
