@@ -12,7 +12,7 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { budgetBatchFixture } from "../../test/budget-batches.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
-import { roleUrl } from "../../test/database.js";
+import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { noLimit } from "../../test/no-limit.js";
 import type { PolicyCerbos } from "../../test/policy-cerbos.js";
@@ -32,7 +32,7 @@ import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createApp } from "../app.js";
-import { createAuditLog } from "../audit/audit-log.js";
+import { type AuditEvent, createAuditLog } from "../audit/audit-log.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import { actionBinding, confirmation } from "./action-send.js";
 import { type ActionDeps, createActionService } from "./actions.js";
@@ -256,18 +256,20 @@ type Reads = {
   read?: typeof queryDataset;
   /** The api's own connections to Postgres. */
   db?: pg.Pool;
+  log?: ActionDeps["audit"];
 };
 const deals = ({
   by = authorizer,
   attributes = () => Promise.resolve(datasetAttributes(["domain:sales"])),
   read = queryDataset,
   db = pool,
+  log = audit,
 }: Reads = {}) =>
   createActionService({
     pool: db,
     logger,
     authorizer: by,
-    audit,
+    audit: log,
     actions,
     connections,
     recordTypes: [],
@@ -288,12 +290,13 @@ const deals = ({
 const budgetActions = (
   queries?: Pick<QueryService, "queryDataset" | "metricReading">,
   store: ActionDeps["records"] = batches.store,
+  log: ActionDeps["audit"] = audit,
 ) =>
   createActionService({
     pool,
     logger,
     authorizer,
-    audit,
+    audit: log,
     limiter: noLimit,
     actions: batches.actions.map((each) => ({
       ...each,
@@ -1270,9 +1273,81 @@ const poolWhere = (
     },
   });
 
+/** The audit log, where the insert of the rows that `which` picks fails. */
+const auditWhere = (
+  which: (event: AuditEvent) => boolean,
+  /** The row is there all the same, and only the answer is lost. */
+  landed = false,
+): ActionDeps["audit"] => {
+  const take = async (events: readonly AuditEvent[]) => {
+    const fails = events.some(which);
+    if (!fails || landed) await audit.recordAll?.(events);
+    if (fails) throw new Error("audit connection lost");
+  };
+  return { record: (event) => take([event]), recordAll: take };
+};
+const acceptedLost = () =>
+  auditWhere(({ status }) => status === "accepted", true);
+const endingFails = () => auditWhere(({ decision }) => decision === "deny");
+
 describe("a press that was accepted, and that Postgres then did not take,", () => {
-  const ended = (reason: string) =>
-    denied("run", "void_deal", { status: 503, answer: UNAVAILABLE, reason });
+  const ended = (reason: string, name = "void_deal") =>
+    denied("run", name, { status: 503, answer: UNAVAILABLE, reason });
+  /** Of an action without a total: its send is queued without a transaction. */
+  const tag = (): Press => ({
+    ...press(),
+    name: "tag_deal",
+    fields: {},
+    confirmed: false,
+  });
+
+  it("ends as unknown where a send without a total was queued and its answer lost", async () => {
+    const db = poolWhere("select public.action_send_enqueue", async (run) => {
+      await run();
+      throw new Error("connection lost");
+    });
+    expect(await send(tag(), false, appOf(deals({ db })))).toEqual({
+      status: 503,
+      answer: UNAVAILABLE,
+      audit: [
+        ...queued("tag_deal", null),
+        ended("outcome_unknown", "tag_deal"),
+      ],
+    });
+    expect((await migrator.query("select from action_send")).rowCount).toBe(1);
+  });
+
+  it("ends as not sent where Postgres itself refused a send without a total", async () => {
+    const db = poolWhere("select public.action_send_enqueue", () =>
+      Promise.reject(Object.assign(new Error("down"), { severity: "ERROR" })),
+    );
+    expect(await send(tag(), false, appOf(deals({ db })))).toEqual({
+      status: 503,
+      answer: UNAVAILABLE,
+      audit: [
+        accepted("run", "tag_deal", null),
+        ended("unavailable", "tag_deal"),
+      ],
+    });
+    expect((await migrator.query("select from action_send")).rowCount).toBe(0);
+  });
+
+  it("ends once where the answer to its accepted row was lost", async () => {
+    const on = appOf(deals({ log: acceptedLost() }));
+    for (const [made, after] of [
+      [press(), VOID],
+      [tag(), null],
+    ] as const)
+      expect(await send(made, false, on)).toEqual({
+        status: 503,
+        answer: UNAVAILABLE,
+        audit: [
+          accepted("run", made.name, after),
+          ended("unavailable", made.name),
+        ],
+      });
+    expect((await migrator.query("select from action_send")).rowCount).toBe(0);
+  });
 
   it("ends as not sent where the queue failed", async () => {
     const db = poolWhere("select public.action_send_enqueue", () =>
@@ -1622,6 +1697,55 @@ describe("a single budget", () => {
     }
   });
 
+  it("is never told to try again where the write may be there and its ending is not on record", async () => {
+    const on = appOf(
+      budgetActions(
+        undefined,
+        {
+          ...batches.store,
+          createRecord: () => Promise.reject(new Error("connection lost")),
+        },
+        endingFails(),
+      ),
+    );
+    expect(await set(batches.item("300"), OWNER, false, on)).toEqual({
+      status: 500,
+      answer: { error: "internal" },
+      audit: [accepted("run", "set_budget", PLANNED, "orders")],
+    });
+  });
+
+  it("is told to try again where it was refused and that is not on record", async () => {
+    const on = appOf(budgetActions(undefined, batches.store, endingFails()));
+    // Its team does not set the targets of this metric, which the store says.
+    expect(
+      await set(batches.item("300", "01", batches.spend), OWNER, false, on),
+    ).toEqual({
+      status: 503,
+      answer: UNAVAILABLE,
+      audit: [accepted("run", "set_budget", PLANNED, "orders")],
+    });
+    expect(await batches.count()).toBe(0);
+  });
+
+  it("ends once where the answer to its accepted row was lost", async () => {
+    const on = appOf(budgetActions(undefined, batches.store, acceptedLost()));
+    expect(await set(batches.item("300"), OWNER, false, on)).toEqual({
+      status: 503,
+      answer: UNAVAILABLE,
+      audit: [
+        accepted("run", "set_budget", PLANNED, "orders"),
+        denied(
+          "run",
+          "set_budget",
+          { status: 503, answer: UNAVAILABLE },
+          "orders",
+        ),
+      ],
+    });
+    expect(await batches.count()).toBe(0);
+  });
+
   it("within both is accepted", async () => {
     expect(await set(batches.item("300"), OWNER, true)).toEqual({
       status: 200,
@@ -1806,5 +1930,85 @@ describe("a batch", () => {
         accepted("dry_run", "set_budget", PLANNED, "orders"),
       ),
     );
+  });
+
+  const two = async (on: typeof budgets) =>
+    whole(
+      post(
+        "set_budget",
+        { items: [batches.item("300", "03"), batches.item("400", "04")] },
+        { cookie: (await person(OWNER)).cookie },
+        false,
+        on,
+      ),
+    );
+  const yes = () => accepted("run", "set_budget", PLANNED, "orders");
+
+  it("ends an item once where the answer to its accepted row was lost", async () => {
+    const made = await two(
+      appOf(budgetActions(undefined, batches.store, acceptedLost())),
+    );
+    expect([made.status, made.answer.error]).toEqual([503, "unavailable"]);
+    expect(made.audit).toEqual([
+      yes(),
+      withTheBatch("run", made),
+      denied("run", "set_budget", {
+        ...made,
+        dataset: null,
+        resource: invalidName("set_budget"),
+      }),
+    ]);
+    expect(await batches.count()).toBe(0);
+  });
+
+  it("is never told to try again where the write may be there and its ending is not on record", async () => {
+    const made = await two(
+      appOf(
+        budgetActions(
+          undefined,
+          {
+            ...batches.store,
+            setBudgetBatch: () => Promise.reject(new Error("connection lost")),
+          },
+          endingFails(),
+        ),
+      ),
+    );
+    expect(made).toEqual({
+      status: 500,
+      answer: { error: "internal" },
+      audit: [yes(), yes()],
+    });
+  });
+
+  // Last, since its budgets stay.
+  it("ends as unknown, never as refused, where the answer to its commit was lost", async () => {
+    const store = createRecordStore(
+      poolWhere("commit", async (run) => {
+        await run();
+        throw new Error("connection lost");
+      }),
+      createAuthorizer(cerbosUrl()),
+      { actions: batches.actions, record_types: batches.types },
+    );
+    const made = await two(appOf(budgetActions(undefined, store)));
+    expect([made.status, made.answer]).toEqual([500, { error: "internal" }]);
+    const unknown = {
+      status: 500,
+      answer: { error: "unavailable" },
+      reason: "outcome_unknown",
+    };
+    expect(made.audit).toEqual([
+      yes(),
+      yes(),
+      denied("run", "set_budget", unknown, "orders"),
+      denied("run", "set_budget", unknown, "orders"),
+      denied("run", "set_budget", {
+        ...unknown,
+        dataset: null,
+        resource: invalidName("set_budget"),
+      }),
+    ]);
+    expect(await batches.count()).toBe(2);
   });
 });

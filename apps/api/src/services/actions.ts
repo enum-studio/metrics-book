@@ -294,7 +294,8 @@ function checkPress(
 /**
  * The yeses of one press, by the dataset each was about, until it is done. Each
  * has a row that says `accepted`, so a press that fails adds one that says how it
- * ended.
+ * ended. It is noted before that row is written: an insert whose answer is lost
+ * may have left one.
  */
 type Accepted = {
   datasets: (string | undefined)[];
@@ -486,6 +487,30 @@ export function createActionService({
   }
 
   /**
+   * Waits for the row that says how a press ended. Without it a refusal is
+   * answered as "try again": it wrote nothing, or was a send, which its press_id
+   * keeps to one. Any other error may come after a commit, and a record has no
+   * press_id, so trying again could write it twice: the caller gets that error.
+   */
+  async function endingRecorded(
+    requestId: string,
+    error: unknown,
+    written: Promise<void>,
+  ) {
+    try {
+      await written;
+    } catch (cause) {
+      if (error instanceof ServiceError)
+        throw cause instanceof ServiceError ? cause : unavailable(cause);
+      logger.error("How an action ended could not be recorded", {
+        request_id: requestId,
+        error: errorName(cause),
+        ended_by: errorName(error),
+      });
+    }
+  }
+
+  /**
    * A further row for every yes of a press that then failed: the log only takes
    * rows, and the last one says how it ended.
    */
@@ -509,9 +534,7 @@ export function createActionService({
       ...(dataset !== undefined && { dataset }),
     }));
     if (events.length === 0) return;
-    await recordEach(audit, events).catch((cause: unknown) => {
-      throw unavailable(cause);
-    });
+    await endingRecorded(requestId, error, recordEach(audit, events));
   }
 
   /**
@@ -795,10 +818,13 @@ export function createActionService({
 
     const decide = async ({
       hold,
+      accepted,
       batch,
       deferBudgetAcceptance = false,
     }: {
       hold: TotalHold | undefined;
+      /** Takes the yes, unless it is deferred. */
+      accepted: Accepted;
       /** Every item of a batch: a total counts those of one unit together. */
       batch?: readonly Counting[];
       deferBudgetAcceptance?: boolean;
@@ -847,7 +873,8 @@ export function createActionService({
         deferBudgetAcceptance &&
         "records" in action.target &&
         action.target.records === "budget"
-      ))
+      )) {
+        accepted.datasets.push(dataset);
         await record(principal, requestId, action.name, {
           action: verb,
           decision: "allow",
@@ -856,6 +883,7 @@ export function createActionService({
           ...(masking && { masking }),
           ...(submitted && { submitted }),
         });
+      }
       return {
         action,
         declared,
@@ -1102,8 +1130,7 @@ export function createActionService({
           const batch = checked.map((each) => each.counts);
           for (const [index, each] of checked.entries())
             try {
-              const made = await each.decide({ hold, batch });
-              if (!("repeated" in made)) accepted.datasets.push(made.dataset);
+              await each.decide({ hold, accepted, batch });
             } catch (error) {
               throw batchRefusal(error, index);
             }
@@ -1141,11 +1168,15 @@ export function createActionService({
             accepted,
             error,
           );
-          await record(principal, requestId, invalidName(name), {
-            action: dryRun ? "dry_run" : "run",
-            decision: "deny",
-            ...endingOf(error, dryRun),
-          });
+          await endingRecorded(
+            requestId,
+            error,
+            record(principal, requestId, invalidName(name), {
+              action: dryRun ? "dry_run" : "run",
+              decision: "deny",
+              ...endingOf(error, dryRun),
+            }),
+          );
           throw error;
         }
       }
@@ -1153,7 +1184,11 @@ export function createActionService({
       const prepared =
         "repeated" in checked
           ? checked
-          : await checked.decide({ hold, deferBudgetAcceptance: true });
+          : await checked.decide({
+              hold,
+              accepted,
+              deferBudgetAcceptance: true,
+            });
       if ("repeated" in prepared)
         return {
           status: "pending",
@@ -1163,9 +1198,6 @@ export function createActionService({
         };
       const { action, declared, dataset, datasets, keyDimension, verb } =
         prepared;
-      // A single budget is accepted below, once its value has passed too.
-      if (!("records" in action.target) || action.target.records !== "budget")
-        accepted.datasets.push(dataset);
       if (!("records" in action.target)) {
         const binding = actionBinding(connections, action);
         if (binding === undefined) throw notFound("action_not_found");
@@ -1301,6 +1333,7 @@ export function createActionService({
           if ("fields" in body && "value" in body.fields)
             checkBudgetValue(body.fields.value);
           // Authorization precedes value refusals; only validated requests are accepted.
+          accepted.datasets.push(dataset);
           await record(principal, requestId, action.name, {
             action: verb,
             decision: "allow",
@@ -1308,7 +1341,6 @@ export function createActionService({
             dataset,
             ...(prepared.submitted && { submitted: prepared.submitted }),
           });
-          accepted.datasets.push(dataset);
         }
         if (action.target.explanation !== undefined) {
           if (!("record_id" in body) || !("fields" in body))
@@ -1370,13 +1402,17 @@ export function createActionService({
       } catch (error) {
         // Without a yes on record this is its only row, so it names the policy.
         if (accepted.datasets.length === 0)
-          await record(principal, requestId, action.name, {
-            action: verb,
-            decision: "deny",
-            ...endingOf(error, dryRun),
-            dataset,
-            ...(prepared.submitted && { submitted: prepared.submitted }),
-          });
+          await endingRecorded(
+            requestId,
+            error,
+            record(principal, requestId, action.name, {
+              action: verb,
+              decision: "deny",
+              ...endingOf(error, dryRun),
+              dataset,
+              ...(prepared.submitted && { submitted: prepared.submitted }),
+            }),
+          );
         throw error;
       }
       return dryRun
