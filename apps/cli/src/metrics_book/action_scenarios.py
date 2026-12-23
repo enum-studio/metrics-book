@@ -75,6 +75,7 @@ class _Project:
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self._reads: dict[tuple[str, frozenset[str]], set[tuple[str, str]]] = {}
         catalog = json.loads(page_catalog_json(root))
         self.actions = {each["name"]: each for each in catalog["actions"]}
         self.types = {each["name"]: each for each in catalog["record_types"]}
@@ -161,6 +162,14 @@ class _Project:
         self, action: Mapping[str, Any], roles: Iterable[str]
     ) -> set[tuple[str, str]]:
         """What the action's policy reads of a press by somebody with these roles."""
+        asked = (str(action["name"]), frozenset(roles))
+        if asked not in self._reads:
+            self._reads[asked] = self._policy_reads(action, asked[1])
+        return self._reads[asked]
+
+    def _policy_reads(
+        self, action: Mapping[str, Any], roles: Iterable[str]
+    ) -> set[tuple[str, str]]:
         if "policy" not in action:
             return set()
         path = self.root / FOLDER / f"{action['policy']}.yaml"

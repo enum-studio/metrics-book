@@ -448,6 +448,28 @@ connection's own test, and the test of each action whose handler, file or connec
 changed (`outbound_tests`). A test proves the handler against the answers its author wrote, not that the
 destination really answers that way.
 
+**A test may also say who presses.** `who` names a person in `tests/people.yml`, and `expect`
+says how it ends for them: `outcome` is `done`, `refused`, `failed` or `unknown`, and `by` what
+refused. Whether they may is asked of the api's own decision, not of a copy: `mb check` starts
+the pinned Cerbos with the project's policies and the core's api image with
+`node dist/decide.js`, once each for all cases. The handler then runs as above, so `failed` and
+`unknown` come from the code that decides them for a real send.
+
+- `mb check` adds the cases nobody writes, each made from a test that ends `done` with one thing
+  changed: another role, a value that is not theirs, a masked column, a lost answer, an answer
+  that is an error or nonsense and holds a secret.
+- An action with a policy has a test on each side of it (`scenarios.missing`). This replaced a
+  check that only counted Cerbos suites, which type the action's roles again and so miss a change
+  to them.
+- Without Docker or an image nothing is proven, and the check says so: a warning, and a refusal
+  under `mb check --all`. It pulls nothing. A released core names its images by digest, so a
+  moved tag proves nothing. Only a checkout of the core uses its own build, and it says which.
+- For an administrator who may run what their roles do not say it warns: that is wider than the
+  action's file, and may be meant.
+
+**Reconsider when** a project cannot run Docker where it checks, or the two starts take most of
+the 30 seconds that 50 actions may cost.
+
 ## Later: the row's own columns
 
 Wanted, not part of this. A handler gets the row's key and the typed fields, so

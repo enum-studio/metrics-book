@@ -13239,6 +13239,38 @@ Proofs: `handler_image_security_test.py` and `handler_lane_security_test.py` in
 `stack/runner/tests`; `handler_process_security_test.py` and
 `handler_checks_security_test.py` in `apps/cli/tests/writes`.
 
+**The boundary moved on 23 December 2026: `mb check` runs the core's api image and Cerbos on
+the computer that checks a project.** They answer who may run the project's actions
+(`apps/cli/src/metrics_book/checks/action_decisions.py`). `mb check` runs unasked, and on a
+branch that may not be the author's own, so the project's files are taken as hostile.
+
+- **Which images run is not the project's to say.** Cerbos is the one `mb` pins by digest, and
+  a `compose.yml` that names another is refused before anything starts. The api image is the
+  digest in the released wheel (`assets/core_images.json`). A checkout of the core runs its own
+  build and names it. Nothing is pulled: an image that is not here is said, with the command.
+- **Neither reaches a network.** Cerbos has none, and the api joins Cerbos's namespace, whose
+  only interface is a loopback. No port is published.
+- **Neither holds a secret or the project.** Cerbos gets a copy of `access/policies/` and the
+  core's own config, read only; a link among the policies is refused before it is copied. The api
+  gets the cases on stdin and one variable, `CERBOS_URL`. No variable of the person's own
+  environment is passed on.
+- **Both are held as in the stack:** read-only root, no capability, no new privileges, a user
+  without rights, limits on memory, CPU, processes and time, and no core dump. Cerbos runs as the
+  user who checks, since only they can read the copy. Both are removed however the run ends. One
+  whose check was killed outright stays until it is removed by hand, or by `mb dev clean`
+  where a test session owns it.
+- **No answer is no yes.** An image that is missing, a Cerbos that does not start, a case the
+  image does not take and one answer too few are each "not proven", which `mb check --all`
+  refuses. A test that is refused by another question than it names fails.
+- **What it does not show:** a row the person may not see, an assistant's door, and values that
+  Postgres refuses after the yes, such as a number under a connection field's `min`. A policy that
+  reads neither a value nor a role still passes where its author tests only what they thought of.
+
+Proofs: `action_decisions_security_test.py` in `apps/cli/tests/writes`,
+`proof_images_security_test.py` in `apps/cli/tests/dev`, and
+`apps/api/src/services/action-answers_security_test.ts`, which holds the command to what the
+route answers.
+
 **The boundary moved on 23 December 2026: the action child may make one request
 before its send, to the token address its connection declares.**
 `client_credentials`, `refresh_token` and `jwt` with `exchange` POST the

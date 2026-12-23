@@ -418,6 +418,10 @@ secret is needed. Any action may have such tests, and one with a policy must.
 names `operation` and `path` there: the core writes its body. A test without `who` proves only
 the request.
 
+For an action on a connection `by: field` is a field that is missing, not declared or a text
+under its `min`. Postgres refuses a number outside `min` and `max`, a value of another type and an
+option that is not listed, after the decision, so no test here shows those.
+
 **What you need not write.** From the first test that ends `done`, `mb check` makes more, and
 each must be refused: somebody with none of the action's roles, an administrator without them, a
 value outside what the person was given and a person who was given none, each column the policy

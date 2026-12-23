@@ -65,6 +65,12 @@ the policy and its test, and `mb actions can <action> --role <role> --field amou
 decides on has a `unit`. A limit over time, such as 5,000 a day, is `totals` in the action.
 `roles: everyone`, the word and not a list, lets every signed-in person ask that policy, and
 never a service account.
+Prove who may run an action in the same `tests/actions/<name>.yml`: `who` is a person in
+`tests/people.yml`, with a `row`, `fields` and `expect: {outcome: refused, by: policy}`. An
+action with a policy needs a test that ends `done` and one its policy refuses
+(`scenarios.missing`), at the limit and just past it. `mb check` asks the api's own decision,
+needs Docker, and adds the cases nobody writes. "Not proven" means that nobody was asked: run the
+`docker pull` command it prints.
 `mb actions show <action> --entity-key <row>` prints the limit that holds for whoever is
 signed in, such as "amount at most 1,000 EUR", and what is left of the day's total.
 `alerts/<name>.yml` declares a metric threshold or period change and optional

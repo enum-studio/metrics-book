@@ -93,7 +93,11 @@ _Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dupl
 
 def load_policy(path: Path) -> Any:
     """A policy or suite as written, refusing a key written twice."""
-    return yaml.load(path.read_text(), Loader=_Strict)
+    return parse_policy(path.read_text())
+
+
+def parse_policy(text: str) -> Any:
+    return yaml.load(text, Loader=_Strict)
 
 
 def cel_expressions(value: Any, inside: bool = False) -> list[str]:

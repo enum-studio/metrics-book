@@ -8,6 +8,7 @@ are proven. Cerbos itself compiles the policy and runs those tests
 """
 
 import ast
+import functools
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from metrics_book.project.policy_reads import (
     SUITE_SUFFIXES,
     cel_expressions,
     load_policy,
+    parse_policy,
     policy_files,
 )
 
@@ -137,10 +139,17 @@ def _policy(path: Path) -> dict[Any, Any] | None:
     """A policy with its keys as Cerbos's JSON names them, since a protobuf field may
     be written resource_policy too. None where it cannot be read."""
     try:
-        document = _camel(load_policy(path))
+        document = _parsed(path.read_text())
     except (yaml.YAMLError, UnicodeDecodeError, OSError):
         return None
     return document if isinstance(document, dict) else None
+
+
+@functools.lru_cache(maxsize=1024)
+def _parsed(text: str) -> Any:
+    """Kept by what the file says: each action's policy is read beside every other, so
+    50 actions would parse 50 files 50 times. Whoever reads it changes nothing in it."""
+    return _camel(parse_policy(text))
 
 
 def _may_match(pattern: Any, name: str) -> bool:
