@@ -290,6 +290,13 @@ one of them, and a client is linked only to `/api/mcp`.
   registration's rate limit (5 a minute for an address) bounds how many are
   made. It stops being right when an api runs for months while many register;
   then the same clean-up runs on a schedule.
+- **Every answer to a client is on record before it counts.** Allow and Deny on
+  the consent page and the device page each write one `approve_connection` row,
+  and an answer whose row cannot be written is refused. The row comes first
+  because a consent or an approved code cannot be taken back quietly once a
+  client may have used it. So a row can stand for an answer the provider then
+  refused. It stops being right when the provider can store its answer and the
+  row in one transaction.
 - **The consent page** shows a client's name capped at 64 characters, without
   control or bidi characters, inside `<bdi>`.
 

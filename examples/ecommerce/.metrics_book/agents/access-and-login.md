@@ -12,6 +12,10 @@ trusted launcher; work with names, never read real credentials.
 
 A person runs `mb login --url https://metrics.example.com --web --json`
 or `mb auth login` and approves the announced code in a browser.
+An ordinary sign-in is not read only. Within the person's roles it also runs
+the project's actions, asks, answers and verifies questions, and changes their
+own alerts and settings and the alerts of teams they may edit. The approval
+page lists all of it. Do these only when the person asks for them.
 `mb auth status --json` checks online and returns safe metadata.
 `mb logout --json` or `mb auth logout --json` removes local device state only, not a server grant
 or environment credentials. Device tokens live outside git and projects in

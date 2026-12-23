@@ -512,6 +512,12 @@ it.each([
       MB_API_KEY: "mb_sk_" + randomBytes(32).toString("base64url"),
     };
     const before = (await stack.auditRows()).length;
+    // The person's answer on the device page, and nothing where they gave none.
+    const answered: [string, string, string, string][] = mode.endsWith("deny")
+      ? [["approve_connection", "mb-cli", "deny", "decided"]]
+      : ["replace", "approve", "bound"].includes(mode)
+        ? [["approve_connection", "mb-cli", "allow", "decided"]]
+        : [];
     const seam =
       mode === "replace"
         ? "from metrics_book.remote import store\nreplace = store.os.replace\ndef interrupt(*a, **k):\n    replace(*a, **k)\n    raise KeyboardInterrupt\nstore.os.replace = interrupt\n"
@@ -577,7 +583,7 @@ it.each([
         (await readFile(join(identity.home, "opened-url"), "utf8")) ===
           stack.baseUrl + "/device\n",
       ).toBe(true);
-      await audits(before, []);
+      await audits(before, answered);
       return;
     }
     expect(result.exit).toBe(1);
@@ -622,7 +628,7 @@ it.each([
       old.access_token,
       old.refresh_token,
     ]);
-    await audits(before, []);
+    await audits(before, answered);
   },
   25_000,
 );
