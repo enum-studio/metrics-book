@@ -37,7 +37,8 @@ type Wanted = {
   session_id: string | null;
   request_id: string;
 };
-export type ReleaseOutcome = "released" | "refused" | "undecided";
+/** `unused`: decided, and the answer changed nothing, since it came too late. */
+export type ReleaseOutcome = "released" | "refused" | "unused" | "undecided";
 
 export type ActionReleaseDeps = {
   actions: readonly CatalogAction[];
@@ -140,23 +141,37 @@ export function createActionReleases(deps: ActionReleaseDeps) {
       const principal = await requester(send);
       const { reason, ...about } = await ask(send, principal);
       if (now() - started > DECISION_MS) throw new Error("decided too late");
-      // On record before it has any effect, as a press is.
-      await deps.audit.record({
+      const event = {
         principal,
         requestId: send.request_id,
         resource: { kind: "action", id: send.action },
         action: "release",
         decision: reason === undefined ? "allow" : "deny",
+      } as const;
+      // On record before it has any effect, as a press is.
+      await deps.audit.record({
+        ...event,
         status: reason === undefined ? "released" : "access_changed",
         ...(reason !== undefined && { reason }),
         ...about,
       });
-      await pool.query(
+      // With the request it answers: the sender may have asked anew since.
+      const { rows } = await pool.query<{ held: boolean }>(
         reason === undefined
-          ? "select public.action_send_release($1)"
-          : "select public.action_send_release_refuse($1)",
-        [send.id],
+          ? "select public.action_send_release($1,$2) as held"
+          : "select public.action_send_release_refuse($1,$2) as held",
+        [send.id, send.wanted],
       );
+      if (rows[0]?.held !== true) {
+        // The grant ran out, or another answer or a newer request came first.
+        await deps.audit.record({
+          ...event,
+          status: "unused",
+          reason: "answered_too_late",
+        });
+        logger.info("Action release had no effect", { send_id: send.id });
+        return "unused";
+      }
       return reason === undefined ? "released" : "refused";
     } catch (error) {
       // No answer is no refusal: the send waits, and the sender asks again.

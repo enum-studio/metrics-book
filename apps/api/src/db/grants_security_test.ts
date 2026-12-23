@@ -3293,10 +3293,16 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
   ],
-  ["action_send_release", ["uuid"], true, "pg_catalog, pg_temp", ["api_rw"]],
+  [
+    "action_send_release",
+    ["uuid", "timestamp with time zone"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
   [
     "action_send_release_refuse",
-    ["uuid"],
+    ["uuid", "timestamp with time zone"],
     true,
     "pg_catalog, pg_temp",
     ["api_rw"],

@@ -32,6 +32,7 @@ from metrics_book.project.action_policies import (
     FOLDER,
     TESTS,
     action_policy_files,
+    other_answers,
     read_action_policy,
     tested_answers,
 )
@@ -1124,6 +1125,17 @@ def check_writes(
                 "Remove decide_on.row and decide on decide_on.fields.",
             )
             return
+        written = records.get(doc["target"].get("records", ""))
+        if columns and written is not None and "attach" in written.document:
+            refuse(
+                d,
+                "invalid",
+                "decide_on.row",
+                columns,
+                f"A {written.name} is on a metric and a date, and has no row",
+                "Remove decide_on.row and decide on decide_on.fields.",
+            )
+            return
         entity = dimensions.get(doc.get("entity"))
         model = (entity.model or entity.owner) if entity else None
         named: set[str] = set()
@@ -1257,20 +1269,24 @@ def check_writes(
         file: read_action_policy(root.parent, file)
         for file in action_policy_files(root.parent)
     }
-    for file, read in own_policies.items():
-        found += [
-            Problem(
-                file,
-                1,
-                fault.rule,
-                "actions.policy_invalid",
-                fault.field,
-                fault.value,
-                fault.rule,
-                fault.suggestion,
-            )
-            for fault in read.faults
-        ]
+    faults = [
+        (file, fault) for file, read in own_policies.items() for fault in read.faults
+    ]
+    if own_policies:  # Without one, nothing is ever asked submit.
+        faults += other_answers(root.parent)
+    found += [
+        Problem(
+            file,
+            1,
+            fault.rule,
+            "actions.policy_invalid",
+            fault.field,
+            fault.value,
+            fault.rule,
+            fault.suggestion,
+        )
+        for file, fault in faults
+    ]
     tags: set[str] | None
     try:
         tags = set(load_policy_tags(root.parent))

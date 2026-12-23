@@ -32,6 +32,7 @@ import { recordDatasets } from "./records.js";
 /** What of a request the decision reads: the row it names, and what was typed. */
 export type Asked = {
   record_id?: string;
+  hide?: true;
   entity_key?: string;
   attach_metric?: string;
   narrow?: Record<string, string>;
@@ -59,12 +60,41 @@ export class Undecided extends Error {
   }
 }
 
-/** A refusal says something of the request. A failure that can pass does not. */
-const passes = (error: unknown) =>
-  !(error instanceof ServiceError) ||
-  error.status === 409 ||
-  error.status === 429 ||
-  error.status > 500;
+/**
+ * The refusals that say no to this person or this row. Any other failure says
+ * nothing of them: the query service answers 400 also for a mart that is not
+ * built, a full disk and an engine that is busy.
+ */
+const refuses = (error: unknown) =>
+  error instanceof ServiceError &&
+  (error.status === 404 ||
+    error.code.startsWith("masked_field_") ||
+    error.code.startsWith("row_scoped_"));
+
+/**
+ * What a write to a record does, for its policy. A create is one only where
+ * nothing can be there already: a budget's period may hold a record, and the
+ * write then replaces its value.
+ */
+function doesToRecord(
+  type: CatalogRecordType | undefined,
+  { hide, record_id }: Asked,
+): "create" | "update" | "delete" {
+  if (hide === true) return "delete";
+  return record_id === undefined &&
+    type !== undefined &&
+    type.attach?.date !== "period"
+    ? "create"
+    : "update";
+}
+
+/**
+ * The published row rules and this api's own differ, from a deployment until
+ * the next publish. Whether the row is theirs is not known until then.
+ */
+class RowRulesUnpublished extends Error {
+  override readonly name = "RowRulesUnpublished";
+}
 
 /** Refuses a value the person was not given, as a row rule does for a read. */
 function outsideWithin(
@@ -262,10 +292,11 @@ export function createActionDecision({
             body,
             !sends && target.explanation !== undefined,
           );
+          if (visible === null) throw new RowRulesUnpublished();
           if (!visible) return hidden;
         }
       } catch (cause) {
-        if (passes(cause)) throw new Undecided("row", cause);
+        if (!refuses(cause)) throw new Undecided("row", cause);
         return hidden;
       }
       if (policy === undefined) return { keyDimension };
@@ -288,6 +319,8 @@ export function createActionDecision({
           submitQuestion(
             action,
             policy,
+            // An action without a kind updates the row it starts from.
+            sends ? (action.does ?? "update") : doesToRecord(type, body),
             principal,
             { email: await emailOf(principal), via, asked_via: via },
             body.fields ?? {},
@@ -318,7 +351,7 @@ export function createActionDecision({
           submitted,
         };
       } catch (cause) {
-        if (passes(cause)) throw new Undecided("submit", cause);
+        if (!refuses(cause)) throw new Undecided("submit", cause);
         return hidden;
       }
     },

@@ -46,6 +46,8 @@ BEGIN
     required_datasets=declared_datasets,press_id=press,run_seconds=declared_run_seconds,
     -- Only a clear no leaves without one.
     needs_release=require_release IS DISTINCT FROM false,
+    -- Read here, a moment after the api read what it decided with. A value lost in
+    -- between is not missed by the take; a send with a release is asked about again.
     requested_attributes=CASE WHEN caller_kind='person' THEN public.access_person(caller_id)->'attributes' END
     WHERE id=send;
   RETURN send;
@@ -71,8 +73,9 @@ begin
     update public.action_send set status='failed',reason='grant_expired',finished_at=observed where id=send;
     return null;
   end if;
-  -- The API decided with the roles and assigned values the person had then. A
-  -- send leaves only while they are not suspended and still hold all of them.
+  -- The API decided with the roles the person had then; the assigned values are
+  -- those the enqueue read right after. A send leaves only while they are not
+  -- suspended and still hold all of them.
   if pending.requested_by_kind='person' then
     person=public.access_person(pending.requested_by);
     if not exists(select from public."user" u where u.id=pending.requested_by and not u.banned)
@@ -96,11 +99,14 @@ end $$;
 -- The oldest send that may leave now. It also ends what waited too long, and asks
 -- the api for the releases that are missing: five at a time, since a release lasts
 -- 30 seconds and one lane sends. The one asked for longest ago comes last, so one
--- the api cannot decide holds up no other.
-CREATE FUNCTION public.action_send_next() RETURNS TABLE(id uuid,connection text)
+-- the api cannot decide holds up no other. `waits` says that an older send was asked
+-- about in the last seconds, so the sender may give the api that long to answer
+-- before it takes a younger one. There is always one row, with no id where none may
+-- leave.
+CREATE FUNCTION public.action_send_next() RETURNS TABLE(id uuid,connection text,waits boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 #variable_conflict use_column
-DECLARE observed timestamptz=clock_timestamp(); wanted uuid; busy integer;
+DECLARE observed timestamptz=clock_timestamp(); wanted uuid; busy integer; ready public.action_send;
 BEGIN
   WITH ended AS MATERIALIZED (
     SELECT s.id FROM public.action_send s JOIN public.action_send_grant g ON g.send_id=s.id
@@ -123,9 +129,12 @@ BEGIN
   LOOP
     PERFORM pg_notify('action_release',wanted::text);
   END LOOP;
-  RETURN QUERY SELECT s.id,s.connection FROM public.action_send s
+  SELECT s.* INTO ready FROM public.action_send s
     WHERE s.status='pending' AND (NOT s.needs_release OR s.released_until>observed)
     ORDER BY s.requested_at,s.id LIMIT 1;
+  RETURN QUERY SELECT ready.id,ready.connection,EXISTS(SELECT FROM public.action_send s
+    WHERE s.status='pending' AND s.needs_release AND s.release_wanted_at>observed-interval '3 seconds'
+      AND (ready.id IS NULL OR (s.requested_at,s.id)<(ready.requested_at,ready.id)));
 END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.action_send_next() FROM public;
@@ -153,31 +162,34 @@ REVOKE ALL ON FUNCTION public.action_send_release_wanted() FROM public;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.action_send_release_wanted() TO api_rw;
 --> statement-breakpoint
--- One request takes one release: a second answer to it changes nothing.
-CREATE FUNCTION public.action_send_release(send uuid) RETURNS boolean
+-- One request takes one release: a second answer to it changes nothing. `wanted` is
+-- the request that was decided, so a yes to an older one releases nothing.
+CREATE FUNCTION public.action_send_release(send uuid,wanted timestamptz) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
   UPDATE public.action_send s SET released_until=clock_timestamp()+interval '30 seconds',release_wanted_at=NULL
-    WHERE s.id=send AND s.status='pending' AND s.needs_release AND s.release_wanted_at IS NOT NULL
+    WHERE s.id=send AND s.status='pending' AND s.needs_release AND s.release_wanted_at=wanted
       AND EXISTS(SELECT FROM public.action_send_grant g WHERE g.send_id=s.id AND g.expires_at>clock_timestamp());
   IF NOT FOUND THEN RETURN false; END IF;
   PERFORM pg_notify('action_send',send::text);
   RETURN true;
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.action_send_release(uuid) FROM public;
+REVOKE ALL ON FUNCTION public.action_send_release(uuid,timestamptz) FROM public;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.action_send_release(uuid) TO api_rw;
+GRANT EXECUTE ON FUNCTION public.action_send_release(uuid,timestamptz) TO api_rw;
 --> statement-breakpoint
--- A no ends the send, also one that was released and not taken yet.
-CREATE FUNCTION public.action_send_release_refuse(send uuid) RETURNS boolean
+-- A no ends the send, also one that was released and not taken yet. Where the sender
+-- has asked anew since, the newer request is what decides.
+CREATE FUNCTION public.action_send_release_refuse(send uuid,wanted timestamptz) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
   UPDATE public.action_send s SET status='failed',reason='access_changed',finished_at=clock_timestamp()
-    WHERE s.id=send AND s.status='pending' AND s.needs_release;
+    WHERE s.id=send AND s.status='pending' AND s.needs_release
+      AND (s.release_wanted_at IS NULL OR s.release_wanted_at=wanted);
   RETURN FOUND;
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.action_send_release_refuse(uuid) FROM public;
+REVOKE ALL ON FUNCTION public.action_send_release_refuse(uuid,timestamptz) FROM public;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.action_send_release_refuse(uuid) TO api_rw;
+GRANT EXECUTE ON FUNCTION public.action_send_release_refuse(uuid,timestamptz) TO api_rw;

@@ -14,6 +14,7 @@ import httpx
 import pytest
 from e2e_support import CORE_ROOT, MB, E2eStack, run, running_stack
 from reverse_etl_support import (
+    DECIDED_STATE,
     enabled_stack,
     lane_holders,
     recipient,
@@ -467,11 +468,11 @@ def test_a_decided_action_leaves_no_value_in_any_log(sync_stack: E2eStack) -> No
         "/api/v1/query",
         json={
             "dataset": "sync_contacts",
-            "aql": "explore { dimensions { run: dim_sync_contacts.published_id } }",
+            "aql": "explore { dimensions { state: dim_sync_contacts.decided_state } }",
         },
     )
     assert page.status_code == 200, page.text
-    ((run_id,),) = page.json()["result"]["records"]
+    assert page.json()["result"]["records"] == [[DECIDED_STATE]]
     typed = f"typed-{uuid4()}"
     endpoint = "/api/v1/actions/send_decided_task"
     since = (datetime.now(UTC) - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -516,7 +517,7 @@ def test_a_decided_action_leaves_no_value_in_any_log(sync_stack: E2eStack) -> No
     submitted = {
         "policy": "decided_task",
         "fields": ["note"],
-        "row": ["dim_sync_contacts.published_id"],
+        "row": ["dim_sync_contacts.decided_state"],
     }
     assert [(row["action"], row["status"]) for row in asked] == [
         ("run", "accepted"),
@@ -526,7 +527,7 @@ def test_a_decided_action_leaves_no_value_in_any_log(sync_stack: E2eStack) -> No
     logs = stack.compose("logs", "--no-color", "--since", since)
     # Cerbos and the api both wrote in that time, so silence proves something.
     assert "cerbos" in logs and "/api/v1/actions/" in logs
-    for value in (typed, run_id, email):
+    for value in (typed, DECIDED_STATE, email):
         lines = [line for line in logs.splitlines() if value in line]
         # The container and the count, so a failure repeats no value.
         assert not lines, sorted({line.split("|", 1)[0].strip() for line in lines})

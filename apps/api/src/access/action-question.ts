@@ -61,6 +61,8 @@ function typedValue(
 export function submitQuestion(
   action: CatalogAction,
   policy: string,
+  /** What this request does, which for a record only the request says. */
+  does: "create" | "read" | "update" | "delete",
   principal: Pick<Principal, "id" | "kind" | "roles" | "attributes">,
   asker: Asker,
   typed: Readonly<Record<string, unknown>>,
@@ -105,8 +107,7 @@ export function submitQuestion(
       policyVersion: policy,
       attr: {
         ...resource.attr,
-        // An action without a kind updates the row it starts from.
-        does: action.does ?? "update",
+        does,
         ...(action.entity !== undefined && { entity: action.entity }),
         ...(connection !== undefined && { connection }),
         fields,

@@ -3,9 +3,9 @@
 update public.action_send set status='failed',reason='access_changed',finished_at=clock_timestamp()
   where status='pending' and needs_release;
 --> statement-breakpoint
-drop function public.action_send_release_refuse(uuid);
+drop function public.action_send_release_refuse(uuid,timestamptz);
 --> statement-breakpoint
-drop function public.action_send_release(uuid);
+drop function public.action_send_release(uuid,timestamptz);
 --> statement-breakpoint
 drop function public.action_send_release_wanted();
 --> statement-breakpoint

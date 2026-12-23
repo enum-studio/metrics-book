@@ -215,7 +215,10 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   every door calls the same service. Besides the assigned values it has the person's email,
   `via` and `asked_via`, set last. The email is sent only where the sign-in verified it, or
   a rule such as "only my own" could be met with an address that is somebody else's.
-- **It holds for a record's action too.** That one writes at once, so it is asked once.
+- **It holds for a record's action too.** That one writes at once, so it is asked once. The
+  policy hears what the request does: `delete` for a hide, `create` where the write can only
+  add, else `update`, as for a budget, whose period may hold one. `replace` in a batch of
+  budgets is refused, since the policy is not asked about the ones it hides.
 
 A send may wait ten minutes, and in that time the order may close or the person may lose the
 market. So a send of an action with `policy`, or with a field that has `within`, needs a
@@ -226,16 +229,25 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
 - **The database holds it back, not the api.** `action_send_take` gives no such send to the
   sender without a live release, so an api that is down or slow sends nothing. The send ends
   after its ten minutes (`grant_expired`).
-- **An outage is no refusal.** When Cerbos, anfra or Postgres does not answer, the send stays
-  and the sender asks again after ten seconds.
-- **A send that waits holds up no other.** The sender takes the oldest it may take, and asks
-  for at most five releases at a time, since one lane sends and a release is short.
+- **An outage is no refusal.** Only a known refusal ends a send: not found, a masked field or
+  a row rule. When Cerbos or Postgres does not answer, the warehouse cannot run the read, or
+  the api runs with row rules that are not published yet, the send stays and the sender asks
+  again after ten seconds.
+- **An answer counts for the request it was made for.** Once the sender has asked anew, an
+  older answer changes nothing. The audit row then has a second one, `unused`.
+- **A send that waits holds up no other for long.** The sender takes the oldest it may take,
+  and asks for at most five releases at a time, since one lane sends and a release is short.
+  A turn gives the api three seconds to answer for an older send before a younger one
+  leaves. Without that, an older send would lose each release to a long handler or sync.
 - **Every other action** keeps the check in the database: not suspended, and still every role
   and assigned value of the press.
 
 What remains: the thirty seconds between the release and the send, and the time a handler
 runs after it. A send queued before a deployment that gives its action a policy leaves
-without one.
+without one. So does a send with a `within` field that was queued before migration 0157: it
+leaves under the check of suspension and roles alone, within its ten minutes. For an action
+without a release, the assigned values compared at the send are those read as it was queued,
+a moment after the api decided.
 
 This stops being right when several lanes send: five releases at a time is counted for one.
 

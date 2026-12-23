@@ -187,6 +187,24 @@ const invalidBody = () =>
     },
   );
 
+/**
+ * `replace` hides budgets at another grain, which the items do not name, so the
+ * action's own policy would never be asked about them.
+ */
+const replaceUndecided = () =>
+  new ServiceError(
+    400,
+    "invalid_body",
+    "This action has a policy of its own, which is asked about each budget sent and not about the budgets replace would hide.",
+    undefined,
+    {
+      field: "replace",
+      rule: "no replace for an action with a policy",
+      suggestion:
+        "Leave replace out. Hide each budget at the other grain by its record_id first, then set these.",
+    },
+  );
+
 /** The declared fields the input breaks: an unknown name, or a required one missing. */
 export function checkFields(
   action: CatalogAction,
@@ -843,6 +861,7 @@ export function createActionService({
           checkBudgetItems(items);
           const access = onceEach();
           for (const [index, item] of items.entries()) {
+            let policy: string | undefined;
             try {
               const prepared = await prepare(
                 principal,
@@ -856,6 +875,7 @@ export function createActionService({
               // A budget item is a record's body, never a send's.
               if ("repeated" in prepared) throw invalidBody();
               const { action, declared } = prepared;
+              policy = action.policy;
               if (
                 !("records" in action.target) ||
                 action.target.records !== "budget" ||
@@ -866,6 +886,9 @@ export function createActionService({
             } catch (error) {
               throw batchRefusal(error, index);
             }
+            // Not before the first item: only who may run it learns it has one.
+            if (policy !== undefined && parsed.data.replace === true)
+              throw replaceUndecided();
           }
           const { changes, replaced } = await records.setBudgetBatch(
             principal,

@@ -155,25 +155,35 @@ tests:
 |---|---|
 | `policy` | names `access/policies/actions/<policy>.yaml`: `snake_case`, not `default`, not ending in `_test`. Several actions may share one |
 | `decide_on.fields` | names of the action's own fields |
-| `decide_on.row` | `<model>.<dimension>` on the model of `entity`, read as `R.attr.row.<dimension>`. Only for an action with a row |
+| `decide_on.row` | `<model>.<dimension>` on the model of `entity`, read as `R.attr.row.<dimension>`. Only for an action with a row, so not for a budget, an annotation or a follow-up |
 
 **The policy.** A `resourcePolicy` with `resource: action`, `version` equal to the file's
 name, and rules on `submit` alone. `run` is decided by `roles:` as before, and both must
 say yes, so a policy only narrows. It may import derived roles and variables from
-`access/policies/`.
+`access/policies/`. It has no `scope` and is not `disabled`. No other policy may answer
+`submit` of an action: not a principal policy or a role policy, and not another policy of
+`resource: action`.
+
+A condition names each value whole, `R.attr.row.status`: not `R.attr.row`, not an index, no
+dot in front of `R`, and not `request` alone. Text stands in plain quotes, not in a raw or
+triple-quoted string.
 
 | A condition may read | What it holds |
 |---|---|
 | `R.attr.fields.<name>` | what was typed: a `number` as a number, a `bool` as a bool, the rest as text |
 | `R.attr.row.<dimension>` | the row's column, read as the person |
-| `R.attr.name`, `roles`, `target_kind`, `does`, `entity`, `connection` | the action itself |
+| `R.attr.does` | `create`, `read`, `update` or `delete`. For a record, what this request does: hiding is `delete`, and setting a budget is `update`, since its period may hold one already |
+| `R.attr.name`, `roles`, `target_kind`, `entity`, `connection` | the action itself |
 | `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values |
 | `P.attr.principal_kind` | `person` or `service_account` |
-| `P.attr.email` | a person's address |
+| `P.attr.email` | a person's address, only where their sign-in verified it |
 | `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli`, `assistant` or `api`. `cli` may be a person or their agent |
 
 **A missing value refuses.** A field nobody typed, a column that is masked for the person
-and a value nobody assigned are all absent, and a rule about one says no.
+and a value nobody assigned are all absent, and a rule about one says no. Do not guard one
+with `!has(...)`: a masked column and an untyped field look the same to a policy, so
+`!has(R.attr.row.status) || R.attr.row.status == "open"` says yes to everyone who may not see
+the status.
 
 **A refusal can say why.** `output` is a fixed sentence, written as a CEL string: a quoted
 string inside quotes. The person gets it with `actions.refused` (403). A sentence built
@@ -182,14 +192,20 @@ from values is refused by `mb check`, since it could tell what the person may no
 **Asked again before it is sent.** A send with `policy`, or with a field with `within`,
 waits until the api has asked again with the person's roles, their assigned values and the
 row as they are by then. If it is no longer allowed, the send fails as `access_changed`.
+When nobody can say, because the warehouse or Cerbos does not answer, it is asked again
+until the send is ten minutes old (`grant_expired`).
 An action without `policy` is decided as before.
+
+**Budgets sent together** are each asked about. `replace: true` (`mb budgets set --replace`)
+is refused for an action with `policy`, since it hides budgets at another grain that the
+policy is never asked about. Hide those one at a time first.
 
 `mb check` holds the three files together:
 
 | Code | When |
 |---|---|
 | `actions.policy_missing` | `policy` names no file |
-| `actions.policy_invalid` | the file is not this shape, reads `fields` or `row` whole or by an index, or builds its `output` |
+| `actions.policy_invalid` | the file is not this shape, reads a value in a way that hides which one, or builds its `output`; or another policy could answer `submit` of an action |
 | `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion` |
 | `actions.decide_on_missing` | the policy reads a value that `decide_on` does not list |
 | `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |

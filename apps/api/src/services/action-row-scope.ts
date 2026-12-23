@@ -28,6 +28,7 @@ export async function actionKeyDimension(
   return rows.length === 1 ? (rows[0]?.dimension ?? null) : null;
 }
 
+/** Null where nobody can say: the published row rules are not this api's own. */
 export async function actionRowVisible(
   pool: Pick<Pool, "query">,
   catalog: DatasetCatalog,
@@ -43,11 +44,11 @@ export async function actionRowVisible(
     narrow?: Record<string, string>;
   },
   explains: boolean,
-) {
+): Promise<boolean | null> {
   const policies = [
     ...(await publishedRowPolicies(pool, catalog, datasets)).values(),
   ];
-  if (policies.some((policy) => !policy.matches)) return false;
+  if (policies.some((policy) => !policy.matches)) return null;
   if (policies.every((policy) => !policy.protected)) return true;
   let key = body.entity_key;
   let narrow = body.narrow ?? {};

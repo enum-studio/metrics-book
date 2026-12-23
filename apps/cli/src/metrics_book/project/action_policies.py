@@ -28,8 +28,20 @@ TESTS = "access/tests"
 ALLOW, DENY = "EFFECT_ALLOW", "EFFECT_DENY"
 # A CEL string literal, or a comment: neither reads anything.
 _TEXT = re.compile(r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*""")
+# A raw or triple-quoted string ends elsewhere than _TEXT thinks, so what follows it
+# could be read as text. These files do without them.
+_TOKEN = re.compile(
+    r"""(?P<other>(?<!\w)(?:[rR][bB]?|[bB][rR])["']|\"{3}|'{3})|""" + _TEXT.pattern
+)
 _LITERAL = re.compile(r"""\s*(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')\s*""")
 _RESOURCE = re.compile(r"(?<![\w.])(?:R|request\.resource)(?!\w)((?:\.\w+)*)")
+# `.R` with nothing before the dot is R itself, and `request` alone holds it.
+_LEADING_DOT = re.compile(
+    r"""(?:(?<![\w\s)\]}"])|(?<!\w)in)\s*\.\s*(?:R|request)(?!\w)"""
+)
+_WHOLE_REQUEST = re.compile(
+    r"(?<![\w.])request(?!\w)(?!\.(?:resource|principal)(?!\w))"
+)
 
 
 @dataclass(frozen=True)
@@ -68,12 +80,50 @@ def _load(path: Path) -> dict[Any, Any]:
         return {}
 
 
+def _camel(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_camel(each) for each in value]
+    if not isinstance(value, dict):
+        return value
+    named = {
+        re.sub(r"_(\w)", lambda found: found[1].upper(), str(key)): _camel(each)
+        for key, each in value.items()
+    }
+    if len(named) != len(value):
+        raise yaml.YAMLError("a key written in two spellings")
+    return named
+
+
+def _policy(path: Path) -> dict[Any, Any] | None:
+    """A policy with its keys as Cerbos's JSON names them, since a protobuf field may
+    be written resource_policy too. None where it cannot be read."""
+    try:
+        document = _camel(load_policy(path))
+    except (yaml.YAMLError, UnicodeDecodeError, OSError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _may_match(pattern: Any, name: str) -> bool:
+    """Whether a pattern of a policy can match the name. A class, a set of choices
+    or an escape is taken to match, so a doubt refuses."""
+    if not isinstance(pattern, str):
+        return True
+    fixed = re.split(r"[*?\[\]{}\\]", pattern, maxsplit=1)[0]
+    if not name.startswith(fixed):
+        return False
+    if re.search(r"[\[\]{}\\]", pattern):
+        return True
+    glob = re.escape(pattern).replace(r"\*", ".*").replace(r"\?", ".")
+    return re.fullmatch(glob, name) is not None
+
+
 def _imported(root: Path, policy: dict[Any, Any]) -> list[Any]:
     """What a policy imports, where a condition may read the question too."""
     shared = {
         (kind, _mapping(block).get("name")): _mapping(block)
         for path in policy_files(root / POLICIES)
-        for kind, block in _load(path).items()
+        for kind, block in (_policy(path) or {}).items()
         if kind in ("derivedRoles", "exportVariables")
     }
     used = {
@@ -100,14 +150,22 @@ def _imported(root: Path, policy: dict[Any, Any]) -> list[Any]:
 
 def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]:
     """The values of the question the conditions read, and each read that names
-    none of them: the resource, its attributes, or all of fields or row."""
+    none of them: the request, the resource, its attributes, or all of fields or
+    row. A form that could hide a read from this is one of those too."""
     reads: set[tuple[str, str]] = set()
     unnamed: list[str] = []
     for expression in expressions:
+        other = [found[0] for found in _TOKEN.finditer(expression) if found["other"]]
+        if other:
+            unnamed.append(other[0])
+            continue
         code = _TEXT.sub(
             lambda found: " " if found[0].startswith("//") else '""', expression
         )
-        for found in _RESOURCE.finditer(re.sub(r"\s*\.\s*", ".", code)):
+        unnamed += [found[0].strip() for found in _LEADING_DOT.finditer(code)]
+        code = re.sub(r"\s*\.\s*", ".", code)
+        unnamed += [found[0] for found in _WHOLE_REQUEST.finditer(code)]
+        for found in _RESOURCE.finditer(code):
             parts = found[1].split(".")[1:]
             if parts[:1] not in ([], ["attr"]):
                 continue  # R.id and R.kind say nothing of what was typed or the row.
@@ -139,7 +197,7 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
             "it is not the policy of one action.",
         )
         return ActionPolicy(faults=tuple(faults))
-    document = _load(path)
+    document = _policy(path) or {}
     policy = document.get("resourcePolicy")
     if not isinstance(policy, dict):
         fault(
@@ -157,6 +215,15 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                 policy.get(key, "missing"),
                 f"The policy in {name}.yaml is of resource: action and version: {name}",
                 f"Set {key}: {wanted}.",
+            )
+    for key, holder in (("resourcePolicy.scope", policy), ("disabled", document)):
+        if (given := holder.get(key.rsplit(".", 1)[-1])) is not None:
+            fault(
+                key,
+                given,
+                "The policy of an action has no scope and is not disabled, since the "
+                "api asks it without a scope and mb check takes it to answer",
+                f"Remove {key.rsplit('.', 1)[-1]}.",
             )
     for rule in map(_mapping, _items(policy.get("rules"))):
         actions = _items(rule.get("actions"))
@@ -188,9 +255,77 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
             "A condition names each value it reads, so mb check can hold it to "
             "decide_on",
             "Write R.attr.fields.<field> or R.attr.row.<column>, not the whole "
-            "resource and not an index.",
+            "request or resource, not an index and no dot in front. Write text in "
+            "plain quotes, not as a raw or triple-quoted string.",
         )
     return ActionPolicy(frozenset(reads), tuple(faults))
+
+
+def other_answers(root: Path) -> list[tuple[Path, PolicyFault]]:
+    """What elsewhere in access/policies/ could answer `submit` of an action, where
+    the reader above does not look. Cerbos asks a principal's policy before any
+    other, so one could allow what the action's own policy refuses."""
+    folder = root / POLICIES
+    if not folder.is_dir():
+        return []
+    own = set(action_policy_files(root))
+    found: list[tuple[Path, PolicyFault]] = []
+    for path in policy_files(folder):
+        # Cerbos keeps JSON schemas in this folder and compiles none of them.
+        if path in own or path.relative_to(folder).parts[0] == "_schemas":
+            continue
+
+        def fault(
+            field: str, value: object, suggestion: str, path: Path = path
+        ) -> None:
+            rule = (
+                f"Only {FOLDER}/<policy>.yaml answers submit of an action, so that "
+                "mb check reads every rule that decides it"
+            )
+            found.append((path, PolicyFault(field, str(value), rule, suggestion)))
+
+        document = _policy(path)
+        if document is None:
+            fault("file", "unreadable", "Write it as one YAML or JSON document.")
+            continue
+        for kind, listed in (
+            ("principalPolicy", "actions"),
+            ("rolePolicy", "allowActions"),
+        ):
+            for rule in map(
+                _mapping, _items(_mapping(document.get(kind)).get("rules"))
+            ):
+                asked = [
+                    each.get("action") if isinstance(each, dict) else each
+                    for each in _items(rule.get(listed))
+                ]
+                if _may_match(rule.get("resource"), "action") and any(
+                    _may_match(each, "submit") for each in asked
+                ):
+                    fault(
+                        f"{kind}.rules",
+                        rule.get("resource"),
+                        "Name the resources and actions the rule is for, without "
+                        "submit of action.",
+                    )
+        policy = _mapping(document.get("resourcePolicy"))
+        if not policy or not _may_match(policy.get("resource"), "action"):
+            continue
+        if policy.get("version") != "default":
+            fault(
+                "resourcePolicy.version",
+                policy.get("version", "missing"),
+                f"Move it to {FOLDER}/<version>.yaml, or set version: default.",
+            )
+        for rule in map(_mapping, _items(policy.get("rules"))):
+            if any(_may_match(each, "submit") for each in _items(rule.get("actions"))):
+                fault(
+                    "resourcePolicy.rules.actions",
+                    _items(rule.get("actions")),
+                    "Write actions: [run]. A rule on submit goes in the action's own "
+                    "policy.",
+                )
+    return found
 
 
 def _named(path: Path, key: str) -> dict[Any, Any]:

@@ -19,6 +19,7 @@ import {
   BASE,
   body,
   build,
+  declaration,
   from,
   migrator,
   pool,
@@ -31,16 +32,24 @@ import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { noLimit } from "../../test/no-limit.js";
 import { createApp } from "../app.js";
-import { type Authorizer, createAuthorizer } from "../access/authorize.js";
+import {
+  type Authorizer,
+  createAuthorizer,
+  type Question,
+} from "../access/authorize.js";
 import { withDecisionScope } from "../access/decision-scope.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
-import { createActionReleases } from "./action-release.js";
+import {
+  type ActionReleaseDeps,
+  createActionReleases,
+} from "./action-release.js";
+import { readActionRow } from "./action-row-scope.js";
 import { createActionService } from "./actions.js";
-import type { QueryService } from "./query.js";
+import type { DatasetCatalog, QueryService } from "./query.js";
 import { createRecordStore } from "./record-store.js";
-import { ServiceError, unavailable } from "./service-error.js";
+import { notFound, ServiceError, unavailable } from "./service-error.js";
 
 const policy = (version: string, conditions: string[]) => `
 apiVersion: api.cerbos.dev/v1
@@ -127,6 +136,7 @@ type Row = Record<string, string | null>;
 let rows: Row[] = [];
 let masked: string[] = [];
 let denied: string[] = [];
+let types: Record<string, string> = {};
 const read = vi.fn((_principal: Principal, input: { aql: string }) => {
   const columns = [...input.aql.matchAll(/(\w+): deals\.(\w+)/gu)].map(
     ([, name = "", column = ""]) => ({ name, column }),
@@ -138,7 +148,10 @@ const read = vi.fn((_principal: Principal, input: { aql: string }) => {
   return Promise.resolve({
     has_more: false,
     next_cursor: null,
-    columns: columns.map(({ name }) => ({ name, semantic_type: "text" })),
+    columns: columns.map(({ name, column }) => ({
+      name,
+      semantic_type: types[column] ?? "text",
+    })),
     result: {
       fields: columns.map(({ name }) => name),
       records: rows.map((row) =>
@@ -164,6 +177,10 @@ const serve = (
   by: Authorizer = authorizer,
   declared = actions,
   via: typeof connections = connections,
+  over: {
+    catalog?: Partial<DatasetCatalog>;
+    releases?: Partial<ActionReleaseDeps>;
+  } = {},
 ) => {
   const service = createActionService({
     pool,
@@ -182,6 +199,7 @@ const serve = (
     catalog: {
       names: () => ["sales"],
       attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      ...over.catalog,
     },
   });
   const releases = createActionReleases({
@@ -193,6 +211,7 @@ const serve = (
     access: built.access,
     audit,
     logger,
+    ...over.releases,
   });
   return { service, releases };
 };
@@ -229,7 +248,27 @@ const next = async () =>
     await consumer.query<{ id: string }>(
       "select id from public.action_send_next()",
     )
-  ).rows[0]?.id;
+  ).rows[0]?.id ?? undefined;
+/** Which request for a release is open, as the api is told it. */
+const wantedAt = async (id: string) =>
+  (
+    await migrator.query<{ wanted: string | null }>(
+      "select release_wanted_at::text as wanted from action_send where id=$1",
+      [id],
+    )
+  ).rows[0]?.wanted;
+/** The api's answer to one request; whether it had any effect. */
+const answer = async (
+  how: "release" | "release_refuse",
+  id: string,
+  wanted: string | null | undefined,
+) =>
+  (
+    await pool.query<{ held: boolean }>(
+      `select public.action_send_${how}($1,$2) as held`,
+      [id, wanted],
+    )
+  ).rows[0]?.held;
 const take = async (id: string) =>
   (
     await consumer.query<{ id: string | null }>(
@@ -314,6 +353,7 @@ beforeEach(async () => {
   rows = [{ deal: "d1", status: "open", country: "DK", owner: null }];
   masked = [];
   denied = [];
+  types = {};
   read.mockClear();
 });
 afterAll(async () => {
@@ -420,6 +460,74 @@ describe("a press", () => {
     expect((await press()).status).toBe(202);
   });
 
+  it("sends no address that the sign-in did not verify", async () => {
+    const id = `unverified_${randomUUID()}`;
+    const email = `${id}@example.com`;
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values($1,'Unverified',$2,'oidc',false)`,
+      [id, email],
+    );
+    rows = [{ deal: "d1", owner: email }];
+    const asked: Question[] = [];
+    const { service } = serve({
+      ...authorizer,
+      ask: (question) => {
+        asked.push(question);
+        if (authorizer.ask === undefined) throw new Error("no whole question");
+        return authorizer.ask(question);
+      },
+    });
+    const press = () =>
+      service.run(
+        {
+          kind: "person",
+          id,
+          roles: ["account_manager", "viewer"],
+          attributes: { markets: ["DK"] },
+          via: "browser",
+          client_id: null,
+        },
+        randomUUID(),
+        "own_deal",
+        { entity_key: "d1", fields: {}, press_id: randomUUID() },
+        false,
+      );
+    try {
+      await expect(press()).rejects.toMatchObject({ code: "actions.refused" });
+      expect(asked[0]?.principal.attr).not.toHaveProperty("email");
+      // The address was all that was missing.
+      await migrator.query(
+        'update "user" set email_verified_at_sign_in=true where id=$1',
+        [id],
+      );
+      expect(await press()).toMatchObject({ status: "pending" });
+    } finally {
+      await migrator.query('delete from "user" where id=$1', [id]);
+    }
+  });
+
+  it("says that it could not be decided when the row cannot be read, and logs it", async () => {
+    const cookie = await person();
+    const logged = vi.spyOn(logger, "error");
+    try {
+      read.mockImplementationOnce(() =>
+        Promise.reject(
+          new ServiceError(400, "engine_query_failed", "It failed."),
+        ),
+      );
+      expect((await run(cookie, "refund_deal", refund())).status).toBe(503);
+      expect(logged).toHaveBeenCalledWith(
+        "Action submit decision failed",
+        expect.objectContaining({
+          error: "ServiceError engine_query_failed",
+        }),
+      );
+      expect(await count()).toBe(0);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("is not answered while Cerbos is down, and queues nothing", async () => {
     const cookie = await person();
     const { service } = serve({
@@ -484,7 +592,8 @@ describe("a send that waits", () => {
     expect(await take(id)).toBeNull();
     expect(await state(id)).toEqual({ status: "pending", reason: null });
     // Nor is there a release that the sender did not ask for.
-    await pool.query("select public.action_send_release($1)", [id]);
+    expect(await answer("release", id, new Date().toISOString())).toBe(false);
+    expect(await answer("release", id, null)).toBe(false);
     expect(await take(id)).toBeNull();
     expect(await next()).toBeUndefined();
     expect(await serve().releases.drain()).toEqual(["released"]);
@@ -502,24 +611,56 @@ describe("a send that waits", () => {
 
   it("is released once however many scans meet over it", async () => {
     const id = await waiting(await person());
+    const wanted = await wantedAt(id);
     const outcomes = await Promise.all([
       serve().releases.drain(),
       serve().releases.drain(),
     ]);
     expect(outcomes.flat()).not.toContain("refused");
-    const { rows: late } = await pool.query(
-      "select public.action_send_release($1) as given",
-      [id],
-    );
-    expect(late).toEqual([{ given: false }]);
+    expect(outcomes.flat()).toContain("released");
+    expect(await answer("release", id, wanted)).toBe(false);
     expect(await take(id)).toBe(id);
     // A no that comes late undoes nothing, and says nothing was undone.
-    const { rows: refused } = await pool.query(
-      "select public.action_send_release_refuse($1) as ended",
+    expect(await answer("release_refuse", id, wanted)).toBe(false);
+    expect(await state(id)).toMatchObject({ status: "sending" });
+  });
+
+  it("takes no answer to an older request", async () => {
+    const id = await waiting(await person());
+    const old = await wantedAt(id);
+    await migrator.query(
+      "update action_send set release_wanted_at=now()-interval '11 seconds' where id=$1",
       [id],
     );
-    expect(refused).toEqual([{ ended: false }]);
-    expect(await state(id)).toMatchObject({ status: "sending" });
+    expect(await next()).toBeUndefined();
+    expect(await wantedAt(id)).not.toBe(old);
+    expect(await answer("release", id, old)).toBe(false);
+    expect(await take(id)).toBeNull();
+    expect(await answer("release_refuse", id, old)).toBe(false);
+    expect(await state(id)).toEqual({ status: "pending", reason: null });
+    expect(await serve().releases.drain()).toEqual(["released"]);
+    // A no still ends one that was released and not taken yet.
+    expect(await answer("release_refuse", id, old)).toBe(true);
+    expect(await take(id)).toBeNull();
+  });
+
+  it("puts on record that a decision came too late to have an effect", async () => {
+    const id = await waiting(await person());
+    const answered = read.getMockImplementation();
+    if (answered === undefined) throw new Error("the reader answers nothing");
+    read.mockImplementationOnce(async (...asked) => {
+      await migrator.query(
+        "update action_send_grant set issued_at=now()-interval '11 minutes',expires_at=now()-interval '1 minute' where send_id=$1",
+        [id],
+      );
+      return answered(...asked);
+    });
+    expect(await serve().releases.drain()).toEqual(["unused"]);
+    expect(await take(id)).toBeNull();
+    expect((await decisions()).map(({ status }) => status)).toEqual([
+      "released",
+      "unused",
+    ]);
   });
 
   it("asks again when its release ran out before it was taken", async () => {
@@ -614,6 +755,102 @@ describe("a send that waits", () => {
     expect(await next()).toBeUndefined();
     expect(await releases.drain()).toEqual(["released"]);
     expect(await take(id)).toBe(id);
+  });
+
+  it("waits on while the row cannot be read, and ends on a refusal of the read", async () => {
+    const id = await waiting(await person());
+    const asked = async (failure: ServiceError) => {
+      read.mockImplementationOnce(() => Promise.reject(failure));
+      return serve().releases.drain();
+    };
+    // A mart that is not built, a full disk, a busy engine: 400 at the query service.
+    for (const code of ["engine_query_failed", "invalid_query"] as const)
+      expect(await asked(new ServiceError(400, code, "It failed."))).toEqual([
+        "undecided",
+      ]);
+    expect(await state(id)).toEqual({ status: "pending", reason: null });
+    expect(
+      await asked(
+        new ServiceError(403, "row_scoped_expression", "A row rule holds."),
+      ),
+    ).toEqual(["refused"]);
+    const hidden = await waiting(await person());
+    expect(await asked(notFound("dataset_not_found"))).toEqual(["refused"]);
+    expect(await state(hidden)).toMatchObject({ reason: "access_changed" });
+  });
+
+  it("waits on between a deployment and the publish of its row rules", async () => {
+    const id = await waiting(await person());
+    const deployed = serve(authorizer, actions, connections, {
+      catalog: {
+        rowRules: () => [{ field: "deals.country", attribute: "markets" }],
+        semanticSourceDigest: "f".repeat(64),
+      },
+    });
+    expect(await deployed.releases.drain()).toEqual(["undecided"]);
+    expect(await state(id)).toEqual({ status: "pending", reason: null });
+  });
+
+  it("waits on when the decision cannot be put on record, or came too late", async () => {
+    const id = await waiting(await person());
+    const over = (releases: Partial<ActionReleaseDeps>) =>
+      serve(authorizer, actions, connections, { releases }).releases.drain();
+    expect(
+      await over({
+        audit: { ...audit, record: () => Promise.reject(new Error("down")) },
+      }),
+    ).toEqual(["undecided"]);
+    let clock = 0;
+    expect(await over({ now: () => (clock += 20_001) })).toEqual(["undecided"]);
+    expect(await state(id)).toEqual({ status: "pending", reason: null });
+    expect(await take(id)).toBeNull();
+    expect(await decisions()).toEqual([]);
+  });
+
+  it("holds a service account to what its declaration says now", async () => {
+    const declared = declaration({
+      roles: ["account_manager", "viewer"],
+      attributes: { markets: ["DK"] },
+    });
+    const queue = async () => {
+      const { send_id } = await serve().service.run(
+        {
+          kind: "service_account",
+          id: declared.name,
+          roles: declared.roles,
+          attributes: declared.attributes,
+          via: "api",
+          client_id: `sa:${declared.name}`,
+        },
+        randomUUID(),
+        "refund_deal",
+        refund(),
+        false,
+      );
+      if (send_id === undefined) throw new Error("missing send id");
+      expect(await next()).toBeUndefined();
+      return send_id;
+    };
+    const drain = (accounts: (typeof declared)[]) =>
+      serve(authorizer, actions, connections, {
+        releases: {
+          access: {
+            serviceAccounts: new Map(accounts.map((each) => [each.name, each])),
+          },
+        },
+      }).releases.drain();
+    const kept = await queue();
+    expect(await drain([declared])).toEqual(["released"]);
+    expect(await take(kept)).toBe(kept);
+    for (const now of [
+      [],
+      [{ ...declared, attributes: { markets: ["SE"] } }],
+      [{ ...declared, roles: ["viewer"] }],
+    ]) {
+      const id = await queue();
+      expect(await drain(now)).toEqual(["refused"]);
+      expect(await state(id)).toMatchObject({ reason: "access_changed" });
+    }
   });
 
   it("ends when nobody released it in time, and holds up no other send", async () => {
@@ -748,7 +985,7 @@ it("lets the api neither skip the flag nor lower it with a repeat", async () => 
   );
   expect(held).toEqual([{ needs_release: true }]);
   await expect(
-    consumer.query("select public.action_send_release($1)", [id]),
+    consumer.query("select public.action_send_release($1,now())", [id]),
   ).rejects.toMatchObject({ code: "42501" });
   await expect(
     pool.query("select * from public.action_send_next()"),
@@ -788,6 +1025,44 @@ it("keeps the answers of two policy versions apart", async () => {
   });
 });
 
+it("tells a policy a number, a day and no whole number it would round", async () => {
+  rows = [
+    {
+      deal: "d1",
+      price: "1299.50",
+      stock: "12",
+      ledger: "9007199254740993",
+      due: "2026-12-23T00:00:00",
+      status: "0012",
+    },
+  ];
+  types = { price: "number", stock: "number", ledger: "number", due: "date" };
+  const row = await readActionRow(
+    queries,
+    {
+      kind: "person",
+      id: "columns",
+      roles: ["account_manager"],
+      attributes: {},
+      via: "browser",
+      client_id: null,
+    },
+    randomUUID(),
+    "sales",
+    "deals.deal",
+    "d1",
+    ["price", "stock", "ledger", "due", "status"].map(
+      (each) => `deals.${each}`,
+    ),
+  );
+  expect(row).toEqual({
+    price: 1299.5,
+    stock: 12,
+    due: "2026-12-23",
+    status: "0012",
+  });
+});
+
 it("writes no typed value, row value or address to Cerbos's log", async () => {
   const cookie = await person(["DK"]);
   const { rows: users } = await migrator.query<{ email: string }>(
@@ -795,15 +1070,22 @@ it("writes no typed value, row value or address to Cerbos's log", async () => {
   );
   const sentinel = `row-${randomUUID()}`;
   rows = [{ deal: "d1", status: sentinel, country: "DK" }];
-  expect((await run(cookie, "refund_deal", refund(734219))).status).toBe(403);
+  // Long enough that no time, port or size in a log line holds the same digits.
+  const [over, under] = [734219008351, 734.219008351];
+  expect((await run(cookie, "refund_deal", refund(over))).status).toBe(403);
   rows = [{ deal: "d1", status: "open", country: "DK" }];
-  const id = await queued(await run(cookie, "refund_deal", refund(734.219)));
+  const id = await queued(await run(cookie, "refund_deal", refund(under)));
   await next();
   await serve().releases.drain();
   expect(await take(id)).toBe(id);
   const written = cerbos.logs();
   // It did write, so silence proves something.
   expect(written).toContain("CheckResources");
-  for (const value of [sentinel, "734219", "734.219", users[0]?.email ?? ""])
+  for (const value of [
+    sentinel,
+    String(over),
+    String(under),
+    users[0]?.email ?? "",
+  ])
     expect(written).not.toContain(value);
 });

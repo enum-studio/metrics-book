@@ -55,6 +55,9 @@ DESCRIPTOR = AdapterDescriptor(
     "all_rows_or_raise",
 )
 OWNER = "* @owner\n"
+# A row value of its own for the action that is decided on one: nothing else in the
+# stack writes it, so a log that holds it holds the value of a row.
+DECIDED_STATE = "state-7c1d94e06b52"
 _DECIDED_ATTRIBUTES = {
     "name": "send_decided_task",
     "roles": ["admin"],
@@ -62,7 +65,7 @@ _DECIDED_ATTRIBUTES = {
     "does": "update",
     "entity": "dim_sync_contacts.contact_id",
     "connection": "action_fixture",
-    "row": {"published_id": "run"},
+    "row": {"decided_state": DECIDED_STATE},
 }
 # A policy of an action has a test that allows and one that refuses.
 DECIDED_TASK_TEST = {
@@ -203,25 +206,29 @@ def prepare(
     (models / "dim_sync_runs.sql").write_text("""
 select cast('{{ env_var("MB_RUN_ID") }}' as text) as published_id
 """)
-    (models / "dim_sync_contacts.sql").write_text("""
+    (models / "dim_sync_contacts.sql").write_text(
+        """
 select
     cast('contact-' || row_number() over (order by orders.order_id) as text)
         as contact_id,
     cast('1.2345' as decimal(18, 4)) as score,
     runs.published_id,
     cast('synthetic private note' as text) as private_note,
-    cast('unmapped value' as text) as internal_id
+    cast('unmapped value' as text) as internal_id,
+    cast('{decided_state}' as text) as decided_state
 from {{ ref('fct_orders_base__orders') }} as orders
 cross join {{ ref('dim_sync_runs') }} as runs
 order by orders.order_id
 limit 4
-""")
+""".replace("{decided_state}", DECIDED_STATE)
+    )
     columns = [
         ("contact_id", "text"),
         ("score", "decimal(18,4)"),
         ("published_id", "text"),
         ("private_note", "text"),
         ("internal_id", "text"),
+        ("decided_state", "text"),
     ]
     (models / "marts.yml").write_text(
         yaml.safe_dump(
@@ -265,6 +272,10 @@ limit 4
   dimension score { type: 'number' definition: @sql {{ #SOURCE.score }};; }
   dimension published_id { type: 'text' definition: @sql {{ #SOURCE.published_id }};; }
   dimension private_note { type: 'text' definition: @sql {{ #SOURCE.private_note }};; }
+  dimension decided_state {
+    type: 'text'
+    definition: @sql {{ #SOURCE.decided_state }};;
+  }
 }
 @tag('domain:sales')
 Dataset sync_contacts { models: [dim_sync_contacts] }
@@ -273,19 +284,22 @@ Dataset sync_contacts { models: [dim_sync_contacts] }
     # table function such as generate_series is a relation outside the model's
     # depends_on, so the policy tag lineage step gives every column every tag
     # in the project and each data exit refuses it (policy_tags.lineage_untagged).
-    (models / "dim_sync_payloads.sql").write_text("""
+    (models / "dim_sync_payloads.sql").write_text(
+        """
 select
     cast('payload-' || row_number() over (order by orders.order_id) as text)
         as contact_id,
     repeat('x', 31744) as score,
     runs.published_id,
     cast('synthetic private note' as text) as private_note,
-    cast('unmapped value' as text) as internal_id
+    cast('unmapped value' as text) as internal_id,
+    cast('{decided_state}' as text) as decided_state
 from {{ ref('fct_orders_base__orders') }} as orders
 cross join {{ ref('dim_sync_runs') }} as runs
 order by orders.order_id
 limit 17
-""")
+""".replace("{decided_state}", DECIDED_STATE)
+    )
     schema = yaml.safe_load((models / "marts.yml").read_text())
     payload_model = json.loads(json.dumps(schema["models"][0]))
     payload_model["name"] = "dim_sync_payloads"
@@ -577,7 +591,7 @@ def declare_sync(root: Path) -> None:
             "policy": "decided_task",
             "decide_on": {
                 "fields": ["note"],
-                "row": ["dim_sync_contacts.published_id"],
+                "row": ["dim_sync_contacts.decided_state"],
             },
             "target": {"connection": "action_fixture", "operation": "create_task"},
         },
@@ -596,7 +610,7 @@ def declare_sync(root: Path) -> None:
                                 "all": {
                                     "of": [
                                         {"expr": "R.attr.fields.note != 'refused'"},
-                                        {"expr": "R.attr.row.published_id != ''"},
+                                        {"expr": "R.attr.row.decided_state != ''"},
                                         {"expr": "P.attr.email.endsWith('.test')"},
                                     ]
                                 }

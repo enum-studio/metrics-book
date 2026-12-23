@@ -103,8 +103,8 @@ of its own is an app's, whose backend has all four in its own database.
 
 | | Today | Added |
 |---|---|---|
-| The person | id, roles, assigned values such as `markets`, person or service account | `email`, and `via`: browser, command line or assistant |
-| The action | `name`, `roles`, `target_kind` | `does`, `entity`, `connection`, `app` |
+| The person | id, roles, assigned values such as `markets`, person or service account | `email`, only where the sign-in verified it, and `via`: browser, command line or assistant |
+| The action | `name`, `roles`, `target_kind` | `does`, `entity`, `connection`, `app`. For a record, `does` is what the request does: a hide is `delete`, and a write that may replace what is there, such as a budget, is `update` |
 | What was typed | | the fields listed in `decide_on` |
 | The row | | the columns listed in `decide_on`, read as the person, so a masked one is missing |
 
@@ -164,7 +164,10 @@ resourcePolicy:
   database, and `mb` and assistants send one too. `mb actions run` makes one and prints it, and
   `--press-id` asks again after a lost answer. A send without an id is refused.
 - **A missing value refuses.** Cerbos runs with strict evaluation, so a rule about a column
-  the person may not see says no.
+  the person may not see says no. A `!has(...)` guard undoes that: a masked column and an
+  untyped field look the same to a policy.
+- **Budgets sent together are each asked about,** so `replace: true` is refused for an action
+  with `policy`: it hides budgets at another grain that the policy would never hear of.
 - **A refusal can say why.** A rule may carry a fixed sentence as its `output`, "Over 1,000
   needs a team lead", and the person sees it. A sentence built from values is refused by
   `mb check`, since it could tell what the person may not see.
@@ -180,7 +183,9 @@ built](2026-12-23-proving-what-was-built.md).
 - `mb access policies new refund` writes the policy and its test, with one case allowed and
   one refused.
 - `mb check` refuses a `policy:` without a test for both answers, a field or column a policy
-  reads that `decide_on` does not list, and the reverse.
+  reads that `decide_on` does not list, and the reverse. It refuses any other policy that
+  could answer `submit` of an action, a principal policy first of all, since Cerbos asks
+  that one before the action's own.
 - `mb actions can refund --role support --attr markets=DK --field amount=800 --row status=open
   --row country=DK` answers yes or no in the pinned Cerbos, with no stack running. It names the
   policy, and the rule when it has a `name` and an `output`. A missing value is said to be

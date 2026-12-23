@@ -300,8 +300,8 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_]+\\.[A-Za-z0-9_]+$",
-            "patternErrorMessage": "row lists <model>.<dimension>, like orders.status"
+            "pattern": "^[a-z][a-z0-9_]{0,62}\\.[a-z][a-z0-9_]{0,62}$",
+            "patternErrorMessage": "row lists <model>.<dimension> in snake_case, each of at most 63 characters, like orders.status"
           }
         }
       }

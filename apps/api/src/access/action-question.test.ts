@@ -43,7 +43,10 @@ const ask = (
   who = person,
   by = asker,
   of = action,
-) => submitQuestion(of, "refund", who, by, typed, { status: "open" });
+) =>
+  submitQuestion(of, "refund", of.does ?? "update", who, by, typed, {
+    status: "open",
+  });
 
 it("asks the action's own policy, with the values it decides on alone", () => {
   expect(

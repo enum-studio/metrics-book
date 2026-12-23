@@ -12490,23 +12490,32 @@ For an action with `policy`, Cerbos is asked `submit` of that policy version, af
 columns that `decide_on` names, the person's verified email and the door. The columns
 come from the person's own governed query, decided, audited and masked as any other: a
 masked, withheld or empty one is left out, and strict evaluation refuses a rule about
-it. Anything but exactly one row with that key answers like a missing action. The
+it, unless the policy guards it with `!has(...)`, which `mb help actions` warns against.
+Anything but exactly one row with that key answers like a missing action. The
 version is part of the question and of every kept answer's key, and `submit` itself is
 never answered from one. The audit row names the policy, the fields and the columns,
-never a value or an address. A policy can only narrow: `run` is asked first.
+never a value or an address. A policy can only narrow: `run` is asked first. No other
+policy answers `submit`: `mb check` refuses a principal or role policy that can match it,
+a policy of `resource: action` elsewhere that has a rule on it or a version of its own, and
+a condition that hides which value it reads. A batch with `replace` is refused for such an
+action, since the policy is not asked about the budgets it would hide.
 
 A send of such an action, or of one with a `within` field, carries `needs_release`.
 `api_rw` can no longer call the enqueue that leaves the flag out, only a plain `false`
 clears it, and a repeated press does not change it. `action_send_take` keeps such a send
 pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, cannot give
 a release: `action_send_next` only asks for one (`release_wanted_at` and a notification)
-and `action_send_release`, `api_rw` alone, answers a request that is open, once, for 30
-seconds. The api rebuilds the requester with today's roles and assigned values, asks the
+and `action_send_release`, `api_rw` alone, answers the request it names while that one is
+open, once, for 30 seconds. An answer to an older request changes nothing, and the audit
+says so (`unused`). The api rebuilds the requester with today's roles and assigned values, asks the
 questions of the press through the same functions, writes the audit row, and releases or
 ends the send (`access_changed`). It ends one whose action is gone or bound to something
-else. A failure of Cerbos, anfra, Postgres or the audit releases nothing and ends
-nothing: the sender asks again after ten seconds, and the grant runs out after ten
-minutes. What remains: what changes in the 30 seconds after a release, or while a
+else. A failure of Cerbos, anfra, the warehouse, Postgres or the audit releases nothing
+and ends nothing, and neither does an api whose row rules are not published yet: the
+sender asks again after ten seconds, and the grant runs out after ten minutes. The sender
+gives an older send three seconds a turn before it takes a younger one. What remains: a
+send with a `within` field queued before migration 0157, which leaves under the check of
+suspension and roles alone; what changes in the 30 seconds after a release, or while a
 handler runs; a send queued before the deployment that adds a policy to its action; and
 an api that is taken over can release what it could also have queued.
 Proof: `services/action-release_security_test.ts`, `action_lane_security_test.py` and,
@@ -12544,7 +12553,9 @@ An expired take marks the send failed with `grant_expired`. Taking a person's
 send also reads their access as it is then: when they are suspended, gone, or no
 longer hold a role or an assigned value they queued it with, it ends as
 `access_changed` and nothing is sent. The database reads those values itself as it
-queues the send (`requested_attributes`), and gaining one ends nothing. A service
+queues the send (`requested_attributes`), and gaining one ends nothing. That is a moment
+after the api read what it decided with. A value taken away in between is not in the list,
+so its loss does not end the send. One that needs a release is asked about again. A service
 account's waiting sends are checked again only where they need a release, and revoking
 a key, a session or a connector ends none that wait: they leave or expire within ten
 minutes. Removing the

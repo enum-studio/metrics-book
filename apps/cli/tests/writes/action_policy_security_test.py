@@ -73,6 +73,31 @@ def test_a_policy_that_is_named_exists(refund: Path) -> None:
         ('R.attr.row.status == "open"', "size(R.attr.row) > 0", "R.attr.row"),
         ('R.attr.row.status == "open"', 'R.attr.row["status"] == "open"', "R.attr.row"),
         ('R.attr.row.status == "open"', 'R.attr["row"].status == "open"', "R.attr"),
+        # The same read, in a form the reader would otherwise pass over.
+        ('R.attr.row.status == "open"', "P.id == .R.attr.row.owner", ".R"),
+        ('R.attr.row.status == "open"', "P.id in .R.attr.row.owners", "in .R"),
+        (
+            'R.attr.row.status == "open"',
+            ".request.resource.attr.row.owner == P.id",
+            ".request",
+        ),
+        (
+            'R.attr.row.status == "open"',
+            "size([request]) == 1",
+            "request",
+        ),
+        (
+            'R.attr.row.status == "open"',
+            """'r"\\" != "" || R.attr.row.owner == "x"'""",
+            'r"',
+        ),
+        (
+            'R.attr.row.status == "open"',
+            """'""\"a" + R.attr.row.owner == ""\"b""\"'""",
+            '"""',
+        ),
+        ("  version: refund\n", "  version: refund\n  scope: shop\n", "shop"),
+        ("resourcePolicy:\n", "disabled: true\nresourcePolicy:\n", "True"),
     ],
 )
 def test_a_policy_of_another_shape_is_refused(
@@ -88,6 +113,77 @@ def test_a_file_among_the_action_policies_is_named_for_one(
 ) -> None:
     write(refund, f"access/policies/actions/{name}", {})
     assert "actions.policy_invalid" in [code for code, _ in codes(refund)]
+
+
+ALLOW_ALL = {"actions": ["*"], "effect": "EFFECT_ALLOW", "roles": ["*"]}
+
+
+def principal(resource: str, action: str) -> dict[str, object]:
+    asked = {"action": action, "effect": "EFFECT_ALLOW"}
+    rules = [{"resource": resource, "actions": [asked]}]
+    policy = {"principal": "u1", "version": "default", "rules": rules}
+    return {"principalPolicy": policy}
+
+
+def role(resource: str, action: str) -> dict[str, object]:
+    rules = [{"resource": resource, "allowActions": [action]}]
+    return {"rolePolicy": {"role": "support", "rules": rules}}
+
+
+def shared(version: str, action: str, resource: str = "action") -> dict[str, object]:
+    rules = [{**ALLOW_ALL, "actions": [action]}]
+    policy = {"resource": resource, "version": version, "rules": rules}
+    return {"resourcePolicy": policy}
+
+
+@pytest.mark.parametrize("name", ["other.yaml", "more/other.yml", "other.JSON"])
+@pytest.mark.parametrize(
+    "document",
+    [
+        principal("action", "submit"),
+        principal("*", "*"),
+        principal("act{ion,or}", "sub*"),
+        role("a*", "submit"),
+        shared("default", "*"),
+        shared("default", "submit"),
+        shared("refund", "run"),
+        {"resource_policy": shared("default", "submit")["resourcePolicy"]},
+    ],
+)
+def test_no_other_policy_answers_submit(
+    refund: Path, name: str, document: dict[str, object]
+) -> None:
+    write(refund, f"access/policies/{name}", document)
+    problems = found(refund)
+    assert {problem.code for problem in problems} == {"actions.policy_invalid"}
+    assert {problem.path for problem in problems} == {refund / "access/policies" / name}
+
+
+def test_a_policy_that_cannot_be_read_answers_nothing_unseen(refund: Path) -> None:
+    path = refund / "access/policies/other.json"
+    path.write_text('{\n\t"principalPolicy": {}\n}')
+    assert codes(refund) == [("actions.policy_invalid", "unreadable")]
+
+
+def test_policies_about_something_else_stay_as_they_are(refund: Path) -> None:
+    for at, document in enumerate(
+        [
+            principal("dataset", "*"),
+            principal("action", "run"),
+            role("page", "submit"),
+            shared("default", "run"),
+            shared("strict", "*", "dataset"),
+        ]
+    ):
+        write(refund, f"access/policies/other_{at}.yaml", document)
+    shipped = ASSETS / "project/access/policies/actions.yaml"
+    (refund / "access/policies/actions.yaml").write_text(shipped.read_text())
+    assert found(refund) == []
+
+
+def test_a_project_without_a_policy_of_an_action_keeps_its_own(declared: Path) -> None:
+    write(declared, "access/policies/other.yaml", principal("*", "*"))
+    assert "actions.policy_invalid" not in [code for code, _ in codes(declared)]
 
 
 def test_what_the_policy_reads_is_listed(refund: Path) -> None:
@@ -225,6 +321,25 @@ def test_an_action_without_a_row_reads_none(refund: Path) -> None:
     assert ("actions.invalid", "decide_on.row") in [
         (problem.code, problem.field) for problem in found(refund)
     ]
+
+
+def test_an_action_on_a_metrics_record_has_no_row(refund: Path) -> None:
+    edit(
+        refund, ACTION, "{connection: crm, operation: refund}", "{records: annotation}"
+    )
+    assert ("actions.invalid", "decide_on.row") in [
+        (problem.code, problem.field) for problem in found(refund)
+    ]
+
+
+@pytest.mark.parametrize(
+    "name", ["orders.Status", "Orders.status", f"orders.{'a' * 64}"]
+)
+def test_the_schema_takes_the_columns_the_api_starts_with(
+    refund: Path, name: str
+) -> None:
+    edit(refund, ACTION, "orders.country]", f"{name}]")
+    assert "actions.invalid" in [code for code, _ in codes(refund)]
 
 
 @pytest.mark.parametrize(
