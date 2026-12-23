@@ -9,7 +9,7 @@ import {
   AuthorizerUnavailable,
   createAuthorizer,
 } from "../access/authorize.js";
-import type { Principal } from "../access/principal.js";
+import { assignedTexts, type Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createAdminActions } from "./admin-action.js";
 import { createAdminPeople, heldRoles } from "./admin-people.js";
@@ -126,7 +126,9 @@ beforeAll(async () => {
         cerbos.authorize(
           {
             ...principal,
-            roles: principal.attributes.department?.includes("hr")
+            roles: assignedTexts(principal.attributes, "department").includes(
+              "hr",
+            )
               ? ["admin"]
               : ["viewer"],
           },

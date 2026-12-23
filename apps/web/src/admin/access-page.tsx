@@ -8,7 +8,12 @@ import { EmptyState } from "../shell/states";
 import { sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { ApiError } from "../api/client";
-import { ASSIGNMENTS_READ, assignmentsQuery, type Assignment } from "./access";
+import {
+  ASSIGNMENTS_READ,
+  assignmentsQuery,
+  type Assignment,
+  type Attributes,
+} from "./access";
 import {
   admits,
   ChangeRoles,
@@ -86,7 +91,6 @@ const found = (q: string, ...shown: (string | null | undefined)[]) => {
     .every((word) => text.includes(word));
 };
 type Name = (role: string) => string;
-type Attributes = Assignment["attributes"];
 const entryFound = (
   q: string,
   { email, person, roles, offered, status }: Entry,

@@ -393,6 +393,35 @@ access log stays on, which records each call to Cerbos without its content.
 This stops being right if Cerbos can leave the attributes out of its decision
 log, or if a decision is ever made that `audit_event` does not record.
 
+## An assigned value may be a number
+
+What a person or a service account is given under a name is a list of text, such as
+`markets: [DK, SE]`, or one number, such as `refund_limit: 1000`. So one rule serves
+everyone: `R.attr.fields.amount <= P.attr.refund_limit`.
+
+- **One finite number, at most 9007199254740991 either way**, which is what a double
+  holds exactly. Postgres, the api and Cerbos then read the same whole number. There
+  is no list of numbers. `access_valid_attributes` holds people's values to this, and
+  the schema of `access/service_accounts.yml` holds a service account's.
+- **Several assignments give the largest number**, as lists give their union: an
+  assignment adds to what somebody may do and never takes away. So a number is a
+  limit where more is more. A policy that reads a lower number as more would widen
+  with each assignment; write it the other way round.
+- **A name that is a number in one matching assignment and a list in another has no
+  value.** Neither can be the meant one, and a rule about a missing value refuses.
+- **What reads texts finds none in a number**: row rules, a field's `within`, page
+  exports and the token of an app (`assignedTexts` in
+  `apps/api/src/access/principal.ts`). A row rule on one gives no rows, and no number
+  leaves for an app. Only Cerbos compares it.
+- **A send that waits ends when its number is lower or gone** at the moment it is
+  taken (`action_send_take`). A higher one takes nothing away.
+- **Going back below migration 0158 takes the numbers off the assignments.** It
+  refuses while a name is a number in one live assignment and a list in another,
+  because the list would count again for whoever has both.
+
+This stops being right when a right needs several numbers under one name, such as a
+limit for each currency. Until then each has a name of its own.
+
 ## A project's own roles
 
 People's provider-bound assignments live in Postgres and change through

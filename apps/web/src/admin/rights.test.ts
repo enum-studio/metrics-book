@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import type { AccessRoles, Assignment, PersonAccess } from "./access";
+import { attributesOf, attributesText } from "./access";
 import { extrasOf, rightsOf } from "./rights";
 
 type Role = AccessRoles["roles"][number];
@@ -99,6 +100,52 @@ it("says the single rights beside a role in words, and leaves the role out", () 
     `Reads Finance. Sets targets for Sales › Orders, ${LIMIT}. Market: DK`,
   );
   expect(extrasOf([viewer], [], {})).toBe("");
+});
+
+it("shows the number a person has: the largest, and none beside a list", () => {
+  expect(extrasOf([], [{ limit: 1000 }, { limit: 5000 }], {})).toBe(
+    "Limit: 5000",
+  );
+  expect(extrasOf([], [{ limit: 0 }], {})).toBe("Limit: 0");
+  for (const mixed of [
+    [{ limit: 1000 }, { limit: ["DK"] }],
+    [{ limit: [] }, { limit: 1000 }, { limit: 2000 }],
+  ])
+    expect(extrasOf([], mixed, {})).toBe("Limit: none");
+});
+
+it("reads the text of attributes back as they were, numbers as numbers", () => {
+  const attributes = {
+    markets: ["DK", "SE"],
+    none: [],
+    digits: ["1000"],
+    refund_limit: 1000,
+    share: 0.5,
+    below: -2,
+    tiny: 1e-7,
+    largest: 2 ** 53 - 1,
+  };
+  const text = attributesText(attributes);
+  expect(text).toContain("refund_limit = 1000");
+  expect(text).toContain("digits: 1000");
+  expect(attributesOf(text)).toEqual(attributes);
+  // By the sign that comes first.
+  expect(attributesOf("note: a=b")).toEqual({ note: ["a=b"] });
+});
+
+it.each([
+  "limit = x",
+  "limit =",
+  "limit = 1,000",
+  "limit = 1000 DKK",
+  "limit = 0x10",
+  "limit = Infinity",
+  "limit = 10:30",
+  "= 1000",
+])("refuses %s with a sentence", (line) => {
+  expect(() => attributesOf(`markets: DK\n${line}`)).toThrow(
+    `"${line}" is not a name and a number. Write a number as refund_limit = 1000`,
+  );
 });
 
 it("says nothing of a right the role's own answer does not hold", () => {

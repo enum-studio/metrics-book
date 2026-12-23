@@ -219,7 +219,7 @@ function Source({
 }: {
   title: string;
   roles: readonly string[];
-  attributes: Readonly<Record<string, readonly string[]>>;
+  attributes: Assignment["attributes"];
   action?: ReactNode;
   children?: ReactNode;
 }) {
@@ -250,9 +250,10 @@ function Source({
         </ul>
       )}
       {teams.length > 0 && <p>Team: {teams.map(nameOf).join(", ")}</p>}
-      {Object.entries(attributes).map(([name, values]) => (
+      {Object.entries(attributes).map(([name, value]) => (
         <p key={name} className="text-meta text-ink-secondary">
-          {sentence(name)}: {values.join(", ") || "none"}
+          {sentence(name)}:{" "}
+          {typeof value === "number" ? value : value.join(", ") || "none"}
         </p>
       ))}
       {children}

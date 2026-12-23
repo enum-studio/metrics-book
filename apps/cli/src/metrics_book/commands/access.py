@@ -26,7 +26,9 @@ app = typer.Typer(
         "Agents run access-changing commands only when a person tells them to."
     )
 )
-ATTRIBUTE_PARSE_SUGGESTION = "Use a JSON file containing string-array attributes."
+ATTRIBUTE_PARSE_SUGGESTION = (
+    "Use a JSON file of attributes, each a string array or one number."
+)
 people = typer.Typer(help="Read people and explicitly suspend or unsuspend sign-in.")
 assignments = typer.Typer(help="Read and change provider-bound role assignments.")
 invitations = typer.Typer(
@@ -47,7 +49,8 @@ AttributesOption = Annotated[
     Path | None,
     typer.Option(
         "--attributes",
-        help="JSON file of string-array attributes; default is an empty object.",
+        help="JSON file of attributes, each a string array or one number, like "
+        '{"markets": ["DK"], "refund_limit": 1000}; default is an empty object.',
     ),
 ]
 RevisionOption = Annotated[

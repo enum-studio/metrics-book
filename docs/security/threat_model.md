@@ -12552,7 +12552,8 @@ all bindings and consumes the grant once before returning the sending row.
 An expired take marks the send failed with `grant_expired`. Taking a person's
 send also reads their access as it is then: when they are suspended, gone, or no
 longer hold a role or an assigned value they queued it with, it ends as
-`access_changed` and nothing is sent. The database reads those values itself as it
+`access_changed` and nothing is sent. A value that is a number, such as a limit, is held
+while it is no lower. The database reads those values itself as it
 queues the send (`requested_attributes`), and gaining one ends nothing. That is a moment
 after the api read what it decided with. A value taken away in between is not in the list,
 so its loss does not end the send. One that needs a release is asked about again. A service
@@ -14590,7 +14591,7 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   another person's page is refused before the app is looked at, so it says nothing of
   the app either.
 - **What it holds.** The person's id, address and name, the permissions they hold, and only
-  those assigned values the app's file asks for. It lives 60 seconds and names one origin.
+  those assigned values the app's file asks for, a number as an empty list. It lives 60 seconds and names one origin.
 - **What it opens here.** Nothing. Its header type is `mb-app+jwt` and its issuer is the base
   URL. `/api/v1` and `/api/mcp` take only `at+jwt` tokens of the issuer
   `<base URL>/api/auth` that name them as the audience. An app that checks the type takes

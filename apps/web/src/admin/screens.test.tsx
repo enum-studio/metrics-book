@@ -595,6 +595,38 @@ it("sends a rule's own attributes back with a change of its roles, and never a r
   ]);
 });
 
+it("shows a number, sends it back as one, and says when a typed one is none", async () => {
+  await openPeople(
+    [],
+    [rule({ domain: "example.com", attributes: { refund_limit: 1000 } })],
+    "/admin/access?tab=rules",
+  );
+  press("Everyone at example.com");
+  const text = front().querySelector("textarea");
+  if (text === null) throw new Error("The field is missing.");
+  expect(text.value).toBe("refund_limit = 1000");
+  const write = (value: string) => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(text, value);
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  write("refund_limit = a lot");
+  submit();
+  expect(sent()).toEqual([]);
+  expect(front().querySelector('[role="alert"]')?.textContent).toContain(
+    '"refund_limit = a lot" is not a name and a number.',
+  );
+  write("refund_limit = 5000");
+  submit();
+  expect(sent()).toEqual([
+    expect.objectContaining({ attributes: { refund_limit: 5000 } }),
+  ]);
+});
+
 it("keeps the revision that was on screen when the form opened", async () => {
   await openPeople(
     [],

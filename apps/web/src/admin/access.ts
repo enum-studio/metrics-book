@@ -82,11 +82,30 @@ export function fieldOf(form: FormData, name: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** Attributes as lines of "name: value, value"; the database refuses a bad shape. */
-export function attributesOf(typed: string): Record<string, string[]> {
-  const attributes: Record<string, string[]> = {};
+export type Attributes = Assignment["attributes"];
+
+/** A number as JavaScript writes one, so what the form shows can be read back. */
+const NUMBER = /^-?\d+(\.\d+)?(e[+-]?\d+)?$/iu;
+
+/**
+ * Attributes as lines of "name: value, value" for a list and "name = 1000" for a
+ * number, by whichever sign comes first. The database refuses a bad shape.
+ */
+export function attributesOf(typed: string): Attributes {
+  const attributes: Attributes = {};
   for (const line of typed.split("\n")) {
     const at = line.indexOf(":");
+    const equals = line.indexOf("=");
+    if (equals >= 0 && (at < 0 || equals < at)) {
+      const name = line.slice(0, equals).trim();
+      const value = line.slice(equals + 1).trim();
+      if (name === "" || !NUMBER.test(value))
+        throw new Error(
+          `"${line.trim()}" is not a name and a number. Write a number as refund_limit = 1000 and a list as markets: DK, SE.`,
+        );
+      attributes[name] = Number(value);
+      continue;
+    }
     const name = (at < 0 ? line : line.slice(0, at)).trim();
     if (name === "") continue;
     attributes[name] =
@@ -101,7 +120,11 @@ export function attributesOf(typed: string): Record<string, string[]> {
   return attributes;
 }
 
-export const attributesText = (attributes: Record<string, string[]>) =>
+export const attributesText = (attributes: Attributes) =>
   Object.entries(attributes)
-    .map(([name, values]) => `${name}: ${values.join(", ")}`)
+    .map(([name, value]) =>
+      typeof value === "number"
+        ? `${name} = ${String(value)}`
+        : `${name}: ${value.join(", ")}`,
+    )
     .join("\n");

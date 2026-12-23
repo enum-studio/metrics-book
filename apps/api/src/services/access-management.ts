@@ -325,7 +325,7 @@ function databaseError(
         suggestion:
           constraint === "user_ban_reason_check"
             ? 'Supply a nonempty suspension reason, for example "Access review".'
-            : "Use one valid matcher, provider, nonempty snake_case roles and string-array attributes.",
+            : "Use one valid matcher, provider, nonempty snake_case roles and attributes that are each a string array or one number, at most 9007199254740991 either way.",
       },
     );
   return unavailable(error);

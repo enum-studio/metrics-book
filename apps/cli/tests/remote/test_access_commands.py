@@ -89,6 +89,21 @@ def test_access_preview_redacts_address_reason_and_attributes(tmp_path: Path) ->
     assert "sales_viewer" in result.stdout
 
 
+@pytest.mark.parametrize(
+    ("value", "exit_code"), [("1000", 0), ("0.5", 0), ('"1000"', 2), ("[1000]", 2)]
+)
+def test_an_attribute_may_be_one_number(
+    tmp_path: Path, value: str, exit_code: int
+) -> None:
+    attributes = tmp_path / "attributes.json"
+    attributes.write_text(f'{{"markets": ["DK"], "refund_limit": {value}}}')
+    invited = ["access", "invitations", "create", "--email", "ida@example.com"]
+    signs_in = ["--provider", "oidc", "--role", "support"]
+    file = ["--attributes", str(attributes), "--dry-run", "--json"]
+    result = CliRunner().invoke(app, [*invited, *signs_in, *file])
+    assert result.exit_code == exit_code, result.stdout
+
+
 def test_access_write_without_scope_refuses_before_target_or_connection() -> None:
     result = CliRunner().invoke(
         app,

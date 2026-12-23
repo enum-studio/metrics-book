@@ -92,6 +92,14 @@ const actions: CatalogAction[] = [
   },
   {
     ...deal,
+    name: "credit_deal",
+    policy: "credit",
+    decide_on: { fields: ["amount"] },
+    fields: [{ name: "amount", type: "number", required: true }],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
     name: "own_deal",
     policy: "own",
     decide_on: { row: ["deals.owner"] },
@@ -218,6 +226,19 @@ const serve = (
 
 const person = (markets = ["DK"], roles = ["account_manager", "viewer"]) =>
   signIn(built, roles, { markets });
+/** A signed-in person who was given exactly these values, until the next one signs in. */
+const holding = async (attributes: unknown) => {
+  const cookie = await person();
+  const { id } = await body(
+    await from(built.rest, "/api/v1/whoami", { headers: { cookie } }),
+  );
+  const { rowCount } = await migrator.query(
+    `update access_assignment a set attributes=$2,revision=revision+1 from "user" u where u.id=$1 and a.email=u.email`,
+    [id, JSON.stringify(attributes)],
+  );
+  expect(rowCount).toBe(1);
+  return cookie;
+};
 const run = (
   cookie: string,
   name: string,
@@ -317,6 +338,9 @@ beforeAll(async () => {
         "R.attr.fields.amount <= 1000.0",
         'R.attr.row.status == "open"',
         "R.attr.row.country in P.attr.markets",
+      ]),
+      "actions/credit.yaml": policy("credit", [
+        "R.attr.fields.amount <= P.attr.refund_limit",
       ]),
       "actions/own.yaml": policy("own", [
         "R.attr.row.owner == P.attr.email",
@@ -987,6 +1011,102 @@ it("an action without a policy leaves unasked, while the person keeps what they 
   expect(await state(lost)).toEqual({
     status: "failed",
     reason: "access_changed",
+  });
+});
+
+describe("a limit that belongs to the person", () => {
+  const credit = async (cookie: string, amount: number) =>
+    run(cookie, "credit_deal", refund(amount));
+
+  it("is what each may do, under one rule for everyone", async () => {
+    for (const limit of [1000, 5000]) {
+      const cookie = await holding({ refund_limit: limit });
+      await queued(await credit(cookie, limit));
+      expect((await credit(cookie, limit + 1)).status).toBe(403);
+    }
+    expect(await count()).toBe(2);
+  });
+
+  it("refuses everyone who was given none, or a text", async () => {
+    for (const attributes of [
+      {},
+      { refund_limit: [] },
+      { refund_limit: ["1000"] },
+      { other_limit: 1000 },
+    ])
+      expect((await credit(await holding(attributes), 1)).status).toBe(403);
+    expect(await count()).toBe(0);
+  });
+
+  it("is asked again before the send, with the limit of today", async () => {
+    const queue = async () => {
+      const id = await queued(
+        await credit(await holding({ refund_limit: 1000 }), 800),
+      );
+      expect(await next()).toBeUndefined();
+      return id;
+    };
+    const lowered = await queue();
+    await requester(`attributes='{"refund_limit":500}'`, lowered);
+    expect(await serve().releases.drain()).toEqual(["refused"]);
+    expect(await state(lowered)).toEqual({
+      status: "failed",
+      reason: "access_changed",
+    });
+    const raised = await queue();
+    await requester(`attributes='{"refund_limit":2000}'`, raised);
+    expect(await serve().releases.drain()).toEqual(["released"]);
+    expect(await take(raised)).toBe(raised);
+  });
+
+  // No policy and no release here, so the database alone ends the send.
+  it.each([
+    ["lowered", { refund_limit: 999.5 }, false],
+    ["taken away", {}, false],
+    ["made a list", { refund_limit: ["1000"] }, false],
+    ["kept", { refund_limit: 1000 }, true],
+    ["raised", { refund_limit: 5000 }, true],
+    ["raised beside a new value", { refund_limit: 5000, extra: ["x"] }, true],
+  ])("lets a waiting send go or not when it was %s", async (_, now, goes) => {
+    const id = await queued(
+      await run(await holding({ refund_limit: 1000 }), "plain_deal", {
+        entity_key: "d1",
+        fields: {},
+        press_id: randomUUID(),
+      }),
+    );
+    await requester(`attributes='${JSON.stringify(now)}'`, id);
+    expect(await take(id)).toBe(goes ? id : null);
+    expect(await state(id)).toEqual(
+      goes
+        ? { status: "sending", reason: null }
+        : { status: "failed", reason: "access_changed" },
+    );
+  });
+
+  it("ends a send when a list became a number", async () => {
+    const id = await queued(
+      await run(await holding({ markets: [] }), "plain_deal", {
+        entity_key: "d1",
+        fields: {},
+        press_id: randomUUID(),
+      }),
+    );
+    await requester(`attributes='{"markets":1000}'`, id);
+    expect(await take(id)).toBeNull();
+  });
+
+  it("stands for no market where `within` names it", async () => {
+    const refused = await run(await holding({ markets: 1000 }), "make_deal", {
+      fields: { market: "DK" },
+      press_id: randomUUID(),
+    });
+    expect(refused.status).toBe(403);
+    expect(await body(refused)).toMatchObject({
+      error: "actions.outside_within",
+      rule: "one of your markets: you have none",
+    });
+    expect(await count()).toBe(0);
   });
 });
 

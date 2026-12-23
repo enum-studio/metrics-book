@@ -2865,7 +2865,7 @@ export interface components {
     AccessAssignment: {
       accepted_at: string | null;
       attributes: {
-        [key: string]: string[];
+        [key: string]: string[] | number;
       };
       created_at: string;
       created_by: string;
@@ -2889,7 +2889,7 @@ export interface components {
     AccessChange:
       | {
           attributes: {
-            [key: string]: string[];
+            [key: string]: string[] | number;
           };
           domain?: string;
           email?: string;
@@ -2901,7 +2901,7 @@ export interface components {
         }
       | {
           attributes: {
-            [key: string]: string[];
+            [key: string]: string[] | number;
           };
           /** Format: uuid */
           id: string;
@@ -3606,7 +3606,7 @@ export interface components {
           };
           principal: {
             attributes: {
-              [key: string]: string[];
+              [key: string]: string[] | number;
             };
             client_id: null;
             connection: {
@@ -5528,7 +5528,7 @@ export interface operations {
               /** Format: uuid */
               assignment_id?: string;
               attributes: {
-                [key: string]: string[];
+                [key: string]: string[] | number;
               };
               matcher: {
                 [key: string]: string;
@@ -6569,7 +6569,7 @@ export interface operations {
               access_now: ("allow" | "deny") | null;
               assignments?: {
                 attributes: {
-                  [key: string]: string[];
+                  [key: string]: string[] | number;
                 };
                 domain: string | null;
                 email: string | null;
@@ -6874,7 +6874,7 @@ export interface operations {
             /** @description The rules that give the roles, each with its id and revision. */
             assignments: {
               attributes: {
-                [key: string]: string[];
+                [key: string]: string[] | number;
               };
               domain: string | null;
               email: string | null;
@@ -6887,7 +6887,7 @@ export interface operations {
             }[];
             /** @description The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. */
             attributes: {
-              [key: string]: string[];
+              [key: string]: string[] | number;
             };
             /** @description How many datasets the project has. */
             datasets: number;
