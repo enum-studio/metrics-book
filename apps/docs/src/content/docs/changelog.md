@@ -51,6 +51,7 @@ There is a database migration, which the api applies when it starts.
 
 **Changed**
 
+- A press of an action whose row or row rules could not be read now answers 503 `unavailable`, "retry in a few seconds", where it answered 404 `action_not_found`. Nobody could say whether the row is yours, so it is not said to be missing. A row you may not see, or a key no row can have, answers 404 as before
 - An action whose destination took the request and never answered now says to check the destination before trying again. It used to say that the destination could not be reached, which can lead to the same write twice
 - An action now says the same when the destination answered with a 5xx, a redirect or more than 64 KiB, since the write may have been done. It used to say that the destination refused it or that the reply was too large. Only a 4xx says that the destination refused
 - An action no longer sends a field in its path when the value has a `.` or `..` part between slashes, such as `a/../b`. A service could read it as another path. The person sees that the request did not pass the sending checks

@@ -208,7 +208,8 @@ and `size` always filled in. A project without a script gets the answer it got b
 
 - **It asks by `id`.** The five calls on the right act only after a fresh press inside
   that frame, one act for one press, and only on an id, tool or team in the object last
-  sent.
+  sent. Settings and the light and dark switch are tools every object has without
+  listing them.
 - **A tool only opens or shows something.** After a real press the script chooses which
   act follows, so nothing that writes, signs out or changes access is ever a tool.
   The names are a closed list in `nav.yml`, and a test fails when one is added.
@@ -291,7 +292,8 @@ the project's own page, with the navigation, access and address as they were.
   tabs, links and an app's own paths are written for that address, so the screen works
   as it does everywhere else, and Back does not stop at `/` on the way.
 - A team's home stays ours. Choosing a team opens its key numbers and curated list on our
-  home screen, whatever `/` shows without one.
+  home screen, whatever `/` shows without one. Where the person's home cannot be read and
+  they asked for or remember a team, ours stands, since that team cannot be ruled out.
 - A person who may not open the replacement gets our screen, and `mb check` warns when
   its audience is smaller than everyone who sees the section.
 - As built, a screen is a page or a screen of an app. An HTML app as a front screen

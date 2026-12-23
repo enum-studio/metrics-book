@@ -141,7 +141,9 @@ script:
 runtime:
   - call: Anfra.nav
     says: >-
-      The navigation object below, plus settings {place, size, hide, order}.
+      The navigation object below, plus settings {place, size, hide, order}. It is
+      one object for the life of the frame and follows every change, so you may
+      keep it.
       nav.place is side, top or menu, and nav.compact is true or false. An entry
       the person may not open is not in it. Draw label, title and count words as
       given, and a group's or page's entries only while its open is true. Nothing
