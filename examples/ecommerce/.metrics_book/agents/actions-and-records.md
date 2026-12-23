@@ -66,7 +66,7 @@ decides on has a `unit`. A limit over time, such as 5,000 a day, is `totals` in 
 `roles: everyone`, the word and not a list, lets every signed-in person ask that policy, and
 never a service account.
 `mb actions show <action> --entity-key <row>` prints the limit that holds for whoever is
-signed in, such as "amount at most 1,000 EUR", and what is left of the day's total.
+signed in, such as "Amount at most 1,000 EUR.", and what is left of the day's total.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.

@@ -156,11 +156,7 @@ export function ActionDrawer({
   const knownOf = (name: string) =>
     known?.fields.find((each) => each.name === name);
   // No value could pass: the api's own sentence, under the first number field.
-  // Its file name and the names of its totals do not stand on the screen.
-  const refused =
-    known?.allowed === false
-      ? known.text.replace(`run ${action.name}`, "do this").replaceAll("_", " ")
-      : undefined;
+  const refused = known?.allowed === false ? known.text : undefined;
   const figured = numbers.some(({ name }) => tightest(knownOf(name)));
   // With no number field to stand under, the api's no stands above the button.
   const refusedAbove = numbers.length === 0 ? refused : undefined;

@@ -5,6 +5,11 @@ import { typedValue } from "../access/action-question.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { pressHeld } from "./action-send.js";
+import {
+  countsSomethingElse,
+  notInTotal,
+  uncountable,
+} from "./action-words.js";
 import { recordRefusal } from "./record-refusal.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
@@ -44,12 +49,17 @@ function amountOf(
   const value = Object.hasOwn(typed, field) ? typed[field] : undefined;
   const number = typedValue("number", value);
   if (typeof number !== "number" || number < 0)
-    return recordRefusal(action.name, {
-      code: "records.field_out_of_range",
-      field,
-      value: null,
-      rule: "a number of at least 0, which a total counts",
-    });
+    return recordRefusal(
+      action.name,
+      {
+        code: "records.field_out_of_range",
+        field,
+        value: null,
+        rule: "a number of at least 0, which a total counts",
+      },
+      null,
+      uncountable(field),
+    );
   return String(value);
 }
 
@@ -279,7 +289,7 @@ export async function totalsOfSend(
       refused: new ServiceError(
         403,
         "actions.refused",
-        `${action.name} counts in a total that this send has no part in.`,
+        notInTotal(action.label),
       ),
       reason: "total_not_reserved",
       by: "missing_value",
@@ -293,7 +303,7 @@ export async function totalsOfSend(
       refused: new ServiceError(
         403,
         "actions.refused",
-        `${action.name} counts something else in a total than when this was sent.`,
+        countsSomethingElse(action.label),
       ),
       reason: "unit_changed",
       // What it holds is no part of what the policy reads now.

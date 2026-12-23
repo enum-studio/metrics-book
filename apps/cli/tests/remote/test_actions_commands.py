@@ -443,7 +443,7 @@ LIMITS = {
         }
     ],
     "presses_left": None,
-    "text": "amount at most 1,000 EUR; 800 EUR left of refunded within 1d; "
+    "text": "Amount at most 1,000 EUR; 800 of 5,000 EUR left in 1 day; "
     "\x1b[31mmore rules apply",
 }
 
@@ -469,7 +469,7 @@ def test_show_prints_what_the_api_says_you_may_do(
     assert shown.exit_code == 0
     # Whatever a row holds, it cannot steer the terminal.
     assert shown.stdout == (
-        "amount at most 1,000 EUR; 800 EUR left of refunded within 1d; "
+        "Amount at most 1,000 EUR; 800 of 5,000 EUR left in 1 day; "
         "[31mmore rules apply\n"
     )
     document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)

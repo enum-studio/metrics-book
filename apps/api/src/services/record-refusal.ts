@@ -100,11 +100,13 @@ export function recordRefusal(
   type: string,
   detail: z.infer<typeof refusalDetail>,
   nearest: string | null = null,
+  /** The sentence for a person, where one is made for it (action-words.ts). */
+  message?: string,
 ): never {
   throw new ServiceError(
     STATUS[detail.code],
     detail.code,
-    `${detail.field ?? type}: ${detail.rule}`,
+    message ?? `${detail.field ?? type}: ${detail.rule}`,
     undefined,
     {
       field: detail.field ?? undefined,

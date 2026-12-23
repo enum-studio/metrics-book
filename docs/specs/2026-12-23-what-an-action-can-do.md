@@ -301,7 +301,8 @@ loosest of upper bounds on one field alone. A field that also stands in a `not`,
 an `or` with a column gets none, and the answer says "more rules apply". A total is read by the same
 rules, and one that is not read leaves the field it sums without a number too.
 What is left of it is the cap less what counts now, for this person or for everyone, in the unit
-of the row: "800 EUR left of refunded within 1d". The answer says for each number what one press
+of the row: "800 of 5,000 EUR left in 1 day". The sentence, and the no of a press, names the action by
+its label, a field by its name in words and a total by its amount and span. The answer says for each number what one press
 may take, what is left and which is lower, and how many presses are left where a total counts them.
 What is left for everyone is said only beside a named row, where the action starts from one.
 Nothing left is a no. It is not held: another press may take it first. Before a number is given,

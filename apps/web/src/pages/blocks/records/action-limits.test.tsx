@@ -473,21 +473,19 @@ it("reads the limits again after a refusal", async () => {
 });
 
 it("says the api's no in place of the limit and can still be pressed", async () => {
-  const said = "You cannot run refund: nothing left of refunded within 7d.";
+  const said = "You cannot run Refund: nothing left of 5,000 DKK in 7 days.";
   server({ limits: [{ ...LIMITS, allowed: false, text: said }] });
   show();
-  const shown = "You cannot do this: nothing left of refunded within 7d.";
   await until(() => {
-    expect(text()).toContain(shown);
+    expect(text()).toContain(said);
   });
-  expect(text()).not.toContain("run refund");
   await type("900");
   expect(text()).not.toContain("Up to");
   expect(text()).not.toContain("too much");
   expect(button().disabled).toBe(false);
   expect(button().className).not.toContain("primary");
-  expect(described(button())).toBe(shown);
-  expect(described(input())).toBe(shown);
+  expect(described(button())).toBe(said);
+  expect(described(input())).toBe(said);
 });
 
 it("says that other rules apply where there is no figure", async () => {
@@ -644,16 +642,15 @@ it("names the services it goes to and never a file or an operation", () => {
 });
 
 it("says a used-up count before the press where no field is a number", async () => {
-  const said = "You cannot run refund: no presses left of a_day within 1d.";
+  const said = "You cannot run Refund: nothing left of 3 times in 1 day.";
   server({ limits: [{ ...NONE, allowed: false, text: said }] });
   show(NOTED);
-  const shown = "You cannot do this: no presses left of a day within 1d.";
   await until(() => {
-    expect(text()).toContain(shown);
+    expect(text()).toContain(said);
   });
   expect(button().disabled).toBe(false);
   expect(button().className).not.toContain("primary");
-  expect(described(button())).toBe(shown);
+  expect(described(button())).toBe(said);
 });
 
 it("heads a done press with the action's own line", async () => {

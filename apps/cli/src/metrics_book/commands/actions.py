@@ -395,7 +395,7 @@ def show(
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Say what you may do with an action, before you try: "amount at most 1,000 EUR".
+    """Say what you may do with an action, before you try: "Amount at most 1,000 EUR.".
 
     The action's `summary`, where it has one, is printed above the limits, and its
     `done` line, the heading a person reads after a press, below them.
@@ -407,9 +407,10 @@ def show(
     refused. `allowed: false` says that no value would pass, and exits 0: it is an
     answer. A number has its unit. Where each row says the unit, name one with
     --entity-key to see the number. What is left of a running total is printed too,
-    such as "800 EUR left of refunded within 1d" or "2 presses left": `left` and
-    `presses_left` in the answer. It is as of now, and nothing is held for you. A
-    total that everyone shares needs --entity-key where the action starts from a row.
+    such as "800 of 5,000 EUR left in 1 day" or "2 of 3 times left in 7 days":
+    `left` and `presses_left` in the answer. It is as of now, and nothing is held
+    for you. A total that everyone shares needs --entity-key where the action
+    starts from a row.
 
     An action you may not run answers like one that does not exist. `mb actions
     can` asks about somebody else from the project's files, with values.

@@ -464,7 +464,7 @@ mb actions show refund --entity-key 1001 --json
 ```
 
 It asks `GET /api/v1/actions/refund?entity_key=1001` with your own sign-in and prints one line,
-such as "amount at most 1,000 EUR; 800 EUR left of refunded within 1d". It runs nothing and holds
+such as "Amount at most 1,000 EUR; 800 of 5,000 EUR left in 1 day.". It runs nothing and holds
 nothing of a total, and the read of the row and the question are audited.
 
 | In the answer (`data`) | What it says |
@@ -475,7 +475,7 @@ nothing of a total, and the read of the row and the question are audited.
 | `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value that what is left still takes), `left` and which of the two is `tighter`. `left` is `{total, op, value, within, per}`: what the running total over it still takes now, the least where several do; `per` is `person` for your own total and `everyone` for one that all share |
 | `presses_left` | how many more times you may run it: `0` where `allowed` is `false`, and `null` where no total has `count: true` or one that does cannot be said |
 | `presses_per` | whose total leaves that few presses, `person` or `everyone`; absent where `presses_left` is not from a total |
-| `text` | the same in one line |
+| `text` | the same in one line for a person: the action by its label, a field or a column by its name in words, a total by its amount and span. Read names and figures from the rows above |
 
 - **It is read from the policy, with nothing written a second time.** A number is given only
   where Cerbos's own answer can be read exactly: a plain comparison with one value, or the

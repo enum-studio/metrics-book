@@ -1638,7 +1638,7 @@ describe("the limits shown", () => {
           },
         ],
         presses_left: null,
-        text: `amount at most ${most === 1000 ? "1,000" : "200"} ${unit}`,
+        text: `Amount at most ${most === 1000 ? "1,000" : "200"} ${unit}.`,
       });
       await queued(await run(cookie, "pay_deal", pay(most)));
       expect((await run(cookie, "pay_deal", pay(most + 0.01))).status).toBe(
@@ -1700,7 +1700,7 @@ describe("the limits shown", () => {
     expect(await limits(await person(), "refund_deal", ON_ROW)).toMatchObject({
       allowed: false,
       limits: [],
-      text: "You cannot run refund_deal on this row.",
+      text: "You cannot run Action on this row.",
     });
   });
 
@@ -1752,7 +1752,7 @@ describe("the limits shown", () => {
       allowed: true,
       more_rules: true,
       limits: [],
-      text: "more rules apply",
+      text: "More rules apply.",
     });
     await queued(await make(given));
     for (const attributes of [{}, { markets: [] }]) {
@@ -1760,7 +1760,7 @@ describe("the limits shown", () => {
       expect(await limits(none, "make_deal")).toMatchObject({
         allowed: false,
         more_rules: false,
-        text: "You cannot run make_deal.",
+        text: "You cannot run Action.",
       });
       expect((await make(none)).status).toBe(403);
     }
@@ -1861,7 +1861,7 @@ describe("the limits shown", () => {
       more_rules: false,
       fields: [],
       presses_left: null,
-      text: "You may run plain_deal.",
+      text: "You may run Action.",
     });
     for (const [name, query] of [
       ["make_deal", ON_ROW],
@@ -1903,7 +1903,7 @@ describe("the limits shown", () => {
             tighter: "per_press",
           },
         ],
-        text: "amount at most 800 EUR; 1,000 EUR left of shared within 7d",
+        text: "Amount at most 800 EUR; 1,000 of everyone's 1,000 EUR left in 7 days.",
       });
       // Asking holds nothing.
       expect(await held()).toBe(0);
@@ -1920,7 +1920,7 @@ describe("the limits shown", () => {
       // Nothing is left, and the field takes at least 1.
       expect(await limits(cookie, "share_deal", ON_ROW)).toMatchObject({
         allowed: false,
-        text: "You cannot run share_deal: nothing left of shared within 7d.",
+        text: "You cannot run Action: nothing left of everyone's 1,000 EUR in 7 days.",
       });
       expect((await run(cookie, "share_deal", refund(1))).status).toBe(403);
     });
@@ -1958,7 +1958,7 @@ describe("the limits shown", () => {
             tighter: "left",
           },
         ],
-        text: "1,000 DKK left of spent within 1d",
+        text: "1,000 of 1,000 DKK left in 1 day.",
       });
       expect(await limits(cookie, "spend_deal")).toMatchObject({
         allowed: true,
@@ -2001,7 +2001,7 @@ describe("the limits shown", () => {
         more_rules: true,
         limits: [],
         fields: [],
-        text: "more rules apply",
+        text: "More rules apply.",
       });
       rows = [{ deal: "d1", country: "SE" }];
       expect((await left(cookie, "either_deal", ON_ROW)).left).toBe(1000);
@@ -2128,7 +2128,7 @@ describe("the limits shown", () => {
       });
       expect(refused.status).toBe(403);
       expect(await body(refused)).toMatchObject({
-        message: "You may not run pay_deal with these values.",
+        message: "You may not run Action with these values.",
       });
       expect((await decisions("run"))[0]).toMatchObject({
         reason: "unit_missing",

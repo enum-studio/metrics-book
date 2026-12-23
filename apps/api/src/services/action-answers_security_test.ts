@@ -407,14 +407,15 @@ const SHAPE = no(
 const refused = (
   action: string,
   policy: string,
-  message = `You may not run ${action} with these values.`,
+  label: string,
+  message = `You may not run ${label} with these values.`,
 ) =>
   no("actions.refused", message, {
     field: "body",
     rule: `the policy ${policy} of ${action}`,
     suggestion: "Send other values, or ask someone who may do it with these.",
   });
-const REFUSED = refused("void_deal", "void");
+const REFUSED = refused("void_deal", "void", "Void");
 const UNKNOWN = no(
   "actions.field_unknown",
   "amuont: not a field of void_deal.",
@@ -459,7 +460,7 @@ const REQUIRED = no(
 );
 const UNCOUNTED = no(
   "records.field_out_of_range",
-  "amount: a number of at least 0, which a total counts",
+  "Amount must be a number of at least 0, which a total counts.",
   {
     field: "amount",
     rule: "a number of at least 0, which a total counts",
@@ -738,7 +739,12 @@ const FAULTS: Fault[] = [
     of: "row",
     break: key("locked"),
     ...SAID_NO,
-    answer: refused("void_deal", "void", "A locked deal is not voided."),
+    answer: refused(
+      "void_deal",
+      "void",
+      "Void",
+      "A locked deal is not voided.",
+    ),
   },
   {
     fault: "a total that is full",
@@ -1028,12 +1034,16 @@ describe.each([
     [
       "a number below its least",
       { amount: 0.5 },
-      no("records.field_out_of_range", "amount: at least 1", {
-        field: "amount",
-        value: 0.5,
-        rule: "at least 1",
-        suggestion: "Send a number within the field's limits.",
-      }),
+      no(
+        "records.field_out_of_range",
+        "Amount must be at least 1 (in the currency of the row) to run Void.",
+        {
+          field: "amount",
+          value: 0.5,
+          rule: "at least 1",
+          suggestion: "Send a number within the field's limits.",
+        },
+      ),
       "asked",
     ],
     ["a text of another type", { note: 5 }, typed("text", "note", 5), "asked"],
@@ -1165,7 +1175,7 @@ describe.each([
         {},
         {
           status: 403,
-          answer: refused("ask_desk", "ask"),
+          answer: refused("ask_desk", "ask", "Ask"),
           reason: "submit_not_allowed",
           after,
         },
@@ -1531,7 +1541,7 @@ const PLANNED = {
     totals: ["planned"],
   },
 };
-const NOT = refused("set_budget", "budgets");
+const NOT = refused("set_budget", "budgets", "Set budget");
 const saidNo = {
   status: 403,
   answer: NOT,
@@ -1543,12 +1553,16 @@ const nowhere = {
   answer: MISSING,
   dataset: null,
 } as const;
-const below = no("records.field_out_of_range", "value: at least 0", {
-  field: "value",
-  value: "-5",
-  rule: "at least 0",
-  suggestion: "Send a number within the field's limits.",
-});
+const below = no(
+  "records.field_out_of_range",
+  "Value must be at least 0 DKK to run Set budget.",
+  {
+    field: "value",
+    value: "-5",
+    rule: "at least 0",
+    suggestion: "Send a number within the field's limits.",
+  },
+);
 
 describe("a single budget", () => {
   const WITHHELD = new ServiceError(

@@ -54,6 +54,7 @@ import {
   type RecordWrite,
   batchRefusal,
 } from "./record-store.js";
+import { outOfBounds } from "./action-words.js";
 import { editDistance, recordRefusal } from "./record-refusal.js";
 
 export type ActionDeps = {
@@ -1296,7 +1297,12 @@ export function createActionService({
                     }))
                     .sort((a, b) => a.distance - b.distance)[0]?.option ?? null)
                 : null;
-            return recordRefusal(action.name, problem, nearest);
+            return recordRefusal(
+              action.name,
+              problem,
+              nearest,
+              outOfBounds(action, problem),
+            );
           }
           const broken = z
             .object({ code: z.literal("23514"), constraint: z.string() })
