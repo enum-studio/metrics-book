@@ -5,7 +5,7 @@ import type { AuditLog } from "../audit/audit-log.js";
 import { type AdminActions, guarded } from "./admin-action.js";
 import { catalogTag } from "./catalog-tree.js";
 import { ServiceError, unavailable } from "./query.js";
-import { editDistance } from "./record-store.js";
+import { editDistance } from "./record-refusal.js";
 import {
   dayText,
   foldTeams,

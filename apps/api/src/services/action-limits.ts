@@ -3,9 +3,55 @@ import type {
   CatalogRecordType,
 } from "../access/page-catalog.js";
 import { MAX_BUDGET_DIGITS } from "./budget-input.js";
-import { editDistance, recordRefusal } from "./record-store.js";
+import { editDistance, recordRefusal } from "./record-refusal.js";
+import { ServiceError } from "./service-error.js";
 
 type Field = CatalogAction["fields"][number];
+
+/** The declared fields the input breaks: an unknown name, or a required one missing. */
+export function checkFields(
+  action: CatalogAction,
+  given: Record<string, unknown>,
+) {
+  const known = action.fields.map((field) => field.name);
+  for (const name of Object.keys(given).sort()) {
+    if (known.includes(name)) continue;
+    const nearest = known
+      .map((option) => ({ option, distance: editDistance(name, option) }))
+      .sort((a, b) => a.distance - b.distance)[0]?.option;
+    throw new ServiceError(
+      400,
+      "actions.field_unknown",
+      `${name}: not a field of ${action.name}.`,
+      undefined,
+      {
+        field: name,
+        value: name,
+        rule: `a field of ${action.name}: ${known.join(", ") || "none"}`,
+        suggestion:
+          nearest === undefined
+            ? "Send only the fields the action declares."
+            : `Send "${nearest}", the nearest field.`,
+      },
+    );
+  }
+  for (const field of action.fields)
+    if (
+      field.required === true &&
+      (!Object.hasOwn(given, field.name) || given[field.name] === null)
+    )
+      throw new ServiceError(
+        400,
+        "actions.field_required",
+        `${field.name}: required by ${action.name}.`,
+        undefined,
+        {
+          field: field.name,
+          rule: "required",
+          suggestion: "Send a value for every field the action requires.",
+        },
+      );
+}
 
 /** A decimal as whole digits and the number of them after the point. */
 function scaled(text: string) {

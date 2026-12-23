@@ -1,5 +1,6 @@
 [
   "scripts/migration-expression.test.ts",
+  "src/access/action-decide.test.ts",
   "src/access/action-question.test.ts",
   "src/access/declared-apps.test.ts",
   "src/access/map-tile-path.test.ts",

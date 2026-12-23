@@ -12574,7 +12574,7 @@ sends again.
 **An action's own policy decides on the values, and is asked again before the send.**
 For an action with `policy`, Cerbos is asked `submit` of that policy version, after
 `run` and `query`, the fields, `within` and the row's visibility
-(`services/action-decision.ts`). The question holds the typed fields and the row's
+(`access/action-decide.ts`, which reads nothing itself). The question holds the typed fields and the row's
 columns that `decide_on` names, the person's verified email and the door. The columns
 come from the person's own governed query, decided, audited and masked as any other: a
 masked, withheld or empty one is left out, and strict evaluation refuses a rule about

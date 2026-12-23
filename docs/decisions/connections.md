@@ -211,6 +211,13 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
 - **The row comes first.** One the person may not see answers as a missing action, before
   any rule could tell something about it. A refusal by the policy is `actions.refused`, with
   the fixed sentence its rule carries.
+- **One function decides, and it opens no database** (`apps/api/src/access/action-decide.ts`).
+  It holds the order of the questions and which refusal wins: `admit` asks who, the fields,
+  `within` and the row, and `submit` asks the action's own policy with the totals. A press, a
+  dry run, a batch and the release go through both, and the limits shown share its first
+  question, its row and what it asks the policy. What it reads comes from the caller, asked
+  for only when its turn comes, so nothing is read of an action before the answers that hide
+  it. Each no says which question it came from, for the tests of an action.
 - **One pure function builds the question** (`apps/api/src/access/action-question.ts`), and
   every door calls the same service. Besides the assigned values it has the person's email,
   `via` and `asked_via`, set last. The email is sent only where the sign-in verified it, or

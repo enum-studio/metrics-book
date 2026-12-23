@@ -624,15 +624,19 @@ describe("a press that does nothing", () => {
     expect(await outcome(refund(caller("bot"), 1, { service: odd }))).toBe(
       "unavailable",
     );
+    const { made } = await service.decision.admit(
+      {
+        principal: caller("bot"),
+        requestId: randomUUID(),
+        action: first,
+        type: undefined,
+      },
+      {},
+      { typed: () => Promise.resolve({ fields: { amount: 1 } }) },
+    );
+    if (made.refused !== undefined) throw made.refused;
     await expect(
-      service.decision.maySubmit(
-        caller("bot"),
-        randomUUID(),
-        first,
-        undefined,
-        [],
-        { fields: { amount: 1 } },
-      ),
+      service.decision.submit(made, undefined),
     ).rejects.toMatchObject({ stage: "submit" });
     expect(seen).toEqual([]);
   });
