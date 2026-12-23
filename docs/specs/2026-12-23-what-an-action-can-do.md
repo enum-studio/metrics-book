@@ -29,9 +29,9 @@ handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
 that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
 `submit`, the release before sending, the decision log turned off, numbers as assigned
-values, `totals` for each unit, `mb access policies new`, `mb actions can`, units and the filter
+values, `totals` for each unit, `roles: everyone`, `mb access policies new`, `mb actions can`, units and the filter
 shown (R6), with what is left of a total, over the API and `mb actions show` are built; the filter on the screens and in an assistant's
-tool, and `roles: everyone` are not. `mb actions can` asks `run`, `within` and `submit`, and says
+tool is not. `mb actions can` asks `run`, `within` and `submit`, and says
 in its answer that it does not ask who may query the dataset or see the row. It never prints
 a limit.
 
@@ -157,7 +157,12 @@ resourcePolicy:
 - **So a policy can only narrow** what `roles:` gives, and a mistake in one file opens no
   other action. `roles: everyone` is added, for signed-in people
   and never a service account, for an action whose
-  policy does all the deciding, such as "only the owner of the row".
+  policy does all the deciding, such as "only the owner of the row". It is the word and not
+  a list, so a role somebody named `everyone` is another thing and opens nothing by it. A
+  person is signed in only while an assignment gives them a role, any role, so somebody with
+  none runs nothing, as before: that is also how a suspended person looks. It is for an action
+  on a connection. The roles of an action on a record also say who may write that record
+  type, so there it is refused.
 - **Nothing changes for an action without `policy:`.** The shared `actions.yaml` stays the
   project's to edit, as today. One that lacks the line for `everyone` is named by `mb check`,
   with the line.
@@ -215,6 +220,7 @@ tests. A person merges it.
 | The right | Where it is written |
 |---|---|
 | These roles, this team, this person | `roles:`; roles come from teams, rules and people |
+| Any signed-in person, if the rule says so | `roles: everyone` and a policy |
 | Only in my markets, stores or brands | the row rules of the action's `entity`; `within` for something new; an app's `attributes` |
 | Only my own | a policy: `R.attr.row.owner_email == P.attr.email` |
 | Only in this state, or up to this amount | a policy, as in R2 |

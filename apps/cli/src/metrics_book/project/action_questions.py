@@ -15,6 +15,8 @@ from metrics_book.project.action_kinds import Does, action_connections
 
 Door = Literal["browser", "cli", "assistant", "api"]
 Value = str | float | bool
+# What `roles:` says, as a word and never in a list, for every signed-in person.
+EVERYONE = "everyone"
 # A decimal number as the api reads one written as text.
 _DECIMAL = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 # A whole number above this is rounded, and could equal another.
@@ -49,13 +51,17 @@ def safe_number(text: str) -> float | None:
     return number
 
 
+def for_everyone(action: Mapping[str, Any]) -> bool:
+    return bool(action["roles"] == EVERYONE)
+
+
 def _resource(action: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "kind": "action",
         "id": action["name"],
         "attr": {
             "name": action["name"],
-            "roles": [*action["roles"]],
+            "roles": EVERYONE if for_everyone(action) else [*action["roles"]],
             "target_kind": (
                 "records" if "records" in action["target"] else "connection"
             ),

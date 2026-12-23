@@ -30,6 +30,9 @@ export function assignedTexts(
   return Array.isArray(value) ? value : [];
 }
 
+/** What an action's `roles` say, as a word and never in a list, for every signed-in person. */
+export const EVERYONE = "everyone";
+
 /** Who is calling, and through which door. */
 export type Principal = {
   kind: "person" | "service_account" | "anonymous" | "channel";

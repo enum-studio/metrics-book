@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 from action_policy_support import ACTION, POLICY, SUITE, write_refund
-from writes_support import write
+from writes_support import declarations, write
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.semantic import is_semantic_input
@@ -16,6 +16,8 @@ from metrics_book.project.action_policies import tested_answers
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.writes import check_writes
+
+SHARED = "access/policies/actions.yaml"
 
 
 @pytest.fixture
@@ -801,3 +803,120 @@ def test_a_role_that_may_write_the_unit_is_warned_about(
     assert [(each.code, each.severity) for each in problems] == (
         [("actions.unit_editable", "warning")] if warned else []
     )
+
+
+@pytest.fixture
+def for_all(refund: Path) -> Path:
+    """The refund, with its policy as the only thing that decides."""
+    (refund / SHARED).write_text((ASSETS / "project" / SHARED).read_text())
+    edit(refund, ACTION, "roles: [support]", "roles: everyone")
+    edit(refund, POLICY, "roles: [support]", 'roles: ["*"]')
+    edit(
+        refund,
+        SUITE,
+        "{name: refund, roles: [support]",
+        "{name: refund, roles: everyone",
+    )
+    return refund
+
+
+def test_everyone_with_a_policy_passes_and_stays_a_word(for_all: Path) -> None:
+    assert found(for_all) == []
+    catalog = json.loads(page_catalog_json(for_all))["actions"]
+    # A list would be a role of that name.
+    assert {each["name"]: each["roles"] for each in catalog}["refund"] == "everyone"
+
+
+def test_everyone_needs_a_policy(for_all: Path) -> None:
+    text = (for_all / ACTION).read_text()
+    kept = [
+        line
+        for line in text.splitlines()
+        if not line.startswith(("policy:", "decide_on:"))
+    ]
+    (for_all / ACTION).write_text("\n".join(kept) + "\n")
+    [problem] = found(for_all)
+    assert (problem.code, problem.value) == ("actions.everyone_invalid", "everyone")
+    assert "has none" in str(problem.rule)
+    assert problem.severity == "error"
+
+
+@pytest.mark.parametrize("roles", ["[everyone]", "[everyone, support]"])
+def test_everyone_is_no_role_of_a_list(for_all: Path, roles: str) -> None:
+    edit(for_all, ACTION, "roles: everyone", f"roles: {roles}")
+    [problem] = found(for_all)
+    assert (problem.code, problem.severity) == ("actions.everyone_invalid", "error")
+    assert "Write roles: everyone" in str(problem.suggestion)
+
+
+def test_a_role_of_that_name_goes_on_without_a_policy(declared: Path) -> None:
+    action = declarations()["actions/create_task.yml"]
+    write(declared, "actions/create_task.yml", {**action, "roles": ["everyone"]})
+    assert [(each.code, each.severity) for each in found(declared)] == [
+        ("actions.everyone_invalid", "warning")
+    ]
+
+
+def test_another_word_is_no_role(for_all: Path) -> None:
+    edit(for_all, ACTION, "roles: everyone", "roles: support")
+    assert [problem.field for problem in found(for_all)] == ["roles"]
+
+
+def test_everyone_writes_no_record(for_all: Path) -> None:
+    name, action = next(
+        (path, each)
+        for path, each in declarations().items()
+        if path.startswith("actions/") and "records" in each["target"]
+    )
+    write(for_all, name, {**action, "roles": "everyone"})
+    assert ("actions.everyone_invalid", "everyone") in codes(for_all)
+
+
+def test_a_rule_for_a_role_named_everyone_is_named(for_all: Path) -> None:
+    edit(for_all, POLICY, 'roles: ["*"]', "roles: [everyone]")
+    assert codes(for_all) == [("actions.policy_invalid", "everyone")]
+
+
+def without_everyone(root: Path) -> None:
+    """The shared policy as a project had it before the word was there."""
+    text = (root / SHARED).read_text()
+    kept, marker, _ = text.partition("P.roles)\n")
+    assert marker
+    (root / SHARED).write_text(kept + marker)
+
+
+def test_a_shared_policy_without_the_line_is_named_with_it(for_all: Path) -> None:
+    without_everyone(for_all)
+    [problem] = found(for_all)
+    assert problem.code == "actions.everyone_closed"
+    assert problem.path == for_all / SHARED
+
+    # What it says to add is enough.
+    lines = str(problem.suggestion).removeprefix("Add under rules: ")
+    with (for_all / SHARED).open("a") as shared:
+        shared.write(f"    {lines}\n")
+    assert found(for_all) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('P.attr.principal_kind == "person"', "1 == 1"),
+        ('R.attr.roles == "everyone"', 'R.attr.roles == "anyone"'),
+        (
+            'P.attr.principal_kind == "person"',
+            '1 == 1 || P.attr.principal_kind == "person"',
+        ),
+    ],
+)
+def test_a_line_that_asks_something_else_is_not_the_line(
+    for_all: Path, old: str, new: str
+) -> None:
+    edit(for_all, SHARED, old, new)
+    assert codes(for_all) == [("actions.everyone_closed", "missing")]
+
+
+def test_a_project_without_the_word_keeps_its_shared_policy(refund: Path) -> None:
+    (refund / SHARED).write_text((ASSETS / "project" / SHARED).read_text())
+    without_everyone(refund)
+    assert found(refund) == []

@@ -57,6 +57,13 @@ _HELD = r"(?:P|request\.principal)\.attr\.(\w+)"
 # A typed value, a column or a total against an assigned value, by which one stands
 # first.
 _ASKED_FIRST = re.compile(rf"{_ASKED}\s*([<>])=?\s*{_HELD}")
+# What a rule of the shared policy asks where it lets an action for everyone run.
+EVERYONE_RULE = ('R.attr.roles == "everyone"', 'P.attr.principal_kind == "person"')
+EVERYONE_LINES = (
+    "- {actions: [run], effect: EFFECT_ALLOW, roles: ['*'], condition: {match: "
+    f"{{all: {{of: [{{expr: '{EVERYONE_RULE[0]}'}}, "
+    f"{{expr: '{EVERYONE_RULE[1]}'}}]}}}}}}}}"
+)
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
 # A column against text, where each text stands as its number in quotes. A value that
 # something is done to, by a call or a +, is not the column or the text itself.
@@ -370,6 +377,14 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                 "is roles: in the action",
                 "Write actions: [submit].",
             )
+        if "everyone" in _items(rule.get("roles")):
+            fault(
+                "resourcePolicy.rules.roles",
+                "everyone",
+                "everyone is a word of roles: in the action and no role, so a rule for "
+                "it lets nobody in",
+                'Write roles: ["*"] for whoever may run the action.',
+            )
         for said in cel_expressions(rule.get("output"), True):
             unfinished = unfinished or PLACEHOLDER in said
             if not _LITERAL.fullmatch(said):
@@ -404,6 +419,38 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
         frozenset(_texts(expressions)),
         unfinished,
     )
+
+
+def _asks(match: dict[Any, Any]) -> set[str]:
+    """Each thing a condition needs to hold, spelled one way. An `or` stays whole."""
+    each = [match, *map(_mapping, _items(_mapping(match.get("all")).get("of")))]
+    asked = [re.sub(r"\s+", "", str(one["expr"])) for one in each if "expr" in one]
+    return {
+        part.replace("'", '"')
+        for one in asked
+        for part in ([one] if "||" in one else one.split("&&"))
+    }
+
+
+def everyone_may_run(root: Path) -> bool:
+    """Whether the policy all actions share lets a person run an action that says
+    `roles: everyone`. A rule that asks it in other words is not known here."""
+    folder = root / POLICIES
+    wanted = {each.replace(" ", "") for each in EVERYONE_RULE}
+    for path in policy_files(folder) if folder.is_dir() else []:
+        policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
+        if policy.get("resource") != "action" or policy.get("version") != "default":
+            continue
+        for rule in map(_mapping, _items(policy.get("rules"))):
+            match = _mapping(_mapping(rule.get("condition")).get("match"))
+            if (
+                rule.get("effect") == ALLOW
+                and "run" in _items(rule.get("actions"))
+                and "*" in _items(rule.get("roles"))
+                and wanted <= _asks(match)
+            ):
+                return True
+    return False
 
 
 @dataclass(frozen=True)

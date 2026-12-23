@@ -219,6 +219,14 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   (`apps/cli/src/metrics_book/project/action_questions.py`), so that it needs no api.
   `apps/api/test/action-questions.json` holds both to the same cases. This stops being right
   when the api's image has a command that asks, as the tests of an action are to use.
+- **`roles: everyone` is a word, not a role.** The catalog and Cerbos get the text
+  `everyone` where another action has a list, so no role of that name can stand for it, and a
+  shared policy from before the word lets nobody in. It means a signed-in person. The shared
+  policy asks `principal_kind`, and since a project edits that file, the api also refuses
+  everyone else before it asks Cerbos (`closedTo` in `apps/api/src/access/authorize.ts`). It
+  needs a policy, or it would open the action to all. An action on a record cannot say it,
+  since its roles are also the writers of the record type. This stops being right when a
+  record type says who writes it itself.
 - **A limit is read from the policy, never declared beside it.** `GET /api/v1/actions/{name}`
   asks Cerbos to plan the same `submit` with the fields open, and states what is left. A
   number declared in the action would be a second copy that can differ. It is a help: a press
