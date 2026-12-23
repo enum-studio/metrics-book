@@ -849,7 +849,11 @@ describe("revoking a CLI sign-in", () => {
     }
     const answer = await polled;
     expect(answer.status).toBe(400);
-    expect(await json(answer)).toMatchObject({ error: "invalid_grant" });
+    expect(await json(answer)).toMatchObject({
+      error: "invalid_grant",
+      error_description:
+        "Sign in again: the browser session that approved this has ended.",
+    });
     for (const table of ["oauth_access_token", "oauth_refresh_token"])
       expect(
         (
