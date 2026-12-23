@@ -214,7 +214,7 @@ incomplete pairs before writing. Only restore receives the private identity.
 Provisioning rewrites its generated override. Operator-added mappings go in
 the second names-only `/etc/metrics-book/<project>.local.override.yml`, loaded
 last and never rewritten by provisioning. Dokploy keeps both in persistent
-File Mounts under `../files/`. The 11 bootstrap password names declared for
+File Mounts under `../files/`. The six bootstrap password names declared for
 `postgres` reach that service alone; clients receive only their own logins and
 declared secrets. A host file supplies interpolation, never a shared service
 `env_file`.

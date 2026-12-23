@@ -17,7 +17,9 @@ Project entries use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or
 `DBT_ENV_SECRET_*` with a nonempty suffix, or a
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml`
 declares, and `used_by: [jobs]` exactly.
-The sample ecommerce namespace and `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` are reserved for the core.
+The sample ecommerce namespace and the `DBT_ENV_SECRET_*` names a cloud adapter
+fills in for dbt (`dbt_secret_names` in
+`apps/cli/src/metrics_book/project/warehouse_traits.yml`) are reserved for the core.
 Core settings belong in the operator's service environment in a Compose
 override outside the project, never in project `secrets.yml`.
 
@@ -181,7 +183,7 @@ agent. It answers these, in writing, in the pull request:
    secrets may enter API control messages.
 6. Do new or changed database grants give the least that works? Do Cerbos and
    atomic decision audit precede warehouse reads and every send, with bounded
-   single-use grants, insert-only results and a separate SELECT-only export login?
+   single-use grants, insert-only results and reads of one published run's files?
 7. Does a new container have the full hardening (rule 4)? Do uid-1003 sync state
    and credentials resist uid-1000 steps and uid-1002 renderers? Does cleanup
    prove lane quiescence before releasing locks or restarting only that lane,
@@ -322,7 +324,7 @@ still need person review. `mb verify-baseline` writes its local baseline;
 files. The reviewer compares the reported SHA and PR-body digest with the merge
 and saved pull request body. Agents never run `mb secrets provision` or
 `mb host-metrics` against production; a person installs and provisions the host.
-The operator gives the 11 Postgres bootstrap password names to `postgres`
+The operator gives the six Postgres bootstrap password names to `postgres`
 alone, and keeps extra service mappings in a second external names-only
 override that provisioning never rewrites. The host collector uses
 `/var/lib/metrics-book/textfiles/<project>`, with the actual Compose project name.

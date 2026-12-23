@@ -3014,16 +3014,15 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
     `cursor_to_xml` and the rest of the `*_to_xml` family, `dblink*`, the
     text search functions `ts_stat` and `ts_rewrite`, which run their query
     argument, and the `tablefunc` extension's `crosstab*` and `connectby`.
-    `tablefunc` is trusted, so a warehouse database owner can create it with
-    no superuser. A Docker-backed security test
+    No project SQL runs in Postgres since project format 5; the Postgres names
+    stay refused. A Docker-backed security test
     (`sql_runner_catalogue_security_test.py`) creates every trusted extension
     the pinned Postgres ships in a scratch database. It lists every built-in
     or extension function that takes a query-like text, a schema name, a
     `regclass` or a `refcursor`, and every extension function that takes a
     text and returns rows, since extension arguments are often unnamed. It
     fails on any that is neither refused nor reviewed there as unable to read
-    rows, so an upgrade that adds one stops until it is triaged. Untrusted
-    extensions need a superuser, which no warehouse role is;
+    rows, so an upgrade that adds one stops until it is triaged;
   - by name, any `read_*` file reader;
   - an unqualified name that no CTE of its own scope defines, so a CTE of
     another scope cannot shadow a model the search path would read. A lateral
@@ -3045,9 +3044,9 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
     only at run, an `env_var()` whose value differs between the jobs image's
     build environment and the runner's, and a `ref()` in a branch not taken at
     compile, which records no `depends_on` edge (`execute` is the same in
-    compile and run and is not one of them); `mb check` compiles on DuckDB while
-    the build compiles on the project's warehouse, so a Postgres project can
-    first see a refusal at `mb build`; and the transform job does not yet recheck the run's own
+    compile and run and is not one of them); `mb check` compiles on DuckDB,
+    the only warehouse that builds today, so once a cloud warehouse builds, its
+    project can first see a refusal at `mb build`; and the transform job does not yet recheck the run's own
     compiled manifest before publish; and moving a model or dataset out of a
     restricted domain is an edit to `transform/` or `semantic/`, listed by
     `domains.changed` and reviewed through the CODEOWNERS paths
@@ -3826,6 +3825,18 @@ Tests: `apps/api/src/ops/chain-routes_security_test.ts`,
 
 anfra reads the marts from files. It holds no warehouse or cloud login and has
 no route out.
+`data_sources.yml` is a template: since 0.25.0 anfra replaces `${NAME}` in any
+value with its own environment variable, or one from `.env` at the repo's root,
+and turns `$${` into `${`. So `write_data_sources`, which writes the file the
+runner serves, refuses any key or value holding `${` with
+`data_source_environment_reference`, naming the field and never the value
+(`data_source_reference_security_test.py`). The anfra image's `.dockerignore`
+keeps every `.env` out of `/repo`. `mb check`'s own staging writes stand-in
+constants and database paths the core picks, in a container with no network and
+no secret. Whoever can write `/data/anfra_config/data_sources.yml` can read
+anfra's environment through it; only the worker uid can write there, under
+`refuse_unsafe_serving_directory`. Nothing here proves that anfra leaves a bare
+`$NAME` alone: the probe proved only `${NAME}`.
 Compose builds extract anfra's pinned sidecars from an empty project offline and
 copy root-owned executables into the read-only image. Repository state and logs
 use a private non-executable tmpfs under the anfra home.
@@ -3834,9 +3845,9 @@ the digest-pinned image, into `/opt/anfra-rust`. anfra-node loads only a library
 its own user owns, so uid 1000 owns the folder (0500) and the file (0400).
 Compose's read-only root is what keeps that user from changing them. `/tmp`
 stays noexec.
-The renderer scrubs Google, Snowflake, AWS, SF and Azure environment families,
-including sidecar overrides, in every letter case. It unsets every
-`WAREHOUSE_*` name too. Removing them limits accidental ambient credentials
+anfra's entrypoint, `anfra_render.sh`, unsets the Google, Snowflake, AWS, SF,
+Azure and `PG*` environment families, including sidecar overrides, in every
+letter case. It unsets every `WAREHOUSE_*` name too. Removing them limits accidental ambient credentials
 and future client defaults. Unrelated anfra controls and proxy overrides remain.
 This scrub covers shell identifiers. Bash 5 retains inherited non-identifiers
 such as `AWS_KEY.ID`; Bash 3.2 refuses startup when unset encounters one.
@@ -3890,15 +3901,7 @@ Anfra [0.18.0's repo format](https://github.com/holistics/anfra/blob/v0.18.0/sha
 compares AML suffixes without letter case; `--no-apps` serves only definitions.
 Allowed formats can still contain secrets. Reviewed definitions remain required.
 The script uses privileged Bash to ignore BASH_ENV and imported functions.
-The renderer refuses non-regular metadata, unsafe template grammar and mismatched
-reader keys. Perl and its core Fcntl module are present in the pinned image.
-The renderer runs Perl in taint mode to ignore its startup controls. It opens
-metadata with O_NOFOLLOW and O_NONBLOCK and checks that exact
-descriptor with fstat before a bounded copy. A buffered FIFO is refused too.
-Concurrent uid 1001 edits can still change source bytes during copying; the
-completed private snapshot must pass the reader whitelist and fixed grammar.
-Connection changes take effect after anfra restarts and renders again.
-The disk-backed `anfra_config` volume still holds no credential value.
+The disk-backed `anfra_config` volume holds no credential value.
 `test_anfra_config_holds_no_password_and_only_serving_workers_write_it` still
 holds and is not loosened.
 
@@ -4022,8 +4025,9 @@ Relationship not found`; on the legacy compiler, status 500,
   excluded, and its error, or its result alone, answered for them. The query
   service refuses it with `403 row_scoped_passthrough` after Cerbos and
   before anfra, audited, for every route that reads data
-  (`query-engine-errors_security_test.ts`, DuckDB and Postgres, rules on the
-  queried and on a joined model).
+  (`query-engine-errors_security_test.ts`, on DuckDB, rules on the queried and
+  on a joined model). What Postgres did, here and below, was measured while marts
+  could be served from it; the refusals do not depend on the engine.
   Boundary (2026-12-06, security review): typed AQL raised errors the same
   way. Under a rule on a joined model's non-key column, Postgres ran the
   caller's `1 / case(when: lines.customer_type == 'QZVIP', then: 0, else: 1)
@@ -4045,7 +4049,7 @@ request,`case`and`coalesce`). `matches`, regular expressions,
 arithmetic, casts, comments and every other function or operator word are
 refused with
 `403 row_scoped_expression` after Cerbos and before anfra, audited
-(`query-caller-sql_security_test.ts`, DuckDB and Postgres). Hiding the
+(`query-caller-sql_security_test.ts`, on DuckDB). Hiding the
 error would not do: success or failure alone answers. Under a row rule no
 AQL that computes runs, whoever wrote it: a page's or report's AQL in git
 reaches the query service as a caller's does and is scanned the same way,
@@ -4289,7 +4293,7 @@ from runtime resolution to the merge.
   A model's dimension that writes no definition
   takes the tags of the column of its own name, since 15 December 2026, where
   the linked mart holds exactly that one: the pinned anfra compiles it to that
-  column, which `bare-dimension_security_test.ts` checks for DuckDB and Postgres
+  column, which `bare-dimension_security_test.ts` checks for DuckDB
   on each new pin. A query model, and a field or model with anything the parser
   does not know, still takes every tag.
 - **`mb check` at merge is the guard.** Masking is only as complete as the
@@ -6070,8 +6074,8 @@ The B2 sync decision and the B7 sender move: a sync grant now carries masks.
   a grant needing it refuses `sync.masking_key_missing` before any row is read.
   Its hashes differ from the API's, so a recipient cannot join synced hashes to
   query answers, and stay stable while the key does.
-- **Left open.** A compromised jobs process holds the export reader's read
-  power and the masking key, so it can read real values from the published
+- **Left open.** A compromised jobs process can read the marts store
+  and holds the masking key, so it can read real values from the published
   mart and recompute the sync's hashes; masking protects the recipient, not
   against jobs. A stable stand-in hides values, not frequencies. A retained
   package keeps the masks it was packaged with.
@@ -6081,7 +6085,7 @@ unmask allowed, unmask refused, deny and unfit fields, strictest mask, the
 grant constraint and jobs write refusal), `services/masking.test.ts` and
 `stack/runner/tests/sync_masking_security_test.py` (the shared vectors),
 `stack/runner/tests/sync_destination_security_test.py` (no real value of a
-masked column reaches the destination or dlt state on DuckDB and Postgres; a
+masked column reaches the destination or dlt state on DuckDB; a
 missing key refuses before any read), `stack/runner/tests/sync_environment_names_security_test.py`
 (only the sync child receives the key) and the `mb check` refusals in
 `apps/cli/tests/checks/sync_definitions_security_test.py`.
@@ -6135,8 +6139,8 @@ steps retain the entity used at execution; ops authorizes keys on that recorded
 entity and exposes only counts, authorized keys, not-checked reasons and codes.
 A last-passed run read resolves and audits its run id after ops authorization.
 
-Crossing: run records, the job queue, the catalog, and the `postgres`
-warehouse when it is chosen.
+Crossing: run records, the job queue and the catalog. Postgres holds the app
+database only; it is never a warehouse.
 
 `jobs_rw` can select `record_published`, a security-barrier view owned by
 the migrator. It receives no privilege on `record_type`, `record` or
@@ -6208,14 +6212,12 @@ keys are returned. An audit failure refuses the response.
 The no-Cerbos maintenance decision stops being right when the step returns
 more than keys, or its output reaches readers beyond ops.
 
-Postgres dlt credentials resolve before reaching dlt's configuration providers.
-A URL without a password reaches libpq instead of failing in dlt's resolver.
-Libpq may read `$HOME/.pgpass`, and the server's trust rules may allow a
-passwordless connection. The load child keeps HOME, which in the runner image
-is `/nonexistent` on a read-only root (`stack/runner/Dockerfile`), so no project
-file can supply a `.pgpass`.
-Project manifests cannot declare `PG*` names, and load steps do not inherit
-them, so this fallback gives projects no credential override.
+The core gives no load step a Postgres login. A project source that reads a
+Postgres elsewhere brings its own URL. If that URL has no password, libpq may
+look for `$HOME/.pgpass`. The load child's HOME in the runner image is
+`/nonexistent` on a read-only root (`stack/runner/Dockerfile`), so no project
+file can supply one. Project manifests cannot declare `PG*` names, and load
+steps do not inherit them.
 
 Cloud warehouse settings in stack.yml are validated before image selection.
 Chain schedules with a daily run budget are refused when their rounded daily
@@ -6413,8 +6415,7 @@ DuckDB external access is not a sandbox against a malicious catalog.
   Tests: `apps/api/src/db/grants_security_test.ts`,
   `stack/runner/tests/catalog/catalog_library_security_test.py` and
   `apps/api/src/services/catalog_security_test.ts`.
-- `jobs_rw` on run records, the job queue and the catalog; the `warehouse`
-  role owns its own database and nothing in the app database. On the catalog
+- `jobs_rw` on run records, the job queue and the catalog. On the catalog
   `jobs_rw` writes by column: not `synced_at`, the generated `search_tsv` or
   a node's id once made, and it never deletes a sync record or changes a
   count in `embedding_usage`. Constraints, not the job, refuse a node whose
@@ -6428,8 +6429,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   migration 0013 only checks for it and refuses an older database without it.
   Existing volumes need reviewed operator provisioning, never a reset of live
   data. App runtime roles api_rw, audit_writer and jobs_rw cannot install
-  extensions. Database owners, including migrator and warehouse/benchmark
-  owners, can install trusted extensions; their scripts run as the bootstrap
+  extensions. The app database's owner, migrator, can install trusted
+  extensions; their scripts run as the bootstrap
   superuser. Restore's non-owner login lacks database CREATE. The pgvector
   image is pinned by the same
   digest in `stack/compose.yml` and the api's test compose file. Its
@@ -6437,7 +6438,7 @@ DuckDB external access is not a sandbox against a malicious catalog.
   one runs with its owner's rights and public may call it.
 - backup_reader can read the whole app's tables, including encrypted
   jwks.private_key; AUTH_SECRET plus that material permits token forgery.
-   postgres_exporter's stock pg_monitor can see activity SQL internally across
+  postgres_exporter's stock pg_monitor can see activity SQL internally across
   databases. Its exporter-only DSN and default collectors confine the exported
   projection, which includes no SQL. These roles are not interchangeable.
 - Artifact bundles hold compiled SQL and unredacted run_results messages.
@@ -6496,8 +6497,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   lifecycle and typed `ops/result` evidence, not arbitrary queue-body rewrites.
 - Project `jobs/*.py` modules are reviewed, trusted in-process code. They
   import into the build worker and hold its allowed build secrets, including
-  at import time. Their initial environment excludes sync destination and
-  sync grant/export-reader names. Execute-only Python and setpriv are intended
+  at import time. Their initial environment excludes sync destination,
+  sync grant, sync result-writer and sync masking key names. Execute-only Python and setpriv are intended
   to protect sync worker and sender credential pipes from same-uid descriptor
   inspection. This remains unproven until both Linux proofs in B4 pass.
   The child-step controls below apply to `run_step`, not those modules.
@@ -6774,11 +6775,10 @@ DuckDB external access is not a sandbox against a malicious catalog.
   reader must do the same. A benchmark writes no `catalog_sync` row or live `artifact_sha256`.
 - Benchmark stages stop 60 seconds before the 900-second cap and a timed-out
   child's process group and, on Linux, leftover descendants are killed and
-  reaped with the bounded cleanup above. After verifying the run's claim,
-  cleanup clears the scratch. If it fails,
-  scratch stays marked `FAILED` and the control row stays claimed until a person follows
-  `docs/operations/benchmark-recovery.md`. A crash or OOM kill can leave both
-  scratch and the claim without a `FAILED` marker.
+  reaped with the bounded cleanup above. Cleanup then removes
+  the scratch folder. If that fails, the folder stays and holds a file named
+  `FAILED` until a person follows `docs/operations/benchmark-recovery.md`. A
+  crash or OOM kill can leave the folder without that file.
 - dlt persists configuration without secret hints in `trace.pickle`. A source
   using `dlt.config.value` for a credential can write its value to disk, where
   another same-uid child can read it. Credentials must use `dlt.secrets.value`;
@@ -6862,7 +6862,7 @@ Only successful live publish steps select automatic work, even when the chain
 is still running or catalog later failed. Rollbacks and benchmarks select none.
 The installed child derives columns and its model from the pinned definition,
 then clears all bootstrap credentials from its environment before dlt or native
-operations. 
+operations.
 Destination values are passed directly to the reviewed callback contract.
 The parent polls run-lock ownership and the invocation deadline while the child
 runs. Cleanup uses the existing uid-1003 reaper before the lane releases locks.
@@ -6874,13 +6874,15 @@ the combined integration proof.
 
 `03_sync_roles.sql` provisions `sync_grant_consumer` and
 `sync_result_writer` with CONNECT only to `metrics_book`, and
-`warehouse_export_reader` with no right on any database. The three
+`warehouse_export_reader` with no right on any database. Nothing logs in as the
+last one; migration 0038 refuses to run without its name. The three
 roles start NOLOGIN, NOINHERIT, without passwords, elevated attributes,
 memberships or ownership.
 PostgreSQL readiness replays the reviewed script over the local socket on
 existing volumes. Use the [manual operator step](../build/reverse_etl_roles.md) as fallback.
 Migrator receives no CREATEROLE. Reruns preserve compatible operator-enabled
-logins and passwords and refuse incompatible attributes, global or per-database
+logins and passwords of the two sync roles, take any login and password from
+`warehouse_export_reader`, and refuse incompatible attributes, global or per-database
 role settings, memberships or object ownership. Existing object ACLs require
 reviews of the app grant migration and retained-run grant lifecycle.
 The two sync roles get schema USAGE and only their pinned EXECUTE grants.
@@ -6910,11 +6912,20 @@ roles are selected, replaces the file atomically as postgres's own with mode
 0600, and reloads only when it changed. A separate person-invoked `activate_sender` script checks restricted
 attributes, settings, ownership and memberships before enabling selected logins
 transactionally. Actions and notifications select only the grant consumer;
-result and warehouse export roles require actual sync declarations. Default
-init, healthcheck replay and restart never enable LOGIN or change a password,
+the result role requires actual sync declarations. Default
+init, healthcheck replay and restart never enable LOGIN or change a sync role's
+password,
 so operator NOLOGIN stops persist. Passwords enter psql through environment and
 getenv with statement logging disabled, never command arguments. The API receives
 none. This activation path requires security review before deployment.
+
+A Postgres volume from before project format 5 keeps the removed warehouse's two
+databases and five logins, with working passwords. The upgrade guide lists them
+(`apps/docs/src/content/docs/guides/upgrading.md`). `pg_hba.conf` names none of
+those logins, so it refuses every connection as one, over the network and the
+local socket. That file is the only thing that keeps them out until a person
+drops them with the SQL in the guide (`backup_security_test.py`, on a volume from
+Phase 8).
 
 The [approved reverse ETL design](../specs/2026-11-10-reverse-etl.md) requires
 core-only sync children as uid/gid 1003, all capabilities and supplementary
@@ -6985,7 +6996,7 @@ sealed copies of its files. The boundary moved in five places
   default that already cast as a bound `CAST(? AS type)`, then proved equal to the
   bound value by DuckDB before it is used. A step-written type or default that reached the
   views would be SQL anfra runs with file access, which reads anything anfra can,
-  its credential tmpfs included.
+  its age key under sops included.
   Each view also states its row count as `explicit_cardinality`, the sum of the
   catalog's `record_count` for its files. The supervisor accepts each file's
   count only as a whole number from 0 to 2^62 (or none, and the view then
@@ -7090,14 +7101,11 @@ default/150-second maximum leases for 60/120-second preflight plus handoff;
 recheck expiry, revocation and source binding before accepting normalized
 payload and releasing the lease. An expired lease permits no load.
 
-Require a dedicated SELECT-only warehouse role on eligible retained run relations,
-not only served views: no raw reads, DDL, owner assumption or writes. Today's
-Postgres `dlt_read_destination()` uses the warehouse owner with a read-only
-session setting that can be lifted. That is not the export credential.
-An owner fallback is refused without a separate reviewed exception acknowledging
-raw-read and destructive owner powers. DuckDB published files are read-only to
-the sync uid; future cloud modules must provide equivalent reader contracts.
-BigQuery and Snowflake projects are refused today. When they build, syncs read the sealed DuckDB generation.
+A sync reads one published run's files, never raw or build data, and uses no
+warehouse login. Those files are read-only to the sync uid, which cannot open the
+build database or a mart no sync may read.
+BigQuery and Snowflake projects are refused today. When they build, syncs read
+the same sealed DuckDB generation, so no cloud reader account is needed.
 The delivery session also refuses run, resume and preview before admission.
 This records a failed sync run step with the registered code, without an
 API authorization request, decision audit, read grant or quota reservation.
@@ -7128,6 +7136,9 @@ All served files must fit `warehouse.settings.export_max_bytes`, 512 GiB by
 default. Free space must cover their logical size plus 1 GiB, because a sparse
 source becomes real blocks in its copy. Each refusal carries a stable code, its
 field, the measured value, the rule and a suggestion.
+Every `WarehouseRefusal` message includes `repr(value)` capped at 256 characters.
+The structured `value` stays intact, so it must never hold backend text,
+credentials or row values.
 These size, space, owner and live-builder refusals also apply without syncs:
 every served mart needs the same protection from later build steps.
 
@@ -7287,17 +7298,13 @@ A reviewed drop entry never drops marts, marts__* schemas, serving catalogs or
 marts Parquet. Prune uses one transaction per reviewed drop entry in the
 selected warehouse where the warehouse is transactional.
 
-| Crash boundary                | What remains readable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-
-The connector's network retry budget is twice `statement_timeout_seconds`.
+The planned Snowflake connector's network retry budget is twice `statement_timeout_seconds`.
 Both the statement and queued statement session timeouts use
 `statement_timeout_seconds`. Snowflake [documents the statement timeout as
 including queue time](https://docs.snowflake.com/en/sql-reference/parameters#statement-timeout-in-seconds).
 
-
 Prune never drops marts, marts__* schemas, serving catalogs or marts Parquet.
-DuckDB and Postgres use one transaction per reviewed drop entry.
+DuckDB uses one transaction per reviewed drop entry.
 The planned cloud adapters use the checkpointed nontransactional path above.
 The warehouse commit and app evidence write cannot be atomic together.
 An empty publish requires the run's hash-checked manifest to prove no project
@@ -7441,28 +7448,17 @@ guard in Phase 7.
   `anfra_config`; anfra mounts both read-only. The ordinary disk-backed config
   volume holds the manifest, serving catalogs, empty typed views before a
   first publish, history, switch intent, retirement timestamps
-  and lock, never a password. For credentialed sources it also holds the template,
-  marker and a symlink to anfra's private tmpfs file, without a credential value.
+  and lock, never a password.
   The writer is the serving worker, uid 1001; a project step, uid 1000, cannot
-  write this volume on a current image. That writer chooses the permitted reader
-  name and connection host. Both reader names are also scoped to jobs; the configured
-  warehouse's reader already runs there with egress and that reader's authority. Anfra's renderer grants no access to
-  another environment variable. A source without a credential removes stale
-  markers and templates before the next start. `api` mounts neither.
-  The image's root-owned `/repo/.anfra` marker is used when the shared marker
-  is absent. Both routes apply the same snapshot, reader-name and YAML guards;
-  a missing reader refuses startup. Before writing, the renderer requires a
-  non-symlink directory owned by anfra's uid, mode 0700, on tmpfs.
-  Compose gives only anfra this mount; the guard cannot prove exclusive use.
-  Before any child, the renderer removes `GOOGLE_*`, `GCLOUD_*`, `GCE_*`,
-  `CLOUDSDK_*`, `SNOWFLAKE_*` and `AWS_*`, including their `ANFRA_*_ENV_`
-  sidecar overrides. No name in these families needs to pass through: the
-  selected reader comes only from its paired `WAREHOUSE_*` name. This blocks
-  environment-directed default credentials and metadata endpoints. The pinned
-  BigQuery connector requires explicit JSON before client construction. An
-  offline control with a synthetic ambient credential file still refuses the
-  missing field, without falling back. Scrubbing is defense in depth; the private
-  home tmpfs and network isolation also constrain file and metadata fallbacks.
+  write this volume on a current image. `api` mounts neither volume.
+  The image's root-owned `/repo/.anfra/data_sources.yml` is a link to the file
+  the worker switches here; anfra reads it on every request.
+  Before any child, anfra's entrypoint removes the families B3 lists, with their
+  `ANFRA_*_ENV_` sidecar overrides. No name in them needs to pass through, since
+  anfra opens files and logs in nowhere. This blocks environment-directed default
+  credentials and metadata endpoints (`anfra_render_security_test.py`). It is
+  defense in depth: `core.yml` gives anfra no secret, and its one network has no
+  route out.
   The worker reaches config through `ANFRA_CONFIG_URI` and replaces the complete
   manifest by rename within that volume.
 - DuckDB publishes a file of tables inside the run's generation, described under
@@ -7587,8 +7583,8 @@ guard in Phase 7.
     memory. Only anfra mounts it, mode 0700 for uid 1000, and nothing reads a
     file back but the query that wrote it. DuckDB removes a file when its query
     ends; after a kill the rows stay on the host's disk until anfra next starts.
-    The entrypoint clears the folders of dead processes after it has withheld
-    the reader credentials from its children. A folder it cannot clear is logged
+    The entrypoint clears the folders of dead processes after it has removed
+    warehouse and cloud names from its environment. A folder it cannot clear is logged
     and left, so a process that was taken over can leave files there for longer.
     `serve_init` alone works the limits out; the jobs worker copies them from the
     manifest after checking it, and logs `serving_limits_missing` when a lost one
@@ -7833,8 +7829,9 @@ boundary decision and security review.
 A project's own `jobs/<name>.py` is a different class: it runs inside the worker
   as uid 1001, with all its privileges, including serving state, but it is reviewed
   code that reaches production only through a pull request. Martin decided on
-  2026-11-03 that it stays in the worker for now.
-  It refuses an unsafe owner or mode.
+  2026-11-03 that it stays in the worker for now. A compromised worker can
+  therefore redirect anfra's data source. The worker refuses a serving directory
+  with an unsafe owner or mode (`refuse_unsafe_serving_directory`).
 - Marts are served only after the run's `dbt build` passed. The prune job keeps
   the last three runs and the newest non-empty run, which can be a fourth older
   run. It retires older generations independently of reviewed build-object drops
@@ -7963,14 +7960,12 @@ A project's own `jobs/<name>.py` is a different class: it runs inside the worker
 - Marts are served only after the run's `dbt build` passed, and
   a person's `mb ops rollback --expect <run_id>` decision brings the previous
   run back only when the worker's locked precondition matches.
-- Query and model diagnostics use plain EXPLAIN on both warehouses. Plans provide
-  estimates and no real timings or runtime join filters. DuckDB disables compressed
+- Query and model diagnostics use plain EXPLAIN on DuckDB. Plans provide
+  estimates and no real timings or runtime join filters. The runner disables compressed
   materialization before filesystem lockdown so column minima from statistics do
   not enter the plan. Compiled SQL literals still require the privileged poll path.
-- Postgres evaluates immutable functions while planning. A mislabelled immutable
-  function can read data and put a value in its plan. Only reviewed, merged code
-  can supply these functions and SQL; API callers select saved targets, not SQL.
-  Query planning uses a read-only transaction even when a function runs.
+- Only reviewed, merged code supplies the SQL that is planned; API callers select
+  saved targets, not SQL.
 - DuckDB query planning permits `read_csv`, `read_parquet` and `glob` inside the
   marts directory. The filesystem boundary refuses paths outside it. The reviewed
   probes produced no row values or added files, but planning can inspect allowed
@@ -7994,7 +7989,9 @@ A project's own `jobs/<name>.py` is a different class: it runs inside the worker
   and no-flag discovery may remain stale until recovery. A forged or stale stamp
   cannot move what is served, but the caller may be refused once before using
   the worker's value. The delayed unexecuted-request ABA residual above remains.
-- The benchmark's 12 GiB build-volume admission assumes all default named volumes, including `pgdata`, share the VM's Docker filesystem; if `pgdata` moves to another disk, disable benchmarks until its free capacity is independently checked and monitored, alongside the 8 GiB benchmark database checks after each stage.
+- The benchmark's 12 GiB admission measures free space on the build volume's
+  filesystem, where its scratch folder lives. In Postgres it writes only its own
+  run records.
 - On `duckdb`, benchmark isolation is by path only. Scratch is a private
   directory on the build volume, never the marts volume, so anfra cannot read
   it. Symlinked or hard-linked build files are refused, and scratch directory
@@ -8003,8 +8000,8 @@ A project's own `jobs/<name>.py` is a different class: it runs inside the worker
   whole directory. dbt runs as the same user in the same
   container, so a model could still open the live file. Reviewing models is
   the control there, not a boundary.
-- The 8 GiB ceiling measures `pg_database_size` on `postgres` and only the
-  build file on `duckdb`. It is checked after each stage, so a stage can
+- The 8 GiB ceiling measures the scratch build file and its lakes, not
+  artifacts or dlt staging. It is checked after each stage, so a stage can
   overshoot it before it refuses.
 
 Tests: compose's volumes (no volume shared by `api` and `jobs`).
@@ -8349,9 +8346,8 @@ impersonation and service accounts, and never accept another user id.
 
 Crossing: source systems' APIs and databases, embedding requests.
 
-Martin accepted exfiltration to an attacker's own account through listed Google
-hosts on 5 November 2026. The real-account harness tries queries without
-`www.googleapis.com`. Collecting that harness proves no real-account behavior.
+`egress` has no list of allowed hosts, so a compromised `jobs` can send what it
+reads anywhere.
 
 - The planned BigQuery adapter reads one owner service account JSON variable
   in `jobs` only. dlt inherits only the owner's variable. dbt
@@ -8374,6 +8370,12 @@ hosts on 5 November 2026. The real-account harness tries queries without
   started by hand get what the busiest day leaves free, counted by request_chain.
   Server enforcement, IAM isolation and byte-cap refusal require the
   real-account run. BigQuery stays planned until that passes.
+  Two risks will stay once BigQuery builds and its marts are copied into DuckDB
+  (`docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`). Whoever can write a
+  retained run dataset can change a later number: the copy compares row counts,
+  so a value changed between runs is not noticed. And a query's result stays
+  about a day in a temporary table that only the owner's account can read, with
+  the values of masked columns in it.
 - `jobs` is on `egress`. Each source's credentials are in the jobs
   container's own secrets, which no other container can decrypt.
 - Raw columns tagged `meta: {pii: true}` stay out of marts unless their
@@ -8507,11 +8509,8 @@ B2 authorization, B4 step identity and B5 marts reads. A
 sync skips anfra and reads only selected columns that map to semantic fields
 of datasets the configured sync account may query. Classification comes from
 dbt model/column `meta` in the root-owned API catalog, including `pii`, not a
-sync's assertion or jobs-written bundle. Require the
-dedicated read-only warehouse login scoped to retained run relations. Today's
-Postgres dlt reader uses an owner login with a read-only session setting;
-that setting can be lifted. A fallback would retain raw-read and destructive
-owner powers and requires a separate reviewed exception, refused by default.
+sync's assertion or jobs-written bundle. The read opens one published run's
+files and uses no warehouse login (B5).
 
 The API sync service resolves the configured principal and asks Cerbos before
 reading and each outbound request. It atomically writes `audit_event` and
@@ -8553,7 +8552,7 @@ Destination credentials are names in `secrets.yml`, `used_by: [jobs]`. Among
 child steps, only the selected sync's sender receives them, by pipe after
 dumpability is disabled. The trusted supervisor and sync worker hold the
 declared sync names to hand them on. Positive lane lists exclude sync names
-and sync grant/export-reader logins from the build worker's initial environment.
+and the sync grant and result-writer logins from the build worker's initial environment.
 Parsed console commands enter their lane before dispatch. A protected console
 parent launches one child with the final environment; a remaining difference
 in a marked lane refuses startup. The parent retains its initial environment
@@ -9321,15 +9320,14 @@ boundary.
 
 Since 22 December 2026 Postgres is sized too (#527): its memory limit, its
 `/dev/shm` and four startup settings (`shared_buffers`, `effective_cache_size`,
-`maintenance_work_mem`, `work_mem`) come from the same sized file, and on a
-`postgres` warehouse it takes the build's share. Compose passes each setting as
+`maintenance_work_mem`, `work_mem`) come from the same sized file. Compose passes each setting as
 one `-c name=value` argument with Postgres's own default after `:-`, so a value
 is never split into more arguments; a value Postgres does not accept stops it
 from starting, which fails closed. `apply` writes only whole numbers it
 computed. `work_mem` is pgtune's rule, `(L - L / 4) / 1200`, so 100 connections
 each running sorts and hashes with their parallel workers fit inside the limit
-beside `shared_buffers`, `/dev/shm` and autovacuum: a larger one would let a
-build's join or a reader's wide group-by get a Postgres backend killed, which
+beside `shared_buffers`, `/dev/shm` and autovacuum: a larger one would let one
+heavy app query get a Postgres backend killed, which
 restarts every session on the server, the audit included. A
 `MB_POSTGRES_MEMORY` pin in the host env file is read by compose directly while
 the settings come from `apply`, so `mb sizing set` says to run `apply` before
@@ -9378,15 +9376,15 @@ production, remove the test container, write `-1` to
   declares for a registered destination adapter. An unregistered adapter is
   refused with `sync.adapter_unregistered` naming the adapter, never its origin.
   The warehouse's own dlt load and read connections never take a field from
-  those forwarded names: Postgres and DuckDB build their dlt credentials from
-  the warehouse's URL or path and resolve them before dlt sees them, and
+  those forwarded names: DuckDB builds its dlt credentials from the build
+  file's path and resolves them before dlt sees them, and
   BigQuery and Snowflake do not forward them. A forwarded value reaches only
   project pipeline code (dlt_credentials_security_test.py).
   A sync name never names a warehouse, the sync check refuses a sync
   that lists a warehouse credential. The runner gives a sync step only these
   secret names: its own sync's destination names, each of the sync destination
-  form, `SYNC_GRANT_DATABASE_URL`, `SYNC_RESULT_WRITER_DATABASE_URL` and, when
-  the sync worker supplies it, `WAREHOUSE_EXPORT_READER_DATABASE_URL`. The
+  form, `SYNC_GRANT_DATABASE_URL`, `SYNC_RESULT_WRITER_DATABASE_URL` and, for a
+  keyed mask, `SYNC_MASKING_KEY`. The
   runner withholds sync names from every child step but the sync sender.
   `lane_environment.py` constructs build, sync, observer and scheduler inputs
   from separate allow lists. Direct console commands launch one child with its
@@ -9398,7 +9396,8 @@ production, remove the test container, write `-1` to
   warehouse namespaces plus named core inputs; sync admits declared destination names
   plus its core inputs. New names are excluded by default. Project jobs import
   only into the build lane. The sample ecommerce
-  namespace and `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` stay reserved for the core.
+  namespace and the `DBT_ENV_SECRET_*` names a cloud adapter fills in for dbt
+  (`dbt_secret_names` in `warehouse_traits.yml`) stay reserved for the core.
   Manifest validation refuses declarations of core origins, process modes,
   DNS, authorization and query destinations. Core settings belong in the operator's
   service environment in a Compose override outside the project. `core.yml` is unaffected.
@@ -10076,7 +10075,7 @@ the separate names-only `/etc/metrics-book/<project>.local.override.yml`,
 loaded last; provisioning never rewrites it. Dokploy keeps both overrides in
 persistent File Mounts under `../files/`, outside its disposable checkout.
 The host file and generated override refuse placement inside the project and
-final symlinks. The 11 bootstrap password names in `stack/compose.yml` reach
+final symlinks. The six bootstrap password names in `stack/compose.yml` reach
 `postgres` alone. Client services receive only their own declared logins and
 secrets, never the whole host file through a shared `env_file`.
 Dokploy can replace a checkout without losing them. Results contain names and
@@ -10388,6 +10387,8 @@ every way of naming a hidden object.
 | B3: a decision reused across requests | an answer the api got from Cerbos for the exact same question is taken by a later request for at most 10 s (`access/decision-scope.ts`, `createSharedDecisions`; one store per authorizer, size 4096, oldest out); the request's own memo and its one check per turn of the event loop come first | the question is the check's exact input, so roles, attributes and resource attributes resolved for this request are in the key and a revoked role is another question on the next request; Cerbos never reloads (`watchForChanges: false`) and compose restarts the api when Cerbos is recreated, both pinned by `decision-scope_security_test.ts`, so a replaced Cerbos on another orchestrator shows its policies within 10 s; an answer's age counts from when it was asked and a use never renews it; any failed check or mismatched answer empties the store, and an answer asked before the clearing is not kept after it; only a settled answer is kept, never a failed or pending one; a question over 4 KiB is not kept, so the store holds 16 MiB at most; `decide`, `hasAdminPermission` and the sync lane never read or write it; every request writes its audit rows for each decision it uses; the store is on only while every policy reads nothing but the question: `mb build` records what the project's policies read in the api image (`catalog/policy_reads.json`) and the api keeps no answer, with one warning per file, when a policy reads more, or the file is missing or unreadable (`access/policy-reads.ts`, `policy-reads_security_test.ts`, `policy_reads_security_test.py`); the record and Cerbos's policies come from one `mb build`, so a deploy that pairs an api image and a Cerbos image of different commits trusts the api's record against the other's policies (replace them together); a flood of distinct questions only evicts, it cannot make a wrong answer (`decision-scope_security_test.ts`, `docs/decisions/access.md`) |
 | B3: a query's link row and decision row in one statement | a page, goal or other aggregate read links each query to itself with a `link_query` row, written with the query's decision row in one multi-row insert; the insert starts once the query is decided, runs while the query reads its masking and runs in force, and is committed before anfra is called | both rows or neither: an audit failure refuses the query with 503 before anfra, as before, and leaves no lone link row; rows, values and their order are those of two inserts, except that both share one `at`, and the link row is now written after the rate limit and Cerbos rather than before them (`audit-log_security_test.ts`); a query refused before its decision (an anonymous admission refusal) writes its link row alone; an impersonated read writes the two rows one by one through `impersonation_record`, as before, so its link row can stand alone when the second write fails, and anfra is still not called; `impersonation_record` accepts `link_query` among its read actions since migration 0132; before it refused the row, so an impersonated metric values read, then the one linked read the impersonation guard let through, answered 503. The guard lets a page's read and a goals read through as well now (`auth/impersonation-guard.ts`), each of their queries decided as the person viewed and recorded with both people; every write action is still refused, and an ended impersonation records nothing, so impersonation stays read only (`page-read_security_test.ts`, which proves the service path of an impersonated page read, `admin-audit_security_test.ts`); every later row of the query, a refusal included, waits for the insert, so rows keep their order, and a failed insert refuses the query with 503 before anfra, also when another error stopped the query first (`audit-log_security_test.ts`, `goals_security_test.ts`, which also holds the insert open and proves anfra waits for it) |
 | B3: a Postgres call that stalls                                                                                         | the audit write and the rate-limit count sit in the request's path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| B4: an old Postgres volume keeps the removed warehouse's databases, logins and passwords | an upgrade never drops data by itself; a person runs the SQL in the upgrade guide | `pg_hba.conf` names none of the logins, so each is refused on every address and the local socket; a hand edit that lets one in reopens it |
+| B7: an old cloud reader account stays valid after the upgrade | the core cannot delete an account in the project's cloud | the upgrade guide tells a person to delete it; no container receives its key any more |
 | Better Auth is a young OAuth server                                                                                     | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | B1: a declared app's own site is compromised                                                                            | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, Access, usage report) and the stack's operations, until the grant ends                                                                                                                                                                                                                                                                                                                                                                                                                                          | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions                                                                     | removing `password` from `sign_in.providers` hides the form and the link page only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
