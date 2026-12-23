@@ -5709,7 +5709,8 @@ const calledBy =
     const written = measure.replace(/^\w+\s*:\s*/, "");
     const name = /^[a-zA-Z_]\w*(?=\s*(?:\||$))/.exec(written)?.[0];
     const metric = metrics.find((each) => each.name === name);
-    return metric
+    // A hidden metric keeps the name the caller wrote.
+    return metric && !metric.hidden
       ? (metric.label ?? metric.name)
       : written.length > 80
         ? `${written.slice(0, 80)}...`

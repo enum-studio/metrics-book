@@ -563,6 +563,12 @@ it("names the numbers as a page's reader knows them", () => {
   expect(message([["m0: rent"], ["m1: sales_to_date"]])).toBe(
     "Rent and sales_to_date cannot be shown together yet. Each number is right when it is asked for on its own.",
   );
+  const hidden = {
+    metrics: labelled.metrics?.map((metric) => ({ ...metric, hidden: true })),
+  };
+  expect(measuresApart([["a: rent"], ["b: spend"]], hidden).message).toContain(
+    "rent and spend cannot be shown",
+  );
   // The same metric in two of a page's windows is one number to its reader.
   expect(
     message([

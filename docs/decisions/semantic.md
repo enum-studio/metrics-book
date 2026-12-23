@@ -1332,7 +1332,8 @@ the first measure's joins, and uses them for both:
 | rent, then sales | 150 | 600 |
 
 A shop with no sales gets no rent at all. No warning comes with it. Shops counted
-through orders and through ad spend do the same under a date filter alone.
+through orders and through ad spend do the same under a date filter alone. anfra
+0.29.0 gives the same wrong answers.
 
 **The rule** (`apps/api/src/services/shared-lists.ts`). For each model that a filter,
 breakdown or row rule names, it takes the best way to what the measure counts. A
@@ -1373,8 +1374,6 @@ would stop questions that are answered right today.
 The same warning comes where a query takes more than 500,000 steps to check, names
 a measure the api does not know, holds such measures in one of several explores, has a
 `relationships` block of its own, or asks for measures without an explore.
-
-anfra 0.29.0 does the same: every case of the test answers as it does on 0.28.0.
 
 **A metric used as a filter is not looked at.** anfra 0.28.0 answered
 `sales_to_date` right under `rent > 1` by shop, by town and in total, and `rent` under
