@@ -14,9 +14,9 @@ import { sharedText } from "./shared-filters";
  * A read is recorded only when every filter in its body is in its address, so
  * the body is the address's own and never carries a person's stored shared
  * values: whoever opens the address next, on this browser, could have sent it.
- * The digest only tells whether those values changed; their text is not kept.
+ * The digest is there to tell whether those values changed; their text is not kept.
  */
-export const EARLY_READS_KEY = "mb-early-reads";
+export const EARLY_READS_KEY = "mb-page-reads";
 /** Where the boot script leaves the read it started. */
 export const EARLY_READ_GLOBAL = "__mbEarlyRead";
 /** The addresses kept, the most recently read last. */
@@ -89,12 +89,6 @@ export const sharedNow = () => {
   return text === null ? null : digest(text);
 };
 
-/** Whether a record holds the filters' own text, as records did before the digest. */
-const holdsText = (record: unknown) =>
-  typeof record === "object" &&
-  record !== null &&
-  typeof Reflect.get(record, "shared") === "string";
-
 /** Set once the tab leaves its account: nothing is recorded after that. */
 let forgotten = false;
 
@@ -133,7 +127,7 @@ export function recordEarlyRead(
     const earlier: [string, unknown][] =
       typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
         ? Object.entries(parsed as Record<string, unknown>).filter(
-            ([each, record]) => each !== key && !holdsText(record),
+            ([each]) => each !== key,
           )
         : [];
     const records = Object.fromEntries(

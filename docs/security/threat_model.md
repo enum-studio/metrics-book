@@ -524,12 +524,17 @@ file and grants no read or write operation.
   in that tab's `sessionStorage` until the tab next opens a page with filters
   or is closed. An open page's read can start from the
   HTML (`apps/web/src/boot.ts`, a script of its own under the same CSP): the
-  SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
+  SPA records in `localStorage` (`mb-page-reads`, 50 addresses, a week) the
   body of each read it sent whose filters are all in the page's address, so what
-  it sends is a function of the address alone. Beside the body stands a 32-bit
-  digest of the shared filters the tab held, which only tells whether they have
-  changed since: a record never holds a stored shared value, nor whose it was
-  (`apps/web/src/pages/early-read.test.ts`). An address holds row keys where a reader opened rows of a table
+  it sends is a function of the address alone. The address and the body hold the
+  filter values the address names, one a shared filter filled in there included.
+  Beside them stands a 32-bit digest of all the shared filters the tab held, to
+  tell whether they have changed since. It gives back neither the filters nor
+  whose they were, but whoever reads this storage can test a guess of the whole
+  against it. The boot script removes the records of earlier versions, which held
+  that text, on every load of any screen
+  (`apps/web/src/pages/early-read.test.ts`).
+  An address holds row keys where a reader opened rows of a table
   (`open`, `closed`), as the api gave them to that reader: a masked key as
   masked. They travel with a shared link and stay in the browser's history,
   as a filter's values do, and go in no query. An export is asked with them in

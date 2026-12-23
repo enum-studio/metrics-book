@@ -25,7 +25,9 @@
  * `early-read.test.ts` holds them equal, and `boot-code.test.ts` its copy
  * of the renderers' names.
  */
-const EARLY_READS_KEY = "mb-early-reads";
+const EARLY_READS_KEY = "mb-page-reads";
+// Where records were before, with the shared filters' text and whose they were.
+const EARLIER_READS_KEY = "mb-early-reads";
 const SHARED_FILTERS_KEY = "mb-shared-filters";
 const SHARED_CLEARED_KEY = "mb-shared-cleared";
 const KEPT_KEY = "mb-kept-answers";
@@ -299,6 +301,13 @@ function start() {
     preload(code?.page);
     renderers();
   }
+}
+
+try {
+  // On every screen, so they go whether or not this visit records a read.
+  localStorage.removeItem(EARLIER_READS_KEY);
+} catch {
+  // Storage blocked: nothing was recorded.
 }
 
 try {

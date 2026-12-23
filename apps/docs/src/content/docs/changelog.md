@@ -16,7 +16,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. With `--json` the command is `pin_command`. The diff starts from the pinned commit, not from the folders installed now, and names empty files and files that become executable. In a terminal it shows control and invisible characters as escapes. A source with two file names that differ only in case is refused.
 - The text output of `mb questions`, `mb saved` and `mb usage` is laid out differently, so a script that reads it needs a look; `--json` is unchanged. In `mb questions` the status or the verified mark comes first on its line, what people typed stands behind `> `, and names are in quotes. In all three a list keeps one row per item, and on a terminal a line that is too wide is folded under itself.
 - An HTML app's script reads only the datasets its own queries and filters name, as a `custom` block reads only those it lists. An app that passes `mb build` names them all, so nothing changes for it.
-- What a browser keeps to open a page faster holds a short number in place of the filters set on other pages, never their text.
+- What a browser keeps to open a page faster holds a short number for the filters set on other pages. Their values are in it only where the page's own address has them. Records from earlier versions are removed when the app is next opened.
 
 ## 0.5.35 (2026-12-23)
 

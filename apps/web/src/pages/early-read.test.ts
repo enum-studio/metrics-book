@@ -243,26 +243,26 @@ it("keeps nothing of the shared filters' text with a record, and starts the read
   expect(fetches).toHaveBeenCalledTimes(1);
 });
 
-it("drops the records that hold the shared filters' text, as they were kept before", () => {
-  const before = { body: "{}", kept: keptMarker(PATH), at: Date.now() };
-  localStorage.setItem(
-    EARLY_READS_KEY,
-    JSON.stringify({
-      [`/pages/${PATH}?n=1`]: {
-        ...before,
-        shared: JSON.stringify({ person: "person:p-2", values: {} }),
-      },
-      [`/pages/${PATH}?n=2`]: { ...before, shared: null },
-    }),
-  );
-  record();
-  const records = localStorage.getItem(EARLY_READS_KEY) ?? "";
-  expect(records).not.toContain("p-2");
-  expect(Object.keys(JSON.parse(records) as object)).toEqual([
-    `/pages/${PATH}?n=2`,
-    `/pages/${PATH}?period=last_30_days`,
-  ]);
-});
+it.each([`/pages/${PATH}`, "/", "/sign-in"])(
+  "removes at %s the records kept before, which held the shared filters' text",
+  async (address) => {
+    vi.stubGlobal("fetch", () => Promise.resolve(stream()));
+    window.history.replaceState(null, "", address);
+    localStorage.setItem(
+      "mb-early-reads",
+      JSON.stringify({
+        [`/pages/${PATH}`]: {
+          body: "{}",
+          shared: JSON.stringify({ person: "person:p-2", values: {} }),
+          kept: keptMarker(PATH),
+          at: Date.now(),
+        },
+      }),
+    );
+    await boot();
+    expect(localStorage.getItem("mb-early-reads")).toBeNull();
+  },
+);
 
 it.each([
   [
