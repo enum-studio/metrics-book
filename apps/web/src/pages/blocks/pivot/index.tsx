@@ -411,6 +411,11 @@ export function PivotGrid({
   // A partial read stopped at a row past the cap, so rows are cut.
   const cutRows = first || grid.cut.rows > grid.rows.length;
   const cutColumns = grid.cut.columns > grid.columns.length;
+  // The Total covers the columns past the grid's cap too.
+  const allColumns =
+    cutColumns && grid.columnsKnown
+      ? `Total, all ${String(grid.cut.columns)} columns`
+      : "Total, all columns";
   const caption = pivotCaption(pivot, label ?? readable(metric));
   const axis = (field: string) => {
     const meaning = meanings?.dimension(field, pivotHeading(field));
@@ -493,7 +498,7 @@ export function PivotGrid({
                         scope="col"
                         className="mb-pivot-total"
                       >
-                        {split ? "Total, all columns" : "Total"}
+                        {split ? allColumns : "Total"}
                       </th>
                     )}
                   </tr>

@@ -382,7 +382,7 @@ A table on such a Page shows 0 for a count that is missing beside another count 
 
 ### Export a wide table
 
-A `profit_and_loss` or `pivot` block scrolls sideways on the screen when its columns do not fit. In a PDF and a PowerPoint it is split into parts instead. Each part repeats the row names and the Total, and says which columns it holds, such as "Jan 2026 to Jun 2026, part 1 of 2". The Total still covers all of them, so it reads "Total, all months" there. The share and the change stand on the last part. In a PowerPoint each part is a slide of its own.
+A `profit_and_loss` or `pivot` block scrolls sideways on the screen when its columns do not fit. In a PDF and a PowerPoint it is split into parts instead. Each part repeats the row names and the Total, and says which columns it holds, such as "Jan 2026 to Jun 2026, part 1 of 2". The Total still covers all of them, so it reads "Total, all months" there. A pivot shows its first 30 columns at most, in a file as on the screen; a line above it then says how many there are. The share and the change stand on the last part. In a PowerPoint each part is a slide of its own.
 
 A `table` keeps its columns together. One too wide for a PDF is drawn smaller until it fits.
 

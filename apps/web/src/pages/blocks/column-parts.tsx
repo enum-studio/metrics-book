@@ -1,7 +1,6 @@
 import {
   createContext,
   use,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -42,7 +41,7 @@ function fitTable(table: HTMLTableElement) {
 /** Whether the page's fonts have arrived since; a count to measure again by. */
 function useFonts(file: boolean) {
   const [fonts, setFonts] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!file || !("fonts" in document)) return;
     const again = () => {
       setFonts((before) => before + 1);
@@ -162,13 +161,13 @@ export function ColumnParts({
   if (!file) return draw({ ...whole, split: false });
   if (ends === undefined || ends.length === 1)
     return (
-      <div ref={frame}>
+      <div ref={frame} data-file-columns>
         {/* Measured with the heading the Total of a split table has. */}
         {draw({ ...whole, split: ends === undefined })}
       </div>
     );
   return (
-    <div ref={frame} className="grid gap-(--density-gap)">
+    <div ref={frame} data-file-columns className="grid gap-(--density-gap)">
       {ends.map((to, index) => {
         const from = ends[index - 1] ?? 0;
         const first = columns[from] ?? "";

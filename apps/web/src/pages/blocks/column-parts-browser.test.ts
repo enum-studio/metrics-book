@@ -104,7 +104,7 @@ it.each([
   async (width, wider) => {
     for (const [block, all, total, closing] of [
       ["profit_and_loss", MONTHS, "Total, all months", CLOSING],
-      ["pivot", BRANDS, "Total, all columns", []],
+      ["pivot", BRANDS, "Total, all 32 columns", []],
     ] as const) {
       const parts = await tables(block, width, true, wider);
       expect(parts.length).toBeGreaterThan(1);
