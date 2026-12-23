@@ -382,7 +382,11 @@ export default function AccessPage() {
   const navigate = route.useNavigate();
   const people = useQuery(peopleQuery);
   const rules = useQuery(assignmentsQuery);
-  const actions = useQuery(actionRightsQuery);
+  // The table asks much of the policies, so only its own tab reads it.
+  const actions = useQuery({
+    ...actionRightsQuery,
+    ...(tab !== "actions" && { enabled: false }),
+  });
   const { data: me } = useQuery(meQuery);
   // An address is personal data, so who is open stays out of the link.
   const [open, setOpen] = useState<{
@@ -435,8 +439,8 @@ export default function AccessPage() {
   if (doing !== null && !canRead) setDoing(null);
   const onRules = tab === "rules";
   const onActions = tab === "actions";
-  const actionCount = actions.data?.actions.length;
-  // Where its read is not in yet or failed, the tab being looked at stands.
+  const actionCount = people.data?.actions;
+  // A link to the tab stands also while the count is not in.
   const actionsTab =
     (actionCount ?? 0) > 0 || (onActions && actionCount === undefined);
   return (

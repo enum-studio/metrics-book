@@ -1017,6 +1017,8 @@ export function createActionRights(deps: {
     return mine;
   }
   return {
+    /** How many actions the table lists, with nothing asked. */
+    count: () => pages.actions.length,
     /** Every action with a line for each role, as of at most KEPT_MS ago; null when the line is full. */
     table: (): Promise<ActionRightsTable> | null => {
       if (running !== undefined) return running;

@@ -725,7 +725,7 @@ describe("one person's reading", () => {
       allowed: true,
       through: ["support"],
       more_rules: false,
-      text: "Status is open, country is DK. Up to 1,000 DKK each time. 640 of 5,000 DKK left in 7 days.",
+      text: "Up to 1,000 DKK each time, 640 of 5,000 DKK left in 7 days. Only where status is open and country is DK.",
     });
     const own = await service.limits(
       personOf("sam"),
@@ -740,7 +740,7 @@ describe("one person's reading", () => {
     });
     expect((await heldBy("lea")).get("refund")).toMatchObject({
       through: ["lead"],
-      text: "Status is open, country is one of DK, SE. Up to 2,500 DKK each time.",
+      text: "Up to 2,500 DKK each time. Only where status is open and country is one of DK, SE.",
     });
   });
 

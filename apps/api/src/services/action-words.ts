@@ -236,7 +236,10 @@ export const columnText = (
       ? capital(MORE_RULES)
       : none;
 
-/** A person's reading: which rows, how much each time, what is left in total. */
+/**
+ * A person's reading: how much each time and what is left in total first, which
+ * is what one looks for, then which rows.
+ */
 export function personText(
   parts: {
     on: readonly string[];
@@ -245,10 +248,10 @@ export function personText(
   },
   more: boolean,
 ): string {
+  const rows = [...new Set(parts.on)].join(" and ");
   const said = [
-    [...new Set(parts.on)].join(", "),
-    parts.each.join(", "),
-    ...parts.total,
+    [...parts.each, ...parts.total].join(", "),
+    rows === "" ? "" : `only where ${rows}`,
     more ? MORE_RULES : "",
   ].filter((each) => each !== "");
   return said.length === 0

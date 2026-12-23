@@ -7137,6 +7137,8 @@ export interface operations {
         };
         content: {
           "application/json": {
+            /** @description How many actions the project has, as many as who may do what with each lists. */
+            actions: number;
             next_cursor: string | null;
             people: {
               access_now: ("allow" | "deny") | null;

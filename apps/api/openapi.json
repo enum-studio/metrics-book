@@ -11157,6 +11157,12 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "actions": {
+                      "description": "How many actions the project has, as many as who may do what with each lists.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
                     "next_cursor": {
                       "type": ["string", "null"]
                     },
@@ -11379,7 +11385,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["people", "next_cursor"],
+                  "required": ["people", "next_cursor", "actions"],
                   "type": "object"
                 }
               }

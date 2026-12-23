@@ -127,6 +127,12 @@ export const peoplePage = z.object({
     }),
   ),
   next_cursor: z.string().nullable(),
+  actions: z
+    .number()
+    .int()
+    .describe(
+      "How many actions the project has, as many as who may do what with each lists.",
+    ),
 });
 export const personAccess = z.object({
   id: z.string(),
@@ -524,6 +530,7 @@ export function createAdminPeople(deps: {
               decision: row.decision,
             };
           }),
+          actions: deps.actionRights.count(),
           next_cursor:
             rows.length > limit
               ? Buffer.from(rows[limit - 1]?.email ?? "").toString("base64url")

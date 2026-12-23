@@ -353,11 +353,21 @@ const openPeople = (
   rules: readonly Assignment[] = [],
   path = "/admin/access",
   more: Given = [],
-) =>
-  open(path, ["people"], { people, complete: true }, "success", [
-    [assignmentsQuery.queryKey, { assignments: rules, complete: true }],
-    ...more,
-  ]);
+) => {
+  // The people say how many actions there are, as many as the table lists.
+  const rights = more.find(([key]) => key === actionRightsQuery.queryKey)?.[1];
+  const actions = (rights as { actions: unknown[] } | undefined)?.actions;
+  return open(
+    path,
+    ["people"],
+    { people, complete: true, actions: actions?.length ?? 0 },
+    "success",
+    [
+      [assignmentsQuery.queryKey, { assignments: rules, complete: true }],
+      ...more,
+    ],
+  );
+};
 const button = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll("button")].find(
     (each) => (each.getAttribute("aria-label") ?? each.textContent) === name,

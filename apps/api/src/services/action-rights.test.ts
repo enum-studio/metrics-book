@@ -64,5 +64,17 @@ it("writes a size, a span and a person's sentences", () => {
   expect(personText(none, true)).toBe("More rules apply.");
   expect(
     personText({ ...none, on: ["status is open", "status is open"] }, true),
-  ).toBe("Status is open. More rules apply.");
+  ).toBe("Only where status is open. More rules apply.");
+  expect(
+    personText(
+      {
+        each: ["up to 1,000 DKK each time"],
+        total: ["640 of 5,000 DKK left in 7 days"],
+        on: ["status is open", "country is DK"],
+      },
+      false,
+    ),
+  ).toBe(
+    "Up to 1,000 DKK each time, 640 of 5,000 DKK left in 7 days. Only where status is open and country is DK.",
+  );
 });

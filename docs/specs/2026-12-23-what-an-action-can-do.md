@@ -321,8 +321,8 @@ others. `GET /api/v1/admin/access/actions` and `mb access actions` list the acti
 for each role: on which rows ("Own markets, status is open"), how much each time ("1,000 DKK")
 and how much in total ("5,000 DKK" "in 7 days"). `GET /api/v1/admin/people/{id}/actions` and
 `mb access people actions ADDRESS` say it for one person, with their own values and what is
-left: "Status is open, country is DK. Up to 1,000 DKK each time. 640 of 5,000 DKK left in 7
-days." That is the computation behind `GET /api/v1/actions/{name}`, run for that person in the
+left: "Up to 1,000 DKK each time, 640 of 5,000 DKK left in 7 days. Only where status is open
+and country is DK." That is the computation behind `GET /api/v1/actions/{name}`, run for that person in the
 browser with no row named, beside the values their row rules hold them to. Access shows both:
 a tab Actions, where the project has actions, and "Actions" in a person's panel.
 
