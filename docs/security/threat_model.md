@@ -6283,10 +6283,11 @@ run's publish always could. A writer saving in a loop gets at most one run
 every five seconds, each a build of only what reads the type, and a type whose
 run failed gets no new one until the next save, with two exceptions. A run that
 refused because an earlier one was never served is asked for again after the
-next good chain, and one that a deploy or a restart told to stop, once the worker
-is back; a killed run is not. The worker asks for none on a
-warehouse that would build the whole project, so a save cannot spend billable
-builds outside the chain's daily limits. Nor does a save publish over a
+next good chain, and one that a restart told to stop between its load and its
+publish, once the worker is back on the same code; a killed run is not. The
+worker asks for none on a warehouse that would build the whole project, so a
+save cannot spend billable builds outside the chain's daily limits. Nor does a
+save publish over a
 rollback a person chose, or over a generation another version of the code
 built: the worker checks that when it asks, and the run again when it starts.
 Both also refuse while a `publish_intent` is later than the last recorded

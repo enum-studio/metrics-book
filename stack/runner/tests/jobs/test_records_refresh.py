@@ -300,14 +300,25 @@ def test_a_save_is_asked_for_again_after_a_restart_stopped_its_run(
         request = take(connection)
         step(connection, request.run_id, load.RECORDS_LOAD_STARTED, "ops")
         loaded(connection, request.run_id, {budget: 1})
+        step(connection, request.run_id, "records", "dlt_pipeline")
         build(connection, request.run_id, None)
         stopped = str(Stopped(signal.SIGTERM))
         records.finish_run(connection, request.run_id, "failed", stopped)
         assert due(connection)
+        # Stopped in its load it is not: its rows may be half loaded.
+        with connection.transaction(force_rollback=True):
+            request = take(connection)
+            step(connection, request.run_id, load.RECORDS_LOAD_STARTED, "ops")
+            loaded(connection, request.run_id, {budget: 1})
+            records.finish_run(connection, request.run_id, "failed", stopped)
+            assert not due(connection)
         # One that was killed is not: its build may be what the container died
         # of, and would take the worker down each time it came back.
         request = take(connection)
+        step(connection, request.run_id, load.RECORDS_LOAD_STARTED, "ops")
         loaded(connection, request.run_id, {budget: 1})
+        step(connection, request.run_id, "records", "dlt_pipeline")
+        build(connection, request.run_id, None)
         killed = records.STOPPED_MID_RUN
         records.finish_run(connection, request.run_id, "failed", killed)
         assert not due(connection)
