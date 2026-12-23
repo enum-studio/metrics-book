@@ -1374,6 +1374,10 @@ const UNMODELLED_CONTEXT = new Set([
   "running_total_all",
 ]);
 const EXCLUDES = new Set(["of_all", "exclude_grains"]);
+/** Operators written as words, which a bracket may follow as it follows a call. */
+const INFIX_WORDS = new Set(
+  "and or not in is like ilike match matches between".split(" "),
+);
 /** Functions whose effect on the metric they wrap is read. */
 const CONTEXT_CHANGES = new Set([...EXCLUDES, "with_relationships"]);
 /** Functions of one row: in a condition they read no rows of their own. */
@@ -1487,6 +1491,18 @@ export function metricLeaves(
   let unknown = false as boolean;
   const tokensOf = (text: string) => {
     const { source, literals } = scanWarningText(text);
+    // anfra ends a text or a comment elsewhere than the scan where a backslash,
+    // a line break or a missing quote is in it, so what follows could be hidden.
+    // Statements and explore blocks are not read.
+    if (
+      /[;{}]|(?<![=!<>])=(?!=)/.test(source) ||
+      /\r(?!\n)/.test(text) ||
+      literals.some(([start, end]) => {
+        const literal = text.slice(start, end);
+        return !/^(?:'[^'\\\r\n]*'|"[^"\\\r\n]*")$/.test(literal);
+      })
+    )
+      unknown = true;
     // A space beside the dot of a field would hide its model.
     if (/\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source))
       unknown = true;
@@ -1690,22 +1706,30 @@ export function metricLeaves(
   /**
    * Whether a pipe after this stretch applies to all of it. A pipe binds more
    * loosely than arithmetic and more tightly than a comparison, `and` or `or`:
-   * in `a > b | f()` it applies to b alone. So only arithmetic counts.
+   * in `a > b | f()` it applies to b alone. So the stretch must be terms joined
+   * by + - * /, after a name of its own at most: anything else is not read.
    */
   const isArithmetic = (tokens: string[], start: number, end: number) => {
-    for (let at = start; at < end; at++) {
+    let at = tokens[start + 1] === ":" ? start + 2 : start;
+    while (at < end) {
+      if (tokens[at] === "-") at++;
       const token = tokens[at] ?? "";
-      if (token === "(") at = closing(tokens, at);
-      else if (isCall(tokens, at)) at = closing(tokens, at + 1);
-      else if (tokens[at + 1] === ":") at++;
+      if (token === "(") at = closing(tokens, at) + 1;
+      else if (isCall(tokens, at) && !INFIX_WORDS.has(token))
+        at = closing(tokens, at + 1) + 1;
+      else if (/^\d/.test(token)) at += tokens[at + 1] === "." ? 3 : 1;
       else if (
-        !/^(?:[+\-*/%.]+|\d\w*|\w+\.\w+)$/.test(token) &&
-        definitions.get(token) === undefined &&
-        !models.has(token)
+        /^\w+\.\w+$/.test(token) ||
+        definitions.get(token) !== undefined ||
+        models.has(token)
       )
-        return false;
+        at++;
+      else return false;
+      if (at === end) return true;
+      if (!/^[+\-*/]$/.test(tokens[at] ?? "")) return false;
+      at++;
     }
-    return true;
+    return false;
   };
   /** The call at `at` walked under `context`; returns the index after it. */
   const call = (tokens: string[], at: number, context: ReachContext) => {
@@ -1718,9 +1742,15 @@ export function metricLeaves(
     // argument of a function that applies it, which this reading does not model.
     if (
       CONTEXT_CHANGES.has(name) &&
-      !(first && holdsMetric(tokens, first[0], first[1]))
+      !(
+        first &&
+        holdsMetric(tokens, first[0], first[1]) &&
+        isArithmetic(tokens, ...(split(tokens, ...first, "|")[0] ?? first))
+      )
     )
       unknown = true;
+    // `where` alone, with nothing to select from, is such an argument too.
+    if (name === "where" && rest.length === 0) unknown = true;
     const inner = first && modified(name, tokens, rest, context);
     if (first && (inner || name === "where")) {
       segment(tokens, first[0], first[1], inner || context);
