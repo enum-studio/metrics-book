@@ -9577,7 +9577,7 @@ core design approval supplies no project recipient approval.
   runners with SBOM and provenance attestations, merges their manifests by
   digest and signs each manifest with keyless cosign. Every external base
   image in the core Dockerfiles is pinned by digest. Project layers use the
-  selected core release tags; the wheel does not pin those tags by digest.
+  selected core release tags.
   `mb build` does not itself verify signatures. After a release exists,
   operator-run `cosign verify` with the release workflow's certificate identity
   and GitHub Actions OIDC issuer proves that identity signed the selected
@@ -9588,6 +9588,32 @@ core design approval supplies no project recipient approval.
   `release.py prepare` writes the changelog before tagging; tag checks refuse
   mismatched versions or a missing entry. Manual workflow runs build without
   publishing; `release_dry_run.py` exercises local artifacts without real keys.
+- Since 23 December 2026 a released wheel carries the digests of the api and
+  jobs images in `metrics_book/assets/core_images.json`
+  (`docs/decisions/release.md`, Core image references). What could get into
+  the wheel, and what stops it:
+  - The digest of an older index, after a rerun of `manifests` made a new one.
+    The `pypi` job compares the wheel and the sdist with this run's references
+    before the publish action, and refuses a difference.
+  - A reference another job uploaded under the name `core-image-api` or
+    `core-image-jobs`. Any job of a run can replace an artifact, so `pypi` also
+    compares each one with the output of `manifests`, which no other job can
+    write. That job sets the output only after cosign signed the digest.
+  - A package from a manual run, or one without the file. A manual run skips
+    `manifests` and `pypi`; on a tag a missing file is a difference.
+  - A second file beside the checked ones, or a second entry or key in the file.
+    `dist` must hold exactly the wheel and the sdist, and the whole text is
+    compared.
+  - Shell code in an artifact. Its text is only read into quoted variables and
+    must have the exact form of a reference; nothing from the wheel or the sdist
+    is executed in the job that holds `id-token`.
+
+  The comparison covers this one file. It does not prove the rest of `dist`: a
+  job of the same run that replaced that artifact could change other files and
+  keep the right digests. It also trusts the registry's answer about the index
+  `manifests` just made, which is the digest that job signs. The GitHub release
+  attaches `dist` without a comparison of its own. The step is unproved until
+  the first tag run with it.
 - Since 10 December 2026 the release also publishes `@metrics-book/client` and
   `@enum-studio/tokens` to npm (`docs/decisions/release.md`, Publishing to
   npm). No npm token exists: the `npm` job, on a tag push only and only while

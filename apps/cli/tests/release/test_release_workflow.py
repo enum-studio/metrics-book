@@ -112,6 +112,153 @@ def test_pypi_publishes_by_trusted_publishing_after_the_rest():
     assert "password" not in publish[0].get("with", {})
 
 
+def step_index(job: str, marker: str) -> int:
+    found = [
+        index
+        for index, step in enumerate(JOBS[job]["steps"])
+        if marker in step.get("uses", "") + step.get("run", "")
+    ]
+    assert len(found) == 1, (job, marker, found)
+    return found[0]
+
+
+def core_image_downloads(job: str) -> list[int]:
+    return [
+        index
+        for index, step in enumerate(JOBS[job]["steps"])
+        if "download-artifact" in step.get("uses", "")
+        and step["with"].get("path") == "core-images"
+    ]
+
+
+def test_only_a_signed_digest_is_handed_to_the_wheel():
+    job = JOBS["manifests"]
+    assert job["strategy"]["matrix"]["image"] == ["api", "jobs"]
+    assert job["outputs"] == {
+        "api": "${{ steps.sign.outputs.api }}",
+        "jobs": "${{ steps.sign.outputs.jobs }}",
+    }
+    sign = job["steps"][step_index("manifests", "cosign sign")]
+    assert sign["id"] == "sign"
+    script = sign["run"]
+    signed = script.index('cosign sign --yes "$IMAGE@$manifest"')
+    assert script.index('[[ "$manifest" =~ ^sha256:[0-9a-f]{64}$ ]]') < signed
+    assert signed < script.index('> "core-images/$NAME"')
+    assert signed < script.index(
+        '"$NAME=$IMAGE:$VERSION@$manifest" >> "$GITHUB_OUTPUT"'
+    )
+    assert step_index("manifests", "upload-artifact") > job["steps"].index(sign)
+
+
+@pytest.mark.parametrize(
+    ("job", "name"),
+    [("manifests", "core-image-${{ matrix.image }}"), ("wheel", "dist")],
+)
+def test_a_rerun_replaces_what_the_first_run_uploaded(job, name):
+    upload = JOBS[job]["steps"][step_index(job, "upload-artifact")]
+    assert upload["with"]["name"] == name
+    assert upload["with"]["overwrite"] is True
+    assert upload["with"]["if-no-files-found"] == "error"
+
+
+@pytest.mark.parametrize("job", ["wheel", "pypi"])
+def test_the_core_images_come_from_this_run_by_exact_name(job):
+    downloads = [JOBS[job]["steps"][index] for index in core_image_downloads(job)]
+    # No pattern, and no run-id or repository that would reach another run.
+    assert [step["with"] for step in downloads] == [
+        {"name": "core-image-api", "path": "core-images"},
+        {"name": "core-image-jobs", "path": "core-images"},
+    ]
+    assert [step.get("if") for step in downloads] == [PUSH_ONLY] * 2
+
+
+def test_the_wheel_is_built_with_the_core_images_on_a_tag_only():
+    write = step_index("wheel", "jq -n")
+    assert JOBS["wheel"]["steps"][write]["if"] == PUSH_ONLY
+    assert (
+        "> apps/cli/src/metrics_book/assets/core_images.json"
+        in (JOBS["wheel"]["steps"][write]["run"])
+    )
+    built = step_index("wheel", "unzip -p")
+    assert JOBS["wheel"]["steps"][built]["if"] == PUSH_ONLY
+    assert step_index("wheel", "uv build") < built
+    assert built < step_index("wheel", "upload-artifact")
+    assert max(core_image_downloads("wheel")) < write
+    assert write < step_index("wheel", "uv build --package metrics-book")
+    # A manual run still builds and uploads.
+    assert "if" not in JOBS["wheel"]["steps"][step_index("wheel", "uv build")]
+    assert "if" not in JOBS["wheel"]["steps"][step_index("wheel", "upload-artifact")]
+
+
+@pytest.mark.parametrize(
+    ("check", "manifests", "event", "runs"),
+    [
+        ("success", "success", "push", True),
+        ("success", "failure", "push", False),
+        ("success", "skipped", "push", False),
+        ("success", "cancelled", "push", False),
+        ("failure", "skipped", "push", False),
+        ("failure", "success", "push", False),
+        ("success", "skipped", "workflow_dispatch", True),
+        ("failure", "skipped", "workflow_dispatch", False),
+        ("skipped", "skipped", "workflow_dispatch", False),
+    ],
+)
+def test_the_wheel_waits_for_the_signed_manifests_on_a_tag(
+    check, manifests, event, runs
+):
+    job = JOBS["wheel"]
+    assert job["needs"] == ["check", "manifests"]
+    results = {"check": check, "manifests": manifests}
+    assert evaluate(job["if"], results, event=event) is runs
+
+
+def test_pypi_compares_the_core_images_before_it_publishes():
+    job = JOBS["pypi"]
+    assert {"check", "manifests"} <= set(job["needs"])
+    compare = step_index("pypi", "core_images.json")
+    publish = step_index("pypi", "pypa/gh-action-pypi-publish")
+    assert max(core_image_downloads("pypi")) < compare
+    # Nothing between the comparison and the publish can change what is published.
+    assert publish == compare + 1 == len(job["steps"]) - 1
+    step = job["steps"][compare]
+    assert step["if"] == PUSH_ONLY and "continue-on-error" not in step
+    assert "shell" not in step
+    assert step["env"] == {
+        "VERSION": "${{ needs.check.outputs.version }}",
+        "SIGNED_API": "${{ needs.manifests.outputs.api }}",
+        "SIGNED_JOBS": "${{ needs.manifests.outputs.jobs }}",
+    }
+    lines = [line.strip() for line in step["run"].splitlines()]
+    inside = "metrics_book/assets/core_images.json"
+    for line in (
+        '[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]',
+        'test "$ref" = "$REGISTRY/metrics-book-$name:$VERSION@$digest"',
+        'test "$api" = "$SIGNED_API"',
+        'test "$jobs" = "$SIGNED_JOBS"',
+        'test "$(find dist -mindepth 1 | wc -l)" -eq 2',
+        f'test "$(unzip -p "$wheel" {inside})" = "$expected"',
+        'test "$(tar -xzOf "$sdist" '
+        f'"metrics_book-$VERSION/src/{inside}")" = "$expected"',
+    ):
+        assert line in lines
+
+
+def test_the_job_that_publishes_to_pypi_executes_nothing_from_an_artifact():
+    job = JOBS["pypi"]
+    actions = {step["uses"].split("@")[0] for step in job["steps"] if "uses" in step}
+    assert actions == {"actions/download-artifact", "pypa/gh-action-pypi-publish"}
+    scripts = [step["run"] for step in job["steps"] if "run" in step]
+    assert len(scripts) == 1
+    assert not re.search(
+        r"\b(python3?|uvx?|pip|pipx|eval|source|bash|sh|xargs|chmod)\b", scripts[0]
+    )
+    # Values reach the shell as variables, never as text of the script.
+    assert "${{" not in scripts[0]
+    # `|| true` and the like would let a difference through.
+    assert "||" not in scripts[0] and "set +e" not in scripts[0]
+
+
 def test_npm_publishes_by_trusted_publishing_after_pypi():
     job = JOBS.get("npm", {})
     assert job.get("environment") == "npm"

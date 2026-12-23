@@ -227,9 +227,15 @@ Stops being right when compose.yml itself declares every provider's wiring.
 
 ## Core image references
 
-**The wheel names core images by tag, and `mb build` does not verify signatures.** The guide documents `cosign verify` instead. Digest pins in the wheel need a two-step release, and verification needs cosign on every machine.
+**The released wheel carries the digests of the api and jobs images it was released with.** `metrics_book/assets/core_images.json` is `{"api": "...", "jobs": "..."}`, each value `ghcr.io/enum-studio/metrics-book-<name>:<version>@sha256:<digest>`. The digest is the one of the signed multi-arch index, so Docker still picks amd64 or arm64 from it. A warehouse variant of the jobs image (`metrics-book-jobs-<warehouse>`) is not built by the workflow and gets no digest. The file is not in git: a checkout, a manual run and the dry run build a wheel without it.
 
-Stops being right after 0.1.0 if a user asks for it or a supply-chain report calls for it. That is a follow-up issue, not Phase 10.
+The release has two steps for this. `manifests` signs each index, then hands its reference on as a job output and as the artifact `core-image-<name>`. On a tag, `wheel` waits for both and writes the file before `uv build`. A broken wheel build therefore shows only after the images are pushed, which is still before PyPI.
+
+**`pypi` publishes nothing before it has compared.** Rerunning `manifests` makes a new index, and nobody should have to remember to rebuild the wheel. A shell step before the publish action refuses unless the file in the wheel and in the sdist is, as text, exactly this run's two `core-image-<name>` artifacts, and each artifact equals the output of `manifests`. The output is there because any job of a run can replace an artifact, and only `manifests` can write its outputs. The step reads the packages with `unzip -p`, `tar` and `jq` and executes nothing from them. If it refuses, rerun `manifests` with the jobs that depend on it. The artifacts `core-image-<name>` and `dist` are uploaded with `overwrite: true`, so a rerun can replace them.
+
+**`mb build` does not verify signatures.** The guide documents `cosign verify` instead, because verification needs cosign on every machine.
+
+Stops being right when the workflow builds a warehouse variant of the jobs image, which then needs its own entry, or when a supply-chain report calls for verification in `mb build`.
 
 ## Existing Postgres volumes
 
