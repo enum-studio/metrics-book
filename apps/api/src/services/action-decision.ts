@@ -171,6 +171,15 @@ function heldWithin(
     : DENIED;
 }
 
+/** Whether a press names a row: one on a metric, or about nothing, has none. */
+export const startsFromRow = (
+  action: CatalogAction,
+  type: CatalogRecordType | undefined,
+): boolean =>
+  type?.attach === undefined &&
+  action.starts_from !== "nothing" &&
+  action.entity !== undefined;
+
 /** What the action's own policy decides on, by name. */
 const submittedOf = (action: CatalogAction, policy: string): Submitted => ({
   policy,
@@ -571,7 +580,13 @@ export function createActionDecision({
           pool,
           principal,
           action,
-          capsOf(action, reading, counted),
+          // Without its row nobody knows yet whether they could press at all.
+          capsOf(
+            action,
+            reading,
+            counted,
+            named || !startsFromRow(action, type),
+          ),
         );
         return {
           answer: limitsAnswer(action, reading, counted, named, left),

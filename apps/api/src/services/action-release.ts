@@ -131,7 +131,7 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         fields: send.fields,
         ...(send.entity_key !== null && { entity_key: send.entity_key }),
       },
-      () => totalsOfSend(pool, action, send.id),
+      () => totalsOfSend(pool, action, send),
     );
     // The policy may allow 1,000 of either currency, but the person pressed for
     // one. The row may say another now, and so may an action deployed since.

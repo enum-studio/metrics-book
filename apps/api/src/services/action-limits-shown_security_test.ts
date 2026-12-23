@@ -13,6 +13,7 @@ import {
   createAuthorizer,
 } from "../access/authorize.js";
 import type { CatalogAction } from "../access/page-catalog.js";
+import type { PlainLimit } from "../access/plan-limits.js";
 import type { Principal } from "../access/principal.js";
 import { capsOf, limitsAnswer, limitsOf } from "./action-limits-shown.js";
 
@@ -483,6 +484,24 @@ describe("a running total", () => {
     });
   });
 
+  it.each<[string, PlainLimit]>([
+    ["in", { ...amount, op: "in", value: [50, 100] }],
+    ["==", { ...amount, op: "==", value: 100 }],
+  ])(
+    "holds one press to the largest value of %s, not the field's most",
+    (_, own) => {
+      const of = counting("sum", undefined, { max: 1000 });
+      expect(shown(of, [own, sum], { refunded: 800 }).fields[0]).toMatchObject({
+        per_press: { op: "<=", value: 100 },
+        tighter: "per_press",
+      });
+      expect(shown(of, [own, sum], { refunded: 60 }).fields[0]).toMatchObject({
+        per_press: { op: "<=", value: 100 },
+        tighter: "left",
+      });
+    },
+  );
+
   it("takes the least of several totals of one field", () => {
     const week = { ...refunded, within: "7d" };
     const answer = shown(
@@ -550,11 +569,62 @@ describe("a running total", () => {
     );
   });
 
+  it("says no number of presses where another count is not known", () => {
+    const both = { times, mine: { ...times, per: "person" } } as const;
+    const of = counting("count", both);
+    const presses = (
+      more: boolean,
+      limits: PlainLimit[],
+      left: Record<string, number>,
+    ) =>
+      limitsAnswer(
+        of,
+        { allowed: true, limits, more },
+        null,
+        false,
+        new Map(Object.entries(left)),
+      ).presses_left;
+    const mine = { ...count, subject: "totals.mine" };
+    expect(presses(true, [mine], { mine: 2 })).toBeNull();
+    // No rule reads the other, so it limits nothing.
+    expect(presses(false, [mine], { mine: 2 })).toBe(2);
+    // The other limits, and what is left of it is not told.
+    expect(presses(false, [mine, count], { mine: 2 })).toBeNull();
+    expect(presses(true, [mine, count], { mine: 2, times: 1 })).toBe(1);
+    expect(presses(true, [mine], { mine: 0 })).toBe(0);
+  });
+
+  it("leaves no press where the answer is no, and names only what is used up", () => {
+    const of = counting("sum", { refunded, times }, { min: 1 });
+    const answer = shown(of, [sum, count], { refunded: 0, times: 2 });
+    expect(answer).toMatchObject({
+      allowed: false,
+      presses_left: 0,
+      text: "You cannot run refund: nothing left of refunded within 1d.",
+    });
+    expect(
+      limitsAnswer(of, { allowed: false, limits: [], more: false }, null, true),
+    ).toMatchObject({
+      presses_left: 0,
+      text: "You cannot run refund on this row.",
+    });
+  });
+
+  it("asks for everyone's total only where it may be told", () => {
+    const of = counting("sum", { refunded, times });
+    const stated = { allowed: true, limits: [sum, count], more: false };
+    expect([...capsOf(of, stated, null, true).keys()]).toEqual([
+      "refunded",
+      "times",
+    ]);
+    expect([...capsOf(of, stated, null, false).keys()]).toEqual(["refunded"]);
+  });
+
   it("has no number where the row says the unit and none was named", () => {
     const of = counting("sum", undefined, { unit: { column: "currency" } });
     const stated = { allowed: true, limits: [sum], more: false };
-    expect(capsOf(of, stated, null)).toEqual(new Map());
-    expect(capsOf(of, stated, { amount: "DKK" })).toEqual(
+    expect(capsOf(of, stated, null, true)).toEqual(new Map());
+    expect(capsOf(of, stated, { amount: "DKK" }, true)).toEqual(
       new Map([["refunded", { most: 5000, unit: "DKK" }]]),
     );
     const answer = shown(of, [sum], {});

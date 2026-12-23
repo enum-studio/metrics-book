@@ -91,6 +91,19 @@ const additions = (action: CatalogAction, requests: readonly Counting[]) =>
     }));
   });
 
+/** The same, or the refusal of an amount that no total could count. */
+function added(
+  action: CatalogAction,
+  requests: readonly Counting[],
+): Refusal | { refused?: undefined; totals: ReturnType<typeof additions> } {
+  try {
+    return { totals: additions(action, requests) };
+  } catch (error) {
+    if (!(error instanceof ServiceError)) throw error;
+    return { refused: error, reason: error.code };
+  }
+}
+
 /** Every declared total as a number, or an error: none is ever taken for 0. */
 function totalsIn(
   action: CatalogAction,
@@ -138,13 +151,9 @@ export function holdTotals(
     press: string,
     requests: readonly Counting[],
   ): Promise<Refusal | { refused?: undefined; rows: Used[] }> {
-    let asked: string;
-    try {
-      asked = JSON.stringify(additions(action, requests));
-    } catch (error) {
-      if (!(error instanceof ServiceError)) throw error;
-      return { refused: error, reason: error.code };
-    }
+    const adds = added(action, requests);
+    if (adds.refused !== undefined) return adds;
+    const asked = JSON.stringify(adds.totals);
     const who = [action.name, principal.kind, principal.id];
     if (dryRun) {
       const { rows } = await pool.query<Used>(
@@ -246,16 +255,25 @@ export async function leftInTotals(
 /**
  * The totals of a send that waits, as it stands in them now. One it has no
  * reservation for, such as a total added since it was pressed, refuses it. Each is
- * read in the unit the send was pressed in, whatever its row says now.
+ * read in the unit the send was pressed in, whatever its row says now. Where the
+ * action has come to count something else in a total, such as a sum in place of how
+ * many, what the send holds there is no part of it, and that refuses it too.
  */
 export async function totalsOfSend(
   pool: Pick<Pool, "query">,
   action: CatalogAction,
-  send: string,
+  send: {
+    id: string;
+    fields: Readonly<Record<string, unknown>>;
+    /** As they were at the press. */
+    units: Counting["units"] | null;
+  },
 ): Promise<CountedTotals> {
-  const { rows } = await pool.query<Pick<Used, "total" | "used">>(
-    "select total,used::text as used from public.action_total_of_send($1,$2)",
-    [send, JSON.stringify(spans(action))],
+  const now = added(action, [{ typed: send.fields, units: send.units ?? {} }]);
+  if (now.refused !== undefined) return now;
+  const { rows } = await pool.query<Used & { amount: string }>(
+    "select total,unit,used::text as used,amount::text as amount from public.action_total_of_send($1,$2)",
+    [send.id, JSON.stringify(now.totals)],
   );
   const held = new Set(rows.map(({ total }) => total));
   if (Object.keys(action.totals ?? {}).some((name) => !held.has(name)))
@@ -266,6 +284,19 @@ export async function totalsOfSend(
         `${action.name} counts in a total that this send has no part in.`,
       ),
       reason: "total_not_reserved",
+    };
+  const same = now.totals.every(({ name, unit, amounts }) => {
+    const row = rows.find(({ total }) => total === name);
+    return row?.unit === unit && Number(row.amount) === Number(amounts[0]);
+  });
+  if (!same)
+    return {
+      refused: new ServiceError(
+        403,
+        "actions.refused",
+        `${action.name} counts something else in a total than when this was sent.`,
+      ),
+      reason: "unit_changed",
     };
   return {
     totals: totalsIn(action, (name) =>

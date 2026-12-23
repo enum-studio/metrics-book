@@ -851,6 +851,58 @@ describe("the release before sending", () => {
     );
     expect(rows).toEqual([{ reason: "total_not_reserved" }]);
   });
+
+  const sums = (field: string) => ({ sum: field });
+  const times = { count: true } as const;
+  it.each([
+    ["how many", times, "a sum", sums("amount"), "refused"],
+    ["a sum", sums("amount"), "how many", times, "refused"],
+    ["one field", sums("amount"), "another", sums("fee"), "refused"],
+    ["a sum", sums("amount"), "the same", sums("amount"), "released"],
+    ["how many", times, "the same", times, "released"],
+  ])(
+    "ends or lets go a send by what it counted: %s, %j, by now %s, %j: %s",
+    async (_, before, __, after, outcome) => {
+      const counting = (what: typeof times | { sum: string }) =>
+        actions.map((each) =>
+          each.name === "refund"
+            ? {
+                ...each,
+                // Both are decided on, so neither unit is new to the send.
+                decide_on: { ...each.decide_on, fields: ["amount", "fee"] },
+                fields: [
+                  ...each.fields,
+                  {
+                    name: "fee",
+                    type: "number" as const,
+                    min: 0,
+                    required: true,
+                    unit: "EUR",
+                  },
+                ],
+                totals: {
+                  refunded: { ...what, per: "person" as const, within: DAY },
+                },
+              }
+            : each,
+        );
+      await serve({}, counting(before)).run(
+        caller("bot"),
+        randomUUID(),
+        "refund",
+        { fields: { amount: 100.1, fee: 5 }, press_id: randomUUID() },
+        false,
+      );
+      await wanted();
+      expect(await release(counting(after))).toEqual([outcome]);
+      const { rows } = await migrator.query(
+        "select reason from audit_event where resource_kind='action' and action='release' order by id desc limit 1",
+      );
+      expect(rows).toEqual([
+        { reason: outcome === "refused" ? "unit_changed" : null },
+      ]);
+    },
+  );
 });
 
 describe("budgets", () => {

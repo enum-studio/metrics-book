@@ -728,6 +728,46 @@ def test_the_row_may_say_the_unit(by_row: Path) -> None:
     assert refund["fields"][0]["unit"] == {"column": "currency"}
 
 
+IN = 'R.attr.row.currency in ["DKK", "EUR"]'
+
+
+@pytest.mark.parametrize(
+    "rule,value,right",
+    [
+        ('R.attr.row.currency != "dkk"', "dkk", "DKK"),
+        ('R.attr.row.currency == " EUR"', " EUR", "EUR"),
+        ("'eur' == request.resource.attr.row.currency", "eur", "EUR"),
+        ('!((R.attr.row . currency) == ("dkk"))', "dkk", "DKK"),
+        ('R.attr.row.currency in ["DKK", "eur"]', "eur", "EUR"),
+    ],
+)
+def test_a_unit_is_compared_with_the_form_the_policy_meets(
+    by_row: Path, rule: str, value: str, right: str
+) -> None:
+    edit(by_row, POLICY, IN, rule)
+    [problem] = found(by_row)
+    assert (problem.code, problem.value) == ("actions.unit_unknown", value)
+    assert f'Write "{right}"' in problem.suggestion
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        'R.attr.row.currency != "DKK"',
+        # Another column stands as the row writes it.
+        f'{IN} && R.attr.row.country != "dk"',
+        # Said, not compared, and changed before it is compared.
+        f"""{IN} && P.id != 'R.attr.row.currency == "dkk"'""",
+        'R.attr.row.currency.lowerAscii() == "dkk"',
+        'R.attr.row.currency == "dkk".upperAscii()',
+        'R.attr.row.currency + "x" != "dkkx"',
+    ],
+)
+def test_text_that_can_equal_a_unit_passes(by_row: Path, rule: str) -> None:
+    edit(by_row, POLICY, IN, rule)
+    assert found(by_row) == []
+
+
 def test_a_unit_is_never_a_field_somebody_types(by_row: Path) -> None:
     edit(
         by_row,

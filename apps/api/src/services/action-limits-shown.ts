@@ -8,7 +8,6 @@ import type {
 import type { CatalogAction } from "../access/page-catalog.js";
 import {
   beside,
-  isUpper,
   leaveSomething,
   LIMIT_OPS,
   passing,
@@ -57,13 +56,14 @@ export const actionLimits = z.object({
       /** The column of the row that says the unit, where the row does. */
       unit_column: z.string().nullable(),
       /**
-       * The most one press may take. Null where nothing but a total limits it, or
-       * where it cannot be said without a row.
+       * The most one press may take, of a list the largest in it. Null where nothing
+       * but a total limits it, or where it cannot be said without a row.
        */
       per_press: most.nullable(),
       /**
        * What the running total that leaves the least still takes, in the same
-       * unit. Null where no total sums the field, or it cannot be said.
+       * unit. Null where no total sums the field, or it cannot be said, as of
+       * everyone's total before a row is named.
        */
       left: most.extend({ total: z.string(), within: z.string() }).nullable(),
       /** Which of the two is the lower. */
@@ -71,8 +71,8 @@ export const actionLimits = z.object({
     }),
   ),
   /**
-   * How many more times it may be run, where a total counts how many. Null where
-   * none does, or it cannot be said.
+   * How many more times it may be run: 0 where `allowed` is false. Null where no
+   * total counts how many, or one that does cannot be said.
    */
   presses_left: z.number().int().nullable(),
   /** The same in one line, for a screen and the command line. */
@@ -259,18 +259,22 @@ const presses = ({ op, value }: Remaining): number =>
 
 /**
  * The caps of the reading that `leftInTotals` is asked about: those of a count,
- * and of a sum whose unit is known. Any other has no number to state.
+ * and of a sum whose unit is known. Any other has no number to state. Everyone's
+ * totals are left out unless `everyones`: what all did together is no business of
+ * somebody who may have no row to press on.
  */
 export function capsOf(
   action: CatalogAction,
   { limits }: PlanReading,
   units: Readonly<Record<string, string>> | null,
+  everyones: boolean,
 ): Map<string, Cap> {
   const sums = summedFields(action);
   return new Map(
     limits.flatMap(({ subject, value }) => {
       if (!isTotal({ subject }) || typeof value !== "number") return [];
       const total = nameOf(subject);
+      if (!everyones && action.totals?.[total]?.per !== "person") return [];
       const field = sums.get(total);
       const unit = field === undefined ? "" : unitIn(action, field, units).unit;
       return unit === null ? [] : [[total, { most: value, unit }] as const];
@@ -293,31 +297,38 @@ function unitIn(
 }
 
 /**
- * Whether what is left takes any press: a count one more, and a sum the least its
- * field takes. Hiding a record types nothing, so it passes a sum that is full, but
- * not a policy that reads the field.
+ * Whether what is left of a total takes no press: a count not one more, and a sum
+ * not the least its field takes. Hiding a record types nothing, so it passes a sum
+ * that is full, but not a policy that reads the field.
  */
-function anyFits(
+function usedUp(
   action: CatalogAction,
   limits: readonly PlainLimit[],
-  remaining: readonly Remaining[],
+  each: Remaining,
 ): boolean {
-  if (remaining.some((each) => each.field === null && presses(each) === 0))
-    return false;
-  return [...new Set(remaining.map(({ field }) => field))].every((name) => {
-    if (name === null) return true;
-    const subject = `fields.${name}`;
-    const own = limits.filter((each) => each.subject === subject);
-    const field = action.fields.find((each) => each.name === name);
-    const hides = "records" in action.target && own.length === 0;
-    return leaveSomething([
-      ...own,
-      { subject, op: ">=", value: hides ? 0 : (field?.min ?? 0) },
-      ...remaining.flatMap(({ field: of, op, value }) =>
-        of === name ? [{ subject, op, value }] : [],
-      ),
-    ]);
-  });
+  if (each.field === null) return presses(each) === 0;
+  const subject = `fields.${each.field}`;
+  const own = limits.filter((limit) => limit.subject === subject);
+  const field = action.fields.find(({ name }) => name === each.field);
+  const hides = "records" in action.target && own.length === 0;
+  return !leaveSomething([
+    ...own,
+    { subject, op: ">=", value: hides ? 0 : (field?.min ?? 0) },
+    { subject, op: each.op, value: each.value },
+  ]);
+}
+
+/** The most the policy lets one press take of a field: of a list, the largest in it. */
+function mostOf(limits: readonly PlainLimit[], subject: string) {
+  for (const { subject: of, op, value } of limits) {
+    if (of !== subject) continue;
+    const values = [value].flat().filter((each) => typeof each === "number");
+    if (values.length === 0) continue;
+    if (op === "<" || op === "<=") return { op, value: Math.max(...values) };
+    if (op === "==" || op === "in")
+      return { op: "<=" as const, value: Math.max(...values) };
+  }
+  return undefined;
 }
 
 /** The one answer every door gives of a reading. */
@@ -370,13 +381,12 @@ export function limitsAnswer(
       },
     ];
   });
-  const passes = allowed && anyFits(action, limits, remaining);
+  const full = remaining.filter((each) => usedUp(action, limits, each));
+  const passes = allowed && full.length === 0;
 
   const fields = action.fields.flatMap(({ name, type, max }) => {
     const subject = `fields.${name}`;
-    const bound = limits.find(
-      (each) => each.subject === subject && isUpper(each),
-    );
+    const bound = mostOf(limits, subject);
     const summed = limits.some(
       (each) => sums.get(nameOf(each.subject)) === name && isTotal(each),
     );
@@ -385,16 +395,8 @@ export function limitsAnswer(
     // Beside what is left, the field's own most is what one press may take.
     const own =
       bound ??
-      (max === undefined
-        ? undefined
-        : ({ subject, op: "<=", value: max } as const));
-    const perPress =
-      unit === null || typeof own?.value !== "number"
-        ? null
-        : {
-            op: own.op === "<" ? ("<" as const) : ("<=" as const),
-            value: own.value,
-          };
+      (max === undefined ? undefined : ({ op: "<=", value: max } as const));
+    const perPress = unit === null ? null : (own ?? null);
     const [least = null] = remaining
       .filter((each) => each.field === name)
       .map((each) => ({ ...each, subject }))
@@ -420,8 +422,15 @@ export function limitsAnswer(
     ];
   });
   const counts = remaining.filter(({ field }) => field === null).map(presses);
+  // One that limits and has no number here may leave fewer than the others do.
+  const uncounted = Object.entries(action.totals ?? {}).some(
+    ([name, total]) =>
+      !("sum" in total) &&
+      !remaining.some((each) => each.total === name) &&
+      (more || limits.some(({ subject }) => subject === `totals.${name}`)),
+  );
 
-  const leftSaid = remaining.map((each) => {
+  const sayLeft = (each: Remaining) => {
     const of = `left of ${each.total} within ${each.within}`;
     if (each.field === null) {
       const more = presses(each);
@@ -430,14 +439,14 @@ export function limitsAnswer(
     if (each.value <= 0) return `nothing ${of}`;
     const { unit } = unitOf(`totals.${each.total}`);
     return `${each.op === "<" ? "under " : ""}${written(each.value, unit)} ${of}`;
-  });
+  };
   const said = [
     ...shown.flatMap((limit) =>
       isTotal(limit) && left.has(nameOf(limit.subject))
         ? []
         : [sentence(limit, unitOf(limit.subject).column)],
     ),
-    ...leftSaid,
+    ...remaining.map(sayLeft),
     ...(more ? ["more rules apply"] : []),
   ];
   return {
@@ -446,9 +455,13 @@ export function limitsAnswer(
     limits: shown,
     more_rules: more,
     fields,
-    presses_left: counts.length === 0 ? null : Math.min(...counts),
+    presses_left: !passes
+      ? 0
+      : uncounted || counts.length === 0
+        ? null
+        : Math.min(...counts),
     text: passes
       ? said.join("; ") || `You may run ${action.name}.`
-      : `You cannot run ${action.name}${onRow ? " on this row" : ""}${allowed ? `: ${leftSaid.join("; ")}` : ""}.`,
+      : `You cannot run ${action.name}${onRow ? " on this row" : ""}${full.length > 0 ? `: ${full.map(sayLeft).join("; ")}` : ""}.`,
   };
 }

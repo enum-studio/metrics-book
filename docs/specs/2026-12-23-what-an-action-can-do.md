@@ -297,6 +297,7 @@ rules, and one that is not read leaves the field it sums without a number too.
 What is left of it is the cap less what counts now, for this person or for everyone, in the unit
 of the row: "800 EUR left of refunded within 1d". The answer says for each number what one press
 may take, what is left and which is lower, and how many presses are left where a total counts them.
+What is left for everyone is said only beside a named row, where the action starts from one.
 Nothing left is a no. It is not held: another press may take it first. Before a number is given,
 Cerbos is asked for a yes at it and a no one step past it. Where more rules apply, a no at the
 number may be theirs, so there only the no past it is proven. What a policy makes of a record
@@ -481,7 +482,7 @@ signature was refused, or the call was. An agent can act on each.
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared | refused |
 | `actions.batch_unlimited` | a policy limits a number of each budget, and no total sums it | warned |
 | `actions.assigned_minimum` | an action's policy asks for at least an assigned number | warned |
-| `actions.unit_missing`, `actions.unit_unknown` | a number the policy decides on, or a total sums, has no unit, or one we do not know | refused, with one that would pass |
+| `actions.unit_missing`, `actions.unit_unknown` | a number the policy decides on, or a total sums, has no unit, or one we do not know; or the policy compares a unit column with text that is not trimmed and in capitals | refused, with one that would pass |
 | `actions.unit_editable` | a role of the action may write the column that says the unit | warned |
 | `actions.policy_placeholder` | a policy still has the sentence `mb access policies new` wrote | warned |
 | `actions.unlimited` | a writing action has a number that nothing limits | warned; refused when an assistant may ask for it |

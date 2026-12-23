@@ -173,12 +173,14 @@ REVOKE ALL ON FUNCTION public.action_total_drop(uuid[]) FROM public;
 GRANT EXECUTE ON FUNCTION public.action_total_drop(uuid[]) TO api_rw;
 --> statement-breakpoint
 -- Each total as a send that waits stands in it: what counted when it was pressed, itself
--- included, of what still counts now, in the unit it was pressed in. A total the send has
--- no part in gives no row.
-CREATE FUNCTION public.action_total_of_send(send uuid,asked jsonb) RETURNS TABLE(total text,used numeric)
+-- included, of what still counts now, in the unit it was pressed in. `unit` and `amount` are
+-- what it holds there, for the api to compare with what its action counts by now. A total the
+-- send has no part in gives no row.
+CREATE FUNCTION public.action_total_of_send(send uuid,asked jsonb) RETURNS TABLE(total text,unit text,used numeric,
+  amount numeric)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT t.total,public.action_total_used(t.action,t.total,t.unit,t.requested_by_kind,t.requested_by,
-      a.only_person,a.seconds,t.reserved_at)
+  SELECT t.total,t.unit,public.action_total_used(t.action,t.total,t.unit,t.requested_by_kind,t.requested_by,
+      a.only_person,a.seconds,t.reserved_at),t.amount
     FROM jsonb_to_recordset(asked) AS a(name text,only_person boolean,seconds integer)
       JOIN public.action_total t ON t.send_id=send AND t.total=a.name
 $$;

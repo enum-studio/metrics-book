@@ -98,7 +98,7 @@ function plain(node: PlanExpressionOperand): PlainLimit | undefined {
 }
 
 /** Whether the limit is a most. */
-export const isUpper = ({ op }: PlainLimit) => op === "<" || op === "<=";
+const isUpper = ({ op }: PlainLimit) => op === "<" || op === "<=";
 const isLower = ({ op }: PlainLimit) => op === ">" || op === ">=";
 
 /** Whether bound a lets through less than b, both of one direction. */

@@ -1339,6 +1339,24 @@ def check_writes(
             return
         if read.faults:
             return  # Each is named on the policy's own file.
+        units = {
+            field["unit"]["column"]
+            for field in doc["fields"]
+            if isinstance(field.get("unit"), dict)
+        }
+        for column, text in sorted(read.texts):
+            if column in units and text != (unit := text.strip().upper()):
+                refuse(
+                    d,
+                    "unit_unknown",
+                    f"decide_on.row.{column}",
+                    text,
+                    f"{file} compares R.attr.row.{column} with "
+                    f"{json.dumps(text, ensure_ascii=False)}, and "
+                    "the policy meets a unit trimmed and in capitals, so they are "
+                    "never equal",
+                    f"Write {json.dumps(unit, ensure_ascii=False)} in {file}.",
+                )
         listed = {("fields", each) for each in typed}
         listed |= {("row", each.rsplit(".", 1)[1]) for each in columns}
         listed |= {("totals", each) for each in asked.get("totals", [])}

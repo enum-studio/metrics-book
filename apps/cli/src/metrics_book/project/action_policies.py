@@ -58,6 +58,14 @@ _HELD = r"(?:P|request\.principal)\.attr\.(\w+)"
 # first.
 _ASKED_FIRST = re.compile(rf"{_ASKED}\s*([<>])=?\s*{_HELD}")
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
+# A column against text, where each text stands as its number in quotes. A value that
+# something is done to, by a call or a +, is not the column or the text itself.
+_COLUMN = r"(?<![\w.+])(?:R|request\.resource)\.attr\.row\.(\w+)(?![\w.(\[]|\s*\+)"
+_SAID = r""""(\d+)"(?!\s*[.+\[])"""
+_BRACKETED = re.compile(rf"(?<![\w)\]])\(\s*({_COLUMN}|{_SAID})\s*\)")
+_COLUMN_FIRST = re.compile(rf"{_COLUMN}\s*[!=]=\s*{_SAID}")
+_SAID_FIRST = re.compile(rf"{_SAID}\s*[!=]=\s*{_COLUMN}")
+_LISTED = re.compile(rf"{_COLUMN}\s*in\s*\[([^\[\]]*)\]")
 
 
 @dataclass(frozen=True)
@@ -76,6 +84,8 @@ class ActionPolicy:
     faults: tuple[PolicyFault, ...] = ()
     # Each comparison that takes an assigned number as the least somebody may.
     minimums: tuple[str, ...] = ()
+    # Each column of the row that a condition compares with fixed text, and the text.
+    texts: frozenset[tuple[str, str]] = frozenset()
     # Whether a rule still says the sentence it was written with.
     unfinished: bool = False
 
@@ -241,6 +251,35 @@ def _minimums(policy: dict[Any, Any]) -> Iterator[str]:
                     yield part
 
 
+def _texts(expressions: Iterable[str]) -> Iterator[tuple[str, str]]:
+    """Each column of the row beside each text that ==, != or in compares it with."""
+    for expression in expressions:
+        if any(found["other"] for found in _TOKEN.finditer(expression)):
+            continue  # A fault of its own, and nothing here can be told apart.
+        said: list[str] = []
+
+        def numbered(found: re.Match[str], said: list[str] = said) -> str:
+            if found[0].startswith("//"):
+                return " "
+            said.append(found[0])
+            return f'"{len(said) - 1}"'
+
+        code = _close_dots(_TEXT.sub(numbered, expression))
+        code = _BRACKETED.sub(lambda found: f" {found[1]} ", code)
+        pairs = [(each[1], each[2]) for each in _COLUMN_FIRST.finditer(code)]
+        pairs += [(each[2], each[1]) for each in _SAID_FIRST.finditer(code)]
+        pairs += [
+            (each[1], text)
+            for each in _LISTED.finditer(code)
+            for text in re.findall(_SAID, each[2])
+        ]
+        for column, text in pairs:
+            try:
+                yield column, str(ast.literal_eval(said[int(text)]))
+            except (SyntaxError, ValueError):
+                continue  # An escape that only CEL has.
+
+
 def _reads(expressions: Iterable[str]) -> tuple[set[tuple[str, str]], list[str]]:
     """The values of the question the conditions read, and each read that names
     none of them: the request, the resource, its attributes, all of fields, row or
@@ -342,9 +381,11 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                     "Write the sentence as a CEL string, such as "
                     """'"Over 1,000 needs a team lead."'.""",
                 )
-    reads, unnamed = _reads(
-        [*cel_expressions(document), *cel_expressions(_imported(root, policy), True)]
-    )
+    expressions = [
+        *cel_expressions(document),
+        *cel_expressions(_imported(root, policy), True),
+    ]
+    reads, unnamed = _reads(expressions)
     for read in unnamed:
         fault(
             "condition",
@@ -357,7 +398,11 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
             "not as a raw or triple-quoted string.",
         )
     return ActionPolicy(
-        frozenset(reads), tuple(faults), tuple(_minimums(policy)), unfinished
+        frozenset(reads),
+        tuple(faults),
+        tuple(_minimums(policy)),
+        frozenset(_texts(expressions)),
+        unfinished,
     )
 
 

@@ -12625,16 +12625,19 @@ trimmed and in capitals, and never something typed. So no amount is added to one
 and a row that says no unit is refused before anything counts. What this leaves: each currency a
 person can reach gives them the whole limit once more, unless the policy names one for each.
 An amount below 0 or that is no number is refused, a total that cannot be read decides nothing, and
-a send without a part in a total its action has now is refused at the release. The audit row names
+a send without a part in a total its action has now is refused at the release, and so is one that
+holds another unit or amount there than its action would count for it now. The audit row names
 the totals, never an amount. What remains: an api that is taken over can leave the reservation out, as
 it can queue a send without asking. Somebody who may run an action with `per: everyone` can hold
 others up: each of their presses counts while it is decided, a batch while the policy is asked about
 each of up to 400 items and they are written, and any of them for five minutes after a crash of the
-api. The action allowance bounds how often. They can also work out the shared sum: `GET /api/v1/actions/{name}` tells what is left
+api. The action allowance bounds how often. They can also work out the shared sum: `GET /api/v1/actions/{name}` with a row tells what is left
 of a plain cap and the cap, and so do dry runs,
 which are decided with the total in them and reserve nothing. A read (`does: read`) that failed with
 its answer lost, too large or unreadable ends as failed, so it does not count toward a `count` total
-although the service may have been asked. A person with two accounts has two totals. After a restore
+although the service may have been asked. A person with two accounts has two totals. A deployment that makes a total sum
+another field in the same unit leaves what earlier presses added of the first field in it, until
+`within` has passed, and a waiting send in which both fields hold the same number still leaves. After a restore
 a total lacks what was pressed since the backup, and migration 0159 down and up again empties every
 total.
 Proof: `services/action-totals_security_test.ts`.
@@ -12668,7 +12671,10 @@ or for the field it sums. Cerbos is asked with the total at the cap and one step
 read by `action_total_used`, the function a press counts with, in the unit of the row or of the
 field, after every decision that could hide the action and never where a row is hidden. It
 reserves nothing. The answer tells a caller their own sum and, for `per: everyone`, everyone's
-together, never whose it is.
+together, never whose it is. A shared total is told only beside a named row, where the action starts
+from one: before that nobody knows whether the caller could press at all, so they get its cap and not
+what is left. `mb actions show` without a row does the same. An action that starts from no row has none
+to name, and tells it to whoever may run it and whom the policy does not refuse outright.
 Proof: `access/plan-limits.test.ts`, `services/action-limits-shown_security_test.ts` and
 `services/action-release_security_test.ts`.
 
@@ -12680,7 +12686,9 @@ something else by then, because its row or a deployed action says so: a policy t
 either would not notice. `api_rw` can no longer call the enqueue that leaves it out. What remains: whoever can
 change that column chooses what a limit counts. `mb check` warns where a role of the action may
 write a field of that name on a record type of the same model, and does not see a column that
-got another name on its way through the warehouse. A press does not carry the unit its sender was
+got another name on its way through the warehouse. The policy meets the unit trimmed and in capitals,
+so `!= "dkk"` would always hold: `mb check` refuses such text beside `==`, `!=` or `in`, and does not
+see one that reaches the column through a variable or a function. A press does not carry the unit its sender was
 shown, so a row whose unit changed between reading the limits and pressing is decided in its new
 unit. The `confirm` value of a delete leaves the unit out too.
 

@@ -21,6 +21,7 @@ import {
   createActionDecision,
   errorName,
   needsRelease,
+  startsFromRow,
   type Submitted,
   Undecided,
 } from "./action-decision.js";
@@ -787,7 +788,12 @@ export function createActionService({
       return refuseOrRepeat(undefined, ...undecided(cause));
     }
     if (found.refused !== undefined)
-      return refuseOrRepeat(undefined, found.refused, found.reason);
+      return refuseOrRepeat(
+        undefined,
+        found.refused,
+        found.reason,
+        found.submitted,
+      );
     const row = found;
     const counts: Counting = {
       typed: "fields" in body ? body.fields : undefined,
@@ -1002,12 +1008,7 @@ export function createActionService({
           ? await refuse(cause)
           : await undecided(new Undecided("submit", cause));
       }
-    if (
-      target.entity_key !== undefined &&
-      (attached ||
-        action.starts_from === "nothing" ||
-        action.entity === undefined)
-    )
+    if (target.entity_key !== undefined && !startsFromRow(action, declared))
       throw await refuse(limitsTarget(action, "entity_key", false));
     const most = await decision
       .mayAtMost(principal, requestId, action, declared, ran.datasets, {

@@ -256,8 +256,8 @@ take the last of it. What waits, what is being sent, what was done and what read
 counts. What was refused or surely failed does not, and neither does a dry run. While a press is
 being decided it counts too, so another at that moment may be refused because of one that is then
 refused itself: try again. With `per: everyone` anybody who may run the action can cause that, and
-can work out the shared sum: `mb actions show` says how much is left of a plain limit, and a dry
-run is decided with the total in it, so trying amounts finds it too.
+can work out the shared sum: `mb actions show` with a row says how much is left of a plain limit,
+and a dry run is decided with the total in it, so trying amounts finds it too.
 
 An action with `does: read` whose read failed, because the answer was lost, too large or not the
 declared result, does not count toward a `count` total, though the service may have been asked.
@@ -270,7 +270,8 @@ and hiding one adds 0 to a sum and gives nothing back.
 Just before a send leaves, the total is read again in the unit it was pressed in, without what was
 pressed after it, against the limit of that moment. A send queued before its action had the total
 ends as `access_changed`. A total is known by the action's name and its own, so a renamed one starts
-from nothing, and so does one whose field got another unit.
+from nothing, and so does one whose field got another unit. A send that waits ends too when its
+action counts something else in the total by then, such as `sum: amount` in place of `count: true`.
 
 In a test the resource has `totals: {refunded: 4800}` beside `fields` and `row`.
 
@@ -295,7 +296,8 @@ currency. Where that is not what you mean, write one limit for each unit, of the
 ```
 
 The unit is read from the row, never from what is typed. The policy meets it trimmed and in
-capitals. A row that says none refuses the press. A send that waits ends when its row, or the
+capitals, so compare it with `"DKK"`: `!= "dkk"` would always hold, and `mb check` refuses it
+(`actions.unit_unknown`). A row that says none refuses the press. A send that waits ends when its row, or the
 action as it is deployed by then, says another unit. `mb check` warns when one of the action's roles may write the column
 through a record (`actions.unit_editable`): it finds a field of the same name in a record type
 on the same model.
@@ -329,7 +331,7 @@ policy is never asked about. Hide those one at a time first.
 | `actions.batch_unlimited` | a warning: a policy limits a number of each budget, and no total sums it |
 | `actions.assigned_minimum` | a warning: the policy asks for at least an assigned number, which is always the most |
 | `actions.unit_missing` | a number the policy decides on, or a total sums, has no `unit` |
-| `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row` |
+| `actions.unit_unknown` | `unit` is no word or currency we know, or names a column that is not under `decide_on.row`; or the policy compares that column with text that is not trimmed and in capitals |
 | `actions.unit_editable` | a warning: a role of the action may also write the column that says the unit |
 | `actions.policy_placeholder` | a warning: a rule still has the sentence `mb access policies new` wrote |
 
@@ -393,8 +395,8 @@ nothing of a total, and the read of the row and the question are audited.
 | `allowed` | `false` where no value could pass: you cannot do this, or not on this row, or nothing is left of a total |
 | `limits` | conditions that must all hold, each `{subject, op, value, unit}`. `subject` is `fields.<name>`, `row.<column>` or `totals.<name>`, a running total with the press in it |
 | `more_rules` | others apply that cannot be said exactly, so a press may still be refused |
-| `fields` | each number with a most, with its `unit`: `per_press`, `left` and which of the two is `tighter`. `left` is `{total, op, value, within}`: what the running total over it still takes now, the least where several do |
-| `presses_left` | how many more times you may run it, where a total has `count: true`; else `null` |
+| `fields` | each number with a most, with its `unit`: `per_press` (of a list, its largest value), `left` and which of the two is `tighter`. `left` is `{total, op, value, within}`: what the running total over it still takes now, the least where several do |
+| `presses_left` | how many more times you may run it: `0` where `allowed` is `false`, and `null` where no total has `count: true` or one that does cannot be said |
 | `text` | the same in one line |
 
 - **It is read from the policy, with nothing written a second time.** A number is given only
@@ -403,8 +405,9 @@ nothing of a total, and the read of the row and the question are audited.
   a choice with a column gets no number. Write a limit as `R.attr.fields.amount <= 1000.0` or
   against an assigned number, and it can be shown.
 - **A total is shown too**, where the policy compares it plainly: `R.attr.totals.refunded <= 5000.0`.
-  What is left is read now, for you or, with `per: everyone`, for all together, and in the unit of
-  the row. It is not held for you: somebody else may take it before you press. A total in a choice
+  What is left is read now, in the unit of the row, for you or, with `per: everyone`, for all
+  together. What is left for all is shown only with `--entity-key`, where the action starts from a
+  row; without it you see the limit alone. It is not held for you: somebody else may take it before you press. A total in a choice
   with a column or in a function gives no number, and neither does the field it sums.
 - **Nothing left is `allowed: false`:** no press left of a `count`, or less left of a `sum` than the
   field's `min`. A field that may be 0 still passes at 0.

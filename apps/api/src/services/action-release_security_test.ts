@@ -1510,6 +1510,14 @@ describe("a total whose unit the row says", () => {
     expect(await spend(cookie, null, 1)).toBe(403);
     expect((await decisions("run"))[0]).toMatchObject({
       reason: "unit_missing",
+      after: {
+        submitted: {
+          policy: "spend",
+          fields: [],
+          row: ["deals.currency"],
+          totals: ["spent"],
+        },
+      },
     });
     expect((await migrator.query("select from action_total")).rowCount).toBe(0);
   });
@@ -1828,7 +1836,7 @@ describe("the limits shown", () => {
 
     it("are what is left after each press, and submit agrees", async () => {
       const cookie = await person();
-      const shown = await limits(cookie, "share_deal");
+      const shown = await limits(cookie, "share_deal", ON_ROW);
       expect(shown).toMatchObject({
         allowed: true,
         more_rules: false,
@@ -1847,7 +1855,7 @@ describe("the limits shown", () => {
       // Asking holds nothing.
       expect(await held()).toBe(0);
       await queued(await run(cookie, "share_deal", refund(699.9)));
-      expect(await left(cookie, "share_deal")).toEqual({
+      expect(await left(cookie, "share_deal", ON_ROW)).toEqual({
         allowed: true,
         left: 300.1,
         tighter: "left",
@@ -1857,7 +1865,7 @@ describe("the limits shown", () => {
       );
       await queued(await run(cookie, "share_deal", refund(300.1)));
       // Nothing is left, and the field takes at least 1.
-      expect(await limits(cookie, "share_deal")).toMatchObject({
+      expect(await limits(cookie, "share_deal", ON_ROW)).toMatchObject({
         allowed: false,
         text: "You cannot run share_deal: nothing left of shared within 7d.",
       });
@@ -1874,9 +1882,9 @@ describe("the limits shown", () => {
           [id, reason],
         );
       await ended("sender_failed");
-      expect((await left(cookie, "share_deal")).left).toBe(200);
+      expect((await left(cookie, "share_deal", ON_ROW)).left).toBe(200);
       await ended("request_refused");
-      expect((await left(cookie, "share_deal")).left).toBe(1000);
+      expect((await left(cookie, "share_deal", ON_ROW)).left).toBe(1000);
     });
 
     it("are of each currency on its own, and none without the row", async () => {
@@ -1912,7 +1920,7 @@ describe("the limits shown", () => {
       await queued(await run(one, "share_deal", refund(400)));
       expect((await left(one, "spend_deal", ON_ROW)).left).toBe(600);
       expect((await left(two, "spend_deal", ON_ROW)).left).toBe(1000);
-      expect((await left(two, "share_deal")).left).toBe(600);
+      expect((await left(two, "share_deal", ON_ROW)).left).toBe(600);
     });
 
     it("are how many presses, and none left is a no", async () => {
@@ -1978,9 +1986,46 @@ describe("the limits shown", () => {
         404,
       );
       expect(sums).toEqual([]);
-      // It does see a read where there is one.
+      // Nor is everyone's before a row is named.
       expect((await ask(cookie, "share_deal", "", target)).status).toBe(200);
+      expect(sums).toEqual([]);
+      // It does see a read where there is one.
+      rows = [{ deal: "d1", country: "DK" }];
+      expect((await ask(cookie, "share_deal", ON_ROW, target)).status).toBe(
+        200,
+      );
       expect(sums).toHaveLength(1);
+    });
+
+    it("are of everyone's only beside a row that is named", async () => {
+      const cookie = await person();
+      await queued(await run(cookie, "share_deal", refund(800)));
+      expect(await limits(cookie, "share_deal")).toMatchObject({
+        allowed: true,
+        presses_left: null,
+        fields: [{ per_press: { value: 800 }, left: null }],
+        text: "amount at most 800 EUR; shared at most 1,000 EUR",
+      });
+      expect((await left(cookie, "share_deal", ON_ROW)).left).toBe(200);
+      // An action that starts from no row has none to name.
+      const { service } = serve(
+        authorizer,
+        actions.map((each) =>
+          each.name === "share_deal"
+            ? { ...each, starts_from: "nothing" as const }
+            : each,
+        ),
+      );
+      const target = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: service,
+      });
+      expect(
+        await body(await ask(cookie, "share_deal", "", target)),
+      ).toMatchObject({ fields: [{ left: { value: 200 } }] });
     });
   });
 
