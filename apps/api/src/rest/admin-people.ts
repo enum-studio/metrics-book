@@ -19,6 +19,7 @@ import { connectionList, revokedConnection } from "../admin/shapes.js";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { accessRolesResult } from "../services/access-roles.js";
+import { actionRightsTable, personActions } from "../services/action-rights.js";
 import {
   accessTestBody,
   accessTestResult,
@@ -41,6 +42,8 @@ callers(
   "set_person_title",
   "access_test",
   "list_access_roles",
+  "list_action_rights",
+  "get_person_actions",
   "list_service_accounts",
   "list_policy_tag_people",
 );
@@ -99,7 +102,7 @@ export function adminPeopleRoutes(
               },
             ],
           }),
-          ...(path === "/admin/people/:id/access" && {
+          ...(path.startsWith("/admin/people/:id/") && {
             parameters: [
               {
                 in: "path",
@@ -186,6 +189,35 @@ export function adminPeopleRoutes(
     personAccess,
     (principal, c) =>
       services.personAccess(
+        principal,
+        c.get("requestId"),
+        c.req.param("id") ?? "",
+      ),
+  );
+  register(
+    "get",
+    "/admin/access/actions",
+    "list_action_rights",
+    {
+      summary: "List the actions, and what each role may do with them",
+      description:
+        "Each action with the services it calls and one line for each role that may run it: how many people hold it, on which rows, how much each time and how much in total. The words are read from the action's policy as Cerbos leaves it, its row rules and its fields, with a person's own values as names, such as own markets. What cannot be read says more rules apply. The role that may do the most stands first.",
+    },
+    actionRightsTable,
+    (principal, c) => services.actionRights(principal, c.get("requestId")),
+  );
+  register(
+    "get",
+    "/admin/people/:id/actions",
+    "get_person_actions",
+    {
+      summary: "Show what one person may do with each action",
+      description:
+        "One sentence or two for each action, with the person's own values and what is left of their totals now, or why they may not. It is what get_action_limits tells that person in the browser, with the row rules and no row named. A help and never the decision, which a press makes with the real values.",
+    },
+    personActions,
+    (principal, c) =>
+      services.personActions(
         principal,
         c.get("requestId"),
         c.req.param("id") ?? "",

@@ -58,6 +58,7 @@ import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
 import { createAccessRoles } from "./services/access-roles.js";
+import { createActionRights } from "./services/action-rights.js";
 import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
@@ -79,7 +80,7 @@ import { createBookService } from "./services/book.js";
 import { createConnections } from "./services/connections.js";
 import { createServiceAccountKeys } from "./services/service-account-keys.js";
 import { createAuthorizer } from "./access/authorize.js";
-import { decisionStoreAge } from "./access/policy-reads.js";
+import { decisionStoreAge, policyReadsMore } from "./access/policy-reads.js";
 import { assertRestrictedClosed } from "./access/restricted-probe.js";
 import { loadDatasetCatalog } from "./access/catalog.js";
 import { createAuditLog } from "./audit/audit-log.js";
@@ -344,6 +345,10 @@ const authorizer = timeMethods(
     // An answer is kept across requests only while the image's policies read
     // nothing but the question (access/policy-reads.ts).
     sharedMaxAgeMs: decisionStoreAge(config.projectRoot, logger),
+    readsMore: policyReadsMore(
+      config.projectRoot,
+      pages.actions.map(({ policy }) => policy),
+    ),
   }),
   "cerbos",
   ["authorize", "hasAdminPermission", "decide"],
@@ -1219,6 +1224,12 @@ const app = createApp({
       pages,
       reports,
       access: config.access,
+    }),
+    actionRights: createActionRights({
+      pool: limiterPool,
+      authorizer,
+      catalog,
+      pages,
     }),
     authorizer,
     adminActions,

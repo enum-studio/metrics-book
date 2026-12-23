@@ -307,6 +307,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.unscoped` | current |
 | `actions.value_missing` | current |
 | `actions.within_unknown` | current |
+| `actions.write_reads` | current |
 | `scenarios.failed` | current |
 | `scenarios.missing` | current |
 | `scenarios.unknown_name` | current |
@@ -1910,3 +1911,5 @@ Metric reading metadata refuses these forms:
 | areas.unknown_domain | Name the area file after the first part of an existing metric domain. |
 | areas.unknown_metric | List existing metric keys. The finding suggests the nearest key. |
 | areas.metric_domain | Give each listed metric this area's domain tag. |
+- 2026-12-23: `actions.write_reads` added: an action that changes something through a
+  single `GET` that does not say `reads: false`.

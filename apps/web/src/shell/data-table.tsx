@@ -282,6 +282,51 @@ export function DataParts({
   );
 }
 
+/**
+ * Rows that share their first cell, such as an action and a line for each role
+ * that may run it. The cell heads them and spans them in the table, and they
+ * are one card together: each line's first cell names it, without a heading,
+ * and every other value stands under its column's heading. The table is
+ * `grouped`, and each line's `cells` follow `head` after its first column.
+ */
+export function DataSpan({
+  title,
+  lines,
+}: {
+  title: ReactNode;
+  lines: readonly { key: string; cells: readonly ReactNode[] }[];
+}) {
+  const head = useHead();
+  return (
+    <tbody role="rowgroup" className="data-span" data-group>
+      {lines.map(({ key, cells }, line) => (
+        <tr key={key} role="row" className="data-row">
+          {line === 0 && (
+            <th
+              role="rowheader"
+              scope="rowgroup"
+              rowSpan={lines.length}
+              className="data-title break-words"
+            >
+              {title}
+            </th>
+          )}
+          {cells.map((cell, index) => (
+            <td
+              key={labelOf(head[index + 1])}
+              role="cell"
+              data-label={index === 0 ? undefined : labelOf(head[index + 1])}
+              className="data-cell break-words"
+            >
+              <div className="data-value">{cell}</div>
+            </td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
 /** A line across every column, such as what to know of the parts above it. */
 export function DataNote({ children }: { children: ReactNode }) {
   const head = useHead();

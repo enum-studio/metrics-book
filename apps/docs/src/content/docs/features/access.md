@@ -12,6 +12,7 @@ A viewer reads every open domain, and a restricted domain needs its own `<domain
 - `access/domains.yml` marks a domain restricted, and `access/policies/` holds the Cerbos policies. Both change through a reviewed pull request.
 - People's roles live in the app database. An admin assigns them in Access or with `mb access assignments`, signed in as themselves. From the CLI a change needs its own `access:write` grant, for at most one hour with no refresh.
 - `mb access people explain ADDRESS` shows an admin what one person can do now and which role gives each right, with the limits they were given and the assignment that gives each. `mb access roles` lists every role, what it opens and how many hold it.
+- `mb access actions` lists each action with the roles that may run it, on which rows, how much each time and how much in total. `mb access people actions ADDRESS` says it for one person, with what is left of their totals. Both are read from the policies, and say that more rules apply where one cannot be put in words. Access shows the same: a tab **Actions**, where the project has actions, and the same under **Actions** in a person's panel.
 - An admin checks what someone sees with **Impersonate** beside their name in Access. It is read only, never targets another admin and ends after 15 minutes.
 - `access/service_accounts.yml` gives a report or tool its own account and roles.
 - `mb check` runs the policy tests before a change ships.

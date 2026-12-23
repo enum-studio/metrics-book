@@ -35,8 +35,8 @@ function html(send: object, done?: string) {
 const heading = (markup: string) => /<h3[^>]*>([^<]*)<\/h3>/u.exec(markup)?.[1];
 
 it.each([
-  [{ status: "pending" }, "Not done yet"],
-  [{ status: "sending" }, "Not done yet"],
+  [{ status: "pending" }, "Sending"],
+  [{ status: "sending" }, "Sending"],
   [{ status: "done", effect: "all" }, "Stock moved"],
   // Where the api says nothing of what was done, the screen says no more.
   [{ status: "done" }, "We cannot tell if it went through"],
@@ -57,11 +57,16 @@ it.each([
   expect(heading(html(send, "Stock moved"))).toBe(title);
 });
 
-it("says that a send goes on when the panel closes", () => {
-  const markup = html({ status: "sending" });
-  expect(markup).toContain("It is being sent.");
-  expect(markup).toContain("You can close this, it carries on.");
-});
+it.each(["pending", "sending"])(
+  "says of a %s send one word, and that it goes on when the panel closes",
+  (status) => {
+    const markup = html({ status });
+    expect(markup).not.toMatch(/It is (being sent|waiting to be sent)/u);
+    expect([...markup.matchAll(/<p [^>]*>([^<]*)<\/p>/gu)]).toEqual([
+      expect.objectContaining({ 1: "You can close this, it carries on." }),
+    ]);
+  },
+);
 
 it("reads Done where the action has no line of its own", () => {
   const markup = html({ status: "done", effect: "all" });
@@ -290,8 +295,8 @@ it.each([
   ],
   [
     { status: "sending", effect: null, advice: null },
-    "Not done yet",
-    "It is being sent.",
+    "Sending",
+    "You can close this, it carries on.",
   ],
 ] as const)(
   "says what the line said while the status does not answer, and why it did not: %o",
@@ -394,6 +399,6 @@ it("keeps the last waiting state through an error that may pass", () => {
       <ActionSendStatus sendId="send" />
     </QueryClientProvider>,
   );
-  expect(heading(markup)).toBe("Not done yet");
+  expect(heading(markup)).toBe("Sending");
   client.clear();
 });

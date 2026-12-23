@@ -272,13 +272,16 @@ belong to the accounts.
 
 ### Admin
 
-- **Access**: two tabs. People is one list of everyone who has access, with
+- **Access**: two tabs, and a third, Actions, where the project has actions. People is one list of everyone who has access, with
   their role, the single rights on top of it, their team and last sign-in; it
   can show instead the invited, the suspended and those no rule lets in,
   refusals included. A person opens in a panel that shows what they can do and
   which role or rule gives it; every change opens a modal. Sign-in rules lists
   the rules for a domain or a group, where "Test an address" takes an address
-  and shows the rules and roles it would get. Roles come from
+  and shows the rules and roles it would get. Actions lists each action with a
+  line for each role that may run it, and a person's panel says under "Actions"
+  what they may do with each
+  ([what an action can do](2026-12-23-what-an-action-can-do.md)). Roles come from
   Postgres and change through Access or `mb access`, with the person's own
   sign-in, Cerbos and transactional audit. Admins invite with manual delivery,
   create/edit/revoke provider-bound assignments and suspend/unsuspend people.
@@ -423,6 +426,8 @@ OpenAPI file and the authorization matrix test.
 | `POST /api/v1/admin/access-test` | address-only rule evidence for `{ "email": "..." }`, conditional requirements, `first_sign_in_requires`, definite roles and a verified-case summary; 20 tests per person per rolling minute | admin person, `read_audit` |
 | `GET /api/v1/admin/access/roles` | the roles the project names or somebody holds, and what each opens by itself: datasets, restricted domains with how many datasets of each, pages, reports, actions, record types, policy tags, operations and admin rights; which of them are teams; at most 100 | admin person, `read_access` |
 | `GET /api/v1/admin/people/{id}/access` | what one person can do now, what each of their roles opens alone, the policy tags hidden from them and the rules that give the roles | admin person, `read_access` |
+| `GET /api/v1/admin/access/actions` | each action with the services it calls, and for each role that may run it: how many people hold it, on which rows, how much each time and in total | admin person, `read_access` |
+| `GET /api/v1/admin/people/{id}/actions` | what one person may do with each action now, what is left of their totals and through which role, or why they may not | admin person, `read_access` |
 | `GET /api/v1/admin/service-accounts` | declarations, owners, roles, key ages, fingerprints and rotation deadlines | admin person, `read_audit` |
 | `GET /api/v1/admin/connections` | all grants, including nullable refresh-grant expiry | admin person, `revoke_connection` |
 | `GET /api/v1/admin/audit?via=` | audit events filtered by channel, in addition to the existing filters | admin person, `read_audit` |

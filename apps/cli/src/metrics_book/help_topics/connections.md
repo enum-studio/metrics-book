@@ -27,9 +27,13 @@ Each name is `CONNECTION__<NAME>__<SOMETHING>`, at most eight for a connection, 
 is declared in `secrets.yml` with `used_by: [jobs]`.
 
 `method` is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. A `GET` and a `DELETE` are sent without
-a body. An action with `does: read` may use only operations that read: a `GET`, or a `POST`
-that says `reads: true`, as a GraphQL query needs. Write it only where the call changes
-nothing at the service. `mb help actions` explains what an action may do.
+a body. A `GET` counts as a call that only reads, and every other method as one that changes
+something. Two entries say otherwise: `reads: true` on a `POST` that only reads, as a GraphQL
+query does, and `reads: false` on a `GET` that changes something, as some older services
+have. Write either only where it is true, since the service is not asked. An action with
+`does: read` may use only operations that read, and one that creates, updates or deletes
+through a single `GET` needs `reads: false` there. `mb help actions` explains what an action
+may do.
 
 ```yaml
 allow:
