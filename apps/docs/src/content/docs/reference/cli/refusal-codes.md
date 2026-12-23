@@ -777,6 +777,7 @@ and add a line under Changes. Do not delete the row.
 | `shell.part_choice` | current |
 | `shell.part_unknown` | current |
 | `shell.screen_audience` | current |
+| `shell.screen_off` | current |
 | `shell.section_unknown` | current |
 | `shell.sections_without_ui` | current |
 | `shell.setting_unknown` | current |

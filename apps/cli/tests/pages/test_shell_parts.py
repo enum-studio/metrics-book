@@ -199,6 +199,35 @@ def test_a_replacement_fewer_people_may_open_is_warned_not_refused(
     }
 
 
+def test_a_front_page_that_is_not_there_stops_the_build(page_project: Path) -> None:
+    choose(page_project, {"goals": {"screen": {"page": "partners/overvew"}}})
+
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(page_project)
+
+    assert [(r.code, r.field) for r in refused.value.refusals] == [
+        ("pages.unknown_page", "parts.goals.screen.page")
+    ]
+
+
+@pytest.mark.parametrize("off", ["goals", "pages"])
+def test_a_front_screen_that_nobody_gets_is_said(page_project: Path, off: str) -> None:
+    shell = page_project / "shell.yml"
+    choose(page_project, {"goals": {"screen": {"page": "partners/overview"}}})
+    document = yaml.safe_load(shell.read_text())
+    document["ui"] = {"sections": {"off": [off]}}
+    shell.write_text(yaml.safe_dump(document, sort_keys=False))
+
+    problem = found(page_project)["parts.goals.screen"]
+
+    assert (problem.code, problem.severity, problem.value) == (
+        "shell.screen_off",
+        "warning",
+        off,
+    )
+    page_catalog_json(page_project)
+
+
 def test_the_catalog_carries_the_parts_as_chosen(page_project: Path) -> None:
     assert "parts" not in json.loads(page_catalog_json(page_project))["shell"]
 

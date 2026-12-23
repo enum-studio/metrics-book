@@ -155,6 +155,8 @@ def page_catalog_json(project_root: Path) -> str:
         for p in check_pages(semantic, blocks, conventions=conventions)
         if p.code.startswith("blocks.")
         or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
+        # A front screen that names no page would be left out without a word.
+        or (p.code == codes.PAGES_UNKNOWN_PAGE and p.field.startswith("parts."))
         or p.code
         in (
             codes.PAGES_TABLE_BREAKDOWN_DATASET,

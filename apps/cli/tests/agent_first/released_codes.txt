@@ -775,6 +775,7 @@ shell.link_placeholder
 shell.part_choice
 shell.part_unknown
 shell.screen_audience
+shell.screen_off
 shell.section_unknown
 shell.sections_without_ui
 shell.setting_unknown

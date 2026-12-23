@@ -77,6 +77,78 @@ it("keeps our home, and stops asking, when the read it waits for fails", async (
   expect(asked).toBeLessThan(4);
 });
 
+it("waits for the person's own home before leaving a team's home", async () => {
+  let answer: (response: Response) => void = () => undefined;
+  vi.stubGlobal("fetch", (request: Request) =>
+    request.url.includes("/api/v1/me/home")
+      ? new Promise<Response>((done) => {
+          answer = done;
+        })
+      : Promise.resolve(new Response("{}", { status: 404 })),
+  );
+  // A team of curation alone is known only from the person's own home.
+  localStorage.setItem("mb-page-rail:team:person:viewer", "curated");
+  const { router } = await openAt("/", (client) => {
+    client.setQueryData(shellQuery.queryKey, shellWith(home));
+    client.removeQueries({ queryKey: ownHomeQuery.queryKey });
+  });
+  await act(() => new Promise((done) => setTimeout(done, 100)));
+  expect(router.state.location.pathname).toBe("/");
+
+  await act(async () => {
+    answer(
+      Response.json({
+        fallback: false,
+        sections: [
+          {
+            role: "curated",
+            heading: "Curated",
+            items: [],
+            item_count: 0,
+            declared: true,
+            revision: "1",
+          },
+        ],
+        next_cursor: null,
+      }),
+    );
+    await new Promise((done) => setTimeout(done, 100));
+  });
+  await expect.poll(title).toBe("Home");
+  expect(router.state.location.pathname).toBe("/");
+});
+
+it("opens an app's screen where the project named one", async () => {
+  const { router } = await chosen({
+    screens: {
+      home: {
+        app: "planning",
+        screen: "targets",
+        path: "/targets",
+        label: "Targets",
+      },
+    },
+  });
+  await expect
+    .poll(() => router.state.location.pathname)
+    .toBe("/apps/planning/targets");
+});
+
+it("keeps ours for an app path that could leave its app", async () => {
+  const { router } = await chosen({
+    screens: {
+      home: {
+        app: "planning",
+        screen: "targets",
+        path: "/../x",
+        label: "Targets",
+      },
+    },
+  });
+  await expect.poll(title).toBe("Home");
+  expect(router.state.location.pathname).toBe("/");
+});
+
 it("keeps an area of the catalog ours", async () => {
   const { router } = await chosen(
     { screens: { catalog: { page: "sales/overview" } } },

@@ -32,7 +32,7 @@ DEFAULT_TEMPLATE: Final = "side"
 # channel and domain rules mean by open (checks/cerbos.py, dataset_catalog.py).
 EVERYONE_ROLE: Final = "viewer"
 
-# What refuses a build; shell.screen_audience only warns.
+# What refuses a build; shell.screen_audience and shell.screen_off only warn.
 PART_ERROR_CODES: Final = (
     codes.SHELL_PART_UNKNOWN,
     codes.SHELL_SETTING_UNKNOWN,
@@ -266,6 +266,7 @@ def part_problems(
             found += _nav_problems(part, scripts)
         else:
             found += _screen_problems(name, part, pages)
+            found += _screen_off(name, part, shell)
     return found
 
 
@@ -484,6 +485,26 @@ def _screen_problems(
             )
             break
     return found
+
+
+def _screen_off(name: str, part: object, shell: Mapping[str, Any]) -> list[PartProblem]:
+    """A front screen nobody gets, because what it needs is turned off."""
+    if not isinstance(part, Mapping) or "screen" not in part:
+        return []
+    kind = "pages" if page_screen(part) is not None else "apps"
+    off = shell.get("ui", {}).get("sections", {}).get("off", [])
+    return [
+        PartProblem(
+            ("parts", name, "screen"),
+            codes.SHELL_SCREEN_OFF,
+            section,
+            f"The {section} section is off, so this front screen is never shown",
+            f"Run mb shell sections on {section}, or remove parts.{name}",
+            "warning",
+        )
+        for section in dict.fromkeys((name, kind))
+        if section in off
+    ]
 
 
 def nav_place_and_size(settings: Mapping[str, Any]) -> tuple[str, int]:

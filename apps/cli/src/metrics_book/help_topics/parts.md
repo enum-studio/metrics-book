@@ -38,4 +38,6 @@ it lacks (shell.setting_unknown) and a choice a part does not have
 (shell.part_choice), each with what would pass. It warns when fewer people may
 open a replacement than see the section (shell.screen_audience): a page whose
 audience, or whose parent page's audience, is not everyone and does not list
-viewer, or an app screen whose permission viewer does not hold.
+viewer, or an app screen whose permission viewer does not hold. It warns too
+when the section, or the pages or apps the screen needs, is off
+(shell.screen_off), since nobody then gets the screen.

@@ -413,6 +413,7 @@ stops getting our fixes, and the help says so.
 These read `shell/*.js` alone, never `blocks/`, so no existing project starts failing.
 They help the maker. The frame and its policy are the boundary.
 | `shell.screen_audience` | fewer people may open the replacement than see the section | warned |
+| `shell.screen_off` | the section, or the pages or apps the screen needs, is off | warned |
 
 ## Security
 
