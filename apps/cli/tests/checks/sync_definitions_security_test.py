@@ -616,7 +616,8 @@ def test_unregistered_sync_adapter_names_its_cause(project: Path) -> None:
     "name",
     [
         "DESTINATION__DUCKDB__CREDENTIALS__TOKEN",
-        "DESTINATION__POSTGRES__CREDENTIALS__PASSWORD",
+        "DESTINATION__BIGQUERY__CREDENTIALS__PRIVATE_KEY",
+        "DESTINATION__SNOWFLAKE__CREDENTIALS__PASSWORD",
     ],
 )
 def test_sync_cannot_send_a_warehouse_credential(project: Path, name: str) -> None:
