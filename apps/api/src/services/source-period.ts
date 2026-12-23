@@ -28,7 +28,7 @@ const validDate = (value: string) =>
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/u;
 /** The runtime's own IANA names; a name only the runtime knows as an alias also passes. */
-function validZone(zone: string): boolean {
+export function validZone(zone: string): boolean {
   if (zone === "UTC" || zoneNames().has(zone)) return true;
   if (!ZONE_NAME.test(zone)) return false;
   try {

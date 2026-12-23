@@ -34,6 +34,7 @@ import {
   openFilters,
   type FilterSearch,
   type PageFilters,
+  type Range,
   type ShellFilter,
 } from "./filters";
 import { NarrowedLine } from "./narrowed-line";
@@ -46,6 +47,7 @@ import {
   outsideOf,
   type Chosen,
 } from "./narrowing";
+import { NOTHING_COMPLETE } from "./ends-apart";
 import { periodText } from "./print-mode";
 import { useOutside } from "./use-outside";
 import { useLabelOf } from "./value-label";
@@ -58,7 +60,8 @@ import { valueMatches } from "@metrics-book/charts";
  * { detail: { action } }))`. The bar does nothing when its page lacks the filter.
  */
 export const FILTER_COMMAND = "mb:filter-command";
-export type FilterCommand = "add-filter" | "toggle-compare" | "open-period";
+export type FilterCommand =
+  "add-filter" | "focus-add" | "toggle-compare" | "open-period";
 
 /** Which list is open: a filter's name, or "add" for "+ Filter". */
 type Menu = string | null;
@@ -230,15 +233,56 @@ function Currency({ filter, value }: { filter: ShellFilter; value: string }) {
   );
 }
 
-/** A searchable list of the dimension's values, several at once. */
+/** A value picked in place of the others: a button, pressed while chosen. */
+function ChoiceRow({
+  value,
+  field,
+  held,
+  pick,
+  children,
+}: {
+  value: string;
+  field: string;
+  held: boolean;
+  pick: () => void;
+  /** What follows the label, such as "no match". */
+  children?: ReactNode;
+}) {
+  const labelOf = useLabelOf();
+  return (
+    <button
+      type="button"
+      title={typeof labelOf(value, field) === "string" ? value : undefined}
+      className="opt-row"
+      aria-pressed={held}
+      onClick={pick}
+    >
+      <span className="min-w-0 truncate">{labelOf(value, field)}</span>
+      {children}
+      {held && <Check size={16} aria-hidden="true" className="opt-check" />}
+    </button>
+  );
+}
+
+/**
+ * A searchable list of the dimension's values: several at once, or one for a
+ * `pick: one` filter, where another replaces it and the chosen one comes off.
+ */
 function ValueList({
   filter,
   chosen,
+  choose,
+  chosenFirst = false,
 }: {
   filter: ShellFilter;
   chosen: readonly string[];
+  /** Takes the place of writing the address, as where the list closes. */
+  choose?: (values: string[]) => void;
+  /** The values already chosen lead the list. */
+  chosenFirst?: boolean;
 }) {
   const set = useSetFilter();
+  const write = choose ?? ((values: string[]) => void set(filter, values));
   const [search, setSearch] = useState("");
   const searchBox = useRef<HTMLInputElement>(null);
   const [showsAll, setShowsAll] = useState(false);
@@ -266,12 +310,14 @@ function ValueList({
   const options = showsAll ? whole : narrow;
   const narrowing = narrowedBy(narrow, by);
   const { outside, marked } = outsideOf(chosen, narrow.data);
-  const listed = options.data && [
+  const held = options.data && [
     ...outside,
     ...options.data.values
       .map((each) => asHeld(each, chosen, options.data.numeric))
       .filter((each) => !outside.includes(each)),
   ];
+  const listed =
+    held && chosenFirst ? [...new Set([...chosen, ...held])] : held;
   const shown = (listed ?? []).filter((each) =>
     valueMatches(search, each, nameOf(each, field)),
   );
@@ -314,28 +360,45 @@ function ValueList({
           : !showsAll && narrowing.length > 0) && (
           <p className="pop-note">No value matches.</p>
         )}
-      {shown.map((each) => (
-        <label
-          key={each}
-          title={typeof labelOf(each, field) === "string" ? each : undefined}
-          className="opt-row"
-        >
-          <input
-            type="checkbox"
-            checked={chosen.includes(each)}
-            onChange={(event) => {
-              void set(
-                filter,
-                event.target.checked
-                  ? [...chosen, each]
-                  : chosen.filter((value) => value !== each),
-              );
+      {shown.map((each) => {
+        const mark = marked.includes(each) && (
+          <span className="opt-stale">no match</span>
+        );
+        return filter.pick === "one" ? (
+          <ChoiceRow
+            key={each}
+            value={each}
+            field={field}
+            held={chosen.includes(each)}
+            pick={() => {
+              // With two from a link, pressing one of them keeps that one.
+              write(chosen.length === 1 && chosen[0] === each ? [] : [each]);
             }}
-          />
-          <span className="min-w-0 truncate">{labelOf(each, field)}</span>
-          {marked.includes(each) && <span className="opt-stale">no match</span>}
-        </label>
-      ))}
+          >
+            {mark}
+          </ChoiceRow>
+        ) : (
+          <label
+            key={each}
+            title={typeof labelOf(each, field) === "string" ? each : undefined}
+            className="opt-row"
+          >
+            <input
+              type="checkbox"
+              checked={chosen.includes(each)}
+              onChange={(event) => {
+                write(
+                  event.target.checked
+                    ? [...chosen, each]
+                    : chosen.filter((value) => value !== each),
+                );
+              }}
+            />
+            <span className="min-w-0 truncate">{labelOf(each, field)}</span>
+            {mark}
+          </label>
+        );
+      })}
     </>
   );
 }
@@ -350,11 +413,13 @@ function NeededList({
   chosen,
   choose,
   keepsOne = true,
+  chosenFirst = false,
 }: {
   filter: ShellFilter;
   chosen: readonly string[];
   choose: (values: string[]) => void;
   keepsOne?: boolean;
+  chosenFirst?: boolean;
 }) {
   const { name, dimension = name, choices } = filter;
   const labelOf = useLabelOf();
@@ -379,6 +444,7 @@ function NeededList({
       placeholder="Search"
       hidden={`The ${readable(name).toLowerCase()} values are hidden from you, so none can be chosen here.`}
       chosen={chosen}
+      chosenFirst={chosenFirst}
       row={({ key }, _shared, missing) => {
         const held = chosen.includes(key);
         const last = keepsOne && held && chosen.length === 1;
@@ -413,24 +479,17 @@ function NeededList({
             {mark}
           </label>
         ) : (
-          <button
+          <ChoiceRow
             key={key}
-            type="button"
-            title={
-              typeof labelOf(key, dimension) === "string" ? key : undefined
-            }
-            className="opt-row"
-            aria-pressed={held}
-            onClick={() => {
+            value={key}
+            field={dimension}
+            held={held}
+            pick={() => {
               choose([key]);
             }}
           >
-            <span className="min-w-0 truncate">{labelOf(key, dimension)}</span>
             {mark}
-            {held && (
-              <Check size={16} aria-hidden="true" className="opt-check" />
-            )}
-          </button>
+          </ChoiceRow>
         );
       }}
     />
@@ -440,27 +499,41 @@ function NeededList({
 /**
  * What stands in the page's place until its needed filter is chosen: the
  * values themselves, to search and pick from. One opens the page at once;
- * several are ticked first, then shown together.
+ * several are ticked first, then shown together. It stands there too for a
+ * `pick: one` filter that a link or a saved view gives several values: those
+ * lead the list, one of them or another is picked, and Clear this filter
+ * takes them all off.
  */
 export function ChooseNeeded({
   filter,
+  asked = [],
   chosen = [],
 }: {
   filter: ShellFilter;
+  /** The values the address gives this filter. */
+  asked?: readonly string[];
   /** The page's other filters with a value, which may narrow this list. */
   chosen?: readonly Chosen[];
 }) {
   const set = useSetFilter();
   const [ticked, setTicked] = useState<string[]>([]);
   const several = filter.needed === "several";
+  const tooMany = filter.pick === "one" && asked.length > 1;
   const what = readable(filter.name).toLowerCase();
   const show = (values: string[]) => {
-    // The list is about to leave: focus goes to the chip that changes it.
-    document
-      .querySelector<HTMLElement>(
-        `fieldset [data-filter="${CSS.escape(filter.name)}"] .dim-open`,
-      )
-      ?.focus({ preventScroll: true });
+    // The list is about to leave: focus goes to the chip that changes it, or
+    // to "+ Filter" where the chip leaves with the value.
+    const chip = `fieldset [data-filter="${CSS.escape(filter.name)}"] .dim-open`;
+    const stays =
+      values.length > 0 ||
+      (filter.show === "always" && dimensionDefault(filter).length === 0);
+    if (stays)
+      document.querySelector<HTMLElement>(chip)?.focus({ preventScroll: true });
+    // "+ Filter" may not be drawn yet: the bar focuses it once it is.
+    else
+      window.dispatchEvent(
+        new CustomEvent(FILTER_COMMAND, { detail: { action: "focus-add" } }),
+      );
     void set(filter, values);
   };
   return (
@@ -476,16 +549,43 @@ export function ChooseNeeded({
         Choose {several ? "" : "one "}
         {what}
       </h2>
+      {tooMany && (
+        <p className="pop-note">
+          This link or saved view has {asked.length} chosen. This page shows one
+          at a time.
+        </p>
+      )}
       <div className="flex min-h-0 flex-col gap-px overflow-y-auto">
         <ChosenContext value={chosen}>
-          <NeededList
-            filter={filter}
-            chosen={ticked}
-            choose={several ? setTicked : show}
-            keepsOne={false}
-          />
+          {filter.needed === undefined ? (
+            <ValueList
+              filter={filter}
+              chosen={asked}
+              choose={show}
+              chosenFirst
+            />
+          ) : (
+            <NeededList
+              filter={filter}
+              chosen={tooMany ? asked : ticked}
+              choose={several ? setTicked : show}
+              keepsOne={false}
+              chosenFirst={tooMany}
+            />
+          )}
         </ChosenContext>
       </div>
+      {filter.needed === undefined && (
+        <button
+          type="button"
+          className="mb-button mx-2.5 mt-3 mb-1 self-start"
+          onClick={() => {
+            show([]);
+          }}
+        >
+          Clear this filter
+        </button>
+      )}
       {several && (
         <button
           type="button"
@@ -645,7 +745,23 @@ function DimensionChip({
             }}
           />
         ) : (
-          <ValueList filter={filter} chosen={chosen} />
+          <ValueList
+            filter={filter}
+            chosen={chosen}
+            choose={(values) => {
+              if (filter.pick === "one") {
+                setOpen(false);
+                // Taking the value off may take the chip with it.
+                if (
+                  values.length === 0 &&
+                  (filter.show !== "always" ||
+                    dimensionDefault(filter).length > 0)
+                )
+                  removed();
+              }
+              void set(filter, values);
+            }}
+          />
         )}
       </Popover>
     </span>
@@ -675,6 +791,7 @@ function AddFilter({
   /** Closed with none left to add, so the button goes: the one set last. */
   emptied: (name: string) => void;
 }) {
+  const set = useSetFilter();
   const [picked, setPicked] = useState<ShellFilter | null>(null);
   // However the list closes (Escape, outside, a shortcut), it opens on the dimensions again.
   if (!open && picked !== null) setPicked(null);
@@ -711,7 +828,19 @@ function AddFilter({
         onClose={close}
       >
         {picked !== null ? (
-          <ValueList filter={picked} chosen={chosen[picked.name] ?? []} />
+          <ValueList
+            filter={picked}
+            chosen={chosen[picked.name] ?? []}
+            choose={(values) => {
+              // One value is the whole choice, so the list closes on it.
+              if (picked.pick === "one") {
+                if (free.every(({ name }) => name === picked.name))
+                  emptied(picked.name);
+                setOpen(false);
+              }
+              void set(picked, values);
+            }}
+          />
         ) : (
           free.map((filter) => (
             <button
@@ -901,7 +1030,7 @@ function FilterChips({
   const set = useSetFilter();
   const write = useFilterAddress();
   const leading = order === "period_first";
-  const { data: brand } = useQuery({ ...brandQuery, enabled: leading });
+  const { data: brand } = useQuery(brandQuery);
   const [menu, setMenu] = useState<Menu>(null);
   const dimensions = shown.filter((filter) => filter.kind === "dimension");
   const always = dimensions.filter(
@@ -920,18 +1049,18 @@ function FilterChips({
         ...shown.filter((filter) => filter !== period && filter !== compare),
       ]
     : shown;
+  const written = ({ start, end }: Range) =>
+    brand && periodText(start, end, brand.locale, "short");
+  // The period's own dates say which day its numbers end on.
+  const periodDates = written(values.range);
   const dates =
-    leading &&
-    brand !== undefined &&
-    compare !== undefined &&
     values.comparison !== null
-      ? periodText(
-          values.comparison.start,
-          values.comparison.end,
-          brand.locale,
-          "short",
-        )
-      : undefined;
+      ? leading
+        ? written(values.comparison)
+        : undefined
+      : values.soFar === true && values.compare !== "none"
+        ? NOTHING_COMPLETE
+        : undefined;
 
   const add = useRef<HTMLButtonElement>(null);
   // The command listener subscribes once and reads the latest values from here.
@@ -966,6 +1095,7 @@ function FilterChips({
       if (action === "open-period" && period !== undefined)
         setMenu(period.name);
       else if (action === "add-filter" && first !== undefined) setMenu(first);
+      else if (action === "focus-add") refocus.current = () => add.current;
       else if (action === "toggle-compare" && compare !== undefined)
         void set(
           compare,
@@ -993,6 +1123,11 @@ function FilterChips({
             filter={filter}
             allowed={PERIODS}
             value={values.period}
+            dates={
+              periodDates !== undefined && values.soFar === true
+                ? `${periodDates}, so far`
+                : periodDates
+            }
             open={menu === filter.name}
             setOpen={opener(filter.name)}
           />

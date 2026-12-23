@@ -11,7 +11,7 @@ import { pageQuery, type Page } from "./data";
 import type { FilterSearch } from "./filters";
 import { PagePreview } from "./preview-page";
 import { previewRoot } from "./preview-root";
-import { PAGE } from "./test-open";
+import { OVER, PAGE } from "./test-open";
 
 const served = vi.hoisted(() => ({
   answer: undefined as ((request: Request) => Promise<Response>) | undefined,
@@ -92,6 +92,7 @@ it("reads an export's page in one read and runs no block query of its own", asyn
   };
   const page: Page = {
     ...PAGE,
+    days: OVER,
     exports: ["pdf"],
     reference_date: "2026-11-24",
     metric_descriptors: {
@@ -203,6 +204,7 @@ async function draw(
   });
   client.setQueryData(pageQuery(PAGE.path, "renderer").queryKey, {
     ...PAGE,
+    days: OVER,
     ...more,
     exports: ["png"],
     reference_date: "2026-11-24",

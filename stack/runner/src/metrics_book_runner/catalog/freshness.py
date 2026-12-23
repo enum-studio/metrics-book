@@ -20,6 +20,14 @@ RECORDS_PACKAGE = "records"
 # A source table counts only a load that brought rows. The records package is
 # the exception: it replaces every record type's table on each load, so a load
 # of a type nobody has written to still makes its empty table current.
+#
+# `read_at` is when a table's source was last asked, whether it had rows or not:
+# the start of the newest package that passed in which the table's resource
+# answered. It says how far the data goes, so a quiet table does not look late,
+# and a later failure takes nothing from it. A resource that asked nobody
+# (docs/standards/pipelines.md, "A load that brings nothing") reads nothing. An
+# answer without rows may name no table, so the resource's other loads say which
+# tables it fills.
 RAW_INGESTION = """
 with packages as (
   select s.run_id, s.name, s.started_at, s.status,
@@ -30,23 +38,39 @@ with packages as (
 ), failures as (
   select name, max(started_at) as started_at
   from packages where status='failed' group by name
+), loads as (
+  select p.name as package, p.started_at, p.finished_at, s.name as resource,
+         s.detail->'answered' = 'true'::jsonb as answered,
+         case when jsonb_typeof(s.detail->'tables')='object'
+              then s.detail->'tables' else '{}'::jsonb end as tables
+  from packages p
+  join run_step s on s.run_id=p.run_id and split_part(s.name,'.',1)=p.name
+    and s.kind='dlt_resource' and s.status='passed' and s.started_at >= p.started_at
+  where p.status='passed' and p.finished_at <= %(started_at)s
+    and s.started_at <= p.finished_at
+), transfers as (
+  select l.package, l.resource, l.started_at, l.finished_at, transferred.name,
+         'raw_table:raw_' || l.package || '.' || transferred.name as node_id,
+         transferred.rows > '0'::jsonb or l.package = %(replacing)s as current
+  from loads l cross join lateral jsonb_each(l.tables) as transferred(name, rows)
+  where jsonb_typeof(transferred.rows)='number'
+), reads as (
+  select node_id, max(started_at) as at from (
+    select node_id, started_at from transfers where current
+    union all
+    select t.node_id, l.started_at
+    from (select distinct node_id, resource from transfers) t
+    join loads l on l.resource=t.resource and l.answered
+  ) as read group by node_id
+), ingestions as (
+  select t.node_id, max(t.finished_at) as at
+  from transfers t left join failures f on f.name=t.package
+  where t.current and (f.started_at is null or t.started_at > f.started_at)
+  group by t.node_id
 )
-select 'raw_table:raw_' || p.name || '.' || transferred.name, max(p.finished_at)
-from packages p
-join run_step s on s.run_id=p.run_id and split_part(s.name,'.',1)=p.name
-  and s.kind='dlt_resource' and s.status='passed' and s.started_at >= p.started_at
-cross join lateral jsonb_each(
-  case when jsonb_typeof(s.detail->'tables')='object'
-       then s.detail->'tables' else '{}'::jsonb end
-) as transferred(name, rows)
-left join failures f on f.name=p.name
-where p.status='passed' and p.finished_at <= %(started_at)s
-  and (f.started_at is null or p.started_at > f.started_at)
-  and s.started_at <= p.finished_at
-  and jsonb_typeof(transferred.rows)='number'
-  and (transferred.rows > '0'::jsonb or p.name = %(replacing)s)
-  and 'raw_table:raw_' || p.name || '.' || transferred.name = any(%(tables)s)
-group by 1
+select r.node_id, i.at, r.at
+from reads r left join ingestions i using (node_id)
+where r.node_id = any(%(tables)s)
 """
 
 
@@ -217,11 +241,12 @@ def _ingestions(
         tables.setdefault(limit, []).append(table)
     return {
         node_id: {
-            "ingested_at": _iso_time(timestamp),
+            **({} if ingested is None else {"ingested_at": _iso_time(ingested)}),
+            "read_at": _iso_time(asked),
             "freshness_run_id": publication,
         }
         for limit, read in tables.items()
-        for node_id, timestamp in connection.execute(
+        for node_id, ingested, asked in connection.execute(
             RAW_INGESTION,
             {
                 "started_at": limit,

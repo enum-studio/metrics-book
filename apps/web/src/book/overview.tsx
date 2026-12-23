@@ -9,7 +9,6 @@ import {
 import {
   answerRanges,
   BookFigure,
-  guideFilters,
   PeriodCaption,
   TruncatedNote,
 } from "../pages/blocks/guide/value";
@@ -50,7 +49,8 @@ export default function BookOverview() {
     <MetricSheetHost
       current={sheet.current}
       change={sheet.change}
-      filters={guideFilters(filters)}
+      filters={filters}
+      filtered={false}
       parameter={null}
     >
       <header className="mb-(--density-gap)">

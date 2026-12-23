@@ -493,10 +493,10 @@ it("lists the visible book guides in shell order and the visible areas in their 
     },
   ]);
   expect(answer.period).toEqual({
-    from: "2026-09-02",
-    to: "2026-11-30",
-    comparison_from: "2025-09-02",
-    comparison_to: "2025-11-30",
+    from: "2026-09-01",
+    to: "2026-11-29",
+    comparison_from: "2025-09-01",
+    comparison_to: "2025-11-29",
   });
   expect(answer.values_truncated).toBe(false);
   expect(answer.team).toBeNull();
@@ -705,8 +705,8 @@ it("reads each dataset's values once per range, all its metrics as measures", as
       /measures \{ m0: net_sales, m1: refund_rate, m2: aov \}/u,
     );
   expect(sales.map((entry) => entry.aql)).toEqual([
-    `explore { measures { m0: net_sales, m1: refund_rate, m2: aov } filters { ${DATE} >= @2026-09-02, ${DATE} <= @2026-11-30 } }`,
-    `explore { measures { m0: net_sales, m1: refund_rate, m2: aov } filters { ${DATE} >= @2025-09-02, ${DATE} <= @2025-11-30 } }`,
+    `explore { measures { m0: net_sales, m1: refund_rate, m2: aov } filters { ${DATE} >= @2026-09-01, ${DATE} <= @2026-11-29 } }`,
+    `explore { measures { m0: net_sales, m1: refund_rate, m2: aov } filters { ${DATE} >= @2025-09-01, ${DATE} <= @2025-11-29 } }`,
   ]);
   // Each read is linked to the book's own request.
   expect(fake.asked.every((entry) => entry.requestId === "request-1")).toBe(

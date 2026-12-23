@@ -24,9 +24,11 @@ import {
   type PlanNode,
 } from "./goals-shapes.js";
 import { valueName } from "@metrics-book/charts";
+import { lastCompleteDay } from "@metrics-book/charts/page-filters";
+import { clockDays, type DataDaysReader } from "./clock-days.js";
 import { readableValueNames } from "./value-names.js";
 import { orderGoals, planOrder, type GoalOrder } from "./goals-order.js";
-import { addDays, day, numeric } from "./metric-values-data.js";
+import { addDays, numeric } from "./metric-values-data.js";
 import {
   type DatasetCatalog,
   type QueryService,
@@ -131,6 +133,8 @@ export function createGoalsService(deps: {
   records: Pick<RecordService, "listByAttachment">;
   owners?: Pick<ReturnType<typeof createMetricOwnerReader>, "ownerOf">;
   now?: () => Date;
+  /** The days every number ends on. Without it, those of the clock in UTC. */
+  days?: DataDaysReader;
   /** Overrides MAX_GOAL_QUERIES; for tests that prove the cap. */
   maxQueries?: number;
 }) {
@@ -175,7 +179,8 @@ export function createGoalsService(deps: {
                 "Add sort (name, so_far, target, progress or landing), or leave direction out.",
             },
           );
-        const now = (deps.now ?? (() => new Date()))();
+        const days = deps.days ?? clockDays(deps.now);
+        const now = new Date(days.today());
         const year =
           input.year ??
           (input.period
@@ -631,12 +636,18 @@ export function createGoalsService(deps: {
           }
           return { rows, through: probe ? throughOf(result) : null };
         }
-        const lastFullDay = addDays(day(now), -1);
-        /** The batch's last usable day: its fact's last date, at most yesterday in UTC (spec G2), less its maturity. */
+        const dataDays = await days.read({
+          datasets: queryable,
+          named: [...groups.values()].flatMap(({ metrics }) => [...metrics]),
+        });
+        const lastFullDayOf = (group: QueryGroup) =>
+          lastCompleteDay(dataDays, [...group.metrics]);
+        /** The batch's last usable day: its fact's last date, at most the last complete day of its metrics (spec G2), less its maturity. */
         function endOf(
           group: QueryGroup & { maturity: number },
           rawDate: string,
         ) {
+          const lastFullDay = lastFullDayOf(group);
           const dataEnd =
             rawDate.slice(0, 10) > lastFullDay
               ? lastFullDay
@@ -673,11 +684,13 @@ export function createGoalsService(deps: {
         // The goals of a read, by its key, that no query answers right.
         const uncounted = new Set<string>();
         const emptyGroups = new Set<string>();
-        // Assume every batch holds data up to yesterday. The fact's last date
+        // Assume every batch holds data up to its last complete day. The fact's last date
         // comes back in the same query; when it is earlier, the windows that
         // depend on it are read again below, so the answer is always exact.
         const assumed = soFarOf(
-          [...groups.values()].map((group) => endOf(group, lastFullDay)),
+          [...groups.values()].map((group) =>
+            endOf(group, lastFullDayOf(group)),
+          ),
         );
         const budgetType = deps.pages.record_types.find(
           (type) => type.name === "budget",
@@ -752,7 +765,7 @@ export function createGoalsService(deps: {
          * Every batch's windows and the so-far window they share.
          *
          * Without row rules a batch reads all four windows and its freshness
-         * in one query, assuming data up to yesterday; when a batch's data
+         * in one query, assuming data up to its last complete day; when a batch's data
          * ends earlier, the two so-far windows are read again. A batch with
          * row rules reads one query per window, so it reads its freshness and
          * the windows that do not depend on the so-far window first, and the

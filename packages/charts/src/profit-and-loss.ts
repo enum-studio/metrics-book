@@ -192,7 +192,7 @@ export const statementColumnsAql = (
  * their dataset), and one query per group for the period's columns.
  */
 export const statementParts = {
-  total: (index: number, period: "current" | "comparison") =>
+  total: (index: number, period: "current" | "comparison" | "whole") =>
     `profit_and_loss:${String(index)}:${period}`,
   columns: (group: number) => `profit_and_loss:columns:${String(group)}`,
 } as const;

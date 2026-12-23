@@ -112,6 +112,7 @@ const TREE: Tree = {
 };
 
 const SHELL: Shell = {
+  days: { today: "2026-12-02", through: "2026-12-01" },
   guides: [],
   guide_jobs: [],
   groups: [

@@ -12,7 +12,7 @@ import {
   NOT_VISIBLE,
   NotVisible,
   PeriodCaption,
-  useGuideRanges,
+  guideRangesOf,
   useMetricFormat,
   wholeWords,
 } from "../guide/value";
@@ -23,8 +23,11 @@ import { metricRef, type BlockProps } from "../types";
 type Drivers = NonNullable<ReturnType<typeof useDrivers>["data"]>;
 type Term = Extract<Drivers["terms"][number], { visible: true }>;
 
-function useDrivers(ref: { dataset: string; metric: string }) {
-  return useQuery(driversQuery(ref, useGuideRanges()));
+function useDrivers(
+  ref: { dataset: string; metric: string },
+  filters: BlockProps["filters"],
+) {
+  return useQuery(driversQuery(ref, guideRangesOf(filters, ref)));
 }
 
 const capitalise = (text: string) =>
@@ -201,12 +204,14 @@ function Answer({
 
 function Loaded({
   reference,
+  filters,
   also,
 }: {
   reference: { dataset: string; metric: string };
+  filters: BlockProps["filters"];
   also: readonly string[];
 }) {
-  const drivers = useDrivers(reference);
+  const drivers = useDrivers(reference, filters);
   const brand = useQuery(brandQuery);
   if (isHidden(drivers.error)) return <NotVisible />;
   if (drivers.error !== null) return <BlockFailure error={drivers.error} />;
@@ -226,6 +231,10 @@ export default function DriversBlock({
   return reference === undefined ? (
     <BlockEmpty>This block names no metric.</BlockEmpty>
   ) : (
-    <Loaded reference={reference} also={wholeWords(filters, parameter)} />
+    <Loaded
+      reference={reference}
+      filters={filters}
+      also={wholeWords(filters, parameter)}
+    />
   );
 }

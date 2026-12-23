@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { csvText, tileCsv, trendCsv, waterfallCsv } from "./csv";
+import {
+  completeColumns,
+  csvText,
+  tileCsv,
+  trendCsv,
+  waterfallCsv,
+} from "./csv";
 import { drawnCsv, scriptCsv } from "./custom/csv";
 
 const points = (...values: (number | null)[]) =>
@@ -47,9 +53,73 @@ describe("the CSV a block writes", () => {
           { ...row, kind: "step", label: "Sold" },
         ],
         { openingDate: "2026-01-31", closingDate: "2026-02-28" },
-        false,
+        { comparison: null },
       ),
     ).toBe("movement,value\r\nOpening 2026-01-31,4\r\nSold,4\r\n");
+  });
+});
+
+describe("the CSV of a period that holds today", () => {
+  const whole = { start: "2026-12-01", end: "2026-12-22" };
+
+  it("has the complete days beside the number, which the comparison is set against", () => {
+    expect(
+      tileCsv([{ label: "Orders", value: 640, comparison: 800, whole: 600 }]),
+    ).toBe("metric,value,comparison,complete_days\r\nOrders,640,800,600\r\n");
+    const tiles = [
+      { label: "Orders", value: 640, comparison: 800, whole: 600 },
+    ];
+    expect(drawnCsv("kpi_tiles", tiles, { whole })).toEqual({
+      text: "metric,value,comparison,complete_days,complete_to\r\nOrders,640,800,600,2026-12-22\r\n",
+    });
+    // Each tile ends on a day of its own, which a drawing's data does not hold.
+    const days = { today: "2026-12-23", late: { "shop.cost": "2026-12-19" } };
+    expect(drawnCsv("kpi_tiles", tiles, { whole, days })).toEqual({
+      text: "metric,value,comparison,complete_days\r\nOrders,640,800,600\r\n",
+    });
+    expect(
+      trendCsv(
+        [
+          {
+            label: "Visits",
+            current: points(10),
+            previous: [{ date: "2025-01-01", value: 8 }],
+          },
+        ],
+        "2026-01-20",
+      ),
+    ).toBe(
+      "date,Visits,comparison_date,Visits comparison,complete_to\r\n" +
+        "2026-01-01,10,2025-01-01,8,2026-01-20\r\n",
+    );
+    expect(
+      waterfallCsv(
+        [
+          {
+            kind: "step",
+            label: "Sold",
+            current: "9",
+            comparison: "8",
+            base: "7",
+          },
+        ],
+        { openingDate: "2026-11-30", closingDate: "2026-12-23" },
+        { comparison: { start: "2025-12-01", end: "2025-12-22" }, whole },
+      ),
+    ).toBe(
+      "movement,value,comparison,complete_days,complete_to\r\nSold,9,8,7,2026-12-22\r\n",
+    );
+  });
+
+  it("gives every tile of a block the same columns, also one whose period is whole", () => {
+    const late = { today: "2026-12-23", late: { "shop.cost": "2026-12-19" } };
+    expect(completeColumns({ days: late }).cells()).toEqual([null, null]);
+    expect(completeColumns({ whole }).cells(600, whole)).toEqual([
+      600,
+      "2026-12-22",
+    ]);
+    expect(completeColumns({}).headings).toEqual([]);
+    expect(completeColumns({}).cells(1, whole)).toEqual([]);
   });
 });
 

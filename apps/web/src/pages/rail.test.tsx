@@ -88,6 +88,29 @@ it("shows a badge's number from the query service under the current filters", as
   ).toBe("1,234");
 });
 
+it("asks for no badge number while a pick: one filter holds two values", async () => {
+  const badges = async (countries: string[]) => {
+    const value = encodeURIComponent(JSON.stringify(countries));
+    const { client } = await openAt(
+      `/pages/sales/overview?country=${value}`,
+      (each) => {
+        each.setQueryData(shellQuery.queryKey, {
+          ...SHELL,
+          filters: SHELL.filters.map((filter) =>
+            filter.name === "country"
+              ? { ...filter, pick: "one" as const }
+              : filter,
+          ),
+        });
+      },
+    );
+    return client.getQueryCache().findAll({ queryKey: ["pages", "badge"] });
+  };
+  expect(await badges(["DK"])).toHaveLength(1);
+  close();
+  expect(await badges(["DK", "SE"])).toEqual([]);
+});
+
 it("waits for the metric's format before showing a badge", async () => {
   const badge = SHELL.groups[0]?.pages[0]?.badge;
   if (badge == null) throw new Error("no badge");

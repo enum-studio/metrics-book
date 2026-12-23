@@ -82,7 +82,7 @@ const context = (
     input: { filters: [filter], conditions: [], sorts: [], dateDrills: [] },
     weekStarts: "monday",
   },
-  figures: { range: figureRange, comparison: figureComparison },
+  figures: () => ({ range: figureRange, comparison: figureComparison }),
   parameter: null,
   anonymous: false,
   ...overrides,
@@ -130,6 +130,120 @@ describe("a page's blocks as asks", () => {
         aql: seriesAql("net_sales", DATE, comparison, "week"),
       }),
     ]);
+  });
+
+  it("ends a late metric's change on its own day, in its tile and in a table that shows its change", async () => {
+    const filters = {
+      period: "month_to_date",
+      compare: "prior_period",
+      range: { start: "2026-10-01", end: "2026-10-09" },
+      whole: { start: "2026-10-01", end: "2026-10-08" },
+      comparison: { start: "2026-09-01", end: "2026-09-08" },
+      input,
+      weekStarts: "monday",
+      through: "2026-10-08",
+      days: {
+        today: "2026-10-09",
+        through: "2026-10-08",
+        late: { [`${ORDERS.dataset}.${ORDERS.metric}`]: "2026-10-05" },
+      },
+    } as const;
+    const { asks } = await pageAsks(
+      context(
+        [
+          { kpi_tiles: { metrics: [SALES, ORDERS] } },
+          {
+            table: {
+              rows: "orders.channel",
+              dataset: "sales",
+              columns: [SALES, { ...ORDERS, change: "percent" }],
+            },
+          },
+        ],
+        { filters },
+      ),
+      lookups,
+    );
+    const range = (part: string) =>
+      asks.flatMap((ask) =>
+        ask.kind === "scalar" && ask.part === part ? [ask.range] : [],
+      );
+    expect(range("tile:0:whole")).toEqual([filters.whole]);
+    expect(range("tile:0:comparison")).toEqual([filters.comparison]);
+    // The number itself keeps the page's period.
+    expect(range("tile:1:current")).toEqual([filters.range]);
+    expect(range("tile:1:whole")).toEqual([
+      { start: "2026-10-01", end: "2026-10-05" },
+    ]);
+    expect(range("tile:1:comparison")).toEqual([
+      { start: "2026-09-01", end: "2026-09-05" },
+    ]);
+    const whole = asks.find(({ part }) => part.startsWith("table_whole:"));
+    expect(whole).toMatchObject({
+      aql: expect.stringMatching(
+        />= @2026-10-01, \S+ <= @2026-10-05 /u,
+      ) as string,
+    });
+  });
+
+  it("asks the complete days beside a period that is still running, for everything that shows a change", async () => {
+    const running = {
+      period: "month_to_date",
+      compare: "prior_period",
+      range: { start: "2026-10-01", end: "2026-10-09" },
+      whole: { start: "2026-10-01", end: "2026-10-08" },
+      comparison: { start: "2026-09-01", end: "2026-09-08" },
+      input,
+      weekStarts: "monday",
+    } as const;
+    const { asks } = await pageAsks(
+      context(
+        [
+          { kpi_tiles: { metrics: [SALES] } },
+          { notice: { metric: SALES, text: "{value}" } },
+          { profit_and_loss: { lines: [{ metric: SALES }] } },
+          {
+            table: {
+              rows: "orders.channel",
+              dataset: "sales",
+              totals: true,
+              columns: [{ ...SALES, change: "percent" }, ORDERS],
+            },
+          },
+        ],
+        { filters: running },
+      ),
+      lookups,
+    );
+    const over = (part: string) =>
+      asks.flatMap<unknown>((ask) =>
+        ask.part !== part
+          ? []
+          : ask.kind === "scalar"
+            ? [ask.range]
+            : [ask.aql],
+      );
+    expect(over("tile:0:current")).toEqual([running.range]);
+    expect(over("tile:0:whole")).toEqual([running.whole]);
+    expect(over("tile:0:comparison")).toEqual([running.comparison]);
+    expect(over("notice:current")).toEqual([running.range]);
+    expect(over("profit_and_loss:0:whole")).toEqual([running.whole]);
+    for (const part of ["table_whole:sales", "table_total_whole:sales"])
+      expect(over(part)).toEqual([
+        expect.stringMatching(/>= @2026-10-01, \S+ <= @2026-10-08 /u),
+      ]);
+    // The tile's third value costs no query. A table's does, so that it stays
+    // the metric itself to the masking check and the kept compiled queries.
+    const planned = planPage(asks, { ruled: () => false });
+    const queryOf = (part: string) =>
+      planned.find(({ parts }) => parts.some((each) => each.part === part));
+    expect(queryOf("tile:0:whole")).toBe(queryOf("tile:0:comparison"));
+    for (const { aql, parts } of planned.filter(({ parts }) =>
+      parts.some(({ part }) => part.startsWith("table")),
+    )) {
+      expect(parts).toHaveLength(1);
+      expect(aql).not.toContain("where(");
+    }
   });
 
   it("asks a sparkline of a period that is over for the weeks it holds whole", async () => {
@@ -1564,7 +1678,8 @@ describe("a windowed trend", () => {
     expect(trend.range).toEqual({ start: "2025-12-01", end: "2026-12-05" });
     expect(trend.comparison).toEqual({
       start: "2024-12-01",
-      end: "2025-12-05",
+      // Today is not over, so last year's line has no day for it.
+      end: "2025-12-04",
     });
     if (trend.comparison === null) throw new Error("Expected a comparison");
     expect(

@@ -1,5 +1,9 @@
 import { EXPLAINED, readsGuidePeriod } from "@metrics-book/charts/block-view";
-import { guideRanges } from "@metrics-book/charts/page-filters";
+import {
+  type DataDays,
+  guideRanges,
+  metricKey,
+} from "@metrics-book/charts/page-filters";
 import type { Principal } from "../access/principal.js";
 import type { MetricEdges } from "./catalog.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
@@ -44,7 +48,7 @@ export async function guideFigureReads(
   principal: Principal,
   catalog: FigureCatalog,
   sections: PageAnswer["sections"],
-  page: { filtered: boolean; today: string; allowed: ReadonlySet<string> },
+  page: { filtered: boolean; days: DataDays; allowed: ReadonlySet<string> },
 ): Promise<{
   /** The metrics the blocks read as terms. */
   terms: Ref[];
@@ -52,7 +56,11 @@ export async function guideFigureReads(
   /** The explain routes the blocks call: `dataset.metric/bridge`. */
   explained: string[];
 }> {
-  const { range, comparison } = guideRanges(page.today);
+  // A block of one metric and its terms has that metric's day for all of them.
+  const guidePeriod = (metrics: readonly Ref[], root: Ref) => {
+    const { range, comparison } = guideRanges(page.days, [metricKey(root)]);
+    return { metrics, ranges: [range, comparison] };
+  };
   const edges = (ref: Ref) =>
     catalog.metricEdges(principal, { name: nameOf(ref) });
   let tree: ReturnType<FigureCatalog["catalogTree"]> | undefined;
@@ -105,7 +113,7 @@ export async function guideFigureReads(
         const metrics = await listed(kind, inputs);
         for (const ref of metrics) terms.set(nameOf(ref), ref);
         if (metrics.length > 0 && readsGuidePeriod(kind, page.filtered))
-          periods.push({ metrics, ranges: [range, comparison] });
+          periods.push(...metrics.map((each) => guidePeriod([each], each)));
         continue;
       }
       const ref = (inputs as { metric?: unknown } | undefined)?.metric;
@@ -118,7 +126,7 @@ export async function guideFigureReads(
       if (EXPLAINED.some((name) => name === kind))
         explained.add(`${nameOf(ref)}/${kind}`);
       if (readsGuidePeriod(kind, page.filtered))
-        periods.push({ metrics: [ref, ...found], ranges: [range, comparison] });
+        periods.push(guidePeriod([ref, ...found], ref));
     }
   return { terms: [...terms.values()], periods, explained: [...explained] };
 }

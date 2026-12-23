@@ -53,7 +53,9 @@ import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardRow } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
+import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
 import { guidePeriodWords, wholeWords } from "./blocks/guide/value";
+import { ChangesUntil, missesChange, NOTHING_COMPLETE } from "./ends-apart";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
@@ -313,6 +315,14 @@ function PictureFrame({
 /** Hears what each block of the page says of itself, by its place; undefined where no section is left out. */
 const Say = createContext<BlockReports["say"] | undefined>(undefined);
 
+/**
+ * Whether a block says below it to which day its changes run (`ChangesUntil`):
+ * a map, whose changes stand in its cards. Every other block says it beside
+ * the change or over its column, and a trend's unfinished point shows none.
+ */
+const saysUntil = (name: string, inputs: Readonly<Record<string, unknown>>) =>
+  name === "map" && inputs.draw === undefined && inputs.compare === true;
+
 /** One block of a section: its component from the map, or a quiet panel for a block no issue has drawn yet. Every block is full width below 1024 px. */
 function PageBlock({
   name,
@@ -339,9 +349,14 @@ function PageBlock({
   );
   const width = widthOf(inputs);
   const { place, filters, parameter } = shared;
+  // A block has one day for all its numbers, its slowest source's.
+  const blockFilters = useMemo(
+    () => filtersOfBlock(name, inputsOf(inputs), filters),
+    [name, inputs, filters],
+  );
   const asked = useMemo(
-    () => [filters, parameter, inputs],
-    [filters, parameter, inputs],
+    () => [blockFilters, parameter, inputs],
+    [blockFilters, parameter, inputs],
   );
   const { hint, title, draw } = inputsOf(inputs);
   // Titled tiles draw the (?) beside their title themselves.
@@ -424,7 +439,28 @@ function PageBlock({
                     value={inTools ? { about, hint } : undefined}
                   >
                     <BlockReachScope inputs={inputs}>
-                      <Block {...shared} inputs={blockInputs} width={width} />
+                      <Block
+                        {...shared}
+                        filters={blockFilters}
+                        inputs={blockInputs}
+                        width={width}
+                      />
+                      {saysUntil(name, inputsOf(inputs)) && (
+                        <ChangesUntil filters={blockFilters} />
+                      )}
+                      {missesChange(
+                        name,
+                        inputsOf(inputs),
+                        blockFilters,
+                        filters,
+                      ) && (
+                        <p
+                          data-nothing-complete
+                          className="text-meta text-ink-muted"
+                        >
+                          {NOTHING_COMPLETE}
+                        </p>
+                      )}
                     </BlockReachScope>
                   </ToolsHint.Provider>
                 </BlockCsv>
@@ -792,7 +828,7 @@ function PageBody({
     pageDates(shownBlocks, waiting || guide || !parameter ? undefined : page) ??
     // A guide's figures read their own period, as the caption under each says.
     (onlyGuidePeriod(shownBlocks, page.filters.length > 0)
-      ? [guidePeriodWords(page.reference_date)]
+      ? [guidePeriodWords(page.days)]
       : undefined);
   // The page's period and comparison, then its dimension filters and currency,
   // in the words of its filter chips. A block's picture says them above it.
@@ -819,7 +855,9 @@ function PageBody({
     ...(dates ?? [
       `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
       filters.comparison === null
-        ? "No comparison"
+        ? filters.soFar === true
+          ? NOTHING_COMPLETE
+          : "No comparison"
         : `${sentence(filters.compare)}: ${dateWords(filters.comparison.start, filters.comparison.end)}`,
     ]),
     ...(whole ? wholeWords(filters, parameter) : narrowed),

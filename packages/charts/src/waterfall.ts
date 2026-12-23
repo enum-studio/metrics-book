@@ -28,7 +28,12 @@ export type WaterfallSpec = {
   completedDays: boolean;
   emptyStartZero: boolean;
 };
-export type WaterfallRanges = { range: Range; comparison: Range | null };
+export type WaterfallRanges = {
+  range: Range;
+  comparison: Range | null;
+  /** The complete days of `range` that the comparison is set against (`PageFilters.whole`). */
+  whole?: Range | undefined;
+};
 export type WaterfallRequest = {
   ref: WaterfallRef;
   part: string;
@@ -39,6 +44,8 @@ export type WaterfallRow = {
   label: string;
   current: Amount | null;
   comparison: Amount | null;
+  /** The value `comparison` is set against: `current`, or its complete days' (`WaterfallRanges.whole`). */
+  base: Amount | null;
   better: Better;
   withheld: boolean;
   missingComparison?: boolean;
@@ -122,31 +129,34 @@ const DAY = 86_400_000;
 const offset = (day: string, days: number) =>
   new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10);
 
-/** An inclusive page selection may include today. When requested, remove
- * unfinished days from both periods. A closed month retains its own length. */
+/**
+ * The days a waterfall reads: the page's, with today so far. With
+ * `completed_days` it draws the complete days alone, and nothing while the
+ * period has none.
+ */
 export function waterfallRanges(
   spec: WaterfallSpec,
-  filters: WaterfallRanges,
-  today = new Date().toISOString().slice(0, 10),
+  {
+    range,
+    comparison,
+    whole,
+    soFar,
+    through,
+  }: WaterfallRanges & {
+    soFar?: boolean | undefined;
+    through?: string | undefined;
+  },
 ): WaterfallRanges | null {
-  const { range } = filters;
-  const previous = spec.compare ? filters.comparison : null;
-  if (!spec.completedDays || range.end < today)
-    return { range, comparison: previous };
-  const end = offset(today, -1);
-  if (end < range.start) return null;
-  const skipped = (Date.parse(range.end) - Date.parse(end)) / DAY;
-  const previousEnd = previous && offset(previous.end, -skipped);
-  return {
-    range: { start: range.start, end },
-    comparison:
-      previous && previousEnd && previousEnd >= previous.start
-        ? { start: previous.start, end: previousEnd }
-        : null,
-  };
+  const previous = spec.compare ? comparison : null;
+  if (!spec.completedDays)
+    return { range, comparison: previous, ...(previous && whole && { whole }) };
+  if (soFar === true) return null;
+  const end =
+    through !== undefined && through < range.end ? through : range.end;
+  return { range: { start: range.start, end }, comparison: previous };
 }
 
-type Period = "current" | "comparison";
+type Period = "current" | "comparison" | "whole";
 const key = (period: Period, name: string) =>
   "waterfall:" + period + ":" + name;
 const movement = (index: number, term: number) =>
@@ -179,6 +189,7 @@ export function waterfallRequests(
   }
   append("current", ranges.range);
   if (ranges.comparison) append("comparison", ranges.comparison);
+  if (ranges.whole) append("whole", ranges.whole);
   return requests;
 }
 
@@ -266,12 +277,14 @@ export function waterfallRows(
   }
   const now = values("current");
   const prior = ranges.comparison ? values("comparison") : null;
+  const whole = ranges.whole ? values("whole") : now;
   const rows: WaterfallRow[] = [];
   function add(
     kind: WaterfallRow["kind"],
     name: string,
     current: Value,
     comparison: Value,
+    base: Value,
     better: Better,
   ) {
     rows.push({
@@ -279,13 +292,21 @@ export function waterfallRows(
       label: name,
       current: current ?? null,
       comparison: comparison ?? null,
+      base: base ?? null,
       better,
       ...(prior && comparison === null ? { missingComparison: true } : {}),
       withheld:
         current === undefined || (prior !== null && comparison === undefined),
     });
   }
-  add("opening", "Opening balance", now.opening, prior?.opening, "up");
+  add(
+    "opening",
+    "Opening balance",
+    now.opening,
+    prior?.opening,
+    whole.opening,
+    "up",
+  );
   spec.steps.forEach((step, index) => {
     const first = step.terms[0];
     if (first)
@@ -294,6 +315,7 @@ export function waterfallRows(
         step.label ?? label(first),
         now.steps[index],
         prior?.steps[index],
+        whole.steps[index],
         step.better,
       );
   });
@@ -302,9 +324,16 @@ export function waterfallRows(
     (!prior || prior.rest != null) &&
     (now.rest !== 0 || (prior?.rest ?? 0) !== 0)
   ) {
-    add("rest", spec.rest, now.rest, prior?.rest, "neither");
+    add("rest", spec.rest, now.rest, prior?.rest, whole.rest, "neither");
   }
-  add("closing", "Closing balance", now.closing, prior?.closing, "up");
+  add(
+    "closing",
+    "Closing balance",
+    now.closing,
+    prior?.closing,
+    whole.closing,
+    "up",
+  );
   return rows;
 }
 

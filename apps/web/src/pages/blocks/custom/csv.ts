@@ -1,3 +1,4 @@
+import type { PageFilters } from "../../filters";
 import { forbidden } from "../../../reports/host";
 import { csvText, statementCsv, tileCsv, trendCsv } from "../csv";
 
@@ -5,7 +6,12 @@ import { csvText, statementCsv, tileCsv, trendCsv } from "../csv";
 export type BlockFile = { href: string } | { text: string };
 
 /** A drawn block's file, from the answer its script draws; null where it has none. */
-export function drawnCsv(block: unknown, data: unknown): BlockFile | null {
+export function drawnCsv(
+  block: unknown,
+  data: unknown,
+  { whole, days }: Pick<PageFilters, "whole" | "days"> = {},
+): BlockFile | null {
+  const completeTo = whole?.end;
   // Each case reads what `customDataQuery` gave the script for that block,
   // which is what the block's own file is written from.
   switch (block) {
@@ -19,12 +25,23 @@ export function drawnCsv(block: unknown, data: unknown): BlockFile | null {
       return others.length === 0 ? held(only?.parts.cells) : null;
     }
     case "trend":
-      return { text: trendCsv(data as Parameters<typeof trendCsv>[0]) };
+      return {
+        text: trendCsv(data as Parameters<typeof trendCsv>[0], completeTo),
+      };
     case "kpi_tiles":
-      return { text: tileCsv(data as Parameters<typeof tileCsv>[0]) };
+      return {
+        text: tileCsv(
+          data as Parameters<typeof tileCsv>[0],
+          // A tile whose source is behind ends on a day of its own.
+          days?.late === undefined ? completeTo : undefined,
+        ),
+      };
     case "profit_and_loss":
       return {
-        text: statementCsv(data as Parameters<typeof statementCsv>[0]),
+        text: statementCsv(
+          data as Parameters<typeof statementCsv>[0],
+          completeTo,
+        ),
       };
     default:
       return null;

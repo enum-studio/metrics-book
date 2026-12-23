@@ -460,6 +460,10 @@
           "description": "The first day of the week.",
           "type": "string"
         },
+        "time_zone": {
+          "description": "The IANA time zone the project's days end in, such as Europe/Copenhagen. A change compares the complete days in it. Default UTC.",
+          "type": "string"
+        },
         "sign_in_line": {
           "description": "One line on the sign-in card.",
           "type": "string"

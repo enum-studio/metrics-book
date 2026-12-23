@@ -12,7 +12,7 @@ import {
   NOT_VISIBLE,
   NotVisible,
   PeriodCaption,
-  useGuideRanges,
+  guideRangesOf,
   useMetricFormat,
   wholeWords,
 } from "../guide/value";
@@ -23,8 +23,11 @@ import { metricRef, type BlockProps } from "../types";
 type Bridge = NonNullable<ReturnType<typeof useBridge>["data"]>;
 type Line = Extract<Bridge["lines"][number], { visible: true }>;
 
-function useBridge(ref: { dataset: string; metric: string }) {
-  return useQuery(bridgeQuery(ref, useGuideRanges()));
+function useBridge(
+  ref: { dataset: string; metric: string },
+  filters: BlockProps["filters"],
+) {
+  return useQuery(bridgeQuery(ref, guideRangesOf(filters, ref)));
 }
 
 /** Where each bar sits on a 0 to 100 track: from the running total, or from zero for the start and a subtotal. */
@@ -225,17 +228,25 @@ export default function BridgeBlock({
   const reference = metricRef(inputs.metric);
   if (reference === undefined)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
-  return <Loaded reference={reference} also={wholeWords(filters, parameter)} />;
+  return (
+    <Loaded
+      reference={reference}
+      filters={filters}
+      also={wholeWords(filters, parameter)}
+    />
+  );
 }
 
 function Loaded({
   reference,
+  filters,
   also,
 }: {
   reference: { dataset: string; metric: string };
+  filters: BlockProps["filters"];
   also: readonly string[];
 }) {
-  const bridge = useBridge(reference);
+  const bridge = useBridge(reference, filters);
   const brand = useQuery(brandQuery);
   if (isHidden(bridge.error)) return <NotVisible />;
   if (bridge.error !== null) return <BlockFailure error={bridge.error} />;

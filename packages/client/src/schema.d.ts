@@ -4349,6 +4349,7 @@ export interface components {
         | "pages.export_too_many"
         | "pages.choice_not_offered"
         | "pages.filter_needed"
+        | "pages.filter_takes_one"
         | "pages.filters_too_long"
         | "pages.grain_not_offered"
         | "pages.open_not_offered"
@@ -24925,6 +24926,22 @@ export interface operations {
               live_input_withheld?: true;
               transformed_at: string | null;
             };
+            days: {
+              /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+              late?: {
+                [key: string]: string;
+              };
+              /**
+               * Format: date
+               * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+               */
+              through: string;
+              /**
+               * Format: date
+               * @description The day it is in the project's time zone, brand.time_zone.
+               */
+              today: string;
+            };
             descriptions?: {
               dimensions: {
                 [key: string]: {
@@ -24972,6 +24989,8 @@ export interface operations {
               narrowed?: boolean;
               /** @enum {string} */
               needed?: "one" | "several";
+              /** @constant */
+              pick?: "one";
               /** @constant */
               show?: "always";
               under?: string;
@@ -25866,7 +25885,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}; a part whose metric is withheld from the reader, a policy tag masked for them denying every aggregate of it, carries withheld: true, and no query asks for that metric. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases, and withheld: the metric columns left out of its queries for this reader, each with its refusal. The final line is {done: true, queries, timings}, with unapplied when a figure does not follow the page: each {block, dataset, metric, field, kind, filter} names a metric that a filter with a value or the open entity (kind "filter"), the period ("period") or what the block groups by ("rows", which has no filter: every row repeats one total) does not reach. A metric withheld from the reader is not named. For a field the reader sees masked, field and filter are left out. A figure the api cannot decide is left out; mb check decides those. For a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
+      /** @description With "plan": true, returns the planned queries without running them. Otherwise streams NDJSON. A signed-in interactive read that defers KPI comparisons can begin with {deferred} containing their query inputs. Each completed part sends {block, part, answer} or {block, part, error}; a part whose metric is withheld from the reader, a policy tag masked for them denying every aggregate of it, carries withheld: true, and no query asks for that metric. For a signed-in reader, an alerts block sends {block, part: "alerts", alerts}, the rules as GET /api/v1/alerts answers them, or its refusal. With "inline_complete": true, a complete interactive browser result can have null result_id and next_cursor. For a signed-in browser read with "inline_complete": true, an answer within 4 MiB of rows arrives whole, unless its part needs a stored result (a drawn pivot): result.records holds every row, past page_size too, and next_cursor is null; its result_id names the stored result its CSV link reads, which can still be publishing (csv_status "pending"). A larger answer, or one the api has no room to hold, arrives as its first page with a cursor. A planned table answer can include table_layout with its dataset, key and field aliases, and withheld: the metric columns left out of its queries for this reader, each with its refusal. The final line is {done: true, queries, days, timings}, where days are those the periods end on, as in the answer of the page itself, with unapplied when a figure does not follow the page: each {block, dataset, metric, field, kind, filter} names a metric that a filter with a value or the open entity (kind "filter"), the period ("period") or what the block groups by ("rows", which has no filter: every row repeats one total) does not reach. A metric withheld from the reader is not named. For a field the reader sees masked, field and filter are left out. A figure the api cannot decide is left out; mb check decides those. For a signed-in caller it also carries timing: total_ms, warehouse_ms, overhead_ms, stages and critical_path. An anonymous read stops with an error line once its next line would pass the anonymous answer bytes. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -29932,6 +29951,22 @@ export interface operations {
         content: {
           "application/json": {
             csv: boolean;
+            days: {
+              /** @description The last complete day of each metric here with a source that is behind, by dataset.metric. */
+              late?: {
+                [key: string]: string;
+              };
+              /**
+               * Format: date
+               * @description The last complete day. A change ends on it, on both sides; the number itself runs to today.
+               */
+              through: string;
+              /**
+               * Format: date
+               * @description The day it is in the project's time zone, brand.time_zone.
+               */
+              today: string;
+            };
             exports: ("present" | "markdown" | "pdf" | "pptx" | "png")[];
             filters: {
               default?: components["schemas"]["__schema0"];
@@ -29940,6 +29975,8 @@ export interface operations {
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
               narrowed?: boolean;
+              /** @constant */
+              pick?: "one";
               under?: string;
             }[];
             groups: {

@@ -135,6 +135,7 @@ const inputsOf = ({ rows, columns }: (typeof TABLES)[number]) => ({
 });
 
 const SHELL: Shell = {
+  days: { today: "2026-11-24", through: "2026-11-23" },
   guides: [],
   guide_jobs: [],
   groups: [
@@ -160,6 +161,7 @@ const SHELL: Shell = {
   ui: { enabled: true, sections: { off: [] }, links: {} },
 };
 const PAGE: Page = {
+  days: { today: "2026-11-24", through: "2026-11-23" },
   path: PATH,
   title: "Harbour Baths",
   family: null,
