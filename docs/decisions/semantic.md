@@ -742,11 +742,14 @@ two-way join from targets to dates, anfra lists the days from any rows that
 connect dates and countries. The query around the metric belongs to its list
 too: anfra lists the pairs of a month and a country together. So such a metric
 says "no effect" only of a query's one filter outside the list, without a
-breakdown or a row rule outside it. A page's notes leave these metrics out,
-since its blocks split figures in many ways. For a metric that lists nothing, a
-filter can still pick which rows of the breakdown are shown; each number stays
-the same, so "no effect" holds. A one-to-one join carries a filter both ways,
-whatever direction is written.
+breakdown or a row rule outside it. A page never says that a filter misses such
+a metric, since its blocks split figures in many ways; it still names a filter
+that only picks days. For a metric that lists nothing, a filter can still pick
+which rows of the breakdown are shown; each number stays the same, so "no
+effect" holds. Not so for a rank, a running total or a share: a function the
+rule does not know may work a number out from the answer's other rows. Beside
+any breakdown, and on a page, such a metric says nothing. A one-to-one join
+carries a filter both ways, whatever direction is written.
 
 The rule never sees the query's literal, so it needs no special case for another
 value or an `or`. It executes no SQL, compares no numbers and reads no
