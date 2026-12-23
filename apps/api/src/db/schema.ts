@@ -3448,7 +3448,7 @@ export const actionSend = pgTable(
     releasedUntil: timestamp("released_until", { withTimezone: true }),
     /** What the person was assigned when they pressed, for action_send_take. */
     requestedAttributes: jsonb("requested_attributes"),
-    /** What the row said the numbers count when they pressed, for the release. */
+    /** What each number the policy decided on counted at the press, by field. */
     decidedUnits: jsonb("decided_units"),
   },
   (t) => [

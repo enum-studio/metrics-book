@@ -71,6 +71,8 @@ const nameOf = (subject: string) => subject.slice(subject.indexOf(".") + 1);
  * What Cerbos leaves open of the question. The plan is read, and then the
  * reading is put to Cerbos as a press: at the limits it must say yes, and one
  * step past each it must say no. A reading that fails either states nothing.
+ * Where other rules apply, the no at the limits may be theirs, so there only the
+ * no past each is proven.
  */
 export async function limitsOf(
   authorizer: Authorizer,
@@ -141,7 +143,6 @@ export async function limitsOf(
     ({ subject, op }) => subject.startsWith("fields.") && /[<>]/u.test(op),
   );
   const [at, ...past] = await Promise.all([press(), ...bounds.map(press)]);
-  // Where other rules apply, a no at the limits may be theirs.
   if ((!at.allowed && !reading.more) || past.some(({ allowed }) => allowed))
     return UNREAD;
 
@@ -202,7 +203,7 @@ function sentence(
 export function limitsAnswer(
   action: CatalogAction,
   { allowed, limits, more }: PlanReading,
-  /** What the named row says its numbers count; null without one. */
+  /** What each number counts on the named row, by field; null without one. */
   units: Readonly<Record<string, string>> | null,
   onRow: boolean,
 ): ActionLimits {
@@ -213,7 +214,7 @@ export function limitsAnswer(
     const declared = field?.unit;
     const column = typeof declared === "object" ? declared.column : null;
     const unit =
-      typeof declared === "object" ? units?.[declared.column] : declared;
+      typeof declared === "object" ? units?.[nameOf(subject)] : declared;
     return { counts: field?.type === "number", column, unit: unit ?? null };
   };
   const shown = limits.map(({ subject, op, value }): ShownLimit => {

@@ -31,7 +31,7 @@ type Wanted = {
   action_entity: string | null;
   entity_key: string | null;
   fields: Record<string, unknown>;
-  /** What the row said its numbers count at the press, by column. */
+  /** What each number the policy decided on counted at the press, by field. */
   units: Record<string, string> | null;
   requested_by: string;
   requested_by_kind: "person" | "service_account";
@@ -131,7 +131,8 @@ export function createActionReleases(deps: ActionReleaseDeps) {
         ...(send.entity_key !== null && { entity_key: send.entity_key }),
       },
     );
-    // The policy may allow 1,000 of either currency, but the person pressed for one.
+    // The policy may allow 1,000 of either currency, but the person pressed for
+    // one. The row may say another now, and so may an action deployed since.
     const changed =
       may.refused === undefined &&
       !isDeepStrictEqual(may.units ?? {}, send.units ?? {});

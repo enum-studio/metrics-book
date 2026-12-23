@@ -1,4 +1,4 @@
--- Reverses 0159. The earlier api does not compare units, so a send whose row says one
+-- Reverses 0159. The earlier api does not compare units, so a send that keeps one
 -- ends here: it must not leave in another currency than was pressed for.
 UPDATE public.action_send SET status='failed',reason='access_changed',finished_at=clock_timestamp()
   WHERE status='pending' AND decided_units IS NOT NULL AND decided_units<>'{}';

@@ -290,14 +290,18 @@ admin rights. `GET /api/v1/actions/{name}` gives what it says, for a row too wit
 A number is stated only where it can be read exactly: a plain comparison that must hold, or the
 loosest of upper bounds on one field alone. A field that also stands in a `not`, a function or
 an `or` with a column gets none, and the answer says "more rules apply". Before a number is given,
-Cerbos is asked for a yes at it and a no one step past it. Where nothing could pass, that is said before
+Cerbos is asked for a yes at it and a no one step past it. Where more rules apply, a no at the
+number may be theirs, so there only the no past it is proven. What a policy makes of a record
+action may hang on whether the press creates, changes or hides (`does`). That is not known yet, so
+a policy that reads it gives no number. Where nothing could pass, that is said before
 anything is typed. It is a help and never the decision: `submit` is asked with the real values
 each time.
 
 **A number has a unit.** A `number` under `decide_on` says `unit:`, a word of a metric's `unit:`
 tag, a currency, or `{column: currency_code}` where each row says it. 1,000 is then 1,000 of
 each, and a total counts each on its own. The unit is read from the row and never typed. A row
-without one refuses, and a send whose row says another by the release is not sent.
+without one refuses. A send whose number counts something else by the release, because its row or
+a deployed action says so, is not sent.
 
 **Beyond the limit: pass it on.** Instead of a dead end, the person can hand the prepared
 action to somebody who may do it. That person sees exactly what will happen and presses, under

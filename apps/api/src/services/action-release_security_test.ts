@@ -120,6 +120,21 @@ const actions: CatalogAction[] = [
   },
   {
     ...deal,
+    name: "tab_deal",
+    policy: "credit",
+    decide_on: { fields: ["amount"], row: ["deals.currency"] },
+    fields: [
+      {
+        name: "amount",
+        type: "number",
+        required: true,
+        unit: { column: "currency" },
+      },
+    ],
+    target: { connection: "crm", operation: "refund" },
+  },
+  {
+    ...deal,
     name: "own_deal",
     policy: "own",
     decide_on: { row: ["deals.owner"] },
@@ -1279,10 +1294,14 @@ it("lets the api neither skip the flag nor lower it with a repeat", async () => 
   await expect(
     pool.query(`select public.action_send_enqueue(${arguments20})`, given),
   ).rejects.toMatchObject({ code: "42501" });
+  // Nor may it leave out what the numbers count.
+  await expect(
+    pool.query(`select public.action_send_enqueue(${arguments20},true)`, given),
+  ).rejects.toMatchObject({ code: "42501" });
   const flags = async (flag: string) =>
     (
       await pool.query<{ id: string }>(
-        `select public.action_send_enqueue(${arguments20},${flag}) as id`,
+        `select public.action_send_enqueue(${arguments20},${flag},'{}') as id`,
         given,
       )
     ).rows[0]?.id;
@@ -1520,6 +1539,53 @@ describe("the limits shown", () => {
     expect((await run(cookie, "pay_deal", pay(1))).status).toBe(403);
   });
 
+  it("name nothing certain on a row whose unit is no text, as a press on it is refused", async () => {
+    const cookie = await holding({ refund_limit: 1000 });
+    types = { currency: "number" };
+    rows = [{ deal: "d1", currency: "12" }];
+    expect(await limits(cookie, "tab_deal", ON_ROW)).toMatchObject({
+      allowed: true,
+      more_rules: true,
+      limits: [],
+      fields: [],
+    });
+    expect((await run(cookie, "tab_deal", refund(1))).status).toBe(403);
+    expect((await decisions("run"))[0]).toMatchObject({
+      reason: "unit_missing",
+    });
+    types = {};
+    rows = [{ deal: "d1", currency: "EUR" }];
+    expect(await limits(cookie, "tab_deal", ON_ROW)).toMatchObject({
+      more_rules: false,
+      limits: [{ op: "<=", value: 1000, unit: "EUR" }],
+    });
+  });
+
+  it("say that a value must be one of their own, and that nobody without one may", async () => {
+    const make = (cookie: string) =>
+      run(cookie, "make_deal", {
+        fields: { market: "DK" },
+        press_id: randomUUID(),
+      });
+    const given = await person(["DK"]);
+    expect(await limits(given, "make_deal")).toMatchObject({
+      allowed: true,
+      more_rules: true,
+      limits: [],
+      text: "more rules apply",
+    });
+    await queued(await make(given));
+    for (const attributes of [{}, { markets: [] }]) {
+      const none = await holding(attributes);
+      expect(await limits(none, "make_deal")).toMatchObject({
+        allowed: false,
+        more_rules: false,
+        text: "You cannot run make_deal.",
+      });
+      expect((await make(none)).status).toBe(403);
+    }
+  });
+
   it("read the row as the caller, and put the names on record without a value", async () => {
     const cookie = await person();
     const { id } = await body(
@@ -1565,9 +1631,12 @@ describe("the limits shown", () => {
       gitSha: "test",
       actionService: service,
     });
-    const withheld = await ask(cookie, "refund_deal", "", unqueryable);
-    expect(withheld.status).toBe(404);
-    expect(await body(withheld)).toEqual(said);
+    // A metric it does not take is refused only to who may see the action.
+    for (const query of ["", "?metric=revenue"]) {
+      const withheld = await ask(cookie, "refund_deal", query, unqueryable);
+      expect(withheld.status).toBe(404);
+      expect(await body(withheld)).toEqual(said);
+    }
     rows = [];
     const gone = await ask(cookie, "refund_deal", ON_ROW);
     expect(gone.status).toBe(404);
@@ -1577,6 +1646,7 @@ describe("the limits shown", () => {
     expect((await decisions("limits")).map(({ reason }) => reason)).toEqual([
       "action_not_found",
       "run_not_allowed",
+      "dataset_not_queryable",
       "dataset_not_queryable",
       "row_not_queryable",
     ]);
@@ -1631,7 +1701,7 @@ describe("the limits shown", () => {
         "select decided_units from action_send where id=$1",
         [id],
       );
-      expect(sent).toEqual([{ decided_units: { currency: "EUR" } }]);
+      expect(sent).toEqual([{ decided_units: { amount: "EUR" } }]);
       // A row that says none takes no press, whatever was typed.
       rows = [{ ...paid, currency: null }];
       const refused = await run(
@@ -1688,4 +1758,58 @@ describe("the limits shown", () => {
       });
     });
   });
+
+  it.each([
+    ["DKK", ["refused"]],
+    [undefined, ["refused"]],
+    ["EUR", ["released"]],
+  ])(
+    "a fixed unit that a deployment made %s by the release: %j",
+    async (unit, outcome) => {
+      const counting = (by: string | undefined) =>
+        serve(
+          authorizer,
+          actions.map((each) =>
+            each.name === "refund_deal"
+              ? {
+                  ...each,
+                  fields: each.fields.map((field) =>
+                    field.name === "amount" && by !== undefined
+                      ? { ...field, unit: by }
+                      : field,
+                  ),
+                }
+              : each,
+          ),
+        );
+      const pressed = createApp({
+        pool,
+        auth: built.auth,
+        logger,
+        gitSha: "test",
+        actionService: counting("EUR").service,
+      });
+      const id = await queued(
+        await from(pressed, "/api/v1/actions/refund_deal", {
+          method: "POST",
+          headers: {
+            origin: BASE,
+            cookie: await person(),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(refund()),
+        }),
+      );
+      const { rows: kept } = await migrator.query(
+        "select decided_units from action_send where id=$1",
+        [id],
+      );
+      expect(kept).toEqual([{ decided_units: { amount: "EUR" } }]);
+      expect(await next()).toBeUndefined();
+      expect(await counting(unit).releases.drain()).toEqual(outcome);
+      expect((await decisions())[0]).toMatchObject({
+        reason: outcome[0] === "refused" ? "unit_changed" : null,
+      });
+    },
+  );
 });

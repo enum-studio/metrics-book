@@ -30,8 +30,6 @@ export const UNREAD: PlanReading = { allowed: true, limits: [], more: true };
 /** Every name a whole subject has in a plan, and nothing shorter or longer. */
 const SUBJECT =
   /^(?:request\.resource|R)\.attr\.((?:fields|row)\.[A-Za-z_]\w*)$/u;
-/** The person is known, so what is left of them says nothing of a subject. */
-const PERSON = /^(?:request\.principal|P)\./u;
 
 const COMPARISONS = {
   lt: "<",
@@ -147,6 +145,10 @@ function names(node: PlanExpressionOperand): string[] {
  * others. A number is worse too high than missing, so a subject that appears
  * anywhere this does not read (an `or` with a column, a `not`, a function) has
  * no limit here at all, even where a plain comparison bounds it too.
+ *
+ * Any other name left open says nothing of any subject. A value of the person
+ * is known unless they lack it, and then no press passes. What a write to a
+ * record does (`does`) may choose between two limits.
  */
 export function readPlan(plan: Plan): PlanReading {
   if (plan.kind === "denied") return DENIED;
@@ -164,14 +166,9 @@ export function readPlan(plan: Plan): PlanReading {
       unread.push(...names(node));
     }
   }
-  const hidden = new Set<string>();
-  for (const name of unread) {
-    const subject = SUBJECT.exec(name)?.[1];
-    if (subject !== undefined) hidden.add(subject);
-    // All the fields at once, or a name of an unknown kind: it may be any.
-    else if (!PERSON.test(name)) return UNREAD;
-  }
-  const limits = tightest(read.filter(({ subject }) => !hidden.has(subject)));
+  const hidden = new Set(unread.map((name) => SUBJECT.exec(name)?.[1]));
+  if (hidden.has(undefined)) return UNREAD;
+  const limits = settled(read.filter(({ subject }) => !hidden.has(subject)));
   return limits === null ? DENIED : { allowed: true, limits, more };
 }
 
@@ -179,27 +176,74 @@ const sameSide = (a: PlainLimit, b: PlainLimit) =>
   a.subject === b.subject &&
   ((isUpper(a) && isUpper(b)) || (isLower(a) && isLower(b)));
 
-/** Of the bounds of one subject in one direction the tightest; null where no value is left. */
-function tightest(all: readonly PlainLimit[]): PlainLimit[] | null {
-  const limits: PlainLimit[] = [];
-  for (const limit of all) {
-    const at = limits.findIndex((each) => sameSide(each, limit));
-    const before = limits[at];
-    if (before === undefined) limits.push(limit);
-    else if (tighter(limit, before)) limits[at] = limit;
+/** Whether one value passes one limit, as Cerbos compares them. */
+function passes(value: PlainLimit["value"], limit: PlainLimit): boolean {
+  if (Array.isArray(value)) return value.every((each) => passes(each, limit));
+  const { op, value: held } = limit;
+  if (Array.isArray(held)) return held.includes(value);
+  if (op === "==") return value === held;
+  if (op === "!=") return value !== held;
+  if (typeof value !== "number" || typeof held !== "number") return false;
+  if (value === held) return op.endsWith("=");
+  return isUpper(limit) ? value < held : value > held;
+}
+
+/** What is left of all the limits of one subject; null where no value is. */
+function settledOne(own: readonly PlainLimit[]): PlainLimit[] | null {
+  const listed = own.find(({ op }) => op === "==" || op === "in");
+  if (listed !== undefined) {
+    // The values themselves say it all, so no bound stands beside them.
+    const { subject } = listed;
+    const values = new Set(
+      [listed.value]
+        .flat()
+        .filter((value) => own.every((limit) => passes(value, limit))),
+    );
+    const [first] = values;
+    if (first === undefined) return null;
+    return own.some(({ op }) => op === "==")
+      ? [{ subject, op: "==", value: first }]
+      : [{ subject, op: "in", value: [...values] }];
   }
-  const nothingFits = limits.some((limit) => {
-    if (Array.isArray(limit.value)) return limit.value.length === 0;
-    const least = limits.find(
-      (each) => each.subject === limit.subject && isLower(each),
-    );
-    if (!isUpper(limit) || least === undefined) return false;
-    return (
-      least.value > limit.value ||
-      (least.value === limit.value && !(limit.op === "<=" && least.op === ">="))
-    );
-  });
-  return nothingFits ? null : limits;
+  const tightest: PlainLimit[] = [];
+  for (const limit of own) {
+    if (limit.op === "!=") continue;
+    const at = tightest.findIndex((each) => sameSide(each, limit));
+    const before = tightest[at];
+    if (before === undefined) tightest.push(limit);
+    else if (tighter(limit, before)) tightest[at] = limit;
+  }
+  const not = own.filter(({ op }) => op === "!=");
+  // At most 1,000 and not 1,000 is under 1,000.
+  const bounds = tightest.map((limit) =>
+    not.every((each) => each.value !== limit.value)
+      ? limit
+      : { ...limit, op: isUpper(limit) ? ("<" as const) : (">" as const) },
+  );
+  const most = bounds.find(isUpper);
+  const least = bounds.find(isLower);
+  if (
+    most !== undefined &&
+    least !== undefined &&
+    (least.value > most.value ||
+      (least.value === most.value && !(most.op === "<=" && least.op === ">=")))
+  )
+    return null;
+  return [
+    ...bounds,
+    ...not.filter(({ value }) => bounds.every((each) => passes(value, each))),
+  ];
+}
+
+/** What is left of limits that must all hold; null where no value is left. */
+function settled(all: readonly PlainLimit[]): PlainLimit[] | null {
+  const limits: PlainLimit[] = [];
+  for (const subject of new Set(all.map((each) => each.subject))) {
+    const own = settledOne(all.filter((each) => each.subject === subject));
+    if (own === null) return null;
+    limits.push(...own);
+  }
+  return limits;
 }
 
 /**
@@ -224,7 +268,7 @@ export function withOwnBounds(
         ]
       : [],
   );
-  const held = tightest([...reading.limits, ...bounds]);
+  const held = settled([...reading.limits, ...bounds]);
   if (held === null) return DENIED;
   return {
     ...reading,

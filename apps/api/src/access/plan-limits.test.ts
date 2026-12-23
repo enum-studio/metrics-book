@@ -61,13 +61,7 @@ it("reads plain comparisons that must all hold", () => {
         known(true),
       ),
     ),
-  ).toEqual(
-    said(
-      limit("<", 1000),
-      limit("in", ["DK", "SE"], "row.country"),
-      limit("==", "DK", "row.country"),
-    ),
-  );
+  ).toEqual(said(limit("<", 1000), limit("==", "DK", "row.country")));
   expect(
     read(call("in", country, call("list", known("DK"), known("SE")))),
   ).toEqual(said(limit("in", ["DK", "SE"], "row.country")));
@@ -106,6 +100,47 @@ it("states the tightest of bounds that must all hold", () => {
   ).toEqual(said(limit(">", 1), limit("<=", 9)));
 });
 
+const listed = (...values: number[]) => call("in", amount, known(values));
+it("states only the listed values that every other limit lets through", () => {
+  expect(read(call("and", most(1000), listed(50, 100)))).toEqual(
+    said(limit("in", [50, 100])),
+  );
+  expect(
+    read(
+      call(
+        "and",
+        listed(5, 50, 100, 1000, 2000),
+        call("lt", amount, known(1000)),
+        call("gt", amount, known(5)),
+        call("ne", amount, known(50)),
+      ),
+    ),
+  ).toEqual(said(limit("in", [100])));
+  expect(
+    read(call("and", listed(50, 100), call("eq", amount, known(50)))),
+  ).toEqual(said(limit("==", 50)));
+  for (const rest of [
+    listed(2000, 3000),
+    call("eq", amount, known(2000)),
+    call("and", listed(1, 2), listed(3)),
+    call("and", call("eq", amount, known(1)), call("eq", amount, known(2))),
+  ])
+    expect(read(call("and", most(1000), rest))).toMatchObject({
+      allowed: false,
+      limits: [],
+    });
+});
+
+it("states no bound at a value that is ruled out", () => {
+  const not = (value: number) => call("ne", amount, known(value));
+  expect(read(call("and", most(1000), not(1000)))).toEqual(
+    said(limit("<", 1000)),
+  );
+  expect(read(call("and", most(1000), not(7), not(2000)))).toEqual(
+    said(limit("<=", 1000), limit("!=", 7)),
+  );
+});
+
 it("states the loosest of an `or` of upper bounds on one field alone", () => {
   const under = call("lt", amount, known(1000));
   expect(read(call("or", most(200), most(1000), most(500)))).toEqual(
@@ -134,6 +169,18 @@ it.each<[string, Wire]>([
   [
     "a value of the person that is not there",
     call("le", amount, { variable: "request.principal.attr.refund_limit" }),
+  ],
+  [
+    "a choice by what a write to a record does",
+    call(
+      "or",
+      call(
+        "and",
+        call("eq", { variable: "request.resource.attr.does" }, known("update")),
+        most(200),
+      ),
+      most(1000),
+    ),
   ],
   [
     "all the fields",
@@ -171,6 +218,27 @@ it("keeps what is certain beside a rule about something else", () => {
   ).toEqual({ allowed: true, limits: [limit("<=", 1000)], more: true });
 });
 
+it.each<[string, Wire]>([
+  [
+    "a value the person lacks",
+    call("in", country, { variable: "request.principal.attr.markets" }),
+  ],
+  [
+    "a value the person lacks, by its short name",
+    call("eq", { variable: "P.attr.team" }, known("north")),
+  ],
+  [
+    "what a write to a record does",
+    call("eq", { variable: "request.resource.attr.does" }, known("update")),
+  ],
+])("states no number for anything beside a rule on %s", (_, other) => {
+  for (const order of [
+    [most(1000), other],
+    [other, most(1000)],
+  ])
+    expect(read(call("and", ...order))).toEqual(none);
+});
+
 it("says that nothing passes, and never that everything does", () => {
   expect(readPlan({ kind: "denied" })).toEqual({
     allowed: false,
@@ -200,6 +268,13 @@ it("holds a limit to the field's own bounds", () => {
   expect(
     withOwnBounds(read(danish), new Map([["fields.amount", { max: 5 }]])),
   ).toEqual(said(limit("==", "DK", "row.country")));
+  const to500 = (wire: Wire) =>
+    withOwnBounds(read(wire), new Map([["fields.amount", { max: 500 }]]));
+  expect(to500(listed(100, 1000))).toEqual(said(limit("in", [100])));
+  expect(to500(call("eq", amount, known(1000)))).toMatchObject({
+    allowed: false,
+    limits: [],
+  });
 });
 
 it("finds a value that passes, and the next number past one", () => {

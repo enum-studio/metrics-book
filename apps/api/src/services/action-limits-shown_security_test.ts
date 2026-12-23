@@ -61,6 +61,18 @@ const POLICIES: Record<string, Rule[]> = {
     { when: [`${AMOUNT} > 500.0`], effect: "DENY" },
   ],
   never: [{ when: ['"nobody" in P.roles', `${AMOUNT} <= 1000.0`] }],
+  listed: [
+    { when: [`${AMOUNT} <= 1000.0`, `${AMOUNT} in [50.0, 100.0, 2000.0]`] },
+  ],
+  exactly: [{ when: [`${AMOUNT} == 1000.0`] }],
+  lacking: [
+    { when: [`${AMOUNT} <= 1000.0`, "R.attr.row.team == P.attr.team"] },
+  ],
+  by_kind: [
+    { when: ['R.attr.does == "update"', `${AMOUNT} <= 200.0`] },
+    { when: ['R.attr.does == "create"', `${AMOUNT} <= 1000.0`] },
+  ],
+  update_only: [{ when: ['R.attr.does == "update"', `${AMOUNT} <= 200.0`] }],
 };
 const policy = (version: string, rules: Rule[]) => `
 apiVersion: api.cerbos.dev/v1
@@ -110,6 +122,7 @@ const COLUMNS: Record<string, string[]> = {
   per_row: ["country"],
   of_row: ["total"],
   markets: ["country"],
+  lacking: ["team"],
 };
 const action = (name: string): CatalogAction => ({
   name: "refund",
@@ -259,7 +272,7 @@ describe("no number is stated", () => {
     expect(answer.text).toContain("more rules apply");
   });
 
-  it.each(["own_number", "two_numbers", "markets"])(
+  it.each(["own_number", "two_numbers", "markets", "lacking"])(
     "%s, to somebody without the value it needs",
     async (name) => {
       const answer = await limits(name);
@@ -298,6 +311,83 @@ describe("no number is stated", () => {
       text: "You may run refund.",
     });
     expect(await submit("lead_free", LEAD, {}, 1e12)).toBe(true);
+  });
+});
+
+describe("the field's own bounds", () => {
+  const held = (name: string, own: { min?: number; max?: number }) => {
+    const bounded: CatalogAction = {
+      ...action(name),
+      fields: [{ name: "amount", type: "number", unit: "EUR", ...own }],
+    };
+    return limitsOf(authorizer, bounded, question(name, {}, {}), {
+      rowKnown: false,
+      rowMissing: false,
+    });
+  };
+  const subject = "fields.amount";
+  it("hold the number that is stated, and leave nothing where none fits", async () => {
+    expect(await held("at_most", { min: 1, max: 500 })).toEqual({
+      allowed: true,
+      limits: [{ subject, op: "<=", value: 500 }],
+      more: false,
+    });
+    expect(await held("at_most", { min: 1001 })).toMatchObject({
+      allowed: false,
+    });
+  });
+  it("hold a list and a fixed value, beside the policy's own bound", async () => {
+    expect(await held("listed", {})).toMatchObject({
+      limits: [{ subject, op: "in", value: [50, 100] }],
+    });
+    expect(await held("listed", { max: 60 })).toMatchObject({
+      limits: [{ subject, op: "in", value: [50] }],
+    });
+    expect(await held("exactly", {})).toMatchObject({
+      limits: [{ subject, op: "==", value: 1000 }],
+    });
+    expect(await held("exactly", { max: 500 })).toMatchObject({
+      allowed: false,
+      limits: [],
+    });
+  });
+});
+
+describe("an action on a record", () => {
+  const shown = (name: string, target: CatalogAction["target"]) => {
+    const of = { ...action(name), target };
+    return limitsOf(
+      authorizer,
+      of,
+      submitQuestion(
+        of,
+        name,
+        "records" in target ? "create" : "update",
+        { id: "u1", kind: "person", roles: ["support"], attributes: {} },
+        { email: null, via: "browser", asked_via: "browser" },
+        {},
+        {},
+      ),
+      { rowKnown: false, rowMissing: false },
+    );
+  };
+  it("gets no number, and no refusal, from a policy that asks what it does", async () => {
+    for (const name of ["by_kind", "update_only"])
+      expect(await shown(name, { records: "adjustment" })).toEqual({
+        allowed: true,
+        limits: [],
+        more: true,
+      });
+    // One on a connection always does the same.
+    expect(
+      await shown("by_kind", { connection: "shop", operation: "refund" }),
+    ).toMatchObject({ limits: [{ op: "<=", value: 200 }], more: false });
+  });
+  it("gets the number of a policy that does not", async () => {
+    expect(await shown("at_most", { records: "adjustment" })).toMatchObject({
+      limits: [{ op: "<=", value: 1000 }],
+      more: false,
+    });
   });
 });
 
@@ -351,7 +441,7 @@ describe("the answer in words", () => {
     expect(said("count", null).text).toBe(
       `amount under 1,234.5 (count); ${LIST}`,
     );
-    expect(said({ column: "currency" }, { currency: "SEK" }).text).toBe(
+    expect(said({ column: "currency" }, { amount: "SEK" }).text).toBe(
       `amount under 1,234.5 SEK; ${LIST}`,
     );
   });

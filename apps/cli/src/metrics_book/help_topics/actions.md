@@ -244,8 +244,8 @@ With a unit from the row, **a limit of 1,000 means 1,000 of each**: 1,000 EUR on
 ```
 
 The unit is read from the row, never from what is typed. The policy meets it trimmed and in
-capitals. A row that says none refuses the press. A send that waits ends when its row says
-another unit by then. `mb check` warns when one of the action's roles may write the column
+capitals. A row that says none refuses the press. A send that waits ends when its row, or the
+action as it is deployed by then, says another unit. `mb check` warns when one of the action's roles may write the column
 through a record (`actions.unit_editable`): it finds a field of the same name in a record type
 on the same model.
 
@@ -353,6 +353,10 @@ and the question are audited.
 - **With a row** (`--entity-key`) its columns are part of the question: 1,000 on a Danish order,
   200 on another. Without one, a rule that depends on the row gives no number, and a unit that the
   row says leaves the number out. A column that is empty or masked for you gives none either.
+- **A field with `within`** always gives `more_rules: true`, and `allowed: false` where you were given
+  no such value.
+- **An action on a record** creates, changes or hides, as each press says. A policy that reads
+  `R.attr.does` gives no number here.
 - An action on a metric, such as a budget, takes `--metric`.
 
 A whole example, a refund with a limit, is at

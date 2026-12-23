@@ -79,9 +79,9 @@ function rowAsRead(
 }
 
 /**
- * What each column of units says on this row: never something typed. Null where
- * one of them is empty, masked or no text, since a number would then count
- * nothing.
+ * What each number the policy decides on counts, by field: the unit the action
+ * says, or the one its row says, and never something typed. Null where a column
+ * of units is empty, masked or no text, since a number would then count nothing.
  */
 export function unitsOf(
   action: CatalogAction,
@@ -89,10 +89,13 @@ export function unitsOf(
 ): Record<string, string> | null {
   const read = rowAsRead(action, row);
   const units: Record<string, string> = {};
-  for (const column of unitColumns(action)) {
-    const unit = read[column];
+  for (const field of action.fields) {
+    if (field.unit === undefined) continue;
+    const unit =
+      typeof field.unit === "string" ? field.unit : read[field.unit.column];
     if (typeof unit !== "string") return null;
-    units[column] = unit;
+    if (action.decide_on?.fields?.includes(field.name) === true)
+      units[field.name] = unit;
   }
   return units;
 }
@@ -167,11 +170,13 @@ export function submitQuestion(
 
 /**
  * The same question before anything is typed: the fields stay open, and so does
- * the row until one is in hand (`Authorizer.plan`).
+ * the row until one is in hand (`Authorizer.plan`). What a write to a record
+ * does is open too: only the request says whether it creates, changes or hides.
  */
 export function openQuestion(question: Question, rowKnown: boolean): Question {
   const { row, ...known } = question.resource.attr;
   delete known.fields;
+  if (known.target_kind === "records") delete known.does;
   if (rowKnown && row !== undefined) known.row = row;
   return { ...question, resource: { ...question.resource, attr: known } };
 }

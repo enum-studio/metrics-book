@@ -843,7 +843,12 @@ export function createActionService({
     const audited = (
       decision: "allow" | "deny",
       status: string,
-      more: { reason?: string; dataset?: string; submitted?: Submitted } = {},
+      more: {
+        reason?: string;
+        dataset?: string;
+        masking?: MaskingAudit;
+        submitted?: Submitted;
+      } = {},
     ) =>
       record(principal, requestId, action?.name ?? invalidName(name), {
         action: "limits",
@@ -890,24 +895,39 @@ export function createActionService({
     const ran = await decision
       .mayRun(principal, action, declared, { metric: target.metric })
       .catch(async (cause: unknown) => {
+        // As a press answers it: a value that no lookup takes, such as a metric
+        // with a NUL, must not tell that the action is there.
+        if (cause instanceof Undecided && cause.stage === "datasets") {
+          logger.error("Action dataset lookup failed", {
+            request_id: requestId,
+            error: errorName(cause),
+          });
+          throw await missing("dataset_catalog_unavailable");
+        }
         throw await undecided(cause);
       });
     const [dataset] = ran.datasets;
+    let masking: MaskingAudit | undefined;
     const refuse = async (error: ServiceError) => {
       await audited("deny", error.code, {
         reason: error.code,
         ...(dataset !== undefined && { dataset }),
+        ...(masking && { masking }),
       });
       return error;
     };
     const attached = declared?.attach !== undefined;
-    if (ran.run && (target.metric !== undefined) !== attached)
-      throw await refuse(limitsTarget(action, "metric", attached));
+    // Without its metric there is no dataset to decide on, so whoever may run
+    // the action is told, as a press tells them of a metric written wrongly.
+    if (ran.run && attached && target.metric === undefined)
+      throw await refuse(limitsTarget(action, "metric", true));
     if (!ran.all)
       throw await missing(
         ran.run ? "dataset_not_queryable" : "run_not_allowed",
         dataset,
       );
+    if (!attached && target.metric !== undefined)
+      throw await refuse(limitsTarget(action, "metric", false));
     // A press of a target whose value is withheld from them answers so too.
     if (declared !== undefined && holdsTargets(declared))
       try {
@@ -916,7 +936,9 @@ export function createActionService({
           declared,
           { metric: target.metric },
           targetAccess,
-          () => undefined,
+          (decided) => {
+            masking = decided;
+          },
         );
       } catch (cause) {
         throw cause instanceof ServiceError
@@ -942,6 +964,7 @@ export function createActionService({
     if (most === null) throw await missing("row_not_queryable", dataset);
     await audited("allow", most.answer.allowed ? "accepted" : "never_allowed", {
       ...(dataset !== undefined && { dataset }),
+      ...(masking && { masking }),
       ...(most.submitted && { submitted: most.submitted }),
     });
     return most.answer;

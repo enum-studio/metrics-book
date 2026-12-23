@@ -17,7 +17,7 @@ import {
   type CatalogAction,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
-import { NO_LIMIT } from "../access/plan-limits.js";
+import { DENIED, NO_LIMIT, type PlanReading } from "../access/plan-limits.js";
 import { assignedTexts, type Principal } from "../access/principal.js";
 import {
   actionKeyDimension,
@@ -132,6 +132,25 @@ function outsideWithin(
     );
   }
   return null;
+}
+
+/**
+ * The reading with what `within` adds. A press is refused to somebody who was
+ * given no such value, and to anyone who types another than their own.
+ */
+function heldWithin(
+  principal: Principal,
+  action: CatalogAction,
+  reading: PlanReading,
+): PlanReading {
+  if ("records" in action.target || !reading.allowed) return reading;
+  const names = action.fields.flatMap(({ within }) => within ?? []);
+  if (names.length === 0) return reading;
+  return names.every(
+    (name) => assignedTexts(principal.attributes, name).length > 0,
+  )
+    ? { ...reading, more: true }
+    : DENIED;
 }
 
 /** What the action's own policy decides on, by name. */
@@ -344,7 +363,7 @@ export function createActionDecision({
           refused?: undefined;
           keyDimension: string | null;
           submitted?: Submitted;
-          /** What the row says its numbers count, by column. */
+          /** What each number the policy decided on counts, by field. */
           units?: Record<string, string>;
         }
     > {
@@ -426,7 +445,14 @@ export function createActionDecision({
       if (seen === false) return null;
       const { policy } = action;
       if (policy === undefined)
-        return { answer: limitsAnswer(action, NO_LIMIT, null, named) };
+        return {
+          answer: limitsAnswer(
+            action,
+            heldWithin(principal, action, NO_LIMIT),
+            null,
+            named,
+          ),
+        };
       try {
         const columns = action.decide_on?.row ?? [];
         const row = named
@@ -450,10 +476,14 @@ export function createActionDecision({
           row,
         );
         // An empty column and a masked one look the same, and a rule about
-        // either says no. So nothing is said of a row that misses one.
+        // either says no. So nothing is said of a row that misses one, nor of
+        // one whose unit is no text: a press on it is refused.
+        const units = unitsOf(action, row);
         const known = new Set(Object.keys(question.resource.attr.row ?? {}));
         const whole =
-          named && columns.every((each) => known.has(each.split(".")[1] ?? ""));
+          named &&
+          units !== null &&
+          columns.every((each) => known.has(each.split(".")[1] ?? ""));
         const reading = await limitsOf(authorizer, action, question, {
           rowKnown: whole,
           rowMissing: named && !whole,
@@ -461,8 +491,8 @@ export function createActionDecision({
         return {
           answer: limitsAnswer(
             action,
-            reading,
-            whole ? unitsOf(action, row) : null,
+            heldWithin(principal, action, reading),
+            whole ? units : null,
             named,
           ),
           submitted: submittedOf(action, policy),
