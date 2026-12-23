@@ -292,7 +292,10 @@ describe("a figure limited to a field the caller sees masked", () => {
     await fixture.db.query(
       `insert into catalog_node (id, kind, layer, name, description, attrs)
        values ('policy_tag:' || $1, 'policy_tag', 'semantic', $1, 'Identifies a person.',
-         jsonb_build_object('name', $1::text, 'mask', 'sha256', 'aggregates', 'allowed'))`,
+         jsonb_build_object('name', $1::text, 'description', 'Identifies a person.',
+           'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+           'not_examples', '[]'::jsonb, 'owner', null, 'mask', 'sha256',
+           'aggregates', 'allowed'))`,
       [tag],
     );
     await fixture.db.query(
