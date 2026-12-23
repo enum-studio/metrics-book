@@ -12,7 +12,7 @@ import {
   namesRows,
   type Taken,
 } from "./metric-rows-layout.js";
-import type { RowList } from "./metric-rows-plan.js";
+import { planRows, type RowList } from "./metric-rows-plan.js";
 import type { RowsFilter } from "./metric-rows-shapes.js";
 
 /** A tag this reader may see the values of. */
@@ -1148,6 +1148,87 @@ describe("the parts of a number", () => {
     ]);
     expect(named({ name: "lines.sales" })).toEqual([["sales_2", "sales"]]);
     expect(named({ name: "sales" })).toEqual([["sales", "Sales"]]);
+  });
+
+  it.each([
+    [
+      "a metric it keeps some rows of, by that metric",
+      "safe_divide(left_members | where(members.plan == 'year'), holders)",
+      [
+        ["left_members_filtered", "Members who left"],
+        ["holders", "Members with a plan"],
+      ],
+    ],
+    [
+      "a count of its own, by the field it counts and never by a condition's",
+      "safe_divide(count(members.id) | where(members.is_test == false), holders)",
+      [
+        ["id", "Count of Member"],
+        ["holders", "Members with a plan"],
+      ],
+    ],
+    [
+      "a metric beside the whole of it, so that the two can be told apart",
+      "safe_divide(holders | where(members.plan == 'year'), holders)",
+      [
+        ["holders_filtered", "Members with a plan (filtered)"],
+        ["holders", "Members with a plan"],
+      ],
+    ],
+    [
+      "two sets of rows of one metric, each with a number",
+      "safe_divide(holders | where(members.plan == 'year'), holders | where(members.plan == 'month'))",
+      [
+        ["holders_filtered", "Members with a plan (filtered 1)"],
+        ["holders_filtered_2", "Members with a plan (filtered 2)"],
+      ],
+    ],
+    [
+      "a sum that a count goes into, by a field it adds up",
+      "safe_divide((count(members.id) | where(members.is_test == false)) + sum(members.guests), holders)",
+      [
+        ["id", "Member"],
+        ["holders", "Members with a plan"],
+      ],
+    ],
+  ])("names a part that is %s", (_what, definition, expected) => {
+    const fields = [
+      field("id", { label: "Member", primary_key: true }),
+      field("is_test", { label: "Is test" }),
+      field("plan", { label: "Plan" }),
+      field("guests", { label: "Guests" }),
+    ];
+    const metrics = [
+      { name: "churn_rate", label: "Churn rate", definition },
+      {
+        name: "left_members",
+        label: "Members who left",
+        definition: "count(members.id) | where(members.is_test == false)",
+      },
+      {
+        name: "holders",
+        label: "Members with a plan",
+        definition: "count(members.id) | where(members.plan is not null)",
+      },
+    ];
+    const dataset = {
+      metrics,
+      models: [
+        {
+          name: "members",
+          fields: fields.map((each) => ({ ...each, role: "dimension" })),
+        },
+      ],
+    } as unknown as ShowDataset;
+    const plan = planRows(dataset, "churn_rate", new Map([["members", "id"]]));
+    if (plan.kind !== "parts") throw new Error("expected a number of parts");
+    const named = describeParts(
+      plan.parts,
+      dataset,
+      new Map(fields.map((each) => [`members.${each.name}`, each])),
+      { name: "churn_rate", label: "Churn rate", format: null },
+    );
+    expect(named.map(({ name, label }) => [name, label])).toEqual(expected);
   });
 
   it("names a part that has no list by the metric it reads", () => {
