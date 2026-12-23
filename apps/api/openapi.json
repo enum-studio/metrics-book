@@ -48204,12 +48204,20 @@
                             "type": "array"
                           },
                           "roles": {
-                            "items": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "minItems": 1,
-                            "type": "array"
+                            "anyOf": [
+                              {
+                                "const": "everyone",
+                                "type": "string"
+                              },
+                              {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            ]
                           },
                           "starts_from": {
                             "const": "nothing",

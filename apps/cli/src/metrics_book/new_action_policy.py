@@ -20,7 +20,12 @@ from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result
 from metrics_book.project import ProjectError, validate
 from metrics_book.project.action_policies import FOLDER, PLACEHOLDER, TESTS
-from metrics_book.project.action_questions import Asker, run_question
+from metrics_book.project.action_questions import (
+    EVERYONE,
+    Asker,
+    for_everyone,
+    run_question,
+)
 from metrics_book.project.writes import SCHEMAS, read_writes
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.upgrade.files import write_changes
@@ -91,6 +96,11 @@ def _expression(cel: str) -> str:
     return "'" + cel.replace("'", "''") + "'"
 
 
+def _roles(action: Mapping[str, Any]) -> list[str]:
+    """Who a rule is for: any role where the action is for everyone."""
+    return ["*"] if for_everyone(action) else list(action["roles"])
+
+
 def _policy(name: str, roles: list[str], conditions: list[Condition]) -> str:
     listed = ", ".join('"*"' if role == "*" else role for role in roles)
     match = (
@@ -130,11 +140,17 @@ resourcePolicy:
 
 def _test(name: str, action: Mapping[str, Any], conditions: list[Condition]) -> str:
     """The question of one case allowed and one refused, as the api asks it."""
-    role = action["roles"][0] if action["roles"] != ["*"] else "viewer"
+    role = next(each if each != "*" else "viewer" for each in _roles(action))
     # One value past its limit, a number where there is one.
     past = next((c for c in conditions if isinstance(c.refused, int)), None)
     past = past or next(iter(conditions), None)
     attr = run_question(action, Asker("person", "person", [role]))["resource"]["attr"]
+    # As the api says it: the word, or the list.
+    said = (
+        EVERYONE
+        if for_everyone(action)
+        else f"[{', '.join(role if each == '*' else each for each in attr['roles'])}]"
+    )
 
     def principal(kind: str) -> str:
         return f"""\
@@ -153,7 +169,7 @@ def _test(name: str, action: Mapping[str, Any], conditions: list[Condition]) -> 
     policyVersion: {name}
     attr:
       name: {action["name"]}
-      roles: [{", ".join(role if each == "*" else each for each in attr["roles"])}]
+      roles: {said}
       target_kind: {attr["target_kind"]}
 """
         for kind in ("fields", "row", "totals"):
@@ -234,7 +250,7 @@ def write_policy(root: Path, name: str, *, dry_run: bool) -> Result:
     # Until an action names it, whoever its roles: let in is who the rule is for.
     about = action or {"name": name, "roles": ["*"], "target": {"connection": ""}}
     contents = {
-        files[0]: _policy(name, about["roles"], conditions),
+        files[0]: _policy(name, _roles(about), conditions),
         files[1]: _test(name, about, conditions),
     }
     write_changes(

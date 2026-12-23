@@ -42,6 +42,7 @@ from metrics_book.project.action_kinds import (
 from metrics_book.project.action_policies import (
     ALLOW,
     DENY,
+    EVERYONE_LINES,
     FOLDER,
     named_rules,
     read_action_policy,
@@ -51,6 +52,7 @@ from metrics_book.project.action_questions import (
     Asker,
     Value,
     decimal,
+    for_everyone,
     run_question,
     safe_number,
     submit_question,
@@ -338,6 +340,8 @@ def answer(
     asked = tuple(questions)
     answers = ask(root, asked)
     allowed, _ = answers[0]
+    if for_everyone(action) and not (allowed and asker.kind == "person"):
+        return Answer(False, "roles", refusals=(_no_person(asker),), questions=asked)
     if not allowed:
         return Answer(
             False,
@@ -505,6 +509,26 @@ def _within(
                 "Ask with one of their own values.",
             )
     return list(dict.fromkeys(missing)), None
+
+
+def _no_person(asker: Asker) -> Refusal:
+    """Why an action for everyone does not run. The api refuses whoever is no person
+    before it asks Cerbos, so no project's policy opens it to a service account."""
+    if asker.kind != "person":
+        return Refusal(
+            codes.ACTIONS_REFUSED,
+            "--service-account",
+            "true",
+            "roles: everyone is every signed-in person, and never a service account",
+            "Ask for a person, or list the account's role under roles: in the action.",
+        )
+    return Refusal(
+        codes.ACTIONS_REFUSED,
+        "--role",
+        ", ".join(asker.roles),
+        f"{SHARED_POLICY} lets nobody run an action that says roles: everyone",
+        f"Add under rules: {EVERYONE_LINES}",
+    )
 
 
 def _unheard(

@@ -30,6 +30,8 @@ actions.decide_on_missing
 actions.decide_on_unused
 actions.delete_unconfirmed
 actions.entity_mismatch
+actions.everyone_closed
+actions.everyone_invalid
 actions.field_duplicate
 actions.field_limits
 actions.field_required

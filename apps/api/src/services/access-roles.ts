@@ -6,6 +6,7 @@ import {
   actionResource,
   declaredTeams,
   pageResourceOf,
+  rolesNamed,
   type PageCatalog,
 } from "../access/page-catalog.js";
 import { decideTags } from "../access/policy-tags.js";
@@ -383,7 +384,7 @@ export function createAccessRoles(deps: {
         audience === "everyone" ? [] : audience,
       ),
       ...[...reports.values()].flatMap(({ audience }) => audience),
-      ...pages.actions.flatMap((action) => action.roles),
+      ...pages.actions.flatMap(rolesNamed),
     ]);
     const headings = new Map(
       rows.flatMap(({ tag, role, heading }) =>

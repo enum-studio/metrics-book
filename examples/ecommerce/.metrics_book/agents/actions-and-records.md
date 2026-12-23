@@ -63,6 +63,8 @@ own: `policy: <name>` and `decide_on` in the action. `mb access policies new <na
 the policy and its test, and `mb actions can <action> --role <role> --field amount=800
 --row status=open` answers yes or no from the files, with no stack running. A number it
 decides on has a `unit`. A limit over time, such as 5,000 a day, is `totals` in the action.
+`roles: everyone`, the word and not a list, lets every signed-in person ask that policy, and
+never a service account.
 `mb actions show <action> --entity-key <row>` prints the limit that holds for whoever is
 signed in, such as "amount at most 1,000 EUR", and what is left of the day's total.
 `alerts/<name>.yml` declares a metric threshold or period change and optional

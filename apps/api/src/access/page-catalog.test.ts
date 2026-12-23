@@ -319,6 +319,15 @@ it("serves every kind of action, with what it does and may call", () => {
       { ...base, does: "update" },
       { ...base, does: "purge" },
       { ...base, starts_from: "a row" },
+      // For everyone, with nothing to decide, or as who may write a record type.
+      { ...base, roles: "everyone" },
+      {
+        ...base,
+        roles: "everyone",
+        policy: "refund",
+        target: { records: "note" },
+      },
+      { ...base, roles: "support", policy: "refund" },
       // A policy whose question would be short of what it decides on.
       { ...base, policy: "default" },
       { ...base, policy: "Refund" },

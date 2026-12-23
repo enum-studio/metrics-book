@@ -662,5 +662,206 @@
       },
       "action": "submit"
     }
+  },
+  {
+    "name": "for everyone, by a person whose role it does not name",
+    "action": {
+      "name": "refund_order",
+      "label": "Refund",
+      "entity": "orders.order_id",
+      "roles": "everyone",
+      "policy": "refund",
+      "decide_on": {
+        "fields": ["amount", "partly", "reason", "day"],
+        "row": ["orders.status", "orders.total"]
+      },
+      "fields": [
+        {
+          "name": "amount",
+          "type": "number"
+        },
+        {
+          "name": "partly",
+          "type": "bool"
+        },
+        {
+          "name": "reason",
+          "type": "choice",
+          "options": ["late"]
+        },
+        {
+          "name": "day",
+          "type": "date"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "target": {
+        "connection": "shop",
+        "operation": "refund"
+      }
+    },
+    "does": "update",
+    "principal": {
+      "via": "api",
+      "client_id": null,
+      "id": "u1",
+      "kind": "person",
+      "roles": ["visitor"],
+      "attributes": {}
+    },
+    "asker": {
+      "email": null,
+      "via": "cli",
+      "asked_via": "assistant"
+    },
+    "typed": {
+      "amount": "a lot",
+      "partly": "true",
+      "day": 4
+    },
+    "row": {},
+    "run": {
+      "principal": {
+        "id": "u1",
+        "roles": ["visitor"],
+        "attr": {
+          "principal_kind": "person"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "refund_order",
+        "attr": {
+          "name": "refund_order",
+          "roles": "everyone",
+          "target_kind": "connection"
+        }
+      },
+      "action": "run"
+    },
+    "submit": {
+      "principal": {
+        "id": "u1",
+        "roles": ["visitor"],
+        "attr": {
+          "principal_kind": "person",
+          "via": "cli",
+          "asked_via": "assistant"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "refund_order",
+        "attr": {
+          "name": "refund_order",
+          "roles": "everyone",
+          "target_kind": "connection",
+          "does": "update",
+          "entity": "orders.order_id",
+          "connection": "shop",
+          "fields": {},
+          "row": {}
+        },
+        "policyVersion": "refund"
+      },
+      "action": "submit"
+    }
+  },
+  {
+    "name": "for everyone, by a service account",
+    "action": {
+      "name": "add_product",
+      "label": "Add product",
+      "does": "create",
+      "starts_from": "nothing",
+      "unscoped": "One shop.",
+      "roles": "everyone",
+      "policy": "buying",
+      "decide_on": {
+        "fields": ["price"]
+      },
+      "fields": [
+        {
+          "name": "price",
+          "type": "number"
+        }
+      ],
+      "target": {
+        "connections": ["shop", "books"],
+        "handler": "add_product"
+      },
+      "uses": ["shop.create_product"]
+    },
+    "does": "create",
+    "principal": {
+      "via": "api",
+      "client_id": null,
+      "id": "sa1",
+      "kind": "service_account",
+      "roles": ["buyer"],
+      "attributes": {
+        "email": ["boss@example.com"]
+      }
+    },
+    "asker": {
+      "email": "boss@example.com",
+      "via": "api",
+      "asked_via": "api"
+    },
+    "typed": {
+      "price": 12
+    },
+    "row": {},
+    "run": {
+      "principal": {
+        "id": "sa1",
+        "roles": ["buyer"],
+        "attr": {
+          "email": ["boss@example.com"],
+          "principal_kind": "service_account"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "add_product",
+        "attr": {
+          "name": "add_product",
+          "roles": "everyone",
+          "target_kind": "connection"
+        }
+      },
+      "action": "run"
+    },
+    "submit": {
+      "principal": {
+        "id": "sa1",
+        "roles": ["buyer"],
+        "attr": {
+          "principal_kind": "service_account",
+          "via": "api",
+          "asked_via": "api"
+        }
+      },
+      "resource": {
+        "kind": "action",
+        "id": "add_product",
+        "attr": {
+          "name": "add_product",
+          "roles": "everyone",
+          "target_kind": "connection",
+          "does": "create",
+          "connection": "shop",
+          "fields": {
+            "price": 12
+          },
+          "row": {}
+        },
+        "policyVersion": "buying"
+      },
+      "action": "submit"
+    }
   }
 ]

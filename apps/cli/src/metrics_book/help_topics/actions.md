@@ -185,6 +185,24 @@ triple-quoted string.
 | `P.attr.email` | a person's address, only where their sign-in verified it |
 | `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli`, `assistant` or `api`. `cli` may be a person or their agent |
 
+**`roles: everyone` leaves it all to the policy.** Write the word, not a list, where no role
+says who may, such as "only the owner of the row":
+
+```yaml
+roles: everyone
+decide_on: {row: [orders.owner_email]}
+policy: own_order        # rules: roles: ["*"], R.attr.row.owner_email == P.attr.email
+```
+
+- It means every signed-in person, whatever their role, and never a service account, whatever
+  its roles and whatever the policy says. Somebody no assignment gives a role is not signed in.
+- They still need the row, and the right to query the action's dataset.
+- Without `policy:` it is refused, and so it is in a list with other roles and for an action
+  on a record (`actions.everyone_invalid`). In the policy, a rule for them says `roles: ["*"]`:
+  `everyone` is no role, so giving somebody a role of that name opens nothing.
+- `access/policies/actions.yaml` needs the rule that lets them ask. A new project has it. For
+  an older one `mb check` prints the rule to add under `rules:` (`actions.everyone_closed`).
+
 **A missing value refuses.** A field nobody typed, a column that is masked for the person
 and a value nobody assigned are all absent, and a rule about one says no. Do not guard one
 with `!has(...)`: a masked column and an untyped field look the same to a policy, so
@@ -323,6 +341,8 @@ policy is never asked about. Hide those one at a time first.
 | `actions.policy_missing` | `policy` names no file |
 | `actions.policy_invalid` | the file is not this shape, reads a value in a way that hides which one, or builds its `output`; or another policy could answer `submit` of an action |
 | `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion` |
+| `actions.everyone_invalid` | `roles: everyone` without a policy, on a record, or in a list. A list in an action without a policy is a warning |
+| `actions.everyone_closed` | `access/policies/actions.yaml` has no rule for `roles: everyone`. The suggestion is the rule |
 | `actions.decide_on_missing` | the policy reads a value that `decide_on` does not list |
 | `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |
 | `actions.total_invalid` | a total sums a field that is not a required number with `min: 0` or more, or `decide_on.totals` names one that is not declared |
@@ -360,7 +380,7 @@ for no.
 | In the answer | What it says |
 |---|---|
 | `allowed` | `true`, `false`, or `null` where a value is missing |
-| `decided_by` | `roles`, `within` or `policy`, or `fields` where only a required field was left out |
+| `decided_by` | `roles` (for `roles: everyone`, that they are no person), `within` or `policy`, or `fields` where only a required field was left out |
 | `policy`, `rules`, `says` | the policy, each rule that spoke, and the sentence the person gets. A rule is named when it has a `name` and an `output` |
 | `missing` | the options that would give what the policy reads and you left out, and each required field (`actions.value_missing`) |
 | `questions` | what Cerbos was asked, word for word |

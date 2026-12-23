@@ -12588,7 +12588,20 @@ a policy of `resource: action` elsewhere that has a rule on it or a version of i
 a condition that hides which value it reads. A batch with `replace` is refused for such an
 action, since the policy is not asked about the budgets it would hide.
 
-A send of such an action, or of one with a `within` field, carries `needs_release`.
+**`roles: everyone` widens `run` to every signed-in person, and to nothing else.** It is for an
+action on a connection with a policy of its own, which then decides alone: `mb check` refuses it
+elsewhere (`actions.everyone_invalid`), and the api does not start on such a catalog. The danger
+is a caller who is no person, or a role that passes for the word. The word travels as text where
+other actions have a list, so a role named `everyone`, from an assignment or a declaration,
+matches nothing. The authorizer answers no for a service account, a visitor and a channel before
+Cerbos is asked, for `run`, `submit` and the plan behind the limits shown, so a shared policy
+that forgot `principal_kind` opens nothing. The buttons, the press, the dry run, the limits and
+the release all ask through it. A person without a role is not signed in, so suspension and
+removal refuse as before. The dataset, the row and `within` are asked as for any action. What
+remains: whoever may sign in may try, so a policy that is too wide is too wide for all of them,
+and it is the reviewed file to read. Proof: `services/action-everyone_security_test.ts`.
+
+A send of an action with `policy`, or of one with a `within` field, carries `needs_release`.
 `api_rw` can no longer call the enqueue that leaves the flag out, only a plain `false`
 clears it, and a repeated press does not change it. `action_send_take` keeps such a send
 pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, cannot give

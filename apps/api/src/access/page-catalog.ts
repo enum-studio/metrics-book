@@ -6,6 +6,7 @@ import { waterfallOf } from "@metrics-book/charts/waterfall";
 import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import type { AccessResource } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
+import { EVERYONE } from "./principal.js";
 import { z } from "zod";
 import { goalPlan } from "../services/goals-shapes.js";
 import { DEFAULT_UI, type Ui, uiSchema } from "../services/ui.js";
@@ -1190,6 +1191,12 @@ const totalSpan = {
  * `target`, checks no field against the person and gives nothing back.
  */
 const declaredAction = action.extend({
+  /**
+   * The roles that may run it. The word alone, never in a list, is every
+   * signed-in person and no service account (`closedTo` in authorize.ts), so a
+   * role somebody named `everyone` is another thing.
+   */
+  roles: z.union([z.literal(EVERYONE), action.shape.roles]),
   /** Absent for a create or a read about something the warehouse does not hold. */
   entity: name.optional(),
   fields: z.array(
@@ -1309,6 +1316,12 @@ const catalog = z
           ({ entity, does }) =>
             entity !== undefined || does === "create" || does === "read",
           "An action names its entity, unless it creates or reads",
+        )
+        .refine(
+          ({ roles, policy, target }) =>
+            roles !== EVERYONE ||
+            (policy !== undefined && !("records" in target)),
+          "roles: everyone is for an action on a connection with a policy of its own",
         )
         .refine(
           ({ decide_on, policy }) =>
@@ -1633,10 +1646,16 @@ export const actionResource = (action: CatalogAction): AccessResource => ({
   id: action.name,
   attr: {
     name: action.name,
-    roles: [...action.roles],
+    roles: action.roles === EVERYONE ? EVERYONE : [...action.roles],
     target_kind: "records" in action.target ? "records" : "connection",
   },
 });
+
+/** The roles an action names. `everyone` is none: it says who may ask its policy. */
+export const rolesNamed = ({
+  roles,
+}: Pick<CatalogAction, "roles">): readonly string[] =>
+  roles === EVERYONE ? [] : roles;
 
 export const recordTypeResource = (
   type:

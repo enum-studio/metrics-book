@@ -15,6 +15,7 @@ from testkit.cerbos import Cerbos
 from typer.testing import CliRunner
 from writes_support import write
 
+from metrics_book.assets import ASSETS
 from metrics_book.checks import cerbos
 from metrics_book.checks.cerbos import compile_access
 from metrics_book.cli import app
@@ -34,6 +35,7 @@ ROOT = Path(__file__).parents[4]
 QUESTIONS = ROOT / "apps/api/test/action-questions.json"
 EXAMPLE = ROOT / "examples/ecommerce/demo/refund_order"
 DK = ("--role", "support", "--attr", "markets=DK, SE")
+PERSON = 'P.attr.principal_kind == "person"'
 OPEN = ("--row", "status=open", "--row", "orders.country=DK")
 
 type Can = Callable[..., tuple[int, dict[str, Any]]]
@@ -169,6 +171,39 @@ def test_a_role_the_action_does_not_list_is_refused_first(
     code, no = can("--role", "viewer")
     assert (code, no["allowed"], no["decided_by"]) == (1, False, "roles")
     assert codes(no) == ["actions.refused"]
+
+
+def test_everyone_is_any_person_and_no_service_account(refund: Path, can: Can) -> None:
+    shared = refund / "access/policies/actions.yaml"
+    shared.write_text((ASSETS / "project/access/policies/actions.yaml").read_text())
+    edit(refund, ACTION, "roles: [support]", "roles: everyone")
+    edit(refund, POLICY, "roles: [support]", 'roles: ["*"]')
+    visitor = ("--role", "visitor", "--attr", "markets=DK", *OPEN)
+
+    code, yes = can(*visitor, "--field", "amount=800")
+    assert (code, yes["allowed"], yes["decided_by"]) == (0, True, "policy")
+    code, no = can(*visitor, "--field", "amount=1200")
+    assert (code, no["allowed"], no["decided_by"]) == (1, False, "policy")
+
+    # Whatever the project made of the shared policy.
+    for person in ('P.attr.principal_kind == "person"', "1 == 1"):
+        edit(refund, "access/policies/actions.yaml", PERSON, person)
+        code, no = can(*visitor, "--field", "amount=800", "--service-account")
+        assert (code, no["allowed"], no["decided_by"]) == (1, False, "roles")
+        assert "never a service account" in no["refusals"][0]["rule"]
+
+
+def test_everyone_without_the_line_of_the_shared_policy_is_nobody(
+    refund: Path, can: Can
+) -> None:
+    text = (ASSETS / "project/access/policies/actions.yaml").read_text()
+    shared = refund / "access/policies/actions.yaml"
+    shared.write_text("".join(text.partition("P.roles)\n")[:2]))
+    edit(refund, ACTION, "roles: [support]", "roles: everyone")
+    for role in ("visitor", "everyone"):
+        code, no = can("--role", role, *OPEN, "--field", "amount=800")
+        assert (code, no["allowed"], no["decided_by"]) == (1, False, "roles")
+        assert no["refusals"][0]["suggestion"].startswith("Add under rules: ")
 
 
 def test_a_missing_value_is_said_to_be_missing(refund: Path, can: Can) -> None:
@@ -465,6 +500,20 @@ def test_a_new_policy_passes_once_an_action_names_it(
     path = "access/policies/actions/closing_time.yaml"
     edit(refund, path, "Write here what the rule allows.", "Only people.")
     assert problems(refund) == []
+
+
+def test_a_new_policy_for_everyone_is_for_any_role(refund: Path) -> None:
+    edit(refund, ACTION, "roles: [support]", "roles: everyone")
+    (refund / POLICY).unlink()
+    (refund / SUITE).unlink()
+    new("refund")
+    policy = yaml.safe_load((refund / POLICY).read_text())["resourcePolicy"]
+    assert [rule["roles"] for rule in policy["rules"]] == [["*"]]
+    # Tested with the question the api asks, where the word is no list.
+    suite = yaml.safe_load((refund / SUITE).read_text())
+    assert {each["attr"]["roles"] for each in suite["resources"].values()} == {
+        "everyone"
+    }
 
 
 @pytest.mark.parametrize(

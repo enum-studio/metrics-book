@@ -34,7 +34,10 @@ const shippedPolicies = join(repository, "examples/ecommerce/access/policies");
 export function startCerbosPolicy(
   extraRules: Partial<Record<PolicyFile, string>>,
   replaced: Partial<
-    Record<"secret_readers.yaml" | `actions/${string}.yaml`, string>
+    Record<
+      "secret_readers.yaml" | "actions.yaml" | `actions/${string}.yaml`,
+      string
+    >
   > = {},
   options: { decisionLog?: boolean } = {},
 ): PolicyCerbos {

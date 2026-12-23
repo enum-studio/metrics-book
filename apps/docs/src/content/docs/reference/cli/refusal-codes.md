@@ -256,6 +256,8 @@ and add a line under Changes. Do not delete the row.
 | `actions.decide_on_unused` | current |
 | `actions.delete_unconfirmed` | current |
 | `actions.entity_mismatch` | current |
+| `actions.everyone_closed` | current |
+| `actions.everyone_invalid` | current |
 | `actions.field_duplicate` | current |
 | `actions.field_limits` | current |
 | `actions.field_unknown` | current |
@@ -1361,6 +1363,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `actions.everyone_invalid` added for `roles: everyone` on an action that has no
+  `policy`, writes a record or lists the word among roles, which is a warning where the
+  action has no policy. `actions.everyone_closed` added: `access/policies/actions.yaml` has
+  no rule for it yet, and the suggestion is the rule.
 - 2026-12-23: `actions.total_invalid` added for an action with running totals, and
   `actions.batch_unlimited`, a warning: a policy limits each budget, and no total limits
   the 400 that one request may send.
