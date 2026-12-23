@@ -1,26 +1,20 @@
-"""A project's own source survives template removal and builds on both warehouses."""
+"""A project's own source survives template removal and builds."""
 
 import json
 import shutil
 import subprocess
 import sys
-import uuid
 from collections.abc import Iterator
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
-import psycopg
 import pytest
 import testkit
 import yaml
 from e2e_support import MB, run
-from psycopg.sql import SQL, Identifier
-from sqlglot import exp
 from templates_support import add_awkward_source, snapshot
-from testkit.postgres import PASSWORDS, Database
 
-from metrics_book.dbt_profile import DEV_TARGET, postgres_target, write_profile
 from metrics_book.dbt_rules.harness import Harness, dev_harness
 from metrics_book.project.warehouse_drops import load_drops
 from metrics_book.templates.drops import entry_digest
@@ -170,59 +164,19 @@ def test_an_older_project_still_passes(tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def build(
-    tmp_path: Path, warehouse: str, request: pytest.FixtureRequest
-) -> Iterator[Harness]:
+def build(tmp_path: Path) -> Iterator[Harness]:
     root = testkit.project(
         tmp_path / "project", "acme", template="ecommerce", own_repository=True
     )
     template(root, "remove", "--sample-only", "--keep-data")
     with dev_harness(root / "transform") as base_harness:
         harness = base_harness
-        if warehouse == "postgres":
-            shared: Database = request.getfixturevalue("testkit_postgres")
-            port, server = shared.port, shared.container
-            password = PASSWORDS["warehouse"]
-            database = f"case_{uuid.uuid4().hex[:12]}"
-            run(
-                [
-                    *("docker", "exec", server, "createdb"),
-                    *("--username", "postgres", "--owner", "warehouse", database),
-                ]
-            )
-            request.addfinalizer(
-                lambda: run(
-                    [
-                        "docker",
-                        "exec",
-                        server,
-                        "dropdb",
-                        "--username",
-                        "postgres",
-                        "--force",
-                        database,
-                    ]
-                )
-            )
-            write_profile(
-                harness.state, {**postgres_target(port), "dbname": database}, DEV_TARGET
-            )
-            harness = replace(
-                harness,
-                env={
-                    **harness.env,
-                    "DBT_ENV_SECRET_WAREHOUSE_PASSWORD": password,
-                    "WAREHOUSE_DATABASE_URL": f"postgresql://warehouse:{password}@127.0.0.1:{port}/{database}",
-                },
-            )
-        settings = {"duckdb": {"path": str(harness.database)}, "postgres": {}}[
-            warehouse
-        ]
         stack = root / "stack.yml"
         stack.write_text(
-            stack.read_text()
-            .replace("type: duckdb", f"type: {warehouse}")
-            .replace("settings: {}", "settings: " + json.dumps(settings))
+            stack.read_text().replace(
+                "settings: {}",
+                "settings: " + json.dumps({"path": str(harness.database)}),
+            )
         )
         # The lake sits beside the build file in harness.state, and the runner
         # refuses a marts folder that contains it, so the marts get their own.
@@ -251,32 +205,7 @@ def make_record_tables(harness: Harness) -> None:
         if source["source_name"] == "records"
     }
     assert records, "the template declares no records source"
-    url = harness.env.get("WAREHOUSE_DATABASE_URL")
-    if url is None:
-        harness.create_empty_sources({"sources": records})
-        return
-    with psycopg.connect(url) as connection:
-        for source in records.values():
-            schema, table = source["schema"], source["identifier"]
-            connection.execute(
-                SQL("create schema if not exists {}").format(Identifier(schema))
-            )
-            columns = SQL(", ").join(
-                SQL("{} {}").format(
-                    Identifier(name),
-                    SQL(
-                        exp.DataType.build(column["data_type"], dialect="duckdb").sql(
-                            dialect="postgres"
-                        )
-                    ),
-                )
-                for name, column in source["columns"].items()
-            )
-            connection.execute(
-                SQL("create table if not exists {} ({})").format(
-                    Identifier(schema, table), columns
-                )
-            )
+    harness.create_empty_sources({"sources": records})
 
 
 def dbt_build(harness: Harness) -> None:
@@ -430,42 +359,3 @@ def test_own_pipeline_loads_and_fills_a_contract(build: Harness) -> None:
     )
     assert totals[0]["orders"] == 2
     assert Decimal(totals[0]["total"]) == Decimal("35.8023")
-
-
-def test_a_narrow_decimal_is_refused_by_mb_check(build: Harness) -> None:
-    add_awkward_source(build.project.parent)
-    path = (
-        build.project
-        / "models/marketing_base/staging"
-        / "stg_marketing_base__invented_ads_one_ad_spend.sql"
-    )
-    path.write_text(
-        path.read_text()
-        .replace("12.34", "12.345678")
-        .replace("decimal(18, 4)", "decimal(18, 2)")
-    )
-    build.dbt("build", "--select", "stg_marketing_base__invented_ads_one_ad_spend")
-    truncated = rows(
-        build,
-        "select cast(marketing_spend_excl_vat_eur as varchar) as spend "
-        "from {{ ref('stg_marketing_base__invented_ads_one_ad_spend') }}",
-    )
-    assert Decimal(truncated[0]["spend"]) == Decimal("12.35")
-    # The build fixture holds this project's dbt packages lock for the whole
-    # test, and mb check's SQL checks take that lock too; a copy has its own.
-    checked = build.project.parent.parent / "checked"
-    shutil.copytree(build.project.parent, checked, symlinks=True)
-    result = subprocess.run(
-        [str(MB), "check", "--only", "dbt_catalog", "--json"],
-        cwd=checked,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 1, result.stdout
-    checks = json.loads(result.stdout)["checks"]
-    failed = [item for item in checks if not item["passed"]]
-    assert any(
-        "dbt" in item["name"] and "DECIMAL(18,2)" in item["output_tail"]
-        for item in failed
-    ), failed

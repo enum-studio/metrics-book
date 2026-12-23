@@ -420,7 +420,7 @@ def test_an_uncut_case_keeps_one_group() -> None:
     assert (
         oracle_datasets("main_semantic_oracles", "test_warning_shapes_oracle") is None
     )
-    assert oracle_datasets("sample", "test_warning_oracle") is None
+    assert oracle_datasets("scale_1", "test_warning_oracle") is None
 
 
 def test_the_last_part_combines_every_part(tmp_path: Path) -> None:
@@ -465,7 +465,7 @@ def test_a_full_sweep_refuses_a_run_without_every_part(
     require_every_part(["a", "b", "c"], "duckdb", run_groups(every))
     # A part runs on its own warehouse: another warehouse's group is not it.
     with pytest.raises(AssertionError, match=r"leaves out \['a', 'b', 'c'\]"):
-        require_every_part(["a", "b", "c"], "postgres", run_groups(every))
+        require_every_part(["a", "b", "c"], "other", run_groups(every))
     # By hand: one --e2e-group is a run of that group alone.
     monkeypatch.delenv("MB_E2E_RUN_GROUPS")
     with pytest.raises(AssertionError, match=r"leaves out \['b', 'c'\]"):

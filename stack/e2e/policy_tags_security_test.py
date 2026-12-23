@@ -1,4 +1,4 @@
-"""The template's pii email is masked for a viewer on both warehouses.
+"""The template's pii email is masked for a viewer.
 
 The sample customers carry customer_<n>@example.com, tagged pii at the dbt
 source. Everyone but a pii reader or an admin gets the tag's mask, sha256, and
