@@ -124,7 +124,12 @@ const deps = {
     metricNotes: unreachable,
     history: unreachable,
   },
-  actionService: { run: unreachable, limits: unreachable, status: unreachable },
+  actionService: {
+    run: unreachable,
+    limits: unreachable,
+    status: unreachable,
+    sent: unreachable,
+  },
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
   appReads: { read: unreachable },
   appWork: {
@@ -811,6 +816,7 @@ const restPaths = new Set(
  * the same pull request, and a failure names the path that moved.
  */
 const PINNED_REST_PATHS: readonly string[] = [
+  "/api/v1/action-sends",
   "/api/v1/actions/:name",
   "/api/v1/actions/sends/:id",
   "/api/v1/admin/access-test",
@@ -1059,7 +1065,10 @@ describe("every REST endpoint", () => {
     // /api/v1/me/work, what waits for the person asking. The walk above proves
     // each refuses without a credential, and rest/app-work_security_test.ts which
     // account may call the first two and who sees what in the third.
-    expect(paths.size).toBe(159);
+    // 160: /api/v1/action-sends, what was sent through actions. The walk above
+    // proves it refuses without a credential, and
+    // services/action-sent_security_test.ts who sees which sends.
+    expect(paths.size).toBe(160);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

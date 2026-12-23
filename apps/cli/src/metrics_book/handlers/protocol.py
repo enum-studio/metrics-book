@@ -4,8 +4,8 @@ A message is a length and a JSON object. The handler's side speaks first after
 `start`, and each `call` waits for its `answer`:
 
     host     start   {type, source, name, action}
-    handler  call    {type, operation, path, query, content, body}
-    host     answer  {type, status, body}
+    handler  call    {type, operation, path, query, content, body, expect}
+    host     answer  {type, status, ok, body}
     handler  done    {type, values}      the last message
     handler  fail    {type, message}     the last message
     handler  error   {type, error, line, message}   the last message

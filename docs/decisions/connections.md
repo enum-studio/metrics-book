@@ -80,7 +80,9 @@ file, checked and written to the page catalog, and the sender holds an action to
   sender asks the deployed file at each call. A project that writes it over a call that
   changes something is wrong in a reviewed file, which no check can see. So is one that
   lets a `read` use a `GET` that changes something.
-- **`within` holds what is typed, and the service must apply it.** It counts for
+- **`within` holds what is typed, and the service must apply it.** The field is required, or
+  leaving it out would get past the limit: `mb check` asks for `required: true`, and the api
+  refuses a press without it (`actions.field_required`). It counts for
   `actions.unscoped` only where the value is sent: in the path of a `GET` or a `DELETE`,
   in the path or the body of any other. A `read` of a row needs the row's key sent in the
   same way, or a `within`. Both are asked of every operation under `uses`.
@@ -121,12 +123,13 @@ file, checked and written to the page catalog, and the sender holds an action to
   each be a new type, and an answer may gain keys. No handler of today changes for them.
 - **A handler says `does` and `uses`.** One operation's method cannot tell what several
   calls do.
-- **Done, failed or unknown.** A run that made a call which writes, and did not reach its
-  own `done` or `fail`, is unknown. So is one that ends with `fail` after such a call was
-  answered with anything but a 4xx: the handler reads that answer and may still end with
-  `done`, but nobody can say that the service did nothing. An update's `GET` counts as such
-  a call only where its answer was neither a 2xx nor a 4xx. A run that broke before any
-  call that writes reads as failed (`handler_failed`). In today's columns unknown is
+- **Done, failed or unknown.** A run that does not reach its own `done` is failed only where
+  its record proves that nothing was written: no call that writes was made, or the service
+  refused every one with a 4xx other than 408. Then what it held
+  of a total is given back. Any other is unknown and holds it: the handler reads the answer and
+  may still end with `done`, but nobody can say that the service did nothing. An update's `GET`
+  counts as a call that writes only where its answer was neither a 2xx nor such a refusal. A run
+  whose own code broke with nothing written has the reason `handler_failed`. In today's columns unknown is
   `failed` with `sender_failed`, whose words say to check the destination.
 - **A secret is looked for in what an answer spells, too.** The sender reads off backslash,
   HTML and percent escapes a layer at a time before it asks, and keeps nothing of a text
@@ -150,7 +153,7 @@ lane serves syncs, sends and handlers in turn, so a long run holds the others up
 
 - `action.entity_key`, `action.fields`, `action.person` (id, email and roles) and
   `action.id` (usable as an idempotency key). Later `action.state`, with `again`.
-- `call(operation, path=, query=, json= or form=)`: one declared operation. It
+- `call(operation, path=, query=, json= or form=, expect=)`: one declared operation. It
   returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
   handler reads, not a failure.
 - `action.done(...)`, `action.fail(message)` and, not built, `action.again(seconds=, ...)`.
@@ -186,12 +189,56 @@ the caller, and the database holds one send per requester and press:
   it is refused. A send without a press is refused, so no caller can leave it out.
 - A send that may have gone through reads as `unknown`, with "check the service
   first", never as a plain failure to try again.
+- `effect` says what it did there. The sender writes down each call before it leaves,
+  with whether the connection declares it a read, and the api decides `none`, `part`,
+  `all` or `unknown` from that. The record is stored when the run ends, so a sender that
+  is killed leaves none, and that reads `unknown`. Where a write may have gone through,
+  it is never `none`. "Nothing was done" and giving back a held amount ask for the same
+  proof, so a send whose status is `unknown` never reads `none`. Four reasons alone are no
+  proof, since earlier senders gave them after a write as well: `destination_refused`,
+  `destination_unavailable`, `request_refused` and `response_too_large`. The sender keeps the
+  call beside each, and without that record the effect is `unknown`.
+- The record of the calls is gone after 24 hours, so the api keeps the effect with the send
+  before that, within seconds of its end and by the same rule (`action-effects.ts`). The
+  database takes it once, and refuses `none` for a send that is done or unknown. Each round
+  keeps one page of them, after the reconcile and beside it, so neither the api's start nor a
+  reconcile waits for it. Until it is kept a read works it out. Where the api was down for
+  the whole day, it reads `unknown`.
+- A handler names the refusals it reckons with at the call (`expect=[409]`), so a finished
+  run with one is not `part`. Where it named every refusal and said done, its word stands: the
+  effect is `all` and the amount counts, also where no write was taken. Where it did not name
+  one, nothing was taken and each was a 4xx other than 408, the host ends the run as failed
+  (`refusal_unnamed`) and the amount is given back.
+- **What a handler says never stands against the calls.** Where it said done and the send
+  failed, or the effect is `part` or `unknown`, the api gives no `result`. What it said is in
+  `run.result`, for whoever asked, so the missing name is easy to find.
+- A service may refuse inside a 200. The connection says where (`refused_at`), since the
+  handler must not judge what was done, and the sender reads it from the deployed file. It is
+  outside the operation digest, as `reads` is. An answer that cannot be read there is unclear,
+  and so is one that lacks what would hold the refusal, as a GraphQL answer with `errors` alone.
+- Such a refusal proves that nothing was done only for an action without a handler, whose
+  body the core builds. A handler writes the request, and a second mutation or an alias in it
+  can be done while the first reads as refused. There it is noted and `.ok` is false, and the
+  amount stays held.
 - The api holds `within` and a delete's confirmation, so no door can skip them. A
   delete is refused with the text of what goes and a value that stands for exactly
   those values; a screen or an agent shows the text and sends the value back.
 - The database takes a run for lost after a minute more than the action's own
   `timeout_seconds`, not after a minute, or a long handler would be marked failed
   while it runs.
+
+Everybody lists their own sends, and an administrator everyone's: `mb actions sent`, the page
+Sent and `GET /api/v1/action-sends`. There is no level in between. The administrator is
+decided as for the audit log, which names the same people (`read_audit`), so a project needs
+no new rule. The key of the row is kept with the send and read only by the api, which names
+the row where the person may run the action on it and see its key now. Where the action has
+changed since, nobody can say who may see the row, and the line says that instead. What was
+typed and a handler's sentence are kept nowhere new. This stops being right when a team lead
+must see their team's sends: that is a rule about people, and needs a policy of its own.
+
+The page is in the navigation of whoever may run an action that sends, or has sent something
+before: a person who lost their role still finds what they did. A project without actions has
+no entry.
 
 This stops being right when a press must hold longer than the row it is kept in: a
 press is forgotten with its send, and a database put back from a backup does not
@@ -211,6 +258,13 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
 - **The row comes first.** One the person may not see answers as a missing action, before
   any rule could tell something about it. A refusal by the policy is `actions.refused`, with
   the fixed sentence its rule carries.
+- **One function decides, and it opens no database** (`apps/api/src/access/action-decide.ts`).
+  It holds the order of the questions and which refusal wins: `admit` asks who, the fields,
+  `within` and the row, and `submit` asks the action's own policy with the totals. A press, a
+  dry run, a batch and the release go through both, and the limits shown share its first
+  question, its row and what it asks the policy. What it reads comes from the caller, asked
+  for only when its turn comes, so nothing is read of an action before the answers that hide
+  it. Each no says which question it came from, for the tests of an action.
 - **One pure function builds the question** (`apps/api/src/access/action-question.ts`), and
   every door calls the same service. Besides the assigned values it has the person's email,
   `via` and `asked_via`, set last. The email is sent only where the sign-in verified it, or
@@ -259,6 +313,14 @@ roles and values of that moment, and releases the send for 30 seconds or ends it
   again after ten seconds.
 - **An answer counts for the request it was made for.** Once the sender has asked anew, an
   older answer changes nothing. The audit row then has a second one, `unused`.
+- **The last audit row says how it ended.** `audit_event` only takes rows, so a press that
+  Postgres refuses after its `accepted` row adds a refusal with the same code the caller gets.
+  When a batch is refused, every item that had `accepted` adds one with the reason
+  `batch_refused`. Where the connection broke during the write, the reason is
+  `outcome_unknown`, since the write may be there. A record write has no press, so its caller
+  gets `actions.outcome_unknown`, which says to look at the row and never to retry. It can also be written for a connection
+  that was never made, which errs on the safe side. A release that could not be given adds
+  `unavailable`. A row names the policy (`submitted`) only where the policy was asked.
 - **A send that waits holds up no other for long.** The sender takes the oldest it may take,
   and asks for at most five releases at a time, since one lane sends and a release is short.
   A turn gives the api three seconds to answer for an older send before a younger one
@@ -373,11 +435,12 @@ host that needs more than those 3 seconds to start Python can still cut a call o
 and that send says to check the destination. The specs' 15 seconds
 for each need that limit raised first.
 
-**A lost answer is not "could not be reached", and only a 4xx is a refusal.** Once the
-request is being written, a timeout, a broken connection, a 5xx, a redirect, or an answer
+**A lost answer is not "could not be reached", and a refusal is a 4xx other than 408 or, for
+an action without a handler, one that stands inside a 2xx where the connection says so.** Once the
+request is being written, a timeout, a broken connection, a 408, a 5xx, a redirect, or an answer
 that does not read or is too large says "check the destination before trying again". A
 service may answer each of them after it did the work. So does a 2xx whose result cannot
-be read or kept. A 4xx says that the service refused, and stays "the destination refused".
+be read or kept. Any other 4xx says that the service refused, and stays "the destination refused".
 Before the request is written, nothing was sent, and the person may simply try again. The
 one exception is an action with `does: read`: it changes nothing, so a lost answer is
 "could not be reached". The action decides that, never the method or `reads: true`, because
@@ -440,6 +503,28 @@ the same function, and that of `mb connections test`, for what a change touches:
 connection's own test, and the test of each action whose handler, file or connection
 changed (`outbound_tests`). A test proves the handler against the answers its author wrote, not that the
 destination really answers that way.
+
+**A test may also say who presses.** `who` names a person in `tests/people.yml`, and `expect`
+says how it ends for them: `outcome` is `done`, `refused`, `failed` or `unknown`, and `by` what
+refused. Whether they may is asked of the api's own decision, not of a copy: `mb check` starts
+the pinned Cerbos with the project's policies and the core's api image with
+`node dist/decide.js`, once each for all cases. The handler then runs as above, so `failed` and
+`unknown` come from the code that decides them for a real send.
+
+- `mb check` adds the cases nobody writes, each made from a test that ends `done` with one thing
+  changed: another role, a value that is not theirs, a masked column, a lost answer, an answer
+  that is an error or nonsense and holds a secret.
+- An action with a policy has a test on each side of it (`scenarios.missing`). This replaced a
+  check that only counted Cerbos suites, which type the action's roles again and so miss a change
+  to them.
+- Without Docker or an image nothing is proven, and the check says so: a warning, and a refusal
+  under `mb check --all`. It pulls nothing. A released core names its images by digest, so a
+  moved tag proves nothing. Only a checkout of the core uses its own build, and it says which.
+- For an administrator who may run what their roles do not say it warns: that is wider than the
+  action's file, and may be meant.
+
+**Reconsider when** a project cannot run Docker where it checks, or the two starts take most of
+the 30 seconds that 50 actions may cost.
 
 ## Later: the row's own columns
 

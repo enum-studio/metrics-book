@@ -13,9 +13,16 @@ import {
 } from "../services/actions.js";
 import { actionLimits } from "../services/action-limits-shown.js";
 import { sendAnswer } from "../services/action-send.js";
+import { sentAnswer, sentQuery } from "../services/action-sent.js";
 import { invalidInput, callers } from "./validation.js";
 // Who may call these: any credential the resource takes
-callers("any", "run_action", "get_action_limits", "get_action_send");
+callers(
+  "any",
+  "run_action",
+  "get_action_limits",
+  "get_action_send",
+  "list_action_sends",
+);
 
 /**
  * POST /api/v1/actions/:name, the one route that runs a declared action. The
@@ -99,7 +106,7 @@ export function actionRoutes(
           },
         ],
         description:
-          "Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). Where it has running totals, the rule is asked with each total as it would be with this press, over every door together, and a batch counts as a whole. A send of such an action, or of one with a `within` field, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). A record action ignores press_id. Agents run it against a production project only when a person tells them to.",
+          "Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. It takes press_id, a UUID new for each press: the same press_id with the same values answers with the first send (repeated: true) and queues nothing, so repeat a request whose answer was lost with it; with other values it is refused (actions.press_reused). A create, and a read about something new, takes no entity_key. A value in a field with `within` must be one the caller was given (actions.outside_within). An action with a policy of its own is decided on the values and the row too, and a refusal carries the rule's sentence (actions.refused). Where it has running totals, the rule is asked with each total as it would be with this press, over every door together, and a batch counts as a whole. A send of such an action, or of one with a `within` field, is asked about again just before it leaves. A delete is refused until it carries `confirm`, the value the refusal or a dry run gives for exactly these values (actions.unconfirmed). A record action ignores press_id: where nobody can tell whether its write was saved, the answer is 500 actions.outcome_unknown, and the row has to be looked at before it is sent again. Agents run it against a production project only when a person tells them to.",
       },
     ),
   );
@@ -174,7 +181,7 @@ export function actionRoutes(
           },
         ],
         description:
-          "What the caller may do with an action before anything is typed: `limits` are plain conditions that must all hold, read from the action's own policy as Cerbos leaves it for this person and this door. It is a help and never the decision, which run_action makes with the real values. A limit is stated only where it can be read exactly; `more_rules: true` says that others apply. `allowed: false` says that no value could pass. With entity_key the row is read as the caller, as a press reads it, decided and audited, and its columns are part of the question; a row they may not see answers like a missing action. A number carries its unit: where the row says it (`unit_column`) and no row was named, the limit has a null value. `fields` has each number with a most, all in its unit: `per_press`, `left`, which is what the running total over it still takes from this caller now (the least of several), and `tighter`, which of the two is the lower. A sum counts each unit on its own, so `left` is of the unit of the row. `presses_left` is how many more times it may be run: 0 where `allowed` is false, and null where no total counts how many or one that does cannot be said. A total that everyone shares (`per: everyone`) has its cap among the limits, and what is left of it only beside a named row, where the action starts from one. Nothing left is `allowed: false`: no press left, or less left of a sum than the field takes at least. A total that cannot be read exactly gives no number, for itself or for the field it sums. Asking holds nothing, so somebody else may take what is left first. An action without a policy has no limits. A field with `within` gives `more_rules: true`, and `allowed: false` to somebody who was given no such value. For an action on a record the answer holds for a new one and for a change alike, so a policy that tells them apart (`does`) states no limit. A hidden or unknown action answers like a missing one. Counted with the caller's runs, 120 a minute.",
+          "What the caller may do with an action before anything is typed: `limits` are plain conditions that must all hold, read from the action's own policy as Cerbos leaves it for this person and this door. It is a help and never the decision, which run_action makes with the real values. A limit is stated only where it can be read exactly; `more_rules: true` says that others apply. `allowed: false` says that no value could pass. With entity_key the row is read as the caller, as a press reads it, decided and audited, and its columns are part of the question; a row they may not see answers like a missing action. A number carries its unit: where the row says it (`unit_column`) and no row was named, the limit has a null value. `fields` has each number with a most, all in its unit: `per_press`, `left`, which is what the running total over it still takes from this caller now (the least of several) with `per`, `person` for their own total or `everyone` for a shared one, and `tighter`, which of the two is the lower. A sum counts each unit on its own, so `left` is of the unit of the row. `presses_left` is how many more times it may be run: 0 where `allowed` is false, and null where no total counts how many or one that does cannot be said; `presses_per` is the `per` of the total that leaves that few. A total that everyone shares (`per: everyone`) has its cap among the limits, and what is left of it only beside a named row, where the action starts from one. Nothing left is `allowed: false`: no press left, or less left of a sum than the field takes at least. A total that cannot be read exactly gives no number, for itself or for the field it sums. Asking holds nothing, so somebody else may take what is left first. An action without a policy has no limits. A field with `within` gives `more_rules: true`, and `allowed: false` to somebody who was given no such value. For an action on a record the answer holds for a new one and for a change alike, so a policy that tells them apart (`does`) states no limit. A hidden or unknown action answers like a missing one. Counted with the caller's runs, 120 a minute.",
       },
     ),
   );
@@ -212,7 +219,75 @@ export function actionRoutes(
           },
         ],
         description:
-          "Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, while they may still run the action on that row.",
+          "Reads an action send's status, effect, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. status `unknown` means it may have gone through: check the service before doing it again. `effect` says what it did at the service: `none`, `part` (at least one write was done, and the run did not finish cleanly or another write was not done), `all`, or `unknown`, where nobody can tell. It is null before the send ended. It is kept with the send, so it reads the same after 24 hours, when the record of the calls is gone. What counts as a write is what the connection does not declare as a read. For 24 hours the requester also reads what it gave back in `result`, tagged columns masked (listed in `masked`), and how a handler's run went in `run`, each call with `write`, while they may still run the action on that row. Where a handler said done and the send failed, or its effect is `part` or `unknown`, there is no `result`: status, effect and advice say how it stands, and what the handler said is in `run.result`.",
+      },
+    ),
+  );
+  // Not under /actions, where it would hide an action named sends.
+  routes.get(
+    "/action-sends",
+    describeAdmin(
+      "list_action_sends",
+      {
+        summary: "List what was sent",
+        description: "Answers your own sends, newest first.",
+      },
+      200,
+      async (c: Context<AppEnv, "/action-sends">) => {
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          answer(c, async () => {
+            const given = c.req.query();
+            const query = sentQuery.safeParse(given);
+            if (!query.success) {
+              const [issue] = query.error.issues;
+              const field = String(
+                issue?.path[0] ??
+                  (issue?.code === "unrecognized_keys"
+                    ? issue.keys[0]
+                    : undefined) ??
+                  "query",
+              );
+              return invalidInput(
+                c,
+                field,
+                given[field],
+                issue?.message ?? "everyone, limit and cursor",
+                "Send everyone as true or false, limit from 1 to 100 and cursor as the last answer gave it.",
+              );
+            }
+            return c.json(
+              await service.sent(principal, c.get("requestId"), query.data),
+              200,
+              { "cache-control": "no-store" },
+            );
+          })
+        );
+      },
+      {
+        response: sentAnswer,
+        parameters: [
+          {
+            in: "query",
+            name: "everyone",
+            description: "true for what everyone sent, administrators only.",
+            schema: { type: "boolean", default: false },
+          },
+          {
+            in: "query",
+            name: "limit",
+            schema: { type: "integer", minimum: 1, maximum: 100, default: 25 },
+          },
+          {
+            in: "query",
+            name: "cursor",
+            description: "The next_cursor of the page before.",
+            schema: { type: "string", maxLength: 256 },
+          },
+        ],
+        description:
+          "What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page.",
       },
     ),
   );

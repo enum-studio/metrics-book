@@ -46,7 +46,8 @@ const IDLE_WAIT_MS = 2000;
 /**
  * Queries never kept: whom the tab views as and the version must always be
  * asked afresh, and the admin screens' people, access, audit and team
- * curation (`neverKept`) are not worth a reload's speed. The Secrets page's
+ * curation (`neverKept`) are not worth a reload's speed. What was sent is
+ * asked again too, since it is read before something is sent a second time. The Secrets page's
  * names and hints never reach storage (secrets screen spec, S8). A project's
  * font files would fill the tab's storage, and the browser keeps them itself.
  */
@@ -59,6 +60,7 @@ const NEVER_KEPT = new Set([
   "own-fonts",
   "people",
   "secrets",
+  "sent",
   "service-accounts",
 ]);
 

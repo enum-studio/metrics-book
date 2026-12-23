@@ -947,6 +947,39 @@ describe("a send that waits", () => {
     ]);
   });
 
+  it.each([
+    ["unavailable", Object.assign(new Error("down"), { severity: "ERROR" })],
+    ["outcome_unknown", new Error("connection lost")],
+  ])(
+    "puts on record that a release was not given: %s",
+    async (reason, failure) => {
+      const id = await waiting(await person());
+      const failing = new Proxy(pool, {
+        get(target, name) {
+          const value: unknown = Reflect.get(target, name, target);
+          if (typeof value !== "function") return value;
+          const bound = value.bind(target) as (...asked: unknown[]) => unknown;
+          return name !== "query"
+            ? bound
+            : (text: string, ...rest: unknown[]) =>
+                text.startsWith("select public.action_send_release(")
+                  ? Promise.reject(failure)
+                  : bound(text, ...rest);
+        },
+      });
+      const { releases } = serve(authorizer, actions, connections, {
+        releases: { pool: failing },
+      });
+      expect(await releases.drain()).toEqual(["undecided"]);
+      expect(await state(id)).toEqual({ status: "pending", reason: null });
+      expect(await take(id)).toBeNull();
+      expect(await decisions()).toMatchObject([
+        { status: "released", reason: null },
+        { status: "unavailable", reason, after: null },
+      ]);
+    },
+  );
+
   it("asks again when its release ran out before it was taken", async () => {
     const id = await waiting(await person());
     await serve().releases.drain();
@@ -1004,17 +1037,34 @@ describe("a send that waits", () => {
       ...each,
       origin: "https://elsewhere.example.test",
     }));
-    for (const changed of [
-      serve(authorizer, []),
-      serve(authorizer, actions, elsewhere),
-      serve(
-        authorizer,
-        actions.map((each) => ({ ...each, fields: [note] })),
-      ),
-    ]) {
+    // Its fields are looked at last, once the dataset is known.
+    for (const [changed, dataset] of [
+      [serve(authorizer, []), null],
+      [serve(authorizer, actions, elsewhere), null],
+      [
+        serve(
+          authorizer,
+          actions.map((each) => ({ ...each, fields: [note] })),
+        ),
+        "sales",
+      ],
+    ] as const) {
       const id = await waiting(await person());
       expect(await changed.releases.drain()).toEqual(["refused"]);
       expect(await state(id)).toMatchObject({ reason: "access_changed" });
+      const { rows } = await migrator.query(
+        `select decision,status,reason,dataset,after from audit_event
+          where resource_kind='action' and action='release' order by id desc limit 1`,
+      );
+      expect(rows).toEqual([
+        {
+          decision: "deny",
+          status: "access_changed",
+          reason: "action_changed",
+          dataset,
+          after: null,
+        },
+      ]);
     }
   });
 
@@ -1519,14 +1569,8 @@ describe("a total whose unit the row says", () => {
     expect(await spend(cookie, null, 1)).toBe(403);
     expect((await decisions("run"))[0]).toMatchObject({
       reason: "unit_missing",
-      after: {
-        submitted: {
-          policy: "spend",
-          fields: [],
-          row: ["deals.currency"],
-          totals: ["spent"],
-        },
-      },
+      // Its policy was never asked, so the row names none.
+      after: null,
     });
     expect((await migrator.query("select from action_total")).rowCount).toBe(0);
   });
@@ -1594,7 +1638,7 @@ describe("the limits shown", () => {
           },
         ],
         presses_left: null,
-        text: `amount at most ${most === 1000 ? "1,000" : "200"} ${unit}`,
+        text: `Amount at most ${most === 1000 ? "1,000" : "200"} ${unit}.`,
       });
       await queued(await run(cookie, "pay_deal", pay(most)));
       expect((await run(cookie, "pay_deal", pay(most + 0.01))).status).toBe(
@@ -1656,7 +1700,7 @@ describe("the limits shown", () => {
     expect(await limits(await person(), "refund_deal", ON_ROW)).toMatchObject({
       allowed: false,
       limits: [],
-      text: "You cannot run refund_deal on this row.",
+      text: "You cannot run Action on this row.",
     });
   });
 
@@ -1708,7 +1752,7 @@ describe("the limits shown", () => {
       allowed: true,
       more_rules: true,
       limits: [],
-      text: "more rules apply",
+      text: "More rules apply.",
     });
     await queued(await make(given));
     for (const attributes of [{}, { markets: [] }]) {
@@ -1716,7 +1760,7 @@ describe("the limits shown", () => {
       expect(await limits(none, "make_deal")).toMatchObject({
         allowed: false,
         more_rules: false,
-        text: "You cannot run make_deal.",
+        text: "You cannot run Action.",
       });
       expect((await make(none)).status).toBe(403);
     }
@@ -1817,7 +1861,7 @@ describe("the limits shown", () => {
       more_rules: false,
       fields: [],
       presses_left: null,
-      text: "You may run plain_deal.",
+      text: "You may run Action.",
     });
     for (const [name, query] of [
       ["make_deal", ON_ROW],
@@ -1859,7 +1903,7 @@ describe("the limits shown", () => {
             tighter: "per_press",
           },
         ],
-        text: "amount at most 800 EUR; 1,000 EUR left of shared within 7d",
+        text: "Amount at most 800 EUR; 1,000 of everyone's 1,000 EUR left in 7 days.",
       });
       // Asking holds nothing.
       expect(await held()).toBe(0);
@@ -1876,7 +1920,7 @@ describe("the limits shown", () => {
       // Nothing is left, and the field takes at least 1.
       expect(await limits(cookie, "share_deal", ON_ROW)).toMatchObject({
         allowed: false,
-        text: "You cannot run share_deal: nothing left of shared within 7d.",
+        text: "You cannot run Action: nothing left of everyone's 1,000 EUR in 7 days.",
       });
       expect((await run(cookie, "share_deal", refund(1))).status).toBe(403);
     });
@@ -1914,7 +1958,7 @@ describe("the limits shown", () => {
             tighter: "left",
           },
         ],
-        text: "1,000 DKK left of spent within 1d",
+        text: "1,000 of 1,000 DKK left in 1 day.",
       });
       expect(await limits(cookie, "spend_deal")).toMatchObject({
         allowed: true,
@@ -1957,7 +2001,7 @@ describe("the limits shown", () => {
         more_rules: true,
         limits: [],
         fields: [],
-        text: "more rules apply",
+        text: "More rules apply.",
       });
       rows = [{ deal: "d1", country: "SE" }];
       expect((await left(cookie, "either_deal", ON_ROW)).left).toBe(1000);
@@ -2084,7 +2128,7 @@ describe("the limits shown", () => {
       });
       expect(refused.status).toBe(403);
       expect(await body(refused)).toMatchObject({
-        message: "You may not run pay_deal with these values.",
+        message: "You may not run Action with these values.",
       });
       expect((await decisions("run"))[0]).toMatchObject({
         reason: "unit_missing",

@@ -106,7 +106,7 @@ To see your own limit, ask the running stack:
 mb actions show refund --entity-key 1001
 ```
 
-It prints a line such as "amount at most 1,000 EUR; 800 EUR left of refunded within 1d". What is left is as of now, and nothing is held for you. The limit comes from the policy itself, for you and for that row, so nothing is written twice. A rule that cannot be said exactly is only said to be there. Each number a policy decides on has a `unit` in the action: a currency, a word such as `count`, or the column of the row that says it.
+It prints a line such as "Amount at most 1,000 EUR; 800 of 5,000 EUR left in 1 day.". What is left is as of now, and nothing is held for you. The limit comes from the policy itself, for you and for that row, so nothing is written twice. A rule that cannot be said exactly is only said to be there. Each number a policy decides on has a `unit` in the action: a currency, a word such as `count`, or the column of the row that says it.
 
 ## Test both allowed and refused requests
 

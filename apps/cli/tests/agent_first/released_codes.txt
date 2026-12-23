@@ -45,12 +45,12 @@ actions.handler_invalid
 actions.handler_missing
 actions.handler_untested
 actions.invalid
+actions.outcome_unknown
 actions.outside_within
 actions.owners_not_owned
 actions.policy_invalid
 actions.policy_missing
 actions.policy_placeholder
-actions.policy_untested
 actions.press_id_required
 actions.press_reused
 actions.read_writes
@@ -764,6 +764,11 @@ saved.name_taken
 saved.person_required
 saved.restore_conflict
 saved.target_unavailable
+scenarios.failed
+scenarios.missing
+scenarios.unknown_name
+scenarios.value_missing
+scenarios.wrong_reason
 secrets.already_set
 secrets.backup_keygen_required
 secrets.backup_pair_incomplete

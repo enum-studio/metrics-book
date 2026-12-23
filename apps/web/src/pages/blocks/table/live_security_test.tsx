@@ -276,6 +276,7 @@ it("asks the app again when a send from the page ends", async () => {
   client.setQueryData(actionSendQuery("send").queryKey, {
     send_id: "send",
     status: "done",
+    effect: "all",
     reason: null,
     requested_at: "2026-11-25T00:00:00Z",
     advice: null,

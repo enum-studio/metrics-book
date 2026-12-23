@@ -3472,6 +3472,11 @@ export const actionSend = pgTable(
     requestedAttributes: jsonb("requested_attributes"),
     /** What each number the policy decided on counted at the press, by field. */
     decidedUnits: jsonb("decided_units"),
+    /**
+     * What it did at the service, kept once it ended: the record it is read from
+     * goes after a day. Null before that, and where nothing was left to read.
+     */
+    effect: text("effect"),
   },
   (t) => [
     check(
@@ -3518,6 +3523,10 @@ export const actionSend = pgTable(
       "action_send_decided_units_check",
       sql`${t.decidedUnits} is null or jsonb_typeof(${t.decidedUnits}) = 'object'`,
     ),
+    check(
+      "action_send_effect_check",
+      sql`${t.effect} is null or (${t.effect} in ('none','part','all','unknown') and ${t.status} in ('done','failed') and (${t.effect} <> 'all' or ${t.status} = 'done') and (${t.effect} <> 'none' or (${t.status} = 'failed' and ${t.reason} is distinct from 'sender_failed')))`,
+    ),
     uniqueIndex("action_send_press_idx")
       .on(t.requestedByKind, t.requestedBy, t.pressId)
       .where(sql`${t.pressId} is not null`),
@@ -3528,6 +3537,16 @@ export const actionSend = pgTable(
       t.bodyDigest,
       t.operationDigest,
     ),
+    index("action_send_requested_idx").on(t.requestedAt, t.id),
+    index("action_send_requester_idx").on(
+      t.requestedByKind,
+      t.requestedBy,
+      t.requestedAt,
+      t.id,
+    ),
+    index("action_send_effect_idx")
+      .on(t.status, t.finishedAt, t.id)
+      .where(sql`${t.effect} is null and ${t.finishedAt} is not null`),
     index("action_send_pending_idx")
       .on(t.requestedAt)
       .where(sql`${t.status} = 'pending'`),

@@ -33,6 +33,11 @@ sections:
         The bell in the left column opens [Alerts](/inbox): what fired for you, newest first. "Mark read" clears one, and "Mark all read" clears them all. An alert that fired for several values, such as one per country, shows as one entry for its period, with each value listed underneath and its own "Mark read". "Older alerts" loads more.
 
         > **"Number not shown here"** means the alert is about a number you may not see. Open the metric to see it, or to ask for access.
+- title: See what waits for you
+  blocks:
+  - prose:
+      text: |
+        An app of your company's own can say that something waits for you, such as an order to approve. It stands under **Waiting for you**, above your alerts, by app and with the day it is due. Open it to go to the app's own screen. It leaves the list when it is done there. The number beside an app in the left column is how many wait. A page that stays open catches up within a minute or so.
 - title: Choose how alerts reach you
   blocks:
   - prose:

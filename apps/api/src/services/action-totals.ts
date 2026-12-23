@@ -1,16 +1,20 @@
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
+import type { CountedTotals, Refused } from "../access/action-decide.js";
 import { typedValue } from "../access/action-question.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import { sumOf } from "./action-limits.js";
 import { pressHeld } from "./action-send.js";
-import { recordRefusal } from "./record-store.js";
+import {
+  countsSomethingElse,
+  notInTotal,
+  uncountable,
+} from "./action-words.js";
+import { recordRefusal } from "./record-refusal.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
-type Refusal = { refused: ServiceError; reason: string };
-/** Each total of the action with this press in it, or why there is none. */
-export type CountedTotals =
-  Refusal | { refused?: undefined; totals: Record<string, number> };
+type Refusal = Pick<Refused, "refused" | "reason" | "by">;
 /** One request of a press or a batch: what was typed, and what its numbers count. */
 export type Counting = {
   typed: Readonly<Record<string, unknown>> | undefined;
@@ -46,12 +50,17 @@ function amountOf(
   const value = Object.hasOwn(typed, field) ? typed[field] : undefined;
   const number = typedValue("number", value);
   if (typeof number !== "number" || number < 0)
-    return recordRefusal(action.name, {
-      code: "records.field_out_of_range",
-      field,
-      value: null,
-      rule: "a number of at least 0, which a total counts",
-    });
+    return recordRefusal(
+      action.name,
+      {
+        code: "records.field_out_of_range",
+        field,
+        value: null,
+        rule: "a number of at least 0, which a total counts",
+      },
+      null,
+      uncountable(field),
+    );
   return String(value);
 }
 
@@ -100,7 +109,7 @@ function added(
     return { totals: additions(action, requests) };
   } catch (error) {
     if (!(error instanceof ServiceError)) throw error;
-    return { refused: error, reason: error.code };
+    return { refused: error, reason: error.code, by: "field" };
   }
 }
 
@@ -130,6 +139,27 @@ const counted = (
     const unit = unitOf(action, name, units);
     return rows.find((each) => each.total === name && each.unit === unit);
   });
+
+/**
+ * The totals of one press where a test says what counted before it, in the unit of
+ * that press. A total it says nothing of held nothing. No database is asked.
+ */
+export function totalsAfter(
+  action: CatalogAction,
+  before: Readonly<Record<string, number>>,
+  press: Counting,
+): CountedTotals {
+  const adds = added(action, [press]);
+  if (adds.refused !== undefined) return adds;
+  return {
+    totals: Object.fromEntries(
+      adds.totals.map(({ name, amounts }) => [
+        name,
+        sumOf([String(before[name] ?? 0), ...amounts]),
+      ]),
+    ),
+  };
+}
 
 /**
  * What one press holds of its action's totals. It is reserved before the policy
@@ -177,7 +207,7 @@ export function holdTotals(
         .safeParse(cause).success;
       if (!used) throw cause;
       const refused = pressHeld();
-      return { refused, reason: refused.code };
+      return { refused, reason: refused.code, by: null };
     }
   }
 
@@ -281,9 +311,10 @@ export async function totalsOfSend(
       refused: new ServiceError(
         403,
         "actions.refused",
-        `${action.name} counts in a total that this send has no part in.`,
+        notInTotal(action.label),
       ),
       reason: "total_not_reserved",
+      by: "missing_value",
     };
   const same = now.totals.every(({ name, unit, amounts }) => {
     const row = rows.find(({ total }) => total === name);
@@ -294,9 +325,11 @@ export async function totalsOfSend(
       refused: new ServiceError(
         403,
         "actions.refused",
-        `${action.name} counts something else in a total than when this was sent.`,
+        countsSomethingElse(action.label),
       ),
       reason: "unit_changed",
+      // What it holds is no part of what the policy reads now.
+      by: "missing_value",
     };
   return {
     totals: totalsIn(action, (name) =>

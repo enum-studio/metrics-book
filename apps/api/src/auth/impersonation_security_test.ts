@@ -451,6 +451,9 @@ it("blocks target sessions, product writes and every token escape before Better 
     ["POST", "/api/v1/admin/access"],
     ["GET", "/api/v1/ops/jobs"],
     ["POST", "/api/v1/ops/chain"],
+    // What the person sent is theirs to read, and nobody's who views as them.
+    ["GET", "/api/v1/action-sends"],
+    ["GET", "/api/v1/action-sends?everyone=true"],
   ];
   for (const [method, path] of operations) {
     if (!method || !path) throw new Error("Incomplete operation");

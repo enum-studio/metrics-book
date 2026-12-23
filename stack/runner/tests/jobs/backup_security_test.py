@@ -53,6 +53,7 @@ BACKUP_IN = frozenset(
     {
         "action_send",
         "action_send_grant",
+        # What counts against a limit. Restored without it, a limit starts from zero.
         "action_total",
         "app_work",
         "alert_check",

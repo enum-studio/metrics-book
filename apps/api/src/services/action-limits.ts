@@ -2,10 +2,61 @@ import type {
   CatalogAction,
   CatalogRecordType,
 } from "../access/page-catalog.js";
+import { fieldRequired, notAField, outOfBounds } from "./action-words.js";
 import { MAX_BUDGET_DIGITS } from "./budget-input.js";
-import { editDistance, recordRefusal } from "./record-store.js";
+import { editDistance, recordRefusal } from "./record-refusal.js";
+import { ServiceError } from "./service-error.js";
 
 type Field = CatalogAction["fields"][number];
+
+/**
+ * The declared fields the input breaks: an unknown name, or a required one missing.
+ * One with `within` is required whatever the file says, as `mb check` asks of it:
+ * leaving out a market must not get past the limit on markets.
+ */
+export function checkFields(
+  action: CatalogAction,
+  given: Record<string, unknown>,
+) {
+  const known = action.fields.map((field) => field.name);
+  for (const name of Object.keys(given).sort()) {
+    if (known.includes(name)) continue;
+    const nearest = known
+      .map((option) => ({ option, distance: editDistance(name, option) }))
+      .sort((a, b) => a.distance - b.distance)[0]?.option;
+    throw new ServiceError(
+      400,
+      "actions.field_unknown",
+      notAField(name, action.label),
+      undefined,
+      {
+        field: name,
+        value: name,
+        rule: `a field of ${action.name}: ${known.join(", ") || "none"}`,
+        suggestion:
+          nearest === undefined
+            ? "Send only the fields the action declares."
+            : `Send "${nearest}", the nearest field.`,
+      },
+    );
+  }
+  for (const field of action.fields)
+    if (
+      (field.required === true || field.within !== undefined) &&
+      (!Object.hasOwn(given, field.name) || given[field.name] === null)
+    )
+      throw new ServiceError(
+        400,
+        "actions.field_required",
+        fieldRequired(field.name, action.label),
+        undefined,
+        {
+          field: field.name,
+          rule: "required",
+          suggestion: "Send a value for every field the action requires.",
+        },
+      );
+}
 
 /** A decimal as whole digits and the number of them after the point. */
 function scaled(text: string) {
@@ -15,6 +66,17 @@ function scaled(text: string) {
     digits: BigInt(whole + part),
     scale: part.length - Number(exponent),
   };
+}
+
+/** The sum of decimals written as text, rounded once at the end, as Postgres's is. */
+export function sumOf(texts: readonly string[]): number {
+  const all = texts.map(scaled);
+  const scale = Math.max(0, ...all.map((each) => each.scale));
+  const digits = all.reduce(
+    (sum, each) => sum + each.digits * 10n ** BigInt(scale - each.scale),
+    0n,
+  );
+  return Number(`${String(digits)}e-${String(scale)}`);
 }
 
 /** Whether decimal text is below the limit, with no float in between. */
@@ -141,6 +203,6 @@ export function checkLimits(
             }))
             .sort((a, b) => a.distance - b.distance)[0]?.option ?? null)
         : null;
-    recordRefusal(action.name, problem, nearest);
+    recordRefusal(action.name, problem, nearest, outOfBounds(action, problem));
   }
 }

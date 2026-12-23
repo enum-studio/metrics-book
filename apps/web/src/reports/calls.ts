@@ -5,7 +5,7 @@
  * they run here, on the host side, where the declaration from git is checked,
  * with the click and the confirm step where the call changes something.
  */
-import { ApiError, api, read } from "../api/client";
+import { ApiError, api, read, readSave } from "../api/client";
 import { pressId } from "../api/press-id";
 import type { operations } from "../api/schema";
 import { forScript } from "../pages/blocks/records/data";
@@ -59,8 +59,11 @@ export type Confirm = (save: Save, signal: AbortSignal) => Promise<boolean>;
 
 let actionPending = false;
 
-const MAYBE_SENT =
-  "It may have been sent. The same save again is sent only once; do not reload first.";
+const MAYBE_SAVED =
+  "It may have been saved. Look at the row before you send it again.";
+// The body does not say which kind of action it is for.
+const MAYBE_GONE =
+  "It may have gone through. If this writes a record, look at the row first. If it goes to a connection or a handler, the same save again, before the page is reloaded, is sent only once.";
 // The press of a save whose answer was lost, by what it saved: the same save
 // again is the same press, so the api answers with the first send.
 const lost = new Map<string, string>();
@@ -79,7 +82,7 @@ async function post(
   const kept = lost.get(saved);
   const press = kept ?? pressId();
   const send = (confirmation?: string) =>
-    read(
+    readSave(
       api.POST("/api/v1/actions/{name}", {
         params: { path: { name } },
         // A record that exists is versioned or hidden here; nothing is sent.
@@ -111,21 +114,36 @@ async function post(
     lost.delete(saved);
     return answer;
   } catch (error) {
+    // A record write, which has no press: sent again, it may be saved twice.
+    if (error instanceof ApiError && error.kind === "actions.outcome_unknown") {
+      lost.delete(saved);
+      throw error;
+    }
+    const refused =
+      error instanceof ApiError && error.status >= 400 && error.status < 500;
+    // An edit or a hide writes a record, and there a 503 `unavailable` says
+    // nothing was written.
+    if ("record_id" in body) {
+      if (
+        !(error instanceof ApiError) ||
+        refused ||
+        (error.status === 503 && error.kind === "unavailable")
+      )
+        throw error;
+      throw withAdvice(error, MAYBE_SAVED);
+    }
     // A refusal of a repeat says nothing of the first try: a press that was
     // once lost is kept until an answer to it comes. A new one that the api
     // refused queued nothing.
-    const refused =
-      error instanceof ApiError && error.status >= 400 && error.status < 500;
     if (kept !== undefined || !refused) lost.set(saved, press);
     if (!(error instanceof ApiError) || (refused && kept === undefined))
       throw error;
-    throw new ApiError(
-      error.status,
-      error.kind,
-      `${error.message} ${MAYBE_SENT}`,
-    );
+    throw withAdvice(error, MAYBE_GONE);
   }
 }
+
+const withAdvice = (error: ApiError, advice: string) =>
+  new ApiError(error.status, error.kind, `${error.message} ${advice}`);
 
 function releaseActivation() {
   if (navigator.userActivation.isActive)

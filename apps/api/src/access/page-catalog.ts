@@ -743,6 +743,20 @@ const field = z
 export const action = z.strictObject({
   name,
   label: name,
+  /** Fixed words shown above the button; they change no decision. */
+  summary: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]+$/u)
+    .optional(),
+  /** Fixed words that head the result of a press that did everything. */
+  done: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^{}\u0000-\u001f\u007f\u2028\u2029]+$/u)
+    .optional(),
   entity: name,
   fields: z.array(field),
   target: z.union([
@@ -886,6 +900,8 @@ const connectionAuth = z.strictObject({
 });
 const connection = z.strictObject({
   name,
+  /** The service's name as a person reads it. */
+  label: name.optional(),
   kind: z.literal("http"),
   origin: z.url({ protocol: /^https$/ }),
   secret_names: z.array(secretName).min(1),
@@ -898,6 +914,18 @@ const connection = z.strictObject({
         method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
         // A POST that only reads. Its digest does not cover it.
         reads: z.literal(true).optional(),
+        // Where a refusal stands in a 2xx answer. The sender alone reads it, from
+        // the deployed file. As connection.schema.json bounds it.
+        refused_at: z
+          .array(
+            z
+              .string()
+              .max(200)
+              .regex(/^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)*$/),
+          )
+          .min(1)
+          .max(5)
+          .optional(),
         // Absent where the secret URL is the path.
         path: name.optional(),
         // Written by mb build where `auth` or `headers` is declared.
@@ -1213,7 +1241,7 @@ const totalSpan = {
  * it had a kind: it updates the row it starts from, calls the operation in
  * `target`, checks no field against the person and gives nothing back.
  */
-const declaredAction = action.extend({
+export const declaredAction = action.extend({
   /**
    * The roles that may run it. The word alone, never in a list, is every
    * signed-in person and no service account (`closedTo` in authorize.ts), so a
@@ -1305,19 +1333,26 @@ const declaredAction = action.extend({
  * The action as a screen is given it: what it is, what to ask for and what it
  * gives back, without what only the sender and the build read.
  */
-export const offeredAction = declaredAction.pick({
-  name: true,
-  label: true,
-  entity: true,
-  fields: true,
-  target: true,
-  roles: true,
-  confirm: true,
-  labels: true,
-  does: true,
-  starts_from: true,
-  result: true,
-});
+export const offeredAction = declaredAction
+  .pick({
+    name: true,
+    label: true,
+    summary: true,
+    done: true,
+    entity: true,
+    fields: true,
+    target: true,
+    roles: true,
+    confirm: true,
+    labels: true,
+    does: true,
+    starts_from: true,
+    result: true,
+  })
+  .extend({
+    /** The `label` of each connection it goes to that has one, by its name. */
+    services: z.record(z.string(), z.string()).optional(),
+  });
 
 const catalog = z
   .strictObject({

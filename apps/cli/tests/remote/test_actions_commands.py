@@ -192,6 +192,48 @@ def test_actions_run_prints_pending_and_send_id(
     assert requests == ["/api/v1/actions/send_task?dry_run=false"]
 
 
+@pytest.mark.parametrize(
+    "options, asked",
+    [
+        ([], "/api/v1/action-sends?limit=25"),
+        (
+            ["--everyone", "--limit", "2", "--cursor", "bmV4dA"],
+            "/api/v1/action-sends?limit=2&everyone=true&cursor=bmV4dA",
+        ),
+    ],
+)
+def test_actions_sent_asks_for_ones_own_unless_told(
+    options: list[str], asked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import secrets
+
+    from test_remote_authentication import listener
+
+    line = {
+        "send_id": "00000000-0000-4000-8000-000000000001",
+        "action": "send_task",
+        "label": "Send a task",
+        "on": {"label": "A row you can no longer see", "visible": False},
+        "status": "failed",
+        "effect": "unknown",
+        "reason": "sender_failed",
+        "advice": "Check the service.",
+        "requested_at": "2026-11-25T00:00:00Z",
+        "started_at": None,
+        "finished_at": None,
+        "opens": False,
+    }
+    monkeypatch.setenv("MB_API_KEY", "mb_sk_" + secrets.token_urlsafe(32))
+    with listener(200, {"sends": [line], "next_cursor": None}) as (origin, requests):
+        monkeypatch.setenv("MB_URL", origin)
+        result = CliRunner().invoke(
+            app, ["actions", "sent", *options, "--url", origin, "--json"]
+        )
+    assert result.exit_code == 0, result.stdout
+    assert json.loads(result.stdout)["data"] == {"sends": [line], "next_cursor": None}
+    assert requests == [asked]
+
+
 @pytest.mark.parametrize("terminal", ["done", "failed", None])
 def test_actions_wait_backs_off_and_stops(
     terminal: str | None, monkeypatch: pytest.MonkeyPatch
@@ -388,6 +430,47 @@ def test_a_lost_answer_says_how_to_ask_again_without_a_second_send(
     assert (suggestion == "Look again.") is not repeatable
 
 
+def test_a_record_write_that_may_be_saved_keeps_the_advice_to_look_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from metrics_book.remote.results import remote_refusal
+
+    error = remote_refusal(
+        500,
+        {
+            "error": "actions.outcome_unknown",
+            "message": "We cannot tell whether this was saved.",
+            "field": "request",
+            "value": None,
+            "rule": "a write whose answer was lost may have been saved",
+            "suggestion": "Read the records and their history to see what was saved.",
+        },
+    )
+
+    class Lost:
+        def call(self, operation_id: str, **request: object) -> object:
+            raise error
+
+    from metrics_book.commands import actions
+
+    monkeypatch.setattr(actions, "remote_client", lambda url: Lost())
+    # --entity-key alone does not say whether the action sends or writes a record.
+    result = CliRunner().invoke(
+        app, ["actions", "run", "add_note", "--entity-key", "p1", "--json"]
+    )
+    document = json.loads(result.stdout)
+    assert document["refusals"] == [
+        {
+            "code": "actions.outcome_unknown",
+            "field": "request",
+            "value": None,
+            "rule": "a write whose answer was lost may have been saved",
+            "suggestion": "Read the records and their history to see what was saved.",
+        }
+    ]
+    assert "press_id" not in document
+
+
 LIMITS = {
     "action": "refund",
     "allowed": True,
@@ -406,7 +489,7 @@ LIMITS = {
         }
     ],
     "presses_left": None,
-    "text": "amount at most 1,000 EUR; 800 EUR left of refunded within 1d; "
+    "text": "Amount at most 1,000 EUR; 800 of 5,000 EUR left in 1 day; "
     "\x1b[31mmore rules apply",
 }
 
@@ -432,7 +515,7 @@ def test_show_prints_what_the_api_says_you_may_do(
     assert shown.exit_code == 0
     # Whatever a row holds, it cannot steer the terminal.
     assert shown.stdout == (
-        "amount at most 1,000 EUR; 800 EUR left of refunded within 1d; "
+        "Amount at most 1,000 EUR; 800 of 5,000 EUR left in 1 day; "
         "[31mmore rules apply\n"
     )
     document = json.loads(CliRunner().invoke(app, [*given, "--json"]).stdout)
@@ -442,6 +525,33 @@ def test_show_prints_what_the_api_says_you_may_do(
         asked
         == [("get_action_limits", {**request, "parameters": {"entity_key": "1001"}})]
         * 2
+    )
+
+
+def test_show_prints_the_summary_above_the_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from metrics_book.commands import actions
+
+    reply = {
+        **LIMITS,
+        "summary": "This cannot be undone.",
+        "text": "Up to you.",
+        "done": "Refund sent",
+    }
+
+    def call(operation_id: str, **request: object) -> object:
+        return SimpleNamespace(status_code=200, data=reply, request_id=None)
+
+    monkeypatch.setattr(
+        actions, "remote_client", lambda url: SimpleNamespace(call=call)
+    )
+    shown = CliRunner().invoke(app, ["actions", "show", "refund"])
+    assert shown.exit_code == 0
+    assert shown.stdout == (
+        "This cannot be undone.\nUp to you.\nWhen done: Refund sent\n"
     )
 
 

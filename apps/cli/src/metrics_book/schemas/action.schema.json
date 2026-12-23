@@ -24,6 +24,24 @@
       "suggestion": "Use labels: [shopify], with each name declared in labels.yml."
     },
     "label": { "type": "string", "minLength": 1 },
+    "summary": {
+      "description": "Fixed words shown above the button before anybody presses, such as what happens and whether it can be undone. One line of at most 200 characters. It changes no decision.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^{}\\u0000-\\u001f\\u007f\\u2028\\u2029]+(?![\\s\\S])",
+      "patternErrorMessage": "summary is one line of fixed words without { or }: no name is filled in",
+      "suggestion": "Write one plain sentence, such as summary: The money goes back to the card. This cannot be undone."
+    },
+    "done": {
+      "description": "Fixed words that head the result where all of a press was done, in place of Done. One line of at most 200 characters. It changes no decision.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^{}\\u0000-\\u001f\\u007f\\u2028\\u2029]+(?![\\s\\S])",
+      "patternErrorMessage": "done is one line of fixed words without { or }: no name is filled in",
+      "suggestion": "Write a few plain words, such as done: Refund sent"
+    },
     "does": {
       "description": "What an action on a connection does. Left out, a DELETE operation is delete and any other is update.",
       "enum": ["create", "read", "update", "delete"],
