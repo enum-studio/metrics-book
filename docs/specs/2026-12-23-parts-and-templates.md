@@ -275,11 +275,17 @@ and `size` always filled in. A project without a script gets the answer it got b
   | What a script tries | Chrome | Safari's engine | Firefox |
   |---|---|---|---|
   | A request with data in its path or query: fetch, XHR, beacon, socket, image, style, script, frame, `a ping`, `import()` | nothing arrives; one run saw a connection for a frame | nothing arrives | nothing arrives; `a ping` not shown |
-  | Sending its own frame elsewhere: `location`, meta refresh, a link | nothing arrives, but the host name is looked up and a connection opened | nothing arrives; a lookup could not be observed | nothing arrives, but a link's host name is looked up |
+  | Sending its own frame elsewhere: `location`, meta refresh, a link | nothing arrives, but the host name is looked up and a connection opened | nothing arrives; a lookup could not be observed | nothing arrives. A link's host name was looked up without the frame's tag (below), and not with it |
   | A new window, `target`, a form, `top` or `parent` | not shown | not shown, but a `_blank` link opens a connection | not shown |
   | `preconnect` | a connection opened | a connection opened | not shown |
-  | `dns-prefetch` | the name is looked up, also with `X-DNS-Prefetch-Control: off` as a header or as a tag in the frame's document | not observable: the probe sees no lookups in this engine | the name is looked up |
+  | `dns-prefetch` | the name is looked up: the frame's tag closes nothing here, and `X-DNS-Prefetch-Control: off` as a header neither | not observable: the probe sees no lookups in this engine | the name was looked up without the frame's tag, and not with it; the header closed nothing |
   | A WebRTC lookup, as [measured for reports](../decisions/reports.md) | leaves | not measured | not measured |
+
+  The frame's document carries `<meta http-equiv="x-dns-prefetch-control"
+  content="off">`, before the project's look and script. Whether a script can switch
+  prefetch on again in Firefox, with a tag of its own, by removing this one or from a
+  frame it makes, is not measured, so count on the tag against an accident and not
+  against an attempt.
 
   So a script can send what it knows out in a host name it chooses, in small pieces.
   No policy or sandbox flag closes that, as none closes WebRTC. A browser matches a

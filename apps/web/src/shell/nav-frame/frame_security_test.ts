@@ -6,7 +6,7 @@ import { withNavFrame } from "./frame-browser";
 
 /*
  * A project's navigation in a real browser: what it may do without the reader's
- * press, with one, and with the keyboard; and that nothing leaves its frame
+ * press, with one, and with the keyboard; and that no request leaves its frame
  * (docs/specs/2026-12-23-parts-and-templates.md, D4).
  */
 

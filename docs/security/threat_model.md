@@ -1639,13 +1639,18 @@ file and grants no read or write operation.
   **What remains:** the script can draw anything in its own area, a false entry
   with a field too. It can also send what it knows out in host names it chooses, a
   little at a time: by a WebRTC lookup, which `docs/decisions/reports.md` measured;
-  by `preconnect`; by `dns-prefetch`, which Chrome and Firefox looked up; or by
+  by `preconnect`; by `dns-prefetch`, which Chrome looked up, and Firefox too
+  without the tag named below; or by
   sending its own frame elsewhere, which looks the name up although the request is
-  refused (in Chrome, and in Firefox for a link). Safari's engine opens a connection
+  refused (in Chrome, and in Firefox for a link without the tag). Safari's engine opens a connection
   for a `_blank` link; its lookups could not be observed. No browser's measurement
   shows a new window, `target`, a form, `top`, `parent` or a worker leaving, apart
   from that connection, and none can show what stops them: the run without the
-  policy has the same sandbox. In Firefox it says nothing about `a ping` or `preconnect` either. No
+  policy has the same sandbox. In Firefox it says nothing about `a ping` or `preconnect` either. The frame's
+  document switches name prefetch off before the project's look and script
+  (`x-dns-prefetch-control`). With that tag Firefox was not seen to look up a
+  link's or a hint's name; whether the script can switch it on again is not
+  measured, and Chrome ignores it. No
   policy or sandbox flag closes what was seen; D4 of the spec has the table. So the
   names, the counts and whatever a person types there could leave that way. A drawing
   is reviewed code of the project's own, and this is what the review is for: `shell/`

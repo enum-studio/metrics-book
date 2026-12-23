@@ -71,6 +71,12 @@ describe("the frame's document and plugin", () => {
     );
   });
 
+  it("switches name prefetch off before the project's look and script", () => {
+    expect(navDocument("", NO_LOOK)).toContain(
+      '<head><meta charset="utf-8"><meta http-equiv="x-dns-prefetch-control" content="off">',
+    );
+  });
+
   it("names only a pinned font's folder, as the served policy does", () => {
     const origin = "https://example.test";
     // The served one adds the brand's own font files, which the document holds

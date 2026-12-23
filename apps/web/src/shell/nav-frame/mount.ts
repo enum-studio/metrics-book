@@ -491,11 +491,20 @@ function policy(look: FrameLook): string {
   ].join("; ");
 }
 
+/*
+ * Keeps Firefox from looking up the host a link or a dns-prefetch hint names,
+ * measured in the frame under its policy; Chrome looks them up all the same, and
+ * X-DNS-Prefetch-Control as a header on /nav-frame closed nothing in either. Not
+ * measured yet: whether the script can switch prefetch on again. It stands
+ * before the project's look and script.
+ */
+const NO_PREFETCH = '<meta http-equiv="x-dns-prefetch-control" content="off">';
+
 /** The frame's document: the project's look, the kit and the script. */
 export function navDocument(script: string, look: FrameLook): string {
   // The ground is the column's or the bar's own, seen through the frame. The
   // script runs in the frame's global scope, as a block's does. It runs a turn
   // after the frame has said it starts, so that word is out before a script
   // that never returns.
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy(look)}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); setTimeout(() => {const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);});})()</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${NO_PREFETCH}<meta http-equiv="Content-Security-Policy" content="${policy(look)}"><style>html,body{margin:0;height:100%;background:transparent;color:var(--mb-ink-secondary);font:400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text,system-ui,sans-serif)}</style>${frameHead(look)}</head><body><script>(() => {document.dispatchEvent(new Event("mb:start")); setTimeout(() => {const drawing = document.createElement('script'); drawing.textContent = ${json(script)}; document.body.append(drawing);});})()</script></body></html>`;
 }
