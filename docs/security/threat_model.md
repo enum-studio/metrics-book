@@ -9400,7 +9400,10 @@ core design approval supplies no project recipient approval.
   with provenance. It publishes only tarballs that the credential-free
   `npm-packages` job packed, tested and dry-ran from the tagged commit, and it
   runs no install or package script, after checking that the artifact is
-  byte for byte what `npm-packages` packed and holds only those two packages.
+  byte for byte what `npm-packages` packed and holds only the release's packages.
+  Since 23 December 2026 `@metrics-book/app`, the token check of app servers, is
+  packed and proved with them. The job publishes it only while `NPM_PUBLISH_APP`
+  is `true`, after a maintainer's first publish.
   npm's trusted publisher checks the repository, the workflow file name and
   the environment, not the ref: anyone with write access could push a branch
   with an edited `release.yml` and dispatch it in the `npm` environment. The

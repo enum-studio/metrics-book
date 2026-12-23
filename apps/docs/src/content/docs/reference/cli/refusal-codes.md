@@ -51,12 +51,17 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
 | `apps.contract_newer` | current |
+| `apps.exists` | current |
 | `apps.feed_type_changed` | current |
 | `apps.feed_untagged_personal` | current |
+| `apps.frame_ancestors` | current |
 | `apps.invalid` | current |
+| `apps.manifest_differs` | current |
+| `apps.manifest_invalid` | current |
 | `apps.masked_filter` | current |
 | `apps.name_repeated` | current |
 | `apps.name_taken` | current |
+| `apps.not_answering` | current |
 | `apps.not_found` | current |
 | `apps.not_https` | current |
 | `apps.open_not_entity_key` | current |
@@ -74,6 +79,8 @@ and add a line under Changes. Do not delete the row.
 | `apps.secret_missing` | current |
 | `apps.sensitive_for_everyone` | current |
 | `apps.service_account_shared` | current |
+| `apps.starter_folder` | current |
+| `apps.token_accepted` | current |
 | `apps.unknown_action` | current |
 | `apps.unknown_app` | current |
 | `apps.unknown_column` | current |
@@ -1313,6 +1320,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `apps.sensitive_for_everyone` and `apps.unknown_permission`.
   `apps.unknown_role`, `apps.permission_unheld` and `apps.screen_unreachable` are
   warnings. `apps.origin_not_bare` now also covers an app's `origin`.
+- 2026-12-23: `apps.exists` and `apps.starter_folder` added for `mb apps new`, and
+  `apps.manifest_invalid`, `apps.manifest_differs`, `apps.frame_ancestors`,
+  `apps.token_accepted` and `apps.not_answering` for `mb apps verify`.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.

@@ -130,10 +130,13 @@ def test_npm_publishes_by_trusted_publishing_after_pypi():
     downloaded = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
     assert [s["with"]["name"] for s in downloaded] == ["npm-packages"]
     # The artifact is published only if it is byte for byte what npm-packages
-    # packed, and holds nothing but the two packages.
+    # packed, and holds nothing but the three packages.
     packed = JOBS["npm-packages"].get("outputs", {})
-    assert set(packed) == {"client_sha512", "tokens_sha512"}
+    assert set(packed) == {"app_sha512", "client_sha512", "tokens_sha512"}
     publishing = next(s for s in job["steps"] if "npm publish" in s.get("run", ""))
+    assert publishing["env"]["APP_SHA512"] == (
+        "${{ needs.npm-packages.outputs.app_sha512 }}"
+    )
     assert publishing["env"]["CLIENT_SHA512"] == (
         "${{ needs.npm-packages.outputs.client_sha512 }}"
     )
@@ -146,16 +149,31 @@ def test_npm_publishes_by_trusted_publishing_after_pypi():
     assert script.index("@enum-studio/tokens) ;;") < script.index("npm publish")
 
 
+def test_a_release_leaves_out_the_app_package_until_it_is_on_npm():
+    # The first publish of a package is a maintainer's own (docs/decisions/release.md),
+    # so until its switch is on the job goes on to the next tarball.
+    publishing = next(
+        step for step in JOBS["npm"]["steps"] if "npm publish" in step.get("run", "")
+    )
+    assert publishing["env"]["PUBLISH_APP"] == "${{ vars.NPM_PUBLISH_APP }}"
+    case = publishing["run"].split("@metrics-book/app)", 1)[1].split(";;", 1)[0]
+    assert 'if [ "$PUBLISH_APP" != "true" ]; then' in case
+    assert "continue" in case and "exit" not in case
+    # Left out is not unchecked: its digest is proved with the others.
+    checked = publishing["run"].split("sha512sum --check --strict")[0]
+    assert '"$APP_SHA512" "npm/metrics-book-app-$VERSION.tgz"' in checked
+
+
 def test_npm_packages_are_built_tested_and_proved_without_a_credential():
     job = JOBS.get("npm-packages", {})
     assert job.get("needs") == ["check"] and "if" not in job
     assert "environment" not in job
     runs = [step.get("run", "") for step in job.get("steps", [])]
-    assert "pnpm --filter @metrics-book/client test" in runs
     assert NPM_DRY_RUN in runs
-    assert runs.index("pnpm --filter @metrics-book/client test") < runs.index(
-        NPM_DRY_RUN
-    )
+    for name in ("app", "client"):
+        tested = f"pnpm --filter @metrics-book/{name} test"
+        assert tested in runs
+        assert runs.index(tested) < runs.index(NPM_DRY_RUN)
     uploads = [s for s in job["steps"] if "upload-artifact" in s.get("uses", "")]
     assert [s["with"]["name"] for s in uploads] == ["npm-packages"]
 

@@ -70,12 +70,17 @@ anonymous_paid_key
 anonymous_role_not_viewer
 anonymous_schema
 apps.contract_newer
+apps.exists
 apps.feed_type_changed
 apps.feed_untagged_personal
+apps.frame_ancestors
 apps.invalid
+apps.manifest_differs
+apps.manifest_invalid
 apps.masked_filter
 apps.name_repeated
 apps.name_taken
+apps.not_answering
 apps.not_found
 apps.not_https
 apps.open_not_entity_key
@@ -93,6 +98,8 @@ apps.screen_unreachable
 apps.secret_missing
 apps.sensitive_for_everyone
 apps.service_account_shared
+apps.starter_folder
+apps.token_accepted
 apps.unknown_action
 apps.unknown_app
 apps.unknown_column

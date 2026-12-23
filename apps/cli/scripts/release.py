@@ -89,6 +89,7 @@ VERSION_SOURCES = {
     "stack/runner/pyproject.toml": r'^version = "([^"]+)"',
     "apps/api/package.json": r'"version":\s*"([^"]+)"',
     # Published to npm at the release's version (docs/decisions/release.md).
+    "packages/app/package.json": r'"version":\s*"([^"]+)"',
     "packages/client/package.json": r'"version":\s*"([^"]+)"',
     "packages/tokens/package.json": r'"version":\s*"([^"]+)"',
     "examples/ecommerce/stack.yml": r"^core: ([^\s]+)",

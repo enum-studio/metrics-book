@@ -1,6 +1,6 @@
 # Release: images, a signed manifest per image, the wheel, the docs archive,
-# PyPI, the npm packages (@metrics-book/client and @enum-studio/tokens) and the
-# GitHub release. Why it is built this way: docs/decisions/release.md.
+# PyPI, the npm packages (@metrics-book/app, @metrics-book/client and
+# @enum-studio/tokens) and the GitHub release. Why it is built this way: docs/decisions/release.md.
 #
 # A tag v<version> runs it, and its first job is the release check set
 # (`release-checks.yml`): every job that builds or publishes needs `check`,
@@ -9,7 +9,7 @@
 # `if: github.event_name == 'push'`. PyPI comes after images and docs because a
 # PyPI version can never be reused; if an image build fails, nothing
 # irreversible has happened. npm comes after PyPI for the same reason, and a
-# manual run packs both npm tarballs and runs `npm publish --dry-run` on them.
+# manual run packs the npm tarballs and runs `npm publish --dry-run` on them.
 #
 # `apps/cli/scripts/release_dry_run.py` proves what can be proved without
 # publishing. Unproven until the first real release: keyless OIDC signing, the
@@ -32,6 +32,9 @@
 #   4. Set NPM_PUBLISH to `true`.
 #   5. After the first CI publish, set each package to "Require two-factor
 #      authentication and disallow tokens".
+# @metrics-book/app joined later and has its own switch, NPM_PUBLISH_APP: until
+# steps 1 and 2 are done for it, the `npm` job publishes the other two and says
+# that it leaves this one out. NPM_PUBLISH off leaves out all three.
 name: release
 
 on:
@@ -287,7 +290,7 @@ jobs:
       - if: github.event_name == 'push'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
-  # Builds and tests the two npm packages from the tagged commit, packs the
+  # Builds and tests the npm packages from the tagged commit, packs the
   # tarballs npm will publish and proves them with `npm publish --dry-run`. It
   # runs on a manual run too, and holds no credential.
   npm-packages:
@@ -298,6 +301,7 @@ jobs:
       contents: read
     # The sha512 of each tarball, which the publish job checks the artifact by.
     outputs:
+      app_sha512: ${{ steps.digests.outputs.app_sha512 }}
       client_sha512: ${{ steps.digests.outputs.client_sha512 }}
       tokens_sha512: ${{ steps.digests.outputs.tokens_sha512 }}
     steps:
@@ -312,23 +316,27 @@ jobs:
       - run: corepack enable && pnpm install --frozen-lockfile
       - name: Refuse a client whose types are not the OpenAPI document's
         run: pnpm --filter @metrics-book/client gen:api --check
-      # The client's tests pack the tarball and import it outside the workspace.
+      # Both packages' tests pack the tarball and import it outside the workspace.
       - run: pnpm --filter @metrics-book/client test
-      - name: Pack both packages at the release's version
+      - run: pnpm --filter @metrics-book/app test
+      - name: Pack the packages at the release's version
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           mkdir npm
+          pnpm --dir packages/app pack --pack-destination "$PWD/npm"
           pnpm --dir packages/client pack --pack-destination "$PWD/npm"
           pnpm --dir packages/tokens pack --pack-destination "$PWD/npm"
+          test -f "npm/metrics-book-app-$VERSION.tgz"
           test -f "npm/metrics-book-client-$VERSION.tgz"
           test -f "npm/enum-studio-tokens-$VERSION.tgz"
-          test "$(find npm -name '*.tgz' | wc -l)" -eq 2
+          test "$(find npm -name '*.tgz' | wc -l)" -eq 3
       - name: Record each tarball's digest for the publish job
         id: digests
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
+          echo "app_sha512=$(sha512sum "npm/metrics-book-app-$VERSION.tgz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "client_sha512=$(sha512sum "npm/metrics-book-client-$VERSION.tgz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "tokens_sha512=$(sha512sum "npm/enum-studio-tokens-$VERSION.tgz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       # ./ makes npm read a tarball path as a file: npm/x.tgz alone is a GitHub shorthand.
@@ -348,7 +356,7 @@ jobs:
     # Skipped on a manual run, so the `npm` environment's rules never wait, and
     # until a maintainer sets the repository variable NPM_PUBLISH to `true`
     # after the npm setup in docs/decisions/release.md. While it is skipped,
-    # npm-packages still builds, tests, packs and dry-runs both packages.
+    # npm-packages still builds, tests, packs and dry-runs every package.
     if: github.event_name == 'push' && vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -378,18 +386,30 @@ jobs:
       - if: github.event_name == 'push'
         env:
           VERSION: ${{ needs.check.outputs.version }}
+          APP_SHA512: ${{ needs.npm-packages.outputs.app_sha512 }}
           CLIENT_SHA512: ${{ needs.npm-packages.outputs.client_sha512 }}
           TOKENS_SHA512: ${{ needs.npm-packages.outputs.tokens_sha512 }}
+          # `true` once @metrics-book/app exists on npm and trusts this workflow.
+          PUBLISH_APP: ${{ vars.NPM_PUBLISH_APP }}
         run: |
-          # Exactly the two tarballs npm-packages packed and proved, byte for byte.
-          test "$(find npm -type f | wc -l)" -eq 2
+          # Exactly the three tarballs npm-packages packed and proved, byte for byte.
+          test "$(find npm -type f | wc -l)" -eq 3
           printf '%s  %s\n' \
+            "$APP_SHA512" "npm/metrics-book-app-$VERSION.tgz" \
             "$CLIENT_SHA512" "npm/metrics-book-client-$VERSION.tgz" \
             "$TOKENS_SHA512" "npm/enum-studio-tokens-$VERSION.tgz" |
             sha512sum --check --strict
           for tarball in npm/*.tgz; do
             name="$(tar -xzOf "$tarball" package/package.json | jq -r .name)"
             case "$name" in
+              @metrics-book/app)
+                # A trusted publisher needs a package that exists, so the first
+                # publish is a maintainer's own and a release never waits for it.
+                if [ "$PUBLISH_APP" != "true" ]; then
+                  echo "$name@$VERSION is left out: NPM_PUBLISH_APP is not true"
+                  continue
+                fi
+                ;;
               @metrics-book/client | @enum-studio/tokens) ;;
               *) echo "Refusing to publish $name: not one of this release's packages"; exit 1 ;;
             esac

@@ -20,6 +20,7 @@ SOURCES = (
     "apps/cli/src/metrics_book/__init__.py",
     "stack/runner/pyproject.toml",
     "apps/api/package.json",
+    "packages/app/package.json",
     "packages/client/package.json",
     "packages/tokens/package.json",
     "examples/ecommerce/stack.yml",
