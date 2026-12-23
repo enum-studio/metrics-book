@@ -892,9 +892,18 @@ def page_catalog_json(project_root: Path) -> str:
         )
     if goals:
         catalog["goals"] = goals
-    # Kept as written: a later step resolves what each contract reads.
+    # Kept as written, but for a read's metrics, which the api takes with
+    # their datasets, as a block's metrics are compiled.
     if apps:
-        catalog["apps"] = [compiled_app(app) for app in apps]
+        catalog["apps"] = []
+        for app in apps:
+            compiled = compiled_app(app)
+            if "reads" in compiled:
+                compiled["reads"] = {
+                    name: {**read, "metrics": [metric(e) for e in read["metrics"]]}
+                    for name, read in compiled["reads"].items()
+                }
+            catalog["apps"].append(compiled)
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
 
 

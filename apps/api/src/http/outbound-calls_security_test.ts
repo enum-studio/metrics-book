@@ -91,6 +91,19 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/needed-filters.ts", "openFilters"],
     ["@metrics-book/charts/page-filters", "spa/page-inline.ts", "openFilters"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "guideRanges"],
+    // An app's declared reads plan and write a table as a page does:
+    // short-value.ts is number formatting and imports only page-queries.ts.
+    ["@metrics-book/charts/page-filters", "services/app-reads.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/app-read-shapes.ts", "PERIODS"],
+    ["@metrics-book/charts/page-queries", "services/app-reads.ts", "figureRanges"],
+    ["@metrics-book/charts/page-queries", "services/app-reads.ts", "joinTableRows"],
+    ["@metrics-book/charts/page-queries", "services/app-reads.ts", "partNames"],
+    ["@metrics-book/charts/page-queries", "services/app-reads.ts", "tableColumnsQuery"],
+    ["@metrics-book/charts/page-queries", "services/app-reads.ts", "tableParts"],
+    ["@metrics-book/charts/page-queries", "services/app-reads.ts", "tableTotalQuery"],
+    ["@metrics-book/charts/short-value", "services/app-reads.ts", "gridValue"],
+    ["@metrics-book/charts/short-value", "services/app-reads.ts", "shortColumn"],
+    ["@metrics-book/charts/page-queries", "packages/charts/src/short-value.ts", "countsUp"],
     // The page read's planner. page-queries.ts builds AQL text and imports
     // only page-filters.ts; this test scans both files for network calls too.
     ["@metrics-book/charts/page-filters", "services/page-asks.ts", "trendRanges"],

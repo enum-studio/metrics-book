@@ -1,3 +1,4 @@
+import type { Pool } from "pg";
 import { createPageExportRender } from "./page-export-render.js";
 import type { AppEnv } from "../app.js";
 import { databaseRolesForUser } from "../access/database-access.js";
@@ -186,6 +187,26 @@ export async function sessionPerson(auth: Auth, headers: Headers) {
         email: session.user.email,
         ...person,
       };
+}
+
+/** What today's access rules read of a person, by their id. */
+const STATED_USER =
+  'select email, email_verified_at_sign_in as "emailVerifiedAtSignIn", domain_verified as "domainVerified", groups, provider, banned from "user" where id=$1';
+
+/**
+ * The person an app's token names, with today's roles and attributes, or null
+ * once database access no longer admits them. No credential of theirs is
+ * checked here: the caller has verified the statement that names them.
+ */
+export async function statedPerson(
+  pool: Pool,
+  id: string,
+): Promise<Principal | null> {
+  const user = await pool.query<Record<string, unknown>>(STATED_USER, [id]);
+  const person = await databaseRolesForUser(pool, user.rows[0]);
+  return person === null
+    ? null
+    : { kind: "person", id, via: "api", client_id: null, ...person };
 }
 
 /**
@@ -737,10 +758,9 @@ export async function credentialPrincipal(
         principal.client_id = id;
         if (sessionId !== null) principal.sid = sessionId;
       }
-      const user = await pool.query<Record<string, unknown>>(
-        'select email, email_verified_at_sign_in as "emailVerifiedAtSignIn", domain_verified as "domainVerified", groups, provider, banned from "user" where id=$1',
-        [owner.id],
-      );
+      const user = await pool.query<Record<string, unknown>>(STATED_USER, [
+        owner.id,
+      ]);
       const person = await databaseRolesForUser(pool, user.rows[0]);
       if (person === null) return null;
       Object.assign(principal, person);
@@ -860,7 +880,7 @@ function headerKid(token: string): string | null {
  * read is under way wait for it, so a burst of unknown kids is one query, and
  * an older read can never overwrite a newer one.
  */
-function publishedKeys(auth: Auth) {
+export function publishedKeys(auth: Auth) {
   type Loaded = { at: number; kids: Set<string>; keys: JWTVerifyGetKey };
   let loaded: Loaded | null = null;
 

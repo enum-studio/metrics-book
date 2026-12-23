@@ -26,6 +26,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createOpsAction } from "../services/ops-action.js";
 import { createApps } from "../services/apps.js";
+import { createAppReads } from "../services/app-reads.js";
 import { createGoalsService } from "../services/goals.js";
 import { createMyMetrics } from "../services/my-metrics.js";
 import { createNotifications } from "../services/alert-checks.js";
@@ -74,6 +75,12 @@ const extra = {
     sign: () => Promise.reject(new Error("No app is declared here")),
     limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
   }),
+  appReads: createAppReads({
+    apps: [],
+    authorizer,
+    audit,
+    limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
+  } as unknown as Parameters<typeof createAppReads>[0]),
   goals: createGoalsService({
     audit,
     authorizer,
@@ -138,6 +145,12 @@ const ROUTES: Route[] = [
       origin: "https://purchasing.example.com",
       visit: randomUUID(),
     },
+  },
+  {
+    id: "read_app_data",
+    method: "POST",
+    path: "/apps/purchasing/reads/stock",
+    body: {},
   },
   { id: "list_connections", method: "GET", path: "/admin/connections" },
   { id: "read_audit", method: "GET", path: "/admin/audit" },

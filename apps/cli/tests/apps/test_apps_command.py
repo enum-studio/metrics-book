@@ -40,6 +40,7 @@ APP: dict[str, Any] = {
             "metrics": ["stock_on_hand"],
         }
     },
+    "work": {"order_to_approve": {"label": "Orders to approve", "screen": "orders"}},
 }
 
 
@@ -109,7 +110,7 @@ def test_show_says_who_can_do_what_and_what_is_not_served(root: Path) -> None:
     )
 
     document = run("show", "purchasing")
-    assert document["not_served"] == ["reads"]
+    assert document["not_served"] == ["work"]
     assert document["served"] is True
     assert document["sidebar"] == [{"group": "Supply", "screen": "orders"}]
     assert document["app"]["permissions"]["configure"]["roles"] == []
@@ -120,7 +121,8 @@ def test_show_says_who_can_do_what_and_what_is_not_served(root: Path) -> None:
         in text
     )
     assert "Change the settings: nobody  [configure]" in text
-    assert "Governed numbers it may read (not served yet):" in text
+    assert "Governed numbers it may read:" in text
+    assert "Work it tells people about (not served yet):" in text
     assert "Screens:" in text
     assert "In the sidebar: Supply (orders)" in text
 

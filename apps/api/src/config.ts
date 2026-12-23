@@ -1,6 +1,9 @@
 import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
 import {
   ALERT_PREVIEW_MULTIPLE,
+  APP_READ_KEY_LIMIT,
+  APP_READ_LIMIT,
+  APP_READ_ROW_LIMIT,
   APP_TOKEN_LIMIT,
   RECORD_READ_LIMIT,
 } from "./services/rate-limit.js";
@@ -39,6 +42,12 @@ export type Config = {
   appTokensPerMinute: number;
   /** MB_RECORD_READS_PER_MINUTE: the record reads a person's browser may make in a minute. */
   recordReadsPerMinute: number;
+  /** MB_APP_READS_PER_MINUTE: the reads one app may make for one person in a minute. */
+  appReadsPerMinute: number;
+  /** MB_APP_READ_KEYS: the keys one app read may name. */
+  appReadKeys: number;
+  /** MB_APP_READ_ROWS: the rows one app read answers. */
+  appReadRows: number;
   databaseUrl: string;
   victoriaMetricsUrl: URL | null;
   /** MB_EXTERNAL_CHECK_URL, baked from stack.yml: shown by the doctor, never fetched. */
@@ -100,6 +109,9 @@ export function loadConfig(
     alertPreviewMultiple: readAlertPreviewMultiple(environment),
     appTokensPerMinute: readAppTokensPerMinute(environment),
     recordReadsPerMinute: readRecordReadsPerMinute(environment),
+    appReadsPerMinute: readAppReadsPerMinute(environment),
+    appReadKeys: readAppReadKeys(environment),
+    appReadRows: readAppReadRows(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
     databaseUrl: readDatabaseUrl(environment, "DATABASE_URL"),
     victoriaMetricsUrl: readVictoriaMetricsUrl(environment),
@@ -560,7 +572,7 @@ export function readAlertPreviewMultiple(environment: Environment): number {
     );
   return Number(value);
 }
-/** An allowance a minute, within the bounds services/rate-limit.ts gives it. */
+/** A count, within the bounds services/rate-limit.ts gives it. */
 function readPerMinute(
   environment: Environment,
   name: string,
@@ -585,6 +597,13 @@ export const readAppTokensPerMinute = (environment: Environment) =>
 /** How many record reads a person's own browser may make in a minute. */
 export const readRecordReadsPerMinute = (environment: Environment) =>
   readPerMinute(environment, "MB_RECORD_READS_PER_MINUTE", RECORD_READ_LIMIT);
+/** What an app's declared reads may take: a person's calls, the keys and the rows. */
+export const readAppReadsPerMinute = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_READS_PER_MINUTE", APP_READ_LIMIT);
+export const readAppReadKeys = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_READ_KEYS", APP_READ_KEY_LIMIT);
+export const readAppReadRows = (environment: Environment) =>
+  readPerMinute(environment, "MB_APP_READ_ROWS", APP_READ_ROW_LIMIT);
 export const HTTP_TIMEOUTS = {
   headersTimeout: 5_000,
   requestTimeout: 10_000,

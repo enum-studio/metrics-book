@@ -457,12 +457,17 @@ export const metricAnswer = z.object({
   changes: metricChanges.optional(),
   /**
    * How many pages this reader may see name the metric, and how many reports
-   * use it. The reports count stops at 50, as the reports list does.
+   * use it. The reports count stops at 50, as the reports list does. `apps`
+   * names the apps this person may open whose file reads it, and is left out
+   * without one.
    */
   used_on: z
     .object({
       pages: z.number().int().min(0),
       reports: z.number().int().min(0),
+      apps: z
+        .array(z.object({ name: z.string(), label: z.string() }))
+        .optional(),
     })
     .optional(),
   /** The latest results of the dbt tests on the marts the metric reads. */

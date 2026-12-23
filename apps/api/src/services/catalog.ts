@@ -40,6 +40,7 @@ import {
   uncataloguedJoins,
 } from "./catalog-shapes.js";
 import type { PageNames } from "./page-metric-names.js";
+import { appsReading, decideApps, servedApps } from "./apps.js";
 import { invalidName } from "./audit-name.js";
 import {
   type CatalogTreeWithDates,
@@ -2144,8 +2145,22 @@ function catalogService(
               | undefined;
             // How many pages this reader may see name the metric.
             let pagesNamed: number | undefined;
+            let appsNamed: { name: string; label: string }[] = [];
             if (deps.pages !== undefined && row.dataset !== null) {
               try {
+                // Only a person opens an app, so only one is told its name.
+                if (principal.kind === "person")
+                  appsNamed = (
+                    await decideApps(
+                      authorizer,
+                      principal,
+                      appsReading(
+                        servedApps(deps.pages),
+                        row.dataset,
+                        row.name,
+                      ),
+                    )
+                  ).map(({ app }) => ({ name: app.name, label: app.label }));
                 const naming = await pagesNaming(
                   { pages: deps.pages, authorizer, catalog: deps.catalog },
                   principal,
@@ -2338,7 +2353,11 @@ function catalogService(
                 },
               }),
               ...(pagesNamed !== undefined && {
-                used_on: { pages: pagesNamed, reports: reports.length },
+                used_on: {
+                  pages: pagesNamed,
+                  reports: reports.length,
+                  ...(appsNamed.length > 0 && { apps: appsNamed }),
+                },
               }),
               related_terms: relatedTerms.map(anchor),
               reports: reports.map((node) => ({

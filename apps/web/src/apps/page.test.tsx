@@ -27,6 +27,7 @@ const APP: ShellApp = {
   permissions: ["see_orders"],
   labels: { see_orders: "See orders", edit_orders: "Change orders" },
   actions: [],
+  reads: [],
   records: [],
   pages: [],
   opens: {},

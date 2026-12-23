@@ -210,6 +210,7 @@ import { actionRoutes } from "./rest/actions.js";
 import type { ActionService } from "./services/actions.js";
 import { recordRoutes } from "./rest/records.js";
 import { appRoutes } from "./rest/apps.js";
+import type { AppReads } from "./services/app-reads.js";
 import type { Apps } from "./services/apps.js";
 import { reportRoutes } from "./rest/reports.js";
 import { reportPreviewRoutes } from "./rest/report-previews.js";
@@ -312,6 +313,8 @@ export type AppDeps = {
   actionService?: ActionService;
   /** The project's apps with a backend of their own; main.ts builds it when apps/ has one. */
   apps?: Apps;
+  /** The reads an app's file declares; served with `apps`. */
+  appReads?: AppReads;
   reportPreviews?: ReturnType<typeof createReportPreviews>;
   pagePreviews?: ReturnType<typeof createReportPreviews>;
   pagePreview?: Spa;
@@ -1112,7 +1115,13 @@ export function createApp(
   if (deps.apps !== undefined)
     app.route(
       "/api/v1",
-      appRoutes(authenticate, resources.api, deps.apps, crossSite),
+      appRoutes(
+        authenticate,
+        resources.api,
+        deps.apps,
+        deps.appReads,
+        crossSite,
+      ),
     );
   if (deps.goals !== undefined)
     app.route("/api/v1", goalsRoutes(authenticate, resources.api, deps.goals));

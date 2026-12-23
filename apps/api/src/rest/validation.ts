@@ -17,7 +17,7 @@ import {
 } from "../services/catalog-models.js";
 
 export type RestEnv = AppEnv;
-const text = (max: number) =>
+export const text = (max: number) =>
   z
     .string()
     .min(1)
@@ -215,7 +215,7 @@ export function invalidInput(
 
 export function validate<
   T extends z.ZodType,
-  Target extends "query" | "param" | "json",
+  Target extends "query" | "param" | "json" | "header",
 >(target: Target, schema: T, suggestion?: string) {
   return validator<T, Target, RestEnv, string>(target, schema, (result, c) => {
     if (result.success) return;
@@ -279,6 +279,8 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  * - session_or_app_profile: a browser session, or a declared app's token that
  *   holds profile and the resource's read scope (viaAppWithProfile in
  *   services/preferences.ts; authenticate asks every token for the scope).
+ * - session_or_service_account: a person's own browser session, or a service
+ *   account's credential (an app's server, services/app-reads.ts).
  * - renderer: the page export renderer alone, with the one-time render ticket
  *   the API gave it (auth/page-export-render.ts); no other caller holds one.
  */
@@ -289,6 +291,7 @@ export type Callers =
   | "own_sign_in"
   | "session"
   | "session_or_app_profile"
+  | "session_or_service_account"
   | "renderer";
 
 /** The operations whose callers a route module declares (Callers); every operation must have one. */

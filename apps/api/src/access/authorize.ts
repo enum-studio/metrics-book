@@ -35,7 +35,8 @@ export type AccessResource = {
     | "policy_tag"
     | "secret"
     | "app"
-    | "app_permission";
+    | "app_permission"
+    | "app_service";
   id: string;
   attr: Record<string, AttributeValue>;
 };

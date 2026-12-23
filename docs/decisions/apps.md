@@ -6,9 +6,9 @@ person can do there and which roles may. The
 design. This page holds the decisions of the parts that are built.
 
 Built so far: the file, its checks, its policies, the compiled catalog, `@metrics-book/app`,
-the starter, and `mb apps list`, `show`, `new` and `verify`. In the api: the token, the apps in `/shell`, the page's
-`frame-src` and `APP_ORIGINS`. In the web app: the frame, the bridge and the entries in
-the navigation. An app opens. What it accepts, reads, feeds and tells people of its work is
+the starter, and `mb apps list`, `show`, `new` and `verify`. In the api: the token, the reads, the apps in `/shell`,
+the page's `frame-src` and `APP_ORIGINS`. In the web app: the frame, the bridge and the entries in
+the navigation. An app opens and reads. What it accepts, feeds and tells people of its work is
 checked and not run.
 
 ## Decision
@@ -100,6 +100,26 @@ checked and not run.
   an app from a machine by surprise.
 - **Record reads have a limit a person, 600 a minute.** The web app's own pages share it: one
   chart with notes is one read. It is counted as the tokens are.
+
+## Reads
+
+- **A read is a page's table.** The api plans it with the page planner and runs it through
+  the query service. One path decides, scopes, masks and records both, so the two cannot
+  grow apart. Stops being right when a read needs what no table can show.
+- **Masked unless listed is one narrowing of one function.** A read sets `app_read` on the
+  principal, and `decideTags` asks Cerbos only about the tags the file lists. Nothing
+  after it knows of apps.
+- **The semantic layer knows nothing of apps.** The query service sees a principal and
+  queries, as for a page.
+- **The server's key alone answers as the service account.** A night's job needs numbers
+  and has no person. The answer says whose numbers it holds, in `for`, and the SDK refuses
+  another's for a person.
+- **A read of its own limit, counted a person and an app.** 30 a minute, under the person's
+  query rate, so one app cannot use all of a person's queries.
+- **`mb check` holds a read to a table's rules.** Every name exists, and each metric's
+  dataset holds the rows and filters. It does not compile the AQL: a definition anfra
+  refuses is refused where every other definition is.
+- **A metric's page names the apps that read it,** to a person who may open them.
 
 ## Left for a later step
 

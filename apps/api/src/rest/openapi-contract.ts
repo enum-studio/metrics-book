@@ -239,7 +239,8 @@ export function securityRequirements(
   if (who === "renderer") return [{ renderTicket: [] }];
   const appReads = readsOnlyRequest(method, path);
   const requirements: Record<string, string[]>[] = [];
-  if (who === "any" || who === "no_app") requirements.push({ bearerAuth: [] });
+  if (who === "any" || who === "no_app" || who === "session_or_service_account")
+    requirements.push({ bearerAuth: [] });
   if (who === "session_or_app_profile")
     // authenticate asks every token for the resource's scope, and the
     // service asks the app's token for profile: it needs both.

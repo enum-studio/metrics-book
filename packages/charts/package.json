@@ -27,6 +27,10 @@
       "types": "./src/page-queries.ts",
       "default": "./src/page-queries.ts"
     },
+    "./short-value": {
+      "types": "./src/short-value.ts",
+      "default": "./src/short-value.ts"
+    },
     "./profit-and-loss": {
       "types": "./src/profit-and-loss.ts",
       "default": "./src/profit-and-loss.ts"

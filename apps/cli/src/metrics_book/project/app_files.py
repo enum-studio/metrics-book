@@ -158,6 +158,7 @@ def app_file_problems(
         found += _permission_problems(app, project.roles)
         found += _reference_problems(app, project)
         found += _field_problems(app, project)
+        found += _read_problems(app, project)
         found += _feed_problems(app, project)
     return found
 
@@ -226,6 +227,12 @@ class _Known:
             for each in block.fields:
                 if block.kind == "dataset" and each.kind == "metric":
                     self.metrics.setdefault(each.name, set()).add(block.name)
+        # The models each dataset holds, whose fields its metrics can be split by.
+        self.datasets = {
+            block.name: {*block.models, block.name}
+            for block in blocks
+            if block.kind == "dataset"
+        }
         self.tags = set(load_policy_tags(root))
         self.tagged = TaggedFields(
             self.tags,
@@ -623,6 +630,55 @@ def _field_problems(app: AppFile, project: _Known) -> Iterator[AppFileProblem]:
                     yield from _dimension_problems(
                         app, where, dimension, project, unmask, unique=unique
                     )
+
+
+def _read_problems(app: AppFile, project: _Known) -> Iterator[AppFileProblem]:
+    """A read answers as one table: each metric once by its name, and its rows
+    and filters held by every metric's dataset, as a page's table holds them."""
+    for name, read in app.document.get("reads", {}).items():
+        seen: set[str] = set()
+        datasets: list[str] = []
+        for index, written in enumerate(read.get("metrics", ())):
+            metric = written.rsplit(".", 1)[-1]
+            if metric in seen:
+                yield AppFileProblem(
+                    app.path,
+                    ("reads", name, "metrics", index),
+                    codes.APPS_NAME_REPEATED,
+                    written,
+                    "A read's answer names each column by its metric, so a "
+                    "name is listed once",
+                    f"Move one {metric} to a read of its own",
+                )
+            seen.add(metric)
+            holders = project.metrics.get(metric, set())
+            if "." in written:
+                holders = holders & {written.split(".", 1)[0]}
+            if len(holders) == 1:
+                datasets.append(min(holders))
+        dimensions: list[tuple[tuple[str | int, ...], str]] = [
+            (("reads", name, "filters", index), dimension)
+            for index, dimension in enumerate(read.get("filters", ()))
+        ]
+        if "rows" in read:
+            dimensions.append((("reads", name, "rows"), read["rows"]))
+        for where, dimension in dimensions:
+            if dimension not in project.dimensions:
+                continue
+            model = dimension.split(".")[0]
+            for dataset in dict.fromkeys(datasets):
+                if model in project.datasets[dataset]:
+                    continue
+                yield AppFileProblem(
+                    app.path,
+                    where,
+                    codes.APPS_UNKNOWN_DIMENSION,
+                    dimension,
+                    f"Every dataset a read takes a metric from holds its rows "
+                    f"and filters; {dataset} does not hold {dimension}",
+                    f"Use a dimension of a model in {dataset}, or move its "
+                    "metrics to a read of their own",
+                )
 
 
 def _metric_problems(

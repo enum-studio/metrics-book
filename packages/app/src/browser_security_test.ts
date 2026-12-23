@@ -302,6 +302,7 @@ it("sends each call the shell answers in the words of the contract", async () =>
     notice: done,
     open: done,
     records: { value: { records: [] } },
+    read: { value: { read: "stock" } },
   });
   await mb.title("Order 17");
   await mb.path("/orders/17");
@@ -312,6 +313,8 @@ it("sends each call the shell answers in the words of the contract", async () =>
   await expect(mb.records("product_note", ["a", 2])).resolves.toEqual({
     records: [],
   });
+  await mb.read("stock", { keys: ["a"] });
+  await mb.read("stock");
   expect(calls).toEqual([
     { call: "title", args: "Order 17" },
     { call: "path", args: "/orders/17" },
@@ -320,6 +323,8 @@ it("sends each call the shell answers in the words of the contract", async () =>
     { call: "open", args: { key: "17", page: "products/[product]" } },
     { call: "open", args: { key: null, page: "stock" } },
     { call: "records", args: { type: "product_note", keys: ["a", 2] } },
+    { call: "read", args: { read: "stock", keys: ["a"] } },
+    { call: "read", args: { read: "stock" } },
   ]);
 });
 
@@ -328,7 +333,7 @@ it("has no call that Metrics Book does not answer yet", () => {
   expect(Object.keys(mb).sort()).toEqual(
     [
       ...["can", "fetch", "notice", "on", "open", "path"],
-      ...["ready", "records", "title", "token", "unsaved"],
+      ...["read", "ready", "records", "title", "token", "unsaved"],
     ].sort(),
   );
 });

@@ -14433,10 +14433,48 @@ Residual risks:
   not check the signature. It cannot find one that ignores the audience of a well signed
   token, since it holds none.
 
+### The reads an app declares
+
+`POST /api/v1/apps/{name}/reads/{read}` hands governed numbers to the app's origin and to
+its server. That is a new way out of the warehouse's answers, to code we do not review.
+
+- **What it can ask.** What the reviewed file names: its metrics, its `rows` dimension,
+  its filters and a period. There is no AQL and no sort in the call. The api plans it as a
+  page's table and runs it through the query service, so Cerbos, row rules, masking and
+  `audit_event` are a page's own (`apps/api/src/services/app-reads.ts`).
+- **Who may ask.** A person's own browser session, for an app Cerbos lets them open and a
+  read whose permission they hold. Or the app's service account, which Cerbos lets `read`
+  its own app and no other (`app_service`). With its key alone it gets its own numbers.
+  With the key and a token of this app (`metrics-book-person`) it gets that person's. The
+  token alone is refused at authentication, since `/api/v1` takes no `mb-app+jwt`.
+- **The person's token.** Checked against the issuer's keys: EdDSA, the header type, issuer,
+  audience, `use`, contract, and a life of at most 60 seconds (`appTokenVerifier` in
+  `apps/api/src/auth/app-token.ts`). The person's roles and values are read again, and a
+  person who may no longer sign in or open the app is refused.
+- **Tags.** A policy tag stays masked unless the read lists it under `unmask`, also for a
+  person who may see it (`decideTags` in `apps/api/src/access/policy-tags.ts`). A masked
+  column is no key and no filter, as for any reader.
+- **How much.** 30 reads a person an app a minute, 200 keys and 1000 rows
+  (`MB_APP_READS_PER_MINUTE`, `MB_APP_READ_KEYS`, `MB_APP_READ_ROWS`). Each query also
+  counts against the person's query rate.
+- **The audit.** A row `read_app` names the person the numbers are for, the app, the read
+  and, for a server, the account. It is written before the queries run and again with the
+  outcome. Each query has its own row besides.
+
+Residual risks:
+
+- An app that is taken over reads, for each person who opens it, what its declared reads
+  show that person. It can keep it. The limits slow a copy and do not stop one.
+- A server holding the key can spend a person's token on another of the app's reads within
+  its minute. The person's permission is checked on each.
+- A token is good for more than one read within its minute. There is no list of spent ones.
+- The service account's own numbers follow its roles. Give it the roles the app needs.
+
 Tests: `vectors_security_test.ts` and `browser_security_test.ts` (`packages/app`),
 `apps_verify_security_test.py`, `guide_python_security_test.py` and
 `app_origins_security_test.py` (CLI), `rest/records_security_test.ts`,
-`rest/apps_security_test.ts`, `access/app-origins_security_test.ts`,
+`rest/apps_security_test.ts`, `rest/app-reads_security_test.ts`,
+`numbers_security_test.ts` (`packages/app`), `access/app-origins_security_test.ts`,
 `http/cookie-header_security_test.ts`, `auth/sign-in_security_test.ts`,
 `auth/auth_security_test.ts`, `auth/impersonation_security_test.ts`,
 `http/public-paths_security_test.ts` and `spa/spa_security_test.ts` (api).
