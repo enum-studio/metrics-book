@@ -4,7 +4,7 @@ import { DEVICE_COOKIE } from "../auth/password.js";
 
 /** A cookie's name as RFC 6265 allows it: a token of plain ASCII. */
 const NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u;
-/** What this api's own cookies hold: RFC 6265's cookie-octets, never quoted. */
+/** What this api's own cookies hold: RFC 6265's cookie-octets. */
 const VALUE = /^[!#-+\--:<-[\]-~]*$/u;
 
 /**
@@ -18,7 +18,8 @@ const VALUE = /^[!#-+\--:<-[\]-~]*$/u;
  * Nothing in the header says which of two cookies of one name is ours, and no
  * browser sends two of `__Host-`. So with one of our names twice, or holding
  * what we never write, every cookie of ours goes and the request is signed
- * out. The known device's cookie alone may be there more than once:
+ * out. One pair of quotes around a value of ours is taken off first: the two
+ * parsers do not take it off by the same rule. The known device's cookie alone may be there more than once:
  * password.ts reads every value and trusts only what the api signed.
  */
 export function plainCookies(header: string, prefix: string): string {
@@ -29,9 +30,10 @@ export function plainCookies(header: string, prefix: string): string {
     const equals = pair.indexOf("=");
     const name = trimmed(pair.slice(0, Math.max(equals, 0)));
     if (!NAME.test(name)) return [];
-    const value = trimmed(pair.slice(equals + 1));
     const ours =
       name.startsWith(`${prefix}.`) && name !== `${prefix}.${DEVICE_COOKIE}`;
+    const written = trimmed(pair.slice(equals + 1));
+    const value = ours ? unquoted(written) : written;
     if (ours) {
       unsure ||= own.has(name) || !VALUE.test(value);
       own.add(name);
@@ -42,6 +44,13 @@ export function plainCookies(header: string, prefix: string): string {
     .filter(({ ours }) => !(ours && unsure))
     .map(({ pair }) => pair)
     .join("; ");
+}
+
+/** Without the one pair of double quotes RFC 6265 lets a value stand in. */
+function unquoted(value: string): string {
+  return value.length > 1 && value.startsWith('"') && value.endsWith('"')
+    ? value.slice(1, -1)
+    : value;
 }
 
 /** Without the space and tab around it: all that RFC 6265 lets a server remove. */

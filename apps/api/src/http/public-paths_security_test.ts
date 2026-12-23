@@ -1035,7 +1035,10 @@ describe("every REST endpoint", () => {
     // 154: /api/v1/ops/chain, the newest run of the whole chain and its start.
     // The walk above proves it refuses without a credential, and
     // ops/chain-routes_security_test.ts who may read it and who may start one.
-    expect(paths.size).toBe(154);
+    // 155: /api/v1/apps/:name/token, the signed statement an app's page gets of
+    // the person in front of it. The walk above proves it refuses without a
+    // credential, and rest/apps_security_test.ts who may have one for which app.
+    expect(paths.size).toBe(155);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1084,6 +1087,7 @@ describe("every REST endpoint", () => {
       "/api/v1/verify/review",
       "/api/v1/pages/:path{.+}/read",
       "/api/v1/pages/:path{.+}/opened",
+      "/api/v1/apps/:name/token",
     ])
       expect(paths.has(path), path).toBe(true);
     expect(paths.has("/api/v1/me")).toBe(true);

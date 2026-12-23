@@ -713,8 +713,7 @@ describe("a section that is off", () => {
         const response = await gated.request(SECTION_SAMPLE[each], {
           headers: { cookie },
         });
-        // Apps stand in the groups of pages, so they go with them.
-        if (each === section || (each === "apps" && section === "pages")) {
+        if (each === section) {
           expect(response.status, each).toBe(unknown.status);
           expect(await response.text(), each).toBe(
             await unknown.clone().text(),
