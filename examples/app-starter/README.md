@@ -1,6 +1,6 @@
 # App starter
 
-A small app that opens inside Metrics Book and has its own server. It has one screen, a list of orders. Everyone who may open it sees the list, and people with a second permission can mark an order as received. The orders are in memory, so there is no database to set up.
+A small app that opens inside Metrics Book and has its own server. It has one screen, a list of orders, with figures from your project above it once you name them. Everyone who may open it sees the list, and people with a second permission can mark an order as received. The orders are in memory, so there is no database to set up.
 
 Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in the name. Then change it into your app.
 
@@ -13,14 +13,14 @@ Copy it with `mb apps new purchasing --starter ../purchasing`, which fills in th
 
 Nobody signs in here, and the app keeps no session and no cookie. The app holds no secret: the keys that check a statement are public.
 
-| File | What it holds |
-| --- | --- |
-| `src/app.ts` | The routes, the token check, the permissions, the page's headers and the manifest |
-| `src/page.ts` | The screen: what it asks of Metrics Book and of this server |
-| `src/index.html`, `src/style.css` | The page and its look, in your project's colours |
-| `src/server.ts`, `src/config.ts` | Node's server and the two addresses |
-| `src/node.ts` | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have |
-| `src/app.test.ts` | Every wrong token refused, every permission refused, what a person who holds them gets, the frame allowed |
+| File                              | What it holds                                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `src/app.ts`                      | The routes, the token check, the permissions, the page's headers and the manifest                         |
+| `src/page.ts`                     | The screen: what it asks of Metrics Book and of this server                                               |
+| `src/index.html`, `src/style.css` | The page and its look, in your project's colours                                                          |
+| `src/server.ts`, `src/config.ts`  | Node's server and the two addresses                                                                       |
+| `src/node.ts`                     | Node's request handed to the app, and `MAX_BODY_BYTES`, the longest body it may have                      |
+| `src/app.test.ts`                 | Every wrong token refused, every permission refused, what a person who holds them gets, the frame allowed |
 
 ## Get the package
 
@@ -80,6 +80,8 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 **Show only some rows.** List the row values you need under `attributes` in the project's file, such as `[markets]`. They arrive in `who.attributes`, and your query filters on them.
 
+**Show the project's numbers.** Take the `#` away from `reads` in the project's `apps/app_starter.yml` and name metrics your project has. `src/page.ts` asks for them with `mb.read("sales", ...)` and draws them above the orders, with the person's own rows and masks. The app sends no query. To act on a number, read it again on your server: `mb help apps` shows how.
+
 **Store data.** Use any database. Keep `who.id` as the person's key, since an address and a name can change.
 
 **Work on phones.** The page is as wide as its frame, not as the window: beside the sidebar a window of 1280 pixels leaves about 1010. A CSS width such as `min-width: 920px` means the frame's. Below 860 each order is a card, and from there on it is a row, since that is where the columns fit. Keep that when you add a column, move the 860 when the row needs more, and look at the screen in windows of 1920, 1280, 768 and 375.
@@ -90,11 +92,11 @@ mb apps verify app_starter --url http://app-starter.localhost:5174 --stack http:
 
 It needs Node 24 and `https` on a host of its own, not the host of Metrics Book, on any port. Run `npm ci`, `npm run build` and `npm start` with these settings:
 
-| Setting | Value |
-| --- | --- |
-| `METRICS_BOOK_URL` | Your Metrics Book, such as `https://metrics.example.com` |
-| `APP_ORIGIN` | The `origin` in `apps/app_starter.yml`, exactly |
-| `HOST` | `0.0.0.0` in a container. Left out, only this machine reaches it |
-| `PORT` | `5174` when left out |
+| Setting            | Value                                                            |
+| ------------------ | ---------------------------------------------------------------- |
+| `METRICS_BOOK_URL` | Your Metrics Book, such as `https://metrics.example.com`         |
+| `APP_ORIGIN`       | The `origin` in `apps/app_starter.yml`, exactly                  |
+| `HOST`             | `0.0.0.0` in a container. Left out, only this machine reaches it |
+| `PORT`             | `5174` when left out                                             |
 
 Then run `mb apps verify app_starter --stack https://metrics.example.com`. It holds no secret and changes nothing.

@@ -22,6 +22,38 @@ main {
   display: none;
 }
 
+/* The project's figures, above the app's list. */
+.numbers {
+  margin: 0 0 var(--mb-space-4);
+  padding: var(--mb-space-4);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-surface);
+}
+.numbers dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mb-space-4) var(--mb-space-6);
+  margin: 0;
+}
+.numbers dt,
+.numbers p {
+  color: var(--mb-ink-secondary);
+  font-size: var(--mb-type-label);
+}
+.numbers dd {
+  margin: 0;
+  font-size: var(--mb-type-title);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.numbers p {
+  margin: var(--mb-space-2) 0 0;
+}
+.numbers p:empty {
+  display: none;
+}
+
 /* A card for each order, and a row of the same columns where they fit. The width
    is the frame's: Metrics Book's sidebar takes about 270 pixels of the window. */
 .orders {

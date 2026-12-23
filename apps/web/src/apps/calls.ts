@@ -76,12 +76,14 @@ async function readData(
   signal: AbortSignal,
   judge: (answer: Response) => void,
 ) {
-  if (
-    !record(request) ||
-    typeof request.read !== "string" ||
-    !app.reads.includes(request.read)
-  )
-    throw forbidden("This read is not declared for this app");
+  if (!record(request) || typeof request.read !== "string")
+    throw forbidden("Pass the read's name");
+  // The API's own code for it, so a page can tell it from a refusal to it.
+  if (!app.reads.includes(request.read))
+    throw new CallRefused(
+      "app_read_not_found",
+      "This read is not declared for this app",
+    );
   const { read, keys, filters, period } = request;
   try {
     return await answered(
