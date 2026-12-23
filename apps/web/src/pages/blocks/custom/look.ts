@@ -246,6 +246,17 @@ export function kitHead(css: string = kitCss): string {
   return `<style>\n${css}\n</style>`;
 }
 
+/*
+ * For the head of a frame that runs a project's script, before the script.
+ * Measured in the navigation's frame: Playwright's Firefox then looks up no host
+ * that a link or a dns-prefetch hint names; Chrome looks them up all the same,
+ * and X-DNS-Prefetch-Control as a header on the framed document closed nothing
+ * in either. Not measured: whether the script can switch prefetch on again, and
+ * the drawn block's frame, which is built the same way.
+ */
+export const NO_PREFETCH =
+  '<meta http-equiv="x-dns-prefetch-control" content="off">';
+
 /** The look's head, then the kit block, which draws only in the look's tokens. */
 export function frameHead(look: FrameLook): string {
   const head = lookHead(look);

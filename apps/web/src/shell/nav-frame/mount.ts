@@ -11,7 +11,11 @@ import {
   hearPresses,
   pressIn,
 } from "../../pages/blocks/custom/bridge";
-import { frameHead, type FrameLook } from "../../pages/blocks/custom/look";
+import {
+  frameHead,
+  NO_PREFETCH,
+  type FrameLook,
+} from "../../pages/blocks/custom/look";
 import type { Plugin } from "../../reports/host";
 import {
   ARIA_CURRENT,
@@ -490,15 +494,6 @@ function policy(look: FrameLook): string {
     "base-uri 'none'",
   ].join("; ");
 }
-
-/*
- * Keeps Firefox from looking up the host a link or a dns-prefetch hint names,
- * measured in the frame under its policy; Chrome looks them up all the same, and
- * X-DNS-Prefetch-Control as a header on /nav-frame closed nothing in either. Not
- * measured yet: whether the script can switch prefetch on again. It stands
- * before the project's look and script.
- */
-const NO_PREFETCH = '<meta http-equiv="x-dns-prefetch-control" content="off">';
 
 /** The frame's document: the project's look, the kit and the script. */
 export function navDocument(script: string, look: FrameLook): string {
