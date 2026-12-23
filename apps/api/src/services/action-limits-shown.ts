@@ -480,6 +480,9 @@ export function limitsAnswer(
         : Math.min(...counts),
     text: passes
       ? said.join("; ") || `You may run ${action.name}.`
-      : `You cannot run ${action.name}${onRow ? " on this row" : ""}${full.length > 0 ? `: ${full.map(sayLeft).join("; ")}` : ""}.`,
+      : full.length > 0
+        ? // A total is a person's or everyone's, so no other row would help.
+          `You cannot run ${action.name}: ${full.map(sayLeft).join("; ")}.`
+        : `You cannot run ${action.name}${onRow ? " on this row" : ""}.`,
   };
 }
