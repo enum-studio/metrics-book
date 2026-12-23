@@ -333,6 +333,21 @@ it("says why a part is left out when its rows are tagged", async () => {
   expect(said()).not.toContain("lack its permission");
 });
 
+it("says so when what names its rows could not be checked", async () => {
+  const { token } = await show({
+    app: answered({ rows: {} }),
+    live: {
+      live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+      live_unchecked: ["purchasing.on_order"],
+    },
+  });
+  expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
+  expect(said()).toContain(
+    "Columns from Purchasing are left out: what names these rows could not be checked.",
+  );
+  expect(said()).not.toContain("lack its permission");
+});
+
 it("asks again with the token it holds until it is about to end", async () => {
   const app = answered({ rows: { "A-1": { units: 3 } } });
   const { token } = await show({

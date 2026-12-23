@@ -49507,6 +49507,12 @@
                       },
                       "type": "array"
                     },
+                    "live_unchecked": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "live_views": {
                       "additionalProperties": {
                         "additionalProperties": false,

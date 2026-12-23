@@ -373,6 +373,11 @@ const pageAnswer = z.object({
    * and may not leave for the app, for this reader.
    */
   live_tagged: z.array(z.string()).optional(),
+  /**
+   * The `app.part` and `app.view` left out because the api could not check what
+   * names them. Reading the page again asks again.
+   */
+  live_unchecked: z.array(z.string()).optional(),
   /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */
   data_freshness: pageDataFreshness.optional(),
   metric_descriptors: z

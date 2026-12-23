@@ -1308,6 +1308,24 @@ describe("what a page says of its live columns", () => {
     },
   );
 
+  it("names no address while what names the rows cannot be checked, and says so", async () => {
+    // A catalog the api cannot read: the page still has its own numbers.
+    const unreadable = {
+      connect: () => Promise.reject(new Error("no connection")),
+    } as unknown as typeof pool;
+    const told = await liveColumns(
+      { ...unlinked(), pool: unreadable },
+      person,
+      liveApps,
+      liveSections,
+    );
+    expect(told).toEqual({
+      live_left_out: both,
+      live_unchecked: ["purchasing.on_order"],
+    });
+    expect(JSON.stringify(told)).not.toContain("example.com");
+  });
+
   it("says nothing without live columns, or while the apps are off", async () => {
     expect(await liveColumns(live(), person, liveApps, [])).toEqual({});
     expect(await liveColumns(live(), person, [], liveSections)).toEqual({});
