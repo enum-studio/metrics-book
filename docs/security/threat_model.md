@@ -1647,7 +1647,8 @@ file and grants no read or write operation.
   next load and tries the script again on the one after; after two such starts in a
   row ours stands for a day. A loop that starts later, in a handler, freezes that tab each time.
   Where the brand pins a font, a request inside its package folder may also carry any
-  path or query to the CDN, whose logs the script's author does not read. Tests: `shell/nav-frame/mount_security_test.ts`,
+  path or query to the CDN, whose logs the script's author does not read. Tests:
+  `reports/nav-host_security_test.ts`, `shell/nav-frame/mount_security_test.ts`,
   `shell/nav-frame/frame_security_test.ts`, `shell/nav-frame/own_security_test.tsx`.
   The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
