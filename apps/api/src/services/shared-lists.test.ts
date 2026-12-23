@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { DatasetJoins } from "./dataset-joins.js";
@@ -168,21 +168,56 @@ it("leaves a measure the filter cannot reach beside one it can", () => {
   expect(queryLists(definition(), joins, both, [])?.kind).toBe("apart");
 });
 
-it("does not read a switch after a comparison as one on both sides", () => {
-  // The pipe applies to spend alone.
-  const shown = definition({
-    ...shop.metrics,
-    compared:
-      "case(when: sales > spend | with_relationships(relationship(orders.day > dates.day, false)), then: 1, else: 0)",
-  });
-  expect(
-    queryLists(
-      shown,
-      joins,
-      asked(["compared", "rent"], "shops.shop == 'A'"),
-      [],
+describe("a definition whose switch or parts this reading may place wrong", () => {
+  const off = "with_relationships(relationship(orders.day > dates.day, false))";
+  const when = (condition: string) =>
+    `case(when: ${condition} | ${off}, then: 1, else: 0)`;
+  // anfra applies the switch to spend alone, or hides or moves what follows.
+  it.each([
+    ["a comparison", when("sales > spend")],
+    ...["and", "or", "in", "is", "like", "ilike", "match", "matches"].map(
+      (word) => [
+        `${word} before a bracket`,
+        when(`(sales > 1) ${word} (spend > 1)`),
+      ],
     ),
-  ).toStrictEqual({ kind: "unread", measures: ["compared"] });
+    ["a name inside a sum", `sales + x: spend | ${off}`],
+    ["a backslash before a quote", "count_if(shops.town == 'a\\') + spend"],
+    ["a comment ended by a carriage return", "sales // note\r + spend"],
+    [
+      "a switch with a call handed to a function",
+      "eval(sales, with_relationships(day(orders.day) > dates.day, 'orders_until'))",
+    ],
+    [
+      "a condition and a switch handed to a function",
+      "eval(sales, where(orders.amount > 1) | with_relationships('orders_until'))",
+    ],
+    ["a statement", "metric z = spend; z + sales"],
+    ["an explore block", "explore { measures { c: spend } } | sum(c)"],
+  ])("is not read: %s", (_, form = "") => {
+    const shown = definition({ ...shop.metrics, form });
+    expect(
+      queryLists(
+        shown,
+        joins,
+        asked(["form", "rent"], "shops.shop == 'A'"),
+        [],
+      ),
+    ).toStrictEqual({ kind: "unread", measures: ["form"] });
+  });
+
+  it("holds for the query's own text, and still finds what is wrong in it", () => {
+    for (const end of ["shops.town == 'a\\'", "orders.amount > 1 // note\r"]) {
+      const filter = `shops.shop == 'A', ${end}`;
+      const ask = (...measures: string[]) =>
+        queryLists(definition(), joins, asked(measures, filter), []);
+      expect(ask("sales", "spend")).toStrictEqual({
+        kind: "unread",
+        measures: [],
+      });
+      expect(ask("sales_to_date", "rent")?.kind).toBe("apart");
+    }
+  });
 });
 
 it("counts a structured filter and a row rule like a filter in the text", () => {
@@ -569,6 +604,14 @@ it("names the numbers as a page's reader knows them", () => {
   expect(measuresApart([["a: rent"], ["b: spend"]], hidden).message).toContain(
     "rent and spend cannot be shown",
   );
+  // A long formula goes by the name its query gives it, a hidden metric never.
+  const long = `where(${"dates.day >= @2026-11-01 and ".repeat(4)}dates.is_past)`;
+  expect(
+    measuresApart(
+      [[`a: sum(orders.amount) | ${long}`], [`m1: rent | ${long}`]],
+      hidden,
+    ).message,
+  ).toContain("a and rent cannot be shown");
   // The same metric in two of a page's windows is one number to its reader.
   const windows = [
     ["a: rent | where(dates.day >= @2026-11-01)"],

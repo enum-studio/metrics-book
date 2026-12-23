@@ -753,8 +753,8 @@ How a metric switches its joins, each read as anfra 0.28.0 compiles it
   pipe, the inner or earlier one wins.
 - A pipe applies to the arguments of the pipes before it, `select` included, and
   to all of a sum or a ratio before it. After a comparison, `and` or `or` anfra
-  applies it to the right side alone; there a switch or an exclusion leaves the
-  metric undecided.
+  applies it to the right side alone. So a switch or an exclusion is read only
+  after terms joined by `+ - * /`; after anything else the metric is undecided.
 - One call that names a join twice, a join written the other way round or with
   the other sign, one the dataset does not have, and a switch handed to another
   function, as in `eval(orders.amount, with_relationships('order_day'))`, leave
@@ -1333,7 +1333,9 @@ the first measure's joins, and uses them for both:
 
 A shop with no sales gets no rent at all. No warning comes with it. Shops counted
 through orders and through ad spend do the same under a date filter alone. anfra
-0.29.0 gives the same wrong answers.
+0.29.0 gives the same wrong answers. It is reported as
+[holistics/anfra#267](https://github.com/holistics/anfra/issues/267), and the rule
+can go once a release with that fix is pinned.
 
 **The rule** (`apps/api/src/services/shared-lists.ts`). For each model that a filter,
 breakdown or row rule names, it takes the best way to what the measure counts. A

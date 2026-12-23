@@ -1399,6 +1399,10 @@ const UNMODELLED_CONTEXT = new Set([
   "running_total_all",
 ]);
 const EXCLUDES = new Set(["of_all", "exclude_grains"]);
+/** Operators written as words, which a bracket may follow as it follows a call. */
+const INFIX_WORDS = new Set(
+  "and or not in is like ilike match matches between".split(" "),
+);
 /** Functions whose effect on the metric they wrap is read. */
 const CONTEXT_CHANGES = new Set([...EXCLUDES, "with_relationships"]);
 /** Functions of one row: in a condition they read no rows of their own. */
@@ -1477,6 +1481,18 @@ type LeavesFound = {
   /** A join it switches, or part of its text, cannot be read. */
   joinsUnknown: boolean;
 };
+
+/**
+ * Whether anfra may end a text or a comment elsewhere than `scanWarningText`
+ * does, so what follows could be hidden: at a backslash, a line break or a
+ * missing quote in a text, or a lone carriage return.
+ */
+const endsElsewhere = (text: string, literals: readonly [number, number][]) =>
+  /\r(?!\n)/.test(text) ||
+  literals.some(
+    ([start, end]) =>
+      !/^(?:'[^'\\\r\n]*'|"[^"\\\r\n]*")$/.test(text.slice(start, end)),
+  );
 
 /** Brackets deeper than this are not read. */
 const MAX_NESTING = 400;
@@ -1643,9 +1659,13 @@ function leafReader(
         }
       });
       closers.set(tokens, closes);
-      // A space beside the dot of a field would hide its model.
       const hidden =
-        long || /\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source);
+        long ||
+        endsElsewhere(text, literals) ||
+        // Statements and explore blocks are not read.
+        /[;{}]|(?<![=!<>])=(?!=)/.test(source) ||
+        // A space beside the dot of a field would hide its model.
+        /\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source);
       known = { tokens, hidden };
       read.set(text, known);
     }
@@ -1872,23 +1892,31 @@ function leafReader(
   /**
    * Whether a pipe after this stretch applies to all of it. A pipe binds more
    * loosely than arithmetic and more tightly than a comparison, `and` or `or`:
-   * in `a > b | f()` it applies to b alone. So only arithmetic counts.
+   * in `a > b | f()` it applies to b alone. So the stretch must be terms joined
+   * by + - * /, after a name of its own at most: anything else is not read.
    */
   const isArithmetic = (tokens: string[], start: number, end: number) => {
     listing?.spend(end - start);
-    for (let at = start; at < end; at++) {
+    let at = tokens[start + 1] === ":" ? start + 2 : start;
+    while (at < end) {
+      if (tokens[at] === "-") at++;
       const token = tokens[at] ?? "";
-      if (token === "(") at = closing(tokens, at);
-      else if (isCall(tokens, at)) at = closing(tokens, at + 1);
-      else if (tokens[at + 1] === ":") at++;
+      if (token === "(") at = closing(tokens, at) + 1;
+      else if (isCall(tokens, at) && !INFIX_WORDS.has(token))
+        at = closing(tokens, at + 1) + 1;
+      else if (/^\d/.test(token)) at += tokens[at + 1] === "." ? 3 : 1;
       else if (
-        !/^(?:[+\-*/%.]+|\d\w*|\w+\.\w+)$/.test(token) &&
-        definitions.get(token) === undefined &&
-        !models.has(token)
+        /^\w+\.\w+$/.test(token) ||
+        definitions.get(token) !== undefined ||
+        models.has(token)
       )
-        return false;
+        at++;
+      else return false;
+      if (at === end) return true;
+      if (!/^[+\-*/]$/.test(tokens[at] ?? "")) return false;
+      at++;
     }
-    return true;
+    return false;
   };
   /** The call at `at` walked under `context`; returns the index after it. */
   const call = (tokens: string[], at: number, context: ReachContext) => {
@@ -1901,9 +1929,15 @@ function leafReader(
     // argument of a function that applies it, which this reading does not model.
     if (
       CONTEXT_CHANGES.has(name) &&
-      !(first && holdsMetric(tokens, first[0], first[1]))
+      !(
+        first &&
+        holdsMetric(tokens, first[0], first[1]) &&
+        isArithmetic(tokens, ...(split(tokens, ...first, "|")[0] ?? first))
+      )
     )
       unreadJoins();
+    // `where` alone, with nothing to select from, is such an argument too.
+    if (name === "where" && rest.length === 0) unreadJoins();
     const inner = first && modified(name, tokens, rest, context);
     if (first && (inner || name === "where")) {
       segment(
@@ -2154,7 +2188,7 @@ function measureLists(
 /** A query's text as `queryLists` reads it. */
 function readMeasures(aql: string, budget: WorkBudget) {
   budget.spend(aql.length);
-  const { source, measureRanges, explores } = scanWarningText(aql);
+  const { source, literals, measureRanges, explores } = scanWarningText(aql);
   // Metrics the query defines for itself, as in `metric a = b | where(...);`.
   const own = [...source.matchAll(/\bmetric\s+([a-zA-Z_]\w*)\s*=([^;]*)/g)].map(
     (match) => {
@@ -2201,6 +2235,8 @@ function readMeasures(aql: string, budget: WorkBudget) {
     /** The same as written, without the semicolons that end it and its metrics. */
     rest: (rest + aql.slice(at)).split(";").join(" "),
     explores,
+    /** Whether part of the query may be hidden from this reading. */
+    hidden: endsElsewhere(aql, literals),
   };
 }
 
@@ -2254,7 +2290,7 @@ export function queryLists(
     // Without an explore no measure can be told from the rest.
     if (explores === 0) {
       const ways = listsOf(read.rest);
-      return ways === undefined || mixedLists(ways)
+      return ways === undefined || read.hidden || mixedLists(ways)
         ? { kind: "unread", measures: [] }
         : undefined;
     }
@@ -2274,7 +2310,7 @@ export function queryLists(
             group.flatMap((measure) => measures.get(measure) ?? []),
           ),
         }
-      : found;
+      : (found ?? (read.hidden ? { kind: "unread", measures: [] } : undefined));
   } catch (error) {
     if (error instanceof WorkSpent) return { kind: "unread", measures: [] };
     throw error;
@@ -5711,13 +5747,15 @@ const clipped = (text: string) =>
 const calledBy =
   ({ metrics = [] }: Pick<ShowDataset, "metrics">) =>
   (measure: string) => {
-    const given = /^(\w+)\s*:\s*/.exec(measure);
+    const given = /^(\w+)\s*:(?!:)\s*/.exec(measure);
     const written = measure.slice(given?.[0].length ?? 0);
     const name = /^[a-zA-Z_]\w*(?=\s*(?:\||$))/.exec(written)?.[0];
     const metric = metrics.find((each) => each.name === name);
     // A hidden metric keeps the name the caller wrote.
-    return metric && !metric.hidden
-      ? (metric.label ?? metric.name)
+    return metric
+      ? metric.hidden
+        ? metric.name
+        : (metric.label ?? metric.name)
       : written.length > 80
         ? (given?.[1] ?? `${written.slice(0, 80)}...`)
         : written;
@@ -5763,7 +5801,7 @@ const measureCountsTwoWays = (
   new ServiceError(
     400,
     "measure_counts_two_ways",
-    `${calledBy(definition)(measure)} cannot be shown right here yet.`,
+    `${calledBy(definition)(measure)} cannot be shown correctly here yet.`,
     undefined,
     {
       field: "aql",

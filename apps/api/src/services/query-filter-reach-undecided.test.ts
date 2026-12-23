@@ -341,6 +341,61 @@ describe("a metric that switches its joins", () => {
       "case(when: orders.amount > returns.cost | of_all(dates.month), then: 1, else: 0)",
       "dates.month",
     ],
+    ...[
+      [
+        "an and in brackets",
+        `(orders.amount > 1) and (returns.cost > 1) | ${off}`,
+      ],
+      [
+        "an or in brackets",
+        `(orders.amount > 1) or (returns.cost > 1) | ${off}`,
+      ],
+      ["an is in brackets", `orders.amount is (returns.cost) | ${off}`],
+      ["an in with brackets", `orders.amount in (returns.cost) | ${off}`],
+      ["a name inside a sum", `orders.amount + x: returns.cost | ${off}`],
+      [
+        "an exclusion after a bracketed and",
+        "(orders.amount > 1) and (returns.cost > 1) | of_all(dates.month)",
+      ],
+    ].map(
+      ([name, when]) =>
+        [
+          `a switch after ${name ?? ""}`,
+          `case(when: ${when ?? ""}, then: 1, else: 0)`,
+          "dates.month",
+        ] as [string, string, string],
+    ),
+    // anfra may end a text elsewhere than this reading does.
+    [
+      "a text with a backslash before its end",
+      "count_if(orders.channel == 'a\\') + returns.cost",
+      "returns.reason",
+    ],
+    [
+      "a comment ended by a carriage return",
+      "orders.amount // note\r + returns.cost",
+      "returns.reason",
+    ],
+    [
+      "a join with a call handed to a function",
+      "eval(returns.cost, with_relationships(day(rates.rate) > dates.date_id, 'order_day'))",
+      "orders.channel",
+    ],
+    [
+      "a condition and a switch handed to a function",
+      "eval(returns.cost, where(rates.rate > 1) | with_relationships('order_day'))",
+      "orders.channel",
+    ],
+    [
+      "a statement before the metric",
+      "metric z = returns.cost; z + orders.amount",
+      "rates.rate",
+    ],
+    [
+      "an explore block",
+      "explore { measures { c: returns.cost } } | sum(c)",
+      "orders.channel",
+    ],
     [
       "a switch after an and",
       `case(when: orders.amount > 1 and returns.cost | ${off}, then: 1, else: 0)`,
