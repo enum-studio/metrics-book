@@ -349,6 +349,11 @@ BUILD_CORE_IMAGE_UNAVAILABLE: Final = "build.core_image_unavailable"
 BUILD_DBT_PATH_OUTSIDE: Final = "build.dbt_path_outside"
 BUILD_UNCOMMITTED_FILES: Final = "build.uncommitted_files"
 
+# What a build in a cloud warehouse hands to the lake
+# (docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
+BUILD_SERVED_MART_MISSING: Final = "build.served_mart_missing"
+COPY_MART_MISSING: Final = "copy.mart_missing"
+
 # Host metrics installation requires a supported host and valid unit paths.
 HOST_METRICS_NOT_ROOT: Final = "host_metrics.not_root"
 HOST_METRICS_NOT_LINUX: Final = "host_metrics.not_linux"
@@ -1289,6 +1294,7 @@ BRAND: Final = tuple(
             "upgrade.",
             "verify.",
             "build.",
+            "copy.",
             "host_metrics.",
             "sizing.",
             "release.",
@@ -1311,7 +1317,6 @@ BRAND: Final = tuple(
             "conventions.",
             "perf_",
             "warehouse",
-            "copy.",
             "export_",
             "dbt_",
             "dialect_",

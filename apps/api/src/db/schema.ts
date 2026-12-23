@@ -377,6 +377,21 @@ export const jobRequest = pgTable(
 );
 
 /**
+ * Which stack this app database belongs to. Migration 0155 makes the one row and
+ * nothing changes it, so a restored copy keeps the id. The run datasets of a
+ * cloud warehouse carry it as a label, and jobs_rw, which only reads it, drops
+ * and copies from no dataset with another.
+ */
+export const installation = pgTable(
+  "installation",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    id: uuid("id").notNull().defaultRandom(),
+  },
+  (table) => [check("installation_singleton_check", sql`${table.singleton}`)],
+);
+
+/**
  * How many chains people may start by hand in one UTC day. The build worker
  * works it out from stack.yml and writes the one row when it starts; api_rw
  * only reads it, and request_chain refuses without it.
