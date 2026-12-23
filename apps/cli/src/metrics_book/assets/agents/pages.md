@@ -180,7 +180,10 @@ the kind's template or nowhere. A refusal (`shell.link_placeholder`,
 sections and link kinds.
 `parts:` in `shell.yml` chooses each part of the screen; a part left out is
 ours. `nav: {template: side|top|none, settings: {hide: [...], order: [...]}}`
-is the navigation. `home`, `catalog`, `goals`, `questions` and `reports` take
+is the navigation. A navigation of the project's own is `template:
+shell/<name>.js`: read `mb help parts nav` first, start with
+`mb shell template new <name>`, and name an owner for `/shell/` in
+`CODEOWNERS`. `home`, `catalog`, `goals`, `questions` and `reports` take
 `{screen: {page: <page path>}}` or `{screen: {app: <name>, screen: <screen>}}`
 as the section's front screen; who may not open it gets ours. `mb shell parts`
 lists what is chosen and what else can be, `mb help parts nav` the settings

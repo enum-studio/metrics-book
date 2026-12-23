@@ -524,7 +524,7 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 ```yaml
 parts:
   nav:
-    template: top # side (ours), top or none
+    template: top # side (ours), top, none or your own shell/<name>.js
     settings:
       hide: [resources, help] # search, alerts, help, home, groups, resources, teams, space
       order: [search, home, groups] # search, home, teams, space, groups, resources
@@ -533,6 +533,21 @@ parts:
 ```
 
 `hide` takes a button or list out of the navigation, and its screen still opens by address and from links. `none` shows the logo and the account button with no list. The navigation cannot be off.
+
+### Draw the navigation yourself
+
+`mb shell template new tabs` writes `shell/tabs.js`, a small working navigation, and `mb shell template copy side` writes a copy of ours. Neither overwrites a file or edits `shell.yml`; both print the line to add:
+
+```yaml
+parts:
+  nav:
+    template: shell/tabs.js
+    settings:
+      place: top # side (the default) or top
+      size: 64 # px: side 56 to 480 (256), top 40 to 120 (56)
+```
+
+The script runs in a sandboxed frame. It gets the navigation object, with only the entries the person may open, and asks the app to open one after a press. It makes no call, stores nothing and imports nothing. `mb help parts nav` gives the whole runtime, the settings and the checks. `mb check` refuses a missing file or a link (`shell.template_missing`), a call or storage (`shell.template_unsafe`), a typed colour or size (`shell.template_literal`) and an `mb-` class the kit lacks (`shell.template_class`). It notes when our side navigation has changed since your copy (`shell.template_behind`) and warns when `shell/` has no owner in `CODEOWNERS`. If the script throws or draws nothing, the person gets our navigation.
 
 `home`, `catalog`, `goals`, `questions` and `reports` take `screen`: a page under `pages/` or a screen of an [app](/docs/guides/apps-with-a-backend/). It replaces the section's front screen alone, so a metric still opens on our metric screen, and a team's home stays ours. A person who may not open the replacement gets our screen, and so does everyone while the section, or the `pages` or `apps` section the replacement needs, is off. A screen of an app is shown only in a person's own browser session.
 
