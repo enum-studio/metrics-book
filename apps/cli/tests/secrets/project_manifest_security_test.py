@@ -139,6 +139,23 @@ def test_plain_values_are_refused_on_a_secret_and_never_quoted(
     assert pasted not in str(caught.value) + repr(refusal)
 
 
+@pytest.mark.parametrize("written", ["*{}", "!{}", "!{} x", "!<{}> x", "!{}!x y"])
+def test_a_value_yaml_reads_as_an_alias_or_a_tag_is_not_quoted(
+    tmp_path: Path, written: str
+) -> None:
+    pasted = "pasted-by-mistake-9f2c"
+    (tmp_path / "secrets.yml").write_text(
+        ENTRY.format(name="SOURCES__SHOP__MODE", consumer="jobs")
+        + f"  plain_values: {written.format(pasted)}\n"
+    )
+    with pytest.raises(
+        SecretsError, match=r"line \d+: .*this file may not use"
+    ) as caught:
+        load_manifest(tmp_path)
+    assert pasted not in str(caught.value)
+    assert caught.value.__context__ is None
+
+
 @pytest.mark.parametrize("written", ["[]", "[5]", "['']", "[a, a]", "a"])
 def test_plain_values_is_a_list_of_different_texts(
     tmp_path: Path, written: str

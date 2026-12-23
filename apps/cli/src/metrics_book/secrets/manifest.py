@@ -424,18 +424,23 @@ class SecretsManifest:
         )
 
 
+# PyYAML quotes the name of an alias or a tag it does not know, and an unquoted
+# value that starts with * or ! reads as one.
+QUOTED_BY_YAML = re.compile(r"(?<=alias |e tag |andle )'.*'", re.DOTALL)
+
+
 def read_yaml(path: Path) -> object:
     """Parses a YAML file with the project's strict loader, and on a refusal names
     only the file and the line.
 
-    The strict loader's sentences quote no value, which matters in a file that
+    The refusal quotes no value, which matters in a file that
     should hold no value: a pasted one would sit exactly on the offending line.
     The raise comes after the except block, so the error carries no context.
     """
     try:
         return parse_yaml(str(path), path.read_text(newline=""))
     except ProjectError as error:
-        refusal = str(error)
+        refusal = QUOTED_BY_YAML.sub("which this file may not use", str(error))
     raise SecretsError(refusal)
 
 
