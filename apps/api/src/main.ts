@@ -121,6 +121,8 @@ import {
 } from "./services/masking-warm.js";
 import { placementCacheCatalogs } from "./services/query-masking.js";
 import { createSearchService } from "./services/search.js";
+import { createAskLimits } from "./ask/limits.js";
+import { readAskSettings } from "./ask/settings.js";
 import {
   createResourceUsage,
   createUsageVisibility,
@@ -467,8 +469,14 @@ function catalogServices(base: typeof services) {
 const live = catalogServices(services);
 const { reportService, modelTests } = live;
 const catalogService = timeService(live.catalogService, "catalog");
+// Ask AI in search: off unless stack.yml turns it on.
+const askSettings = readAskSettings(
+  config.projectRoot,
+  config.anonymous !== null,
+);
 const search = createSearchService({
   ...services,
+  aiLimited: askSettings !== null,
   pages,
   // Built below; a search asks for it when it runs.
   queries: () => queries,
@@ -1005,6 +1013,15 @@ const app = createApp({
     authorizer,
     audit,
     defaultTheme: brand.defaultMode,
+    askInSearch: askSettings !== null,
+  }),
+  ...(askSettings !== null && {
+    askLimits: createAskLimits({
+      pool: limiterPool,
+      authorizer,
+      audit,
+      baseUrl: config.publicBaseUrl,
+    }),
   }),
   modelSql: createModelSqlService({
     pool,

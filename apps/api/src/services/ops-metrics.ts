@@ -206,6 +206,17 @@ export function createOpsMetrics({
           const monthly = spend.rows[0];
           if (!monthly) throw new Error("spend aggregate returned no row");
           sample("embedding_month_micro_usd", monthly.value);
+          // What Ask AI calls cost this month; a call with no known cost
+          // counts as the amount held for it.
+          const asked = await db.query<Sample>(
+            `select coalesce(sum(coalesce(cost_micro_usd,hold_micro_usd)::numeric),0)::text as value
+          from ask_in_search_use where at >= date_trunc('month',$1::timestamptz at time zone 'UTC') at time zone 'UTC'
+            and at < $1::timestamptz + interval '1 millisecond'`,
+            [now],
+          );
+          const asks = asked.rows[0];
+          if (!asks) throw new Error("ask spend aggregate returned no row");
+          sample("ask_month_micro_usd", asks.value);
           const events = (
             await db.query<Record<(typeof EVENTS)[number], string>>({
               name: "ops_audit_totals",

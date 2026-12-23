@@ -5,6 +5,8 @@ import { alertEditorRoutes } from "./rest/alert-editors.js";
 import type { TeamAlerts } from "./services/team-alerts.js";
 import type { AlertEditors } from "./services/alert-editors.js";
 import { warehouseResourceRoutes } from "./rest/warehouse-resources.js";
+import { askInSearchRoutes } from "./rest/ask-in-search.js";
+import type { AskLimits } from "./ask/limits.js";
 import type { WarehouseResources } from "./services/warehouse-resources.js";
 import { secretRoutes } from "./rest/secrets.js";
 import type { Secrets } from "./services/secrets.js";
@@ -264,6 +266,8 @@ export type AppDeps = {
   queries?: QueryService;
   preferences?: ReturnType<typeof createPreferences>;
   warehouseResources?: WarehouseResources;
+  /** Present only where the project turns Ask AI in search on. */
+  askLimits?: AskLimits;
   /** What the containers report of their secrets; main.ts builds it. */
   secrets?: Pick<Secrets, "list" | "hints">;
   notificationSettings?: ReturnType<typeof createNotificationSettings>;
@@ -976,6 +980,11 @@ export function createApp(
         deps.warehouseResources,
         crossSite,
       ),
+    );
+  if (deps.askLimits)
+    app.route(
+      "/api/v1",
+      askInSearchRoutes(authenticate, resources.api, deps.askLimits, crossSite),
     );
   if (deps.secrets)
     app.route(

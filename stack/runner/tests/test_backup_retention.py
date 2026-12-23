@@ -130,6 +130,32 @@ def test_backup_reader_refuses_corruption_symlinks_and_unknown_keys(
         resolve_backup(alias / "nested", "latest")
 
 
+def test_ask_costs_are_kept_for_ninety_days(
+    context: JobContext,
+    database: Database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from metrics_book_runner.jobs.retention import run
+
+    monkeypatch.setenv("BACKUP_URI", tmp_path.as_uri())
+    ids = [uuid4(), uuid4()]
+    with psycopg.connect(database.url("migrator")) as owner:
+        owner.execute("delete from ask_in_search_use")
+        for request_id, age in zip(ids, [91, 89], strict=True):
+            owner.execute(
+                "insert into ask_in_search_use(at, person_id, provider, model, "
+                "request_id, hold_micro_usd) values "
+                "(now() - make_interval(days => %s), 'someone', 'anthropic', "
+                "'claude-sonnet-5-6', %s, 1)",
+                (age, request_id),
+            )
+    run(context)
+    with psycopg.connect(database.url("migrator")) as owner:
+        kept = owner.execute("select request_id from ask_in_search_use").fetchall()
+    assert kept == [(ids[1],)]
+
+
 def test_old_explain_details_expire_in_bounded_batches(
     context: JobContext, database: Database
 ) -> None:
