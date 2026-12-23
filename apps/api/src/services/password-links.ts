@@ -37,7 +37,9 @@ const issued = z.object({
  * Cerbos's admin/manage_access, the access lock and a transactional audit that
  * names the admin and the address, never the token. The database keeps only
  * the token's digest; the link is in this answer alone. A newer link revokes
- * the address's older one, so it also serves a forgotten password.
+ * the address's older one, so it also serves a forgotten password. The link
+ * outlasts the hour of the grant it was made with, and ends when somebody
+ * revokes that grant (password_link_live).
  */
 export function passwordLinkIssuer(
   run: ReturnType<typeof createPersonAccess>,

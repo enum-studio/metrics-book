@@ -205,6 +205,12 @@ function checkFields(action: CatalogAction, given: Record<string, unknown>) {
       );
 }
 
+/** The service account key a send was asked with, as action_send_take compares it. */
+const accountKey = ({ connection }: Principal): string | null =>
+  connection?.kind === "api_key" || connection?.kind === "key_pair"
+    ? `${connection.kind}:${connection.id}`
+    : null;
+
 /**
  * The one way a declared action runs. Cerbos decides it, then audit_event
  * records the decision, then the input is checked against the action's fields,
@@ -624,6 +630,8 @@ export function createActionService({
       name: string,
       raw: unknown,
       dryRun: boolean,
+      /** When the request came: a sign-in ended since then stops its send. */
+      asked = new Date(),
     ): Promise<ActionAnswer> {
       await counted(principal, requestId, name, dryRun);
       if (typeof raw === "object" && raw !== null && "items" in raw) {
@@ -742,7 +750,7 @@ export function createActionService({
         try {
           if (dryRun) await client.query("begin");
           const result = await client.query<{ id: string }>(
-            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) as id",
+            "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) as id",
             [
               action.name,
               action.target.connection,
@@ -762,6 +770,11 @@ export function createActionService({
               action.entity,
               keyDimension,
               datasets,
+              asked,
+              principal.kind === "person"
+                ? JSON.stringify(principal.attributes)
+                : null,
+              accountKey(principal),
             ],
           );
           const id = result.rows[0]?.id;

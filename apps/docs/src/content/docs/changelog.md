@@ -18,6 +18,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Security**
 
 - A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
+- An unused set-password link now ends when somebody revokes the `access:write` sign-in it was made with, and when the admin who made it signs out everywhere, sets a new password or is suspended. It does not work while that admin has no access at all. It still outlasts that sign-in's hour, for up to 24 hours, and the approval page now says so. A link made before the upgrade does not name its sign-in, so revoking that alone does not end it.
+- A send that waits for a connection also stops, as `access_changed`, when the person who asked for it signed out everywhere, set a new password, got other row attributes or had that sign-in of `mb` revoked, and when the service account's key it was asked with was revoked. Sends that wait during the upgrade stop too: ask for them again.
+- The approval pages say that a signing key ends at its account's age limit, and that an app which reads also reads the person's own alerts, the metrics they follow and notes.
 
 **Fixed**
 
