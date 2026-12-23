@@ -11970,7 +11970,8 @@ mutation enters this path. Unsupported protection and incomplete visibility
 refuse as sync.review_unverified.
 
 B8 requires protected-base ownership, effective coverage of classification and
-executable inputs and all CODEOWNERS locations, stale-approval dismissal, admin
+executable inputs and all CODEOWNERS locations (`apps/` and `handlers/` only when a
+reviewed commit's own tree holds any entry of that name), stale-approval dismissal, admin
 enforcement, no bypass actors and approvals of the exact PR head behind the
 merged deployment SHA. A new ownership file cannot bootstrap its own gate. The
 proof is anchored in history. It walks first parents from the deployed SHA to

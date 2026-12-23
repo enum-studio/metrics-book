@@ -276,7 +276,8 @@ to the API by `sync_assets.py`. It covers `syncs.yml`, `secrets.yml`, `stack.yml
 `access/`, `transform/`, `semantic/`, `jobs/` and `pipelines/`, and the page
 definitions: `shell.yml`, `pages/`, `blocks/`, `actions/`, `records/`,
 `connections/` and `alerts/`. The api's CODEOWNERS coverage and `mb check` read
-the same list, so each of them needs a review owner. A commit that changes only
+the same list, so each of them needs a review owner. `apps/` and `handlers/` need
+one only in a commit that holds them ([apps](apps.md)). A commit that changes only
 a page definition changes the digest, so a grant issued before it is refused
 with one `definition_digest` refusal; a person asks again after the upgrade.
 That is acceptable before the first release. The digest includes a tracked
