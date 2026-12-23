@@ -265,10 +265,12 @@ def test_the_help_topic_shows_every_way_to_sign_in_and_its_examples_pass(
     body = help_topics.read("connections").body
     for name in EXAMPLES:
         assert f"`{name}`" in body, name
-    files = {
-        re.match(r"# (\S+)", text)[1]: text  # type: ignore[index]
-        for text in re.findall(r"```yaml\n(.*?)```", body, re.S)
-    }
+    blocks = re.findall(r"```yaml\n(.*?)```", body, re.S)
+    named = {text: re.match(r"# (\S+)", text) for text in blocks}
+    files = {name[1]: text for text, name in named.items() if name is not None}
+    # A block that names no file is a piece of one, and only `allow` is shown so.
+    pieces = [text for text, name in named.items() if name is None]
+    assert [text.splitlines()[0] for text in pieces] == ["allow:"]
     # As a reader copies them: YAML written anew would hold another time.
     for path, text in files.items():
         (declared / path).parent.mkdir(parents=True, exist_ok=True)
