@@ -4300,10 +4300,11 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   resolved. The address comes only from that resolver, never from a request;
   the allowlist, admission, Cerbos and audit run before an address is chosen.
   A target names a replica only from that answer; any other falls back to
-  one of its addresses. A call goes to a second replica only when the first
-  refused the connection (ECONNREFUSED before any answer), so it read no
-  byte, and only once; no warehouse ran it, so the retry budget below does
-  not count it. A dropped connection, a broken answer or any failure after
+  one of its addresses. A call goes to a second replica in two cases, and only
+  once. The first refused the connection (ECONNREFUSED before any answer), so
+  it read no byte; no warehouse ran it, so the retry budget below does not
+  count it. Or the first answered that the query ended for lack of memory, as
+  described below, which the budget counts. A dropped connection, a broken answer or any failure after
   anfra may have read the call is never sent again by this path, and a call
   meant for one replica (its health check, its dataset load after a
   restart) is never moved (`anfra-processes_security_test.ts`).
@@ -4312,11 +4313,17 @@ parser words such as`money`, `inet`, `oid`, `struct`, `expected`and`xml`, and a 
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or
   503 `sidecar_unavailable` (other codes, and a 500 whose visible message is
-  anfra's "Relationship not found", are not resent), with the
+  anfra's "Relationship not found", are not resent), or after a 422
+  `query_failed` whose message starts with DuckDB's own out-of-memory error and names no full
+  scratch disk, with the
   byte-identical admitted body inside the same deadline and, for a query, the
-  same query slot. A streamed query can also be resent for either code in a
+  same query slot. A streamed query can also be resent for any of these in a
   failed end event before any rows are collected or rows or columns reach the
   caller, never after. HTTP and stream failures share the one retry.
+  After an out-of-memory answer the second attempt goes to another replica, never
+  the same one, so a stack with one replica and a call meant for one get none. The
+  first has answered that its query ended, so none runs twice at once
+  (`docs/decisions/anfra.md`, "The exception for a full memory").
   Evidence: on 24 November 2026 the Linux VM scale 1 Postgres previews failed
   1 of 2 runs with HTTP 200 and a sidecar reset in the stream end event before
   compilation, columns or rows.

@@ -72,6 +72,7 @@ An ambiguous name lists only visible candidates.
 | `demo_disk_low` | 503 | Ask the operator to expand the VM disk and filesystem above the free-space guard. |
 | `demo_rate_limited` | 429 | Wait for `Retry-After` before more anonymous requests. |
 | `demo_result_too_large` | 400 | Narrow the date range, select fewer columns or aggregate the query. |
+| `engine_out_of_memory` | 503 | The query engine had no memory left for this query, usually on a second try too. Retry in a few seconds. If it fails again, narrow the period or select fewer columns. |
 | `engine_query_failed` | 400 | The AQL was accepted but the warehouse could not run it. Check the warehouse and the dataset's models with `mb ops doctor --json` and `mb ops run --json`, then retry. |
 | `engine_unavailable` | 502 | Retry after the query engine recovers. |
 | `expiry_too_long` | 400 | Shorten `expires_in_days` to the stated limit. |

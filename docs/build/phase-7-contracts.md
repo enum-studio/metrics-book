@@ -201,6 +201,7 @@ Prometheus `increase()` handles resets.
 | `metrics_book_auth_failures_total` | failures | API | route |
 | `metrics_book_credential_expiry_timestamp_seconds` | Unix seconds | API | account |
 | `metrics_book_anfra_processes_down` | anfra processes that should run and do not answer | API | None |
+| `metrics_book_anfra_out_of_memory_total` | queries anfra had no memory for since the API started: `retried` were given a second process, `refused` ended as out of memory | API | outcome |
 | `metrics_book_event_loop_delay_ms` | milliseconds late past the 10 ms sampling tick, the API's last whole minute; quantile 1 is the maximum | API | quantile |
 | `metrics_book_event_loop_delay_window_end_timestamp_seconds` | Unix seconds when that minute closed | API | None |
 | `metrics_book_disk_free_ratio` | ratio | vmalert recording rule | instance,mountpoint |

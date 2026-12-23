@@ -1130,6 +1130,38 @@ it.each([
   },
 );
 
+it("says the engine is busy, not broken, when a query ran out of memory", async () => {
+  const engine = engineAnswering(answerOf([], [], []));
+  const message =
+    "run query: Out of Memory Error: failed to pin block of size 256.0 KiB (427.8 MiB/428.0 MiB used)";
+  engine.queryRows = () =>
+    Promise.reject(
+      new AnfraError(
+        "core.query",
+        422,
+        "query_failed",
+        "req_probe",
+        undefined,
+        "out_of_memory",
+        { fields: { code: "query_failed", message } },
+      ),
+    );
+  const response = await wire(() =>
+    service(engine).queryDataset(person(["viewer"]), {
+      dataset: "open_sales",
+      aql: "explore {}",
+      limit: 1000,
+    }),
+  );
+  expect(response.status).toBe(503);
+  const body = JSON.parse(response.body) as Record<string, unknown>;
+  expect(body).toMatchObject({
+    error: "engine_out_of_memory",
+    message: "The query engine is too busy right now. Try again in a moment.",
+  });
+  expect(JSON.stringify(body)).toContain("Out of Memory Error");
+});
+
 it("omits child copies of parent keys and dates from engine.show", async () => {
   const fixture = queryFixture();
   try {
