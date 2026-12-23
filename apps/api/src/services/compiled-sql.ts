@@ -3,6 +3,7 @@ import {
   figureAql,
   type FigureFilter,
 } from "@metrics-book/charts/page-queries";
+import { oneValueCondition } from "../semantic/one-value-filter.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import type { RunnableSql } from "../semantic/runnable-sql.js";
 
@@ -406,7 +407,8 @@ function fixedKpiMeasures(text: string, horizon: DateHorizon): boolean {
 }
 
 // A page's own filters and a reader's row rules arrive as `is` filters on
-// plain fields with literal values. anfra compares those values as data, but
+// plain fields with literal values, one value on a text field as a condition
+// (one-value-filter.ts). anfra compares those values as data, but
 // on a date field it may read text such as "today", "in 2 hrs" or "2hours" as
 // a time, so a value that could name one is not recognized: a digit next to a
 // letter, `@`, a word of a sub-day time, a digit outside a whole ISO date or
@@ -503,7 +505,16 @@ function fixedInput(
   textField?: TextField,
 ): boolean {
   return (
-    input.conditions.length === 0 &&
+    // One value on a text field, as withOneValueConditions writes it.
+    input.conditions.every(({ expr }) => {
+      const read = oneValueCondition(expr);
+      return (
+        read !== undefined &&
+        textField?.(read.field) === true &&
+        plainField(read.field) &&
+        fixedTextValue(read.value)
+      );
+    }) &&
     input.filters.every(
       (filter) =>
         !("or" in filter) &&
