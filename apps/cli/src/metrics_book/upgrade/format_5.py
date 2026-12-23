@@ -91,9 +91,14 @@ DELIVERY_BY_HAND = (
     "Compose override before its line leaves the host file"
 )
 CLOUD_NOT_READY = (
-    "building in this warehouse and serving from DuckDB is not ready in this version: "
-    "mb check refuses the type, so stay on the version you run or set "
-    "warehouse.type: duckdb"
+    "snowflake is planned as a place to build and mb check refuses it, so stay on "
+    "the version you run or set warehouse.type: duckdb"
+)
+CLOUD_BUILDS = (
+    "bigquery is early access and not yet supported: it builds and DuckDB serves. "
+    "The first run builds and copies every mart, so an incremental mart keeps only "
+    "the rows its sources still hold, and it refuses a raw, staging or intermediate "
+    "dataset this version did not make (Upgrading to format 5)"
 )
 CLOUD_LEFT = (
     "the old marts, serving and marts__* datasets and the reader's service account "
@@ -157,7 +162,7 @@ def migrate(root: Path) -> dict[str, object] | None:
     if postgres:
         notices.append(ROWS_LOST)
     elif after != before:
-        notices.append(CLOUD_NOT_READY)
+        notices.append(CLOUD_BUILDS if kind == "bigquery" else CLOUD_NOT_READY)
     if secrets:
         notices.append(SECRETS_LEFT)
     if unread:

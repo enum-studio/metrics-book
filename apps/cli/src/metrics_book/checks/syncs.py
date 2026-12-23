@@ -55,6 +55,7 @@ from metrics_book.project.syncs import (
     refuse_sync,
     safe_input,
 )
+from metrics_book.project.warehouse_traits import SERVING_WAREHOUSE
 from metrics_book.secrets import SecretsError, load_manifest
 from metrics_book.secrets.manifest import SYNC_DESTINATION_NAME
 from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError, read_repo
@@ -166,7 +167,7 @@ def declared_fields(
 ) -> tuple[SyncField, ...]:
     """Each field the sync sends with the tags its column declares, before
     check_unmask decides whether the sync may send it."""
-    materialization = publish_materialization(project.stack.warehouse.type)
+    materialization = publish_materialization(SERVING_WAREHOUSE)
     schema_macro = "transform/macros/generate_schema_name.sql"
     for name, shipped, suggestion in (
         (

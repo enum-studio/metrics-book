@@ -134,30 +134,25 @@ def test_sorted_by_passes_the_date_order_rule_without_a_final_order_by() -> None
     assert rule(manifest(code=UNORDERED, config=config), rule_id) == []
 
 
-def test_sorted_by_counts_only_on_duckdb() -> None:
-    # Another adapter ignores the key, so the rows stay unordered there.
+@pytest.mark.parametrize("adapter", ["duckdb", "bigquery", "snowflake"])
+def test_sorted_by_passes_the_date_order_rule_on_every_warehouse(adapter: str) -> None:
     rule_id = "models.date_ordered_prefixes"
     config = {"sorted_by": "order_created_date"}
-    found = manifest(code=UNORDERED, config=config, adapter="snowflake")
-    assert rule(found, rule_id) != []
+    found = manifest(code=UNORDERED, config=config, adapter=adapter)
+    assert rule(found, rule_id) == []
 
 
 def test_the_project_s_stack_names_the_warehouse_not_the_harness(
     tmp_path: Path,
 ) -> None:
     # The rules harness parses every project with a duckdb profile, so a
-    # snowflake project's manifest says duckdb; its stack.yml decides.
-    (tmp_path / "stack.yml").write_text("warehouse:\n  type: snowflake\n")
-    sorted_only = manifest(code=UNORDERED, config={"sorted_by": "order_created_date"})
-    view = manifest(config={"materialized": "view"})
-    ids = ("models.date_ordered_prefixes", "dbt_rules.mart_materialization")
-    found = [
-        failure.rule_id
-        for document in (sorted_only, view)
-        for failure in manifest_failures(document, tmp_path)
-        if failure.rule_id in ids
-    ]
-    assert found == ["models.date_ordered_prefixes"]
+    # bigquery project's manifest says duckdb; its stack.yml decides.
+    (tmp_path / "stack.yml").write_text("warehouse:\n  type: bigquery\n")
+    found = manifest()
+    (node,) = found["nodes"].values()
+    node["columns"] = {"shape": {"name": "shape", "data_type": "geography"}}
+    ids = [failure.rule_id for failure in manifest_failures(found, tmp_path)]
+    assert "copy.type_refused" in ids
 
 
 def test_each_file_rule_names_the_setting_that_would_pass() -> None:
@@ -169,9 +164,12 @@ def test_each_file_rule_names_the_setting_that_would_pass() -> None:
     assert "raise marts.min_median_file_bytes" not in too_small
 
 
+@pytest.mark.parametrize("adapter", ["duckdb", "bigquery", "snowflake"])
 @pytest.mark.parametrize("materialized", ["view", "ephemeral", "external"])
-def test_a_mart_on_duckdb_that_is_not_a_table_is_refused(materialized: str) -> None:
-    found = manifest(config={"materialized": materialized})
+def test_a_mart_that_is_not_a_table_is_refused_on_every_warehouse(
+    materialized: str, adapter: str
+) -> None:
+    found = manifest(config={"materialized": materialized}, adapter=adapter)
     (message,) = rule(found, "dbt_rules.mart_materialization")
     assert f"materialized is '{materialized}'" in message
     assert "set `materialized: table`" in message
@@ -183,12 +181,13 @@ def test_a_table_or_incremental_mart_passes(materialized: str) -> None:
     assert rule(found, "dbt_rules.mart_materialization") == []
 
 
-def test_a_view_outside_marts_or_off_duckdb_passes() -> None:
-    view = {"materialized": "view"}
-    inside = manifest("int_orders__lines", folder="intermediate", config=view)
+def test_a_view_outside_marts_passes() -> None:
+    inside = manifest(
+        "int_orders__lines",
+        folder="intermediate",
+        config={"materialized": "view"},
+    )
     assert rule(inside, "dbt_rules.mart_materialization") == []
-    snowflake = manifest(config=view, adapter="snowflake")
-    assert rule(snowflake, "dbt_rules.mart_materialization") == []
 
 
 def test_the_date_order_refusal_offers_sorted_by_first() -> None:

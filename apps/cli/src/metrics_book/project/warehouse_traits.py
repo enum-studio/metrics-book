@@ -3,8 +3,13 @@ from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 from types import MappingProxyType
+from typing import Final
 
 from metrics_book.project import ProjectError, parse_yaml
+
+# Where anfra reads, on every project: warehouse.type says only where dbt builds
+# (docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md, D1).
+SERVING_WAREHOUSE: Final = "duckdb"
 
 
 @dataclass(frozen=True)

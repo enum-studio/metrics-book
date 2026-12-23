@@ -20,6 +20,7 @@ from metrics_book.project import ProjectError, load_project, parse_yaml
 from metrics_book.secrets.manifest import CORE_MANIFEST, read_entries
 from metrics_book.secrets.stored import check_stored_names
 from metrics_book.upgrade.format_5 import (
+    CLOUD_BUILDS,
     CLOUD_LEFT,
     CLOUD_NOT_READY,
     DELIVERY,
@@ -180,7 +181,7 @@ def test_a_cloud_project_keeps_its_type_and_loses_its_serving_settings(
         "to": "bigquery",
         "settings_removed": ["extra_outbound_hosts", "reader_service_account"],
     }
-    assert report["notices"] == [CLOUD_NOT_READY, CLOUD_LEFT, OLD_DATABASE]
+    assert report["notices"] == [CLOUD_BUILDS, CLOUD_LEFT, OLD_DATABASE]
     assert report["sql_left"] == report["materializations_left"] == []
     after = yaml.safe_load((root / "stack.yml").read_text())
     settings = yaml.safe_load(before)["warehouse"]["settings"]
@@ -191,6 +192,19 @@ def test_a_cloud_project_keeps_its_type_and_loses_its_serving_settings(
         if name not in {"reader_service_account", "extra_outbound_hosts"}
     }
     assert migrate(root) is None
+
+
+def test_a_snowflake_project_is_told_it_is_still_planned(root: Path) -> None:
+    with_warehouse(
+        root,
+        "warehouse:\n  type: snowflake\n  settings:\n    account: a\n"
+        "    reader_user: R\n",
+    )
+
+    report = migrate(root)
+
+    assert report is not None
+    assert report["notices"] == [CLOUD_NOT_READY, CLOUD_LEFT, OLD_DATABASE]
 
 
 def stored(root: Path, container: str, *names: str) -> str:
