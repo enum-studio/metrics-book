@@ -64,6 +64,12 @@ export type MaskedOutput = {
   masked: string[];
   /** Aggregate functions that produced the column, through every CTE. */
   aggregates: string[];
+  /**
+   * Masked tags of the columns an aggregate their tag allows reads for this
+   * one, where this proof found each on its column. Without a tag some step of
+   * the plan groups by: a total per person has no trace of whose it is.
+   */
+  aggregated: string[];
   /** The physical columns whose values reach the column, as `relation.column`. */
   reads: string[];
   /** The column is the year of a `year`-masked column, which its mask equals. */
@@ -305,6 +311,11 @@ type Checker = {
    * a step kept. The answer must show each of them (presence).
    */
   kept: Value[];
+  /**
+   * The masked tags of every column some step groups or counts once by. What
+   * that step hands on is one row per such value and names no trace of it.
+   */
+  keys: Set<string>;
 };
 
 const refuse = (
@@ -386,6 +397,7 @@ const yearOnly = (c: Checker, value: Value) =>
   value.year && [...value.raw.keys()].every((tag) => maskOf(c, tag) === "year");
 const groupable = (c: Checker, value: Value) => {
   for (const [tag, field] of value.raw) {
+    c.keys.add(tag);
     const mask = maskOf(c, tag);
     if (GROUPABLE_MASKS.has(mask) || (mask === "year" && value.year)) continue;
     const hint = aggregateHint(c, tag);
@@ -1375,6 +1387,7 @@ export async function verifyMaskedPlan(
     anyMasked: tags.masked.size > 0,
     nodes: 0,
     kept: [],
+    keys: new Set(),
   };
   try {
     let tree: Awaited<ReturnType<typeof prePass>>;
@@ -1403,6 +1416,9 @@ export async function verifyMaskedPlan(
       name,
       masked: [...value.raw.keys()].sort(),
       aggregates: [...value.fns].sort(),
+      aggregated: [...value.agg.keys()]
+        .filter((tag) => !c.keys.has(tag))
+        .sort(),
       reads: [...value.cols].sort(),
       yearKey: value.raw.size > 0 && yearOnly(c, value),
       computed: value.computed,

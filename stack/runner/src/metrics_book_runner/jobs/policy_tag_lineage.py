@@ -574,12 +574,12 @@ def _recorded(
 # have been served leaves rows in a mart: it published, or it recorded the
 # intent to (publish.record_intent). Any other model's table stays as the last
 # build left it. A run that stopped mid-build has no build step or no model
-# steps, so it may have built any of them. A whole build that lists no such
-# model ran a commit without it, where another model may have had its table. A
-# build without a lineage record counts as known only when a recorded one, or
-# this run, ran the same commit. A failed build's own step
-# (record_failed_build) speaks for that build alone: another run of its commit
-# may have read other tables or taken another branch.
+# steps, so it may have built any of them (but see `building` and `unstarted`
+# below). A whole build that lists no such model ran a commit without it, where
+# another model may have had its table. A build without a lineage record counts
+# as known only when a recorded one, or this run, ran the same commit. A failed
+# build's own step (record_failed_build) speaks for that build alone: another
+# run of its commit may have read other tables or taken another branch.
 #
 # A rebuild counts for the table the model has now: a model that takes over the
 # name of another finds that one's rows. Each lineage step lists every model's
@@ -608,6 +608,13 @@ def _recorded(
 # passed, left every row alone too, with or without a lineage step (`idle`). Its
 # `dbt select` step holds an empty `building`. One without that key, or where it is
 # null, never said what it would build, and one that failed or stopped says nothing.
+#
+# A run that named what it would build, before dbt started, left every other model
+# alone, however it ended (`building`). That counts at this run's own commit only:
+# at another, a model of another name may have had this one's table. And a saved
+# target's run that ended before it wrote down what it would build never started
+# dbt (`unstarted`): each core that has such runs writes that first, null where dbt
+# could not say. Its `records_load_started` step tells it from an older core's run.
 #
 # This runs before every publish, over every run on record. So what it asks of
 # each run it asks once, not once for each model: `lineage` unpacks a step's
@@ -646,9 +653,19 @@ with model as (
          coalesce(b.status = 'passed', false) and exists (
            select from run_step k where k.run_id = r.id and k.kind = 'dbt_build'
               and k.name = 'dbt select' and k.detail->'building' = '[]'::jsonb
-         ) as idle
+         ) as idle,
+         case when r.git_sha = %(sha)s then said.building end as building,
+         r.job = 'records_refresh' and b.id is null and said.building is null
+           and exists (select from run_step s where s.run_id = r.id
+                        and s.kind = 'ops' and s.name = 'records_load_started')
+           as unstarted
     from run r left join run_step b
       on b.run_id = r.id and b.kind = 'dbt_build' and b.name = 'dbt build'
+    left join lateral (
+      select k.detail->'building' as building from run_step k
+       where k.run_id = r.id and k.kind = 'dbt_build' and k.name = 'dbt select'
+         and (r.git_sha = %(sha)s or r.job = 'records_refresh')
+       order by k.id desc limit 1) as said on true
    where r.trigger <> 'bench' and r.id <> %(run)s
      and (b.id is not null
           or (r.job in ('chain', 'transform', 'records_refresh')
@@ -677,7 +694,10 @@ with model as (
       -- its models were written down.
       or (s.status is null
           and (a.stopped or not (a.listed or a.vouches or a.idle)
-               or not a.detail ? 'selection'))
+               or not a.detail ? 'selection')
+          and not a.unstarted
+          and not (coalesce(jsonb_typeof(a.building) = 'array', false)
+                   and a.building <> '[]'::jsonb and not a.building ? model.id))
 ), named as (
   select distinct c.run_id, model.id as model
     from policy_tag_lineage_column c

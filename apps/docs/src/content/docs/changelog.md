@@ -7,11 +7,52 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- A pipeline's setting in `secrets.yml` can list its `plain_values`, such as `[full, recent]`. Jobs treated each declared value as a secret, so a value that is part of a model's name stopped the build. Only a value equal to a listed one is left alone; any other, such as a key put there by mistake, stays a secret. For `SOURCES__` names, and never together with `hint` or `generate`.
+
+**Security**
+
+- A job's log and errors no longer show the password of a `scheme://user:password@host` URL that a program prints without the URL. Only the whole URL was hidden. The password is hidden as it is written in the URL and with its percent codes decoded. One under 12 characters with only lowercase letters, digits and underscores is still hidden only inside its URL, since a model's name could contain it: use a longer one. A build now stops with `artifact bundle contains a secret value` if its models, SQL or descriptions contain the password: change the password then.
+
+**Fixed**
+
+- In a project with policy tags, a restart that stops the run serving a saved target no longer keeps
+  that target back. The run that starts again by itself used to refuse with
+  `policy_tags.new_locks_held`, and the target waited for the next chain. A run that had named the
+  models it would build now leaves only those in doubt, for builds of the same commit. A stopped run
+  that had not named them still leaves every model in doubt, unless it served a saved target and had
+  not started dbt.
+- A `map` with `places` and `opens: everywhere` fits its points closely when they all lie in the listed
+  places. It used to keep at least half a degree of land, about 55 km, on every side, so one city's
+  points shrank to a spot. A single point keeps about 3 km around it.
+- Opening a point on such a map without a `link` or a `mix` shows a small card with its name, number
+  and category. It used to be an empty panel over the whole height of the map.
+- A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column of a `pivot`. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds.
+
+## 0.5.37 (2026-12-23)
+
+Project format 4. To upgrade: `mb upgrade 0.5.37`.
+
 There is a database migration, which the api applies when it starts.
+
+**Before you upgrade, if a project uses policy tags**
+
+- More metrics are answered for readers who may not see a tag. A metric can take a tag only from a
+  mart column it counts, such as orders or sales per customer where the customer's id is tagged. It
+  is now answered wherever the count is. It used to be refused when it also summed another column, or when the query joined or
+  filtered on one. This takes back a part of what 0.5.36 and earlier versions refused. The tagged column
+  itself, and a metric with a tag of its own, are as protected as before.
+- Look through the metrics that show a policy tag nobody gave them by hand. One that must stay
+  hidden needs a tag of its own. Do this before you upgrade: add `@tag('policy:<tag>')` to the
+  metric, deploy and let the chain run. After the upgrade, check that a reader without the tag is
+  refused that metric in a period.
 
 **To upgrade**
 
-- Run `mb check` with this version before you deploy. In a project that tags a column it now refuses a source column that a model reads and no YAML declares (`policy_tags.source_column_undeclared`). Declare the column, with a policy tag when it points to a person.
+1. Run `mb upgrade 0.5.37` and commit the result. It rewrites `compose.yml` for the new monitoring images.
+2. Run `mb check` with this version before you deploy. In a project that tags a column it now refuses a source column that a model reads and no YAML declares (`policy_tags.source_column_undeclared`). Declare the column, with a policy tag when it points to a person.
+3. Upgrade `mb` together with the deployment: an older `mb` refuses the new states of `mb source list`.
 
 **Security**
 
@@ -28,24 +69,17 @@ There is a database migration, which the api applies when it starts.
 - A target saved after a run that failed, or that only loaded data, waits for the next good run, and the Targets tab says so. The
   save is kept: that run serves it. After a good run a target is still in the plan about two minutes
   after saving. The metric's budget in the API has a new field, `waits_for_run`.
-- When a restart stops the run that serves a saved target while it builds, that run starts again by
-  itself. Before, the target waited for the next save or the next chain.
 - A rollback goes to the chain before the served one, however many targets were saved since. On DuckDB
   the run that serves a saved target takes the place of the run it was built on. Until the
   first chain after the upgrade, a rollback can still go to a run that served a saved target.
 - An HTML app's script reads only the datasets its own queries and filters name, as a `custom` block reads only those it lists. An app that passes `mb build` names them all, so nothing changes for it.
 - What a browser keeps to open a page faster holds a short number for the filters set on other pages. Their values are in it only where the page's own address has them. Records from earlier versions are removed when the app is next opened.
-- `mb alerts recipients --email ADDRESS` finds the person a whole email address belongs to, so you can send them a shared alert. It answers with their name or with nobody, never with an address. The MCP tool `list_alert_recipients` takes `email` too, and the API has `POST /me/alert-recipients`. Each look-up takes 10 queries from your allowance. A signed-in person can learn this way whether an address has access. The page where you connect an app now says that the app sees the names of people and can find who an address belongs to
-- The audit log now has a row for each browser session that somebody ends: signing out (`sign_out`), and ending one or more sessions (`end_session`). It says who ended it and which session it was. A session that runs out by itself writes nothing. If the row cannot be written, an ordinary sign-out still goes through and the api's log says so. An admin who signs out while viewing as another person stays signed in then
-- A command line sign-in for an hour (`access:write`, `ops:write` or `secrets:read`) now shows in the admin's list of connected apps and under My connected apps, with its scopes and when it ends. Disconnect it there to end it sooner. That also ends the other `mb` sign-ins approved in the same browser session
-- The page where you approve a command line sign-in now also says what it reads for someone who may read operations: how the stack runs, and the SQL other people ran on data they may read, with the values they filtered by. It also says that a sign-in reads the names and email addresses of the people who own what you may read, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. What a sign-in may do has not changed
-- The page where you connect an app now says that, if you may read operations, the app sees when each data source was loaded, and how each load and the build after it went. It could see that before
-- When two readers ask at the same moment for a query result that was never finished, both are now told to run the query again (`result_publication_failed`). One of them used to be told to try again shortly
-- A tile whose metric has no date stays on a partner's, store's or client's page and says "No value". It used to be listed under "Doesn't apply here"
-- Ending all sessions of a person with more than a hundred old ones now ends every live one. It used to look at a hundred only
+- `mb alerts recipients --email ADDRESS` finds the person a whole email address belongs to, so you can send them a shared alert. It answers with their name or with nobody, never with an address. The MCP tool `list_alert_recipients` takes `email` too, and the API has `POST /me/alert-recipients`. Each look-up takes 10 queries from your allowance. A signed-in person can learn this way whether an address has access. The page where you connect an app now says that the app sees the names of people and can find who an address belongs to.
+- The audit log now has a row for each browser session that somebody ends: signing out (`sign_out`), and ending one or more sessions (`end_session`). It says who ended it and which session it was. A session that runs out by itself writes nothing. If the row cannot be written, an ordinary sign-out still goes through and the api's log says so. An admin who signs out while viewing as another person stays signed in then.
+- A command line sign-in for an hour (`access:write`, `ops:write` or `secrets:read`) now shows in the admin's list of connected apps and under My connected apps, with its scopes and when it ends. Disconnect it there to end it sooner. That also ends the other `mb` sign-ins approved in the same browser session.
+- The page where you approve a command line sign-in now also says what it reads for someone who may read operations: how the stack runs, and the SQL other people ran on data they may read, with the values they filtered by. It also says that a sign-in reads the names and email addresses of the people who own what you may read, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. What a sign-in may do has not changed.
+- The page where you connect an app now says that, if you may read operations, the app sees when each data source was loaded, and how each load and the build after it went. It could see that before.
 - Reports, page pictures and exports are drawn by Chromium 161, up from 156. The api, the runner, the web app and `mb` move to the newest minor versions of the libraries they use.
-- `mb` refuses an empty label file or shell file with a message that names the file. It used to stop with a Python error.
-
 - Data sources says where each source stands:
   - A source marked `frozen:` reads "One-time copy, 30 Jun 2024". The day comes from the new `copied_on: 2024-06-30` in its `pipeline.yml`.
   - A source the project declares and that never loaded a row was missing. It is now listed as "Not loaded yet", for people who may read load history.
@@ -53,6 +87,15 @@ There is a database migration, which the api applies when it starts.
   - The headline counts only sources that load.
 - A data source can have a name readers know: `name` in `pipelines/<name>/catalog.json`, at most 60 characters. `mb check` refuses a name two sources share (`pipelines.catalog_invalid`). Without one the folder's name shows, as before.
 - `mb source list` gives the new states `copy` and `quiet`, and the fields `one_time_copy` and `no_new_rows_since`. Upgrade `mb` together with the deployment: an older version refuses them.
+
+**Fixed**
+
+- When a restart stops the run that serves a saved target while it builds, that run starts again by
+  itself. Before, the target waited for the next save or the next chain.
+- When two readers ask at the same moment for a query result that was never finished, both are now told to run the query again (`result_publication_failed`). One of them used to be told to try again shortly.
+- A tile whose metric has no date stays on a partner's, store's or client's page and says "No value". It used to be listed under "Doesn't apply here".
+- Ending all sessions of a person with more than a hundred old ones now ends every live one. It used to look at a hundred only.
+- `mb` refuses an empty label file or shell file with a message that names the file. It used to stop with a Python error.
 
 ## 0.5.36 (2026-12-23)
 
