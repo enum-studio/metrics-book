@@ -1,6 +1,7 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo } from "react";
 import { brandQuery } from "../shell/brand";
+import { showProjectStyles } from "../shell/project-styles";
 import { chooseTheme } from "../shell/theme";
 import { treeQuery } from "../api/catalog";
 import { catalogHref, labelOf, lookup } from "../catalog/terms/data";
@@ -55,6 +56,8 @@ export function PagePreview({
         client.query(brandQuery),
         client.query(treeQuery),
       ]);
+      // An export draws in the project's own look, as the screen does.
+      await showProjectStyles(brand.styles);
       const today = previewReferenceDate(
         parameters.exportFormat,
         page.reference_date,

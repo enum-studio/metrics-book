@@ -1096,6 +1096,23 @@ LAYOUTS_GROUP_CONFLICT: Final = "layouts.group_conflict"
 LAYOUTS_TOP_BAR: Final = "layouts.top_bar"
 LAYOUTS_LIMIT: Final = "layouts.limit"
 LAYOUTS_EXISTS: Final = "layouts.exists"
+# The project stylesheet, styles.css (the same spec, L3).
+STYLES_FILE: Final = "styles.file"
+STYLES_TOO_LARGE: Final = "styles.too_large"
+STYLES_SYNTAX: Final = "styles.syntax"
+STYLES_IMPORT: Final = "styles.import"
+STYLES_MEDIA: Final = "styles.media"
+STYLES_IMPORTANT: Final = "styles.important"
+STYLES_MATH: Final = "styles.math"
+STYLES_HIDES: Final = "styles.hides"
+STYLES_PROPERTY: Final = "styles.property"
+STYLES_VALUE: Final = "styles.value"
+STYLES_SELECTOR: Final = "styles.selector"
+STYLES_CONTRAST: Final = "styles.contrast"
+STYLES_CLASS_UNKNOWN: Final = "styles.class_unknown"
+# Two notes, never a failure.
+STYLES_CLASS_UNUSED: Final = "styles.class_unused"
+STYLES_OVERRIDES_KIT: Final = "styles.overrides_kit"
 PAGES_HEADER: Final = "pages.header"
 PAGES_APPLIES_WHEN: Final = "pages.applies_when"
 PAGES_AREA_TOO_LONG: Final = "pages.area_too_long"
@@ -1420,6 +1437,12 @@ ALL: Final = tuple(
         if name.isupper() and isinstance(value, str)
     )
 )
+STYLES: Final = tuple(
+    code
+    for code in ALL
+    if code.startswith("styles.")
+    and code not in (STYLES_CLASS_UNUSED, STYLES_OVERRIDES_KIT)
+)
 BRAND: Final = tuple(
     code
     for code in ALL
@@ -1437,6 +1460,7 @@ BRAND: Final = tuple(
             "pages.",
             "blocks.",
             "shell.",
+            "styles.",
             "nav.",
             "codeowners.",
             "sync.",

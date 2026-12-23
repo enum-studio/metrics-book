@@ -10,6 +10,7 @@
 /handlers/ {{owner}}
 /layouts/ {{owner}}
 /shell/ {{owner}}
+/styles.css {{owner}}
 /actions/ {{owner}}
 /connections/ {{owner}}
 /conventions.yml {{owner}}

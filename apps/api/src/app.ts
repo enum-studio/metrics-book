@@ -1273,6 +1273,7 @@ export function createApp(
         deps.pageRead,
         deps.logger,
         deps.openedPages,
+        brand.styles,
       ),
     );
   if (deps.actionService !== undefined)

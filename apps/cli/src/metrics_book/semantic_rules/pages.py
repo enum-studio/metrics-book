@@ -32,7 +32,14 @@ from metrics_book.page_plan import (
     blocks_to_move,
     plan_page,
 )
-from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
+from metrics_book.palettes.resolve import PaletteError, resolve_project
+from metrics_book.palettes.resolve import resolve as resolve_palette
+from metrics_book.project import (
+    DEFAULT_PALETTE,
+    STACK_FILE,
+    ProjectError,
+    parse_yaml,
+)
 from metrics_book.project.entity_keys import names_entity
 from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.layouts import (
@@ -77,6 +84,15 @@ from metrics_book.project.scripts import (
     script_text,
     shell_scripts,
 )
+from metrics_book.project.styles import FILE as STYLESHEET
+from metrics_book.project.styles import (
+    check_styles,
+    class_notes,
+    class_problems,
+    layout_uses,
+    page_uses,
+)
+from metrics_book.project.styles import refusal as style_refusal
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import ui_problems
@@ -2940,6 +2956,51 @@ def check_pages(
             finding.suggestion,
         )
         found[-1] = replace(found[-1], severity=finding.severity)
+    try:
+        colours = resolve_project(home)[1]
+    except (PaletteError, ProjectError):
+        # The palette's own check refuses it; the stylesheet is still read.
+        colours = resolve_palette(DEFAULT_PALETTE)
+    sheet, style_problems = check_styles(home, colours, conventions)
+    uses = [
+        *(
+            use
+            for path, value in page_values.items()
+            for use in page_uses(f"pages/{path}.yml", value)
+        ),
+        *(
+            use
+            for file, value in layout_values.items()
+            if value is not None
+            for use in layout_uses(file, value)
+        ),
+    ]
+    for finding in class_problems(sheet, uses):
+        refuse_at(
+            named_documents[finding.file],
+            finding.where,
+            finding.code,
+            finding.value,
+            finding.rule,
+            finding.suggestion,
+        )
+    if sheet is not None:
+        style_problems = [*style_problems, *class_notes(sheet, uses)]
+    for wrong_style in style_problems:
+        refused_style = style_refusal(wrong_style)
+        found.append(
+            Problem(
+                home / STYLESHEET,
+                wrong_style.line,
+                f"{refused_style.field}: {wrong_style.rule}, not {wrong_style.value}",
+                wrong_style.code,
+                refused_style.field,
+                wrong_style.value,
+                wrong_style.rule,
+                wrong_style.suggestion,
+                severity=wrong_style.severity,
+            )
+        )
     # The pages a tile's link may open, as their files say.
     page_documents = {
         d.path.relative_to(home / "pages").with_suffix("").as_posix(): d.value

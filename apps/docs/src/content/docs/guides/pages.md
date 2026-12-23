@@ -529,7 +529,36 @@ mb layouts new compact --extends standard
 
 A layout whose body scrolls the block says the most the rows above it may take, `body: {scroll: block, top_band: 4rem}`, with a width's own where it differs. `mb page preview PATH --width 375` draws the Page on the local stack at 375, 768, 1280 or 1920 px. The preview draws the title and the sections, not yet the filters, tabs, buttons or columns, so look at those in the web app. It therefore does not measure `top_band` yet.
 
-A `class` you write is put on what it names. A project stylesheet, `styles.css`, does not exist yet, so a class of your own styles nothing.
+## Give a Page a look of your own
+
+Colours, fonts and corners for every Page belong to the brand. For one Page, section, block, row, column or part, write a class in `styles.css` at the project's root and name it with `class`:
+
+```yaml
+# pages/finance/month_end.yml
+sections:
+  - title: Where we landed
+    class: summary-panel
+    blocks:
+      - kpi_tiles: { metrics: [net_revenue], class: headline }
+```
+
+```css
+/* styles.css */
+.summary-panel {
+  padding: var(--mb-space-4);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-sunken);
+}
+.headline .mb-kpi-value {
+  font-size: var(--mb-type-display);
+}
+```
+
+Every selector starts with a class of your own, and every size, space, corner, font and colour is a token. `mb check` refuses, with the line and what to write instead, whatever hides, moves, covers or fades something, loads a file, or puts text under 4.5:1 on its ground in light or dark. It also refuses a `class` that no rule defines.
+
+The filter chips take a look too: `--mb-chip-ink` and `--mb-chip-ground` on `[data-mb-chip]`, with a border, corners, padding and an icon size. No rule can hide a chip. What tells a reader that a value is masked, late, failed or part of a total keeps the core's look, and so do dialogs, the menu and the sign-in page.
+
+The two kit classes `mb-card` and `mb-panel` need no rule of yours. `mb styles` lists each class and what uses it, and `mb help styles` lists every property, name and value you may write.
 
 ## Choose what the web app serves
 

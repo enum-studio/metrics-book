@@ -267,6 +267,18 @@ def check_text(text: str, name: str, *, project_check: bool = False) -> list[Fin
     return [hit.finding(name, warning=hit not in refused) for hit in hits]
 
 
+def check_declaration(declaration: Declaration) -> tuple[str, Refusal] | None:
+    """The first kit rule one declaration breaks, in words and as a refusal, for a
+    file whose declarations hold no custom property of their own (styles.css)."""
+    for check in (
+        *(_size, _space, _radius_check, _shadow, _font, _weight, _motion, _role),
+    ):
+        for hit in check(declaration, {}):
+            finding = hit.finding("styles.css", warning=False)
+            return finding.what, finding.refusal
+    return None
+
+
 def _hits(text: str, *, project_rules: bool) -> list["_Hit"]:
     found = declarations(text, script_sheets=not project_rules)
     own: dict[str, list[str]] = {}

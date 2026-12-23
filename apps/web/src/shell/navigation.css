@@ -15,10 +15,6 @@
   background-color: var(--mb-page);
 }
 
-.dark:where([data-page-inset="none"]) .filter-bar .chip:not(.on, :hover) {
-  background-color: transparent;
-}
-
 .navigation-sidebar nav[aria-label="Pages"] section + section {
   margin-block-start: var(--space-2);
 }

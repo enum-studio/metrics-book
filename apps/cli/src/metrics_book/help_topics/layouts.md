@@ -49,8 +49,9 @@ the file that writes them; `settings` merge one option at a time. A section
 goes in a column of `body.columns` with `in: <column>`.
 
 `class:` on a page, section, block, row, column or part is put on what it
-names. A project stylesheet, `styles.css`, does not exist yet, so a class of
-your own styles nothing; a row of class `mb-bar` draws the slim bar.
+names. It is a class of your own, with a rule in `styles.css` at the project's root
+(`mb help styles`), or `mb-card` or `mb-panel` of the kit; a row of class `mb-bar`
+draws the slim bar. `mb check` refuses a class nothing defines.
 
 ## A block that fills the window
 

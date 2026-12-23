@@ -196,6 +196,21 @@ and add a line under Changes. Do not delete the row.
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `step.out_of_memory` | current |
+| `styles.class_unknown` | current |
+| `styles.class_unused` | current |
+| `styles.contrast` | current |
+| `styles.file` | current |
+| `styles.hides` | current |
+| `styles.import` | current |
+| `styles.important` | current |
+| `styles.math` | current |
+| `styles.media` | current |
+| `styles.overrides_kit` | current |
+| `styles.property` | current |
+| `styles.selector` | current |
+| `styles.syntax` | current |
+| `styles.too_large` | current |
+| `styles.value` | current |
 | `step.host_out_of_memory` | current |
 | `publish.lake_refused` | current |
 | `publish.served_tables` | current |
@@ -1401,6 +1416,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: the `styles.*` codes added for a project's stylesheet, `styles.css`,
+  and the `class` a page or a layout writes: a class no rule of the file defines is
+  now refused with `styles.class_unknown`. `styles.class_unused` and
+  `styles.overrides_kit` are notes and refuse nothing.
 - 2026-12-23: `layouts.exists` added for `mb layouts new`, which never overwrites a
   file. `pages.top_band_over` added, a note of `mb page preview --width` and
   `mb kit preview`: the rows over a block that fills the window take more than the

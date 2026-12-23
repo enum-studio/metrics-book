@@ -212,6 +212,14 @@ def test_a_projects_layout_is_built_into_the_page(page_project: Path) -> None:
         ],
     }
     write(page_project, layout="side", sections=[section])
+    assert {(p.code, p.value) for p in findings(page_project)} >= {
+        ("styles.class_unknown", "quiet"),
+        ("styles.class_unknown", "headline"),
+    }
+    with pytest.raises(RefusalError) as refusal:
+        page_catalog_json(page_project)
+    assert "styles.class_unknown" in [r.code for r in refusal.value.refusals]
+    (page_project / "styles.css").write_text(".quiet, .headline { gap: 0; }\n")
     (page_project / "blocks/explorer.js").unlink()
     assert findings(page_project) == []
     page = compiled(page_project)

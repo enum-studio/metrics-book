@@ -198,6 +198,7 @@ def test_semantic_directories_cannot_expand_the_allowlist(
         "handlers/publish_product.py",
         "alerts/up.yml",
         "semantic/areas/sales.yml",
+        "styles.css",
     ],
 )
 def test_page_definitions_change_digest(tmp_path: Path, name: str) -> None:

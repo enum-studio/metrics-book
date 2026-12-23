@@ -51,6 +51,7 @@ import { useOutside } from "./use-outside";
 import { useLabelOf } from "./value-label";
 import { useNameOf, useValueNames } from "./value-names";
 import { valueMatches } from "@metrics-book/charts";
+import "./filter-chips.css";
 
 /**
  * Another part of the app drives the bar without importing it (the command
@@ -157,6 +158,7 @@ function ChoiceChip({
         ref={anchor}
         type="button"
         className="chip"
+        data-mb-chip=""
         data-filter={filter.name}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -168,11 +170,14 @@ function ChoiceChip({
       >
         <span
           className="chip-k"
+          data-mb-chip-name=""
           data-said={filter.kind === "period" || undefined}
         >
           {name}
         </span>
-        <span className="chip-v">{sentence(value)}</span>
+        <span className="chip-v" data-mb-chip-value="">
+          {sentence(value)}
+        </span>
         {dates !== undefined && (
           <span className="filter-dates" aria-hidden="true">
             {dates}
@@ -554,6 +559,7 @@ function DimensionChip({
   return (
     <span
       className={look.filter(Boolean).join(" ")}
+      data-mb-chip="dimension"
       data-filter={filter.name}
       data-needed={unmet ? "" : undefined}
     >
@@ -573,8 +579,10 @@ function DimensionChip({
           setOpen(!open);
         }}
       >
-        <span className="chip-k">{name}</span>
-        <span className="chip-v">
+        <span className="chip-k" data-mb-chip-name="">
+          {name}
+        </span>
+        <span className="chip-v" data-mb-chip-value="">
           {on ? chosenText(chosen, nameOf) : unmet ? "Choose" : "All"}
         </span>
         {needed && <ChevronDown size={16} aria-hidden="true" />}
@@ -691,6 +699,7 @@ function AddFilter({
         ref={anchor}
         type="button"
         className="chip chip-add"
+        data-mb-chip=""
         data-filter-add
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -701,7 +710,7 @@ function AddFilter({
         }}
       >
         <Plus size={16} aria-hidden="true" />
-        Filter
+        <span data-mb-chip-name="">Filter</span>
       </button>
       <Popover
         anchor={anchor}
@@ -877,9 +886,13 @@ function ClearFiltersButton({
     <button
       type="button"
       className="inline-flex min-h-8 shrink-0 cursor-pointer items-center border-0 bg-transparent px-2 text-meta text-ink-secondary underline decoration-border underline-offset-3 hover:text-ink pointer-coarse:min-h-(--tap)"
+      data-mb-chip=""
+      data-filter-clear=""
       onClick={clear}
     >
-      {resets ? "Reset filters" : "Clear filters"}
+      <span data-mb-chip-name="">
+        {resets ? "Reset filters" : "Clear filters"}
+      </span>
     </button>
   );
 }

@@ -61,6 +61,8 @@ def is_semantic_input(path: Path) -> bool:
         return path.suffix == ".js"
     if path == root.parent / "shell.yml" or path.is_relative_to(root.parent / "pages"):
         return path.suffix == ".yml"
+    if path == root.parent / "styles.css":
+        return True
     if path.is_relative_to(root.parent / "layouts"):
         return path.suffix in (".yml", ".yaml")
     if path.is_relative_to(terms_folder_of(root)):

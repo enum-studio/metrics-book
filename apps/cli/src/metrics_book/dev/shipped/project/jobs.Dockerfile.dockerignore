@@ -46,6 +46,8 @@ semantic/**/*.key/**/*
 conventions.yml/*
 !shell.yml
 shell.yml/*
+!styles.css
+styles.css/*
 !pages
 pages/**
 !pages/**/*.yml

@@ -1,3 +1,4 @@
+import type { ProjectStyles } from "../brand/load.js";
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
@@ -280,6 +281,12 @@ const shellAnswer = z.object({
   apps: z.array(shellProjectApp).optional(),
   /** shell.yml `parts`. Left out when the project chose nothing this person may have. */
   parts: shellPartsAnswer.optional(),
+  /**
+   * The project's stylesheet for its pages, the same for every principal: the
+   * classes a page's answer names, each written `own-<class>` in the file. The
+   * url changes with the file. Left out when the project has none.
+   */
+  styles: z.object({ url: z.string(), digest: z.string() }).optional(),
   /** The person may run an action that sends to a service, or has sent something: they have a list of it. */
   sends: z.literal(true).optional(),
 });
@@ -568,6 +575,7 @@ export function pageRoutes(
   read: PageRead | undefined,
   logger: Logger,
   opened?: OpenedPages,
+  styles: ProjectStyles | null = null,
 ) {
   const routes = new Hono<RestEnv>();
   const credential: MiddlewareHandler<RestEnv> = async (c, next) => {
@@ -581,7 +589,10 @@ export function pageRoutes(
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
-        c.json(await pages.getWebShell(c.get("principal"), c.get("requestId"))),
+        c.json({
+          ...(await pages.getWebShell(c.get("principal"), c.get("requestId"))),
+          ...(styles !== null && { styles }),
+        }),
       ),
   );
   routes.get(

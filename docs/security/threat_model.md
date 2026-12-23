@@ -281,7 +281,7 @@ in `checks.off` and runs on every change when the file exists. It compares all
 files under pipelines, transform, semantic, access/policies, jobs, terms, brand and
 palettes byte for byte with the installed sample template or mb init, including the full
 report palette block from the shipped template. It compares everything the page catalog
-is built from the same way: pages, layouts, blocks, goals, actions, records, connections,
+is built from the same way: pages, layouts, `styles.css`, blocks, goals, actions, records, connections,
 alerts and `shell.yml`. Until 16 December 2026 it did not, so an edited sample page with a new
 title and an outside link passed. `shell.yml` must be the text mb init and mb templates
 install write. A project may set only the default period and comparison in it, each a
@@ -2375,7 +2375,7 @@ file and grants no read or write operation.
 
 - The brand's files are public, because the sign-in page shows them before a
   session: `/brand/<name>` for each name in `apps/api/src/brand/paths.ts`
-  (`brand.json`, `palette.css`, `look.css`, the icons, and the logo and mark as SVG or
+  (`brand.json`, `palette.css`, `look.css`, `project.css`, the icons, and the logo and mark as SVG or
   PNG), each written out in the public-paths list. No folder or prefix is
   public. Project fonts at `/brand/fonts/<name>` are additional exact public
   paths, taken from the checked `font_files` list in baked `brand.json` at
@@ -2401,7 +2401,8 @@ file and grants no read or write operation.
   `look.css` contains only generated token values (on `:root`, and a tinted
   card's dark shadow) and font-face rules.
   The build rechecks settings and quoted font families at the CSS writer,
-  so project CSS cannot enter this path. The report frame's font-src adds
+  so project CSS cannot enter this path. `project.css` is the project's own CSS, for
+  its pages alone: "The project's stylesheet, 23 December 2026" below. The report frame's font-src adds
   only the configured public origin's `/brand/fonts/` path; the SPA already
   permits its own origin. Every other CSP directive stays the same.
   `/brand/access.css` is public the same way, with the same headers,
@@ -12238,8 +12239,8 @@ mutation enters this path. Unsupported protection and incomplete visibility
 refuse as sync.review_unverified.
 
 B8 requires protected-base ownership, effective coverage of classification and
-executable inputs and all CODEOWNERS locations (`apps/`, `handlers/`, `layouts/` and
-`shell/` only when a reviewed commit's own tree holds any entry of that name), stale-approval dismissal, admin
+executable inputs and all CODEOWNERS locations (`apps/`, `handlers/`, `layouts/`,
+`shell/` and `styles.css` only when a reviewed commit's own tree holds any entry of that name), stale-approval dismissal, admin
 enforcement, no bypass actors and approvals of the exact PR head behind the
 merged deployment SHA. A new ownership file cannot bootstrap its own gate. The
 proof is anchored in history. It walks first parents from the deployed SHA to
@@ -15157,3 +15158,56 @@ network, fetch or query, and what it adds is this:
   written to the page as attributes. A layout places parts and cannot leave one
   out, so it never decides what a reader may see, query or export. Each part
   still checks its own permission.
+
+## The project's stylesheet, 23 December 2026
+
+A project ships CSS, `styles.css`, that the signed-in web app loads on the project's
+pages (`docs/specs/2026-12-18-page-layouts.md`, L3). It may colour, frame, space and
+arrange what a page holds. It adds no credential, role, table or query. Its one new
+address is `/brand/project.css`, an exact name in the public-paths list as every
+brand file is: public, `nosniff`, and under the brand files' own policy. It holds
+colours, sizes and class names, so a project's class names are public. The page's
+content security policy is unchanged.
+
+What it must not do, and what stops it:
+
+- **Load or read anything.** `mb check` refuses `url()`, `image-set()`, `@import`,
+  `@font-face`, every at-rule but `@media` for print and the core's widths, and every
+  attribute selector but the public hooks and four `aria-` states, so no rule can
+  fetch or test a value on the page.
+- **Say something to the browser the check did not read.** The parser
+  (`project/styles_css.py`) knows a small part of CSS and refuses the rest: a
+  backslash, a rule inside a rule, an unclosed block, quote or comment, and any
+  character outside plain ASCII in a rule. Properties and values are an allow list
+  (`styles_properties.yml`). A custom property of the project's own and a fallback in
+  `var()` are refused, since they carry a value past the check of the property that
+  reads it.
+- **Leave its layer and scope.** The build prints the served file from the parsed
+  rules, so the file's bytes never reach a browser. The api holds the file to the
+  SHA-256 in `brand.json` and does not start when they differ or one is missing.
+- **Reach the shell, the access pages or the core's own markup.** The scope starts at
+  the page and stops at each sealed element. The sign-in, consent and device pages do
+  not link the file and their policy does not name it, nor does the kit specimen load
+  it. Each project class is served under `own-`, so it matches no class of the core.
+- **Hide, move, cover, fade or fake a control or a warning.** The list holds no
+  property that does, `!important` is refused, no pseudo-element can be named, and
+  text is measured at 4.5:1 in light and dark. Without the check, the filter chips
+  still stand on an unlayered floor (`pages/filter-chips.css`), and a sealed element
+  gets values of its own for all that inherits.
+
+The page exports load the file too: the renderer's two allow lists
+(`page-export-path.ts`, `report_previews.py`) gain that one path, read only. The
+definition digest covers `styles.css`, a sync review asks for its owner once a
+reviewed commit holds it, and an open demo refuses one the sample does not have.
+
+What is left. `--mb-chip-ink` on `--mb-chip-ground` is measured by the check alone,
+since CSS measures no contrast. The rest of a page has no floor: a file that skipped
+the check could still hide a figure or a button of the page. A person who controls the
+project's repository can make a page ugly or misleading in how it is laid out, as they
+can with its words, and review of that repository is for that.
+
+Tests: `styles_security_test.py`, `brand_image_security_test.py`,
+`definition_digest_security_test.py` and `sync_definitions_security_test.py` (CLI),
+`brand/brand_security_test.ts`, `services/sync-review_security_test.ts` and the
+anonymous route snapshot (api), `kit_preview_security_test.py` (runner) and
+`filter-chips_browser_security_test.ts` (web).

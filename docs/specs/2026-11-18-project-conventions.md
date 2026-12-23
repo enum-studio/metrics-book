@@ -88,6 +88,7 @@ only in the top-level `off` list. Setting a value for a rule that is also in
 | `layouts.max_rows` | 4 | an integer from 1 to 6 | no | `semantic_rules` |
 | `layouts.max_columns` | 3 | an integer from 1 to 3 | no | `semantic_rules` |
 | `layouts.max_classes` | 3 | an integer from 1 to 3 | no | `semantic_rules` |
+| `styles.max_bytes` | 65536 | an integer from 8192 to 262144 | no | `semantic_rules` |
 | `marts.max_files` | 200 | an integer from 1 to 100000 | yes | `dbt_rules` |
 | `marts.min_median_file_bytes` | 67108864 | an integer from 1048576 to 10737418240 | no | `dbt_rules` |
 | `marts.small_file_count` | 16 | an integer from 1 to 100000 | no | `dbt_rules` |

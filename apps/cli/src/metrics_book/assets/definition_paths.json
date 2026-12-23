@@ -1,5 +1,5 @@
 {
-  "files": ["syncs.yml", "secrets.yml", "stack.yml", "shell.yml"],
+  "files": ["syncs.yml", "secrets.yml", "stack.yml", "shell.yml", "styles.css"],
   "directories": [
     "access",
     "transform",
@@ -18,7 +18,7 @@
     "alerts",
     "goals"
   ],
-  "owners_when_present": ["apps", "handlers", "layouts", "shell"],
+  "owners_when_present": ["apps", "handlers", "layouts", "shell", "styles.css"],
   "excluded_paths": [
     "transform/target",
     "transform/dbt_packages",

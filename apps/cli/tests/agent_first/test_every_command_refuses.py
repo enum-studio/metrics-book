@@ -59,6 +59,7 @@ REFUSALS = [
     ("alerts preview", 2, "usage"),
     ("page add overview --title Overview", 2, NOT_A_PROJECT),
     ("page list", 2, NOT_A_PROJECT),
+    ("styles", 2, NOT_A_PROJECT),
     ("layouts", 2, NOT_A_PROJECT),
     ("layouts show standard", 2, NOT_A_PROJECT),
     ("layouts new compact --extends standard", 2, NOT_A_PROJECT),

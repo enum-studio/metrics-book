@@ -57,6 +57,8 @@ class Conventions:
     max_rows: int = 4
     max_columns: int = 3
     max_classes: int = 3
+    # The project stylesheet, styles.css (the same spec, L3 and L7).
+    max_bytes: int = 64 * 1024
     # Labels documentation: adds to the metric description sections.
     metric_labels: tuple[str, ...] = ()
     off: frozenset[str] = frozenset()
@@ -368,6 +370,14 @@ RULES = (
             ("max_columns", 3),
             ("max_classes", 3),
         )
+    ),
+    Rule(
+        "styles.max_bytes",
+        DEFAULTS.max_bytes,
+        "integer",
+        can_be_off=False,
+        minimum=8 * 1024,
+        maximum=256 * 1024,
     ),
     Rule(
         "marts.max_files",

@@ -2,6 +2,7 @@
 that would mislead a reader, a link where a folder belongs, and a stage it cannot
 clear. A brand reaches a public path, so these hold under rule 13."""
 
+import hashlib
 import json
 import re
 import subprocess
@@ -140,16 +141,40 @@ def test_a_linked_brand_folder_is_refused_before_anything_is_staged(
     assert not (acme / STAGE).exists()
 
 
+def test_the_projects_styles_are_staged_as_the_check_read_them(acme: Path) -> None:
+    folder = stage_brand(acme)
+    assert not (folder / "project.css").exists()
+    assert "styles" not in json.loads((folder / "brand.json").read_text())
+
+    (acme / "styles.css").write_text("/* ours */ .panel { gap: var(--mb-space-2); }\n")
+    folder = stage_brand(acme)
+    written = (folder / "project.css").read_bytes()
+    assert b".own-panel { gap: var(--mb-space-2); }" in written
+    assert b"ours" not in written
+    digest = hashlib.sha256(written).hexdigest()
+    assert json.loads((folder / "brand.json").read_text())["styles"] == {
+        "url": f"/brand/project.css?v={digest[:16]}",
+        "digest": digest,
+    }
+
+    (acme / "styles.css").write_text(".panel { display: none; }\n")
+    with pytest.raises(BrandError) as refused:
+        stage_brand(acme)
+    assert refused.value.refusals[0].code == codes.STYLES_HIDES
+
+
 def test_a_stylesheet_planted_in_the_brand_folder_is_ignored(acme: Path) -> None:
     (acme / "brand").mkdir(exist_ok=True)
     (acme / "brand/palette.css").write_text(PLANTED)
     (acme / "brand/access.css").write_text(PLANTED)
     (acme / "brand/look.css").write_text("button.primary { opacity: 0; }\n")
+    (acme / "brand/project.css").write_text(PLANTED)
 
     folder = stage_brand(acme)
 
     assert (folder / "palette.css").read_text() == stylesheet(resolve_project(acme)[1])
     assert not (folder / "access.css").exists()
+    assert not (folder / "project.css").exists()
     look = (folder / "look.css").read_text()
     assert "opacity" not in look
     # The sign-in, consent and device pages load it: root tokens and font faces

@@ -98,6 +98,7 @@ def document(started: stack.Stack, **extra: object) -> dict[str, object]:
         codes.DEV_RUN_STATUS_INVALID,
         codes.PROJECT_ASSIGNMENTS_RETIRED,
         *codes.BRAND,
+        *codes.STYLES,
         codes.SECRETS_CHECK,
         codes.SECRETS_REFUSED,
         *codes.CODEOWNERS_PARSE,

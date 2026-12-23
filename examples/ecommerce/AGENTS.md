@@ -228,6 +228,10 @@ A page's shape is a layout, `layout: <name>`: `layouts/<name>.yml` or the core's
 It places every part at every width, never removes one. Start with `mb layouts new <name> --extends standard`,
 change only what differs, look with `mb page preview <path> --width <px>`. Read `mb help layouts` first.
 
+A look of your own is a class in `styles.css`, given with `class: <name>` on a page, section, block, row,
+column or part: tokens for every value, your own class in every selector, and nothing that hides, moves or
+fades what is on the page. Read `mb help styles` first; `mb styles --json` lists each class and what uses it.
+
 ### Driving `mb`
 
 Every `mb` command takes `--json` and prints one document: `ok`, `changed`,

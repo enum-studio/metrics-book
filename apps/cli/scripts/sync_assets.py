@@ -411,7 +411,7 @@ def expected_assets() -> dict[Path, str]:
         semantic_ignore,
     )
     validate_dockerignore(jobs_path, jobs_ignore)
-    definitions_ignore = "!shell.yml\nshell.yml/*\n"
+    definitions_ignore = "!shell.yml\nshell.yml/*\n!styles.css\nstyles.css/*\n"
     for root, patterns in PATHS["jobs_definition_files"].items():
         definitions_ignore += (
             f"!{root}\n{root}/**\n"

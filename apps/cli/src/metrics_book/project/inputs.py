@@ -45,6 +45,7 @@ def definition_inputs(root: Path, folder: str) -> Iterator[Path]:
 PROJECT_FILES = (
     "stack.yml",
     "shell.yml",
+    "styles.css",
     "secrets.yml",
     "warehouse_drops.yml",
     "access/assignments.yml",

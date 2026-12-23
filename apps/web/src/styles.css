@@ -1,7 +1,9 @@
 /* The design kit's layer sits between Tailwind's base and the app's
    components: the app's rules and Tailwind's utilities draw over the kit,
-   and the kit draws over the base. */
-@layer theme, base, kit, components, utilities;
+   and the kit draws over the base. The project's own styles.css is last
+   (/brand/project.css, which names the same order), over all but the rules
+   that stand in no layer: the page's structure and the filter chips' floor. */
+@layer theme, base, kit, components, utilities, tokens, project;
 @import "tailwindcss";
 /* The tokens sit in their own layer, after Tailwind's, so they still beat every
    Tailwind layer but lose to unlayered CSS: a project's /brand/look.css is

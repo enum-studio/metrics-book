@@ -1,0 +1,282 @@
+# What a project's styles.css may say
+# (docs/specs/2026-12-18-page-layouts.md, L3). mb check, mb build and mb help
+# styles read this one list, and so does the security review. What is not here is
+# refused: adding a property or a value is a core change with a security review,
+# and the filter chips' floor (apps/web/src/pages/filter-chips.css) must hold
+# against the new one at its extreme.
+#
+# A property takes any of:
+#   tokens    var(--mb-<name>) of these families, a whole name or its first part
+#   roles     var(--mb-<palette role>), the ones the kit gives the property
+#   words     these words
+#   sizes     a length or a percentage from the first to the second, by unit
+#   numbers   a plain number from the first to the second
+#   integers  a whole number from the first to the second
+#   form      a shape of its own: gradient, ratio, tracks, line, flex, transition
+# terms is how many values it takes, 1 when left out. inherits marks what a child
+# takes over from its parent, so what a sealed element is given a value of its own.
+version: 1
+
+allowed:
+  - area: Type
+    properties:
+      font-family: { tokens: [font], inherits: true }
+      font-size: { tokens: [type], inherits: true }
+      font-weight: { words: ["400", "500", "600", normal], inherits: true }
+      font-style: { words: [normal, italic], inherits: true }
+      font-variant-numeric:
+        words: [normal, tabular-nums, proportional-nums, lining-nums, slashed-zero]
+        terms: 3
+        inherits: true
+      line-height: { tokens: [leading], numbers: [1, 3], words: [normal], inherits: true }
+      letter-spacing:
+        words: [normal, "0"]
+        sizes: { em: [-0.03, 0.2], px: [-0.5, 3] }
+        inherits: true
+      text-transform: { words: [none, uppercase, lowercase, capitalize], inherits: true }
+      text-align: { words: [start, end, center, left, right, justify], inherits: true }
+      text-decoration: { words: [none, underline, solid, dotted, dashed, double], roles: true, terms: 3 }
+      text-decoration-line: { words: [none, underline] }
+      text-decoration-style: { words: [solid, dotted, dashed, double] }
+      text-decoration-color: { roles: true, words: [currentcolor] }
+      text-decoration-thickness: { words: [auto, from-font], sizes: { px: [1, 2] } }
+      text-wrap: { words: [wrap, nowrap, balance, pretty], inherits: true }
+      white-space: { words: [normal, nowrap, pre-line, pre-wrap], inherits: true }
+      hyphens: { words: [none, manual, auto], inherits: true }
+      overflow-wrap: { words: [normal, break-word, anywhere], inherits: true }
+  - area: Colour
+    properties:
+      color: { roles: true, words: [inherit, currentcolor], inherits: true }
+      background-color: { roles: true, words: [transparent] }
+      background: { roles: true, words: [transparent, none] }
+      accent-color: { roles: true, words: [auto], inherits: true }
+      caret-color: { roles: true, words: [auto], inherits: true }
+  - area: Spacing
+    properties:
+      padding: &space { tokens: [space, density-pad, density-gap], words: ["0"], terms: 4 }
+      padding-block: &space2 { tokens: [space, density-pad, density-gap], words: ["0"], terms: 2 }
+      padding-inline: *space2
+      padding-block-start: &space1 { tokens: [space, density-pad, density-gap], words: ["0"] }
+      padding-block-end: *space1
+      padding-inline-start: *space1
+      padding-inline-end: *space1
+      padding-top: *space1
+      padding-right: *space1
+      padding-bottom: *space1
+      padding-left: *space1
+      margin: &margin { tokens: [space, density-pad, density-gap], words: ["0", auto], terms: 4 }
+      margin-block: &margin2 { tokens: [space, density-pad, density-gap], words: ["0", auto], terms: 2 }
+      margin-inline: *margin2
+      margin-block-start: &margin1 { tokens: [space, density-pad, density-gap], words: ["0", auto] }
+      margin-block-end: *margin1
+      margin-inline-start: *margin1
+      margin-inline-end: *margin1
+      margin-top: *margin1
+      margin-right: *margin1
+      margin-bottom: *margin1
+      margin-left: *margin1
+      gap: *space2
+      row-gap: *space1
+      column-gap: *space1
+  - area: Borders and corners
+    properties:
+      border: &border
+        roles: true
+        words: ["0", none, solid, dashed, dotted, double, transparent, currentcolor]
+        sizes: { px: [0, 4] }
+        terms: 3
+      border-top: *border
+      border-right: *border
+      border-bottom: *border
+      border-left: *border
+      border-block: *border
+      border-inline: *border
+      border-block-start: *border
+      border-block-end: *border
+      border-inline-start: *border
+      border-inline-end: *border
+      border-width: { words: ["0"], sizes: { px: [0, 4] }, terms: 4 }
+      border-style: { words: [none, solid, dashed, dotted, double], terms: 4 }
+      border-color: { roles: true, words: [transparent, currentcolor], terms: 4 }
+      border-radius: { tokens: [radius], words: ["0"], terms: 4 }
+      border-top-left-radius: &radius { tokens: [radius], words: ["0"] }
+      border-top-right-radius: *radius
+      border-bottom-right-radius: *radius
+      border-bottom-left-radius: *radius
+      border-start-start-radius: *radius
+      border-start-end-radius: *radius
+      border-end-start-radius: *radius
+      border-end-end-radius: *radius
+      outline: { tokens: [focus-width], roles: true, words: [solid, dashed, dotted, double], terms: 3 }
+      outline-width: { tokens: [focus-width] }
+      outline-offset: { tokens: [focus-offset] }
+      outline-style: { words: [solid, dashed, dotted, double] }
+      outline-color: { roles: true }
+  - area: Depth
+    properties:
+      box-shadow: { tokens: [shadow], words: [none] }
+  - area: Background
+    properties:
+      background-image: { form: gradient, words: [none] }
+  - area: Sizing
+    properties:
+      inline-size: &size
+        words: [auto, min-content, max-content, fit-content]
+        sizes: { px: [64, 1440], rem: [4, 90], ch: [10, 120], "%": [25, 100] }
+      max-inline-size:
+        words: [none, max-content, fit-content]
+        sizes: { px: [64, 1440], rem: [4, 90], ch: [10, 120], "%": [25, 100] }
+      min-inline-size:
+        words: ["0", auto, min-content, max-content, fit-content]
+        sizes: { px: [0, 640], rem: [0, 40], ch: [0, 60], "%": [0, 100] }
+      min-block-size: { words: ["0", auto], sizes: { px: [0, 320], rem: [0, 20] } }
+      aspect-ratio: { form: ratio, words: [auto] }
+      box-sizing: { words: [border-box, content-box] }
+  - area: Arranging inside a box
+    properties:
+      display:
+        words: [block, inline, inline-block, flow-root, flex, inline-flex, grid, inline-grid, list-item, table, inline-table, table-row, table-cell]
+      flex: { form: flex, words: [none, auto, initial] }
+      flex-grow: { numbers: [0, 12] }
+      flex-shrink: { numbers: [0, 12] }
+      flex-basis: *size
+      flex-direction: { words: [row, column, row-reverse, column-reverse] }
+      flex-wrap: { words: [wrap, nowrap, wrap-reverse] }
+      flex-flow: { words: [row, column, row-reverse, column-reverse, wrap, nowrap, wrap-reverse], terms: 2 }
+      grid-template-columns: { form: tracks, words: [none] }
+      grid-template-rows: { words: [none, auto, min-content, max-content], terms: 6 }
+      grid-auto-columns: { form: tracks }
+      grid-auto-rows: { words: [auto, min-content, max-content] }
+      grid-auto-flow: { words: [row, dense], terms: 2 }
+      grid-column: { form: line }
+      grid-row: { form: line }
+      grid-column-start: { form: line }
+      grid-column-end: { form: line }
+      grid-row-start: { form: line }
+      grid-row-end: { form: line }
+      order: { integers: [-12, 12] }
+      align-items: &align
+        words: [normal, stretch, start, end, center, baseline, flex-start, flex-end, self-start, self-end, first, last, safe]
+        terms: 2
+      align-self: &alignself
+        words: [auto, normal, stretch, start, end, center, baseline, flex-start, flex-end, self-start, self-end, first, last, safe]
+        terms: 2
+      align-content: &content
+        words: [normal, stretch, start, end, center, baseline, flex-start, flex-end, space-between, space-around, space-evenly, safe]
+        terms: 2
+      justify-content: *content
+      justify-items: *align
+      justify-self: *alignself
+      place-items: *align
+      place-self: *alignself
+      place-content: *content
+      vertical-align: { words: [baseline, top, middle, bottom, text-top, text-bottom, sub, super] }
+  - area: Lists and tables
+    properties:
+      list-style-type: { words: [none, disc, circle, square, decimal, lower-alpha, lower-roman], inherits: true }
+      list-style-position: { words: [inside, outside], inherits: true }
+      border-collapse: { words: [collapse, separate], inherits: true }
+      border-spacing: { tokens: [space], words: ["0"], terms: 2, inherits: true }
+      table-layout: { words: [auto, fixed] }
+      caption-side: { words: [top, bottom], inherits: true }
+  - area: Motion
+    properties:
+      transition: { form: transition, words: [none] }
+      transition-property: { form: transition, words: [none] }
+      transition-duration: { tokens: [duration], words: ["0s"], terms: 6 }
+      transition-delay: { tokens: [duration], words: ["0s"], terms: 6 }
+      transition-timing-function: { tokens: [ease], terms: 6 }
+  - area: Cursor
+    properties:
+      cursor: { words: [auto, default, pointer, help, text], inherits: true }
+  - area: Filter chips
+    properties:
+      # Read by the filter chips alone. A rule that sets one of the pair sets both.
+      --mb-chip-ink: { roles: true, inherits: true }
+      --mb-chip-ground: { roles: true, inherits: true }
+      --mb-chip-icon-size: { sizes: { px: [12, 24], rem: [0.75, 1.5] }, inherits: true }
+
+# What hides, moves, covers or fades, refused as styles.hides with the option that
+# does the job. A name that ends in * is every property that starts so.
+refused:
+  - names: [visibility]
+    values: { display: [none, contents, table-column, table-column-group] }
+    why: hides a part or a block
+    use: "Use a width's stack or top in the layout, or the part's option, such as counts: hidden"
+  - names: []
+    values: { position: [sticky] }
+    why: a second sticky thing can cover the first
+    use: "Set sticky: true on the layout's row or column"
+  - names: [position, inset*, top, right, bottom, left, z-index, float]
+    why: can lie over another part
+    use: Place it in a row's start, middle or end, or in a column of the layout's body
+  - names: [block-size, max-block-size, height, max-height]
+    why: text that does not fit is drawn over what follows
+    use: "Use min-block-size or aspect-ratio, or the layout's body scroll: block"
+  - names: [overflow, overflow-x, overflow-y, overflow-block, overflow-inline, overflow-clip-margin, contain, content-visibility, text-overflow, line-clamp, -webkit-line-clamp]
+    why: cuts off what does not fit
+    use: "Use the layout body's scroll, or the row's scroll: sideways"
+  - names: [opacity, filter, backdrop-filter, mix-blend-mode, background-blend-mode]
+    why: fades or blends text below its measured contrast
+    use: Use a palette role for the colour, such as color var(--mb-ink-muted)
+  - names: [transform*, translate, scale, rotate, zoom, text-indent, offset*, perspective*]
+    why: moves a box off where the layout put it
+    use: Use the layout's rows and columns, or order
+  - names: [clip, clip-path, mask*, -webkit-mask*, shape*]
+    why: hides part of a box
+    use: "Remove it: a box shows all it holds"
+  - names: [content, quotes, counter*]
+    why: adds text the page does not hold
+    use: "Use the page's hint, a section's title or the part's own option"
+  - names: [pointer-events, user-select, -webkit-user-select, touch-action]
+    why: stops a control from working
+    use: "Remove it: every control stays usable"
+  - names: [animation*]
+    why: moves on its own
+    use: Use transition with var(--mb-duration-short) and var(--mb-ease)
+
+# A property that is another name for an allowed one, for the suggestion alone.
+instead:
+  width: inline-size
+  max-width: max-inline-size
+  min-width: min-inline-size
+  min-height: min-block-size
+  font: font-size
+  list-style: list-style-type
+  grid: grid-template-columns
+  grid-template: grid-template-columns
+  grid-area: grid-column
+  grid-template-areas: grid-template-columns
+
+# What a selector may add after a class of the file's own.
+states:
+  - hover
+  - focus
+  - focus-visible
+  - focus-within
+  - active
+  - disabled
+  - checked
+  - first-child
+  - last-child
+  - only-child
+  - first-of-type
+  - last-of-type
+  - empty
+counted: [nth-child, nth-last-child, nth-of-type]
+nesting: [is, where, not, has]
+elements: [a, abbr, article, aside, b, button, caption, code, col, dd, details, div, dl, dt, em, fieldset, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, i, img, input, kbd, label, legend, li, ol, p, pre, section, select, small, span, strong, sub, summary, sup, svg, table, tbody, td, tfoot, th, thead, time, tr, ul]
+# The public hooks of the core's markup. An empty list takes any name of a layout.
+hooks:
+  data-mb-part: [title, tabs, filters, views, freshness, actions, questions, sections]
+  data-mb-row: []
+  data-mb-column: []
+  data-block: blocks
+  data-width: widths
+flags: [data-mb-chip, data-mb-chip-name, data-mb-chip-value]
+aria:
+  aria-current: [page, step, location, date, time, "true", "false"]
+  aria-selected: ["true", "false"]
+  aria-expanded: ["true", "false"]
+  aria-pressed: ["true", "false", mixed]
+media: ["print", "(width < 640px)", "(width < 1024px)", "(width >= 1024px)"]

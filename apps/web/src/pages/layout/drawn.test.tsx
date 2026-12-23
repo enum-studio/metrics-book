@@ -78,7 +78,7 @@ it("stands each section in its column, the first where it names none", async () 
   expect(titles("summary")).toEqual(["Summary"]);
   expect(one('[data-mb-column="main"]').style.gridColumn).toBe("span 4");
   expect(one('[data-mb-column="summary"]').className).toContain(
-    "summary-panel",
+    "own-summary-panel",
   );
 });
 
@@ -93,9 +93,9 @@ it("stacks the columns below 1024 in the layout's order", async () => {
 
 it("puts a page's, a section's and a block's class on what it draws", async () => {
   await open(page);
-  expect(one("[data-mb-page]").className).toBe("wide-page");
-  expect(one("section.plain-section h2").textContent).toBe("Trend");
-  const block = one('[data-block="prose"].quiet');
+  expect(one("[data-mb-page]").className).toBe("own-wide-page");
+  expect(one("section.own-plain-section h2").textContent).toBe("Trend");
+  const block = one('[data-block="prose"].own-quiet');
   expect(block.dataset.width).toBe("two_thirds");
   expect(block.className).toContain("lg:col-span-4");
 });
@@ -111,7 +111,7 @@ it("draws a button placed by its own name alone, and the rest together", async (
     }),
   });
   const alone = one('[data-mb-action="export"]');
-  expect(alone.className).toContain("quiet");
+  expect(alone.className).toContain("own-quiet");
   expect(alone.querySelector("button")).not.toBeNull();
   const together = [
     ...document.querySelectorAll('[data-mb-part="actions"]'),
@@ -165,7 +165,7 @@ it("gives a classed block of tiles a row of its own, and the row its class", asy
     ],
   });
   const rows = [...document.querySelectorAll(".dashboard-metrics")];
-  expect(rows.map((row) => row.classList.contains("headline"))).toEqual([
+  expect(rows.map((row) => row.classList.contains("own-headline"))).toEqual([
     false,
     true,
     false,
@@ -176,7 +176,7 @@ it("gives a classed block of tiles a row of its own, and the row its class", asy
     "3",
   ]);
   expect(
-    document.querySelector('[data-block="kpi_tiles"].headline'),
+    document.querySelector('[data-block="kpi_tiles"].own-headline'),
   ).toBeNull();
 });
 

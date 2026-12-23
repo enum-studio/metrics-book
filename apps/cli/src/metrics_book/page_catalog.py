@@ -48,6 +48,7 @@ from metrics_book.project.pages import (
 )
 from metrics_book.project.parts import PART_ERROR_CODES, compiled_parts
 from metrics_book.project.row_columns import chosen_rows, metric_rows
+from metrics_book.project.styles import STYLE_CODES
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import UI_CODES, default_ui
@@ -223,6 +224,7 @@ def page_catalog_json(project_root: Path) -> str:
             *UI_CODES,
             *PART_ERROR_CODES,
             *LAYOUT_CODES,
+            *STYLE_CODES,
             *LIVE_CODES,
         )
     ]

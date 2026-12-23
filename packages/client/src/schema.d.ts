@@ -31128,6 +31128,10 @@ export interface operations {
             };
             /** @constant */
             sends?: true;
+            styles?: {
+              digest: string;
+              url: string;
+            };
             team_names?: {
               [key: string]: string;
             };

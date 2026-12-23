@@ -65,6 +65,7 @@ An omitted setting keeps its default.
 | `layouts.max_rows` | `4` | Integer from 1 to 6: the most rows of a page layout at one width | No |
 | `layouts.max_columns` | `3` | Integer from 1 to 3: the most columns of a layout's body | No |
 | `layouts.max_classes` | `3` | Integer from 1 to 3: the most classes on a page, section, block, row, column or part | No |
+| `styles.max_bytes` | `65536` | Integer from 8192 to 262144: the most bytes of `styles.css` | No |
 | `marts.max_files` | `200` | Integer from 1 to 100000: the most lake files a mart may have | Yes |
 | `marts.min_median_file_bytes` | `67108864` (64 MiB) | Integer from 1048576 to 10737418240: the smallest median file of a mart with more than `marts.small_file_count` files | No |
 | `marts.small_file_count` | `16` | Integer from 1 to 100000: the file count under which a small median is not refused | No |

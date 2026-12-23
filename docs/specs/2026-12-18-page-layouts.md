@@ -377,20 +377,32 @@ sections:
 
 #### How it is served
 
-`mb build` copies `styles.css` into the api image. The api serves it at
-`/brand/project.css`, wrapped by the core in a layer and a scope, as `look.css` and
-`palette.css` are served from `/brand/`:
+`mb build` reads `styles.css`, checks it, and writes what it read into the api
+image as `project.css`, wrapped by the core in a layer and a scope. The api serves
+it at `/brand/project.css`, public as `look.css` and `palette.css` are:
 
 ```css
+@layer theme, base, kit, components, utilities, tokens, project;
+@layer base {
+  /* what a sealed element keeps where a rule below would reach it (below) */
+}
 @layer project {
   @scope ([data-mb-page]) to ([data-mb-sealed]) {
-    /* the project's styles.css, unchanged */
+    /* the rules of the project's styles.css, written again from what was read */
   }
 }
 ```
 
-- **The layer.** The app's layers are `theme, base, kit, components, utilities`
-  (`apps/web/src/styles.css`); `project` is added last. So a project rule wins
+- **Written again, never copied.** The served rules are printed from the parsed
+  file, without its comments. So no brace, comment or escape of the file can end
+  the wrap, and a browser reads nothing the check did not. `brand.json` carries the
+  file's SHA-256, and an api whose file does not match it does not start.
+- **A class of the project is `own-` in the page.** `summary-panel` in a page file
+  and in `styles.css` is `own-summary-panel` in the markup and in the served file.
+  A project's `.chip` therefore never matches the core's own `.chip`. A file never
+  writes the prefix, and kit classes keep their names.
+- **The layer.** The app's layers are `theme, base, kit, components, utilities,
+  tokens` (`apps/web/src/styles.css`); `project` is added last. So a project rule wins
   over the kit's look of a component on an element that carries a project class,
   and that is the whole point of the file. The core's page structure (what
   sticks, what scrolls, what fills the window, what hides at a width) stays
@@ -414,8 +426,9 @@ sections:
 
 #### What it may say: `mb check`
 
-The file is read with a CSS parser and refused, with the line, when it breaks one
-of these. The value rules are the kit's own (`apps/cli/src/metrics_book/kit/checks.py`),
+The file is read by a parser that knows only the CSS below and refuses the rest,
+so what it cannot prove safe never passes. It is refused, with the line, when it
+breaks one of these. The value rules are the kit's own (`apps/cli/src/metrics_book/kit/checks.py`),
 which already guard reports and custom blocks; here they refuse rather than warn,
 since the file is new.
 
@@ -427,7 +440,12 @@ refusal's suggestion names that option, so an agent that reaches for
 
 **Allowed properties.** Values are tokens wherever a token exists (the kit's
 rules below); a value with no token, such as `text-align: end`, is any value the
-property takes.
+property takes. A length with no token has bounds, so no value reaches off the
+page: `inline-size` from 64 to 1440 px, `min-block-size` up to 320 px,
+`aspect-ratio` from 1 / 1 to 8 / 1, a border up to 4 px, letter spacing from -0.03
+to 0.2 em, line height from 1 to 3, up to 12 grid columns whose fixed ones take at
+most 960 px together, and grid rows as high as what they hold. `mb help styles`
+lists them all.
 
 | Area | Properties |
 |---|---|
@@ -438,10 +456,11 @@ property takes.
 | Depth | `box-shadow` (shadow tokens) |
 | Background | `background-color`, and `background-image` with a `linear-gradient()` of palette roles; no `url()` |
 | Sizing | `inline-size`, `min-inline-size`, `max-inline-size`, `min-block-size`, `aspect-ratio`, `box-sizing` |
-| Arranging inside a box | `display` (any value but `none` and `contents`), `flex*`, `grid*`, `order`, `align*`, `justify*`, `place*`, `vertical-align` |
+| Arranging inside a box | `display` (any value but `none`, `contents`, `table-column` and `table-column-group`), `flex*`, `grid*`, `order`, `align*`, `justify*`, `place*`, `vertical-align` |
 | Lists and tables | `list-style-type`, `list-style-position`, `border-collapse`, `border-spacing`, `table-layout`, `caption-side` |
 | Motion | `transition*` on the properties of this table, with motion tokens |
 | Cursor | `cursor` |
+| Filter chips | `--mb-chip-ink`, `--mb-chip-ground`, `--mb-chip-icon-size` (below) |
 
 **Selectors.** Every selector names a class the file defines. After it, it may
 add the public hooks of the contract, kit classes, element names, the
@@ -469,8 +488,10 @@ control already says it is in.
 | `pointer-events`, `user-select` | stops a control from working | none |
 | `animation*`, `@keyframes` | moves on its own | `transition` with a motion token |
 | a negative margin | pulls a box over its neighbour | `gap` or the row's groups |
-| `!important` | beats what the core holds for the chips and the sealed elements | none: a project class already wins over the kit |
-| `calc()`, `min()`, `max()`, `clamp()` | reaches any size from a token, off the screen or down to nothing | the token itself, or a layout's rows and columns |
+| `!important` (`styles.important`) | beats what the core holds for the chips and the sealed elements | none: a project class already wins over the kit |
+| `calc()`, `min()`, `max()`, `clamp()` (`styles.math`) | reaches any size from a token, off the screen or down to nothing | the token itself, or a layout's rows and columns |
+| a custom property of the project's own, a fallback in `var()` | carries a value past the check of the property that reads it | the value itself |
+| `text-decoration: line-through`, `outline: none` | says a figure is withdrawn, or takes away where the keyboard is | none |
 | `outline-width`, `outline-offset` other than the focus tokens | an outline is painted over what stands beside it | `border` or `box-shadow` |
 
 **Other rules.**
@@ -479,14 +500,17 @@ control already says it is in.
 |---|---|
 | Every value a token exists for is a token: type size, space, radius, shadow, font, weight, motion, focus | the kit's `kit.literal.*` |
 | A colour is a palette role, used for a property the role allows (K1's table), so text always stands on a ground it was measured against | `palette.report.colour`, `kit.role.property` |
+| The file is a regular UTF-8 file, not a link | `styles.file` |
+| It is CSS this parser reads: no backslash, no rule inside a rule, every block and quote closed, and plain ASCII outside comments | `styles.syntax` |
+| A value an allowed property does not take, or beyond its bounds | `styles.value`, with what it takes |
 | A selector breaks the rules above, or names an id, `*` alone, another attribute or a pseudo-element | `styles.selector` |
 | A project class does not start with `mb-`, the core's namespace | `styles.selector` |
 | A property outside the allowed table | `styles.property`, naming the nearest allowed property |
 | A property of the refused table | `styles.hides`, with that table's suggestion |
 | `@import`, `@font-face`, `@layer`, `@scope`, `@namespace`, `@property`, or a `url()` anywhere | `styles.import` |
 | `@media` other than `print` and the core's widths, `(width < 640px)`, `(width < 1024px)` and `(width >= 1024px)`; `@supports` and `@container` | `styles.media` |
-| A `class:` in a page, section, block or layout names a class the file defines, or one of the kit's classes for a box: `mb-card`, `mb-panel`, `mb-bar`, `mb-plain` | `styles.class_unknown`, with the nearest name |
-| A rule that sets both `color` and `background-color`, or one of them on an element a class of the file also colours, is measured in the project's palette, light and dark, at 4.5:1 | `styles.contrast`, with the text role that passes |
+| A `class:` in a page, section, block or layout names a class the file defines, or one of the kit's classes for a box: `mb-card`, `mb-panel`; a layout's row may also be `mb-bar` | `styles.class_unknown`, with the nearest name |
+| Text stands at 4.5:1 on its ground in the project's palette, light and dark. A colour alone is measured on the page's own grounds and on each ground the file gives a box. A ground must carry the core's own inks too, unless the rule ends on one run of text and sets its colour. A button, a change, a status or a chip takes both or neither | `styles.contrast`, with the role that passes |
 | At most `max_bytes` (default 64 KiB, from 8 to 256 KiB) | `styles.too_large` |
 
 The two tables are one list in the code, `styles_properties.yml` beside the kit's
@@ -501,9 +525,14 @@ A class the file defines and nothing uses is the warning `styles.class_unused`.
 The page is the project's to style. A few things on it are the core's word to the
 reader, and a stylesheet that could restyle them could make a page lie. Those are
 **sealed**: the core marks each with `data-mb-sealed`, the scope stops there, and
-the core gives each one unlayered values for every property that inherits (colour,
-font, size, letter spacing, line height, text transform), so nothing flows in from
-a project class on a parent either.
+the core gives each one values of its own for every property that inherits (colour,
+font, size, letter spacing, line height, text transform and the rest), so nothing
+flows in from a project class on a parent either. The build writes those values into
+the served file, for each rule that sets such a property, in the lowest layer: a
+value there beats an inherited one, and the element's own look still beats it. So a
+page that uses no class, and a project with no file, look as they did. Under a
+ground that is not one of the page's quiet ones the element also gets the surface
+behind it.
 
 | Sealed | Why a reader relies on it |
 |---|---|
@@ -513,7 +542,8 @@ a project class on a parent either.
 | The freshness part's content | it says the numbers may be late |
 | The filter line of an export | it says what the numbers are filtered to |
 | A figure's `where` words and a table's `All dates` note | they say a number is a part, not the whole |
-| Dialogs and sheets: Export, Present, a metric's sheet, the questions sheet | they are the core's controls |
+| Dialogs and sheets: Export, a metric's sheet, the questions sheet | they are the core's controls |
+| Present's controls. The sections it shows are the page's and keep their classes (L5) | they are the core's controls |
 
 Outside the page altogether, so outside the scope: the menu, the phone's top bar,
 the viewing banner of an impersonation, the sign-in, consent and device pages, the
@@ -546,20 +576,24 @@ filters are chips here. Three things keep it:
    displayed, visible, opaque and unclipped, in its place, above what a
    neighbour paints, and as wide and high as its words need: no maximum or fixed
    size. Margin is 0, since spacing is the chip's padding and the row's gap. Line
-   height is at least 1.2, letter spacing at least 0, and no line runs through
-   the words. No pseudo-element adds text.
+   height is 1.5, letter spacing normal, type never under 11 px, and no line runs
+   through the words. No pseudo-element adds text. The bar and its row stay a row as
+   wide as the page, so no chip is pushed off the window.
 3. **Ink and ground are two custom properties,** `--mb-chip-ink` and
    `--mb-chip-ground`, and the floor reads nothing else: `color` and a
    background on a chip do nothing. A rule that sets one of the two sets both,
    and `mb check` measures the pair at 4.5:1 or better in light and dark
-   (`styles.contrast`).
+   (`styles.contrast`). This one the floor cannot hold: CSS measures no contrast, so
+   a pair too close is stopped by the check and the build alone, and no image is
+   built with one.
 
 The icons take `--mb-chip-icon-size`, never under 12 px. The hooks are
 `[data-mb-chip]`, `[data-mb-chip-name]` and `[data-mb-chip-value]`. The browser
 test of a hostile stylesheet loads the file without `mb check` and hides a chip
 each way: `display`, `visibility`, `opacity`, `clip-path`, moved off the screen,
-its words replaced, and ink on ground under 4.5. Each chip stays readable with
-its own words.
+its words replaced, and `color` on `background` under 4.5. It then sets every
+allowed property but the pair to the ends of its values. Each chip stays readable
+with its own words.
 
 #### What becomes a public contract
 
@@ -587,12 +621,12 @@ removed it and what to use instead.
 
 #### The kit's boxes
 
-A `class:` may also name one of four kit classes, so a layout needs no
-stylesheet for the common cases: `mb-card` (a block's surface, border and
-corners), `mb-panel` (the one grey, no border), `mb-bar` (a toolbar's surface and
-the rule under it, which the fill layout uses) and `mb-plain` (no surface at
-all). `mb-bar` and `mb-plain` are new in the kit, drawn from what `fill-page.css`
-and `dashboard.css` draw today.
+A `class:` may also name a kit class for a box, so a layout needs no stylesheet
+for the common cases: `mb-card` (a block's surface, border and corners) and
+`mb-panel` (the one grey, no border). `mb-bar`, the slim bar the fill layout uses, is
+taken on a layout's row alone. It is drawn by the web app and is not a class of the
+kit yet, and `mb-plain` (no surface at all) does not exist: `mb check` refuses it.
+Both wait for the kit's next version.
 
 #### What `docs/design/brand.md` says then
 
@@ -679,13 +713,14 @@ data, as now.
   block keeps the `class` its file gives. `mb build` resolves it into the page
   catalog as it resolves `finest_grain`, so the api reads no project file and the
   browser reads no core file.
-- **The shell answer names the stylesheet:** `styles: {url: "/brand/project.css",
-  digest}`, or nothing when the project has none. The digest rides on the same
+- **The shell answer names the stylesheet:** `styles: {url, digest}`, the url
+  `/brand/project.css?v=` and the digest's first 16 characters, or nothing when the
+  project has none. `brand.json` carries the same two for the renderer, which reads
+  no shell. The digest rides on the same
   deploy version every `/api/v1` answer carries, so an open tab learns of a new
   stylesheet at its next request and swaps the one `<link>` without a reload, as
-  it refreshes the menu. The url carries the digest as a query, so no cache holds
-  the old file. Another client may load it and
-  set the same `data-mb-page`, `data-mb-part`, `data-mb-row`, `data-mb-column`,
+  it refreshes the menu. The digest in the url means no cache holds the old file.
+  Another client may load it, put `own-` before a project's class, and set the same `data-mb-page`, `data-mb-part`, `data-mb-row`, `data-mb-column`,
   `data-block` and `data-width` attributes, or ignore it; a page reads the same
   without it.
 - **Previews, PDF and PowerPoint** are drawn by the renderer from the web app, so
@@ -791,8 +826,8 @@ house's words:
   pseudo-element can add text; and what a reader relies on is sealed (L3).
 - **Limits are settings** under `layouts:` and `styles:` in `conventions.yml`,
   each with a default and bounds: `max_layouts` 20 (1 to 50), `max_rows` 4 (1 to
-  6), `max_columns` 3 (1 to 3), `max_bytes` 64 KiB (8 to 256 KiB), `max_classes`
-  per element 3 (1 to 3).
+  6), `max_columns` 3 (1 to 3) and `max_classes` per element 3 (1 to 3) under
+  `layouts:`, and `max_bytes` 64 KiB (8 to 256 KiB) under `styles:`.
 - **Threat model.** `docs/security/threat_model.md` gets an entry under the
   project's files: a project now ships CSS that the signed in web app loads on
   pages. What it may do (colour, frame, space and arrange page content), what it
@@ -1093,10 +1128,12 @@ sections:
 ## Build, in slices
 
 Each slice is its own commit on `feature/apps`, and each changes nothing a
-reader sees until the slice that says so. Slices 1 and 3 are built. Slice 2 is
+reader sees until the slice that says so. Slices 1, 3 and 4 are built. Slice 2 is
 built in part: `mb-bar` in the kit is not. Slice 5 is built but for one thing:
 the page preview does not draw a layout's rows, so the top band it is to measure
-is not measured yet. **The order from here is: the rest of 2 and 5, then 4.**
+is not measured yet. Of slice 4, the contract list has no version and
+`styles.name_retired` no code, since no name has gone away yet. **The order from
+here is: the rest of 2 and 5.**
 
 1. **The core's layouts as data.** `standard` and `fill` as files in a new
    `packages/layouts`, as #761 left the pages, copied into the CLI's assets with a
@@ -1135,7 +1172,7 @@ is not measured yet. **The order from here is: the rest of 2 and 5, then 4.**
    `mb shell parts`, `--width` on `mb page preview`, and the measured top band
    of L2 (`body.top_band` and `pages.top_band_over`). The preview measures it
    once it draws the rows of the width. `mb styles` and
-   `mb help styles` come with slice 4, which makes the file they read.
+   `mb help styles` came with slice 4.
 6. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
    pages guide, `docs/decisions/pages.md` (One block can fill the window becomes one
    paragraph pointing here), and `layouts.core_changed`.
@@ -1148,9 +1185,6 @@ is not measured yet. **The order from here is: the rest of 2 and 5, then 4.**
   `data-row`.
 - **The body's columns go with slice 3.** It adds `in`, `class` and
   `two_thirds` to the page schema, and the web app has to draw them.
-- **Slice 4 needs slice 3's `class`**, and a security review.
-- **`mb styles` has a parser to reuse:**
-  `apps/cli/src/metrics_book/kit/css.py`.
 - **A project's layout can leave a part out of every row.** The web app puts it
   last; `layouts.part_missing` has to refuse that before projects write layouts.
 - **`mb-bar` on a page that scrolls is not one slim bar.** Make it work or
