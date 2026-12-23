@@ -82,6 +82,7 @@
   "src/services/source-period.test.ts",
   "src/services/alert-fields.test.ts",
   "src/ask/build.test.ts",
+  "src/ask/catalog.test.ts",
   "src/ask/claude.test.ts",
   "src/ask/list.test.ts"
 ]
