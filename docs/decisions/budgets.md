@@ -328,7 +328,8 @@ chain that built a selection and was served holds nothing back itself, but does
 not end the wait after another run, since it says nothing of the rest. The save
 is kept, and the good chain serves it. A target's own run that failed after its
 load holds back only the other record types: the next run of its type builds the
-same models again, so a person who corrects a target does not wait. One that
+same models again, so a person who corrects a target does not wait, unless a
+chain has failed since. One that
 stopped while it loaded holds back its own type too, since its next run would
 refuse the half-loaded rows. The Targets tab says that a save waits
 (`waits_for_run` on the metric's budget), from the same question asked by the
@@ -340,6 +341,7 @@ chain with new targets, so the warehouse keeps it instead of that chain, not
 beside it. The three kept runs stay three chains however many targets are saved,
 and a rollback goes to the chain before, with the targets saved while that one
 was served. A target saved since is in the plan again after the next chain.
+While only one chain was ever served, there is nothing to roll back to.
 
 Every records load, a chain's or a refresh's, keeps the versions it read before
 the rows, and once its publish passes they are served. So a save the chain

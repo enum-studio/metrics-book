@@ -13,7 +13,7 @@ const WAITS = `select coalesce((
     select s.kind = 'rollback' from run_step s join run r on r.id = s.run_id
      where r.trigger <> 'bench' and s.status = 'passed'
        and s.kind in ('publish', 'rollback')
-     order by s.started_at desc, s.id desc limit 1), false)
+     order by s.started_at desc nulls last, s.id desc nulls last limit 1), false)
   or exists (
   select 1 from run_step s join run r on r.id = s.run_id
   left join job_request own on own.run_id = r.id and own.job = 'records_refresh'

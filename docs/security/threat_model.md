@@ -6266,9 +6266,10 @@ load on its own left. Two limits remain. A chain that builds a selection loads
 every source and tests what it selects; once served, it holds nothing back. And
 a target's own run that failed after its load does not hold back its own type,
 whose next run builds and tests the same models again; it holds back the others.
-So a record that no build accepts, or a run that was killed, delays every other
-type's saves until that record is corrected or a good chain is served. It
-delays them only: each save is kept. On `duckdb` its generation takes the served
+So a record that no build accepts delays every other type's saves until it is
+corrected, and once a chain has failed on it too, every save waits for a good
+chain. So does every save after a target's run that was killed while it loaded.
+These are delays only: each save is kept. On `duckdb` its generation takes the served
 run's place among the kept runs, so a rollback goes to the chain before it.
 Tests: `rollback_test.py`, `test_records_refresh.py` and, for what a person is
 told, `target-waits.test.ts`. A

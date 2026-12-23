@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1809,8 +1813,6 @@ it("rejects a malformed cell inline and will not review it", async () => {
 });
 
 it("sends one dry run, then one write holding every changed cell under the bare metric name", async () => {
-  const owners = ownersQuery("shop.net_sales").queryKey;
-  client.setQueryData(owners, { owners: [], budget: BUDGET } as never);
   seed(2027, [record("2027-01-01", "100")]);
   const post = vi.spyOn(api, "POST").mockResolvedValue(
     reply({
@@ -1859,8 +1861,62 @@ it("sends one dry run, then one write holding every changed cell under the bare 
     },
   ]);
   expect(container.textContent).toContain("Saved.");
-  // Read again after the save, for a run may have failed meanwhile.
-  expect(client.getQueryState(owners)?.isInvalidated).toBe(true);
+});
+
+it("asks how the last run went before it says when a saved target is in the plan", async () => {
+  const answer = (waits_for_run: boolean) =>
+    ({ budget: { ...BUDGET, waits_for_run } }) as never;
+  const owners = ownersQuery("shop.net_sales");
+  client.setQueryData(owners.queryKey, answer(false));
+  const Tab = () => (
+    <BudgetView
+      dataset="shop"
+      metric={metric}
+      budget={useQuery(owners).data?.budget ?? BUDGET}
+      search={{ year: 2027 }}
+      onSearch={() => undefined}
+      hasPlan
+      planBreakdowns={[]}
+      now={NOW}
+    />
+  );
+  seed(2027, [record("2027-01-01", "100")]);
+  vi.spyOn(api, "POST").mockResolvedValue(
+    reply({
+      status: "ok",
+      record: null,
+      changes: [],
+      counts: { new: 0, changed: 1, unchanged: 0, total: 1 },
+    }),
+  );
+  // A run failed since the tab opened, which the api is slow to say.
+  const read = Promise.withResolvers<never>();
+  vi.spyOn(api, "GET").mockImplementation((path: string) =>
+    path === "/api/v1/metrics/{name}/owners"
+      ? read.promise
+      : Promise.resolve(reply({ records: [record("2027-01-01", "110.50")] })),
+  );
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <Tab />
+      </QueryClientProvider>,
+    );
+    await Promise.resolve();
+  });
+  await click("Expand all");
+  await type("Target Jan 2027", "110.50");
+  await click("Review changes");
+  await click("Save 1 target");
+  expect(container.textContent).not.toContain("Saved.");
+  await act(async () => {
+    read.resolve(reply(answer(true)));
+    await read.promise;
+  });
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Saved. A run since the last good");
+  });
+  expect(container.textContent).not.toContain("two minutes");
 });
 
 it("shows a refusal on its cell with the code, rule and suggestion", async () => {

@@ -86,20 +86,17 @@ export const metricBudget = z.object({
    */
   owner_closed: z.boolean(),
 });
+const metricBudgetRead = metricBudget.extend({
+  /**
+   * A target the caller saves now is in the plan after the next good run, not
+   * minutes after saving: a run since the last good one was never served, or a
+   * rollback is. Always false for a caller who may not set it, since it tells
+   * how the last run went.
+   */
+  waits_for_run: z.boolean(),
+});
 export const metricOwnerRead = metricOwnersAnswer
-  .extend({
-    budget: metricBudget
-      .extend({
-        /**
-         * A target the caller saves now is in the plan after the next good
-         * run, not minutes after saving: a run since the last good one was
-         * never served, or a rollback is. Always false for a caller who may
-         * not set it.
-         */
-        waits_for_run: z.boolean(),
-      })
-      .nullable(),
-  })
+  .extend({ budget: metricBudgetRead.nullable() })
   .meta({ id: "MetricOwnerRead" });
 export const metricOwnersPage = z.object({
   metrics: z.array(metricOwnersAnswer.extend({ metric: z.string() })),
@@ -238,13 +235,13 @@ export function createMetricBudget(
  * a refused write, so a value nobody can decide right now offers nothing and
  * leaves the rest of the answer standing.
  */
-export async function openBudget<Budget extends z.infer<typeof metricBudget>>(
+export async function openBudget(
   targetAccess: TargetAccess,
   logger: Logger,
   person: Principal,
   metric: string,
-  budget: Budget | null,
-): Promise<Budget | null> {
+  budget: z.infer<typeof metricBudgetRead> | null,
+): Promise<z.infer<typeof metricBudgetRead> | null> {
   if (budget === null || !(budget.can_set || budget.owner_closed))
     return budget;
   const open = await targetAccess(person, metric).then(
@@ -256,7 +253,14 @@ export async function openBudget<Budget extends z.infer<typeof metricBudget>>(
       return false;
     },
   );
-  return open ? budget : { ...budget, can_set: false, owner_closed: false };
+  return open
+    ? budget
+    : {
+        ...budget,
+        can_set: false,
+        owner_closed: false,
+        waits_for_run: false,
+      };
 }
 
 export function createMetricOwners(deps: {
@@ -461,7 +465,6 @@ export function createMetricOwners(deps: {
             ...row,
             budget: budget && {
               ...budget,
-              // Only for whoever may save one: it tells how the last run went.
               waits_for_run:
                 budget.can_set &&
                 (await targetWaits(client, budget.record_type)),
@@ -472,19 +475,15 @@ export function createMetricOwners(deps: {
       );
       // After the transaction: it may compile in anfra, and takes a client of
       // the pool this read held one of.
-      const budget = await openBudget(
-        targetAccess,
-        deps.logger,
-        reader,
-        metric.slice(metric.indexOf(".") + 1),
-        answer.budget,
-      );
       return {
         ...answer,
-        budget: budget && {
-          ...budget,
-          waits_for_run: budget.can_set && budget.waits_for_run,
-        },
+        budget: await openBudget(
+          targetAccess,
+          deps.logger,
+          reader,
+          metric.slice(metric.indexOf(".") + 1),
+          answer.budget,
+        ),
       };
     },
     list: (principal: Principal, requestId: string, query: unknown) =>

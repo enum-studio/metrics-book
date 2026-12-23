@@ -10,7 +10,7 @@ transaction and so one run; writes that land while a run works collapse into
 one more run after it (docs/decisions/budgets.md, "A saved target is served
 in minutes"). A run's records load keeps the versions it read, and once its
 publish passes they are served, a chain's too: a save the chain served asks
-for no run after it, and one whose run stopped before publish stays asked for.
+for no run after it, and one whose run stopped before publish is kept.
 
 The job loads that type alone into `raw_records.<type>`, builds
 `source:records.<type>+` from it, checks the build's policy tag lineage and
@@ -72,7 +72,7 @@ SERVED = """
   from run_step s join run r on r.id = s.run_id
   where r.trigger <> 'bench' and s.status = 'passed'
     and s.kind in ('publish', 'rollback')
-  order by s.started_at desc nulls last, s.id desc limit 1
+  order by s.started_at desc nulls last, s.id desc nulls last limit 1
 """
 # A run since the last good chain that began to load or build and was never
 # served: what it left is in no plan anyone sees, and may be rows no test passed.
@@ -218,6 +218,13 @@ def run(context: JobContext) -> None:
     if context.connection.execute(
         UNPROVEN.format(type="%(type)s"), {"type": name}
     ).fetchone():
+        # Nothing answered the save, so it is asked for again after that chain,
+        # which may have loaded nothing.
+        context.connection.execute(
+            "update record_publish_change set requested_version = served_version "
+            "where type = %s",
+            (name,),
+        )
         raise ValueError(
             "records_refresh: a run since the last good chain loaded or built and "
             "was never served; the next good chain serves the save"

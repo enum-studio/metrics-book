@@ -576,8 +576,18 @@ def test_a_saved_target_never_builds_on_rows_a_failed_build_left(
             detail={"building": []},
         )
     records.finish_run(runs.connection, chain.run_id, "failed", "dbt failed")
+    runs.connection.execute(
+        "insert into record_publish_change"
+        "(type,version,changed_at,requested_version,served_version) "
+        "values ('budget',3,now(),3,2) on conflict (type) do update set "
+        "version=3,requested_version=3,served_version=2"
+    )
     with pytest.raises(ValueError, match="the next good chain serves the save"):
         save_a_target(runs, monkeypatch, "5")
+    # It answered nothing, so the save is asked for again after that chain.
+    assert runs.connection.execute(
+        "select requested_version from record_publish_change where type='budget'"
+    ).fetchone() == (2,)
     assert runs.warehouse.current_run() == served
 
 

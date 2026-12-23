@@ -240,7 +240,7 @@ def test_a_save_is_answered_once_it_is_served(
         assert request.id == chain
         # It read version 3, then its build failed. The rows it left are the
         # ones its tests refused, so the save waits for a chain that passes. That
-        # chain stopped before it read the save, which is then asked for.
+        # chain loaded no records, so the save is asked for after it.
         step(connection, request.run_id, load.LOAD_STARTED, "ops")
         loaded(connection, request.run_id, {budget: 3})
         build(connection, request.run_id, "failed")
@@ -369,8 +369,49 @@ def test_a_save_waits_until_the_whole_project_built_and_was_served(
         assert due(connection)
 
 
-def test_a_save_does_not_wait_for_a_run_that_changed_nothing_it_reads(
-    testkit_postgres: Database, monkeypatch: pytest.MonkeyPatch
+def chain_refused_before_it_built(connection: Connection) -> None:
+    """Such as a selector with a typo: dbt wrote nothing."""
+    run = start(connection, "chain")
+    step(connection, run, "dbt select", "dbt_build")
+    records.finish_run(connection, run, "failed", "no such model")
+
+
+def bench_failed(connection: Connection) -> None:
+    """A benchmark builds a schema of its own."""
+    run = start(connection, "bench", "bench")
+    build(connection, run, "failed")
+    records.finish_run(connection, run, "failed", "dbt failed")
+
+
+def chain_failed_once_served(connection: Connection) -> None:
+    run = start(connection, "chain")
+    step(connection, run, load.LOAD_STARTED, "ops")
+    build(connection, run, "passed")
+    published(connection, run)
+    records.finish_run(connection, run, "failed", "catalog failed")
+
+
+def part_was_served(connection: Connection) -> None:
+    run = start(connection, "chain")
+    step(connection, run, load.LOAD_STARTED, "ops")
+    build(connection, run, "passed", selection={"select": "fct_orders"})
+    published(connection, run)
+    records.finish_run(connection, run, "passed", None)
+
+
+@pytest.mark.parametrize(
+    "ran",
+    [
+        chain_refused_before_it_built,
+        bench_failed,
+        chain_failed_once_served,
+        part_was_served,
+    ],
+)
+def test_a_save_does_not_wait_for_a_run_that_left_nothing_unserved(
+    testkit_postgres: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    ran: Callable[[Connection], None],
 ) -> None:
     monkeypatch.setattr(records_refresh, "QUIET_SECONDS", 0)
     budget = "budget_" + uuid4().hex[:8]
@@ -382,26 +423,7 @@ def test_a_save_does_not_wait_for_a_run_that_changed_nothing_it_reads(
         add_type(connection, budget, published=True)
         serve(connection)
         save(connection, budget, 1)
-        # Refused before dbt wrote anything, such as a selector with a typo.
-        refused = start(connection, "chain")
-        step(connection, refused, "dbt select", "dbt_build")
-        records.finish_run(connection, refused, "failed", "no such model")
-        # A benchmark builds a schema of its own.
-        bench = start(connection, "bench", "bench")
-        build(connection, bench, "failed")
-        records.finish_run(connection, bench, "failed", "dbt failed")
-        # Built, tested and served, then failed in a later job.
-        late = start(connection, "chain")
-        step(connection, late, load.LOAD_STARTED, "ops")
-        build(connection, late, "passed")
-        published(connection, late)
-        records.finish_run(connection, late, "failed", "catalog failed")
-        # Built part of the project and was served.
-        part = start(connection, "chain")
-        step(connection, part, load.LOAD_STARTED, "ops")
-        build(connection, part, "passed", selection={"select": "fct_orders"})
-        published(connection, part)
-        records.finish_run(connection, part, "passed", None)
+        ran(connection)
         assert due(connection)
 
 
