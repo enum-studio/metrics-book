@@ -183,6 +183,19 @@ describe("search finds a block of a page", () => {
     expect(await seen(pages, ["ops"])).toHaveLength(2);
   });
 
+  it("cuts a block's links as its page does, so its key is the same", async () => {
+    const statement = {
+      profit_and_loss: { dataset: "sales", link: "sales" },
+    } as CatalogPage["sections"][number]["blocks"][number];
+    const page = blockPage("close", "Close", [{ blocks: [statement] }]);
+    const kept = (await seen([page, SALES]))[0]?.block;
+    expect(kept).toEqual(statement);
+    // A page the reader may not open is named nowhere.
+    expect((await seen([page]))[0]?.block).toEqual({
+      profit_and_loss: { dataset: "sales" },
+    });
+  });
+
   it("reads nothing of how a block is drawn", () => {
     const refs = blockRefs({
       custom: {

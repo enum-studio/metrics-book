@@ -13399,6 +13399,10 @@ not know exists.
   (`also_called`) are read only where the page may send them (`readableValueNames`).
   A metric's or field's label or alias that names something the reader may not
   see is left out, as a catalog hit leaves it out.
+- **Paper, previews and scripts get no questions.** A print and a report preview
+  are answered without any block's `about`, and a custom block's script is never
+  handed it. A print keeps the title its reader's screen has, also where the
+  export's pins cut the block further.
 - **An id opens nothing by itself.** It holds the page's path, the block's place
   in the reader's view and part of its key, and opening it reads the page under
   the page's own decision.

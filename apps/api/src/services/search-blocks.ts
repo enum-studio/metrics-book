@@ -96,8 +96,15 @@ export async function readerBlocks(
     visibleSections(page.sections, datasets, queryable),
   );
   // A figure limited to a field the reader sees masked is no part of their view.
+  // A block links only to a page its reader may open, as in the page answer:
+  // without that its key, and so its id, could differ from the page's.
+  const open = new Set(visible.map(({ path }) => path));
   const { pages, masking, undecided } = await readableFigures(
-    deps,
+    {
+      ...deps,
+      mayOpen: (paths) =>
+        Promise.resolve(new Set(paths.filter((path) => open.has(path)))),
+    },
     principal,
     projected,
   )

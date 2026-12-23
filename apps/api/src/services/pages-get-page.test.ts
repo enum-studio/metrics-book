@@ -1232,3 +1232,80 @@ it("answers an entity page as a missing page, asking nothing, where the reader m
   ).toStrictEqual(missing);
   expect(asked).toEqual([]);
 });
+
+const questions = [
+  [
+    {
+      section: "question",
+      name: "Question",
+      origin: "core",
+      text: "Why did takings fall?",
+    },
+  ],
+];
+const exporting = (query_datasets: string[]) =>
+  ({
+    ...person,
+    page_export: {
+      id: "print",
+      reference_date: "2026-12-16",
+      format: "pdf",
+      catalog_datasets: ["profit", "sales"],
+      query_datasets,
+      record_sources: {},
+      row_scopes: {},
+      alert_sources: {},
+      alert_rules: [],
+      conditions: [],
+      filters: [],
+    },
+  }) satisfies Principal;
+
+it("sends a block's questions to the screen, never to a print or a preview", async () => {
+  const inputs = {
+    title: "Takings",
+    about: questions,
+    metrics: [{ dataset: "sales", metric: "net_sales" }],
+  };
+  const { pageService } = service(
+    new Set(),
+    new Set(),
+    [],
+    [{ blocks: [{ trend: inputs }] }],
+  );
+  const read = async (who: Principal) =>
+    (await pageService.getPage(who, "overview")).sections[0]?.blocks[0]?.trend;
+  expect(await read(person)).toEqual(inputs);
+  const preview = {
+    ...person,
+    observePreviewCatalog: () => Promise.resolve(),
+  } satisfies Principal;
+  for (const who of [exporting(["sales"]), preview]) {
+    const shown = await read(who);
+    expect(shown).not.toHaveProperty("about");
+    expect(shown?.title).toBe("Takings");
+  }
+});
+
+it("cuts a printed block's title by what its reader sees, not by what the export pinned", async () => {
+  const first = { dataset: "sales", rows: "products.brand" };
+  const second = { dataset: "profit", rows: "products.category" };
+  const table = { ...first, title: "By product", splits: [first, second] };
+  const printed = async (refused: string[], pinned: string[]) =>
+    (
+      await service(
+        new Set(refused),
+        new Set(),
+        [],
+        [{ blocks: [{ table }] }],
+      ).pageService.getPage(exporting(pinned), "overview")
+    ).sections[0]?.blocks[0]?.table;
+  // The reader may query both, so the sheet has the screen's title.
+  const kept = await printed([], ["profit"]);
+  expect(kept?.splits).toEqual([second]);
+  expect(kept?.title).toBe("By product");
+  // Without one of them on screen, the print has no title either.
+  const cut = await printed(["query sales"], ["profit"]);
+  expect(cut?.splits).toEqual([second]);
+  expect(cut).not.toHaveProperty("title");
+});
