@@ -12,8 +12,9 @@ places. Choose before you write anything.
 2. Does something that is saved or sent rest on both? The app's server asks for the
    numbers itself, with a declared read (`mb help apps`).
 3. Is it only to look at beside a number? A live column in a page's table.
-4. Does the outside part have a form or a drawing of its own? That is the app's own
-   screen, which reads the numbers with `mb.read`.
+4. Does the outside part have a form or a drawing of its own, and the numbers lead? A
+   view: that piece of the app as a block on the page. Where the app's work leads, it is
+   the app's own screen, which reads the numbers with `mb.read`.
 
 ## Where they meet
 
@@ -28,6 +29,7 @@ places. Choose before you write anything.
 | The job | The way |
 |---|---|
 | A live fact beside a number: stock and sales, with what is on order now | a live column |
+| A product's page with the app's own timeline of its orders | a view |
 | A list ranked by both: products that sell out before the next delivery | load it and write a metric; a live column may stand beside it |
 | A tool that suggests and a person decides: a reorder screen | the app's screen with `mb.read`, and its server reads again when it saves |
 | A heavy calculation done at night | the server reads as its service account, and the result is loaded back |
@@ -67,8 +69,20 @@ permission sees the table without it. A tagged `by` column needs the tag under t
 part's `unmask`, and a key the person sees masked is never sent.
 
 A table keeps a metric column of its own, and takes no live column yet when it is drawn
-(`draw`) or splits its rows (a list of `rows`). A figure in a tile and a piece of an app's
-screen as a block are declared and not served yet.
+(`draw`) or splits its rows (a list of `rows`). A figure in a tile is declared and not
+served yet.
+
+## A view
+
+The app declares it under `views`, and a page holds it as a block:
+
+```yaml
+- app: {view: purchasing.order_timeline, height: 400}
+```
+
+The app draws it, in a frame on its own origin, and gets the open entity's key and the
+page's period and filters it lists in `takes`. It is not in a file or an assistant's
+answer, and nobody sorts, totals or alerts on it. `mb help apps` has every key.
 
 ## Numbers in an app
 

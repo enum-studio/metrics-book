@@ -12,11 +12,12 @@ An app you list in `shell.yml` stands in the sidebar for the people who may use 
 | Works now | Checked, but not run yet |
 |---|---|
 | The app's screens in the sidebar and on the home | An action that writes to the app (`operations`, `actions`) |
-| A token that says who the person is, what they may do and the `attributes` you list | Views of the app as a block on a page (`views`), and live figures in a tile |
+| A token that says who the person is, what they may do and the `attributes` you list | Live figures in a tile |
 | Governed numbers under `reads`, for the app's page and its server | Tables the app gives back (`feeds`), and `work` |
 | The record types under `records` | Opening the app from a page (`opens`), and pausing an app |
 | Opening the pages under `links`, for a person who may see them | |
 | [Live columns](/docs/guides/pages/#show-live-columns-from-an-app) in a page's table (`provides`) | |
+| [Views](#put-a-view-on-a-page) of the app as a block on a page (`views`) | |
 
 `mb apps show` marks the second column.
 
@@ -191,6 +192,27 @@ if (new URL(request.url).pathname === "/metrics-book/provides/on_order")
 ```
 
 A server in another language does the same. It answers `OPTIONS` with `Access-Control-Allow-Origin` set to your Metrics Book's origin, `Access-Control-Allow-Methods: POST`, `Access-Control-Allow-Headers: authorization, content-type`, `Access-Control-Max-Age: 600` and `Vary: Origin`, and never `Access-Control-Allow-Credentials`. The `POST` carries `Authorization: Bearer <token>` and `{"contract": "trial-1", "keys": ["A-1"]}`. It checks the token as below, but for `use`, which is `part:on_order` and nothing else, and answers `{"rows": {"A-1": {"units": 3}}}` in 512 KiB at most, with the same `Allow-Origin` and `Vary`.
+
+## Put a view on a page
+
+A view is a piece of the app's own screen that a page of the project holds as a block, such as the timeline of one product's orders on that product's page:
+
+```yaml
+views:
+  order_timeline:
+    path: /views/timeline?sku={key}
+    entity: products.product_sku      # {key} is this entity's key
+    permission: see_orders            # who may see it
+    takes: [period, category]         # period, or a dimension filter of the page
+```
+
+```yaml
+- app: {view: purchasing.order_timeline, height: 400}
+```
+
+`height` is what the block opens at, from 120 to 800, and the app's page may then ask for 60 to 800. A page holds three views at most. A view with `entity` stands on that entity's page. The address carries the key, and for each name in `takes` the reader's choice: `period_from` and `period_to`, or `<filter>=<value>` once for each chosen value.
+
+The view's page gets a token for that view alone, with `use` set to `part:order_timeline` and the view's one permission. It may ask for its height, show a notice and open the pages under `links`. It reads no numbers and no records: open the app for those. A tagged entity or filter needs its tag under `unmask`, and then the person's own right decides. A reader without the permission sees one line in the block's place. A PDF, a scheduled message and `get_page` say that the view is not in them. `mb apps verify` checks that each view's page names your Metrics Book in `frame-ancestors`.
 
 ## Check who is asking, on every request
 

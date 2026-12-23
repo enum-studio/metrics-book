@@ -542,7 +542,7 @@ starts from:
 - app: {view: purchasing.order_timeline, height: 400}
 ```
 
-- **Served first: a table's columns.** A `from` in a tile, a chart or a header, and a
+- **Served: a table's columns and views.** A `from` in a tile, a chart or a header, and a
   table that is drawn or splits its rows, are refused as not served yet. A table also keeps
   a metric column of its own.
 - **How columns arrive.** The table is read first, as today. The page then asks the app's
@@ -569,8 +569,15 @@ starts from:
   To get them, give it back as a feed.
 - **A view is the app's page in a block,** in the frame of D11 with the bridge of D12. It gets
   the open entity's key, and the page's period and filters when it lists them in `takes`.
-  It asks for its own height up to a limit, and loads when the person scrolls near it. A
-  page holds at most three.
+  `height` on the block is what it opens at, 120 to 800 and 400 when left out, and the app
+  may then ask for 60 to 800. It loads when the person scrolls near it. A page holds at most
+  three.
+- **A view's page gets less of the bridge.** Its token is for one part, so it gets no
+  `mb.read`, `mb.records` or action: those are refused as `not_available`. It gets the
+  token, `mb.can` for the view's permission, `mb.height`, `mb.notice` and `mb.open` for the
+  app's listed links.
+- **One name, one part.** A name stands under `provides` or under `views` of an app, not
+  both, since both sign `use: part:<name>`.
 - **Each side keeps its own access.** The metrics follow the person's rows and masks. The app
   decides on the token. Who lacks the app's permission sees the page without that part, and
   one line that says what is left out. What is tagged does not leave without `unmask:`, as in

@@ -14715,6 +14715,19 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   is listed and is one the person sees in the clear, and a column the lineage step flags
   never leaves. The web app sends no masked and no empty key. What the app answers is data:
   it is drawn as text and stored in no query cache.
+- **Views on a page.** An `app` block frames a piece of an app's screen. The page's answer
+  names its address in `live_views` under the rules of `live_parts`: a person's own browser
+  session, an app Cerbos lets them open, the view's permission, and nobody else. The token
+  with `part` set to the view signs that one permission, so the frame's page reads no
+  number (`/api/v1` and the app's declared reads refuse it) and the web app answers it no
+  `read`, `records` or action.
+- **What a view sends.** Its frame's address holds the open entity's key in place of
+  `{key}`, and the period and the chosen values of the filters in its `takes`. `mb check`
+  refuses a tagged `entity` or filter dimension the view's `unmask` does not list. The api
+  asks the catalog again before it names a view and before it signs its token
+  (`viewMayLeave`): each of those dimensions is held as a part's `by` is, and a taken name
+  that is no dimension filter never leaves. The address reaches the app's server and its
+  logs.
 - **What the policy lets out.** The same signed-in page names those origins in
   `connect-src`, so its script may send to them. A visitor, a signed-out answer and a view
   as someone name none, and the navigation frame's and report frames' policies are
@@ -14740,6 +14753,8 @@ Residual risks:
 - There is one audit row per token, not per visit, until the table of visits exists.
 - An app that is taken over learns which rows each person with its permission looks at, by
   their keys, and can answer anything in its columns. It learns no number of the page.
+- A view's app also learns which entity a person opens and what they filter by, when it
+  takes them, and draws whatever it likes inside its own block, under the app's name.
 - `connect-src` lets a script on our own page send to an app the person may open. It is our
   script; a flaw that let another run there would have those origins to send to.
 - We cannot see whether an app checks its tokens well. `mb apps verify` finds one that does
