@@ -52,6 +52,7 @@ from metrics_book.output.refusal import Refusal
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
+from metrics_book.project.policy_reads import SUITE_SUFFIXES
 from metrics_book.project.slack_channels import (
     PREFIX,
     an_alert_names_a_channel,
@@ -68,8 +69,7 @@ ACCESS_FOLDER = "access"
 # suites beside them (`--tests` is deprecated in 0.57.0).
 MOUNTED = ("policies", "tests")
 # Cerbos compiles any file there that is not a suite or in testdata/ as a
-# policy; a suite is named exactly so, in lower case.
-SUITE_SUFFIXES = ("_test.yaml", "_test.yml", "_test.json")
+# policy, a subfolder such as policies/actions/ included (SUITE_SUFFIXES).
 SUITE_OPTIONS = frozenset({"now"})
 # The core's own suite for alerts that name a Slack channel, beside the project's.
 CHANNEL_SUITE = "core_alert_channels_test.yaml"

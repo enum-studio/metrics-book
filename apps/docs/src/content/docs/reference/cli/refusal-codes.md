@@ -51,6 +51,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
 | `actions.outside_within` | current |
+| `actions.refused` | current |
 | `actions.press_id_required` | current |
 | `actions.press_reused` | current |
 | `actions.unconfirmed` | current |
@@ -243,6 +244,8 @@ and add a line under Changes. Do not delete the row.
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
+| `actions.decide_on_missing` | current |
+| `actions.decide_on_unused` | current |
 | `actions.delete_unconfirmed` | current |
 | `actions.entity_mismatch` | current |
 | `actions.field_duplicate` | current |
@@ -256,6 +259,9 @@ and add a line under Changes. Do not delete the row.
 | `actions.handler_untested` | current |
 | `actions.invalid` | current |
 | `actions.owners_not_owned` | current |
+| `actions.policy_invalid` | current |
+| `actions.policy_missing` | current |
+| `actions.policy_untested` | current |
 | `actions.read_writes` | current |
 | `actions.test_failed` | current |
 | `actions.test_invalid` | current |
@@ -1327,6 +1333,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `actions.policy_missing`, `actions.policy_invalid`,
+  `actions.policy_untested`, `actions.decide_on_missing` and
+  `actions.decide_on_unused` added for an action with a policy of its own.
+  `actions.refused` is that policy refusing a press.
 - 2026-12-23: `actions.handler_missing`, `actions.handler_invalid`,
   `actions.handler_import`, `actions.handler_call_undeclared` and
   `actions.handler_untested` added for an action with a handler. `actions.unknown`,

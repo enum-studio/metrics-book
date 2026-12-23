@@ -81,6 +81,121 @@ Where one of the calls needs none, such as a list of categories, say `unscoped`.
 The api holds `within` as well, before anything is sent: a value the person was not given is
 refused (`actions.outside_within`), through every door.
 
+## Deciding by what is typed and by the row
+
+`roles:` says who sees the button. A rule such as "open orders, in your own market, up to
+1,000" is a Cerbos policy of the action's own. Three files make one.
+
+```yaml
+# actions/refund.yml
+label: Refund
+entity: orders.order_id
+fields:
+  - {name: amount, type: number, min: 0, required: true}
+target: {connection: shop, operation: refund}
+roles: [support]
+decide_on: {fields: [amount], row: [orders.status, orders.country]}
+policy: refund
+```
+
+```yaml
+# access/policies/actions/refund.yaml
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: action
+  version: refund
+  rules:
+    - actions: [submit]
+      effect: EFFECT_ALLOW
+      roles: [support]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.row.status == "open"
+              - expr: R.attr.row.country in P.attr.markets
+              - expr: R.attr.fields.amount <= 1000.0
+      output:
+        when:
+          conditionNotMet: '"Support refunds open orders in their own markets, up to 1,000."'
+```
+
+```yaml
+# access/tests/refund_test.yaml
+name: RefundRights
+principals:
+  support_dk:
+    id: support_dk
+    roles: [support]
+    attr: {principal_kind: person, markets: [DK]}
+resources:
+  small:
+    kind: action
+    id: refund
+    policyVersion: refund
+    attr:
+      {name: refund, roles: [support], fields: {amount: 800}, row: {status: open, country: DK}}
+  too_large:
+    kind: action
+    id: refund
+    policyVersion: refund
+    attr:
+      {name: refund, roles: [support], fields: {amount: 1200}, row: {status: open, country: DK}}
+tests:
+  - name: Support refunds up to 1,000
+    input: {principals: [support_dk], resources: [small, too_large], actions: [submit]}
+    expected:
+      - {principal: support_dk, resource: small, actions: {submit: EFFECT_ALLOW}}
+      - {principal: support_dk, resource: too_large, actions: {submit: EFFECT_DENY}}
+```
+
+`mb check` compiles the policy and runs the test in the pinned Cerbos.
+
+| Key | What it is |
+|---|---|
+| `policy` | names `access/policies/actions/<policy>.yaml`: `snake_case`, not `default`, not ending in `_test`. Several actions may share one |
+| `decide_on.fields` | names of the action's own fields |
+| `decide_on.row` | `<model>.<dimension>` on the model of `entity`, read as `R.attr.row.<dimension>`. Only for an action with a row |
+
+**The policy.** A `resourcePolicy` with `resource: action`, `version` equal to the file's
+name, and rules on `submit` alone. `run` is decided by `roles:` as before, and both must
+say yes, so a policy only narrows. It may import derived roles and variables from
+`access/policies/`.
+
+| A condition may read | What it holds |
+|---|---|
+| `R.attr.fields.<name>` | what was typed: a `number` as a number, a `bool` as a bool, the rest as text |
+| `R.attr.row.<dimension>` | the row's column, read as the person |
+| `R.attr.name`, `roles`, `target_kind`, `does`, `entity`, `connection` | the action itself |
+| `P.id`, `P.roles`, `P.attr.<assigned>` | the person or service account and their assigned values |
+| `P.attr.principal_kind` | `person` or `service_account` |
+| `P.attr.email` | a person's address |
+| `P.attr.via`, `P.attr.asked_via` | the door: `browser`, `cli`, `assistant` or `api`. `cli` may be a person or their agent |
+
+**A missing value refuses.** A field nobody typed, a column that is masked for the person
+and a value nobody assigned are all absent, and a rule about one says no.
+
+**A refusal can say why.** `output` is a fixed sentence, written as a CEL string: a quoted
+string inside quotes. The person gets it with `actions.refused` (403). A sentence built
+from values is refused by `mb check`, since it could tell what the person may not see.
+
+**Asked again before it is sent.** A send with `policy`, or with a field with `within`,
+waits until the api has asked again with the person's roles, their assigned values and the
+row as they are by then. If it is no longer allowed, the send fails as `access_changed`.
+An action without `policy` is decided as before.
+
+`mb check` holds the three files together:
+
+| Code | When |
+|---|---|
+| `actions.policy_missing` | `policy` names no file |
+| `actions.policy_invalid` | the file is not this shape, reads `fields` or `row` whole or by an index, or builds its `output` |
+| `actions.policy_untested` | no test expects `EFFECT_ALLOW`, or none expects `EFFECT_DENY`, of `submit` on a resource with that `policyVersion` |
+| `actions.decide_on_missing` | the policy reads a value that `decide_on` does not list |
+| `actions.decide_on_unused` | `decide_on` lists a value that the policy never reads |
+
+A policy changes in git with a reviewer. Propose the rule with its tests; a person merges it.
+
 ## Running it
 
 `mb actions run add_product --field title="Red mug" --json`. Leave out `--entity-key` for one

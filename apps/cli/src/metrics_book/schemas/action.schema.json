@@ -283,6 +283,35 @@
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
     },
+    "decide_on": {
+      "description": "What the action's policy reads of what was typed and of the row. Only these are told to Cerbos.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "description": "Names of the action's own fields.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+        },
+        "row": {
+          "description": "Columns of the row, each as <model>.<dimension> on the model of the entity.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+\\.[A-Za-z0-9_]+$",
+            "patternErrorMessage": "row lists <model>.<dimension>, like orders.status"
+          }
+        }
+      }
+    },
+    "policy": {
+      "description": "The action's own Cerbos policy, access/policies/actions/<policy>.yaml, asked submit before anything is queued.",
+      "type": "string",
+      "pattern": "^(?!default$)[a-z][a-z0-9_]{0,62}(?<!_test)$",
+      "patternErrorMessage": "policy is a name in snake_case, like refund; not default, and not ending in _test, which Cerbos reads as a test"
+    },
     "owners": {
       "description": "Whether the people who own the records of its edit: owner type may run it too, beside its roles. Each record still decides who writes it.",
       "type": "boolean",
@@ -292,6 +321,14 @@
   },
   "required": ["label", "fields", "target", "roles"],
   "allOf": [
+    {
+      "if": { "required": ["decide_on"] },
+      "then": {
+        "errorMessage": "decide_on is what the action's policy reads, so it needs policy",
+        "suggestion": "Add policy: <name> and write access/policies/actions/<name>.yaml, or remove decide_on.",
+        "required": ["policy"]
+      }
+    },
     {
       "if": {
         "properties": { "does": { "enum": ["create", "read"] } },
