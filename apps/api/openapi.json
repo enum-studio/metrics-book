@@ -585,6 +585,102 @@
         },
         "type": "object"
       },
+      "ActionRights": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "roles": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "each_time": {
+                        "description": "How much one press takes: \"1,000 DKK\".",
+                        "type": "string"
+                      },
+                      "everyone": {
+                        "type": "boolean"
+                      },
+                      "in_total": {
+                        "description": "Each running total: `amount` \"5,000 DKK\" and `span` \"in 7 days\". One entry without a span says that there is no limit, or that more rules apply.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "amount": {
+                              "type": "string"
+                            },
+                            "span": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["amount", "span"],
+                          "type": "object"
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "more_rules": {
+                        "description": "Something else decides too, which the columns do not say, or somebody who holds the role may more or less than they say.",
+                        "type": "boolean"
+                      },
+                      "on": {
+                        "description": "Which rows: \"Own markets, status is open\", or \"Every row\".",
+                        "type": "string"
+                      },
+                      "people": {
+                        "description": "How many people hold it now. Suspended people do not count.",
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "reads_data": {
+                        "description": "Whether the role alone may query what the action is about. False: whoever runs it needs another role that may. Null where it depends on a metric.",
+                        "type": ["boolean", "null"]
+                      },
+                      "role": {
+                        "description": "`everyone` with `everyone: true` is every signed-in person.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "role",
+                      "everyone",
+                      "people",
+                      "on",
+                      "each_time",
+                      "in_total",
+                      "more_rules",
+                      "reads_data"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "services": {
+                  "description": "The services it calls, by name. Empty for one on a record.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": ["action", "label", "services", "roles"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["actions"],
+        "type": "object"
+      },
       "AddedKey": {
         "additionalProperties": false,
         "properties": {
@@ -4628,6 +4724,118 @@
         "required": ["email"],
         "type": "object"
       },
+      "PersonActionRights": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "allowed": {
+                  "type": "boolean"
+                },
+                "everyone": {
+                  "description": "The action is for every signed-in person, whatever role.",
+                  "type": "boolean"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "more_rules": {
+                  "type": "boolean"
+                },
+                "services": {
+                  "description": "The services it calls, by name. Empty for one on a record.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "description": "What they may do with it now, or why they may not.",
+                  "type": "string"
+                },
+                "through": {
+                  "description": "Their roles that the action names. Empty where not allowed.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "action",
+                "label",
+                "services",
+                "allowed",
+                "through",
+                "everyone",
+                "text",
+                "more_rules"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "attributes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way."
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "door": {
+            "const": "browser",
+            "description": "The door the reading is for. A policy may say less by another.",
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "title",
+          "suspended",
+          "roles",
+          "attributes",
+          "door",
+          "actions"
+        ],
+        "type": "object"
+      },
       "QueryValue": {
         "anyOf": [
           {
@@ -6867,7 +7075,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read (Read the metrics, dimensions and data that your roles let you read, and download pages as files. That includes the names and email addresses of the people who own them, and the names of people who ask, answer, write notes or may edit your teams' alerts, which can be their email address. If you are an admin, also read who has access, with their email addresses, roles and what they can do, what is left of their limits on actions, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse. If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by. Run the actions your project offers and your roles allow, such as setting a budget, saving a note or sending rows to another system. Ask and answer questions in your name, edit and delete them, and mark an answer as verified where you may. Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert. Change your own home, pins, saved items, followed metrics and notifications.), and for at most one hour access:write (For one hour: invite people, change their roles, and suspend their access or give it back. Make one-time links that set a new password for a person. Create and remove the keys of service accounts. A key it creates keeps working after the hour: an API key for up to 90 days, a signing key until someone removes it. See which apps and command lines everyone has connected, and disconnect them. Change what each team's home shows, who may edit a team's alerts, who owns a metric and people's titles. Change the limits on how much the data warehouse may read and use each day. At most one hour, no refresh token. Never granted to a declared app.), ops:write (For one hour: load all data again, rebuild it and publish the reports. Run maintenance jobs, including going back to an earlier version of the published data. Send data to the systems your project syncs to, or discard what waits to be sent. At most one hour, no refresh token. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -7379,7 +7587,7 @@
     },
     "/api/v1/action-sends": {
       "get": {
-        "description": "What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page.",
+        "description": "What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.",
         "operationId": "list_action_sends",
         "parameters": [
           {
@@ -7457,6 +7665,10 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "label": {
+                                    "type": "string"
+                                  },
+                                  "unnamed": {
+                                    "enum": ["changed", "hidden", "unread"],
                                     "type": "string"
                                   },
                                   "visible": {
@@ -9461,6 +9673,135 @@
           }
         ],
         "summary": "Test what a person could do under their roles",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/access/actions": {
+      "get": {
+        "description": "Each action with the services it calls and one line for each role that may run it: how many people hold it, on which rows, how much each time and how much in total. The words are read from the action's policy as Cerbos leaves it, its row rules and its fields, with a person's own values as names, such as own markets. What cannot be read says more rules apply. The role that may do the most stands first.",
+        "operationId": "list_action_rights",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionRights"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the actions, and what each role may do with them",
         "tags": ["Administration"]
       }
     },
@@ -11985,6 +12326,165 @@
           }
         ],
         "summary": "Show what one person can do, and which role gives it",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/people/{id}/actions": {
+      "get": {
+        "description": "One sentence or two for each action, with the person's own values and what is left of their totals now, or why they may not. It is what get_action_limits tells that person in the browser, with the row rules and no row named. A help and never the decision, which a press makes with the real values.",
+        "operationId": "get_person_actions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonActionRights"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Show what one person may do with each action",
         "tags": ["Administration"]
       }
     },
@@ -59611,6 +60111,10 @@
                       "type": "object"
                     },
                     "sends": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "sends_everyone": {
                       "const": true,
                       "type": "boolean"
                     },

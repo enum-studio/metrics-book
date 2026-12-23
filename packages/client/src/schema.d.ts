@@ -73,7 +73,7 @@ export interface paths {
     };
     /**
      * List what was sent
-     * @description What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page.
+     * @description What went to a service through an action on a connection or a handler, newest first. Sends are never deleted, so the list has no first day. It holds the caller's own sends; everyone=true gives everyone's, with `who`, to an administrator in their own browser session or mb, and is refused to anybody else. Each line has the status, effect, reason and advice that get_action_send gives. `on` names the row by its entity and key where the caller may run the action on that row and see its key now; otherwise its label says why it is not named (they can no longer see it, the action has changed since, or it could not be checked), `unnamed` says which as `hidden`, `changed` or `unread`, and the key is nowhere in the answer. It is null for an action that starts from no row. `when_done` is what to say once all of it was done: the action's own `done` line as `title`, and `confirmed`, whether the service itself answers for it; it is absent where the action has changed since. `message` is the handler's own sentence, for 24 hours and only to whoever asked. No value that was typed is in the answer. `opens` says whether get_action_send answers the caller for that send. Follow next_cursor for older ones; null is the last page. Each call takes one token of the caller's query allowance, 60 a minute; over it the answer is 429 rate_limited with Retry-After.
      */
     get: operations["list_action_sends"];
     put?: never;
@@ -139,6 +139,26 @@ export interface paths {
     put?: never;
     /** Test what a person could do under their roles */
     post: operations["access_test"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/access/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the actions, and what each role may do with them
+     * @description Each action with the services it calls and one line for each role that may run it: how many people hold it, on which rows, how much each time and how much in total. The words are read from the action's policy as Cerbos leaves it, its row rules and its fields, with a person's own values as names, such as own markets. What cannot be read says more rules apply. The role that may do the most stands first.
+     */
+    get: operations["list_action_rights"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -342,6 +362,26 @@ export interface paths {
      * @description What the person's roles and attributes open together, as the policies decide it now, and what each role opens by itself. It also lists the policy tags whose values stay hidden from them and the rules that give the roles.
      */
     get: operations["get_person_access"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/people/{id}/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show what one person may do with each action
+     * @description One sentence or two for each action, with the person's own values and what is left of their totals now, or why they may not. It is what get_action_limits tells that person in the browser, with the row rules and no row named. A help and never the decision, which a press makes with the real values.
+     */
+    get: operations["get_person_actions"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3070,6 +3110,34 @@ export interface components {
     ActionFields: {
       [key: string]: unknown;
     };
+    ActionRights: {
+      actions: {
+        action: string;
+        label: string;
+        roles: {
+          /** @description How much one press takes: "1,000 DKK". */
+          each_time: string;
+          everyone: boolean;
+          /** @description Each running total: `amount` "5,000 DKK" and `span` "in 7 days". One entry without a span says that there is no limit, or that more rules apply. */
+          in_total: {
+            amount: string;
+            span: string | null;
+          }[];
+          /** @description Something else decides too, which the columns do not say, or somebody who holds the role may more or less than they say. */
+          more_rules: boolean;
+          /** @description Which rows: "Own markets, status is open", or "Every row". */
+          on: string;
+          /** @description How many people hold it now. Suspended people do not count. */
+          people: number;
+          /** @description Whether the role alone may query what the action is about. False: whoever runs it needs another role that may. Null where it depends on a metric. */
+          reads_data: boolean | null;
+          /** @description `everyone` with `everyone: true` is every signed-in person. */
+          role: string;
+        }[];
+        /** @description The services it calls, by name. Empty for one on a record. */
+        services: string[];
+      }[];
+    };
     AddedKey: {
       alg: string;
       created_at: string;
@@ -4055,6 +4123,35 @@ export interface components {
     };
     PasswordLinkRequest: {
       email: string;
+    };
+    PersonActionRights: {
+      actions: {
+        action: string;
+        allowed: boolean;
+        /** @description The action is for every signed-in person, whatever role. */
+        everyone: boolean;
+        label: string;
+        more_rules: boolean;
+        /** @description The services it calls, by name. Empty for one on a record. */
+        services: string[];
+        /** @description What they may do with it now, or why they may not. */
+        text: string;
+        /** @description Their roles that the action names. Empty where not allowed. */
+        through: string[];
+      }[];
+      attributes: {
+        [key: string]: string[] | number;
+      };
+      /**
+       * @description The door the reading is for. A policy may say less by another.
+       * @constant
+       */
+      door: "browser";
+      email: string;
+      id: string;
+      roles: string[];
+      suspended: boolean;
+      title: string | null;
     };
     QueryValue: QueryValue;
     Question: {
@@ -5131,6 +5228,8 @@ export interface operations {
               message?: string;
               on: {
                 label: string;
+                /** @enum {string} */
+                unnamed?: "changed" | "hidden" | "unread";
                 visible: boolean;
               } | null;
               opens: boolean;
@@ -5981,6 +6080,98 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_action_rights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActionRights"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -7379,6 +7570,118 @@ export interface operations {
             /** @description Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet. */
             unread_target_folders: string[];
           };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_person_actions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonActionRights"];
         };
       };
       /** @description The request is invalid. */
@@ -31009,6 +31312,8 @@ export interface operations {
             };
             /** @constant */
             sends?: true;
+            /** @constant */
+            sends_everyone?: true;
             team_names?: {
               [key: string]: string;
             };

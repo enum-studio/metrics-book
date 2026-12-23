@@ -16,6 +16,7 @@ import {
 import { sendAnswer, sendDid, sendRun, sendStatus } from "./action-send.js";
 import { requireOAuthGrant } from "./admin-action.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
 /** What stands for a row that was checked and refused, in every door. */
@@ -25,6 +26,18 @@ export const CHANGED_ROW =
   "The action has changed since, so its row is not named";
 /** The row could not be read, so nobody can say whether they may see it. */
 export const UNREAD_ROW = "The row could not be checked just now";
+
+/** Why a line's row is not named, and the sentence each reason reads as. */
+const NOT_NAMED = {
+  changed: CHANGED_ROW,
+  hidden: HIDDEN_ROW,
+  unread: UNREAD_ROW,
+} as const;
+const whyNotNamed = z.enum(["changed", "hidden", "unread"]);
+/** What is known of one line's row: its name, or why it has none. */
+type RowName = { seen: boolean } & (
+  { label: string } | { unnamed: z.infer<typeof whyNotNamed> }
+);
 
 const CURSOR =
   /^([12]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z)\|([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u;
@@ -65,7 +78,14 @@ const sentLine = sendAnswer
      * The row it was about, by name where the person may see it now, else a
      * sentence that says why it is not named. Null for an action that starts from none.
      */
-    on: z.object({ label: z.string(), visible: z.boolean() }).nullable(),
+    on: z
+      .object({
+        label: z.string(),
+        visible: z.boolean(),
+        /** Why the row is not named; absent where it is. */
+        unnamed: whyNotNamed.optional(),
+      })
+      .nullable(),
     /** Only in everyone's list. The name is null for somebody who is gone. */
     who: z
       .object({
@@ -134,6 +154,7 @@ export function createSentList({
   authorizer,
   catalog,
   audit,
+  limiter,
   queries,
 }: {
   actions: readonly CatalogAction[];
@@ -143,6 +164,7 @@ export function createSentList({
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   audit: AuditLog;
+  limiter: Pick<RateLimiter, "take">;
   queries?: Pick<QueryService, "queryDataset">;
 }) {
   const access = createSendAccess({
@@ -154,25 +176,6 @@ export function createSentList({
     queries,
   });
 
-  /**
-   * Everyone's sends are for whoever may read the audit log, which names them
-   * too, and holds the role that reads another person's send: an administrator's
-   * own browser session or `mb`, never a service account or another client.
-   */
-  async function mayReadEveryones(principal: Principal): Promise<boolean> {
-    if (principal.kind !== "person" || !principal.roles.includes("admin"))
-      return false;
-    try {
-      requireOAuthGrant(principal, forbidden, { write: false });
-    } catch {
-      return false;
-    }
-    const [allowed] = await authorizer.authorize(principal, "read_audit", [
-      { kind: "admin", id: "action_send", attr: {} },
-    ]);
-    return allowed === true;
-  }
-
   /** The rows of these sends the person may see now, by send, and what to call each. */
   async function rowsOf(
     principal: Principal,
@@ -182,13 +185,13 @@ export function createSentList({
       action: Awaited<ReturnType<typeof access.runnable>>;
     }[],
   ) {
-    const names = new Map<string, { label: string; seen: boolean }>();
+    const names = new Map<string, RowName>();
     const groups = new Map<string, Row[]>();
     for (const { row, action } of sends) {
       if (row.entity_key === null) continue;
       if (typeof action === "string") {
         names.set(row.id, {
-          label: action === CHANGED ? CHANGED_ROW : HIDDEN_ROW,
+          unnamed: action === CHANGED ? "changed" : "hidden",
           seen: false,
         });
         continue;
@@ -218,12 +221,12 @@ export function createSentList({
           ]);
           for (const row of rows)
             if (seen === CHANGED)
-              names.set(row.id, { label: CHANGED_ROW, seen: false });
+              names.set(row.id, { unnamed: "changed", seen: false });
             else if (row.entity_key !== null && seen.has(row.entity_key))
               names.set(row.id, {
-                label: clear
-                  ? `${entityWord(entity)} ${row.entity_key}`
-                  : HIDDEN_ROW,
+                ...(clear
+                  ? { label: `${entityWord(entity)} ${row.entity_key}` }
+                  : { unnamed: "hidden" }),
                 seen: true,
               });
         } catch (cause) {
@@ -233,11 +236,22 @@ export function createSentList({
             error: cause instanceof Error ? cause.name : typeof cause,
           });
           for (const row of rows)
-            names.set(row.id, { label: UNREAD_ROW, seen: false });
+            names.set(row.id, { unnamed: "unread", seen: false });
         }
       }),
     );
     return names;
+  }
+
+  /** A row nothing is known of is one the person cannot see. */
+  function onLine(name: RowName = { unnamed: "hidden", seen: false }) {
+    return "label" in name
+      ? { label: name.label, visible: true }
+      : {
+          label: NOT_NAMED[name.unnamed],
+          visible: false,
+          unnamed: name.unnamed,
+        };
   }
 
   async function page(
@@ -297,13 +311,7 @@ export function createSentList({
           }),
           action: row.action,
           label: access.declared.get(row.action)?.label ?? inWords(row.action),
-          on:
-            row.entity_key === null
-              ? null
-              : {
-                  label: name?.label ?? HIDDEN_ROW,
-                  visible: name?.seen === true && name.label !== HIDDEN_ROW,
-                },
+          on: row.entity_key === null ? null : onLine(name),
           ...(everyone && {
             who: {
               kind: row.requested_by_kind,
@@ -357,9 +365,25 @@ export function createSentList({
         throw unavailable(cause);
       }
     };
+    // A token of the caller's query allowance, as the other lists take one,
+    // before anything is decided or read; a window's first refusal is audited.
+    const taken = await limiter
+      .take(principal, true)
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    if (!taken.allowed) {
+      if (taken.first === true) await record("deny", "rate_limited");
+      throw new ServiceError(
+        429,
+        "rate_limited",
+        `Rate limited. Retry after ${String(taken.retryAfter)} s.`,
+        taken.retryAfter,
+      );
+    }
     let answer: SentAnswer | undefined;
     try {
-      if (!query.everyone || (await mayReadEveryones(principal)))
+      if (!query.everyone || (await mayReadEveryones(authorizer, principal)))
         answer = await page(principal, requestId, query);
     } catch (cause) {
       logger.error("Sent list failed", {
@@ -376,6 +400,29 @@ export function createSentList({
     await record("allow", "ok", answer.sends.length);
     return answer;
   };
+}
+
+/**
+ * Everyone's sends are for whoever may read the audit log, which names them
+ * too, and holds the role that reads another person's send: an administrator's
+ * own browser session or `mb`, never a service account or another client. The
+ * list and the navigation's entry for it both ask this.
+ */
+export async function mayReadEveryones(
+  authorizer: Authorizer,
+  principal: Principal,
+): Promise<boolean> {
+  if (principal.kind !== "person" || !principal.roles.includes("admin"))
+    return false;
+  try {
+    requireOAuthGrant(principal, forbidden, { write: false });
+  } catch {
+    return false;
+  }
+  const [allowed] = await authorizer.authorize(principal, "read_audit", [
+    { kind: "admin", id: "action_send", attr: {} },
+  ]);
+  return allowed === true;
 }
 
 const forbidden = () =>

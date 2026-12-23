@@ -3,7 +3,7 @@ import {
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { meQuery } from "../api/account";
 import { api, ApiError, read } from "../api/client";
@@ -13,6 +13,7 @@ import {
   RESULT_DOTS,
   resultWords,
 } from "../pages/blocks/table/action-send";
+import { shellQuery } from "../pages/data";
 import { type Column, DataRow, DataTable } from "../shell/data-table";
 import { dayHeading } from "../shell/dates";
 import { SideSheet } from "../shell/side-sheet";
@@ -149,7 +150,11 @@ function SentTable({
               (sent.on.visible ? (
                 sent.on.label
               ) : (
-                <span className="text-ink-muted">{sent.on.label}</span>
+                <span className="text-ink-muted">
+                  {sent.on.unnamed === "changed"
+                    ? "No longer known"
+                    : sent.on.label}
+                </span>
               )),
             ...(everyone ? [sent.who && whose(sent.who)] : []),
             <Result key="result" sent={sent} />,
@@ -214,6 +219,7 @@ function Unread({ error, retry }: { error: Error; retry: () => void }) {
 export default function SentPage() {
   const { show } = getRouteApi("/shell/notree/sent").useSearch();
   const { data: me } = useQuery(meQuery);
+  const { data: shell } = useQuery(shellQuery);
   const everyone = show === "everyone";
   const list = useInfiniteQuery(sentListQuery(everyone));
   const [pressed, setPressed] = useState<Sent>();
@@ -227,6 +233,15 @@ export default function SentPage() {
   const more = () => {
     void list.fetchNextPage();
   };
+  // Who reads everyone's and has sent nothing opens on everyone's, unless they chose.
+  if (
+    show === undefined &&
+    shell?.sends_everyone === true &&
+    list.data !== undefined &&
+    sends.length === 0 &&
+    !list.isFetching
+  )
+    return <Navigate to="/sent" search={{ show: "everyone" }} replace />;
   return (
     <>
       <h1 className="page-title">Sent</h1>
@@ -234,7 +249,7 @@ export default function SentPage() {
         <nav className="mb-segmented mt-4" aria-label="Whose sends">
           <Link
             to="/sent"
-            search={{}}
+            search={{ show: "mine" }}
             activeOptions={{ exact: true, includeSearch: true }}
             aria-current={everyone ? undefined : "page"}
           >

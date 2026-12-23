@@ -315,6 +315,30 @@ a policy that reads it gives no number. Where nothing could pass, that is said b
 anything is typed. It is a help and never the decision: `submit` is asked with the real values
 each time.
 
+**Who may do what is read, not written.** Whoever manages access gets the same reading for
+others. `GET /api/v1/admin/access/actions` and `mb access actions` list the actions with a line
+for each role: on which rows ("Own markets, status is open"), how much each time ("1,000 DKK")
+and how much in total ("5,000 DKK" "in 7 days"). `GET /api/v1/admin/people/{id}/actions` and
+`mb access people actions ADDRESS` say it for one person, with their own values and what is
+left: "Status is open, country is DK. Up to 1,000 DKK each time. 640 of 5,000 DKK left in 7
+days." That is the computation behind `GET /api/v1/actions/{name}`, run for that person in the
+browser with no row named, beside the values their row rules hold them to.
+
+- **A role's line has no person, so Cerbos is asked about stand-ins.** They hold the role alone
+  and were given values nobody has, one the least numbers and one the most. Where such a value
+  comes back whole in the plan, it reads as its name: "own refund limit". One that was worked
+  with, and a condition that differs between the two or between doors, says "more rules apply".
+- **Then everyone who holds the role is asked about,** at most 500, with the action's other roles
+  left out, since those have lines of their own. A rule that names one market or one person
+  does not show for a stand-in. So a figure that is not true of somebody who holds the role is
+  not stated, and the line says that more rules apply.
+- **"No limit" is said only where the whole policy was read** and nothing limits it.
+- **The role that may do the most stands first,** where each of its conditions is no tighter
+  than the other's. Otherwise the order is by name.
+- **What it cannot say:** why more rules apply, a limit that differs by door, a policy that
+  hangs on `does`, or an action on a metric, whose rows depend on the metric. A line is about
+  the role alone: `reads_data: false` says that another role has to give the data.
+
 **A number has a unit.** A `number` under `decide_on` says `unit:`, a word of a metric's `unit:`
 tag, a currency, or `{column: currency_code}` where each row says it. 1,000 is then 1,000 of
 each, and a total counts each on its own (`action_total.unit`): 1,000 a day is 1,000 in each

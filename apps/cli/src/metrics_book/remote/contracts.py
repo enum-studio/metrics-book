@@ -86,6 +86,8 @@ _ALLOWED = {
     "list_access_assignments",
     "list_access_invitations",
     "list_access_roles",
+    "list_action_rights",
+    "get_person_actions",
     "change_access",
     "issue_password_link",
     "change_team_curation",
