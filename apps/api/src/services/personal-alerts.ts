@@ -58,8 +58,8 @@ export const recipientQuery = z.strictObject({
 });
 export const recipientPage = z.object({
   /**
-   * The address where the channel may carry one, the person's own browser
-   * session and `mb`; elsewhere the name, or null.
+   * The address for a person who may read access (an admin), in their own
+   * browser session and `mb`. For anyone else the name, or null.
    */
   people: z.array(
     z.object({
@@ -386,11 +386,21 @@ export function createPersonalAlerts(deps: {
             [cursor ?? null],
           );
           const listed = result.rows.slice(0, 200);
-          const people = listed.map(({ id, email, name }) =>
-            mayCarryEmail(principal)
-              ? { id, email }
-              : { id, name: nameFor(principal, name) },
-          );
+          // Choosing a recipient takes a name. The address goes only to who
+          // reads it in the list of people too, over a channel that carries one.
+          const addresses =
+            mayCarryEmail(principal) &&
+            (
+              await authorizer.authorize(principal, "read_access", [
+                { kind: "admin", id: "access", attr: {} },
+              ])
+            )[0] === true;
+          const people = listed.map(({ id, email, name }) => {
+            if (addresses) return { id, email };
+            // A sign-in without a name of its own has its address as one.
+            const told = nameFor(principal, name);
+            return { id, name: told?.includes("@") === true ? null : told };
+          });
           await allow();
           return {
             people,
