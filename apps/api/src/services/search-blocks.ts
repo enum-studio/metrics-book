@@ -286,19 +286,15 @@ function textOf(
  * one that most of them hold, and it counts most in a title, then in a
  * question, then in a name, then in the page's title. Only the reader's own
  * blocks are given, so a hidden one changes nothing. Words are matched by their
- * English stem, at most 64 of them. A block's texts come already stemmed
- * (search-words.ts); what was asked is stemmed here, every time.
+ * English stem, at most 64 of them.
  *
  * `asked_by` is the block's question that shares most with the asked words,
  * counted from 1, where its questions are told apart (`asks`).
  */
-export const BLOCK_SEARCH_SQL = `with asked as (
+const rankSql = (blocks: string) => `with asked as (
   select (tsvector_to_array(to_tsvector('english', $2)))[1:64] as words
 ), blocks as materialized (
-  select n, asks, head, questions, names, page
-    from jsonb_to_recordset($1::jsonb)
-      as block(n int, head text[], questions text[], names text[], page text[],
-               asks jsonb)
+  ${blocks}
 ), held as materialized (
   select n, word,
          case when word = any(head) then 1.0
@@ -327,6 +323,28 @@ select ranked.n, best.asked_by
      limit 1
   ) as best on true
  order by ranked.score desc, ranked.n`;
+
+/**
+ * The ranking over blocks given as plain texts, which the statement stems
+ * itself. Such blocks carry no questions of their own (ask/narrow.ts).
+ */
+export const BLOCK_SEARCH_SQL = rankSql(`select n, null::jsonb as asks,
+         tsvector_to_array(to_tsvector('english', head)) as head,
+         tsvector_to_array(to_tsvector('english', questions)) as questions,
+         tsvector_to_array(to_tsvector('english', about || ' ' || names)) as names,
+         tsvector_to_array(to_tsvector('english', page)) as page
+    from jsonb_to_recordset($1::jsonb)
+      as block(n int, head text, questions text, about text, names text, page text)`);
+
+/**
+ * The same ranking over texts already stemmed, which search keeps between
+ * searches (search-words.ts). What was asked is stemmed here, every time.
+ */
+export const STEMMED_BLOCK_SEARCH_SQL =
+  rankSql(`select n, asks, head, questions, names, page
+    from jsonb_to_recordset($1::jsonb)
+      as block(n int, head text[], questions text[], names text[], page text[],
+               asks jsonb)`);
 
 /** The most a summary holds, as the answer's schema allows. */
 const SUMMARY_MOST = 240;
@@ -402,7 +420,7 @@ export async function searchBlocks(
     ]),
   );
   const { rows } = await db.query<{ n: number; asked_by: number | null }>(
-    BLOCK_SEARCH_SQL,
+    STEMMED_BLOCK_SEARCH_SQL,
     [
       JSON.stringify(
         texts.map(({ n, head, questions, names, page, asks }) => ({

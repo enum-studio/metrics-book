@@ -4,7 +4,7 @@ import { asks, blockPage } from "../../test/search-block-pages.js";
 import { openingAsks, opensOf } from "./block-opens.js";
 import { blockMarkdown } from "./page-markdown-words.js";
 import { visibleSections } from "./pages.js";
-import { BLOCK_SEARCH_SQL } from "./search-blocks.js";
+import { BLOCK_SEARCH_SQL, STEMMED_BLOCK_SEARCH_SQL } from "./search-blocks.js";
 
 const metric = (ref: string) => {
   const [dataset = "", name = ""] = ref.split(".");
@@ -86,5 +86,6 @@ describe("a question's press", () => {
 
 // Parsed by Postgres's own parser, so a broken statement shows without one.
 it("finds blocks with one statement that parses", async () => {
-  expect((await parse(BLOCK_SEARCH_SQL)).stmts).toHaveLength(1);
+  for (const sql of [BLOCK_SEARCH_SQL, STEMMED_BLOCK_SEARCH_SQL])
+    expect((await parse(sql)).stmts).toHaveLength(1);
 });
