@@ -577,9 +577,11 @@ def test_anfra_compiles_with_rust_from_a_library_it_cannot_change_under_compose(
         (top, library) = sorted(held)
         assert top == f"d 1000 500 {folder}"
         assert library.startswith(f"f 1000 400 {folder}/")
-        loaded = inside("sh", "-c", ADDONS).split()
-        assert loaded == (["none"] if engine == "ts" else [library.split()[-1]])
         path = library.split()[-1]
+        # anfra-node is a parent and one worker; only the worker compiles, so
+        # only it maps the library.
+        worker = "none" if engine == "ts" else path
+        assert sorted(inside("sh", "-c", ADDONS).split()) == sorted(["none", worker])
         before = inside("sha256sum", path)
         for change in (
             f"chmod 0700 {folder}",
