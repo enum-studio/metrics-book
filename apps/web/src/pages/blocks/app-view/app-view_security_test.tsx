@@ -10,6 +10,7 @@ import { api } from "../../../api/client";
 import { hearReader } from "../../../api/reader";
 import { CONTRACT } from "../../../apps/bridge";
 import { SILENT_AFTER_MS } from "../../../apps/frame";
+import { viewingQuery } from "../../../shell/viewing";
 import { pageQuery } from "../../data";
 import { close, openAt, PAGE } from "../../test-open";
 
@@ -320,6 +321,30 @@ it("goes when another person's answer arrives", async () => {
   await shows(() => {
     expect(frame()).toBeNull();
   });
+});
+
+it.each([
+  [
+    "another person",
+    {
+      actor: { id: "viewer", name: "Viewer" },
+      target: { id: "other", name: "Other" },
+      remaining_seconds: 600,
+    },
+  ],
+  ["a view that has ended", "ended"],
+])("is not drawn or asked for while viewing as %s", async (_name, viewing) => {
+  const { client } = await show();
+  await drawn();
+  const asked = vi.mocked(api.POST).mock.calls.length;
+  await change(() => {
+    client.setQueryData(viewingQuery.queryKey, viewing as never);
+  });
+  await shows(() => {
+    expect(frame()).toBeNull();
+  });
+  expect(box()).toBeNull();
+  expect(vi.mocked(api.POST).mock.calls.length).toBe(asked);
 });
 
 it("waits until the person scrolls near it", async () => {
