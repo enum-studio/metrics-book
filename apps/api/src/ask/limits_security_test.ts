@@ -447,12 +447,23 @@ it("refuses a change from a session that has ended, whatever the caller says", a
   }
 });
 
-/** A search embedding's cost, written as the runner and the api write one. */
+/**
+ * An embedding's cost, written as the runner and the api write one: the index a
+ * build makes names its run, a typed query its request.
+ */
 async function embedded(microUsd: number, purpose = "query") {
+  const built =
+    purpose === "document"
+      ? (
+          await owner.query<{ id: string }>(
+            "insert into run (job, trigger, git_sha, status) values ('catalog', 'manual', 'test', 'running') returning id",
+          )
+        ).rows[0]?.id
+      : null;
   await owner.query(
-    `insert into embedding_usage(provider,model,tokens,cost_micro_usd,tokens_estimated,purpose,duration_ms,request_id)
-     values ('openai','test',1,$1,false,$2,1,$3)`,
-    [microUsd, purpose, randomUUID()],
+    `insert into embedding_usage(provider,model,tokens,cost_micro_usd,tokens_estimated,purpose,duration_ms,request_id,run_id)
+     values ('openai','test',1,$1,false,$2,1,$3,$4)`,
+    [microUsd, purpose, built === null ? randomUUID() : null, built],
   );
 }
 

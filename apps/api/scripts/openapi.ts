@@ -529,6 +529,7 @@ export const contractDependencies = {
     enqueue: invalidInput,
   },
   syncReview: { act: invalidInput, read: invalidInput },
+  askLimits: { ownUse: invalidInput, get: invalidInput, set: invalidInput },
   opsChain: { status: invalidInput, start: invalidInput },
   opsJobs: {
     current: invalidInput,

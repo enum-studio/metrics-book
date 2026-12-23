@@ -435,6 +435,14 @@ describe("catalog search", () => {
   });
 
   it("embeds the words of a text that starts with a long run of spaces", async () => {
+    await putSearchData([
+      {
+        id: fixture.id.netSales,
+        text: "revenue",
+        embedding: [1],
+        model: "text-embedding-3-large",
+      },
+    ]);
     const embedder = fakeEmbedder(() => [1]);
     const embed = embedder.embed.bind(embedder);
     const sent: string[] = [];
