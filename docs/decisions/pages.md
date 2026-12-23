@@ -1725,3 +1725,13 @@ number can never exist for this entity. The page file now says the second
   through the export's own recorded query (`docs/security/threat_model.md`).
 
 This stops being right when a block other than tiles needs the same rule.
+
+## The page draws a block's title
+
+A data block's `title` is drawn by the page, round whatever draws the block
+(`apps/web/src/pages/content.tsx`), with the block's (?) beside it. A drawing
+that drew it itself would differ between our drawing and a project's script, and
+tiles a project drew lost it. A saved card does not repeat the name it already
+shows. The script host still names its frame and its CSV file by the title.
+This stops being right if a kind needs its title inside its own drawing, such as
+a heading that is part of a printed sheet.
