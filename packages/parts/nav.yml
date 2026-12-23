@@ -41,7 +41,9 @@ preview: >-
   for each rule below that failed, with the rule's id as its code; what Tab misses,
   its order and Enter are one each. It reads as the
   stored previews' account, so apps, alerts and a person's own space are not in it.
-  What nobody checks, look at in the PNGs.
+  What nobody checks, look at in the PNGs. A script that never returns is
+  nav.falls_back too, with no PNG, once it has held the page for 5 seconds
+  (KIT_PREVIEW_SCRIPT_SECONDS, 2 to 60, as mb dev up had it).
 # Every name mb.tool takes. A tool only opens or shows something.
 tools: [search, alerts, help, new_section, settings, theme]
 own_template: shell/<name>.js

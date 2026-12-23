@@ -57,6 +57,8 @@ MANY_ENTRIES: Final = 40
 UNFINISHED: Final = "keys_unfinished"
 # The value when a script drew nothing and said nothing.
 DREW_NOTHING: Final = "drew nothing within 2 seconds"
+# The value when it never returned, with the limit in seconds.
+NEVER_RETURNED: Final = "the script did not finish within {} seconds"
 # The value when it drew, and stopped without a word while it was used.
 STOPPED: Final = "stopped while it was used"
 # The value when a drawing below WIDE was not drawn as on a touch screen.
@@ -260,6 +262,24 @@ class Shot:
         return Measurement(
             code, self.size, self.mode, field, value, given + rule, suggestion, owner
         )
+
+
+def never_returned(shot: Shot, seconds: int) -> list[Measurement]:
+    """The one finding of a shot whose browser was ended. It is apart from the
+    other findings, so that nothing read out of a page can select it."""
+    return [
+        shot.finding(
+            codes.NAV_FALLS_BACK,
+            str(shot.template),
+            NEVER_RETURNED.format(seconds),
+            f"{shot.template} did not finish, so the preview ended its browser. "
+            "A person's page would freeze or show our navigation.",
+            f"Give every loop in {shot.template} an end. Slow work that does "
+            "end fits after mb dev up with a higher "
+            "KIT_PREVIEW_SCRIPT_SECONDS (2 to 60).",
+            PROJECT,
+        )
+    ]
 
 
 def nav_findings(

@@ -91,6 +91,7 @@ BUILD = (
             # The kit render's dev-only folder, and the provider it checks
             # to refuse outside the dev stack (jobs/kit_preview.py).
             "KIT_PREVIEW_URI",
+            "KIT_PREVIEW_SCRIPT_SECONDS",
             "MB_SECRETS_PROVIDER",
             "PLAYWRIGHT_BROWSERS_PATH",
             "RUNTIME__DLTHUB_TELEMETRY",

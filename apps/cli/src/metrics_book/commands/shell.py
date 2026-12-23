@@ -456,8 +456,9 @@ def preview_command(
     One finding for each rule that failed in a shot, with the size and mode in
     `field`, the measured `value` and a `suggestion`; what Tab misses, its order and
     Enter are one each. The codes are the rules of
-    `mb help parts nav`: nav.falls_back (your script did not start or stopped, so
-    ours stands: value is its first console error, redacted),
+    `mb help parts nav`: nav.falls_back (your script did not start, finish or go
+    on, so ours stands: value is its first console error, redacted, or that it did
+    not finish, after 5 seconds or KIT_PREVIEW_SCRIPT_SECONDS as mb dev up had it),
     nav.every_entry_reachable (Tab reaches each entry and tool in reading order,
     Enter opens it; in the menu below 1024 px search, alerts and help may be left
     out, as the host's bar has them), nav.current_marked, nav.everything_fits

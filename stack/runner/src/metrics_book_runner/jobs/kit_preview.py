@@ -45,6 +45,7 @@ from metrics_book.kit.nav_render import (
     asked_of,
     cleaned,
     nav_findings,
+    never_returned,
     plain,
 )
 from metrics_book.kit.render import (
@@ -111,6 +112,7 @@ REFUSALS = frozenset(
         "kit_preview_size_refused",
         "kit_preview_target_unknown",
         "kit_preview_script_missing",
+        "kit_preview_script_seconds_invalid",
     }
 )
 
@@ -144,6 +146,15 @@ def output_directory(environ: Mapping[str, str]) -> Path:
     ):
         raise ValueError("kit_preview_output_unsafe")
     return path
+
+
+def script_seconds(environ: Mapping[str, str]) -> int:
+    """How long the navigation's script may hold the page before the preview ends
+    its browser: an operator setting of the dev stack, 2 to 60, 5 unset."""
+    value = environ.get("KIT_PREVIEW_SCRIPT_SECONDS") or "5"
+    if not value.isdecimal() or not 2 <= int(value) <= 60:
+        raise ValueError("kit_preview_script_seconds_invalid")
+    return int(value)
 
 
 def arguments(requested: Mapping[str, object]) -> tuple[str, list[tuple[int, int]]]:
@@ -343,6 +354,15 @@ def shot_parts(data: bytes, size: tuple[int, int]) -> tuple[bytes, dict[str, Any
     return png, facts
 
 
+def unfinished_findings(error: Exception, shot: Any, seconds: int) -> list[Any]:
+    """The finding of a shot whose browser was ended because the script never
+    returned, which has no picture; empty for any other failure."""
+    cause = error.error if isinstance(error, ShotError) else error
+    if failure_code(cause) != "preview_script_unfinished":
+        return []
+    return never_returned(shot, seconds)
+
+
 def written(folder: int, name: str, data: bytes) -> None:
     # A new file only: opened_folder unlinked the earlier one, so a link
     # planted under the name since then is refused, never truncated.
@@ -400,6 +420,7 @@ def run(context: JobContext) -> None:
     try:
         base = output_directory(os.environ)
         target, sizes = arguments(context.args)
+        seconds = script_seconds(os.environ)
         detail["target"] = target
         if not SCRIPT.is_file():
             raise ValueError("kit_preview_script_missing")
@@ -478,6 +499,7 @@ def run(context: JobContext) -> None:
                         "public": public if page != "kit" else "",
                         **(
                             {
+                                "script_seconds": seconds,
                                 "scene": page,
                                 "keys": page == OWN
                                 and mode == modes[0]
@@ -504,6 +526,22 @@ def run(context: JobContext) -> None:
                             raise result
                         png, facts = shot_parts(result, (width, height))
                     except Exception as error:
+                        if template is not None and (
+                            found := unfinished_findings(
+                                error,
+                                Shot(
+                                    page,
+                                    width,
+                                    height,
+                                    mode,
+                                    palette[mode],
+                                    template,
+                                ),
+                                seconds,
+                            )
+                        ):
+                            measurements += shown_on(found, kind, page)
+                            continue
                         console = error.console if isinstance(error, ShotError) else []
                         main = (
                             error.main_console if isinstance(error, ShotError) else []
@@ -1016,7 +1054,8 @@ def settle(page: Page) -> None:
 
 def shoot(
     browser: Any, data: dict[str, Any], target: dict[str, Any], script: str
-) -> bytes:
+) -> tuple[bytes, bool]:
+    """The shot's frame for the worker, and whether its watch ended the browser."""
     size = (int(target["width"]), int(target["height"]))
     if size_name(*size) not in SIZE_NAMES:
         raise ValueError("preview_png_dimensions")
@@ -1039,6 +1078,8 @@ def shoot(
             settle(page)
             facts["zoomed"] = measure_frames(page, script)
 
+    png = b""
+    diagnostic: dict[str, object] | None = None
     try:
         png = render_page(
             browser,
@@ -1059,42 +1100,58 @@ def shoot(
             app=drawing,
         )
     except Exception as error:
+        diagnostic = child_diagnostic(error)
+    finally:
+        if drawing is not None:
+            drawing.close()
+    ended = drawing is not None and drawing.unfinished
+    if ended:
+        diagnostic = {"code": "preview_script_unfinished"}
+    if diagnostic is not None:
         return json.dumps(
             {
-                "diagnostic": child_diagnostic(error),
+                "diagnostic": diagnostic,
                 "console": [*(drawing.thrown if drawing is not None else []), *console],
                 "main_console": main_console,
             }
-        ).encode()
+        ).encode(), ended
     facts["console"] = console
     facts["main_console"] = main_console
-    return len(png).to_bytes(4, "big") + png + json.dumps(facts).encode()
+    return len(png).to_bytes(4, "big") + png + json.dumps(facts).encode(), False
 
 
 def child() -> None:
     data = json.loads(sys.stdin.buffer.readline())
     script = SCRIPT.read_text()
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            args=[
-                "--proxy-server=http://127.0.0.1:9",
-                "--proxy-bypass-list=<-loopback>",
-                "--host-resolver-rules=MAP * ~NOTFOUND",
-                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-                "--dns-prefetch-disable",
-                "--disable-quic",
-                # The stored previews' rendering flags, so a kit preview draws
-                # exactly as a report preview does.
-                "--disable-gpu",
-                "--disable-partial-raster",
-                "--run-all-compositor-stages-before-draw",
-                "--font-render-hinting=none",
-            ]
-        )
+
+        def started() -> Any:
+            return playwright.chromium.launch(
+                args=[
+                    "--proxy-server=http://127.0.0.1:9",
+                    "--proxy-bypass-list=<-loopback>",
+                    "--host-resolver-rules=MAP * ~NOTFOUND",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                    "--dns-prefetch-disable",
+                    "--disable-quic",
+                    # The stored previews' rendering flags, so a kit preview draws
+                    # exactly as a report preview does.
+                    "--disable-gpu",
+                    "--disable-partial-raster",
+                    "--run-all-compositor-stages-before-draw",
+                    "--font-render-hinting=none",
+                ]
+            )
+
+        browser = started()
         try:
             for index, target in enumerate(data["targets"]):
-                output = shoot(browser, data, target, script)
-                if not browser.is_connected():
+                output, ended = shoot(browser, data, target, script)
+                if ended:
+                    # A script that never returned took this browser with it.
+                    browser.close()
+                    browser = started()
+                elif not browser.is_connected():
                     raise ValueError("preview_render_failed")
                 sys.stdout.buffer.write(len(output).to_bytes(4, "big") + output)
                 sys.stdout.buffer.flush()

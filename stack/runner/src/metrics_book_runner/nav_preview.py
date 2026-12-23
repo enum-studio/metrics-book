@@ -13,9 +13,13 @@ left unanswered and never reaches the api; another origin fails the shot.
 """
 
 import json
+import os
 import re
+import signal
+import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -83,6 +87,15 @@ COMES_WITHIN_SECONDS = 8
 RETURNS_WITHIN_SECONDS = 2
 TABS_IN = 40
 UNTRIED = "untried"
+# A script that never returns holds the whole page in this browser: no call into
+# it comes back and its timers stop. So a world of the preview's own, which no
+# script of the page can see or call, beats twice a second, and a page silent for
+# the limit has its browser ended, which releases the call.
+WATCH_WORLD = "mb-watch"
+BEAT_NAME = "mbBeat"
+BEAT = f"if (window === top) setInterval(() => {BEAT_NAME}(''), 500)"
+# How long the page may be silent, where the worker sends no other limit.
+SCRIPT_SECONDS = 5
 
 ASSET = re.compile(r"/assets/[A-Za-z0-9_.-]+\.(?:js|css|woff2|woff|svg|png)")
 BRAND = re.compile(
@@ -252,6 +265,69 @@ def queried(request: Request) -> str | None:
     return dataset if isinstance(dataset, str) else None
 
 
+def end_browser(browser: int) -> None:
+    """Kills the browser with its renderers, which share its process group."""
+    # It may have gone by itself meanwhile.
+    with suppress(ProcessLookupError):
+        group = os.getpgid(browser)
+        if group == os.getpgid(0):
+            os.kill(browser, signal.SIGKILL)
+        else:
+            os.killpg(group, signal.SIGKILL)
+
+
+class Watch:
+    """Ends the browser of a page that has stopped answering while armed: while
+    the project's own script is what draws."""
+
+    def __init__(self, page: Page, seconds: float, armed: Callable[[], bool]) -> None:
+        browser = page.context.browser
+        if browser is None:
+            raise ValueError("preview_render_failed")
+        processes = browser.new_browser_cdp_session()
+        listed = processes.send("SystemInfo.getProcessInfo")["processInfo"]
+        processes.detach()
+        self.browser = next(
+            int(each["id"]) for each in listed if each["type"] == "browser"
+        )
+        session = page.context.new_cdp_session(page)
+        session.on("Runtime.bindingCalled", self.heard)
+        session.send("Runtime.enable")
+        session.send(
+            "Runtime.addBinding",
+            {"name": BEAT_NAME, "executionContextName": WATCH_WORLD},
+        )
+        session.send("Page.enable")
+        session.send(
+            "Page.addScriptToEvaluateOnNewDocument",
+            {"source": BEAT, "worldName": WATCH_WORLD},
+        )
+        self.seconds = seconds
+        self.armed = armed
+        self.ended = False
+        self.last = time.monotonic()
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def heard(self, event: dict[str, Any]) -> None:
+        if event.get("name") == BEAT_NAME:
+            self.last = time.monotonic()
+
+    def run(self) -> None:
+        while not self.done.wait(0.25):
+            if not self.armed():
+                self.last = time.monotonic()
+            elif time.monotonic() - self.last > self.seconds:
+                self.ended = True
+                end_browser(self.browser)
+                return
+
+    def stop(self) -> None:
+        self.done.set()
+        self.thread.join()
+
+
 class NavDrawing:
     """One shot of the navigation: how it is drawn, and what is asked of it."""
 
@@ -266,6 +342,31 @@ class NavDrawing:
         self.thrown: list[str] = []
         self.drawn = ""
         self.policy: AppRequests | None = None
+        self.seconds = float(target.get("script_seconds", SCRIPT_SECONDS))
+        self.watch: Watch | None = None
+        self.closed = False
+
+    def opened(self, page: Page) -> None:
+        """Before the app is asked for: the watch is in every document from it."""
+        # A page that closed beats no more; one that cannot close is still watched.
+        page.on("close", self.gone)
+        self.watch = Watch(
+            page,
+            self.seconds,
+            lambda: not self.closed and self.policy is not None and self.policy.own,
+        )
+
+    def gone(self, page: Page) -> None:
+        self.closed = True
+
+    @property
+    def unfinished(self) -> bool:
+        """Whether the script held the page so long that its browser was ended."""
+        return self.watch is not None and self.watch.ended
+
+    def close(self) -> None:
+        if self.watch is not None:
+            self.watch.stop()
 
     def requests(
         self, api: str, token: str, assets: Path, public: str

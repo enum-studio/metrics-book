@@ -411,8 +411,13 @@ finding, with the size, the mode, what was measured and what would pass:
   loading in the pictures.
 - **What it cannot test.** Whether Enter opens the right screen, only that it opens one.
   The narrow column of icons. For ours, which is given no object to read, what is tested
-  is the links it drew. A script that loops without an end ends the run with
-  `preview_timeout`.
+  is the links it drew.
+- **A script that never returns.** The preview's browser runs the frame with the page, so
+  nothing in the page answers any more. A heartbeat in a world no script of the page can
+  see stops, and after 5 seconds of silence the preview ends that browser, reports
+  `nav.falls_back` with "the script did not finish within 5 seconds" and no picture, and
+  takes the next shot in a fresh one. `KIT_PREVIEW_SCRIPT_SECONDS`, 2 to 60, set when
+  `mb dev up` starts the stack, changes the 5.
 
 It writes the pictures to `.metrics_book/state/kit-preview/nav/`. It is the `kit_preview`
 job of `mb kit preview` with the target `_nav`, which no page may be named, on the local

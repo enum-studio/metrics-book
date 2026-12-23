@@ -7969,7 +7969,14 @@ guard in Phase 7.
   core's. A drawing's frame may load only `data:` images and fonts, the brand's fonts and
   a pinned font's folder; a failure of one of those is listed as the core's too, so it
   informs and does not refuse.
-  Tests: `nav_preview_security_test.py`, `report-preview_security_test.ts`.
+  **A script that never returns** holds the page in this browser. An isolated world of
+  the preview's own beats into it (`Runtime.addBinding` for that world alone, so no
+  script of the page can call or fake it), and after `KIT_PREVIEW_SCRIPT_SECONDS`
+  (5, 2 to 60) without a beat while the project's script draws, the child kills that
+  browser's process group, never its own, and starts another for the next shot. A
+  script that keeps the page answering is not stopped by this; the job's deadlines are.
+  Tests: `nav_preview_security_test.py`, `test_nav_unfinished.py`,
+  `report-preview_security_test.ts`.
 
 - Model row previews are collected in the build lane, bound to both the
   serving run and catalog generation, and replaced with the catalog graph in
