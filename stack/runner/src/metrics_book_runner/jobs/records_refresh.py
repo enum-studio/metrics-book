@@ -14,9 +14,8 @@ for no run after it, and one whose run stopped before publish is kept.
 
 The job loads that type alone into `raw_records.<type>`, builds
 `source:records.<type>+` from it, checks the build's policy tag lineage and
-publishes, the way a chain does. Only a warehouse that keeps the marts a build
-skips can build part of a project; on any other the worker asks for no run, and
-the next chain serves the save, since a whole build for each save could cost
+publishes, the way a chain does. Where a build is billed the worker asks for no
+run, and the next chain serves the save, since a build for each save could cost
 more than the chain's own daily limit allows. After a run that loaded or built
 and was never served, a save waits for the next good chain (UNPROVEN), since the
 build would start from rows no test may have passed. Runs start at most every
@@ -215,12 +214,12 @@ def record_type(context: JobContext, arguments: Mapping[str, object]) -> str:
 
 
 def builds_part(warehouse: Warehouse | None) -> bool:
-    """Whether the warehouse keeps the marts a build skips, so a run can build
-    only what reads one record type. The worker asks for runs only then."""
+    """Whether a save may start a build of what reads its record type. The worker
+    asks for runs only then."""
     if warehouse is None:
         return False
     try:
-        warehouse.refuse_partial_build()
+        warehouse.refuse_build_per_save()
     except WarehouseRefusal:
         return False
     return True
@@ -230,7 +229,7 @@ def run(context: JobContext) -> None:
     arguments = context.args
     name = record_type(context, arguments)
     # The worker asks only where this passes; a warehouse changed since refuses.
-    context.warehouse.refuse_partial_build()
+    context.warehouse.refuse_build_per_save()
     building: dict[str, object] = {"select": f"source:records.{name}+"}
     # Asked for when a publish by this code was served; a rollback or a deploy
     # since then leaves the save to the next chain. So does a switch that was

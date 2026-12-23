@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from threading import Lock
 from time import monotonic, sleep
+from types import MappingProxyType
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
@@ -763,10 +764,15 @@ class BigQueryWarehouse(PruningWarehouse):
             driver.create_dataset(dataset, self.location, wanted[dataset])
 
     def refuse_missing_served_marts(
-        self, served_run: str, models: Collection[str]
+        self,
+        served_run: str,
+        models: Collection[str],
+        left_out: Mapping[str, bool] = MappingProxyType({}),
     ) -> None:
         """Refuses unless the served run's dataset is this installation's and holds
-        a table for each model. It reads metadata only."""
+        a table for each model. It reads metadata only. left_out names the marts a
+        build of part of the project may not make itself, each with whether it is
+        incremental: dbt can make any other from nothing without losing a row."""
         if not models:
             return
         labels = self._run_labels(served_run)
@@ -779,24 +785,51 @@ class BigQueryWarehouse(PruningWarehouse):
         ):
             self._refuse_unless_owned(driver, dataset, labels)
             tables = driver.table_names(dataset)
-        if missing := sorted(set(models) - tables):
+        missing = sorted(set(models) - tables)
+        if not missing:
+            return
+        names = ", ".join(missing)
+        if not any(left_out.get(name, True) for name in missing):
             raise WarehouseRefusal(
                 BUILD_SERVED_MART_MISSING,
-                field="args.full_refresh",
-                value=", ".join(missing),
-                rule="A run adds to the served run's incremental marts, so each one "
-                f"must be a table in {dataset}, a dataset this installation made.",
-                suggestion="Restore the table if it was deleted: BigQuery keeps one "
-                f"for seven days, by default. {cloud_sql.REBUILD}",
+                field="args.select",
+                value=names,
+                rule="A build of part of the project copies each served mart it leaves "
+                f"out, so each one must be a table in {dataset}, a dataset this "
+                "installation made.",
+                suggestion=f"Build {names} in the same run too, or run the chain "
+                "without select and exclude.",
             )
+        suggestion = (
+            "Restore the table if it was deleted: BigQuery keeps one for seven days, "
+            f"by default. {cloud_sql.REBUILD}"
+        )
+        if not left_out.keys().isdisjoint(missing):
+            suggestion += (
+                f" It must then build {names} too: select it, or run without select "
+                "and exclude."
+            )
+        raise WarehouseRefusal(
+            BUILD_SERVED_MART_MISSING,
+            field="args.full_refresh",
+            value=names,
+            rule="A run adds to the served run's incremental marts, so each one "
+            f"must be a table in {dataset}, a dataset this installation made.",
+            suggestion=suggestion,
+        )
 
-    def copy_served_marts(self, served_run: str, models: Collection[str]) -> None:
+    def copy_served_marts(
+        self,
+        served_run: str,
+        models: Collection[str],
+        left_out: Mapping[str, bool] = MappingProxyType({}),
+    ) -> None:
         """Copies each model's table from the served run's dataset into this run's,
         over what a stopped try left there. A copy and not a clone: BigQuery ends a
         chain of clones at three."""
         if not models:
             return
-        self.refuse_missing_served_marts(served_run, models)
+        self.refuse_missing_served_marts(served_run, models, left_out)
         driver = self._driver()
         dataset = self._refuse_foreign_run(driver)
         for model in sorted(set(models)):

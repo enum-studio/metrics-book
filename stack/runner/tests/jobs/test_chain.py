@@ -31,7 +31,6 @@ from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.report import Outcome
 from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal, serve_tables
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.pruning import PruningWarehouse
 
 PIPELINE = Path(__file__).parent / "fixtures" / "pipelines" / "fixture_orders"
 STG_ORDERS = "model.runner_fixture.stg_orders"
@@ -106,28 +105,6 @@ def test_a_chain_hands_its_selection_to_transform_and_prunes_after_it(
     assert "prune" in [step.name for step in recorded]
     assert served_run(warehouse) == outcome.run_id != before
     assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
-
-
-@pytest.fixture
-def whole_builds_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A warehouse that refuses to build part of a project, as the cloud build
-    halves do."""
-    monkeypatch.setattr(
-        DuckdbWarehouse, "refuse_partial_build", PruningWarehouse.refuse_partial_build
-    )
-
-
-@pytest.mark.usefixtures("whole_builds_only")
-@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
-def test_a_chain_refuses_a_selection_its_warehouse_cannot_serve_before_loading(
-    unbuilt_chained: Project, runs: Runs
-) -> None:
-    context = runs.start("chain")
-    context.args = {"select": "fct_orders+"}
-    with pytest.raises(WarehouseRefusal) as refused:
-        chain.run(context)
-    assert refused.value.code == "partial_build_unsupported"
-    assert steps(context.run_id) == []
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

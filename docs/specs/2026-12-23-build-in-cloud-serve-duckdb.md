@@ -107,7 +107,7 @@ returns it for every type but `duckdb`. No code outside
 | | Methods |
 |---|---|
 | Build half | `prepare_load` (D11), `monitor_child`, `dlt_loader_file_format`, `dlt_destination`, `dlt_read_destination`, `source_tables`, `sql_dialect`, `dbt_target`, `dbt_catalog_target`, `dbt_environment`, `explain_model`, `orphaned_keys`, `plan_prune`, `apply_prune` |
-| Build half, which refuses or answers nothing as today | `dlt_lake_destination`, `refuse_unsafe_raw_lake`, `refuse_moved_raw`, `refuse_unsafe_build_file`, `refuse_partial_build`, `read_model_previews`, `defined_functions`, `profile_model`, `benchmark_environment`, `benchmark_size_bytes` |
+| Build half, which refuses or answers nothing as today | `dlt_lake_destination`, `refuse_unsafe_raw_lake`, `refuse_moved_raw`, `refuse_unsafe_build_file`, `refuse_build_per_save` (D10), `read_model_previews`, `defined_functions`, `profile_model`, `benchmark_environment`, `benchmark_size_bytes` |
 | Serve half | `publish`, `rollback`, `rollback_target`, `current_run`, `prepare_serving`, `create_unpublished_views`, `serving_catalog_missing`, `read_published`, `explain`, `build_disks`, `clear_stale_build`, `remove_stale_staging`, `engine_limit_mib`, `refuse_unbuilt_marts`, and the two of `ServesTables`, `tables_wanted` and `write_tables` |
 | Its own | `type`, `bind_run` (binds both), `prepare_lake` (D3), `fill_lake` (D4), `prune_published` (D9), `storage` (both halves' parts), `dbt_catalog_environment`, `refuse_unreadable_served_generation` (the serve half's, then D3's check) |
 
@@ -139,7 +139,8 @@ the numbers. `duckdb` gets this by restoring the served catalog before every bui
 - Before dbt builds, `prepare_lake` copies each `incremental` mart from the served
   run's dataset, `marts__<served>`, into this run's `marts__<run>`, with a BigQuery
   copy job. dbt then finds the table and adds to it.
-- Marts that are full tables are not copied. dbt rebuilds them.
+- Marts that are full tables are not copied. dbt rebuilds them. A build of part of the
+  project copies each one it leaves out (D10).
 - With `full_refresh`, or for a mart the served generation does not hold, nothing is
   copied and dbt builds the mart in full. A mart whose own config says
   `full_refresh: false` is copied under `full_refresh` too, because dbt then adds to it.
@@ -153,7 +154,9 @@ the numbers. `duckdb` gets this by restoring the served catalog before every bui
   `build.served_mart_missing`, naming the mart. Building it in full without a word would
   drop every row its sources no longer hold and then publish the result. The way on is a
   person's choice: restore the table, or `{"full_refresh": true}`, which builds every
-  incremental model from nothing. A chain asks this before it loads anything, for a commit
+  incremental model from nothing. When a partial build leaves out a full table that is
+  missing, no row is at stake, so the refusal says to build that mart too. A chain asks
+  about incremental marts before it loads anything, for a commit
   that has a recorded build. No project is parsed by then, and the served run's says
   nothing: the new commit may be the change that no longer needs the table. So a new
   commit loads once before `prepare_lake`, which always asks with the parsed project,
@@ -516,15 +519,47 @@ owner's credential.
 |---|---|
 | Queries, pages, reports, agents | DuckDB, as on `duckdb` |
 | Syncs | allowed: they read the sealed generation, as on `duckdb`. Refused today |
-| Building part of a project | refused at first, as today; phase 4 |
-| An edit that shows at once (`records_refresh`) | off, also after phase 4: each save would start a billed build. The next chain serves it |
+| Building part of a project | works, as on `duckdb`, except that no run leaves out a view of a mart |
+| An edit that shows at once (`records_refresh`) | off: each save would start a billed build. The next chain serves it |
 | Previews and profiles of models | none at first, as today |
 | `mbr bench` | refused, as today |
 | Backups | the server's as on `duckdb`. The sealed generation holds the marts; raw data in BigQuery is not backed up |
 
-Building part of a project needs the marts a run skips in its dataset, because another
-model may read them. Phase 4 copies those too. `records_refresh` asks
-`refuse_partial_build` today, so phase 4 gives it a question of its own.
+**Building part of a project.** A run with `select` or `exclude` differs from a whole one in
+these points:
+
+- **The run's dataset gets every mart.** `prepare_lake` copies each served mart the run
+  does not build, full tables too, beside the incremental ones it adds to. A model it
+  builds may read one, and the next run starts from this dataset. Copy jobs are free. Each
+  kept run then stores a full set of marts, so D3's figure counts all of them.
+- **The lake gets only what the run built**, by dbt's own answer before the build. A mart
+  that was left out stays in the restored lake as it was served: no query, no bytes, and
+  no reading of its partitions.
+- **A mart that was never served** refuses before dbt with `partial_build_mart_unserved`.
+  `duckdb` finds that after the build. A served one without its table refuses as D3 says.
+- **A view of a mart is never left out.** Its SQL names `marts__<run>` of the run that made
+  it. It would answer from an older run, and with an error once that dataset is dropped. The
+  run refuses before dbt with `partial_build_view_skipped`, naming what to add. The same goes
+  for a function and for a materialization the core does not know. An ephemeral model has
+  no name, so what reads one names what it reads. The rule has no exception for a view that
+  no model reads: a person or an exposure may read it in BigQuery. A table, an incremental model, a snapshot and a seed hold rows and no name. A
+  test's stored failures can be a view, which nothing else in the project can read. A view
+  that reads only such a view names that one, which stays the same, and may be left out.
+- **No run, whole or partial, has a materialized view of a mart.** dbt refreshes one that
+  is there: it compares its options and never its SQL, so the view would keep the first
+  run's dataset even when it is built. Every run refuses it before dbt with
+  `project.unusable` and says to make it a view or a table. One that reads no mart is fine.
+- **`state:` selectors compare a mart without its run.** dbt compares the configured schema,
+  not the rendered one, so `state:modified` calls no mart changed because its dataset has
+  another name. The core's own comparison does look at the name in the warehouse, so
+  `baseline.py` gives the marts of an earlier manifest the dataset of this run first.
+- **Every dataset the run reads is checked**, and not only those it builds in: a staging
+  table left as it was is read as an earlier run left it, so nobody else may be able to
+  write there.
+
+No warehouse refuses a partial build any more, so `refuse_partial_build` is gone from the
+protocol. `records_refresh` asks `refuse_build_per_save`, which refuses with the code
+`partial_build_unsupported` where a build is billed.
 
 ### D15. The `postgres` warehouse is removed
 
@@ -719,6 +754,8 @@ Prices and quotas are from Google's pages, read the same day.
 - dbt's own `merge`, `insert_overwrite` and `microbatch` in D5's comparison. The trial ran
   the statements they send, not dbt.
 - What reading the partitions of many marts bills, against its limit of 100 MiB.
+- That a build of part of the project finds its copied marts, and what the copies of a
+  full set of marts take in time.
 
 The tests' emulator, `bigquery-emulator`, documents the Storage Read API for Python
 clients. Whether version 0.8.1 also has copy jobs and `INFORMATION_SCHEMA.PARTITIONS`
@@ -736,7 +773,7 @@ Each phase is reviewed on the feature branch before the next one starts.
    whole-mart copies. At the end a chain on a fake or emulated BigQuery loads, builds,
    copies, publishes, answers through anfra and rolls back.
 3. **Incremental copies**, D5.
-4. **Building part of a project**, D10.
+4. **Building part of a project**, D10. Built on 23 December 2026.
 5. **The real account.** `stack/e2e_real` is rewritten for this setup. A maintainer runs
    it. It needs a disposable BigQuery project with billing on, a service account with
    D11's roles, and a budget. What it disproves is fixed before the merge.
@@ -798,6 +835,8 @@ On real Postgres, a real DuckLake and real dbt where dbt runs:
   is in the lake but expired in BigQuery.
 - A served incremental mart without its table refuses before anything loads, and passes
   with `full_refresh`.
+- A build of part of the project serves each mart it left out as before and asks no query of
+  it, its dataset holds every served mart, and each refusal of D10 comes before dbt starts.
 - A failed copy in a project with policy tags leaves the next run no extra flags.
 - A server clock and `TZ` outside UTC change nothing.
 - Column and policy tag lineage run their full set of cases on `duckdb` and on `bigquery`,

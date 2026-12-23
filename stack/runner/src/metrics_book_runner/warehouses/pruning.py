@@ -200,16 +200,15 @@ class PruningWarehouse(ABC):
     def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
         return None
 
-    def refuse_partial_build(self) -> None:
-        """A build of part of the project needs the marts dbt skips carried into
-        the run's generation; a warehouse that cannot do that refuses one."""
+    def refuse_build_per_save(self) -> None:
+        """A build here is billed, and a person can save every few seconds."""
         raise WarehouseRefusal(
             PARTIAL_BUILD_UNSUPPORTED,
-            field="args.select",
+            field="warehouse.type",
             value=getattr(self, "type", None),
-            rule="This warehouse serves only marts the run itself built, so a "
-            "run builds the whole project.",
-            suggestion="Run the chain without select or exclude.",
+            rule="No saved record starts a build of its own on this warehouse, because "
+            "each one would be billed.",
+            suggestion="Run the chain, or wait for the next one: it serves the save.",
         )
 
     @abstractmethod

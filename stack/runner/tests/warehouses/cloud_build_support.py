@@ -42,6 +42,8 @@ from runner_support import GIT_SHA, REPOSITORY, write_project
 from warehouses_support import served_path
 
 from metrics_book.project import Project, WarehouseConfig, load_project
+from metrics_book_runner.artifacts import LATEST_BUILD
+from metrics_book_runner.baseline import CUT_OFF_BUILDS, UNKNOWN_BUILD
 from metrics_book_runner.catalog import dbt as catalog_dbt
 from metrics_book_runner.context import JobContext, secret_values
 from metrics_book_runner.jobs import publish, transform
@@ -384,14 +386,29 @@ class Ledger:
             detail, id = parameters
             self.steps[id - 1]["detail"].update(detail.obj)
             return []
+        saved = [
+            (step["id"], step["run_id"])
+            for step in self.steps
+            if step["name"] == "dbt build" and "artifact_sha256" in step["detail"]
+        ]
         if sql == " ".join(SAME_COMMIT.split()):
-            built = [
-                step["run_id"]
-                for step in self.steps
-                if step["name"] == "dbt build" and "artifact_sha256" in step["detail"]
-            ]
-            built = [run for run in built if (self.shas.get(run),) == parameters]
+            built = [run for _, run in saved if (self.shas.get(run),) == parameters]
             return [(built[-1],)] if built else []
+        if sql == LATEST_BUILD:
+            return saved[-1:]
+        if sql == UNKNOWN_BUILD:
+            # Every build here has a select step.
+            return [(False,)]
+        if sql == CUT_OFF_BUILDS:
+            return [
+                (step["detail"]["building"],)
+                for step in self.steps
+                if step["name"] == "dbt select"
+                and step["id"] > parameters["latest"]
+                and "building" in step["detail"]
+            ]
+        if sql.startswith("select exists (select from run_step s join run r"):
+            return [(any(step["kind"] == "dbt_build" for step in self.steps),)]
         if sql.startswith("select s.id, s.status, r.git_sha, r.status"):
             step = self.of(parameters[0], "dbt build")
             digest = step and step["detail"].get("artifact_sha256")
@@ -410,6 +427,10 @@ class Ledger:
                 if step
                 else []
             )
+        if sql.startswith("select r.git_sha, s.detail ? 'selection'"):
+            step = self.of(parameters[0], "dbt build")
+            assert step is not None
+            return [(self.shas[parameters[0]], "selection" in step["detail"])]
         if sql.startswith("select status from run_step where run_id = %s and name"):
             step = self.of(*parameters)
             return [(step["status"],)] if step else []
@@ -438,7 +459,6 @@ class Ledger:
             "alert_check_enqueue",
             # What artifacts.retain keeps beside the published runs' bundles.
             "select detail->>'run_id' from run_step where kind = 'rollback'",
-            "select s.id, r.id::text from run_step s join run r",
             "select r.id::text from run r join run_step s",
         )
         assert any(known in sql for known in unanswered), sql
@@ -508,6 +528,11 @@ class Shop:
         )
         self.monkeypatch.setenv("PROJECT_ROOT", str(root))
         return load_project(root)
+
+    def add(self, model: str, config: str, sql: str) -> None:
+        path = self.project.root / f"transform/models/{model}.sql"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"{{{{ config(materialized='{config}') }}}}\n{sql}\n")
 
     def edit(self, model: str, old: str, new: str) -> None:
         path = self.project.root / "transform/models" / model
@@ -617,6 +642,43 @@ class Shop:
     def visits_read(self, context: JobContext) -> dict[str, Any]:
         """What the run's copy step says that it read of the mart of visits."""
         return dict(self.step(context, "marts_copy")["detail"]["marts"]["fct_visits"])
+
+    def served_marts(self) -> dict[str, list[tuple[Any, ...]]]:
+        """Every served mart, row by row."""
+        run = self.warehouse.current_run()
+        assert run is not None
+        with duckdb.connect(
+            str(served_path(self.warehouse.serve)), read_only=True
+        ) as connection:
+            return {
+                mart: sorted(
+                    connection.sql(f"select * from marts.{mart}").fetchall(), key=repr
+                )
+                for mart in self.warehouse.serve.served_marts(run)
+            }
+
+    def cloud_marts(self, run_id: str) -> dict[str, list[tuple[Any, ...]]]:
+        """Every mart in the run's own dataset, row by row."""
+        dataset = run_schema(run_id)
+        return {
+            mart: sorted(
+                (
+                    tuple(row.values())
+                    for row in read_table(
+                        self.cloud.folder / dataset / f"{mart}.arrow"
+                    ).to_pylist()
+                ),
+                key=repr,
+            )
+            for mart in self.cloud.table_names(dataset)
+        }
+
+    def copied_marts(self, context: JobContext) -> set[str]:
+        """The marts the run's copy asked BigQuery for."""
+        if "marts_copy" not in self.step_names(context):
+            return set()
+        saw = json.loads((self.cloud.folder / "saw.json").read_text())
+        return {query["mart"] for query in saw["queries"]}
 
     def served(self, mart: str = "fct_orders") -> list[Any]:
         """The served mart's rows, as anfra reads them."""

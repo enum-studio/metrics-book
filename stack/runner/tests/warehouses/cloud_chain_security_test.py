@@ -123,6 +123,48 @@ def test_a_missing_served_table_stops_a_chain_before_it_loads(
     assert whole.status == "passed", whole.error
 
 
+TAGS = """
+pii:
+  label: PII
+  summary: Personal values.
+  applies_when: A column holds them.
+  examples: [example]
+  mask: deny
+  aggregates: deny
+"""
+
+
+def test_a_mart_left_out_keeps_the_tags_of_its_last_build(
+    shop: Shop, ledger: records.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its rows are in another dataset than the one that build wrote."""
+    (shop.project.root / "access").mkdir(exist_ok=True)
+    (shop.project.root / "access/policy_tags.yml").write_text(TAGS)
+    schema = shop.project.root / "transform/models/schema.yml"
+    plain = schema.read_text()
+    column = "{name: customer, data_type: string"
+    assert plain.count(column) == 2
+
+    def tags(**arguments: object) -> dict[str, list[str]]:
+        outcome = chain(shop, **arguments)
+        assert outcome.status == "passed", outcome.error
+        rows = ledger.execute(
+            "select node_id, tags from policy_tag_lineage_flag where run_id = %s",
+            (outcome.run_id,),
+        ).fetchall()
+        return {str(id): list(tags) for id, tags in rows}
+
+    schema.write_text(plain.replace(column, column + ", meta: {policy_tags: [pii]}"))
+    assert tags() == {}
+    # No file names the tag any more, and the mart's rows are what they were.
+    schema.write_text(plain)
+    monkeypatch.setenv("GIT_SHA", "f" * 40)
+    left_out = "dbt_column:dim_customers.customer"
+    for _ in range(2):
+        assert tags(select="fct_orders")[left_out] == ["pii"]
+    assert left_out not in tags(select="dim_customers")
+
+
 def test_the_worker_asks_for_no_run_of_one_record_type(shop: Shop) -> None:
-    """Each save would start a billed build of everything."""
+    """Each save would start a billed build."""
     assert not records_refresh.builds_part(shop.fresh())

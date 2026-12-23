@@ -38,7 +38,6 @@ from metrics_book_runner.jobs import (
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
-from metrics_book_runner.warehouses.pruning import PruningWarehouse
 
 STG_ORDERS = "model.runner_fixture.stg_orders"
 FCT_ORDERS = "model.runner_fixture.fct_orders"
@@ -296,37 +295,6 @@ def test_a_refusal_with_a_long_list_names_the_selector_that_holds_all_of_it() ->
 
     assert advice(views[:10]).endswith(" stg_08 stg_09.")
     assert advice(views).endswith("add to select: state:modified+.")
-
-
-@pytest.fixture
-def whole_builds_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A warehouse that refuses to build part of a project, as the cloud build
-    halves do."""
-    monkeypatch.setattr(
-        DuckdbWarehouse, "refuse_partial_build", PruningWarehouse.refuse_partial_build
-    )
-
-
-@pytest.mark.usefixtures("whole_builds_only")
-@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
-def test_a_warehouse_that_takes_no_partial_build_saves_nothing_to_compare_with(
-    runs: Runs,
-) -> None:
-    context = transformed(runs, {})
-    assert "baseline" not in json.loads(bundle_of(context.run_id).read_text())
-
-
-@pytest.mark.usefixtures("whole_builds_only")
-@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
-def test_a_warehouse_that_cannot_keep_skipped_marts_refuses_a_selection_first(
-    runs: Runs,
-) -> None:
-    context = runs.start("transform")
-    context.args = {"select": "stg_orders"}
-    with pytest.raises(WarehouseRefusal) as refused:
-        transform.run(context)
-    assert refused.value.code == "partial_build_unsupported"
-    assert steps(context.run_id) == []
 
 
 @pytest.mark.usefixtures("built_runs")

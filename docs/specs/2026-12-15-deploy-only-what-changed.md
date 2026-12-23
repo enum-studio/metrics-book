@@ -201,6 +201,7 @@ leaves the old rows of an incremental model readable until a chain with `full_re
 
 ## When this stops being right
 
-- A warehouse other than DuckDB gets partial builds. Its marts are then not restored
-  before a build, so they follow the rule for other nodes.
+- A warehouse gets partial builds whose marts are not restored before a build. They then
+  follow the rule for other nodes. BigQuery's are: each run starts from copies of the
+  served run's marts (`2026-12-23-build-in-cloud-serve-duckdb.md`, D10).
 - dbt compares `vars` itself, or keeps per-node state of its own.

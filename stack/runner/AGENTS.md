@@ -119,7 +119,11 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   (`warehouses/changed_partitions.py`, D5 of
   `docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md`). That module decides and
   reads nothing, and in doubt it says whole: a missed partition serves a wrong
-  number without an error. Only `marts_copy` holds the credential.
+  number without an error. Only `marts_copy` holds the credential. A build of part of
+  the project copies every served mart it leaves out into the run's dataset, and only
+  the marts it built into the lake. It refuses to leave out a view, or anything else
+  that keeps SQL, that reads a mart: its SQL names an older run's dataset. No run may
+  have a materialized view of a mart, whose SQL dbt never replaces.
 - **A pipeline with `store: lake` loads into the raw lake**
   (`warehouses/raw_lake*.py`, `docs/specs/2026-12-18-raw-lake.md`), a second
   DuckLake beside the build file that no build restores or publishes. The load

@@ -129,8 +129,8 @@ def publish_built(
             empty=empty,
             manifest=manifest,
             export_models=frozenset(sync.model for sync in context.project.syncs),
-            # Named only when set: only duckdb, which builds part of a project,
-            # is asked for either.
+            # Named only when set: only a records_refresh sets one, and it runs on
+            # duckdb alone.
             **({"tables_later": True} if tables_later else {}),
             **({"replace_served": True} if replace_served else {}),
         )

@@ -38,7 +38,7 @@ HALVES = {
         dlt_destination dlt_read_destination source_tables dbt_target
         dbt_catalog_target dbt_environment explain_model orphaned_keys plan_prune
         apply_prune dlt_lake_destination refuse_unsafe_raw_lake refuse_moved_raw
-        refuse_unsafe_build_file refuse_partial_build read_model_previews
+        refuse_unsafe_build_file refuse_build_per_save read_model_previews
         defined_functions profile_model benchmark_environment benchmark_size_bytes""",
     "serve": """publish rollback rollback_target current_run prepare_serving
         create_unpublished_views serving_catalog_missing read_published explain
@@ -490,9 +490,10 @@ def test_a_contract_type_the_lake_cannot_hold_is_refused(
 
 def test_what_a_cloud_build_cannot_do_yet(shop: Shop) -> None:
     warehouse = shop.warehouse
-    with pytest.raises(WarehouseRefusal) as part:
-        warehouse.refuse_partial_build()
-    assert part.value.code == PARTIAL_BUILD_UNSUPPORTED
+    with pytest.raises(WarehouseRefusal) as per_save:
+        warehouse.refuse_build_per_save()
+    assert per_save.value.code == PARTIAL_BUILD_UNSUPPORTED
+    assert "billed" in str(per_save.value)
     with pytest.raises(WarehouseRefusal):
         warehouse.refuse_unsafe_raw_lake()
     assert warehouse.read_model_previews({}) == {}
