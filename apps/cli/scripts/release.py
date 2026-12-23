@@ -55,23 +55,22 @@ WHOLE_STACK = {"stack/e2e", "stack/tests"}
 # guard the rest (database roles, Cerbos settings, the shared test setup).
 OWN_STACK_AREAS = {"runner", "monitoring", "e2e", "tests"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-# Test sources only: a Vitest snapshot sits beside them under the same stem.
 # The names pytest collects by default: they give the areas to ask it about, and
 # the files it left out.
 PYTEST_PATHSPECS = ("*_test.py", "*/test_*.py")
 TEST_DEFINITION = re.compile(r"^ *(async )?def test_", re.MULTILINE)
+# Test sources only: a Vitest snapshot sits beside them under the same stem.
 SECURITY_PATHSPECS = tuple(f"*_security_test*.{end}" for end in ("py", "ts", "tsx"))
 # The files a version bump rewrites (prepare and its commands).
 BUMPED = ("uv.lock", "apps/api/openapi.json")
 BUMPED_NAMES = ("jobs_constraints.txt",)
 OUTCOME = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
-PYTEST_ID = r"(\S+_security_test\S*?\.py)::(.+?)"
+# Any Python file: the list of files a count asks about decides which it reads.
+PYTEST_ID = r"(\S+?\.py)::(.+?)"
 # A result line under xdist, without it, and in the short summary.
 XDIST_LINE = re.compile(rf"^\[gw\d+\]\s+(?:\[\s*\d+%\]\s+)?{OUTCOME} {PYTEST_ID}\s*$")
 PLAIN_LINE = re.compile(rf"^{PYTEST_ID} {OUTCOME}(?:\s+\(.*\))?(?:\s+\[\s*\d+%\])?\s*$")
-BROKEN_LINE = re.compile(
-    r"^(?:FAILED|ERROR|SKIPPED \[\d+\]) (\S+_security_test\S*?\.py)(?::|\s|$)"
-)
+BROKEN_LINE = re.compile(r"^(?:FAILED|ERROR|SKIPPED \[\d+\]) (\S+?\.py)(?::|\s|$)")
 # The xdist group pytest appends to a test id; a parameter's own "@" ends in "]".
 GROUP = re.compile(r"@[\w.\-]+$")
 VITEST_FILE = r"(\S+_security_test\S*?\.tsx?)"
@@ -484,7 +483,7 @@ def security_files_of(files: Iterable[str], areas: set[str] | None) -> set[str]:
 
 
 class Outcomes:
-    """What result logs say of each security test file."""
+    """What result logs say of each test file listed."""
 
     def __init__(self, files: list[str]):
         self.files = files
@@ -498,7 +497,7 @@ class Outcomes:
         return found[0] if len(found) == 1 else None
 
     def read(self, log: str) -> int:
-        """Take in one log and count its lines about a security file."""
+        """Take in one log and count its lines about a listed file."""
         count = 0
         for line in ANSI.sub("", log).splitlines():
             name, outcome, test = None, "FAILED", None

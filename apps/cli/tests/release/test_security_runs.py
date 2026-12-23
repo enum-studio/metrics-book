@@ -167,8 +167,15 @@ def test_a_run_of_another_commit_does_not_count(tmp_path):
     ]
 
 
-def test_a_log_that_names_no_security_test_is_reported(tmp_path):
-    folder = proof(tmp_path / "one", ["2 checks: 2 passed"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "2 checks: 2 passed",
+        "[gw0] [ 50%] PASSED stack/runner/tests/test_lock.py::test_a ",
+    ],
+)
+def test_a_log_that_names_no_security_test_is_reported(tmp_path, line):
+    folder = proof(tmp_path / "one", [line])
     value = refused(Git(RUNNER_CHANGE), [folder])
     assert value["ignored_results"][0]["reason"] == "its log names no security test"
 
