@@ -50,6 +50,16 @@ const sharedText = () => {
   return (own ?? localStorage.getItem(SHARED_FILTERS_KEY)) || null;
 };
 
+/** The digest a record holds of those filters (`sharedNow`, pages/early-read.ts). */
+const sharedNow = () => {
+  const text = sharedText();
+  if (text === null) return null;
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < text.length; at++)
+    hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193);
+  return hash >>> 0;
+};
+
 /** The page the address names, or undefined where no read URL can. */
 function openPath(): string | undefined {
   const path = decodeURIComponent(location.pathname.slice(PAGES.length));
@@ -109,7 +119,7 @@ function replay(path: string): boolean {
     typeof body !== "string" ||
     typeof at !== "number" ||
     Date.now() - at > EARLY_READ_FOR_MS ||
-    shared !== sharedText()
+    shared !== sharedNow()
   )
     return false;
   // A kept answer is drawn without a read, or asked again once it is checked.

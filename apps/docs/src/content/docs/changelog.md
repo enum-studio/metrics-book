@@ -7,7 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Changed**
+
+- An HTML app's script reads only the datasets its own queries and filters name, as a `custom` block reads only those it lists. An app that passes `mb build` names them all, so nothing changes for it.
+- What a browser keeps to open a page faster holds a short number in place of the filters set on other pages, never their text.
 
 ## 0.5.35 (2026-12-23)
 

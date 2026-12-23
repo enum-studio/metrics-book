@@ -5,8 +5,8 @@ import { sharedText } from "./shared-filters";
 /**
  * A page's read can start from the HTML, before this app's script arrives
  * (`src/boot.ts`). Each read the open page sends is recorded here by its
- * address, with its body and the shared filters its tab held when the
- * body was built. On a later load of the same address, with the same shared
+ * address, with its body and a digest of the shared filters its tab held when
+ * the body was built. On a later load of the same address, with the same shared
  * filters and no kept answer, the boot script sends that body again at once,
  * to the read URL it builds from the address itself, and the page takes the
  * response only when it asks for the same read.
@@ -14,6 +14,7 @@ import { sharedText } from "./shared-filters";
  * A read is recorded only when every filter in its body is in its address, so
  * the body is the address's own and never carries a person's stored shared
  * values: whoever opens the address next, on this browser, could have sent it.
+ * The digest only tells whether those values changed; their text is not kept.
  */
 export const EARLY_READS_KEY = "mb-early-reads";
 /** Where the boot script leaves the read it started. */
@@ -71,8 +72,28 @@ const localStore = (): Storage | undefined => {
   }
 };
 
-/** The shared filters this tab holds now, to be recorded with a body built now. */
-export const sharedNow = () => sharedText();
+/** FNV-1a, 32 bits: the boot script works it out the same way, without waiting. */
+const digest = (text: string) => {
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < text.length; at++)
+    hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193);
+  return hash >>> 0;
+};
+
+/**
+ * A digest of the shared filters this tab holds now, null for none, to be
+ * recorded with a body built now.
+ */
+export const sharedNow = () => {
+  const text = sharedText();
+  return text === null ? null : digest(text);
+};
+
+/** Whether a record holds the filters' own text, as records did before the digest. */
+const holdsText = (record: unknown) =>
+  typeof record === "object" &&
+  record !== null &&
+  typeof Reflect.get(record, "shared") === "string";
 
 /** Set once the tab leaves its account: nothing is recorded after that. */
 let forgotten = false;
@@ -83,8 +104,8 @@ export function recordEarlyRead(
     path: string;
     body: string;
     filters: FilterSearch;
-    /** The shared filters when the body was built (`sharedNow`). */
-    shared: string | null;
+    /** The digest of the shared filters when the body was built (`sharedNow`). */
+    shared: number | null;
   },
   storage: Storage | undefined = localStore(),
   where: Pick<Location, "pathname" | "search"> = location,
@@ -112,7 +133,7 @@ export function recordEarlyRead(
     const earlier: [string, unknown][] =
       typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
         ? Object.entries(parsed as Record<string, unknown>).filter(
-            ([each]) => each !== key,
+            ([each, record]) => each !== key && !holdsText(record),
           )
         : [];
     const records = Object.fromEntries(
