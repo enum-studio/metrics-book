@@ -102,6 +102,55 @@ it("says which question refused, and with which sentence", async () => {
   );
 });
 
+it("asks an app's permission of a person, and never of a service account", async () => {
+  const approve: CatalogAction = {
+    name: "approve_order",
+    label: "Approve order",
+    roles: [],
+    fields: [],
+    target: {
+      app: "purchasing",
+      operation: "approve_order",
+      label: "Purchasing",
+      object: "purchase_order",
+      permission: "edit_orders",
+      roles: ["buyer"],
+      sensitive: false,
+      digest: "a".repeat(64),
+    },
+  };
+  const { person } = made();
+  const asked = made({
+    action: approve,
+    datasets: [],
+    fields: {},
+    row: {},
+    so_far: {},
+  });
+  const questions: unknown[] = [];
+  const holds: Authorizer = {
+    hasAdminPermission: () => Promise.resolve(false),
+    authorize: (_who, what, resources) => {
+      questions.push([what, resources.map(({ kind, id }) => [kind, id])]);
+      return Promise.resolve(resources.map(() => true));
+    },
+  };
+  expect(await decideCase(asked, holds)).toEqual({ id: "1", allowed: true });
+  expect(questions).toEqual([
+    [
+      { action: ["run"], app_permission: ["hold"], dataset: ["query"] },
+      [["app_permission", "purchasing.edit_orders"]],
+    ],
+  ]);
+  const account = { ...person, kind: "service_account" as const };
+  expect(await decideCase({ ...asked, person: account }, holds)).toMatchObject({
+    allowed: false,
+    by: "role",
+    reason: "run_not_allowed",
+  });
+  expect(questions).toHaveLength(1);
+});
+
 it("is no answer where Cerbos gives none, and takes no key it does not know", async () => {
   const silent: Authorizer = {
     hasAdminPermission: () => Promise.resolve(false),

@@ -1237,6 +1237,24 @@ const totalSpan = {
       /^(?:(?:[1-9][0-9]?|[1-6][0-9]{2}|7[0-3][0-9]|74[0-4])h|(?:[1-9]|[12][0-9]|3[01])d)$/u,
     ),
 };
+/** A record, an operation of a connection, or a handler on up to four of them. */
+const ownTargets = [
+  ...action.shape.target.options,
+  z.strictObject({ connection: name, handler: snakeName }),
+  z.strictObject({
+    connections: z.array(name).min(1).max(4),
+    handler: snakeName,
+  }),
+] as const;
+/** What a reader is told of an app's operation. */
+const offeredAppTarget = z.object({
+  app: name,
+  operation: name,
+  /** What the app calls the thing its key names, such as purchase_order. */
+  object: name,
+  /** The permission that says who may run it. */
+  permission: name,
+});
 /**
  * An action as mb build writes it. An absent key means what an action did before
  * it had a kind: it updates the row it starts from, calls the operation in
@@ -1248,7 +1266,7 @@ export const declaredAction = action.extend({
    * signed-in person and no service account (`closedTo` in authorize.ts), so a
    * role somebody named `everyone` is another thing.
    */
-  roles: z.union([z.literal(EVERYONE), action.shape.roles]),
+  roles: z.union([z.literal(EVERYONE), z.array(name)]),
   /** Absent for a create or a read about something the warehouse does not hold. */
   entity: name.optional(),
   fields: z.array(
@@ -1307,11 +1325,19 @@ export const declaredAction = action.extend({
     .min(1)
     .optional(),
   target: z.union([
-    ...action.shape.target.options,
-    z.strictObject({ connection: name, handler: snakeName }),
+    ...ownTargets,
+    /**
+     * An operation of an app. The action's own `roles` is empty: Cerbos is asked
+     * about the permission, with what the app's file says of it (action-runs.ts).
+     */
     z.strictObject({
-      connections: z.array(name).min(1).max(4),
-      handler: snakeName,
+      ...offeredAppTarget.shape,
+      /** The app's label, for a sentence about a send. */
+      label: name,
+      roles: z.array(name),
+      sensitive: z.boolean(),
+      /** What a queued send is bound to: any change of it in git sends nothing. */
+      digest: z.string().regex(/^[a-f0-9]{64}$/u),
     }),
   ]),
   /** What a run of the handler may take, written out by the build. */
@@ -1351,8 +1377,10 @@ export const offeredAction = declaredAction
     result: true,
   })
   .extend({
-    /** The `label` of each connection it goes to that has one, by its name. */
+    /** The `label` of each connection or app it goes to that has one, by its name. */
     services: z.record(z.string(), z.string()).optional(),
+    // Without who holds the permission and what only the sender reads.
+    target: z.union([...ownTargets, offeredAppTarget]),
   });
 
 const catalog = z
@@ -1372,9 +1400,30 @@ const catalog = z
       // Refused, so the api does not start: one left out would go unnoticed.
       declaredAction
         .refine(
-          ({ entity, does }) =>
-            entity !== undefined || does === "create" || does === "read",
-          "An action names its entity, unless it creates or reads",
+          ({ entity, does, target }) =>
+            entity !== undefined ||
+            does === "create" ||
+            does === "read" ||
+            "app" in target,
+          "An action names its entity, unless it creates or reads or is an app's",
+        )
+        // Else a second word would say who may run it, or nobody's would.
+        .refine(
+          ({ roles, target }) => (roles.length === 0) === "app" in target,
+          "An action names its roles, unless a permission of an app says who",
+        )
+        .refine(
+          (each) =>
+            !("app" in each.target) ||
+            (each.entity === undefined &&
+              each.does === undefined &&
+              each.starts_from === undefined &&
+              each.uses === undefined &&
+              each.result === undefined &&
+              each.limits === undefined &&
+              each.handler_digest === undefined &&
+              (each.decide_on?.row ?? []).length === 0),
+          "An action on an app's operation has a key and fields, and nothing else",
         )
         .refine(
           ({ roles, policy, target }) =>
@@ -1463,6 +1512,26 @@ const catalog = z
     for (const message of familyProblems(value.pages, value.shell))
       context.addIssue({ code: "custom", path: ["pages"], message });
     const apps = new Map((value.apps ?? []).map((app) => [app.name, app]));
+    for (const { name: named, target } of value.actions) {
+      if (!("app" in target)) continue;
+      // The permission is the app's word. What the action carries of it is a copy.
+      const app = apps.get(target.app);
+      const operation = app?.operations?.[target.operation];
+      const permission = app?.permissions[target.permission];
+      if (
+        operation?.permission !== target.permission ||
+        operation.object !== target.object ||
+        app?.label !== target.label ||
+        permission?.writes !== true ||
+        (permission.sensitive === true) !== target.sensitive ||
+        permission.roles.join("\0") !== target.roles.join("\0")
+      )
+        context.addIssue({
+          code: "custom",
+          path: ["actions"],
+          message: `action ${named} names an operation or a permission that its app's file does not have so`,
+        });
+    }
     for (const { name: group, pages } of value.shell.groups)
       for (const entry of pages) {
         if (isServed(entry)) continue;
@@ -1706,15 +1775,24 @@ export const actionResource = (action: CatalogAction): AccessResource => ({
   attr: {
     name: action.name,
     roles: action.roles === EVERYONE ? EVERYONE : [...action.roles],
-    target_kind: "records" in action.target ? "records" : "connection",
+    target_kind:
+      "app" in action.target
+        ? "app"
+        : "records" in action.target
+          ? "records"
+          : "connection",
   },
 });
 
-/** The roles an action names. `everyone` is none: it says who may ask its policy. */
+/**
+ * The roles that open an action: those it names, or those that hold the permission of
+ * an app's operation. `everyone` is none: it says who may ask its policy.
+ */
 export const rolesNamed = ({
   roles,
-}: Pick<CatalogAction, "roles">): readonly string[] =>
-  roles === EVERYONE ? [] : roles;
+  target,
+}: Pick<CatalogAction, "roles" | "target">): readonly string[] =>
+  "app" in target ? target.roles : roles === EVERYONE ? [] : roles;
 
 export const recordTypeResource = (
   type:

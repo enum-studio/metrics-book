@@ -16,7 +16,7 @@ import type { DatasetCatalog } from "./query.js";
 import { matchedOwnerRoles, writeRecordTypeResource } from "./record-store.js";
 import { SECRET_SECTION } from "./secrets.js";
 import { withoutLabelTags } from "../access/labels.js";
-import { authorizeInChunks } from "./visibility.js";
+import { authorizeInChunks, mayRunEach } from "./visibility.js";
 
 /** Most roles one answer describes, and how many are asked about at a time. */
 export const ROLE_LIMIT = 100;
@@ -230,7 +230,6 @@ export function createAccessRoles(deps: {
   const { pool, authorizer, pages, reports } = deps;
   const pageResource = pageResourceOf(pages);
   const teams = declaredTeams(pages);
-  const actionResources = pages.actions.map(actionResource);
   const recordResources = pages.record_types.map(({ name }) =>
     writeRecordTypeResource(pages, name),
   );
@@ -461,7 +460,7 @@ export function createAccessRoles(deps: {
     ] = await Promise.all([
       allowed(ADMIN_ACTIONS, { kind: "admin", id: "access", attr: {} }),
       allowed(OPS_ACTIONS, { kind: "ops", id: "stack", attr: {} }),
-      authorizeInChunks(authorizer, principal, "run", actionResources),
+      mayRunEach(authorizer, principal, pages.actions),
       authorizeInChunks(authorizer, principal, "write", recordResources),
       (async () => {
         const sets: string[] = [];

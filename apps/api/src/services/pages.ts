@@ -15,7 +15,6 @@ import type { Pool } from "pg";
 import type { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
-  actionResource,
   pageResourcesOf,
   recordTypeResource,
   catalogUi,
@@ -82,6 +81,7 @@ import {
   openPages,
   queryableEntities,
   visibleDatasets,
+  mayRunEach,
 } from "./visibility.js";
 
 /** One entry of a shell group: a page the reader may view, or the goals app. */
@@ -186,7 +186,7 @@ export type PageAnswer = Omit<
   live_unchecked?: LiveColumns["live_unchecked"];
   header?: ReaderHeader;
   family: PageFamily | null;
-  actions: PageCatalog["actions"];
+  actions: z.output<typeof offeredAction>[];
   record_types: Pick<
     PageCatalog["record_types"][number],
     "name" | "entity" | "key" | "fields" | "attach" | "labels"
@@ -1008,12 +1008,7 @@ export function createPageService({
     );
     if (sending.length > 0 && (await mayReadEveryones(authorizer, principal)))
       return "everyone";
-    const may = await authorizeInChunks(
-      authorizer,
-      principal,
-      "run",
-      sending.map(actionResource),
-    );
+    const may = await mayRunEach(authorizer, principal, sending);
     if (may.includes(true)) return "own";
     const { rows } = await pool
       .query<{ sent: boolean }>(
@@ -1068,6 +1063,14 @@ export function createPageService({
         // The pages an app may open for this person, no other one named.
         const linked = await mayOpen(principal)(
           opened.flatMap(({ app }) => app.links ?? []),
+        );
+        const asked = new Set(opened.flatMap(({ app }) => app.actions ?? []));
+        const offered = pages.actions.filter(({ name }) => asked.has(name));
+        const may = await mayRunEach(authorizer, principal, offered);
+        const runnable = new Map(
+          offered.flatMap((action, index) =>
+            may[index] === true ? [[action.name, action] as const] : [],
+          ),
         );
         const datasets = new Set(
           await visibleDatasets(authorizer, catalog, principal),
@@ -1265,7 +1268,9 @@ export function createPageService({
             csv,
             ui,
             ...(opened.length > 0 && {
-              apps: opened.map((each) => shellApp(each, principal, linked)),
+              apps: opened.map((each) =>
+                shellApp(each, principal, linked, runnable),
+              ),
             }),
             ...(chosen !== undefined && { parts: chosen }),
             ...(sends && { sends: true as const }),
@@ -1477,7 +1482,6 @@ export function createPageService({
           const pageIndependent = async () => {
             // Built before any question starts: an entry that cannot become
             // a resource refuses the lot, with nothing left running.
-            const actions = pages.actions.map(actionResource);
             const types = pages.record_types.map((type) =>
               recordTypeResource(type),
             );
@@ -1486,7 +1490,7 @@ export function createPageService({
               queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
-              authorizeInChunks(authorizer, principal, "run", actions),
+              mayRunEach(authorizer, principal, pages.actions),
               authorizeInChunks(authorizer, principal, "read", types),
               Promise.allSettled(
                 [...entities].map(async (entity) => ({

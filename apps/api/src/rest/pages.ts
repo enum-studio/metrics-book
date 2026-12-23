@@ -110,8 +110,9 @@ const shellProjectApp = z.object({
   reads: z.array(z.string()),
   /** Every permission of the app, by name, in words. */
   labels: z.record(z.string(), z.string()),
-  /** The actions, record types and addresses the app's file lists, and those of its pages this person may open. */
-  actions: z.array(z.string()),
+  /** The actions the app's file lists that this person may run now, in the file's order. */
+  actions: z.array(z.object({ name: z.string(), label: z.string() })),
+  /** The record types and addresses the app's file lists, and those of its pages this person may open. */
   records: z.array(z.string()),
   pages: z.array(z.string()),
   opens: z.record(
