@@ -301,8 +301,10 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   person's reading (`services/action-rights.ts`) ask Cerbos too, and no file says what a rule
   means in words. A role has no assigned values, so the plan is asked with stand-ins whose
   values are turned back into names, and then checked against everyone who holds the role, since
-  a rule that names one value does not show for a stand-in. That is a question for each holder
-  and policy, at most 500, on a page an administrator opens now and then. This stops being right
+  a rule that names one value does not show for a stand-in. That is a few questions for each holder
+  and policy, for at most 500 holders of a role and about 2,000 questions a table, on a page an
+  administrator opens now and then. A role that nobody holds cannot be checked, so its line says
+  that more rules apply. This stops being right
   when Cerbos says which attributes a policy reads, or when a role is held by so many that the
   check says little.
 - **A number has a unit, and the row may say it.** The unit of each number the policy

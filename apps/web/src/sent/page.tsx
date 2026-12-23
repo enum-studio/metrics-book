@@ -24,6 +24,13 @@ type Sent =
 
 const waits = (sent: Sent) => ["pending", "sending"].includes(sent.status);
 
+/** How often a list with a send that waits asks again, and after a failure. */
+const WAITING_MS = 15_000;
+const FAILED_MS = 60_000;
+
+const refused = (error: Error | null) =>
+  error instanceof ApiError && (error.status === 403 || error.status === 401);
+
 export const sentListQuery = (everyone: boolean) =>
   infiniteQueryOptions({
     queryKey: ["sent", everyone ? "everyone" : "mine"],
@@ -43,12 +50,18 @@ export const sentListQuery = (everyone: boolean) =>
     // missing line would read as not sent.
     staleTime: 0,
     gcTime: 0,
-    // A send that waits ends within minutes, and its line says so by itself.
-    refetchInterval: (query) =>
-      query.state.error === null &&
-      query.state.data?.pages.some((page) => page.sends.some(waits)) === true
-        ? 5000
-        : false,
+    // A send that waits ends within minutes, and its line says so by itself. Each
+    // page takes one of the 60 queries a minute that the person's own charts share,
+    // and asking again reads every page there is, so it does only with one of them.
+    // A failure slows it down and never ends it.
+    refetchInterval: ({ state: { data, error } }) =>
+      data?.pages.length !== 1 ||
+      !data.pages.some((page) => page.sends.some(waits)) ||
+      refused(error)
+        ? false
+        : error === null
+          ? WAITING_MS
+          : FAILED_MS,
   });
 
 const moment = (sent: Sent) =>
@@ -265,8 +278,7 @@ export default function SentPage() {
         </nav>
       )}
       <div className="mt-4">
-        {list.error instanceof ApiError &&
-        (list.error.status === 403 || list.error.status === 401) ? (
+        {list.error instanceof ApiError && refused(list.error) ? (
           <RefusalState error={list.error} />
         ) : list.error && sends.length === 0 ? (
           <ErrorState error={list.error} retry={refetch} />

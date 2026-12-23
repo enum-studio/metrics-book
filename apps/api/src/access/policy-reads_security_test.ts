@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createLogger } from "../log.js";
-import { decisionStoreAge, POLICY_READS_FILE } from "./policy-reads.js";
+import {
+  decisionStoreAge,
+  POLICY_READS_FILE,
+  policyReadsMore,
+} from "./policy-reads.js";
 
 // The api keeps a Cerbos answer across requests only while the image says
 // every policy reads nothing but the question (policy-reads.ts). Anything
@@ -64,4 +68,29 @@ it.each([
   expect(decisionStoreAge(root, logger)).toBe(0);
   expect(lines).toHaveLength(1);
   expect(String(lines[0]?.msg)).toContain(POLICY_READS_FILE);
+});
+
+it("names the action policies whose answer may be another a moment later", () => {
+  const more = (content: string | null, policy: string) =>
+    policyReadsMore(project(content).root, ["refund", "restock", undefined])(
+      policy,
+    );
+  const reading = (...files: string[]) =>
+    JSON.stringify({
+      version: 1,
+      reads: files.map((file) => ({ file, reason: "calls now()" })),
+    });
+  expect(more(reading(), "refund")).toBe(false);
+  const refund = reading("access/policies/actions/refund.yaml");
+  expect(more(refund, "refund")).toBe(true);
+  expect(more(refund, "restock")).toBe(false);
+  // What another file holds may be shared by every policy.
+  for (const file of [
+    "access/policies/common.yaml",
+    "access/policies/actions/common.yml",
+  ])
+    expect(more(reading(file), "refund"), file).toBe(true);
+  // Without the list nobody knows.
+  expect(more(null, "refund")).toBe(true);
+  expect(more("not json", "refund")).toBe(true);
 });

@@ -358,3 +358,31 @@ it("names no period where nothing was sent, since sends are never deleted", asyn
     "You have not sent anything",
   );
 });
+
+it("asks again while a send waits, seldom, and not for several pages", () => {
+  const every = sentListQuery(false).refetchInterval as unknown as (query: {
+    state: { data: unknown; error: Error | null };
+  }) => number | false;
+  const page = (status: Sent["status"]) => ({
+    sends: [sent("a", { status })],
+    next_cursor: null,
+  });
+  const after = (error: Error | null, ...pages: ReturnType<typeof page>[]) =>
+    every({ state: { data: { pages }, error } });
+  expect(after(null, page("sending"))).toBe(15_000);
+  expect(after(null, page("pending"))).toBe(15_000);
+  expect(after(null, page("done"))).toBe(false);
+  // Asking again would read each page, and each takes a query of the allowance.
+  expect(after(null, page("sending"), page("done"))).toBe(false);
+  expect(every({ state: { data: undefined, error: null } })).toBe(false);
+  // One failure does not end it, and a refusal does.
+  expect(
+    after(new ApiError(503, "unavailable", "Busy."), page("sending")),
+  ).toBe(60_000);
+  expect(
+    after(new ApiError(429, "rate_limited", "Wait."), page("sending")),
+  ).toBe(60_000);
+  expect(after(new ApiError(403, "forbidden", "No."), page("sending"))).toBe(
+    false,
+  );
+});

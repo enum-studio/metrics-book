@@ -26,6 +26,37 @@ const document = z
   })
   .strict();
 
+function readsOf(projectRoot: string) {
+  return document.parse(
+    JSON.parse(readFileSync(join(projectRoot, POLICY_READS_FILE), "utf8")),
+  ).reads;
+}
+
+const ACTION_FILE = /^access\/policies\/actions\/([^/]+)\.(?:ya?ml|json)$/iu;
+
+/**
+ * Whether what Cerbos says of an action's policy may be another answer a moment
+ * later. Cerbos works a clock out while it plans, so its plan does not show one.
+ * The file of another action's policy says nothing of this one; any other file
+ * may be shared, so it counts for all, and so does a list that cannot be read.
+ */
+export function policyReadsMore(
+  projectRoot: string,
+  policies: readonly (string | undefined)[],
+): (policy: string) => boolean {
+  let files: string[];
+  try {
+    files = readsOf(projectRoot).map(({ file }) => file);
+  } catch {
+    return () => true;
+  }
+  const own = files.map((file) => ACTION_FILE.exec(file)?.[1]);
+  const shared = own.some(
+    (name) => name === undefined || !policies.includes(name),
+  );
+  return (policy) => shared || own.includes(policy);
+}
+
 /**
  * The age the authorizer may keep an answer across requests: the default when
  * every policy reads only the question, and 0 (nothing kept) otherwise. One
@@ -37,9 +68,7 @@ export function decisionStoreAge(
 ): number | undefined {
   let reads: { file: string; reason: string }[];
   try {
-    reads = document.parse(
-      JSON.parse(readFileSync(join(projectRoot, POLICY_READS_FILE), "utf8")),
-    ).reads;
+    reads = readsOf(projectRoot);
   } catch {
     logger.warn(
       `answers are not kept across requests: ${POLICY_READS_FILE} is missing or not a policy reads file; rebuild the image with mb build`,

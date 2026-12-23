@@ -1,21 +1,22 @@
-import { randomUUID } from "node:crypto";
+import { randomInt } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { questionOf } from "../access/action-decide.js";
 import { type Door, openQuestion } from "../access/action-question.js";
-import type { Authorizer } from "../access/authorize.js";
+import type { Authorizer, Plan } from "../access/authorize.js";
 import { grantShape } from "../access/database-access.js";
 import {
+  actionResource,
   type CatalogAction,
   type PageCatalog,
   rolesNamed,
 } from "../access/page-catalog.js";
 import {
   isUpper,
-  NO_LIMIT,
+  mustCompare,
   type PlainLimit,
-  type PlanReading,
   readConditions,
+  sameAsAny,
   settled,
   tighter,
 } from "../access/plan-limits.js";
@@ -25,8 +26,13 @@ import {
   EVERYONE,
   type Principal,
 } from "../access/principal.js";
-import { type ActionDecision, startsFromRow } from "./action-decision.js";
-import { limitsOf, summedFields, unitIn } from "./action-limits-shown.js";
+import { createActionDecision, startsFromRow } from "./action-decision.js";
+import {
+  limitsOf,
+  pressAt,
+  summedFields,
+  unitIn,
+} from "./action-limits-shown.js";
 import { actionBinding } from "./action-send.js";
 import {
   againstOwn,
@@ -135,20 +141,64 @@ export const personActions = z
 
 /** Most holders of a role that are asked about; past it, more rules apply. */
 export const HOLDER_LIMIT = 500;
+/**
+ * About how many questions one table asks about real people, whatever it holds.
+ * Whoever is left then was not asked about, and the lines say that more rules apply.
+ */
+const HOLDER_QUESTIONS = 2_000;
 /** Half of the questions Cerbos takes at once, which every request shares. */
-const BATCH = 4;
+export const RIGHTS_ASKING = 4;
 /** How many reads wait while another runs. */
 export const RIGHTS_WAITING = 10;
+/** How long a finished table answers whoever asks next. */
+const KEPT_MS = 30_000;
 
+/** Runs at most so many at once; the rest wait their turn. */
+function atMost(max: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    if (running < max) running += 1;
+    else
+      await new Promise<void>((resolve) => {
+        waiting.push(resolve);
+      });
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next === undefined) running -= 1;
+      else next();
+    }
+  };
+}
+
+/** The authorizer, asked at most RIGHTS_ASKING questions at once. */
+function inTurns(authorizer: Authorizer): Authorizer {
+  const turn = atMost(RIGHTS_ASKING);
+  const { ask, plan, decide } = authorizer;
+  return {
+    ...authorizer,
+    authorize: (...asked) => turn(() => authorizer.authorize(...asked)),
+    ...(ask && { ask: (question) => turn(() => ask(question)) }),
+    ...(plan && { plan: (question) => turn(() => plan(question)) }),
+    ...(decide && { decide: (...asked) => turn(() => decide(...asked)) }),
+  };
+}
+
+function batchesOf<T>(items: readonly T[]): T[][] {
+  const batches: T[][] = [];
+  for (let start = 0; start < items.length; start += RIGHTS_ASKING)
+    batches.push(items.slice(start, start + RIGHTS_ASKING));
+  return batches;
+}
 async function inBatches<T, R>(
   items: readonly T[],
   work: (item: T) => Promise<R>,
 ): Promise<R[]> {
   const done: R[] = [];
-  for (let start = 0; start < items.length; start += BATCH)
-    done.push(
-      ...(await Promise.all(items.slice(start, start + BATCH).map(work))),
-    );
+  for (const batch of batchesOf(items))
+    done.push(...(await Promise.all(batch.map(work))));
   return done;
 }
 
@@ -192,38 +242,58 @@ function heldTo(condition: Condition, who: Who): string | undefined {
   return value === undefined ? undefined : literal(subject, op, value);
 }
 
+/** Somebody nobody is, and every text that is theirs alone. */
+type StandIn = Who & { email: string; marks: readonly string[] };
+
 /**
- * Two people nobody is, who were given something under every name: one the
- * least numbers, one the most. A condition that both meet as the same words is
- * the policy's; one that a number or a text of theirs changes reads differently.
+ * Two people nobody is, who were given something under every name. A condition
+ * that both meet as the same words is the policy's. So nothing that can be worked
+ * out from the one may equal what the other gives: their texts share no letter
+ * and no length, their lists differ in length, and where a number of the one is
+ * the larger of two, the other's is the smaller.
  */
 function standIns(
   names: ReadonlyMap<string, "number" | "texts">,
-  marker: string,
   role: string,
-): [Who, Who] {
-  const one = (which: string, number: (at: number) => number): Who => ({
-    id: `${marker}-${which}`,
-    email: `${marker}-${which}@example.invalid`,
-    roles: [role],
-    attributes: Object.fromEntries(
-      [...names].map(([name, kind], at) => [
-        name,
-        kind === "number"
-          ? number(at + 1)
-          : // Two, since a list of one may come back as its value.
-            [`${marker}-${which}-${name}-1`, `${marker}-${which}-${name}-2`],
-      ]),
-    ),
-  });
+): [least: StandIn, most: StandIn] {
+  const one = (
+    letters: string,
+    length: number,
+    listed: number,
+    number: (at: number) => number,
+  ): StandIn => {
+    const marks: string[] = [];
+    const text = () => {
+      const mark = Array.from({ length }, () =>
+        letters.charAt(randomInt(letters.length)),
+      ).join("");
+      marks.push(mark);
+      return mark;
+    };
+    return {
+      id: text(),
+      email: `${text()}@${text()}.${text()}`,
+      roles: [role],
+      attributes: Object.fromEntries(
+        [...names].map(([name, kind], at) => [
+          name,
+          kind === "number"
+            ? number(at + 1)
+            : // Never one, since a list of one may come back as its value.
+              Array.from({ length: listed }, text),
+        ]),
+      ),
+      marks,
+    };
+  };
   return [
-    one("least", (at) => at * 1.3e-7),
-    one("most", (at) => 7e14 + at * 3),
+    one("abcdefghijklm", 24, 2, (at) => at * 1.3e-7),
+    one("nopqrstuvwxyz", 31, 3, (at) => 7e14 - at * 3),
   ];
 }
 
 /** A condition of a stand-in, with their values turned back into names. */
-function named(limit: PlainLimit, who: Who, marker: string) {
+function named(limit: PlainLimit, who: StandIn) {
   const { value } = limit;
   const own = ([{ of: "email" }, { of: "id" }] as Own[])
     .concat(
@@ -239,7 +309,8 @@ function named(limit: PlainLimit, who: Who, marker: string) {
     });
   if (own !== undefined) return { ...limit, own };
   // A value worked out from theirs belongs to nobody, and no answer holds it.
-  return JSON.stringify(value).includes(marker) ? undefined : limit;
+  const text = JSON.stringify(value);
+  return who.marks.some((mark) => text.includes(mark)) ? undefined : limit;
 }
 
 /** What holds for every one who holds the role, and whether anything else does. */
@@ -312,10 +383,21 @@ export function createActionRights(deps: {
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   pages: Pick<PageCatalog, "actions" | "connections" | "record_types">;
-  /** The one a press and a person's own limits are decided with. */
-  decision: Pick<ActionDecision, "mayRun" | "mayAtMost">;
+  /** How long a finished table is kept. */
+  keptMs?: number;
+  holderQuestions?: number;
 }) {
-  const { pool, authorizer, catalog, pages, decision } = deps;
+  const { pool, catalog, pages } = deps;
+  const { keptMs = KEPT_MS, holderQuestions = HOLDER_QUESTIONS } = deps;
+  const authorizer = inTurns(deps.authorizer);
+  // What a press and a person's own limits are decided with. No row is named
+  // here, so it queries nothing.
+  const decision = createActionDecision({
+    pool,
+    authorizer,
+    catalog,
+    queries: undefined,
+  });
   const types = new Map(pages.record_types.map((type) => [type.name, type]));
   const typeOf = ({ target }: CatalogAction) =>
     "records" in target ? types.get(target.records) : undefined;
@@ -358,40 +440,86 @@ export function createActionRights(deps: {
       {},
       () => Promise.resolve(who.email),
     );
-  async function conditionsFor(
+  async function planFor(
     action: CatalogAction,
     policy: string,
     who: Who,
     door?: Door,
-  ): Promise<PlanReading> {
+  ): Promise<Plan> {
     // An authorizer that cannot be asked gives no basis to say anything.
     if (authorizer.plan === undefined)
       throw new Error("the authorizer takes no open question");
-    return readConditions(
-      await authorizer.plan(
-        openQuestion(await openFor(action, policy, who, door), false),
-      ),
-      summedFields(action),
+    return authorizer.plan(
+      openQuestion(await openFor(action, policy, who, door), false),
     );
   }
 
+  /** What is left to ask about real people, for one table. */
+  type Budget = { left: number };
+  /** The questions about the holders of one action's roles, each asked once. */
+  function holdersOf(action: CatalogAction, budget: Budget) {
+    const kept = new Map<string, Promise<unknown>>();
+    const once = <T>(key: string, work: () => Promise<T>): Promise<T> => {
+      const before = kept.get(key);
+      if (before !== undefined) return before as Promise<T>;
+      budget.left -= 1;
+      const asked = work();
+      kept.set(key, asked);
+      return asked;
+    };
+    const others = rolesNamed(action);
+    /** The holder with one of the action's roles, whose others have own lines. */
+    const alone = (holder: Who, role: string): Who => ({
+      ...holder,
+      roles:
+        action.roles === EVERYONE
+          ? holder.roles
+          : [role, ...holder.roles.filter((each) => !others.includes(each))],
+    });
+    const plan = (policy: string, holder: Who, role: string) =>
+      once(JSON.stringify([holder.id, role]), () =>
+        planFor(action, policy, alone(holder, role)),
+      );
+    return {
+      alone,
+      plan,
+      /** Whether the shared policy lets them run it, as the roles they hold. */
+      runs: (holder: Who) =>
+        once(JSON.stringify([holder.id]), async () => {
+          if (authorizer.decide === undefined)
+            throw new Error("the authorizer gives no decision");
+          const { allowed } = await authorizer.decide(
+            asPerson(holder),
+            "run",
+            actionResource(action),
+          );
+          return allowed;
+        }),
+      /** Whether several of the action's roles give together what each gives. */
+      async addsUp(policy: string, holder: Who): Promise<boolean> {
+        const held = others.filter((role) => holder.roles.includes(role));
+        if (held.length < 2) return true;
+        const [together, ...each] = await Promise.all([
+          once(JSON.stringify([holder.id, null]), () =>
+            planFor(action, policy, holder),
+          ),
+          ...held.map((role) => plan(policy, holder, role)),
+        ]);
+        return sameAsAny(together, each);
+      },
+    };
+  }
+  type Holders = ReturnType<typeof holdersOf>;
+
   /**
-   * What the action's policy says of a role. Two stand-ins who hold it alone are
-   * asked about, by every door, and what is the same for both is what the policy
-   * says. Then everyone who holds it: a rule that names one value, such as a
-   * region, answers a stand-in as if it were not there. A condition stands only
-   * where it holds for each of them.
+   * What the action's policy says to two stand-ins who hold the role alone, by
+   * every door. What is the same for both is what the policy says.
    */
-  async function readingOf(
+  async function standInReading(
     action: CatalogAction,
-    role: string,
-    names: ReadonlyMap<string, "number" | "texts">,
-    holders: readonly Who[],
+    policy: string,
+    [least, most]: readonly [StandIn, StandIn],
   ): Promise<RoleReading> {
-    const { policy } = action;
-    if (policy === undefined) return { conditions: [], more: NO_LIMIT.more };
-    const marker = `own-${randomUUID()}`;
-    const [least, most] = standIns(names, marker, role);
     const asked = [
       { who: most, door: "browser" },
       { who: least, door: "browser" },
@@ -400,8 +528,11 @@ export function createActionRights(deps: {
       { who: most, door: "api" },
     ] as const;
     const readings = await inBatches(asked, async ({ who, door }) => {
-      const read = await conditionsFor(action, policy, who, door);
-      const conditions = read.limits.map((each) => named(each, who, marker));
+      const read = readConditions(
+        await planFor(action, policy, who, door),
+        summedFields(action),
+      );
+      const conditions = read.limits.map((each) => named(each, who));
       return {
         denied: !read.allowed,
         more: read.more || conditions.includes(undefined),
@@ -441,50 +572,133 @@ export function createActionRights(deps: {
         await openFor(action, policy, who),
         { rowKnown: false, rowMissing: false },
       );
+      more ||= proven.more;
       if (proven.allowed && proven.limits.length === 0 && kept.length > 0)
         return { conditions: [], more: true };
     }
+    return { conditions: kept, more };
+  }
 
-    if (holders.length > HOLDER_LIMIT) more = true;
-    const others = rolesNamed(action);
-    const all = kept;
-    const real = await inBatches(
-      holders.slice(0, HOLDER_LIMIT),
-      async (holder) => {
-        const who = {
-          ...holder,
-          // The action's other roles have lines of their own.
-          roles:
-            action.roles === EVERYONE
-              ? holder.roles
-              : [
-                  role,
-                  ...holder.roles.filter((each) => !others.includes(each)),
-                ],
-        };
-        return { who, read: await conditionsFor(action, policy, who) };
-      },
-    );
-    for (const { who, read } of real) {
-      const said = all.map((condition) => heldTo(condition, who));
-      const lacks = said.includes(undefined);
-      // Whoever was not given the value is refused, as the words say.
-      if (lacks && (!read.allowed || read.more)) continue;
-      if (!read.allowed) {
-        more = true;
-        continue;
-      }
-      const theirs = new Set(
-        read.limits.map(({ subject, op, value }) =>
-          literal(subject, op, value),
+  /**
+   * Whether no press of somebody who lacks a value passes, as the words say. Each
+   * press must meet a condition on it, and one that meets the rest is refused.
+   */
+  async function refusedWithout(
+    action: CatalogAction,
+    policy: string,
+    who: Who,
+    plan: Plan,
+    stated: readonly Condition[],
+    least: StandIn,
+  ): Promise<boolean> {
+    const needed = stated.some(
+      (condition) =>
+        condition.own !== undefined &&
+        heldTo(condition, who) === undefined &&
+        mustCompare(
+          plan,
+          condition,
+          condition.own.of === "attribute"
+            ? condition.own.name
+            : condition.own.of,
         ),
+    );
+    if (!needed) return false;
+    if (authorizer.ask === undefined)
+      throw new Error("the authorizer takes no whole question");
+    const limits = stated.map(({ subject, op, value, own }) => ({
+      subject,
+      op,
+      value: own === undefined ? value : (ownValue(own, least) ?? value),
+    })) as PlainLimit[];
+    const { allowed } = await authorizer.ask(
+      pressAt(
+        action,
+        await openFor(action, policy, who),
+        settled(limits) ?? limits,
+      ),
+    );
+    return !allowed;
+  }
+
+  /**
+   * What the action's policy says of a role: what it says to the stand-ins, and
+   * then to everyone who holds it. A rule that names one value, such as a region,
+   * answers a stand-in as if it were not there, so a condition stands only where
+   * it holds for each of them. Where nobody holds the role such a rule cannot
+   * show, and the line says that more rules apply.
+   */
+  async function readingOf(
+    action: CatalogAction,
+    role: string,
+    names: ReadonlyMap<string, "number" | "texts">,
+    holders: readonly Who[],
+    asked: Holders,
+    budget: Budget,
+  ): Promise<RoleReading> {
+    const { policy } = action;
+    const both = standIns(names, role);
+    const [least] = both;
+    const { conditions: all, ...said } =
+      policy === undefined
+        ? { conditions: [], more: false }
+        : await standInReading(action, policy, both);
+    let kept = all;
+    let more =
+      said.more || holders.length === 0 || holders.length > HOLDER_LIMIT;
+    for (const batch of batchesOf(holders.slice(0, HOLDER_LIMIT))) {
+      // Nobody who is left can change the line.
+      if (more && kept.length === 0) break;
+      if (budget.left <= 0) {
+        more = true;
+        break;
+      }
+      // These two say only whether more rules apply.
+      const unsure = !more;
+      const real = await Promise.all(
+        batch.map(async (holder) => ({
+          who: asked.alone(holder, role),
+          fits:
+            !unsure ||
+            ((await asked.runs(holder)) &&
+              (policy === undefined || (await asked.addsUp(policy, holder)))),
+          plan:
+            policy === undefined
+              ? undefined
+              : await asked.plan(policy, holder, role),
+        })),
       );
-      more ||= read.more || [...theirs].some((each) => !said.includes(each));
-      const same = kept.filter((condition) =>
-        theirs.has(heldTo(condition, who) ?? ""),
-      );
-      more ||= same.length < kept.length;
-      kept = same;
+      for (const { who, fits, plan } of real) {
+        more ||= !fits;
+        if (plan === undefined || policy === undefined) continue;
+        const read = readConditions(plan, summedFields(action));
+        const theirWords = all.map((condition) => heldTo(condition, who));
+        // Whoever was not given the value is refused, as the words say.
+        if (theirWords.includes(undefined)) {
+          if (!read.allowed) continue;
+          if (read.more) {
+            budget.left -= 1;
+            if (await refusedWithout(action, policy, who, plan, all, least))
+              continue;
+          }
+        }
+        if (!read.allowed) {
+          more = true;
+          continue;
+        }
+        const theirs = new Set(
+          read.limits.map(({ subject, op, value }) =>
+            literal(subject, op, value),
+          ),
+        );
+        more ||=
+          read.more || [...theirs].some((each) => !theirWords.includes(each));
+        const same = kept.filter((condition) =>
+          theirs.has(heldTo(condition, who) ?? ""),
+        );
+        more ||= same.length < kept.length;
+        kept = same;
+      }
     }
     // Of the policy's own figures the tightest is what holds.
     const fixed = settled(kept.filter(({ own }) => own === undefined));
@@ -516,7 +730,29 @@ export function createActionRights(deps: {
     const sized = (name: string, size: string) =>
       numbers.length > 1 ? `${name.replaceAll("_", " ")} ${size}` : size;
     const sums = summedFields(action);
-    for (const condition of conditions) {
+    /** The action's own most of each number. */
+    const ownMost = new Map<string, PlainLimit>(
+      numbers.flatMap(({ name, max }) =>
+        max === undefined
+          ? []
+          : [
+              [
+                `fields.${name}`,
+                { subject: `fields.${name}`, op: "<=" as const, value: max },
+              ] as const,
+            ],
+      ),
+    );
+    // A figure of the policy above it is never reached, so it is not said.
+    const stated = conditions.filter((condition) => {
+      const most = ownMost.get(condition.subject);
+      return (
+        most === undefined ||
+        within(condition, most) ||
+        !within(most, condition)
+      );
+    });
+    for (const condition of stated) {
       const { subject, op, own } = condition;
       const name = nameOf(subject);
       const attribute = own?.of === "attribute" ? own.name : null;
@@ -561,10 +797,9 @@ export function createActionRights(deps: {
       );
     }
     // The action's own most holds as well, and says something where it is lower.
-    for (const { name, max } of numbers) {
-      if (max === undefined) continue;
-      const own = { subject: `fields.${name}`, op: "<=" as const, value: max };
-      if (conditions.some((condition) => within(condition, own))) continue;
+    for (const own of ownMost.values()) {
+      if (stated.some((condition) => within(condition, own))) continue;
+      const name = nameOf(own.subject);
       const size = mostWords({ ...own, ...unitIn(action, name, null) });
       if (size !== undefined) each.push(sized(name, size));
     }
@@ -622,15 +857,17 @@ export function createActionRights(deps: {
         else if (!names.has(name)) names.set(name, "texts");
 
     const actions: ActionRightsTable["actions"] = [];
+    const budget: Budget = { left: holderQuestions };
     for (const action of pages.actions) {
       const type = typeOf(action);
       const everyone = action.roles === EVERYONE;
+      const asked = holdersOf(action, budget);
       const lines = [];
       for (const role of everyone ? [EVERYONE] : new Set(action.roles)) {
         const holders = everyone
           ? people
           : people.filter(({ roles }) => roles.includes(role));
-        const [, alone] = standIns(names, `own-${randomUUID()}`, role);
+        const [, alone] = standIns(names, role);
         const ran = await decision.mayRun(
           {
             principal: asPerson(alone),
@@ -640,7 +877,14 @@ export function createActionRights(deps: {
           {},
         );
         const { rules, known } = await rowRules(action, ran.datasets);
-        const read = await readingOf(action, role, names, holders);
+        const read = await readingOf(
+          action,
+          role,
+          names,
+          holders,
+          asked,
+          budget,
+        );
         const reading = {
           ...read,
           // Without its metric nobody knows which rows it is about.
@@ -759,6 +1003,7 @@ export function createActionRights(deps: {
   }
 
   let running: Promise<ActionRightsTable> | undefined;
+  let finished: { table: ActionRightsTable; at: number } | undefined;
   let turn: Promise<unknown> = Promise.resolve();
   let waiting = 0;
   /** One read at a time, since each asks Cerbos many questions. */
@@ -772,10 +1017,17 @@ export function createActionRights(deps: {
     return mine;
   }
   return {
-    /** Every action with a line for each role; null when the line is full. */
+    /** Every action with a line for each role, as of at most KEPT_MS ago; null when the line is full. */
     table: (): Promise<ActionRightsTable> | null => {
       if (running !== undefined) return running;
-      const mine = inTurn(readTable);
+      if (finished !== undefined && performance.now() - finished.at < keptMs)
+        return Promise.resolve(finished.table);
+      finished = undefined;
+      const mine = inTurn(async () => {
+        const table = await readTable();
+        finished = { table, at: performance.now() };
+        return table;
+      });
       if (mine === null) return null;
       running = mine.finally(() => {
         running = undefined;

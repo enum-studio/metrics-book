@@ -12763,19 +12763,25 @@ second with the person's id. Everyone else gets the same 403, which names no act
 themselves. An administrator now learns of another person: which actions they may run and through
 which role, the limits with their assigned values filled in, and how much is left of each running
 total of their own, so how much they have used of it in its span, such as 4,360 DKK in 7 days. They
-do not learn of the presses behind it here. A total for everyone gives its cap alone. They also
+do not learn of the presses behind it here. A total for everyone gives its cap, and never how much
+is left, but for one thing: where that is too little for a press, the reading says that nothing is
+left, since the person may not press then. They also
 learn conditions of the policies, such as a status or a limit, without reading the project's files.
 No row is read, so no value of one is in the answer. Asking holds nothing, and counts on the
 administrator's own rate: 10 a minute for the table, 60 for a person.
 The table asks Cerbos about made-up people with random values. A condition that still holds such
 a value once the names are put back is left out and the line says "more rules apply"; so does one
-that is not true of somebody who holds the role. That check sends the id, verified address, roles
+that is not true of somebody who holds the role, every line of a role that nobody holds, those of
+roles that together give somebody something else than each does, and a policy that reads the clock.
+That check sends the id, verified address, roles
 and values of at most 500 holders of each role to Cerbos, as their own presses do, and the answer
-names none of them. Beyond 500 the line says that more rules apply. Reads run one at a time and take
-at most half of the questions Cerbos answers at once. A Cerbos or Postgres that does not answer
+names none of them. Beyond 500, and past about 2,000 such questions for one table, the line says
+that more rules apply. Reads run one at a time and have at most 4 questions with Cerbos at once,
+half of what the api asks at once. A finished table is kept for 30 seconds, and each call is still
+decided, counted and audited. So a change to access may show in it 30 seconds late. A Cerbos or Postgres that does not answer
 refuses the whole answer. It is a help and never the decision.
-Proof: `services/action-rights_security_test.ts`, `rest/admin-people_security_test.ts` and
-`rest/authorization-matrix_security_test.ts`.
+Proof: `services/action-rights_security_test.ts`, `access/policy-reads_security_test.ts`,
+`rest/admin-people_security_test.ts` and `rest/authorization-matrix_security_test.ts`.
 
 **A number counts what its row says.** A field's `unit` may be a column of the row, such as
 its currency. It is read with the row, never from what is typed, and a row that says none
@@ -12892,7 +12898,9 @@ against real Postgres and Cerbos.
 `GET /api/v1/action-sends` lists sends. Each call first takes one token of the caller's query
 allowance (60 a minute, shared with their queries), before anything is decided or read, since a
 read decides each line, may query a dataset and writes an audit row. Over it the api answers
-429 `rate_limited` with `Retry-After`, and only a window's first refusal is audited. The same
+429 `rate_limited` with `Retry-After`, and only a window's first refusal is audited. The page Sent
+asks again every 15 seconds while a send waits, 60 after a failure, and only with one page of the
+list open, so it takes 4 of the 60 a minute. The same
 decision that gives everyone's list gives the navigation entry to whoever has sent nothing; it
 opens nothing by itself. Without `everyone` the database gives only the
 caller's own, by id and principal kind. `everyone=true` takes a person who holds the admin

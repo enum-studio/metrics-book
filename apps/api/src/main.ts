@@ -80,7 +80,7 @@ import { createBookService } from "./services/book.js";
 import { createConnections } from "./services/connections.js";
 import { createServiceAccountKeys } from "./services/service-account-keys.js";
 import { createAuthorizer } from "./access/authorize.js";
-import { decisionStoreAge } from "./access/policy-reads.js";
+import { decisionStoreAge, policyReadsMore } from "./access/policy-reads.js";
 import { assertRestrictedClosed } from "./access/restricted-probe.js";
 import { loadDatasetCatalog } from "./access/catalog.js";
 import { createAuditLog } from "./audit/audit-log.js";
@@ -345,6 +345,10 @@ const authorizer = timeMethods(
     // An answer is kept across requests only while the image's policies read
     // nothing but the question (access/policy-reads.ts).
     sharedMaxAgeMs: decisionStoreAge(config.projectRoot, logger),
+    readsMore: policyReadsMore(
+      config.projectRoot,
+      pages.actions.map(({ policy }) => policy),
+    ),
   }),
   "cerbos",
   ["authorize", "hasAdminPermission", "decide"],
@@ -1226,7 +1230,6 @@ const app = createApp({
       authorizer,
       catalog,
       pages,
-      decision: actionService.decision,
     }),
     authorizer,
     adminActions,
