@@ -58,7 +58,6 @@ without a handler. An action that takes several calls names a handler,
 modules that compute. Write `tests/actions/<name>.yml` with made-up answers and run
 `mb actions test <name>`, which sends nothing. `mb check` runs both kinds of test for what
 a change touches. `mb help actions` has each with an example.
-Creates, reads, results, `within` and handlers are checked and not run yet.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.
@@ -186,7 +185,13 @@ first 100 keys, and names unpublished types as not checked.
 `mb actions list --json` reads local action declarations, with what each does, starts
 from and may call.
 `mb actions run NAME --entity-key KEY --field name=value --json` runs one
-through the API with your own sign-in. For an annotation action, supply
+through the API with your own sign-in. One that starts from nothing takes no
+`--entity-key`. An action on a connection is one press, sent once: the output
+carries `press_id`, and after a lost answer the same command with
+`--press-id` asks again without a second send. A delete is refused with the
+text of what goes: show it to the person, and send back `--confirm` only when
+they say yes. `mb actions status SEND_ID --wait` says how it ended; `unknown`
+means look at the service before doing it again. For an annotation action, supply
 `--metric METRIC --from YYYY-MM-DD --field text=NOTE`, where METRIC is the bare
 metric name without its dataset (`dataset.metric` is refused as
 `records.metric_qualified`). Add `--to` for a range and repeat

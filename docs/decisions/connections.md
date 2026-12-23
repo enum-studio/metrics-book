@@ -189,7 +189,8 @@ the caller, and the database holds one send per requester and press:
   while it runs.
 
 This stops being right when a press must hold longer than the row it is kept in: a
-press is forgotten with its send.
+press is forgotten with its send, and a database put back from a backup does not
+know the presses made since.
 
 ## What is kept
 

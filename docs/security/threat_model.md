@@ -1378,9 +1378,9 @@ file and grants no read or write operation.
   Before it posts, the host asks the person to confirm every hide and every
   action with `confirm: true`, every action that calls a connection or runs a
   handler, and any action it holds no declaration for. A delete is asked about
-  in the api's own words of what goes, after the api refused the unconfirmed
-  send; only that answer adds `confirm`, so a script cannot supply it (the host
-  builds the body from the fields alone). A connection action posts the script's
+  again in the api's own words of what goes, after the api refused the
+  unconfirmed send; only that answer adds `confirm`, so a script cannot supply it
+  (the host builds the body from the fields alone). A connection action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
@@ -12478,7 +12478,10 @@ takes no press. `action_send_pressed` reads only the caller's own press, so a
 repeat answers without sending, after `action/run` was asked again but before
 the row and `within` checks, since nothing leaves: it returns the send's id,
 and the status route decides what may be read. A press id is not a credential;
-another person who learns one finds nothing.
+another person who learns one finds nothing. What remains: a press is only as
+old as the database, so after a restore a repeat of one made since the backup
+sends again; and `within` is asked when a send is queued, so a value taken away
+afterwards does not stop one that waits, for up to ten minutes.
 
 **What is typed is held to what was given.** For a field with `within`, the api
 refuses a value that is not among the person's assigned values, before anything
@@ -12580,7 +12583,8 @@ does, with the masking in the audit row. An admin gets the status alone. The
 text of a destination is data: it is shown as text, and an agent reading it over
 the API treats it as it treats a query result. What remains: a tag is only as
 good as the action's file, so an untagged column of personal data is shown as it
-came; the value typed, and the answer, sit in the database for a day.
+came, as are a handler's sentence and its values that are not a table; the value
+typed, and the answer, sit in the database for a day.
 
 For a connection with one credential and neither `auth` nor `headers`, the
 operation digest is SHA-256 over the UTF-8 compact JSON array containing origin,

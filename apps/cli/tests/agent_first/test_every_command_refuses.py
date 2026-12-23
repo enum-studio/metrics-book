@@ -50,7 +50,7 @@ REFUSALS = [
     ("actions status", 2, "usage"),
     ("actions test create_task", 2, NOT_A_PROJECT),
     ("page export missing", 2, "usage"),
-    ("actions run missing", 2, "usage"),
+    ("actions run missing --hide", 2, "usage"),
     ("alerts test missing", 2, "usage"),
     ("alerts preview", 2, "usage"),
     ("page add overview --title Overview", 2, NOT_A_PROJECT),

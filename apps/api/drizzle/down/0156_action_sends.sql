@@ -156,7 +156,9 @@ alter table public.action_send drop constraint action_send_reason_check;
 alter table public.action_send add constraint action_send_reason_check check (reason is null or reason in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed'));
 --> statement-breakpoint
 create view public.action_send_pending with (security_barrier=true) as
-  select *,jsonb_build_object('action',action,'entity_key',entity_key,'fields',fields)::text as body
+  select id,action,connection,operation,entity_key,fields,requested_by,requested_by_kind,status,reason,
+    requested_at,started_at,finished_at,body_digest,operation_digest,
+    jsonb_build_object('action',action,'entity_key',entity_key,'fields',fields)::text as body
   from public.action_send where status='pending';
 --> statement-breakpoint
 revoke all on public.action_send_pending from public;

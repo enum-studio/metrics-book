@@ -13,7 +13,6 @@ type Declaration = {
   label: string;
   confirm?: boolean;
   target?: object;
-  does?: string;
 };
 
 type Pending = Save & {
@@ -27,8 +26,8 @@ type Pending = Save & {
  * posted. It asks for every hide, every action with `confirm: true`, every
  * action that calls a connection or a handler, since that sends the script's
  * values outside, and every action it was given no declaration for. A delete is
- * asked about once, in the api's words, after the api refused it unconfirmed.
- * `dialog` must be rendered.
+ * asked about again in the api's words of what goes, after the api refused it
+ * unconfirmed. `dialog` must be rendered.
  */
 export function useActionConfirm(declarations: readonly Declaration[]) {
   const [pending, setPending] = useState<Pending>();
@@ -45,11 +44,15 @@ export function useActionConfirm(declarations: readonly Declaration[]) {
     const outside =
       action?.target !== undefined &&
       ("connection" in action.target || "handler" in action.target);
-    if (save.deletes === undefined) {
-      if (action?.does === "delete") return Promise.resolve(true);
-      if (action !== undefined && action.confirm !== true && !outside && !hide)
-        return Promise.resolve(true);
-    }
+    const deletes = save.deletes !== undefined;
+    if (
+      action !== undefined &&
+      action.confirm !== true &&
+      !outside &&
+      !hide &&
+      !deletes
+    )
+      return Promise.resolve(true);
     if (signal.aborted) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
       const answer = (confirmed: boolean) => {

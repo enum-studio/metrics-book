@@ -3,7 +3,7 @@
 import asyncio
 import base64
 import json
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -273,25 +273,6 @@ def test_an_action_the_files_no_longer_declare_sends_nothing(
     assert transport.requests == []
 
 
-@pytest.fixture
-def rowless(database) -> Iterator[Any]:
-    """The queue as it will be when the api can queue a send without a row: the
-    column takes null, and nothing else of it changes."""
-    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
-        connection.execute(
-            "alter table action_send alter column entity_key drop not null"
-        )
-        yield database
-        connection.execute(
-            "delete from action_send_grant g using action_send s "
-            "where s.id=g.send_id and s.entity_key is null"
-        )
-        connection.execute("delete from action_send where entity_key is null")
-        connection.execute(
-            "alter table action_send alter column entity_key set not null"
-        )
-
-
 def sent_without_a_row(database, root: Path) -> tuple[str, str | None]:
     descriptor = load_connection_operation(root, "crm", "create_task")
     with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
@@ -305,13 +286,13 @@ def sent_without_a_row(database, root: Path) -> tuple[str, str | None]:
 
 
 def test_a_create_is_sent_without_a_row(
-    tmp_path: Path, rowless, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     answer_with(monkeypatch, "POST", {})
     root = operation_project(tmp_path / "project")
     allow(root, {"operation": "create_task", "method": "POST", "path": "/tasks"})
     declare_action(root, does="create", entity=None, unscoped="The same for everyone.")
-    assert sent_without_a_row(rowless, root) == ("done", None)
+    assert sent_without_a_row(database, root) == ("done", None)
     assert json.loads(transport.requests[0][3]) == {
         "action": "create_task",
         "entity_key": None,
@@ -320,10 +301,10 @@ def test_a_create_is_sent_without_a_row(
 
 
 def test_an_update_without_a_row_sends_nothing(
-    tmp_path: Path, rowless, transport: Receiver
+    tmp_path: Path, database, transport: Receiver
 ) -> None:
     root = operation_project(tmp_path / "project", "PUT")
-    assert sent_without_a_row(rowless, root) == ("failed", "request_refused")
+    assert sent_without_a_row(database, root) == ("failed", "request_refused")
     assert transport.requests == []
 
 
@@ -337,7 +318,7 @@ def test_a_create_that_names_a_row_sends_nothing(
 
 
 def test_no_row_never_fills_the_key_in_a_path(
-    tmp_path: Path, rowless, transport: Receiver
+    tmp_path: Path, database, transport: Receiver
 ) -> None:
     root = operation_project(tmp_path / "project")
     allow(
@@ -345,7 +326,7 @@ def test_no_row_never_fills_the_key_in_a_path(
         {"operation": "create_task", "method": "POST", "path": "/tasks/{entity_key}"},
     )
     declare_action(root, does="create")
-    assert sent_without_a_row(rowless, root) == ("failed", "request_refused")
+    assert sent_without_a_row(database, root) == ("failed", "request_refused")
     assert transport.requests == []
 
 

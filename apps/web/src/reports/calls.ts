@@ -59,6 +59,8 @@ export type Confirm = (save: Save, signal: AbortSignal) => Promise<boolean>;
 
 let actionPending = false;
 
+const MAYBE_SENT =
+  "It may have been sent. The same save again is sent only once; do not reload first.";
 // The press of a save whose answer was lost, by what it saved: the same save
 // again is the same press, so the api answers with the first send.
 const lost = new Map<string, string>();
@@ -74,7 +76,8 @@ async function post(
   confirm: Confirm | undefined,
 ) {
   const saved = JSON.stringify([name, body]);
-  const press = lost.get(saved) ?? pressId();
+  const kept = lost.get(saved);
+  const press = kept ?? pressId();
   const send = (confirmation?: string) =>
     read(
       api.POST("/api/v1/actions/{name}", {
@@ -108,13 +111,18 @@ async function post(
     lost.delete(saved);
     return answer;
   } catch (error) {
+    // A refusal of a repeat says nothing of the first try: a press that was
+    // once lost is kept until an answer to it comes. A new one that the api
+    // refused queued nothing.
     const refused =
-      error instanceof ApiError &&
-      error.kind !== "unreachable" &&
-      error.status < 500;
-    if (refused) lost.delete(saved);
-    else lost.set(saved, press);
-    throw error;
+      error instanceof ApiError && error.status >= 400 && error.status < 500;
+    if (kept !== undefined || !refused) lost.set(saved, press);
+    if (!(error instanceof ApiError) || refused) throw error;
+    throw new ApiError(
+      error.status,
+      error.kind,
+      `${error.message} ${MAYBE_SENT}`,
+    );
   }
 }
 

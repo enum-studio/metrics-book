@@ -87,7 +87,7 @@ refused (`actions.outside_within`), through every door.
 that starts from nothing.
 
 **One press sends once.** A run is one press, named by a UUID, `press_id`, and the database
-holds one send per press. `mb actions run` makes the id and prints it; over the API and MCP
+holds one send per press. `mb actions run` makes the id and prints it; over the API
 the caller sends a new one. The same press with the same values answers with the first send
 and `repeated: true`. The same press with other values is refused (`actions.press_reused`).
 So after a lost reply, run it again with `--press-id`, never as a new press.

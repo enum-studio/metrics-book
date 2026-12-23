@@ -366,6 +366,8 @@ def test_a_record_write_and_a_dry_run_carry_no_press(
         ({"request_may_have_reached_server": True}, True),
         ({"http_status": 502}, True),
         ({"request_may_have_reached_server": False}, False),
+        ({"http_status": 202}, True),
+        ({}, False),
         ({"http_status": 409}, False),
     ],
 )

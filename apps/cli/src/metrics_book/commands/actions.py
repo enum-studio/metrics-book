@@ -293,9 +293,12 @@ def run(
 def name_the_press(error: RefusalError, press: str) -> None:
     """Where the send may have happened, say how to ask again without a second."""
     status = error.details.get("http_status")
-    if (isinstance(status, int) and status < 500) or error.details.get(
-        "request_may_have_reached_server"
-    ) is False:
+    # No answer to a request that left, a server's error, or a success that
+    # could not be read. What never left this machine keeps its own advice.
+    if not (
+        error.details.get("request_may_have_reached_server") is True
+        or (isinstance(status, int) and (status >= 500 or 200 <= status < 300))
+    ):
         return
     error.details["press_id"] = press
     error.refusals[:] = [

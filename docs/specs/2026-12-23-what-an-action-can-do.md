@@ -25,7 +25,7 @@ this is built.
 Status: written for the maintainer's review. Nothing here is built, apart from what the text
 calls built. Of A1 and A2 the action file, handlers with several connections, the checks,
 the catalog, the sender and the api's half are built, so every kind of action and every
-handler runs, over the API, MCP and `mb`
+handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
 that start an action from nothing or show what came back (A3).
 

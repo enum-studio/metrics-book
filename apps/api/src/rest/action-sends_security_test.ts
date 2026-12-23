@@ -406,7 +406,7 @@ it("shows a result to whoever asked, with its tagged column masked", async () =>
   expect(seen).toMatchObject({ status: "done" });
   expect(seen).not.toHaveProperty("result");
   const other = await status(await sender(), id);
-  expect(other).toMatchObject({ status: "done" });
+  expect(other).toMatchObject({ error: "action_not_found" });
   expect(other).not.toHaveProperty("result");
 });
 

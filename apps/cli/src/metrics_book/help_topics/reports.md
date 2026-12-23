@@ -128,7 +128,8 @@ page (`report.unknown_page`).
 
 - Before it saves, the app shows the person a confirm dialog for every hide,
   every action that calls a connection or runs a handler, and every action with
-  `confirm: true`. A delete is asked about in the server's words of what goes.
+  `confirm: true`. A delete is then asked about again, in the server's words of
+  what goes.
   The script gets an error when they cancel. Set `confirm: true` on an action
   whose mistake costs something.
 - One call is one press, which the server sends once. After a call whose answer

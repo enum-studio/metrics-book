@@ -72,6 +72,11 @@ export function ActionDrawer({
     },
   });
   const error = write.error;
+  // With no answer, or a server's error, a send may have happened all the same.
+  const maybeSent =
+    sends &&
+    error !== null &&
+    !(error instanceof ApiError && error.status >= 400 && error.status < 500);
   // A delete is refused until the person has read what goes and said yes.
   const unconfirmed =
     error instanceof ApiError &&
@@ -145,7 +150,12 @@ export function ActionDrawer({
                 error={error}
               />
             ))}
-          {unconfirmed === undefined ? (
+          {maybeSent ? (
+            <p role="alert" className="text-worse">
+              It may have been sent. Save again here: it is sent only once. Do
+              not reload or close this first.
+            </p>
+          ) : unconfirmed === undefined ? (
             <Refused error={error} />
           ) : (
             <p role="alert">{error?.message}</p>
