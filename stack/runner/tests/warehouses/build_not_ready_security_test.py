@@ -63,6 +63,15 @@ def test_a_cloud_warehouse_is_refused_without_its_credential_being_read(
     assert MARKER not in str(refusal)
 
 
+def test_a_type_nobody_listed_as_ready_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new module is refused until its type is in the list both sides read."""
+    monkeypatch.setattr("metrics_book_runner.warehouses.refuse_unknown_type", id)
+    with pytest.raises(WarehouseRefusal, match=r"^warehouse\.build_not_ready"):
+        load_warehouse(WarehouseConfig("future", {}))
+
+
 @pytest.mark.parametrize(("config", "secret"), CLOUD)
 def test_sync_admits_no_cloud_warehouse(config: WarehouseConfig, secret: str) -> None:
     with pytest.raises(WarehouseError, match=r"^export_permissions$"):

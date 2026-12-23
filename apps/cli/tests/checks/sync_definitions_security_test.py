@@ -643,20 +643,7 @@ def test_every_warehouse_declares_its_publish_materialization() -> None:
     assert registered <= requirements.keys()
 
 
-UNSUPPORTED = sorted(
-    name
-    for name, value in json.loads(
-        (ASSETS / "publish_materialization.json").read_text()
-    ).items()
-    if value == "unsupported"
-)
-
-
-def test_some_warehouse_declares_no_sync() -> None:
-    assert UNSUPPORTED
-
-
-@pytest.mark.parametrize("value", ["view", False, 1, [], {}])
+@pytest.mark.parametrize("value", ["view", "unsupported", False, 1, [], {}])
 def test_invalid_publish_materialization_is_a_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: object
 ) -> None:
@@ -703,38 +690,25 @@ def test_missing_publish_contract_is_a_refusal(
     assert refusal.rule and refusal.suggestion
 
 
-@pytest.mark.parametrize("warehouse_type", [*UNSUPPORTED, "no_such_warehouse"])
-def test_sync_refuses_a_warehouse_that_declares_no_sync(warehouse_type: str) -> None:
+def test_a_publish_contract_that_omits_a_warehouse_is_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("metrics_book.checks.syncs.ASSETS", tmp_path)
+    (tmp_path / "publish_materialization.json").write_text("{}")
     with pytest.raises(RefusalError) as caught:
-        publish_materialization(warehouse_type)
+        publish_materialization("duckdb")
     refusal = caught.value.refusals[0]
-    assert refusal.code == "sync_warehouse_unsupported"
-    assert refusal.field == "warehouse.type"
-    assert refusal.value == warehouse_type
-    assert refusal.suggestion == "Remove the sync from syncs.yml."
+    assert (refusal.code, refusal.field, refusal.value) == (
+        "project.unusable",
+        "publish_materialization.json.duckdb",
+        "missing",
+    )
+    assert refusal.rule and refusal.suggestion
 
 
 def test_sync_keeps_the_materialization_a_supporting_warehouse_declares() -> None:
     # duckdb serves a mart built as a table in its lake.
     assert publish_materialization("duckdb") is None
-
-
-@pytest.mark.parametrize("warehouse_type", UNSUPPORTED)
-def test_eligibility_refuses_a_warehouse_that_declares_no_sync(
-    project: Path, warehouse_type: str
-) -> None:
-    loaded = load_project(project)
-    warehouse = replace(loaded.stack.warehouse, type=warehouse_type)
-    loaded = replace(loaded, stack=replace(loaded.stack, warehouse=warehouse))
-    with pytest.raises(RefusalError) as caught:
-        resolve_fields(loaded, loaded.syncs[0])
-    refusal = caught.value.refusals[0]
-    assert refusal.code == "sync_warehouse_unsupported"
-    assert refusal.value == warehouse_type
-    (project / "transform/target/manifest.json").unlink()
-    with pytest.raises(RefusalError) as missing_manifest:
-        resolve_fields(loaded, loaded.syncs[0])
-    assert missing_manifest.value.refusals[0].code == refusal.code
 
 
 @pytest.mark.parametrize("materialized", ["external", "incremental", "view"])

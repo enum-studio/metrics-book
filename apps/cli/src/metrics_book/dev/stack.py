@@ -35,6 +35,7 @@ from metrics_book.ops import CHAIN_PENDING
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.project import ProjectError, StackConfig, parse_stack
+from metrics_book.project.warehouse_ready import require_build_ready
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.keys import generate_backup_identity
 
@@ -487,6 +488,7 @@ def up(
     workspace: Workspace, executor: Executor, *, with_monitoring: bool = False
 ) -> Stack:
     """Builds the images, then starts the stack and waits until it is healthy."""
+    require_build_ready(workspace.project.stack.warehouse.type)
     root = workspace.project.root
     docker = local_docker_environment(root, executor) if with_monitoring else {}
     if with_monitoring:

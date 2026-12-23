@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 
 from metrics_book_runner import warehouses
-from metrics_book_runner.sync_destination import _stage_refusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,30 +84,25 @@ COPY_SOURCE = (
 
 
 @pytest.mark.parametrize("materialization", [None, "table", "external"])
-def test_sync_support_uses_the_runner_publish_contract(
+def test_publish_contract_reads_what_the_runner_ships(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, materialization: str | None
 ) -> None:
-    contract = tmp_path / "publish_materialization.json"
-    contract.write_text(
-        json.dumps({"future": materialization, "duckdb": "unsupported"})
-    )
+    contract = {"future": materialization, "duckdb": None}
+    (tmp_path / "publish_materialization.json").write_text(json.dumps(contract))
     monkeypatch.setattr(warehouses, "__file__", str(tmp_path / "__init__.py"))
-    warehouse = DuckdbWarehouse(build_path=tmp_path / "build", marts=tmp_path)
-    with pytest.raises(warehouses.WarehouseRefusal) as caught:
-        warehouses.require_sync_supported(warehouse)
-    assert caught.value.code == "sync_warehouse_unsupported"
-    warehouse.type = "future"
-    warehouses.require_sync_supported(warehouse)
+    assert warehouses.publish_contract("future") == contract
 
 
 @pytest.mark.parametrize(
     "content,error_type",
     [
         (None, "FileNotFoundError"),
+        ("{}", "ValueError"),
         ("{", "JSONDecodeError"),
         ("[]", "ValueError"),
         ("null", "ValueError"),
         ('{"duckdb": "unknown"}', "ValueError"),
+        ('{"duckdb": "unsupported"}', "ValueError"),
         ('{"duckdb": []}', "ValueError"),
         ('{"duckdb": {}}', "ValueError"),
         ('{"duckdb": true}', "ValueError"),
@@ -126,19 +120,14 @@ def test_bad_publish_contract_refuses_cleanly(
     if content is not None:
         (tmp_path / "publish_materialization.json").write_text(content)
     monkeypatch.setattr(warehouses, "__file__", str(tmp_path / "__init__.py"))
-    warehouse = DuckdbWarehouse(build_path=tmp_path / "build", marts=tmp_path)
     with pytest.raises(warehouses.WarehouseRefusal) as caught:
-        warehouses.require_sync_supported(warehouse)
-    staged = _stage_refusal(caught.value)
-    assert staged.code == caught.value.code == "sync.unavailable"
-    assert staged.field == caught.value.field == "publish_materialization.json"
-    assert staged.value == caught.value.value == error_type
-    assert (
-        staged.suggestion
-        == caught.value.suggestion
-        == ("Reinstall the pinned core with its shipped publish contract.")
+        warehouses.publish_contract("duckdb")
+    assert caught.value.code == "project.unusable"
+    assert caught.value.field == "publish_materialization.json"
+    assert caught.value.value == error_type
+    assert caught.value.suggestion == (
+        "Reinstall the pinned core with its shipped publish contract."
     )
-    assert "Remove the sync" not in staged.suggestion
 
 
 @pytest.mark.parametrize("content", [None, "{", "[]", "{}", '{"duckdb": []}'])
@@ -158,7 +147,7 @@ def test_publish_validates_contract_before_store_writes(
         "publish_materialization.json",
     )
     with pytest.raises(warehouses.WarehouseRefusal) as contract:
-        warehouses.publish_contract(warehouse.type, code="project.unusable")
+        warehouses.publish_contract(warehouse.type)
     assert contract.value.code == caught.value.code
     for attribute in ("field", "value", "rule", "suggestion"):
         assert getattr(caught.value, attribute) == getattr(contract.value, attribute)
@@ -276,14 +265,14 @@ def test_generated_copy_is_exempt_only_while_equal_to_its_source(
         (tmp_path / area).mkdir(parents=True)
     source = tmp_path / COPY_SOURCE
     source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_text('{"bigquery": "unsupported"}')
+    source.write_text('{"bigquery": null}')
     copy = tmp_path / COPY
     copy.parent.mkdir(parents=True)
-    copy.write_text('{"bigquery": "unsupported"}')
+    copy.write_text('{"bigquery": null}')
     sibling = copy.with_name("other.json")
     assert warehouse_name_hits(tmp_path) == []
-    copy.write_text('{"bigquery": "supported"}')
-    sibling.write_text('{"bigquery": "unsupported"}')
+    copy.write_text('{"bigquery": "table"}')
+    sibling.write_text('{"bigquery": null}')
     assert warehouse_name_hits(tmp_path) == [
         sibling.relative_to(tmp_path).as_posix(),
         COPY,

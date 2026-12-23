@@ -11,7 +11,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -224,7 +224,9 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
     volume = name + "_data"
     docker("volume", "create", volume)
 
-    def start(initializers: Path, health: list[str]) -> Database:
+    def start(
+        initializers: Path, health: list[str], command: Sequence[str] = ()
+    ) -> Database:
         check = health[1] if health[0] == "CMD-SHELL" else shlex.join(health[1:])
         docker(
             "run",
@@ -268,6 +270,7 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
             "--health-start-period=10s",
             "--health-retries=10",
             current["image"],
+            *command,
         )
         port = published_port(name)
         target = Database(name, port)
@@ -298,6 +301,18 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
             check=False,
         )
 
+    def restart(command: Sequence[str] = ()) -> Database:
+        docker("stop", name)
+        docker("rm", name)
+        target = start(INIT_SCRIPTS, current["healthcheck"]["test"], command)
+        deadline = time.monotonic() + 30
+        while docker("inspect", "--format={{.State.Health.Status}}", name) != "healthy":
+            assert time.monotonic() < deadline, (
+                "Existing-volume provisioning did not become healthy"
+            )
+            time.sleep(0.2)
+        return target
+
     try:
         old = start(
             baseline / "stack/postgres/init", ["CMD", "pg_isready", "-h", "127.0.0.1"]
@@ -312,17 +327,18 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
             assert connection.execute(
                 "select count(*) from pg_roles where rolname='access_owner'"
             ).fetchone() == (0,)
+            # As a postgres project's volume had it: an operator gave the export
+            # reader its login.
+            connection.execute(
+                "create role warehouse_export_reader login noinherit "
+                "password 'old_volume_test'"
+            )
+            connection.execute(
+                "grant connect on database warehouse to warehouse_export_reader"
+            )
         prepared = application(old, "prepare")
         assert prepared.returncode == 0, prepared.stderr
-        docker("stop", name)
-        docker("rm", name)
-        upgraded = start(INIT_SCRIPTS, current["healthcheck"]["test"])
-        deadline = time.monotonic() + 30
-        while docker("inspect", "--format={{.State.Health.Status}}", name) != "healthy":
-            assert time.monotonic() < deadline, (
-                "Existing-volume provisioning did not become healthy"
-            )
-            time.sleep(0.2)
+        upgraded = restart()
         with psycopg.connect(
             host="127.0.0.1",
             port=upgraded.port,
@@ -334,6 +350,11 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
                 "select to_regrole('sync_owner') is not null"
                 " and to_regrole('chain_owner') is not null"
             ).fetchone() == (True,)
+            # The first start of this version takes the login and the password.
+            assert connection.execute(
+                "select rolcanlogin, rolpassword is null from pg_authid "
+                "where rolname='warehouse_export_reader'"
+            ).fetchone() == (False, True)
         served = application(upgraded, "serve")
         assert served.returncode == 0, served.stderr
         assert "served HTTP sign-in: 200" in served.stdout
@@ -416,6 +437,40 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
             finally:
                 connection.execute("revoke sync_owner from api_rw")
             subprocess.run(provision, capture_output=True, check=True)
+
+        # An old volume keeps the databases, logins and passwords of the removed
+        # warehouse. They still work under the image's own authentication file, so
+        # it is the stack's that keeps them out.
+        def login(target: Database, role: str, database: str) -> str:
+            with psycopg.connect(
+                host="127.0.0.1",
+                port=target.port,
+                user=role,
+                password="old_volume_test",
+                dbname=database,
+            ) as connection:
+                return connection.info.user
+
+        retired = {
+            "warehouse": "warehouse",
+            "warehouse_reader": "warehouse",
+            "warehouse_diagnostics": "warehouse",
+            "benchmark_owner": "warehouse_benchmark",
+        }
+        for role, database in retired.items():
+            assert login(upgraded, role, database) == role
+        # Compose fills in each setting's default; docker run would hand Postgres
+        # the variable's text, which it refuses to start with.
+        confined = restart(
+            [re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", part) for part in current["command"]]
+        )
+        assert login(confined, "api_rw", "metrics_book") == "api_rw"
+        for role, database in retired.items():
+            for target in (database, "metrics_book"):
+                with pytest.raises(
+                    psycopg.OperationalError, match=r"pg_hba\.conf rejects"
+                ):
+                    login(confined, role, target)
     finally:
         docker("rm", "--force", "--volumes", name)
         docker("volume", "rm", volume)

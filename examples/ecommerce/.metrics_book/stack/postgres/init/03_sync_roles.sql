@@ -67,8 +67,17 @@ begin
   if not exists (select from pg_roles where rolname = 'warehouse_export_reader') then
     create role warehouse_export_reader nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
   end if;
+  -- A volume from before the postgres warehouse was removed holds a login and a
+  -- password for it. Both go on the next start.
+  if exists (
+    select from pg_authid where rolname = 'warehouse_export_reader'
+      and (rolcanlogin or rolpassword is not null)
+  ) then
+    alter role warehouse_export_reader nologin password null;
+  end if;
 
-  -- LOGIN and passwords are operator-owned. Never reset them on an upgrade.
+  -- LOGIN and passwords of the sync roles are operator-owned. Never reset them on
+  -- an upgrade.
   -- Memberships in either direction could bypass the separate-identity boundary.
   if exists (
     select from pg_roles

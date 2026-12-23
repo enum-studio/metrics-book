@@ -101,6 +101,7 @@ def document(started: stack.Stack, **extra: object) -> dict[str, object]:
         codes.SECRETS_REFUSED,
         *codes.CODEOWNERS_PARSE,
         codes.SYNC_ADAPTER_UNREGISTERED,
+        codes.WAREHOUSE_BUILD_NOT_READY,
     ),
 )
 def up(

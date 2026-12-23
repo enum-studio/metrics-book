@@ -381,7 +381,6 @@ SERVING_DIRECTORY_UNSAFE: Final = "serving_directory_unsafe"
 SERVING_LIMITS_INVALID: Final = "serving_limits_invalid"
 SERVING_MANIFEST_UNSUPPORTED: Final = "serving_manifest_unsupported"
 SERVING_RETIREMENT_UNREADABLE: Final = "serving_retirement_unreadable"
-SYNC_WAREHOUSE_UNSUPPORTED: Final = "sync_warehouse_unsupported"
 # A chain or transform that builds part of the dbt project.
 CHAIN_ARGUMENT_UNKNOWN: Final = "chain_argument_unknown"
 CHAIN_LOAD_INCOMPLETE: Final = "chain_load_incomplete"
@@ -621,11 +620,6 @@ SYNC_STARTUP_REFUSALS: Final = {
 }
 
 SYNC_DELIVERY_REFUSALS: Final = {
-    SYNC_WAREHOUSE_UNSUPPORTED: (
-        "warehouse.type",
-        "Reverse ETL syncs are not supported on this warehouse.",
-        "Remove the sync from syncs.yml.",
-    ),
     SYNC_UNAVAILABLE: (
         "sync",
         "Current visible authorization is required",

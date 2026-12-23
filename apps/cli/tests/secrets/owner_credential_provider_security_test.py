@@ -6,6 +6,7 @@ from pathlib import Path
 from secrets import token_hex
 
 import pytest
+from infisical_security_test import Fake
 
 from metrics_book.project import load_project
 from metrics_book.secrets import provider_for
@@ -14,7 +15,7 @@ NAMES = ("WAREHOUSE_BIGQUERY_CREDENTIALS_JSON", "WAREHOUSE_SNOWFLAKE_PRIVATE_KEY
 
 
 @pytest.mark.parametrize("name", NAMES)
-@pytest.mark.parametrize("provider", ["sops", "env"])
+@pytest.mark.parametrize("provider", ["sops", "infisical", "env"])
 def test_the_owner_credential_reaches_the_jobs_process_and_no_output(
     keys_dir: Path, project: Path, repo_root: Path, name: str, provider: str
 ) -> None:
@@ -32,6 +33,17 @@ def test_the_owner_credential_reaches_the_jobs_process_and_no_output(
             names.write(f"{name}\n")
         provider_for(load_project(project)).set("jobs", name, value)
         variables["SOPS_AGE_KEY_FILE"] = str(keys_dir / "jobs.key")
+    elif provider == "infisical":
+        # The jobs entrypoint signs in itself and reads its own folder.
+        fake = Fake(project.parent)
+        (fake.image / "secret_names/jobs").write_text(f"{name}\n")
+        fake.hold("/jobs", **{name: value})
+        variables |= {
+            **fake.entry,
+            "PATH": f"{fake.bin}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_INFISICAL_LOG": str(fake.log),
+            "FAKE_INFISICAL_STORE": str(fake.store_file),
+        }
     else:
         # The host must inject into the container, not only into Compose's host.
         variables[name] = value

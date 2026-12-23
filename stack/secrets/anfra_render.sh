@@ -7,7 +7,7 @@ set -euo pipefail
 shopt -s nocasematch
 while IFS= read -r name; do
   case "$name" in
-    WAREHOUSE_* | GOOGLE_* | GCLOUD_* | GCE_* | CLOUDSDK_* | SNOWFLAKE_* | AWS_* | SF_* | AZURE_* | ANFRA_*_ENV_WAREHOUSE_* | ANFRA_*_ENV_GOOGLE_* | ANFRA_*_ENV_GCLOUD_* | ANFRA_*_ENV_GCE_* | ANFRA_*_ENV_CLOUDSDK_* | ANFRA_*_ENV_SNOWFLAKE_* | ANFRA_*_ENV_AWS_* | ANFRA_*_ENV_SF_* | ANFRA_*_ENV_AZURE_*) unset "$name" ;;
+    WAREHOUSE_* | GOOGLE_* | GCLOUD_* | GCE_* | CLOUDSDK_* | SNOWFLAKE_* | AWS_* | SF_* | AZURE_* | PG* | ANFRA_*_ENV_WAREHOUSE_* | ANFRA_*_ENV_GOOGLE_* | ANFRA_*_ENV_GCLOUD_* | ANFRA_*_ENV_GCE_* | ANFRA_*_ENV_CLOUDSDK_* | ANFRA_*_ENV_SNOWFLAKE_* | ANFRA_*_ENV_AWS_* | ANFRA_*_ENV_SF_* | ANFRA_*_ENV_AZURE_* | ANFRA_*_ENV_PG*) unset "$name" ;;
   esac
 done < <(compgen -e)
 shopt -u nocasematch

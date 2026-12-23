@@ -66,7 +66,6 @@ def test_runner_refusal_codes_are_registered() -> None:
     assert {
         "lane.arguments_invalid",
         "serving_retirement_unreadable",
-        "sync_warehouse_unsupported",
         "local_uri_invalid",
         "serving_directory_unsafe",
         "serving_manifest_unsupported",
@@ -115,9 +114,7 @@ def test_the_help_document_lists_every_command_with_an_example_and_known_codes()
         assert command["example"], name
         assert command["refusal_codes"], name
         assert set(command["refusal_codes"]) <= set(codes.ALL), name
-        assert command["refusal_codes"].count(codes.SYNC_WAREHOUSE_UNSUPPORTED) <= 1, (
-            name
-        )
+        assert command["refusal_codes"].count(codes.SYNC_UNAVAILABLE) <= 1, name
         assert "--json" in {n for each in command["options"] for n in each["names"]}
 
 

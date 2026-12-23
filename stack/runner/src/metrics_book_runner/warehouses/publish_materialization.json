@@ -1,5 +1,5 @@
 {
-  "bigquery": "unsupported",
+  "bigquery": null,
   "duckdb": null,
-  "snowflake": "unsupported"
+  "snowflake": null
 }

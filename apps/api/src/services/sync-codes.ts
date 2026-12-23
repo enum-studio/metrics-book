@@ -26,5 +26,4 @@ export const SYNC_CODES = [
   "sync.unavailable",
   "sync.uncertain",
   "sync.unmask_refused",
-  "sync_warehouse_unsupported",
 ] as const;

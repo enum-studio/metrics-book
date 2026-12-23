@@ -40,6 +40,7 @@ executor: Executor = SubprocessExecutor()
         codes.SECRETS_REFUSED,
         *codes.CODEOWNERS_PARSE,
         codes.SYNC_ADAPTER_UNREGISTERED,
+        codes.WAREHOUSE_BUILD_NOT_READY,
         codes.BUILD_DBT_PATH_OUTSIDE,
         codes.BUILD_UNCOMMITTED_FILES,
         *(code for code in codes.SYNC_DELIVERY_REFUSALS if code not in codes.BRAND),

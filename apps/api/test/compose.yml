@@ -80,7 +80,6 @@ services:
           --no-psqlrc --no-password --quiet --set=ON_ERROR_STOP=1
           --file=/docker-entrypoint-initdb.d/02_access_owner.sql
           --file=/docker-entrypoint-initdb.d/03_sync_roles.sql
-          --file=/docker-entrypoint-initdb.d/04_publication.sql
       # Every second while the container starts, since `pnpm test` waits on
       # `up --wait`; every 30 seconds once it is up, since it outlives the run
       # and a check each second, in every checkout, kept Docker busy. A start

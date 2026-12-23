@@ -2,14 +2,22 @@
 
 import json
 import subprocess
+from dataclasses import replace
+from types import SimpleNamespace
 from uuid import uuid4
 
 import psycopg
 import pytest
-from runner_support import local_operator_endpoint
+import yaml
+from psycopg.conninfo import make_conninfo
+from psycopg.sql import SQL, Identifier, Literal
+from runner_support import REPOSITORY, local_operator_endpoint, write_project
 from sync_destination_security_test import DESCRIPTOR
-from testkit.postgres import container_name
+from testkit.postgres import container_name, docker
 from uid_boundary_security_test import WORKER_OPTIONS
+
+from metrics_book.project import load_project
+from metrics_book_runner import sync_startup
 
 REQUIRED = (
     "SYNC_STATE_URI",
@@ -419,3 +427,114 @@ def test_startup_preserves_serving_refusal(
     assert result.returncode == 0, result.stderr
     assert code in result.stdout
     assert suggestion in result.stdout
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "statement_timeout",
+        "lock_timeout",
+        "idle_in_transaction_session_timeout",
+        "transaction_timeout",
+        "idle_session_timeout",
+    ],
+)
+def test_database_timeouts_cannot_stop_the_sync_startup_probe(
+    database, startup_roles, monkeypatch, tmp_path, setting
+):
+    loaded = load_project(write_project(tmp_path / "project"))
+    project = replace(
+        loaded,
+        syncs=[
+            SimpleNamespace(
+                name="orders",
+                destination=SimpleNamespace(adapter="probe", secret_names=()),
+            )
+        ],
+    )
+    logins = {
+        name: make_conninfo(
+            database.url("jobs_rw"), user=role, password="synthetic_startup"
+        )
+        for name, role in {
+            "SYNC_GRANT_DATABASE_URL": "sync_grant_consumer",
+            "SYNC_RESULT_WRITER_DATABASE_URL": "sync_result_writer",
+        }.items()
+    }
+    for name, value in {
+        "MB_SYNC_ENABLED": "1",
+        "SYNC_DEFINITION_DIGEST": "digest",
+        "SYNC_STATE_URI": f"file://{tmp_path}",
+        "VICTORIAMETRICS_URL": "http://monitoring.example.com",
+        "VICTORIAMETRICS_PASSWORD": "synthetic-only",
+        "GATUS_URL": "http://monitoring.example.com",
+        "GATUS_TOKEN": "synthetic-only",
+        **logins,
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sync_startup, "is_worker", lambda: True)
+    monkeypatch.setattr(sync_startup, "definition_digest", lambda _root: "digest")
+    monkeypatch.setattr(sync_startup, "ADAPTERS", (SimpleNamespace(name="probe"),))
+    monkeypatch.setattr(sync_startup, "observe_private_state", lambda *_: None)
+    # The marts folder's rights have their own tests; this one is the database's.
+    monkeypatch.setattr(
+        "metrics_book_runner.warehouses.prepare_sync_inputs", lambda _: None
+    )
+    seen = []
+    connect = psycopg.connect
+
+    def recording_connect(url, **options):
+        connection = connect(url, **options)
+        seen.append(
+            (
+                url,
+                # The session default proves whether the database's value arrived.
+                connection.execute(
+                    "select reset_val from pg_settings where name = %s", (setting,)
+                ).fetchone(),
+            )
+        )
+        return connection
+
+    # Its owner sets the default, as the api's own migration login could.
+    with connect(database.url("migrator"), autocommit=True) as owner:
+        name = Identifier(setting)
+        owner.execute(SQL("alter database metrics_book set {} = 1").format(name))
+        try:
+            with monkeypatch.context() as patched:
+                patched.setattr(psycopg, "connect", recording_connect)
+                command = sync_startup.sync_worker_command(project)
+        finally:
+            owner.execute(SQL("alter database metrics_book reset {}").format(name))
+    assert command is not None
+    # The probe bounds its statements; every other limit is off.
+    expected = ("1500",) if setting == "statement_timeout" else ("0",)
+    assert seen == [(url, expected) for url in logins.values()]
+
+
+@pytest.mark.parametrize(
+    "setting,value",
+    [
+        ("transaction_timeout", "1ms"),
+        ("statement_timeout", "1ms"),
+        ("lock_timeout", "1ms"),
+        ("idle_in_transaction_session_timeout", "1ms"),
+        ("idle_session_timeout", "1ms"),
+        ("default_transaction_read_only", "on"),
+    ],
+)
+def test_database_defaults_cannot_fail_the_healthcheck_replay(database, setting, value):
+    compose = yaml.safe_load((REPOSITORY / "stack/compose.yml").read_text())
+    probe = compose["services"]["postgres"]["healthcheck"]["test"]
+    assert probe[0] == "CMD-SHELL"
+    name = Identifier(setting)
+    with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
+        owner.execute(
+            SQL("alter database metrics_book set {} = {}").format(name, Literal(value))
+        )
+        try:
+            # Each idle gap of psql's is a chance for the 1ms limit to fire.
+            for _ in range(3):
+                docker("exec", database.container, "sh", "-c", probe[1])
+        finally:
+            owner.execute(SQL("alter database metrics_book reset {}").format(name))

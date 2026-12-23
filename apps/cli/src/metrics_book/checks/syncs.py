@@ -103,21 +103,18 @@ def publish_materialization(warehouse_type: str) -> str | None:
         if materialization not in PUBLISH_MATERIALIZATIONS:
             raise refuse(
                 codes.PROJECT_UNUSABLE,
-                "Publish materialization must be null, table, external or unsupported.",
+                "Publish materialization must be null, table or external.",
                 field=f"{name}.{warehouse}",
                 value=json.dumps(materialization),
                 suggestion="Reinstall the pinned core with its shipped assets.",
             )
-    if declared.get(warehouse_type, "unsupported") == "unsupported":
-        field, rule, suggestion = codes.SYNC_DELIVERY_REFUSALS[
-            codes.SYNC_WAREHOUSE_UNSUPPORTED
-        ]
+    if warehouse_type not in declared:
         raise refuse(
-            codes.SYNC_WAREHOUSE_UNSUPPORTED,
-            rule,
-            field=field,
-            value=warehouse_type,
-            suggestion=suggestion,
+            codes.PROJECT_UNUSABLE,
+            "The shipped publish contract must name every warehouse type.",
+            field=f"{name}.{warehouse_type}",
+            value="missing",
+            suggestion="Reinstall the pinned core with its shipped assets.",
         )
     required = declared[warehouse_type]
     return required if isinstance(required, str) else None

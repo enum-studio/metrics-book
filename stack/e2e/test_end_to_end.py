@@ -19,7 +19,7 @@ from e2e_support import MB, E2eStack, JobRun, make_project, run, running_stack
 from metrics_book.commands.budgets import budget_item
 
 CENT = Decimal("0.01")
-INTERNAL_NETWORKS = ("app", "query", "data", "warehouse")
+INTERNAL_NETWORKS = ("app", "query", "data")
 # Two years of history: fewer months means the sums compared nothing.
 HISTORY_MONTHS = 24
 # The month the summary shows through anfra: the last one closed at the time the
@@ -345,7 +345,7 @@ def test_only_the_api_publishes_a_port(stack: E2eStack) -> None:
     assert publishing == {"api"}
 
 
-def test_app_query_data_and_warehouse_are_internal(stack: E2eStack) -> None:
+def test_app_query_and_data_are_internal(stack: E2eStack) -> None:
     networks = stack.networks()
     internal = {name: networks[name]["Internal"] for name in INTERNAL_NETWORKS}
     assert internal == dict.fromkeys(INTERNAL_NETWORKS, True)

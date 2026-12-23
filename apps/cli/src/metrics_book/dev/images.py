@@ -33,6 +33,7 @@ from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import Project
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
+from metrics_book.project.warehouse_ready import require_build_ready
 from metrics_book.report_catalog import report_catalog_json
 from metrics_book.secret_catalog import secret_catalog_json
 from metrics_book.secrets import load_manifest
@@ -479,6 +480,7 @@ def _project_layer_commands(
 
 
 def validate_project_build(project: Project) -> None:
+    require_build_ready(project.stack.warehouse.type)
     if (project.root / "access/anonymous.yml").exists():
         require_sample_project(project.root)
     check_dbt_paths(project.root)

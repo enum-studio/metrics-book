@@ -11,7 +11,6 @@
   "dbt_project_evaluator": [0.7789680268214899, 1],
   "dbt_rules": [0.8493970301019934, 1],
   "definition_files": [0.9777227722772277, 1],
-  "e2e scale_1_postgres": [2.3, 1],
   "eslint": [1.3689257676637185, 1],
   "gitleaks_history": [2.3214774281805743, 1],
   "gitleaks_tree": [5.004412883591174, 1],

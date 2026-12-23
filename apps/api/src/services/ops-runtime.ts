@@ -36,9 +36,7 @@ import type { Secrets } from "./secrets.js";
 import type { AheadRequest } from "./compile-ahead.js";
 
 /**
- * A query that anfra has not answered in this long is given up on. Postgres
- * ends one after the same time (READ_TIMEOUT_MS in the runner's postgres.py);
- * raise both together.
+ * A query that anfra has not answered in this long is given up on.
  */
 export const ANFRA_TIMEOUT_MS = 30_000;
 /** How long closing waits for kept answers still being written or dropped. */

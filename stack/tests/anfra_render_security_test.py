@@ -53,6 +53,11 @@ def test_default_credentials_are_removed(renderer: Path) -> None:
         "ANFRA_CANAL_QUERY_ENV_SNOWFLAKE_DEFAULT_CONNECTION_NAME",
         "ANFRA_CANAL_QUERY_ENV_AWS_ACCESS_KEY_ID",
         "ANFRA_CANAL_QUERY_ENV_AWS_CONTAINER_CREDENTIALS_FULL_URI",
+        "PGPASSWORD",
+        "PGHOST",
+        "PGSERVICEFILE",
+        "ANFRA_CANAL_QUERY_ENV_PGPASSWORD",
+        "ANFRA_NODE_ENV_PGHOST",
     ]
     names += [name.lower() for name in names] + [name.title() for name in names]
     result = render_process(

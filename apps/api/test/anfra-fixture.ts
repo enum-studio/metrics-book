@@ -546,6 +546,76 @@ export async function startPostgresWarehouseAnfraFixture(
   }
 }
 
+/** Serve tables these statements create in a DuckDB file of the test's own. */
+export async function startDuckdbWarehouseAnfraFixture(
+  statements: readonly string[],
+): Promise<AnfraFixture> {
+  const state = prepareAnfraFixture();
+  const directory = mkdtempSync(
+    join(CHECKOUT, ".metrics_book/state/anfra-duckdb-"),
+  );
+  const removeDirectory = () => {
+    rmSync(directory, { recursive: true, force: true });
+  };
+  try {
+    const served = z
+      .object({
+        data_sources: z.object({
+          serve: z.object({
+            type: z.literal("duckdb"),
+            connection: z.object({ path: z.string() }),
+          }),
+        }),
+      })
+      .parse(
+        parse(
+          readFileSync(join(state, "anfra_config/data_sources.yml"), "utf8"),
+        ),
+      );
+    const { serve } = served.data_sources;
+    // The stack's own options, read-only among them, on this file.
+    const options = serve.connection.path.replace(/^[^?]*/u, "");
+    const file = join(directory, "serve.duckdb");
+    run("uv", [
+      "run",
+      "--frozen",
+      "--no-sync",
+      "python",
+      "-c",
+      "import duckdb, json, sys\nwith duckdb.connect(sys.argv[1]) as c:\n  for s in json.loads(sys.argv[2]): c.execute(s)",
+      file,
+      JSON.stringify(statements),
+    ]);
+    // anfra's uid 1000 reads the mounted folder through the other-read bits.
+    chmodSync(directory, 0o755);
+    chmodSync(file, 0o644);
+    writeFileSync(
+      join(directory, "data_sources.yml"),
+      stringify({
+        data_sources: {
+          serve: { ...serve, connection: { path: `${file}${options}` } },
+        },
+      }),
+    );
+    const fixture = await startAnfraFixture("engine", undefined, false, {
+      anfraConfig: directory,
+    });
+    return {
+      ...fixture,
+      close() {
+        try {
+          fixture.close();
+        } finally {
+          removeDirectory();
+        }
+      },
+    };
+  } catch (error) {
+    removeDirectory();
+    throw error;
+  }
+}
+
 /**
  * Starts one anfra over a copy of the template's semantic files in repo and
  * waits until it serves a nonempty catalog. On failure it removes what it made

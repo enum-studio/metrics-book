@@ -14,6 +14,9 @@ import {
 import { migrateDatabase } from "./migrate.js";
 
 const SYNC_ROLES = ["sync_grant_consumer", "sync_result_writer"] as const;
+// Nothing uses it: migration 0038 needs the name.
+const EXPORT_READER = "warehouse_export_reader";
+const PROVISIONED = [...SYNC_ROLES, EXPORT_READER] as const;
 const admin = new pg.Client({ connectionString: superuserUrl() });
 const script = new URL(
   "../../../../stack/postgres/init/03_sync_roles.sql",
@@ -44,7 +47,7 @@ async function connect<T>(
   }
 }
 
-function syncUrl(role: (typeof SYNC_ROLES)[number], database: string): string {
+function syncUrl(role: (typeof PROVISIONED)[number], database: string): string {
   const url = new URL(superuserUrl());
   url.username = role;
   url.password = password;
@@ -78,11 +81,11 @@ it("the real first-start chain creates three inert identities with no membership
         `select rolname, rolcanlogin, rolinherit, rolsuper, rolcreatedb,
        rolcreaterole, rolreplication, rolbypassrls
      from pg_roles where rolname = any($1) order by rolname`,
-        [SYNC_ROLES],
+        [PROVISIONED],
       )
     ).rows,
   ).toEqual(
-    SYNC_ROLES.map((rolname) => ({
+    PROVISIONED.map((rolname) => ({
       rolname,
       rolcanlogin: false,
       rolinherit: false,
@@ -99,7 +102,7 @@ it("the real first-start chain creates three inert identities with no membership
         `select count(*) from pg_auth_members
      where member = any(select oid from pg_roles where rolname = any($1))
         or roleid = any(select oid from pg_roles where rolname = any($1))`,
-        [SYNC_ROLES],
+        [PROVISIONED],
       )
     ).rows,
   ).toEqual([{ count: "0" }]);
@@ -107,11 +110,11 @@ it("the real first-start chain creates three inert identities with no membership
     (
       await admin.query(
         "select count(*) from pg_authid where rolname = any($1) and rolpassword is not null",
-        [SYNC_ROLES],
+        [PROVISIONED],
       )
     ).rows,
   ).toEqual([{ count: "0" }]);
-  for (const role of SYNC_ROLES)
+  for (const role of PROVISIONED)
     await expect(
       connect(syncUrl(role, "metrics_book"), (client) =>
         client.query("select 1"),
@@ -268,6 +271,71 @@ it("CONNECT permits only the intended database and no database or schema creatio
   }
 });
 
+it("the export reader is a name alone: no login, no right on any database or relation, and nothing owned", async () => {
+  expect(
+    (
+      await admin.query(
+        `select datname from pg_database
+         where datname in ('metrics_book', 'postgres', 'template1')
+           and has_database_privilege($1, oid, 'CONNECT,CREATE,TEMPORARY')`,
+        [EXPORT_READER],
+      )
+    ).rows,
+  ).toEqual([]);
+  expect(
+    (
+      await admin.query(
+        `select n.nspname, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname !~ '^pg_' and n.nspname != 'information_schema'
+           and c.relkind in ('r','p','v','m','S')
+           and (has_table_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+                or has_any_column_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))`,
+        [EXPORT_READER],
+      )
+    ).rows,
+  ).toEqual([]);
+  // pg_shdepend covers every database: owned objects and granted rights alike.
+  expect(
+    (
+      await admin.query(
+        `select classid::regclass::text, deptype from pg_shdepend
+         where refclassid = 'pg_authid'::regclass and refobjid = $1::regrole`,
+        [EXPORT_READER],
+      )
+    ).rows,
+  ).toEqual([]);
+});
+
+it("an old volume's export reader loses its login and password at the next start", async () => {
+  const roles = () =>
+    admin.query<{ rolcanlogin: boolean; has_password: boolean }>(
+      `select rolcanlogin, rolpassword is not null as has_password
+       from pg_authid where rolname = $1`,
+      [EXPORT_READER],
+    );
+  // The password is this run's random hex, so it needs no quoting.
+  await admin.query(`alter role ${EXPORT_READER} login password '${password}'`);
+  try {
+    // The login works: only the missing CONNECT stops it.
+    await expect(
+      connect(syncUrl(EXPORT_READER, "metrics_book"), (client) =>
+        client.query("select 1"),
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    provision();
+    expect((await roles()).rows).toEqual([
+      { rolcanlogin: false, has_password: false },
+    ]);
+    await expect(
+      connect(syncUrl(EXPORT_READER, "metrics_book"), (client) =>
+        client.query("select 1"),
+      ),
+    ).rejects.toMatchObject({ code: "28P01" });
+  } finally {
+    await admin.query(`alter role ${EXPORT_READER} nologin password null`);
+  }
+});
+
 it("the consumer can read only the pending actions view and neither app identity can write relations", async () => {
   for (const role of ["sync_grant_consumer", "sync_result_writer"] as const) {
     await connect(syncUrl(role, "metrics_book"), async (client) => {
@@ -331,7 +399,7 @@ it("no default ACL names any sync identity in metrics_book", async () => {
              or exists (select from aclexplode(defaclacl) as acl
                inner join pg_roles on pg_roles.oid in (acl.grantee, acl.grantor)
                where pg_roles.rolname = any($1))`,
-            [SYNC_ROLES],
+            [PROVISIONED],
           )
         ).rows,
       ).toEqual([{ count: "0" }]);
@@ -364,6 +432,11 @@ it.each([
   "alter role sync_result_writer in database metrics_book set search_path = pg_catalog",
   "alter role sync_grant_consumer bypassrls",
   "alter role warehouse_export_reader superuser",
+  "alter role warehouse_export_reader inherit",
+  "alter role warehouse_export_reader set search_path = pg_catalog",
+  "grant jobs_rw to warehouse_export_reader",
+  "grant warehouse_export_reader to jobs_rw",
+  "create schema sync_owned_probe authorization warehouse_export_reader",
   "grant jobs_rw to sync_result_writer",
   "grant sync_result_writer to jobs_rw",
   "alter database postgres owner to sync_result_writer",

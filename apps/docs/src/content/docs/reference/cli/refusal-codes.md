@@ -809,7 +809,7 @@ and add a line under Changes. Do not delete the row.
 | `sync.unmask_refused` | current |
 | `sync.unmask_undeclared` | current |
 | `sync.unmask_unused` | current |
-| `sync_warehouse_unsupported` | current |
+| `sync_warehouse_unsupported` | removed |
 | `template.differs` | current |
 | `template.fills_unreadable` | current |
 | `template.package_seed_enabled` | current |
@@ -1268,7 +1268,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   warehouse. `build.target_requires_postgres` and `build.target_requires_env`
   removed with that build target. `dialect_golden_compile` removed with the
   anfra check of a cloud dialect. `image_build_holds_credential` removed with
-  anfra's credential file.
+  anfra's credential file. `sync_warehouse_unsupported` removed: every project that
+  runs can sync. `mb build` and `mb dev up` also refuse a cloud type with
+  `warehouse.build_not_ready`, before anything is built or stopped.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.

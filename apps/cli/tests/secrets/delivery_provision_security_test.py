@@ -219,7 +219,10 @@ def test_sender_hba_is_opt_in_and_health_replay_cannot_enable_roles(
     assert "alter role" not in replay.lower()
     assert "PASSWORD" not in replay
     assert "host metrics_book sync_grant_consumer all scram-sha-256" in replay
-    assert "host metrics_book sync_result_writer all scram-sha-256" in replay
+    assert (
+        "host metrics_book sync_grant_consumer,sync_result_writer all scram-sha-256"
+        in replay
+    )
     assert "warehouse" not in hba + replay
     operator = root / "activate_sender"
     assert operator.suffix not in {".sh", ".sql", ".gz", ".xz", ".zst"}

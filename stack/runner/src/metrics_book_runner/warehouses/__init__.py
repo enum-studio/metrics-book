@@ -25,12 +25,13 @@ import yaml
 from metrics_book.output.codes import (
     DATA_SOURCE_ENVIRONMENT_REFERENCE,
     LOCAL_URI_INVALID,
+    PROJECT_UNUSABLE,
     SERVING_DIRECTORY_UNSAFE,
-    SYNC_UNAVAILABLE,
 )
 from metrics_book.output.publish_contract import PUBLISH_MATERIALIZATIONS
 from metrics_book.project import FORMAT, ProjectError, WarehouseConfig, parse_stack
 from metrics_book.project.warehouse_drops import DropEntry
+from metrics_book.project.warehouse_ready import build_not_ready
 from metrics_book_runner.records import Connection
 
 if TYPE_CHECKING:
@@ -83,9 +84,6 @@ SUPPORT_MODULES = frozenset(
         "snowflake_pipeline",
     }
 )
-# Types whose module holds only the build half: nothing yet copies their marts
-# into the lake that DuckDB serves.
-BUILD_ONLY = frozenset({"bigquery", "snowflake"})
 # The marts are served as views in this schema, and nothing else, so a semantic
 # model's table is "marts"."<model>".
 SERVED_SCHEMA = "marts"
@@ -354,9 +352,7 @@ def require_export_models(models: Collection[str]) -> None:
         raise TypeError("export_models must be a collection of model ids, not a string")
 
 
-def publish_contract(
-    required: str | None = None, *, code: str = SYNC_UNAVAILABLE
-) -> Mapping[str, str | None]:
+def publish_contract(required: str) -> Mapping[str, str | None]:
     name = "publish_materialization.json"
     try:
         materializations = json.loads(Path(__file__).with_name(name).read_text())
@@ -366,12 +362,12 @@ def publish_contract(
                 value not in PUBLISH_MATERIALIZATIONS
                 for value in materializations.values()
             )
-            or (required is not None and required not in materializations)
+            or required not in materializations
         ):
             raise ValueError("invalid publish contract")
     except (OSError, ValueError, RecursionError) as error:
         raise WarehouseRefusal(
-            code,
+            PROJECT_UNUSABLE,
             field=name,
             value=type(error).__name__,
             rule="The publish contract must be an object with known materializations.",
@@ -401,14 +397,15 @@ def dbt_target_database(target: Mapping[str, object]) -> str | None:
 
 def load_warehouse(config: WarehouseConfig) -> Warehouse:
     config = settings_override(config)
-    if config.type in BUILD_ONLY:
+    refuse_unknown_type(config)
+    # Before the module is imported: an image without the type's extra refuses too.
+    if refusal := build_not_ready(config.type):
         raise WarehouseRefusal(
-            "warehouse.build_not_ready",
-            field="warehouse.type",
-            value=config.type,
-            rule=f"Building in {config.type} and serving from DuckDB is not ready "
-            "in this version.",
-            suggestion="Use warehouse.type: duckdb.",
+            refusal.code,
+            field=refusal.field,
+            value=refusal.value,
+            rule=refusal.rule,
+            suggestion=refusal.suggestion or "",
         )
     warehouse: Warehouse = warehouse_module(config).warehouse(config)
     return warehouse
@@ -454,7 +451,7 @@ def settings_override(config: WarehouseConfig) -> WarehouseConfig:
     return parsed
 
 
-def warehouse_module(config: WarehouseConfig) -> ModuleType:
+def refuse_unknown_type(config: WarehouseConfig) -> None:
     types = sorted(
         module.name
         for module in pkgutil.iter_modules(__path__)
@@ -466,6 +463,10 @@ def warehouse_module(config: WarehouseConfig) -> ModuleType:
             f"stack.yml's warehouse type {config.type!r} has no module in "
             f"{__name__}; the types it has are: {found}"
         )
+
+
+def warehouse_module(config: WarehouseConfig) -> ModuleType:
+    refuse_unknown_type(config)
     return importlib.import_module(f"{__name__}.{config.type}")
 
 

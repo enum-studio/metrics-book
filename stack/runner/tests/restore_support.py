@@ -1920,10 +1920,7 @@ def main() -> None:
         with psycopg.connect(settings["migrator"]) as live:
             live_before = live.execute(SENTINELS_SQL).fetchall()
         if case == "live":
-            targets = [
-                settings["jobs_rw"],
-                settings["warehouse"].replace("/metrics_book", "/warehouse"),
-            ]
+            targets = [settings["jobs_rw"], settings["migrator"]]
         elif case == "wrong-role":
             targets = [
                 settings["sandbox_postgres"].replace(

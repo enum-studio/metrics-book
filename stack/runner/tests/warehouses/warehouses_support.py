@@ -25,8 +25,6 @@ DBT = Path(sys.executable).with_name("dbt")
 ORDER_COLUMNS = (("order_id", "varchar"), ("net_sales", "decimal(18, 4)"))
 # The folder that holds the sample source's package, sample_ecommerce.
 SAMPLE_DATA = REPOSITORY / "templates" / "ecommerce" / "sample_data"
-# dlt's own ids, which every load of the same rows gives new values.
-DLT_IDS = frozenset({"_dlt_load_id", "_dlt_id", "_dlt_parent_id", "_dlt_root_id"})
 
 
 def planning_query() -> str:

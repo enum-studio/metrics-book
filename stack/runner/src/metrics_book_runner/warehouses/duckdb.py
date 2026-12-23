@@ -52,7 +52,6 @@ from metrics_book.output.codes import (
     BUILD_DUCKDB_HEADROOM,
     EXPORT_UNSEALED_GENERATION,
     PIPELINES_STORE_MOVED,
-    PROJECT_UNUSABLE,
     ROLLBACK_BEFORE_UPGRADE,
     SERVING_MANIFEST_UNSUPPORTED,
     SERVING_RETIREMENT_UNREADABLE,
@@ -2962,7 +2961,7 @@ class DuckdbWarehouse(PruningWarehouse):
     ) -> None:
         require_export_models(export_models)
         refuse_unless_run_id(run_id)
-        required = publish_contract(self.type, code=PROJECT_UNUSABLE)[self.type]
+        required = publish_contract(self.type)[self.type]
         # The descriptor walk refuses links, and MARTS_URI may name one.
         marts = self.marts.resolve()
         with self.serving_lock():
