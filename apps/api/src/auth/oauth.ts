@@ -575,8 +575,8 @@ async function listHourGrant(grant: {
         values (${randomUUID()}, ${`listed:${randomUUID()}`}, ${CLI_CLIENT_ID},
           ${grant.sessionId}, ${grant.userId},
           string_to_array(${grant.scopes.join(" ")}, ' '),
-          now() at time zone 'utc',
-          now() at time zone 'utc' + make_interval(secs => ${ACCESS_TOKEN_SECONDS}))`,
+          clock_timestamp() at time zone 'utc',
+          clock_timestamp() at time zone 'utc' + make_interval(secs => ${ACCESS_TOKEN_SECONDS}))`,
   );
 }
 
@@ -643,6 +643,17 @@ function withApprovingSession(
         await transaction.execute(
           sql`select id from public."user" where id=${row.userId} for update`,
         );
+        // Then the session, before the code and the tokens that hang on it. A
+        // sign-out locks in that order too: the other way round each would wait
+        // for the other, and Postgres would give up the sign-out.
+        const session = await transaction.execute(
+          sql`select id from public.session where id=${sessionId} for key share`,
+        );
+        if (session.rows.length === 0)
+          throw refusal(
+            "invalid_grant",
+            "Sign in again: the browser session that approved this has ended.",
+          );
         try {
           return { kind: "issued" as const, response: await redeem() };
         } catch (error) {

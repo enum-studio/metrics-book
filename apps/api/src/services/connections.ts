@@ -105,11 +105,11 @@ const LIST = `
   having bool_or(r.revoked is null and r.expires_at > now())
   union all
   select 'cli_' || t.id, 'cli', t.user_id, u.email, t.client_id, o.name, t.scopes,
-    t.created_at, t.expires_at, t.created_at
+    t.created_at, least(t.expires_at, s.expires_at), t.created_at
   from oauth_access_token t
   join "user" u on u.id = t.user_id
   join oauth_client o on o.client_id = t.client_id
-  join session s on s.id = t.session_id and s.expires_at > now()
+  join session s on s.id = t.session_id and s.expires_at > now() at time zone 'utc'
   where t.client_id = $1 and t.expires_at > now() at time zone 'utc'
     and ($3::text is null or t.user_id = $3)
   order by last_used_at desc limit $2`;

@@ -1843,12 +1843,16 @@ file and grants no read or write operation.
 - A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour
   and is a signed token with no refresh token. The transaction that issues it
   also writes a row in `oauth_access_token`, so an admin's list of connections
-  and "My connected apps" show it until it ends, and no such grant exists
-  unlisted. The row only lists: it holds no token and no digest of one, and a
+  and "My connected apps" show it until it or its browser session ends. A grant
+  from before the upgrade that brought this is not listed, for its hour, nor is
+  one past the 500 connections a list holds, which says that it is cut. The row
+  only lists: it holds no token and no digest of one, and a
   request is still held to the live session and the revocations. Revoking it, or
   any other sign-in of `mb` that the same browser session approved, ends all of
   them, because a revocation names a person, a client and a session. Signing out
-  of that browser session ends it at once too. What it made outlives it: an API key for at most
+  of that browser session ends it at once too. Issuing locks the person,
+  then the session, then the code, the order a sign-out takes, so neither can make
+  Postgres give the other up. What it made outlives it: an API key for at most
   90 days, a signing key until it is revoked. The approval page says that too.
 - The shipped CLI selects an origin before credentials: leaf `--url`, then
   `MB_URL`, then the saved active origin. Credential precedence is `MB_API_KEY`,
