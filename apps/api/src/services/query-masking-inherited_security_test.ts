@@ -303,8 +303,9 @@ const asked = (z: string): Record<string, string> => ({
   "as a tile": `explore { measures { m0: ${z} | where(${PERIOD}) } }`,
   "beside its parts": `explore { dimensions { p: ${COUNTRY} } measures { a: zz_days, b: zz_customers, z: ${z} } filters { ${PERIOD} } }`,
   "in one country": `explore { measures { z: ${z} } filters { ${COUNTRY} == 'DK' } }`,
-  // One order is one person's: its parts show as much.
-  "by order": `explore { dimensions { p: ${orders}.order_id } measures { z: ${z} } }`,
+  // One order is one person's: its parts show as much. Sorted, or each query
+  // would answer with other orders on its first page.
+  "by order": `explore { dimensions { p: ${orders}.order_id } measures { z: ${z} } sorts { p asc } }`,
 });
 
 describe("a metric that takes its tag from one of the columns it reads", () => {
