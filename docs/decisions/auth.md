@@ -927,6 +927,12 @@ each grant in a file of its own, `secrets-read.json` for this one, and asks for
 them one at a time. The service checks the hour again: `secretsRefusal` refuses
 an expired grant and one issued for longer.
 
+Each grant writes one row in `oauth_access_token`, in the transaction that
+issues it, so the connection lists can show it. The provider writes none for a
+signed token. That table was chosen over one of our own because a revoke, a
+suspension, a backup and a restore clear it already. Nothing looks the row up to
+let a request in.
+
 Stops being right when a connector needs a restricted scope. Then that scope
 gets rules of its own and leaves the list.
 

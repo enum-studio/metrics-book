@@ -1841,9 +1841,14 @@ file and grants no read or write operation.
   `grant-scopes_security_test` sends an admin's ordinary sign-in to every
   operation the contract keeps for `access:write` and expects the refusal.
 - A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour
-  and is a signed token with no row, so "My connected apps" cannot list it. The
-  page after the approval says so. Signing out of the browser session that
-  approved it ends it at once. What it made outlives it: an API key for at most
+  and is a signed token with no refresh token. The transaction that issues it
+  also writes a row in `oauth_access_token`, so an admin's list of connections
+  and "My connected apps" show it until it ends, and no such grant exists
+  unlisted. The row only lists: it holds no token and no digest of one, and a
+  request is still held to the live session and the revocations. Revoking it, or
+  any other sign-in of `mb` that the same browser session approved, ends all of
+  them, because a revocation names a person, a client and a session. Signing out
+  of that browser session ends it at once too. What it made outlives it: an API key for at most
   90 days, a signing key until it is revoked. The approval page says that too.
 - The shipped CLI selects an origin before credentials: leaf `--url`, then
   `MB_URL`, then the saved active origin. Credential precedence is `MB_API_KEY`,

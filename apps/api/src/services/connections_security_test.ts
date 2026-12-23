@@ -397,12 +397,15 @@ describe("revoking a CLI sign-in", () => {
     });
 
   /** What `mb login` does before the poll: a code, and a person approving it in a browser. */
-  async function approveCli(person: Awaited<ReturnType<typeof signIn>>) {
+  async function approveCli(
+    person: Awaited<ReturnType<typeof signIn>>,
+    scope = SCOPE,
+  ) {
     const started = await json(
       await form({
         path: "/api/auth/device/code",
         client_id: CLI_CLIENT_ID,
-        scope: SCOPE,
+        scope,
         resource: API,
       }),
     );
@@ -466,6 +469,140 @@ describe("revoking a CLI sign-in", () => {
     // Another person's CLI, and this person's connector, still work.
     expect((await whoami(theirs.access)).status).toBe(200);
     expect((await mcp(connector.accessToken)).status).toBe(200);
+  });
+
+  type Grant = {
+    id: string;
+    scopes: string[];
+    created_at: string;
+    expires_at: string;
+    person: { email: string };
+  };
+  const cliGrants = async (answer: Response, email: string) => {
+    expect(answer.status).toBe(200);
+    return ((await json(answer)).connections as (Grant & { kind: string })[])
+      .filter((each) => each.kind === "cli" && each.person.email === email)
+      .sort((a, b) => a.scopes.length - b.scopes.length);
+  };
+  const ownGrants = async (person: Awaited<ReturnType<typeof signIn>>) =>
+    cliGrants(
+      await send("/api/v1/me/connections", {
+        headers: { cookie: person.cookie, origin: BASE },
+      }),
+      person.email,
+    );
+
+  it.each(["access:write", "ops:write", "secrets:read"])(
+    "lists a grant of %s until it ends, to an admin and to its person, and without its token",
+    async (scope) => {
+      const person = await signIn(["admin"]);
+      const issued = await json(
+        await pollCli(
+          (await approveCli(person, `metrics:read ${scope}`)).deviceCode,
+        ),
+      );
+      const access = String(issued.access_token);
+      const other = await signIn(["admin"]);
+      const [listed, ...more] = await cliGrants(
+        await asAdmin("/connections"),
+        person.email,
+      );
+      if (listed === undefined) throw new Error("the grant is not listed");
+      expect(more).toEqual([]);
+      expect(await ownGrants(person)).toMatchObject([{ id: listed.id }]);
+      expect(await ownGrants(other)).toEqual([]);
+      expect([...listed.scopes].sort()).toEqual(["metrics:read", scope].sort());
+      const claims = decodeJwt(access);
+      expect(
+        Math.abs(Date.parse(listed.expires_at) / 1000 - Number(claims.exp)),
+      ).toBeLessThan(5);
+      const { rows } = await migrator.query<Record<string, unknown>>(
+        "select t.* from oauth_access_token t where 'cli_' || t.id = $1",
+        [listed.id],
+      );
+      expect(rows).toHaveLength(1);
+      const text = JSON.stringify([rows, listed]);
+      expect(text).not.toContain(access);
+      for (const encoding of ["hex", "base64", "base64url"] as const)
+        expect(text).not.toContain(
+          createHash("sha256").update(access).digest(encoding),
+        );
+      expect(JSON.stringify(listed)).not.toContain(String(claims.sid));
+
+      // Past its hour it is off the list, and the next grant takes its row away.
+      await migrator.query(
+        `update oauth_access_token set expires_at = now() at time zone 'utc' - interval '1 second'
+         where 'cli_' || id = $1`,
+        [listed.id],
+      );
+      expect(await ownGrants(person)).toEqual([]);
+      await pollCli(
+        (await approveCli(person, `metrics:read ${scope}`)).deviceCode,
+      );
+      const left = await migrator.query(
+        'select 1 from oauth_access_token t join "user" u on u.id = t.user_id where lower(u.email) = lower($1)',
+        [person.email],
+      );
+      expect(left.rowCount).toBe(1);
+    },
+  );
+
+  it("ends a grant for an hour when it is revoked, and every CLI sign-in its session approved", async () => {
+    const person = await signIn(["admin"]);
+    const lasting = await signInCli(person);
+    const issued = await json(
+      await pollCli(
+        (await approveCli(person, "metrics:read access:write")).deviceCode,
+      ),
+    );
+    const access = String(issued.access_token);
+    const theirs = await signInCli(await signIn());
+    expect((await whoami(access)).status).toBe(200);
+    const listed = (await ownGrants(person)).find(({ scopes }) =>
+      scopes.includes("access:write"),
+    );
+    const id = String(listed?.id);
+    const path = `/api/v1/me/connections/${id}`;
+    // Nobody else's own list ends it.
+    const stranger = await signIn();
+    expect(
+      (
+        await send(path, {
+          method: "DELETE",
+          headers: { cookie: stranger.cookie, origin: BASE },
+        })
+      ).status,
+    ).toBe(404);
+    expect((await whoami(access)).status).toBe(200);
+    expect((await asAdmin(`/connections/${id}`, "DELETE")).status).toBe(200);
+    expect((await whoami(access)).status).toBe(401);
+    expect((await whoami(lasting.access)).status).toBe(401);
+    expect((await whoami(theirs.access)).status).toBe(200);
+    expect(await ownGrants(person)).toEqual([]);
+  });
+
+  it("takes a grant for an hour off the list with the browser session that approved it", async () => {
+    const person = await signIn(["admin"]);
+    const issued = await json(
+      await pollCli(
+        (await approveCli(person, "metrics:read access:write")).deviceCode,
+      ),
+    );
+    expect(await ownGrants(person)).toHaveLength(1);
+    const out = await send("/api/auth/sign-out", {
+      method: "POST",
+      headers: {
+        cookie: person.cookie,
+        origin: BASE,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(out.status).toBe(200);
+    expect((await whoami(String(issued.access_token))).status).toBe(401);
+    expect(
+      await cliGrants(await asAdmin("/connections"), person.email),
+    ).toEqual([]);
   });
 
   it("waits for the person's barrier before consuming an approved device code", async () => {
