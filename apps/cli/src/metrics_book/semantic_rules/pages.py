@@ -60,6 +60,7 @@ from metrics_book.project.pages import (
     parent_page,
     reserved_path,
 )
+from metrics_book.project.parts import part_problems
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import ui_problems
@@ -2966,6 +2967,14 @@ def check_pages(
                         codes.SHELL_UNKNOWN_DEFAULT,
                         "The default must be supported by this filter kind",
                     )
+
+        for part in part_problems(
+            shell.value, {name: page_documents.get(name) for name in pages}
+        ):
+            refuse_at(
+                shell, part.where, part.code, part.value, part.rule, part.suggestion
+            )
+            found[-1] = replace(found[-1], severity=part.severity)
 
         for problem in ui_problems(shell.value):
             refuse_at(

@@ -16,7 +16,9 @@ because an app in the navigation makes the navigation matter more. Both land on
 this is built.
 
 Status: written for the maintainer's review, and changed after a general and a security
-review. P1 and P2 are built on `feature/apps`; the rest is not.
+review. P1 and P2 are built on `feature/apps`, and so is P3 apart from the drawing:
+`parts:`, its checks, `mb shell parts`, `mb help parts nav` and the choices in
+`GET /api/v1/shell`. The rest is not.
 
 ## The design on one page
 
@@ -231,6 +233,13 @@ the project's own page, with the navigation, access and address as they were.
   home screen, whatever `/` shows without one.
 - A person who may not open the replacement gets our screen, and `mb check` warns when
   its audience is smaller than everyone who sees the section.
+- As built, a screen is a page or a screen of an app. An HTML app as a front screen
+  waits. `GET /api/v1/shell` names a screen only to a caller who may open it, under
+  `parts.screens`, and none for a section that is off, a page while `pages` is off or
+  an app's screen while `apps` is off.
+- The warning covers what the files say: a page whose audience, or whose parent page's
+  audience, is not `everyone` and does not list `viewer`, and an app's screen whose
+  permission `viewer` does not hold. A rule of the project's own in Cerbos is not read.
 - Search, alerts, saved items and settings are not on the list. They show what is the
   person's own, and no page or app has a contract for that yet. They can be hidden or
   turned off.
