@@ -150,6 +150,11 @@ apps.unknown_record_type
 apps.unknown_role
 apps.unknown_screen
 apps.unknown_service_account
+apps.unknown_view
+apps.view_entity
+apps.view_key
+apps.view_limit
+apps.view_takes
 apps.wildcard
 apps.write_without_mark
 areas.metric_domain

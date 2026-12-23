@@ -71,6 +71,8 @@ from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
 from metrics_book.semantic_rules.writes import target_metrics
 
 EXPORTS = ["present", "markdown", "pdf", "pptx", "png"]
+# The height a view opens at when its block names none (page.schema.json).
+VIEW_HEIGHT = 400
 # How long a browser tab shows an answer again without asking (shell.yml cache).
 FRESH_SECONDS = 300
 
@@ -537,6 +539,13 @@ def page_catalog_json(project_root: Path) -> str:
             )
         return {"by": part, "kind": kind}
 
+    # The views a page's period reaches, so it keeps its date controls.
+    dated_views = {
+        f"{app.name}.{view}"
+        for app in apps
+        for view, entry in app.document.get("views", {}).items()
+        if "period" in entry.get("takes", ())
+    }
     pages = []
     project_pages = load_pages(project_root)
     page_documents = {each.path: each.document for each in project_pages}
@@ -645,6 +654,10 @@ def page_catalog_json(project_root: Path) -> str:
                         # the reader's choice puts another in its place.
                         first = {k: v for k, v in splits[0].items() if k != "button"}
                         block["table"] = {**table, **first, "splits": splits}
+                elif "app" in block:
+                    block["app"].setdefault("height", VIEW_HEIGHT)
+                    if block["app"]["view"] in dated_views:
+                        follows.append(True)
                 elif script is not None or PERIODLESS_BLOCKS.isdisjoint(block):
                     follows.append(inputs.get("period") is not False)
                 if "statement" in block and "label" in inputs:

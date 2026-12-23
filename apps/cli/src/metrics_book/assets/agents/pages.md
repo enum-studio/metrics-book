@@ -48,6 +48,10 @@ sections:
       - table: {rows: cohorts.months_since_first_order, columns: [cohort_retention_rate]}
 ```
 
+An `app` block holds a view of an app, `- app: {view: purchasing.order_timeline}`:
+the app's own page in a frame, three a page at most. Read `mb help apps` first. No
+file, export or `get_page` holds it, so never put a number only there.
+
 A file named `[partner].yml` is an entity page whose parameter names one
 semantic dimension. `mb page list --json` lists the paths and parameters.
 List it in a `shell.yml` group like any page, its path quoted:

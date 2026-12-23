@@ -9,7 +9,7 @@ import {
   type JSONWebKeySet,
   jwtVerify,
 } from "jose";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { cerbosUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import {
@@ -42,7 +42,11 @@ import {
   shellPolicy,
 } from "../http/security-headers.js";
 import { appTokenLimiter, createApps, servedApps } from "../services/apps.js";
-import { liveColumns, notInTheFile } from "../services/live-columns.js";
+import {
+  liveColumns,
+  notInTheFile,
+  viewNotInTheFile,
+} from "../services/live-columns.js";
 import { createPageService } from "../services/pages.js";
 import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
@@ -173,7 +177,11 @@ function withApps(
   const pages: PageCatalog = {
     ...catalog,
     pages: listed,
-    shell: { ...catalog.shell, ui },
+    shell: {
+      ...catalog.shell,
+      ui,
+      ...(over.filters !== undefined && { filters: over.filters }),
+    },
     apps: [...declared],
   };
   const service = createApps({
@@ -1071,6 +1079,62 @@ const liveSections: PageCatalog["pages"][number]["sections"] = [
   },
 ];
 
+/** What liveColumns reads with: shell.yml's filters, and the links they open. */
+const unlinked = (
+  filters: PageCatalog["shell"]["filters"] = [],
+  linked: string[] = [],
+) => ({
+  authorizer: counting,
+  pool,
+  filters,
+  mayOpen: (paths: readonly string[]) =>
+    Promise.resolve(new Set(paths.filter((path) => linked.includes(path)))),
+});
+
+/** Every caller but a person's own browser session, made from such a person. */
+const strangers = (person: Principal): [string, Principal][] =>
+  [
+    [
+      "an assistant",
+      {
+        ...person,
+        via: "mcp",
+        connection: {
+          kind: "oauth",
+          id: "assistant",
+          sessionId: "s1",
+          issuedAt: 0,
+          expiresAt: 1,
+        },
+      },
+    ],
+    [
+      "an admin viewing as someone",
+      {
+        ...person,
+        impersonation: {
+          id: "i1",
+          actor_person_id: "admin",
+          actor_session_id: "s2",
+          expires_at: "2026-12-23T12:00:00Z",
+        },
+      },
+    ],
+    [
+      "an API key",
+      {
+        ...person,
+        kind: "service_account",
+        via: "api",
+        connection: { kind: "api_key", id: "k1" },
+      },
+    ],
+    [
+      "a visitor of an open demo",
+      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "browser"),
+    ],
+  ] as [string, Principal][];
+
 describe("the token for one live part", () => {
   const live = withApps(liveApps);
   const forPart = async (part: string, name = "purchasing") =>
@@ -1165,7 +1229,7 @@ describe("the token for one live part", () => {
 });
 
 describe("what a page says of its live columns", () => {
-  const live = () => ({ authorizer: counting, pool });
+  const live = () => unlinked();
   const person: Principal = {
     kind: "person",
     id: "someone",
@@ -1200,47 +1264,7 @@ describe("what a page says of its live columns", () => {
     });
   });
 
-  it.each([
-    [
-      "an assistant",
-      {
-        ...person,
-        via: "mcp",
-        connection: {
-          kind: "oauth",
-          id: "assistant",
-          sessionId: "s1",
-          issuedAt: 0,
-          expiresAt: 1,
-        },
-      },
-    ],
-    [
-      "an admin viewing as someone",
-      {
-        ...person,
-        impersonation: {
-          id: "i1",
-          actor_person_id: "admin",
-          actor_session_id: "s2",
-          expires_at: "2026-12-23T12:00:00Z",
-        },
-      },
-    ],
-    [
-      "an API key",
-      {
-        ...person,
-        kind: "service_account",
-        via: "api",
-        connection: { kind: "api_key", id: "k1" },
-      },
-    ],
-    [
-      "a visitor of an open demo",
-      anonymousPrincipal({ version: 1, roles: ["viewer"] }, "browser"),
-    ],
-  ] as [string, Principal][])(
+  it.each(strangers(person))(
     "gives %s no address of any app",
     async (_, principal) => {
       asked.length = 0;
@@ -1320,7 +1344,7 @@ describe("a key column a run has tagged since the build", () => {
     },
   ];
   const told = (apps: ProjectApp[], principal: Principal) =>
-    liveColumns({ authorizer: counting, pool }, principal, apps, sections);
+    liveColumns(unlinked(), principal, apps, sections);
   const token = async (apps: ProjectApp[], roles: string[]) => {
     const person = await personOf(await signIn(built, roles));
     return ask(person, { part: "on_order" }, withApps(apps).app);
@@ -1361,5 +1385,272 @@ describe("a key column a run has tagged since the build", () => {
       "purchasing.on_order",
     ]);
     expect((await token(tagged(["pii"]), roles)).status).toBe(200);
+  });
+});
+
+/** Purchasing frames two views, one behind a permission the buyer lacks. */
+const viewApps: ProjectApp[] = [
+  {
+    ...purchasing,
+    views: {
+      timeline: {
+        path: "/views/timeline?sku={key}",
+        entity: "products.product_sku",
+        permission: "see_orders",
+        takes: ["period", "region"],
+      },
+      cost: { path: "/views/cost", permission: "see_cost" },
+    },
+  },
+  {
+    ...payroll,
+    views: { pay: { path: "/views/pay", permission: "see_pay" } },
+  },
+];
+const viewFilters: PageCatalog["shell"]["filters"] = [
+  { name: "period", kind: "period" },
+  { name: "region", kind: "dimension", dimension: "suppliers.region" },
+];
+const viewSections: PageCatalog["pages"][number]["sections"] = [
+  {
+    blocks: ["purchasing.timeline", "purchasing.cost", "payroll.pay"].map(
+      (view) => ({ app: { view, height: 400 } }),
+    ),
+  },
+];
+const timeline = {
+  app: "purchasing",
+  view: "timeline",
+  label: "Purchasing",
+  origin: purchasing.origin,
+  path: "/views/timeline?sku={key}",
+  contract: "trial-1",
+  entity: "products.product_sku",
+  takes: ["period", "region"],
+  permission: "see_orders",
+  permission_label: "See purchase orders",
+  // Of the three the app lists, the one this person may open.
+  links: ["products/overview"],
+};
+const viewsLeftOut = [
+  { app: "purchasing", label: "Purchasing" },
+  { app: "payroll", label: "Payroll" },
+];
+
+describe("a view of an app on a page", () => {
+  const framing = () => withApps(viewApps, { filters: viewFilters });
+  const person: Principal = {
+    kind: "person",
+    id: "someone",
+    roles: ["buyer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const read = () => unlinked(viewFilters, ["products/overview"]);
+
+  it("gives a person's own browser the views they hold, and names the rest", async () => {
+    expect(await liveColumns(read(), person, viewApps, viewSections)).toEqual({
+      live_views: { "purchasing.timeline": timeline },
+      live_left_out: viewsLeftOut,
+    });
+  });
+
+  it.each(strangers(person))(
+    "gives %s no address of any view",
+    async (_, principal) => {
+      asked.length = 0;
+      const told = await liveColumns(read(), principal, viewApps, viewSections);
+      expect(told).toEqual({ live_left_out: viewsLeftOut });
+      expect(JSON.stringify(told)).not.toContain("example.com");
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("says nothing while the apps are off", async () => {
+    expect(await liveColumns(read(), person, [], viewSections)).toEqual({});
+  });
+
+  it("is in the page's answer with the links that person may open", async () => {
+    const shown = withApps(viewApps, { filters: viewFilters }, DEFAULT_UI, [
+      { ...page("products/overview", "everyone"), sections: viewSections },
+      page("finance/margins", ["finance_lead"]),
+    ]);
+    const answered = async (cookie: string) =>
+      body(
+        await from(shown.app, "/api/v1/pages/products/overview", {
+          headers: { cookie },
+        }),
+      );
+    expect(await answered(buyer.cookie)).toMatchObject({
+      live_views: { "purchasing.timeline": timeline },
+      live_left_out: viewsLeftOut,
+    });
+    const theirs = await answered(outsider.cookie);
+    expect(theirs).toMatchObject({ live_left_out: viewsLeftOut });
+    expect(theirs).not.toHaveProperty("live_views");
+    expect(JSON.stringify(theirs)).not.toContain("/views/");
+  });
+
+  it("signs for the one view, with its permission alone, and audits it", async () => {
+    events.length = 0;
+    const target = framing();
+    const response = await ask(buyer, { part: "timeline" }, target.app);
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as {
+      token: string;
+      permissions: string[];
+    };
+    expect(answer.permissions).toEqual(["see_orders"]);
+    expect(decodeJwt(answer.token)).toMatchObject({
+      use: "part:timeline",
+      permissions: ["see_orders"],
+      aud: purchasing.origin,
+      sub: buyer.id,
+    });
+    expect(events).toEqual([
+      expect.objectContaining({
+        decision: "allow",
+        reason: JSON.stringify({
+          visit,
+          part: "timeline",
+          permissions: ["see_orders"],
+        }),
+      }),
+    ]);
+    const keys = await publishedKeys();
+    const verify = appTokenVerifier(new URL(BASE), () => Promise.resolve(keys));
+    expect(await verify(answer.token, purchasing)).toBeNull();
+  });
+
+  it.each([
+    ["a view it does not declare", "purchasing", "calendar", 404],
+    ["a view behind a permission they lack", "purchasing", "cost", 403],
+    ["a view of an app they may not open", "payroll", "pay", 404],
+  ] as const)("signs nothing for %s", async (_, name, part, status) => {
+    const response = await ask(buyer, { part, name }, framing().app);
+    expect(response.status).toBe(status);
+    expect(await response.text()).not.toContain("eyJ");
+  });
+
+  it("signs for nobody while the apps are off", async () => {
+    const off: Ui = {
+      ...DEFAULT_UI,
+      sections: { ...DEFAULT_UI.sections, off: ["apps"] },
+    };
+    const target = withApps(viewApps, { filters: viewFilters }, off);
+    const response = await ask(buyer, { part: "timeline" }, target.app);
+    expect(response.status).toBe(404);
+  });
+
+  it("is said in a file as not there, and names no app while apps are off", () => {
+    const written = (label: string) => label;
+    expect(
+      viewNotInTheFile(
+        "purchasing.timeline",
+        { live_left_out: viewsLeftOut },
+        written,
+      ),
+    ).toEqual({
+      app: "purchasing",
+      line: "A view from Purchasing is not in this file.",
+    });
+    expect(
+      viewNotInTheFile("purchasing.timeline", {}, written),
+    ).toBeUndefined();
+  });
+});
+
+describe("what a view's address holds, tagged by a run since the build", () => {
+  const unmasking = (unmask?: string[]): ProjectApp[] => [
+    {
+      ...purchasing,
+      views: {
+        timeline: {
+          path: "/views/timeline?sku={key}",
+          entity: "products.product_sku",
+          permission: "see_orders",
+          takes: ["region"],
+          ...(unmask && { unmask }),
+        },
+      },
+    },
+  ];
+  const reader: Principal = {
+    kind: "person",
+    id: "reader",
+    roles: ["buyer", "pii_reader"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: "s1" },
+  };
+  const sections: PageCatalog["pages"][number]["sections"] = [
+    { blocks: [{ app: { view: "purchasing.timeline", height: 400 } }] },
+  ];
+  const nodes = [
+    "dimension:products.product_sku",
+    "dimension:suppliers.region",
+  ];
+  const told = (apps: ProjectApp[], principal: Principal) =>
+    liveColumns(unlinked(viewFilters), principal, apps, sections);
+  const token = async (apps: ProjectApp[], roles: string[]) => {
+    const person = await personOf(await signIn(built, roles));
+    const target = withApps(apps, { filters: viewFilters });
+    return ask(person, { part: "timeline" }, target.app);
+  };
+  /** Both dimensions in the catalog, the named one tagged. */
+  const tag = async (tagged: string) => {
+    for (const id of nodes)
+      await migrator.query(
+        `insert into catalog_node (id, kind, layer, name, attrs)
+         values ($1, 'dimension', 'semantic', $2, $3::jsonb)`,
+        [
+          id,
+          id.split(".")[1],
+          JSON.stringify({
+            type: "text",
+            policy_tags: id === tagged ? ["pii"] : [],
+          }),
+        ],
+      );
+  };
+  afterEach(async () => {
+    await migrator.query("delete from catalog_node where id = any($1)", [
+      nodes,
+    ]);
+  });
+
+  describe.each([
+    ["the open entity's key", "dimension:products.product_sku"],
+    ["a taken filter", "dimension:suppliers.region"],
+  ])("on %s", (_, tagged) => {
+    it.each([
+      ["the view does not list the tag", undefined, ["buyer", "pii_reader"]],
+      ["the reader may not unmask it", ["pii"], ["buyer"]],
+    ])(
+      "gives no address and signs nothing while %s",
+      async (_, unmask, roles) => {
+        await tag(tagged);
+        expect(await told(unmasking(unmask), { ...reader, roles })).toEqual({
+          live_left_out: [{ app: "purchasing", label: "Purchasing" }],
+          live_tagged: ["purchasing.timeline"],
+        });
+        const response = await token(unmasking(unmask), roles);
+        expect(response.status).toBe(403);
+        expect(await body(response)).toMatchObject({ field: "part" });
+      },
+    );
+
+    it("gives both once the tag is listed and the reader sees it", async () => {
+      await tag(tagged);
+      const roles = ["buyer", "pii_reader"];
+      expect(await told(unmasking(["pii"]), reader)).toHaveProperty([
+        "live_views",
+        "purchasing.timeline",
+      ]);
+      expect((await token(unmasking(["pii"]), roles)).status).toBe(200);
+    });
   });
 });

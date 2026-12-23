@@ -315,6 +315,9 @@
                 },
                 "custom": {
                   "$ref": "#/$defs/custom"
+                },
+                "app": {
+                  "$ref": "#/$defs/app"
                 }
               },
               "additionalProperties": {
@@ -329,6 +332,38 @@
   },
   "required": ["page", "sections"],
   "$defs": {
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "view": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "The app and the view it declares, as app.view: views.<view> of apps/<app>.yml.",
+          "examples": ["purchasing.order_timeline"]
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 120,
+          "maximum": 800,
+          "default": 400,
+          "description": "The height in pixels the view opens at. The app's page may then ask for 60 to 800.",
+          "examples": [400]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        }
+      },
+      "required": ["view"],
+      "description": "A piece of an app's own screen: a view of apps/<app>.yml, drawn in a frame for who holds its permission. A file and an assistant do not hold it. A page takes three at most.",
+      "examples": [
+        {
+          "view": "purchasing.order_timeline",
+          "height": 400
+        }
+      ]
+    },
     "kpi_tiles": {
       "type": "object",
       "additionalProperties": false,

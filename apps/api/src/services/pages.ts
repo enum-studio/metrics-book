@@ -21,6 +21,7 @@ import {
   catalogUi,
   type CatalogPage,
   type PageCatalog,
+  type ProjectApp,
   catalogDigest,
   isServed,
   offeredAction,
@@ -177,6 +178,7 @@ export type PageAnswer = Omit<
   | "header"
 > & {
   live_parts?: LiveColumns["live_parts"];
+  live_views?: LiveColumns["live_views"];
   live_left_out?: LiveColumns["live_left_out"];
   live_tagged?: LiveColumns["live_tagged"];
   header?: ReaderHeader;
@@ -471,11 +473,23 @@ export const visibleSections = (
   }));
 };
 
+const viewTakesPeriod = (
+  apps: readonly ProjectApp[],
+  view: string | undefined,
+) =>
+  apps.some(({ name, views = {} }) =>
+    Object.entries(views).some(
+      ([each, { takes }]) =>
+        `${name}.${each}` === view && takes?.includes("period") === true,
+    ),
+  );
+
 /** Match the catalog's period rule after a reader loses dated columns.
  * Keep controls when another visible block or grouping still uses them. */
 function allDates(
   sections: CatalogPage["sections"],
   header: CatalogPage["header"],
+  apps: readonly ProjectApp[],
 ) {
   let own = false;
   for (const fact of header?.facts ?? []) {
@@ -490,6 +504,11 @@ function allDates(
         const drawn = inputs.draw !== undefined || inputs.code !== undefined;
         if (!drawn && ["glossary", "naming", "prose", "records"].includes(kind))
           continue;
+        if (kind === "app") {
+          // A view reads the period only when its `takes` names it.
+          if (viewTakesPeriod(apps, inputs.view)) return false;
+          continue;
+        }
         if (
           kind === "table"
             ? inputs.period !== false &&
@@ -1555,7 +1574,7 @@ export function createPageService({
             queryable,
             projected,
           );
-          const ownDates = allDates(projected, header);
+          const ownDates = allDates(projected, header, servedApps(pages));
           const visible = ownDates
             ? projected.map((section) => ({
                 ...section,
@@ -1659,7 +1678,12 @@ export function createPageService({
               // A plan reads nothing of an app.
               mode === "display"
                 ? liveColumns(
-                    { authorizer, pool },
+                    {
+                      authorizer,
+                      pool,
+                      filters: pages.shell.filters,
+                      mayOpen: mayOpen(principal),
+                    },
                     principal,
                     servedApps(pages),
                     visible,

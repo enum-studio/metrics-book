@@ -68,7 +68,7 @@ permission it needs:
 | `actions`, `records`, `links` | the actions, record types and pages the app's page may ask for |
 | `reads` | governed numbers: `permission`, `rows`, `metrics`, `filters` and `unmask` |
 | `provides` | live columns for a page: `path`, `by` and typed `columns`. A table takes one as `{from: <app>.<part>, column: <name>}` (mb help mixing) |
-| `views` | a piece of the app as a block: `path`, `entity`, `takes` |
+| `views` | a piece of the app as a block on a page: `path`, `entity`, `takes` and `unmask` (Views on a page, below) |
 | `feeds` | tables the app gives back: `path`, `key`, `full` and typed `columns`. It needs `SOURCES__<APP>__TOKEN` in `secrets.yml` |
 | `work` | what waits for a person, and the `screen` that shows it |
 
@@ -89,10 +89,10 @@ A screen can also be the front screen of a section, as
 What works now: the screens; `mb.token()`, with the person's name, address,
 permissions and the listed `attributes`; `mb.read` for the `reads`; `mb.records` for
 the listed `records`; `mb.open` for the listed `links` that the person may see;
-live columns in a page's table for `provides` (`mb help mixing`); and
-`mb.can`, `mb.title`, `mb.path`, `mb.unsaved` and `mb.notice`. Not yet: `opens`,
-`operations`, `actions`, `views`, `feeds`, `work`, a live figure in a tile, and
-pausing an app.
+live columns in a page's table for `provides` and views as blocks (`mb help
+mixing`); and `mb.can`, `mb.title`, `mb.path`, `mb.unsaved` and `mb.notice`. Not
+yet: `opens`, `operations`, `actions`, `feeds`, `work`, a live figure in a tile,
+and pausing an app.
 
 ## Numbers in the app
 
@@ -178,6 +178,39 @@ A live column has no sort, filter or total, and no file holds it: load the data
 with a pipeline, until feeds are served, for
 those. See mb help mixing for when to use which.
 
+## Views on a page
+
+A view is a piece of the app's own screen that a page of the project holds as a block:
+
+```yaml
+views:
+  order_timeline:
+    path: /views/timeline?sku={key}
+    entity: products.product_sku    # {key} is this entity's key
+    permission: see_orders
+    takes: [period, category]       # period, or a dimension filter of the page
+```
+
+```yaml
+# A block of pages/.../[product_sku].yml
+- app: {view: purchasing.order_timeline, height: 400}
+```
+
+- `height` is what the block opens at, 120 to 800 and 400 when left out. The view's page
+  may then ask for 60 to 800 with `mb.height(px)`. A page holds three views at most.
+- `entity` puts the view on that entity's page alone. A `path` with `{key}` names one.
+- `takes` adds the page's choices to the address: `period_from` and `period_to`
+  (YYYY-MM-DD, both days included) for `period`, else `<filter>=<value>` once for each
+  chosen value. `compare` and `currency` are not taken.
+- A tagged `entity` or taken filter needs its tag under `unmask`, and then the person's
+  own right decides. A name is under `provides` or under `views`, not both.
+- The view's page has a token for that view alone: `use` is `part:order_timeline` and
+  `permissions` the view's one. It gets `mb.token()`, `mb.can`, `mb.height`, `mb.notice`
+  and `mb.open` for the listed `links`. It gets no `mb.read`, `mb.records` or actions:
+  those are refused with `not_available`, and a person opens the app for them.
+- A PDF, a message and `get_page` say "A view from Purchasing is not in this file."
+- The view's answers name Metrics Book in `frame-ancestors`, as a screen's do.
+
 ## Build the app
 
 The package `@metrics-book/app` holds both halves, in TypeScript. npm does not have it
@@ -228,7 +261,7 @@ Three more things the app needs:
 A server in another language checks the token itself: EdDSA alone, the header type
 `mb-app+jwt`, the key by `kid` from `<Metrics Book>/api/auth/jwks`, `iss` your Metrics
 Book, `aud` the app's origin, `use` `app` (`part:<name>` alone for a part under
-`provides`), `contract` `trial-1`, and `exp` with at most
+`provides` or a view), `contract` `trial-1`, and `exp` with at most
 30 seconds of leeway. `@metrics-book/app/vectors.json` has tokens to accept and to
 refuse, to test that with. The guide at
 [Apps with their own backend](https://metricsbook.io/docs/guides/apps-with-a-backend/)
@@ -241,6 +274,7 @@ has the check in Python.
   address and that origin. The option is for that start alone.
 - `mb apps verify purchasing --stack https://metrics.example.com` asks a running app
   for its manifest, its `frame-ancestors` and a 401 to no token and to four wrong ones.
+  Each view's path, with `{key}` as `verify`, is held to the same `frame-ancestors`.
   Each part under `provides` gets a browser's preflight and the same: a 401 to no
   token and to four wrong ones.
   With `--stack`, `frame-ancestors` names that address and no other site.

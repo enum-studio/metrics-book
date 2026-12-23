@@ -153,7 +153,7 @@ import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
-import { notInTheFile } from "./live-columns.js";
+import { notInTheFile, viewNotInTheFile } from "./live-columns.js";
 import { MAP_CREDITS } from "./map-tiles.js";
 import { unappliedFigures } from "./page-unapplied.js";
 import { ServiceError } from "./service-error.js";
@@ -1037,6 +1037,8 @@ export function createPageMarkdown(deps: Deps) {
       });
     const metrics = new Map<string, Definition>();
     const details = new Map<string, MetricAnswer>();
+    // The apps whose views this file has said it does not hold.
+    const viewsSaid = new Set<string>();
     // A metric being described already is waited for, not described again,
     // so blocks read side by side describe it once, as one after another do.
     // A refusal is not kept: the next block asks again, as it always has.
@@ -2042,7 +2044,13 @@ export function createPageMarkdown(deps: Deps) {
           throw demoResultTooLarge(bytes + pending);
       }
       let text = "";
-      if (kind === "prose") text = prose(inputs.text);
+      if (kind === "app") {
+        // Said once for each app, in the page's order: nothing was awaited yet.
+        const said = viewNotInTheFile(inputs.view ?? "", page, cell);
+        if (said === undefined || viewsSaid.has(said.app)) return null;
+        viewsSaid.add(said.app);
+        text = said.line;
+      } else if (kind === "prose") text = prose(inputs.text);
       else if (kind === "kpi_tiles" && tilesUndated(inputs)) {
         // Read without the page's period: the latest figure, with no change.
         const tiles = await mapReads(named, async (ref): Promise<TileText> => {

@@ -28,7 +28,7 @@ app = typer.Typer(
     help=(
         "Declare an app with its own backend, start one from a working example, "
         "show who can do what in it, and check a running one. An app opens in the "
-        "web app's sidebar. Actions, feeds, views and work are checked and not "
+        "web app's sidebar. Actions, feeds and work are checked and not "
         "served yet."
     )
 )
@@ -56,7 +56,7 @@ CONTRACTS = {
     "work": "Work it tells people about",
 }
 # The contracts this version runs. A step that serves another one adds it here.
-SERVED = ("screens", "records", "links", "reads", "provides")
+SERVED = ("screens", "records", "links", "reads", "provides", "views")
 
 
 def _root() -> Path:
@@ -428,6 +428,8 @@ def verify(
     an expired one.
     4. Each part under `provides` answers a browser's preflight for your Metrics
     Book alone, with no credentials, and 401 to a POST with no token.
+    5. Each view's path, with {key} written as verify, names your Metrics Book in
+    frame-ancestors as the first screen does.
 
     Its calls are GET, but for that preflight and that POST. The app has one
     minute for all of its answers.

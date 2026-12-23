@@ -43,6 +43,7 @@ BLOCKS = {
     "profit_and_loss",
     "waterfall",
     "custom",
+    "app",
 }
 
 
@@ -91,6 +92,33 @@ def test_partner_dashboard_and_catalog_examples_pass(pivot_project: Path) -> Non
     (pivot_project / "semantic/metric_values.yml").write_text(
         "datasets:\n  sales:\n    date: partners.joined_date\n"
         "  stock:\n    date: inventory.day\n"
+    )
+    (pivot_project / "apps").mkdir()
+    (pivot_project / "apps/purchasing.yml").write_text(
+        yaml.safe_dump(
+            {
+                "label": "Purchasing",
+                "owner": "supply@example.com",
+                "contract": "trial-1",
+                "origin": "https://purchasing.example.com",
+                "permissions": {
+                    "see_orders": {"label": "See orders", "roles": ["viewer"]}
+                },
+                "screens": {
+                    "orders": {
+                        "label": "Orders",
+                        "path": "/orders",
+                        "permission": "see_orders",
+                    }
+                },
+                "views": {
+                    "order_timeline": {
+                        "path": "/views/timeline",
+                        "permission": "see_orders",
+                    }
+                },
+            }
+        )
     )
     catalog = block_catalog()
     assert set(catalog) == BLOCKS
@@ -1072,13 +1100,13 @@ def test_draw_requires_a_builtin_data_function(page_project: Path) -> None:
     assert problem.field.endswith(".custom.draw")
     assert problem.value == "custom" and problem.rule
     assert problem.suggestion == "Use draw on: " + ", ".join(
-        sorted(BLOCKS - {"custom", "waterfall"})
+        sorted(BLOCKS - {"app", "custom", "waterfall"})
     )
     assert {
         name
         for name, definition in block_catalog().items()
         if "draw" in definition["properties"]
-    } == BLOCKS - {"custom", "waterfall"}
+    } == BLOCKS - {"app", "custom", "waterfall"}
 
 
 def test_block_script_refuses_invalid_utf8(page_project: Path) -> None:
@@ -1172,7 +1200,7 @@ def test_table_can_change_only_its_drawing(page_project: Path) -> None:
     assert "draw" in block_catalog()["table"]["properties"]
 
 
-@pytest.mark.parametrize("name", sorted(BLOCKS - {"custom", "waterfall"}))
+@pytest.mark.parametrize("name", sorted(BLOCKS - {"app", "custom", "waterfall"}))
 def test_each_block_with_a_drawing_function_can_change_its_drawing(
     pivot_project: Path, name: str
 ) -> None:

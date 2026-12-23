@@ -1,6 +1,7 @@
-"""What mb check refuses of a live column, each with what would pass."""
+"""What mb check refuses of a live column and of an app's view on a page, each
+with what would pass."""
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any, Final, NamedTuple
@@ -22,7 +23,14 @@ LIVE_CODES: Final = (
     codes.APPS_LIVE_REPEATED,
     codes.APPS_LIVE_SORT,
     codes.APPS_LIVE_NO_METRIC,
+    codes.APPS_UNKNOWN_VIEW,
+    codes.APPS_VIEW_ENTITY,
+    codes.APPS_VIEW_LIMIT,
+    codes.APPS_VIEW_TAKES,
+    codes.APPS_MASKED_FILTER,
 )
+# A view is a frame of the app's own page, so a page stays light.
+VIEWS_MOST: Final = 3
 
 
 class LiveProblem(NamedTuple):
@@ -34,15 +42,13 @@ class LiveProblem(NamedTuple):
 
 
 def live_apps(home: Path) -> Mapping[str, Mapping[str, Any]] | None:
-    """Each app's `provides` by the app's name, or None where apps/ does not
-    read: the apps check reports that file."""
+    """Each app's file by the app's name, or None where apps/ does not read: the
+    apps check reports that file."""
     # app_files reads pages' rules, so it is imported when first asked.
     from metrics_book.project.app_files import load_app_files
 
     try:
-        return {
-            app.name: app.document.get("provides", {}) for app in load_app_files(home)
-        }
+        return {app.name: app.document for app in load_app_files(home)}
     except (ProjectError, OSError):
         return None
 
@@ -118,7 +124,7 @@ def _declared(
             "A live column's from names an app in apps/ and a part it provides",
             _near(app, apps, "Add apps/<name>.yml before naming it here"),
         )
-    provides = apps[app]
+    provides = apps[app].get("provides", {})
     if part not in provides:
         return LiveProblem(
             (*where, "from"),
@@ -281,3 +287,114 @@ def drop_live_sort(value: object, problems: Sequence[LiveProblem]) -> None:
         ):
             table.pop("sort")
             table.pop("direction", None)
+
+
+def _views(value: object) -> Iterator[tuple[tuple[str | int, ...], str]]:
+    """Each `app` block of a page, by the place of its `view`."""
+    if not isinstance(value, dict) or not isinstance(value.get("sections"), list):
+        return
+    for i, section in enumerate(value["sections"]):
+        blocks = section.get("blocks") if isinstance(section, dict) else None
+        for j, block in enumerate(blocks if isinstance(blocks, list) else []):
+            entry = block.get("app") if isinstance(block, dict) else None
+            if isinstance(entry, dict) and isinstance(entry.get("view"), str):
+                yield ("sections", i, "blocks", j, "app", "view"), entry["view"]
+
+
+def view_problems(
+    value: object,
+    home: Path,
+    entities: Collection[str],
+    filters: Mapping[str, str],
+    tags: Callable[[str], set[str]],
+) -> list[LiveProblem]:
+    """Every rule of a page's `app` blocks. `entities` is the dimension this
+    page is one entity of, none for another page; `filters` the dimension of
+    each dimension filter the page has; `tags` a dimension's policy tags."""
+    found: list[LiveProblem] = []
+    written = list(_views(value))
+    if not written:
+        return found
+    if len(written) > VIEWS_MOST:
+        found.append(
+            LiveProblem(
+                written[VIEWS_MOST][0],
+                codes.APPS_VIEW_LIMIT,
+                len(written),
+                f"A page holds at most {VIEWS_MOST} views: each is a page of its own",
+                "Move a view to a sub page, or make the app's screen hold them",
+            )
+        )
+    apps = live_apps(home)
+    if apps is None:
+        return found
+    taken_names = ["period", *filters]
+    for where, source in written:
+        app, _, name = source.partition(".")
+        if app not in apps:
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_UNKNOWN_APP,
+                    app,
+                    "A view names an app in apps/ and a view it declares",
+                    _near(app, apps, "Add apps/<name>.yml before naming it here"),
+                )
+            )
+            continue
+        views = apps[app].get("views", {})
+        if name not in views:
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_UNKNOWN_VIEW,
+                    name,
+                    f"The view is one under views in apps/{app}.yml",
+                    _near(name, views, f"Declare views.{name} in apps/{app}.yml"),
+                )
+            )
+            continue
+        view = views[name]
+        entity = view.get("entity")
+        if entity is not None and entity not in entities:
+            key = entity.rpartition(".")[2]
+            found.append(
+                LiveProblem(
+                    where,
+                    codes.APPS_VIEW_ENTITY,
+                    source,
+                    f"{source} shows one {entity}, so it stands on that entity's page",
+                    f"Move it to the page of pages/.../[{key}].yml, or remove "
+                    f"entity from views.{name} in apps/{app}.yml",
+                )
+            )
+        for taken in view.get("takes", ()):
+            if taken == "period":
+                continue
+            if taken not in filters:
+                found.append(
+                    LiveProblem(
+                        where,
+                        codes.APPS_VIEW_TAKES,
+                        taken,
+                        f"views.{name}.takes in apps/{app}.yml holds period or the "
+                        "name of a dimension filter this page has, never compare "
+                        "or currency",
+                        _near(taken, taken_names, "period"),
+                    )
+                )
+                continue
+            if masked := tags(filters[taken]) - set(view.get("unmask", ())):
+                listed = ", ".join(sorted(masked))
+                found.append(
+                    LiveProblem(
+                        where,
+                        codes.APPS_MASKED_FILTER,
+                        filters[taken],
+                        f"The filter {taken} holds a column tagged {listed}, and "
+                        "its chosen values would leave for the app",
+                        f"Remove {taken} from views.{name}.takes, or add unmask: "
+                        f"[{listed}] so the person's own right decides",
+                    )
+                )
+    return found

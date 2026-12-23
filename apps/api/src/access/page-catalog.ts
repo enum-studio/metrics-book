@@ -336,9 +336,16 @@ const liveColumn = z.strictObject({
   from: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u),
   column: z.string().regex(/^[a-z][a-z0-9_]*$/u),
 });
+/** A view of an app as a block: `view` is app.view; mb build fills the height. */
+const appBlock = z.object({
+  view: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u),
+  height: z.number().int().min(120).max(800),
+});
 const inputs = z
   .object({
     ...hint,
+    /** An `app` block's view. */
+    view: appBlock.shape.view.optional(),
     settings: settings.optional(),
     exports: exportsSchema.optional(),
     code: z
@@ -493,6 +500,12 @@ const block = z
             message: issue.message,
           });
     }
+    if (value.app && !appBlock.safeParse(value.app).success)
+      context.addIssue({
+        code: "custom",
+        path: ["app"],
+        message: "An app block names a view as app.view and its height.",
+      });
     const table = value.table;
     if (!table) return;
     // A drawn table lists at most 30 metrics, each of any dataset, as mb check

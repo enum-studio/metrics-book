@@ -107,6 +107,11 @@ and add a line under Changes. Do not delete the row.
 | `apps.live_repeated` | current |
 | `apps.live_sort` | current |
 | `apps.live_no_metric` | current |
+| `apps.unknown_view` | current |
+| `apps.view_entity` | current |
+| `apps.view_key` | current |
+| `apps.view_limit` | current |
+| `apps.view_takes` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |

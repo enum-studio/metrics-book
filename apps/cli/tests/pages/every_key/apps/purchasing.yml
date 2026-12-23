@@ -1,4 +1,4 @@
-# The app whose live columns every_key/tables.yml takes.
+# The app whose live columns every_key/tables.yml takes, and whose view words.yml holds.
 label: Purchasing
 owner: supply@example.com
 contract: trial-1
@@ -14,3 +14,9 @@ provides:
     permission: see_orders
     columns:
       units: { type: integer, label: On order, unit: units }
+# The view every_key/words.yml holds as a block.
+views:
+  order_timeline:
+    path: /views/timeline
+    permission: see_orders
+    takes: [period, channel]

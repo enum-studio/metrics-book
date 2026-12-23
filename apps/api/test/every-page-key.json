@@ -2599,6 +2599,20 @@
                 "sha256": "c56dbcc16ad6a5be304f223dbd4f2747aca553901e16abcf5a728d33ad94d397"
               }
             }
+          },
+          {
+            "app": {
+              "view": "purchasing.order_timeline",
+              "height": 400,
+              "width": "half",
+              "exports": [
+                "present",
+                "markdown",
+                "pdf",
+                "pptx",
+                "png"
+              ]
+            }
           }
         ]
       }

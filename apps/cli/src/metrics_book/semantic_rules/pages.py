@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from difflib import get_close_matches
+from functools import cache
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -78,6 +79,7 @@ from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.live_columns import (
     drop_live_sort,
     table_live_problems,
+    view_problems,
     written_elsewhere,
 )
 from metrics_book.semantic_rules.rules import (
@@ -93,6 +95,7 @@ from metrics_book.semantic_rules.rules import (
 )
 from metrics_book.semantic_rules.shell_scripts import shell_script_problems
 from metrics_book.semantic_rules.table_breakdowns import FAN_OUT, TableBreakdowns
+from metrics_book.semantic_rules.tagged_fields import TaggedFields
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
 
@@ -411,6 +414,18 @@ def check_pages(
         rows_named.setdefault(f.name, []).append(f"{f.owner}.{f.name}")
     named_fields = {b.name: {f"{b.name}.{f.name}" for f in b.fields} for b in blocks}
     areas = area_names(root, blocks)
+
+    @cache
+    def view_facts() -> TaggedFields:
+        # app_files reads pages' rules, so it is imported when first asked.
+        from metrics_book.project.app_files import field_tags
+        from metrics_book.project.policy_tags import load_policy_tags
+
+        return field_tags(home, set(load_policy_tags(home)), blocks)
+
+    def view_tags(dimension: str) -> set[str]:
+        return view_facts().dimension_tags(dimension)
+
     files = {
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
@@ -3196,6 +3211,22 @@ def check_pages(
                     "already names",
                     f"Remove {name} from filters",
                 )
+        for wrong in view_problems(
+            document.value,
+            home,
+            {
+                f"{each.owner}.{each.name}"
+                for each in dimensions
+                if each.name == parameter
+            },
+            {
+                name: filter_dimensions[name]
+                for name in shown
+                if name in filter_dimensions
+            },
+            view_tags,
+        ):
+            refuse_at(document, *wrong)
         # What narrows every query of the page: its filters and its entity.
         scope = [filter_dimensions[name] for name in shown if name in filter_dimensions]
         if parameter is not None:
