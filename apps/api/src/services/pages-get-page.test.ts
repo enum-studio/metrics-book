@@ -902,7 +902,7 @@ it("keeps hidden calendar defaults for reads and exports without accepting hidde
   expect(applied.range).toEqual({ start: "2026-01-01", end: "2026-12-16" });
   expect(applied.comparison).toEqual({
     start: "2025-01-01",
-    end: "2025-12-16",
+    end: "2025-12-15",
   });
   expect(applied.input.filters).toEqual([]);
 });

@@ -59,6 +59,45 @@ export type Compare = (typeof COMPARES)[number];
 export type Range = { start: string; end: string };
 
 /**
+ * The days a page's numbers run on, in the project's time zone (`brand.time_zone`).
+ * The api works them out once from when each source was last read
+ * (apps/api/src/services/data-days.ts) and sends them with the page, so the
+ * screen, the exports, `get_page` and the previews compare the same days.
+ */
+export type DataDays = {
+  /** The day it is. */
+  today: string;
+  /** The last complete day of every metric not in `late`. Absent: the day before `today`. */
+  through?: string | undefined;
+  /** The last complete day of each metric with a source that is behind, by `dataset.metric`. */
+  late?: Readonly<Record<string, string>> | undefined;
+};
+
+/** A metric's name in `DataDays.late` and across the api. */
+export const metricKey = ({
+  dataset,
+  metric,
+}: {
+  dataset: string;
+  metric: string;
+}) => `${dataset}.${metric}`;
+
+/** The last complete day of a number, or of a block: that of the metric whose sources are furthest behind. */
+export function lastCompleteDay(
+  days: DataDays,
+  metrics: readonly string[] = [],
+): string {
+  const through = days.through ?? addDays(days.today, -1);
+  return metrics.reduce((day, metric) => {
+    const own =
+      days.late !== undefined && Object.hasOwn(days.late, metric)
+        ? days.late[metric]
+        : undefined;
+    return own !== undefined && own < day ? own : day;
+  }, through);
+}
+
+/**
  * What the URL holds of the filter bar: one key per filter name, text for a
  * period, a comparison or a currency, a list of values for a dimension. A
  * dimension with no value, `country=` or an empty list, is one the reader
@@ -72,9 +111,25 @@ export type PageFilters = {
   currency: string | null;
   /** The chosen values of each dimension filter, by filter name. */
   dimensions: Record<string, string[]>;
+  /** The period's days. One that is running ends today, which is not over. */
   range: Range;
-  /** The comparison range, or null for "none". */
+  /** The comparison range: as many whole days, or null for "none" and with `soFar`. */
   comparison: Range | null;
+  /**
+   * The complete days of `range`, where that is not all of it. A change is the
+   * value over these days on the value over `comparison`, never the shown
+   * number on it: an unfinished day is not set against a whole one.
+   */
+  whole?: Range | undefined;
+  /**
+   * The period holds no complete day yet, as on the first of a month and in
+   * `today`: it compares with nothing.
+   */
+  soFar?: boolean | undefined;
+  /** The last complete day behind these numbers. */
+  through?: string | undefined;
+  /** The days this was worked out from, for a block whose sources are behind (`filtersFor`). */
+  days?: DataDays | undefined;
   /** The dimension filters, as the query service's `input`. */
   input: QueryInput;
   /** The brand's `week_starts`, where a week begins. */
@@ -98,6 +153,7 @@ function addMonths(value: string, months: number) {
   target.setUTCDate(Math.min(at.getUTCDate(), last));
   return iso(target);
 }
+const minDay = (one: string, other: string) => (other < one ? other : one);
 const blockStart = (value: string, months: number) => {
   const at = date(value);
   const month = at.getUTCMonth() - (at.getUTCMonth() % months);
@@ -181,6 +237,120 @@ function shifted(base: Shape, compare: Exclude<Compare, "none">): Range {
   };
 }
 
+/**
+ * The one rule for the days of a period and of what it compares with.
+ *
+ * - The number covers the period with today so far.
+ * - The change compares complete days only: `whole` is the period to the last
+ *   complete day, and `comparison` the same days before it. The two are set
+ *   against each other, so an unfinished day never meets a whole one. A period
+ *   that is over is cut the same way while a source has not brought its last
+ *   days.
+ * - A period without a complete day, and `today`, compares with nothing.
+ */
+function periodRanges(
+  {
+    period,
+    compare,
+    weekStarts,
+  }: Pick<PageFilters, "period" | "compare" | "weekStarts">,
+  today: string,
+  through: string,
+): Pick<PageFilters, "range" | "comparison" | "whole"> & {
+  soFar: boolean;
+  through: string;
+} {
+  const base = shape(
+    period,
+    today,
+    WEEK_DAYS.findIndex((day) => day === weekStarts),
+  );
+  const { start, end } = base;
+  const range = { start, end };
+  if (period === "today" || through < start)
+    return { range, comparison: null, whole: undefined, soFar: true, through };
+  const cut: Shape =
+    through >= end
+      ? base
+      : {
+          start,
+          end: through,
+          step:
+            "months" in base.step ? { ...base.step, full: false } : base.step,
+        };
+  const comparison = compare === "none" ? null : shifted(cut, compare);
+  return {
+    range,
+    comparison,
+    whole:
+      comparison === null || cut.end === end
+        ? undefined
+        : { start, end: cut.end },
+    soFar: false,
+    through,
+  };
+}
+
+/** The part of a page's filters that its days follow from. */
+export type PeriodFilters = Pick<
+  PageFilters,
+  | "period"
+  | "compare"
+  | "weekStarts"
+  | "range"
+  | "comparison"
+  | "whole"
+  | "soFar"
+  | "through"
+  | "days"
+>;
+
+/**
+ * A page's filters for one number or one block, by the metrics it draws
+ * (`dataset.metric`): the page's own, or with a change over fewer days when a
+ * source of one of them is behind.
+ */
+export function filtersFor<T extends PeriodFilters>(
+  filters: T,
+  metrics: readonly string[],
+): T {
+  const { days } = filters;
+  // No metric settles no day: a list of figures has one for each of them.
+  if (days?.late === undefined || metrics.length === 0) return filters;
+  const through = lastCompleteDay(days, metrics);
+  return {
+    ...filters,
+    ...(through !== lastCompleteDay(days) &&
+      periodRanges(filters, days.today, through)),
+    // Its day is settled: a figure inside the block has the block's.
+    days: { today: days.today, through },
+  };
+}
+
+/** The value a change is worked out from: the shown one, or that of its complete days where it holds more. */
+export const changeBase = <T>({ value, whole }: { value: T; whole?: T }): T =>
+  whole === undefined ? value : whole;
+
+/** The days with only the metrics `kept` in `late`. */
+export function daysOf(
+  days: DataDays,
+  kept: (metric: string) => boolean,
+): DataDays {
+  if (days.late === undefined) return days;
+  const { late, ...rest } = days;
+  const own = Object.entries(late).filter(([metric]) => kept(metric));
+  return own.length === 0 ? rest : { ...rest, late: Object.fromEntries(own) };
+}
+
+/** A page's filters with only the metrics `kept` in `days.late`. */
+export const withDaysOf = <T extends PeriodFilters>(
+  filters: T,
+  kept: (metric: string) => boolean,
+): T =>
+  filters.days?.late === undefined
+    ? filters
+    : { ...filters, days: daysOf(filters.days, kept) };
+
 const oneOf = <T extends string>(allowed: readonly T[], value: unknown) =>
   allowed.find((each) => each === value);
 const text = (value: unknown) =>
@@ -241,8 +411,7 @@ export const openFilters = <T extends ShellFilter>(
 export function pageFilters(
   filters: readonly ShellFilter[],
   search: FilterSearch,
-  context: {
-    today: string;
+  context: DataDays & {
     weekStarts: string;
     /**
      * The page's `filters` list: a filter it leaves out reads its default,
@@ -302,39 +471,47 @@ export function pageFilters(
     if (values.length > 0)
       input.filters.push({ field: filter.dimension, operator: "is", values });
   }
-  const base = shape(
-    period,
-    context.today,
-    WEEK_DAYS.findIndex((day) => day === context.weekStarts),
-  );
+  const { today, through, late, weekStarts } = context;
+  const days: DataDays = { today, through, late };
   return {
     period,
     compare,
     currency,
     dimensions,
-    range: { start: base.start, end: base.end },
-    comparison: compare === "none" ? null : shifted(base, compare),
+    ...periodRanges(
+      { period, compare, weekStarts },
+      today,
+      lastCompleteDay(days),
+    ),
     input,
-    weekStarts: context.weekStarts,
+    weekStarts,
+    days,
   };
 }
 
 /**
- * A guide's period (G4): a guide has no filter bar, so it reads the last 90
- * days to today against the same days a year before.
+ * A guide's period (G4): a guide has no filter bar, so it reads the 90 days
+ * to the figure's last complete day against the same days a year before.
  */
-export function guideRanges(today: string): {
+export function guideRanges(
+  days: DataDays,
+  metrics: readonly string[] = [],
+): {
   range: Range;
   comparison: Range;
+  /** Its days are all complete, whatever the page's own period holds. */
+  whole: undefined;
 } {
+  const end = lastCompleteDay(days, metrics);
   const base: Shape = {
-    start: addDays(today, -89),
-    end: today,
+    start: addDays(end, -89),
+    end,
     step: { days: 90 },
   };
   return {
     range: { start: base.start, end: base.end },
     comparison: shifted(base, "prior_year"),
+    whole: undefined,
   };
 }
 
@@ -420,7 +597,13 @@ function yearEarlier(range: Range, grain: TrendGrain): Range {
 
 type TrendPage = Pick<
   PageFilters,
-  "period" | "range" | "comparison" | "compare" | "weekStarts"
+  | "period"
+  | "range"
+  | "comparison"
+  | "compare"
+  | "weekStarts"
+  | "soFar"
+  | "through"
 >;
 type TrendInputs = Readonly<Record<string, unknown>>;
 
@@ -819,6 +1002,8 @@ export const offeredBlockChoices = (
  *   many whole weeks (`weeksBack`).
  * - A day trend the reader draws by week compares as a windowed one does:
  *   whole weeks back, so each week meets one with as many days.
+ * - The comparison line ends with the last complete day (`through`), so the
+ *   unfinished last step of the line is not set against a whole one.
  * - With the page comparing nothing, the comparison is null. The block's own
  *   `compare: false` is its caller's to honour.
  */
@@ -831,27 +1016,37 @@ export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
     own;
   // The comparison follows the days drawn.
   const range = rangeAt(inputs, page, grain);
-  if (page.comparison === null) return { grain, range, comparison: null };
+  const windowed = windowSteps(inputs) !== null;
+  // The comparison line stops with the last complete day, as a change does. A
+  // window still has complete days where the page's period has none.
+  const { through = range.end } = page;
+  const done = { start: range.start, end: minDay(range.end, through) };
+  if (
+    done.end < done.start ||
+    (page.comparison === null &&
+      !(windowed && page.soFar === true && page.compare !== "none"))
+  )
+    return { grain, range, comparison: null };
   if (MONTHS[grain] !== null || MONTHS[own] !== null)
-    return { grain, range, comparison: yearEarlier(range, grain) };
-  if (windowSteps(inputs) === null && grain === "day")
+    return { grain, range, comparison: yearEarlier(done, grain) };
+  if (page.comparison !== null && !windowed && grain === "day")
     return { grain, range, comparison: page.comparison };
-  if (windowSteps(inputs) === null && grain === own)
+  if (page.comparison !== null && !windowed && grain === own)
     return {
       grain,
       range,
       comparison: weeksBack(range, page.comparison, page),
     };
   if (page.compare === "prior_year")
-    return { grain, range, comparison: yearEarlier(range, grain) };
+    return { grain, range, comparison: yearEarlier(done, grain) };
   const length =
     stepsIn(range, grain, page.weekStarts) * (grain === "week" ? 7 : 1);
   return {
     grain,
     range,
     comparison: {
-      start: addDays(range.start, -length),
-      end: addDays(range.end, -length),
+      start: addDays(done.start, -length),
+      end: addDays(done.end, -length),
     },
   };
 }
@@ -967,7 +1162,7 @@ export function pointDays(
   };
 }
 
-/** The periods that ended before today; every other one holds today. */
+/** The periods that ended before today; every other one is running. */
 const ENDED: readonly Period[] = [
   "yesterday",
   "last_month",
@@ -975,20 +1170,31 @@ const ENDED: readonly Period[] = [
   "last_year",
 ];
 
+/** What says whether a step is whole: the period drawn and its last complete day. */
+export type StepPage = Pick<
+  PageFilters,
+  "period" | "range" | "soFar" | "through"
+>;
+
 /**
- * Whether a step holds only part of its days: `running` where it holds today,
- * `cut` where a period that is over ends inside it, else null. Today counts as
- * part of a day, so a step that ends today is still running.
+ * Whether a step holds only part of its days: `running` where a day of it is
+ * not complete yet (`through`), `cut` where a period that is over ends inside
+ * it, else null. Today is such a day, so a line that runs to today ends on an
+ * unfinished point.
  */
 export function unfinishedStep(
   step: string,
   grain: TrendGrain,
-  { period, range }: Pick<PageFilters, "period" | "range">,
+  { period, range, soFar = false, through }: StepPage,
 ): "running" | "cut" | null {
   const end = stepEnd(step, grain);
-  const running = !ENDED.includes(period);
-  if (end < range.end || (end === range.end && !running)) return null;
-  return running ? "running" : "cut";
+  const over = ENDED.includes(period);
+  // Every day the period holds is complete: the step only ends after it.
+  if (over && end > range.end && (through ?? range.end) >= range.end)
+    return "cut";
+  if (through === undefined ? soFar && end >= range.end : end > through)
+    return "running";
+  return end > range.end ? "running" : null;
 }
 
 /**
@@ -999,7 +1205,7 @@ export function unfinishedStep(
 export function unfinishedWords(
   step: string,
   grain: TrendGrain,
-  filters: Pick<PageFilters, "period" | "range">,
+  filters: StepPage,
 ): string | null {
   const unfinished = unfinishedStep(step, grain, filters);
   if (unfinished === null) return null;
@@ -1034,18 +1240,22 @@ function weeksBack(
     period,
     compare,
     weekStarts,
-  }: Pick<PageFilters, "period" | "compare" | "weekStarts">,
-): Range {
+    through = range.end,
+  }: Pick<PageFilters, "period" | "compare" | "weekStarts" | "through">,
+): Range | null {
   const whole =
     ENDED.includes(period) &&
     stepStart(range.start, "week", weekStarts) === range.start &&
     stepEnd(stepStart(range.end, "week", weekStarts), "week") === range.end;
   if (!whole) return compared;
-  if (compare === "prior_year") return yearEarlier(range, "week");
+  // A source that is behind ends the line with its last complete day.
+  const done = { start: range.start, end: minDay(range.end, through) };
+  if (done.end < done.start) return null;
+  if (compare === "prior_year") return yearEarlier(done, "week");
   const length = stepsIn(range, "week", weekStarts) * 7;
   return {
-    start: addDays(range.start, -length),
-    end: addDays(range.end, -length),
+    start: addDays(done.start, -length),
+    end: addDays(done.end, -length),
   };
 }
 
@@ -1120,7 +1330,13 @@ export function noteDays(
 export function sparkRanges(
   filters: Pick<
     PageFilters,
-    "period" | "range" | "comparison" | "compare" | "weekStarts"
+    | "period"
+    | "range"
+    | "comparison"
+    | "compare"
+    | "weekStarts"
+    | "soFar"
+    | "through"
   >,
 ): { range: Range; comparison: Range | null } {
   const range = wholeSteps(filters.range, "week", filters);

@@ -129,10 +129,10 @@ const areas = [
 ];
 
 const PERIOD = {
-  from: "2026-08-27",
-  to: "2026-11-24",
-  comparison_from: "2025-08-27",
-  comparison_to: "2025-11-24",
+  from: "2026-08-26",
+  to: "2026-11-23",
+  comparison_from: "2025-08-26",
+  comparison_to: "2025-11-23",
 };
 
 const finance: Book = {

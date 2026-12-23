@@ -175,6 +175,8 @@ const detail = metricAnswer.parse({
   },
 });
 const page: PageAnswer = {
+  // A day whose numbers are all in; a running one has tests of its own.
+  days: { today: "2026-11-25", through: "2026-11-25" },
   path: "sales/overview",
   title: "Sales",
   family: null,
@@ -1447,9 +1449,10 @@ it("says beside its period that a trend's last step is not whole", async () => {
       }),
     },
   });
-  const read = (period: string) =>
+  const read = (period: string, days = page.days) =>
     markdown(principal, {
       ...page,
+      days,
       filter_definitions: (page.filter_definitions ?? []).map((filter) =>
         filter.kind === "period" ? { ...filter, default: period } : filter,
       ),
@@ -1463,9 +1466,10 @@ it("says beside its period that a trend's last step is not whole", async () => {
   // The comparison's table says nothing: the mark is the current line's.
   expect(running).toContain("| 2026-11-16 | 1.5 |\n| 2026-11-23 | 2.5 |");
   // Yesterday holds no whole week, so its one week says how much of it.
-  expect(await read("yesterday")).toContain(
-    "| 2026-11-23 (1 of 7 days) | 2.5 |",
-  );
+  for (const through of ["2026-11-25", "2026-11-24"])
+    expect(await read("yesterday", { today: "2026-11-25", through })).toContain(
+      "| 2026-11-23 (1 of 7 days) | 2.5 |",
+    );
 });
 
 function recordTableReader() {
@@ -3310,7 +3314,12 @@ function sharedPageRead(
                   }
                 : { block, part: "alerts", alerts: answered },
             );
-          await emit({ done: true, queries: asks.length, timings: [] });
+          await emit({
+            done: true,
+            queries: asks.length,
+            days: page.days,
+            timings: [],
+          });
         },
       };
     },
@@ -4182,3 +4191,37 @@ it.each(["dashboard", "guide"] as const)(
       });
   },
 );
+
+it("writes the number with today so far, and a change of the complete days that says to which", async () => {
+  const { markdown, dependencies } = reader();
+  const { queryDataset } = dependencies.queries;
+  // One order a day, two on each day of the month before.
+  dependencies.queries.queryDataset = async (as, input) => {
+    const answer = await queryDataset(as, input);
+    const [start = "", end = ""] = input.aql.match(/\d{4}-\d{2}-\d{2}/gu) ?? [];
+    const days = (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1;
+    const value = String(start.startsWith("2026-11") ? days : days * 2);
+    return { ...answer, result: { fields: ["value"], records: [[value]] } };
+  };
+  const text = await markdown(
+    principal,
+    {
+      ...page,
+      days: { today: "2026-11-25", through: "2026-11-24" },
+      sections: [
+        {
+          title: "Details",
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [{ metric: "net_sales", dataset: "sales" }],
+              },
+            },
+          ],
+        },
+      ],
+    },
+    { period: "month_to_date" },
+  );
+  expect(text).toMatch(/\| 25 \| -50% to 2026-11-24 \|/u);
+});

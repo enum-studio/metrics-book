@@ -5,12 +5,17 @@ import {
   waterfallRefs,
 } from "@metrics-book/charts/waterfall";
 import type {
-  Compare,
-  Period,
+  PeriodFilters,
   QueryInput,
   Range,
 } from "@metrics-book/charts/page-filters";
-import { sparkRanges, trendRanges } from "@metrics-book/charts/page-filters";
+import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
+import {
+  filtersFor,
+  metricKey,
+  sparkRanges,
+  trendRanges,
+} from "@metrics-book/charts/page-filters";
 import {
   drawnByScript,
   figureAql,
@@ -111,26 +116,19 @@ export type PageLookups = {
 };
 
 export type PageReadContext = {
-  /** The UTC reference day pinned for this read. */
-  today?: string;
   sections: readonly {
     blocks: readonly Readonly<
       Record<string, Readonly<Record<string, unknown>>>
     >[];
   }[];
   /** The page's applied filters: its period, comparison and dimension filters. */
-  filters: {
-    /** Whether the period is over: its trends and sparklines draw whole steps. */
-    period: Period;
+  filters: PeriodFilters & { input: QueryInput };
+  /** The ranges a guide figure reads (`figureRanges`). */
+  figures: (ref: MetricRef) => {
     range: Range;
     comparison: Range | null;
-    compare: Compare;
-    input: QueryInput;
-    /** The brand's `week_starts`, where a trend's week window starts. */
-    weekStarts: string;
+    whole?: Range | undefined;
   };
-  /** The ranges guide figures read (`figureRanges`). */
-  figures: { range: Range; comparison: Range | null };
   parameter: {
     dimension: string;
     value: string;
@@ -367,7 +365,6 @@ export async function pageAsks(
   opens: OpenAsk[];
 }> {
   const input = scopedInput(context.filters.input, context.parameter);
-  const { range, comparison } = context.filters;
   // The plan's date and schema reads share PAGE_ASK_LOOKUPS places, in the
   // order they are asked, so one page holds no more of the catalog's shared
   // snapshot slots however many blocks or terms it has.
@@ -515,6 +512,9 @@ export async function pageAsks(
     closed: OwnAsk[],
     opens: OpenAsk[],
   ) {
+    // The block's own days: a source of its metrics may be behind the page's.
+    const filters = filtersOfBlock(kind, inputs, context.filters);
+    const { range, comparison } = filters;
     const scalar = (
       part: string,
       ref: MetricRef,
@@ -573,21 +573,29 @@ export async function pageAsks(
         return null;
       }
     };
-    /** A guide figure: the metric over the figure period and its comparison. */
-    async function figure(ref: MetricRef) {
+    /**
+     * A guide figure: the metric over the figure period and its comparison.
+     * An equation's figures all end on its `root`'s day, so they add up.
+     */
+    async function figure(ref: MetricRef, root = ref) {
       const name = partNames.figure(ref);
       const current = partNames.period(name, "current");
       const date = await shownDate(current, ref);
       if (date === null) return;
-      asks.push(scalar(current, ref, date, context.figures.range));
-      if (context.figures.comparison !== null)
+      const figures = context.figures(root);
+      asks.push(scalar(current, ref, date, figures.range));
+      if (figures.comparison !== null)
         asks.push(
           scalar(
             partNames.period(name, "comparison"),
             ref,
             date,
-            context.figures.comparison,
+            figures.comparison,
           ),
+        );
+      if (figures.whole !== undefined)
+        asks.push(
+          scalar(partNames.period(name, "whole"), ref, date, figures.whole),
         );
     }
 
@@ -624,6 +632,15 @@ export async function pageAsks(
               line.ref,
               date,
               comparison,
+            ),
+          );
+        if (statementCompares(inputs) && filters.whole !== undefined)
+          asks.push(
+            scalar(
+              statementParts.total(line.index, "whole"),
+              line.ref,
+              date,
+              filters.whole,
             ),
           );
       }
@@ -666,12 +683,15 @@ export async function pageAsks(
         }
         const date = await shownDate(part("current"), ref);
         if (date === null) continue;
-        asks.push(scalar(part("current"), ref, date, range));
-        if (comparison !== null)
-          asks.push(scalar(part("comparison"), ref, date, comparison));
+        const tile = filtersFor(context.filters, [metricKey(ref)]);
+        asks.push(scalar(part("current"), ref, date, tile.range));
+        if (tile.comparison !== null)
+          asks.push(scalar(part("comparison"), ref, date, tile.comparison));
+        if (tile.whole !== undefined)
+          asks.push(scalar(part("whole"), ref, date, tile.whole));
         if (inputs.sparkline !== true) continue;
         // The weeks a period that is over holds whole (`sparkRanges`).
-        const weeks = sparkRanges(context.filters);
+        const weeks = sparkRanges(tile);
         asks.push(series(part("spark"), ref, date, weeks.range, "week"));
         if (weeks.comparison !== null)
           asks.push({
@@ -688,7 +708,7 @@ export async function pageAsks(
     } else if (kind === "waterfall") {
       const spec = waterfallOf(inputs);
       if (!spec) return;
-      const ranges = waterfallRanges(spec, context.filters, context.today);
+      const ranges = waterfallRanges(spec, filters);
       if (!ranges) return;
       await lookAhead(waterfallRefs(spec));
       for (const { part, ref, range } of waterfallRequests(spec, ranges)) {
@@ -718,7 +738,7 @@ export async function pageAsks(
         }
       }
     } else if (kind === "trend") {
-      const trend = trendRanges(inputs, context.filters);
+      const trend = trendRanges(inputs, filters);
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
         const open = trendTabPlanned(inputs, index);
         if (!open && context.closedTrends !== true) continue;
@@ -783,7 +803,10 @@ export async function pageAsks(
       const date = await shownDate(part, ref);
       if (date !== null) asks.push(scalar(part, ref, date, range));
     } else if (kind === "table") {
-      const planned = await refusing(partNames.table, tableAsks(inputs));
+      const planned = await refusing(
+        partNames.table,
+        tableAsks(inputs, filters),
+      );
       for (const { part, ...ask } of planned.asks) asks.push(own(part, ask));
       opens.push(
         ...planned.opens.map(({ part, dataset, aql }) => ({
@@ -796,8 +819,8 @@ export async function pageAsks(
       );
     } else if (kind === "map") {
       // The heat layer is refused alone, so the points still read without it.
-      const heat = await heatAsk(inputs);
-      for (const { part, ...ask } of await mapAsks(inputs))
+      const heat = await heatAsk(inputs, filters);
+      for (const { part, ...ask } of await mapAsks(inputs, filters))
         asks.push(own(part, ask));
       if (heat !== null && "error" in heat)
         refused.push({ ...at, part: heat.part, error: heat.error });
@@ -808,7 +831,7 @@ export async function pageAsks(
     } else if (kind === "pivot") {
       let planned;
       try {
-        planned = await pivotAsks(inputs);
+        planned = await pivotAsks(inputs, filters);
       } catch (error) {
         if (!(error instanceof ServiceError)) throw error;
         // Every part the block reads is refused, not only its cells.
@@ -908,7 +931,7 @@ export async function pageAsks(
         lookups.terms(root),
       );
       await lookAhead([...terms, root]);
-      for (const ref of [...terms, root]) await figure(ref);
+      for (const ref of [...terms, root]) await figure(ref, root);
     } else if (kind === "areas" || kind === "metrics") {
       // Those behind "Show all" too: they merge into the same scalar
       // queries, so the click reads nothing.
@@ -928,7 +951,10 @@ export async function pageAsks(
    * once picked. A metric without a values date reads without a period, and
    * so has no comparison to read.
    */
-  async function mapAsks(inputs: Readonly<Record<string, unknown>>) {
+  async function mapAsks(
+    inputs: Readonly<Record<string, unknown>>,
+    { range, comparison, whole }: PageReadContext["filters"],
+  ) {
     const planned = [];
     for (const [index, ref] of refsOf(inputs.metrics).entries()) {
       if (!mapMetricPlanned(index)) continue;
@@ -940,7 +966,12 @@ export async function pageAsks(
       const periods = [
         { period: "current" as const, over: range },
         ...(inputs.compare === true && comparison !== null && date !== null
-          ? [{ period: "comparison" as const, over: comparison }]
+          ? [
+              { period: "comparison" as const, over: comparison },
+              ...(whole === undefined
+                ? []
+                : [{ period: "whole" as const, over: whole }]),
+            ]
           : []),
       ];
       for (const { period, over } of periods) {
@@ -968,7 +999,10 @@ export async function pageAsks(
    * alone, so a drawn map plans none. Its metric's refusal, a withheld
    * metric's included, refuses the heat alone.
    */
-  async function heatAsk(inputs: Readonly<Record<string, unknown>>): Promise<
+  async function heatAsk(
+    inputs: Readonly<Record<string, unknown>>,
+    { range }: PageReadContext["filters"],
+  ): Promise<
     | { part: string; error: ServiceError }
     | {
         part: string;
@@ -1015,7 +1049,10 @@ export async function pageAsks(
    * and it is planned here not at all. None when the browser reads the table
    * itself.
    */
-  async function tableAsks(inputs: Readonly<Record<string, unknown>>) {
+  async function tableAsks(
+    inputs: Readonly<Record<string, unknown>>,
+    filters: PageReadContext["filters"],
+  ) {
     const named = tableDataset(inputs);
     const all = named === undefined ? await lookups.datasets() : [named];
     const filterFields = input.filters.map((filter) => filter.field);
@@ -1036,7 +1073,7 @@ export async function pageAsks(
       const options = {
         entity: context.parameter !== null,
         anonymous: context.anonymous,
-        range: context.filters.range,
+        range: filters.range,
       };
       if (tableQuery(inputs, schema, { ...options, date: null }) === null)
         continue;
@@ -1098,7 +1135,11 @@ export async function pageAsks(
                     ?.key ?? built.key,
                 date,
               },
-              { ...options, comparison: context.filters.comparison },
+              {
+                ...options,
+                comparison: filters.comparison,
+                whole: filters.whole,
+              },
             );
       if (!readPlansTable(open, schema, { ...options, date, recordKey }))
         return { asks: [], opens };
@@ -1148,10 +1189,16 @@ export async function pageAsks(
                   ],
             )
           : [];
-      const compared = comparedAsks(open, dataset, built.key, (name) => {
-        const at = parts.findIndex((part) => part.dataset === name);
-        return dates[at] ?? null;
-      });
+      const compared = comparedAsks(
+        open,
+        dataset,
+        built.key,
+        filters,
+        (name) => {
+          const at = parts.findIndex((part) => part.dataset === name);
+          return dates[at] ?? null;
+        },
+      );
       return { asks: [main, ...others, ...totals, ...compared], opens };
     }
     throw new ServiceError(
@@ -1173,41 +1220,63 @@ export async function pageAsks(
     inputs: Readonly<Record<string, unknown>>,
     main: string,
     key: string,
+    {
+      comparison,
+      whole,
+    }: Pick<PageReadContext["filters"], "comparison" | "whole">,
     dateOf: (dataset: string) => string | null,
   ) {
-    const range = context.filters.comparison;
-    if (range === null) return [];
+    if (comparison === null) return [];
+    const periods = [
+      {
+        range: comparison,
+        rows: partNames.tableCompared,
+        total: partNames.tableTotalCompared,
+      },
+      ...(whole === undefined
+        ? []
+        : [
+            {
+              range: whole,
+              rows: partNames.tableWhole,
+              total: partNames.tableTotalWhole,
+            },
+          ]),
+    ];
     return tableComparison(
       inputs,
       main,
       key,
       (dataset) => dateOf(dataset) !== null,
-    ).flatMap(({ dataset, metrics, changing, beside }) => {
-      const options = { date: dateOf(dataset), range };
-      const { aql, limit, page_size } = tableColumnsQuery(key, metrics, {
-        ...options,
-        anonymous: context.anonymous,
-        beside,
-      });
-      return [
-        {
-          part: partNames.tableCompared(dataset),
-          dataset,
-          aql,
-          limit,
-          page_size,
-        },
-        ...(inputs.totals === true && changing.length > 0
-          ? [
-              {
-                part: partNames.tableTotalCompared(dataset),
-                dataset,
-                aql: tableTotalQuery(changing, options).aql,
-              },
-            ]
-          : []),
-      ];
-    });
+    ).flatMap(({ dataset, metrics, changing, beside }) =>
+      periods.flatMap(({ rows, total, ...period }) => {
+        const options = { date: dateOf(dataset), ...period };
+        const { aql, limit, page_size } = tableColumnsQuery(key, metrics, {
+          ...options,
+          anonymous: context.anonymous,
+          beside,
+        });
+        const totals = tableTotalQuery(changing, options);
+        return [
+          {
+            part: rows(dataset),
+            dataset,
+            aql,
+            limit,
+            page_size,
+          },
+          ...(inputs.totals === true && changing.length > 0
+            ? [
+                {
+                  part: total(dataset),
+                  dataset,
+                  aql: totals.aql,
+                },
+              ]
+            : []),
+        ];
+      }),
+    );
   }
 
   /**
@@ -1217,7 +1286,10 @@ export async function pageAsks(
    * (`pivotMetricPlanned`). Each part of a withheld metric is refused, so
    * the browser opens on the same metric and leaves those out of its picker.
    */
-  async function pivotAsks(inputs: Readonly<Record<string, unknown>>) {
+  async function pivotAsks(
+    inputs: Readonly<Record<string, unknown>>,
+    { range }: PageReadContext["filters"],
+  ) {
     const pivot = pivotOf(inputs);
     const dataset = pivot === null ? null : pivotDataset(pivot);
     const first = pivot?.metrics[0];
@@ -1270,16 +1342,9 @@ export async function pageAsks(
         part: partNames.pivot(index, part),
         ask: {
           dataset,
-          ...pivotQuery(
-            pivot,
-            opens.metric,
-            date,
-            context.filters.range,
-            part,
-            {
-              anonymous: context.anonymous,
-            },
-          ),
+          ...pivotQuery(pivot, opens.metric, date, range, part, {
+            anonymous: context.anonymous,
+          }),
         },
       })),
     };

@@ -34,6 +34,7 @@ import {
   openFilters,
   type FilterSearch,
   type PageFilters,
+  type Range,
   type ShellFilter,
 } from "./filters";
 import { NarrowedLine } from "./narrowed-line";
@@ -46,6 +47,7 @@ import {
   outsideOf,
   type Chosen,
 } from "./narrowing";
+import { NOTHING_COMPLETE } from "./ends-apart";
 import { periodText } from "./print-mode";
 import { useOutside } from "./use-outside";
 import { useLabelOf } from "./value-label";
@@ -1028,7 +1030,7 @@ function FilterChips({
   const set = useSetFilter();
   const write = useFilterAddress();
   const leading = order === "period_first";
-  const { data: brand } = useQuery({ ...brandQuery, enabled: leading });
+  const { data: brand } = useQuery(brandQuery);
   const [menu, setMenu] = useState<Menu>(null);
   const dimensions = shown.filter((filter) => filter.kind === "dimension");
   const always = dimensions.filter(
@@ -1047,18 +1049,18 @@ function FilterChips({
         ...shown.filter((filter) => filter !== period && filter !== compare),
       ]
     : shown;
+  const written = ({ start, end }: Range) =>
+    brand && periodText(start, end, brand.locale, "short");
+  // The period's own dates say which day its numbers end on.
+  const periodDates = written(values.range);
   const dates =
-    leading &&
-    brand !== undefined &&
-    compare !== undefined &&
     values.comparison !== null
-      ? periodText(
-          values.comparison.start,
-          values.comparison.end,
-          brand.locale,
-          "short",
-        )
-      : undefined;
+      ? leading
+        ? written(values.comparison)
+        : undefined
+      : values.soFar === true && values.compare !== "none"
+        ? NOTHING_COMPLETE
+        : undefined;
 
   const add = useRef<HTMLButtonElement>(null);
   // The command listener subscribes once and reads the latest values from here.
@@ -1121,6 +1123,11 @@ function FilterChips({
             filter={filter}
             allowed={PERIODS}
             value={values.period}
+            dates={
+              periodDates !== undefined && values.soFar === true
+                ? `${periodDates}, so far`
+                : periodDates
+            }
             open={menu === filter.name}
             setOpen={opener(filter.name)}
           />

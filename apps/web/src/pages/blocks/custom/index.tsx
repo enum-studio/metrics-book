@@ -161,10 +161,10 @@ export function CustomFrame({
     if (!offersCsv) return null;
     // The host's own file wins; a script's rows fill in where it has none.
     return (
-      drawnCsv(props.inputs.block, data) ??
+      drawnCsv(props.inputs.block, data, props.filters) ??
       (offering === undefined ? null : { text: offering })
     );
-  }, [offersCsv, props.inputs.block, offering, data]);
+  }, [offersCsv, props.inputs.block, props.filters, offering, data]);
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   // A script with datasets of its own queries under the page's filters, so a
   // filter or input change starts it again; one that only draws what it is

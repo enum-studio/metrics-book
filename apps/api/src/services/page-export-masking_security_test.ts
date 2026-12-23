@@ -1,3 +1,4 @@
+import { clockDays } from "./clock-days.js";
 import { DEFAULT_UI } from "./ui.js";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { randomUUID } from "node:crypto";
@@ -356,6 +357,7 @@ function exports(
     ...common,
     pages,
     catalogService: fixture.catalog,
+    days: clockDays(() => NOW),
   });
   const records = createRecordService({
     ...common,
@@ -400,7 +402,6 @@ function exports(
     queries,
     datasets: { rowRules: (name) => (name === dataset ? rules : []) },
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
-    now: () => NOW,
   });
   return { pageExports, queries, alerts, pageRead, pageService };
 }

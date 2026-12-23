@@ -14,7 +14,6 @@ import {
   isHidden,
   NotVisible,
   PeriodCaption,
-  useGuideDay,
 } from "../guide/value";
 import type { CardMetric } from "../metric-card/metric-card";
 import { usePageViewer, usePageMetricReads } from "../../viewer";
@@ -135,11 +134,9 @@ function Sum({ reference, props }: { reference: Target; props: BlockProps }) {
   // Every term's value is read here too, from the cache GuideFigure shares, so
   // no figure is drawn until the answers are in and the terms known to be visible.
   const terms = detail.data?.where_it_sits?.children ?? [];
-  const figures = figureFilters(
-    props.filters,
-    props.filtered === true,
-    useGuideDay(),
-  );
+  const figures = figureFilters(props.filters, props.filtered === true, [
+    reference,
+  ]);
   const viewer = usePageViewer(true);
   const read = useBlockRead();
   const reads = usePageMetricReads(

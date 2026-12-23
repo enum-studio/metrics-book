@@ -6,6 +6,7 @@ import {
   GUIDE_WORDS,
 } from "@metrics-book/charts/block-view";
 import { guideRanges } from "@metrics-book/charts/page-filters";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -28,8 +29,11 @@ import { logger } from "../../test/log-sink.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createApp } from "../app.js";
+import { createPageExportRender } from "../auth/page-export-render.js";
+import type { DataDaysReader } from "../services/clock-days.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
+import { exportCatalogScope } from "../services/page-export-scope.js";
 import { createPageMarkdown } from "../services/page-markdown.js";
 import { createRecordService } from "../services/records.js";
 import { createRecordStore } from "../services/record-store.js";
@@ -206,6 +210,7 @@ const pages: PageCatalog = {
 function application(
   authorizer = createAuthorizer(cerbosUrl()),
   limits?: AnonymousLimits,
+  days?: DataDaysReader,
 ) {
   const runtime = fixture.withAuthorizer(authorizer);
   const common = {
@@ -218,6 +223,7 @@ function application(
     ...common,
     pages,
     catalogService: runtime.catalog,
+    ...(days && { days }),
   });
   const records = createRecordService({
     ...common,
@@ -866,9 +872,9 @@ it("pins a guide's bridge to its own route, its datasets and the guide's period"
     expect(scopes.flatMap((scope) => scope.explained_metrics ?? [])).toEqual([
       `${dataset}.${metric}/bridge`,
     ]);
-    const { range, comparison } = guideRanges(
-      new Date().toISOString().slice(0, 10),
-    );
+    const { range, comparison } = guideRanges({
+      today: new Date().toISOString().slice(0, 10),
+    });
     const pinned = scopes.flatMap(({ condition }) => condition ?? []);
     expect(pinned).toHaveLength(1);
     for (const { start, end } of [range, comparison])
@@ -978,6 +984,57 @@ it("pins the period of a dataset only an entity page's header measures", async (
       condition: expect.stringMatching(/ >= @\d{4}-\d\d-\d\d and /u) as string,
     },
   ]);
+});
+
+it("tells a renderer the pinned days of its own datasets, not the days when it runs", async () => {
+  const own = `${RULE.metric.dataset}.${RULE.metric.metric}`;
+  let today = "2026-12-23";
+  const days: DataDaysReader = {
+    today: () => today,
+    read: () =>
+      Promise.resolve({
+        today,
+        through: "2026-12-22",
+        late: { [own]: "2026-12-19", "unpinned.secret_cost": "2026-12-18" },
+      }),
+  };
+  const { app } = application(undefined, undefined, days);
+  const queued = await post(app, "sales/overview", cookie, "pdf");
+  expect(queued.status).toBe(202);
+  const { export_id } = z
+    .object({ export_id: z.uuid() })
+    .parse(await queued.json());
+  const { rows } = await migrator.query<{
+    required_filters: Record<string, unknown>[];
+  }>("select required_filters from page_export where id=$1", [export_id]);
+  const scope = exportCatalogScope.parse(
+    rows[0]?.required_filters.find((each) => "catalog_datasets" in each),
+  );
+  const pinned = {
+    today: "2026-12-23",
+    through: "2026-12-22",
+    late: { [own]: "2026-12-19" },
+  };
+  expect(scope.days).toEqual(pinned);
+  expect(JSON.stringify(rows[0]?.required_filters)).not.toContain(
+    "secret_cost",
+  );
+  // The render starts after midnight and still reads the day it was asked on,
+  // through its own credential.
+  today = "2026-12-24";
+  const grant = `mb_pg_${randomBytes(32).toString("hex")}`;
+  await migrator.query(
+    "update page_export set status='running',grant_digest=$2,grant_expires_at=now()+interval '3 minutes' where id=$1",
+    [export_id, createHash("sha256").update(grant).digest()],
+  );
+  const { access_token } = await createPageExportRender(
+    fixture.built.auth,
+  ).exchange(grant);
+  const read = await from(app, "/api/v1/pages/sales/overview", {
+    headers: { authorization: `Bearer ${access_token}` },
+  });
+  expect(read.status).toBe(200);
+  expect(await read.json()).toMatchObject({ days: pinned });
 });
 
 it("authorizes and audits Present without querying data or queuing a file", async () => {

@@ -11,7 +11,6 @@ import {
   answerRanges,
   BookFigure,
   PeriodCaption,
-  guideFilters,
   TruncatedNote,
 } from "../pages/blocks/guide/value";
 import { Breadcrumbs } from "../shell/page";
@@ -202,7 +201,8 @@ export default function BookArea() {
     <MetricSheetHost
       current={sheet.current}
       change={sheet.change}
-      filters={guideFilters(filters)}
+      filters={filters}
+      filtered={false}
       parameter={null}
     >
       <Breadcrumbs

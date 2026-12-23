@@ -15,6 +15,7 @@ const observation = z.object({
   freshness_run_id: z.uuid().optional(),
   transformed_at: z.iso.datetime().optional(),
   ingested_at: z.iso.datetime().optional(),
+  read_at: z.iso.datetime().optional(),
   freshness_inputs_incomplete: z.boolean().optional(),
   frozen: z.boolean().optional(),
 });
@@ -96,6 +97,7 @@ export const DATA_FRESHNESS_STATEMENT = `with recursive visible as materialized 
            'freshness_run_id', n.attrs->'freshness_run_id',
            'transformed_at', n.attrs->'transformed_at',
            'ingested_at', n.attrs->'ingested_at',
+           'read_at', n.attrs->'read_at',
            'freshness_inputs_incomplete', n.attrs->'freshness_inputs_incomplete',
            'frozen', n.attrs->'frozen'
          )) as evidence,
@@ -260,6 +262,71 @@ function liveTables(graph: CatalogGraph, start: string): ReadonlySet<string> {
   }
   known.set(start, live);
   return live;
+}
+
+export type MetricDay = { day: string; dataset: string; hidden: boolean };
+
+/**
+ * The last complete day of every metric with a loaded source on record, by
+ * `dataset.metric`, whoever may see what it reads: the earliest day `dayOf`
+ * gives of when `run` last read each of its raw tables. Frozen tables and those
+ * with no read on record are left out, and so is a metric with no other.
+ *
+ * It walks from the tables to what reads them, the earliest day first, so
+ * each node is met once.
+ */
+export async function liveInputDays(
+  db: Queryable,
+  run: string,
+  dayOf: (readAt: string) => string,
+): Promise<ReadonlyMap<string, MetricDay>> {
+  const graph = await catalogGraph(db);
+  const readers = graph.kept("freshness-readers", () => {
+    const found = new Map<string, string[]>();
+    for (const node of graph.nodes) {
+      if (!FRESHNESS_KINDS.has(node.kind) || node.kind === "raw_table")
+        continue;
+      for (const input of readBy(graph, node)) {
+        const list = found.get(input);
+        if (list === undefined) found.set(input, [node.id]);
+        else list.push(node.id);
+      }
+    }
+    return found;
+  });
+  const tables = new Map<string, string[]>();
+  for (const { id, kind, evidence } of graph.nodes) {
+    if (kind !== "raw_table" || evidence.frozen === true) continue;
+    const seen = observation.safeParse(evidence);
+    if (!seen.success || seen.data.freshness_run_id !== run) continue;
+    if (seen.data.read_at === undefined) continue;
+    const day = dayOf(seen.data.read_at);
+    tables.set(day, [...(tables.get(day) ?? []), id]);
+  }
+  const days = new Map<string, MetricDay>();
+  const met = new Set<string>();
+  for (const [day, starts] of [...tables].sort(([one], [other]) =>
+    one.localeCompare(other),
+  )) {
+    const pending = starts.filter((id) => !met.has(id));
+    for (const id of pending) met.add(id);
+    while (pending.length > 0) {
+      const id = pending.pop() as string;
+      const node = graph.byId.get(id);
+      if (node?.kind === "metric" && node.dataset !== null)
+        days.set(id.slice("metric:".length), {
+          day,
+          dataset: node.dataset,
+          hidden: node.hidden,
+        });
+      for (const reader of readers.get(id) ?? [])
+        if (!met.has(reader)) {
+          met.add(reader);
+          pending.push(reader);
+        }
+    }
+  }
+  return days;
 }
 
 /**

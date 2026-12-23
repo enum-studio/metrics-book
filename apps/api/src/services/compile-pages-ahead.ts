@@ -13,6 +13,7 @@ import { DAY_TURN_MS, nextUtcDayOf } from "./compiled-sql.js";
 import { readRunsInForce } from "./lineage-flags.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { CatalogService } from "./catalog.js";
+import { daysAhead, type DataDaysReader } from "./clock-days.js";
 import { createPageRead } from "./page-read.js";
 import { createPageService, type PageDeps } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
@@ -241,22 +242,25 @@ export function createPagePlanner(deps: {
     | "pageDataFreshness"
   >;
   weekStarts: string;
+  days: DataDaysReader;
   limiter: RateLimiter;
   idle?: () => Promise<void>;
   logger: Logger;
 }): PlanPages {
   const planning = { authorizer: planningAuthorizer(), audit: planningAudit() };
   const catalogService = deps.catalogFor(planning);
-  const pageService = createPageService({
-    ...planning,
-    pool: deps.pool,
-    catalog: deps.catalog,
-    pages: deps.pages,
-    catalogService,
-  });
-  const pageRead = (now?: () => Date) =>
+  const pageService = (days: DataDaysReader) =>
+    createPageService({
+      ...planning,
+      pool: deps.pool,
+      catalog: deps.catalog,
+      pages: deps.pages,
+      catalogService,
+      days,
+    });
+  const pageRead = (days: DataDaysReader) =>
     createPageRead({
-      pages: pageService,
+      pages: pageService(days),
       catalog: catalogService,
       queries: {
         weekStarts: deps.weekStarts,
@@ -265,18 +269,29 @@ export function createPagePlanner(deps: {
       },
       datasets: deps.catalog,
       limiter: deps.limiter,
-      ...(now && { now }),
     });
-  const railQueries = createRailQueries({
-    shell: deps.pages.shell,
-    pages: pageService,
-    catalog: catalogService,
-    weekStarts: deps.weekStarts,
-  });
+  const railQueries = (days: DataDaysReader) =>
+    createRailQueries({
+      shell: deps.pages.shell,
+      pages: pageService(days),
+      catalog: catalogService,
+      weekStarts: deps.weekStarts,
+    });
+  const now = railQueries(deps.days);
+  // The coming day's reads are those once its load has passed: until then a
+  // page ends on the day it ends on now.
+  const ahead = (at: number) =>
+    daysAhead(new Date(at).toISOString().slice(0, 10));
   return plannedRequests({
-    pageRead: pageRead(),
-    ...(railQueries && { railQueries }),
-    pageReadAt: (at) => pageRead(() => new Date(at)),
+    pageRead: pageRead(deps.days),
+    ...(now && {
+      railQueries: (principal, requestId, at) =>
+        ((at === undefined ? undefined : railQueries(ahead(at))) ?? now)(
+          principal,
+          requestId,
+        ),
+    }),
+    pageReadAt: (at) => pageRead(ahead(at)),
     pagePaths: () => deps.pages.pages.map((page) => page.path),
     ...(deps.idle && { idle: deps.idle }),
     logger: deps.logger,

@@ -13,7 +13,7 @@ import { sampleBrand } from "../../../shell/sample-look.fixture";
 import { meQuery } from "../../../shell/theme";
 import { viewingQuery } from "../../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../../data";
-import { pageFilters } from "../../filters";
+import { lastCompleteDay, pageFilters } from "../../filters";
 import { tileQuery, trendQuery } from "../data";
 import { mapQuery } from "./data";
 import { streetsQuery } from "./streets";
@@ -27,9 +27,11 @@ import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test-layouts";
  */
 const FILL = new URLSearchParams(location.search).has("fill");
 const TODAY = new Date().toISOString().slice(0, 10);
+const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const VISITS = { metric: "store_visits", dataset: "shop" };
 const SALES = { metric: "net_sales", dataset: "shop" };
 const SHELL: Shell = {
+  days: DAYS,
   guides: [],
   guide_jobs: [],
   groups: [
@@ -86,6 +88,7 @@ const MAP = {
   ],
 };
 const PAGE: Page = {
+  days: DAYS,
   path: "stores/map",
   title: "Store map",
   family: null,

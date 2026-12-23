@@ -1,3 +1,4 @@
+import { clockDays } from "./clock-days.js";
 import { DEFAULT_UI } from "./ui.js";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -286,6 +287,7 @@ it("gives every part of every example page the number its own query gives", asyn
         if (page === undefined) throw new Error(`No page ${path}`);
         const dataset = page.entity_datasets?.[0];
         return {
+          days: await clockDays(() => NOW).read({ datasets: new Set() }),
           sections: page.sections,
           filter_definitions: pages.shell.filters,
           filters: page.filters,
@@ -308,7 +310,6 @@ it("gives every part of every example page the number its own query gives", asyn
     queries,
     datasets: { rowRules: () => [] },
     limiter: createRateLimiter(pool, { limit: 100_000, windowSeconds: 86400 }),
-    now: () => NOW,
   });
   let merged = 0;
   let numbers = 0;

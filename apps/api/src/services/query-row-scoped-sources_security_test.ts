@@ -1,3 +1,4 @@
+import { clockDays } from "./clock-days.js";
 import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -156,6 +157,7 @@ function services(overrides: Partial<QueryDeps> = {}, ruled = true) {
     catalog: datasets,
     catalogService: fixture.catalog,
     audit: fixture.audit,
+    days: clockDays(() => NOW),
   });
   const pageRead = createPageRead({
     pages: pageService,
@@ -163,7 +165,6 @@ function services(overrides: Partial<QueryDeps> = {}, ruled = true) {
     queries,
     datasets,
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
-    now: () => NOW,
   });
   return { queries, pageRead };
 }

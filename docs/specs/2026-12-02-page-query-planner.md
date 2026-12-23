@@ -187,7 +187,9 @@ refuses with the usual codes (`page.not_found`, `page.too_many_queries`,
 ### D7. Bounds
 
 A read runs at most 40 queries; a page that needs more is refused with
-`page.too_many_queries` naming the blocks to split. `mb check` counts the plan
+`page.too_many_queries` naming the blocks to split. Queries over the complete
+days of a running period (`readsCompleteDays`) do not count, since a reader's
+period adds them and no author can take them away. `mb check` counts the plan
 from the page file (`metrics_book.page_plan`), row rules included, and refuses
 the same page. It warns with `page.many_queries` from 32 queries up, since a
 few are not in the file. Both sides count the pages of `page-plan-cases.json`

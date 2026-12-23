@@ -74,6 +74,7 @@ stack.yml
     locale: da-DK              # default "en-GB"; a BCP 47 tag
     currency: DKK              # default "EUR"; ISO 4217
     week_starts: monday        # default "monday"
+    time_zone: Europe/Copenhagen   # default "UTC"; an IANA name. The project's days end in it
     sign_in_line: Sign in with your Acme account.
     statement_footer: Confidential. Prepared for the named recipient only.   # printed on every page of an exported statement; 200 characters at most
     support: https://intranet.acme.example/data-help   # a URL or an email address

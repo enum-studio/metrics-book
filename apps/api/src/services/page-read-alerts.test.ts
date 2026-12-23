@@ -89,6 +89,7 @@ function read(
     pages: {
       getPage: () =>
         Promise.resolve({
+          days: { today: "2026-11-24", through: "2026-11-23" },
           sections,
           filter_definitions: [
             { name: "period", kind: "period", default: "last_month" },
@@ -125,7 +126,6 @@ function read(
       },
     },
     limiter,
-    now: () => new Date("2026-11-15T12:00:00Z"),
   });
   return {
     order,

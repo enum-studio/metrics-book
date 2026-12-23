@@ -32,7 +32,7 @@ const FILTERS = pageFilters(
     { name: "country", kind: "dimension", dimension: "partners.country" },
   ],
   { country: "DK" },
-  { today: "2026-11-24", weekStarts: "monday" },
+  { today: "2026-11-24", through: "2026-11-24", weekStarts: "monday" },
 );
 
 const served = vi.hoisted(() => ({
@@ -206,7 +206,8 @@ it("reads a windowed month trend over its window against last year, in the text 
       aql: seriesAql(
         "orders",
         "orders.created_on",
-        { start: "2024-12-01", end: "2025-12-05" },
+        // Today is not over, so last year's line has no day for it.
+        { start: "2024-12-01", end: "2025-12-04" },
         "month",
       ),
     },

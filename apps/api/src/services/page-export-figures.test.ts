@@ -102,7 +102,7 @@ const read = (
     principal,
     catalog,
     [{ blocks: [{ [kind]: { metric: { dataset, metric } } }] }],
-    { filtered, today: "2026-12-22", allowed: new Set(allowed) },
+    { filtered, days: { today: "2026-12-23" }, allowed: new Set(allowed) },
   );
 };
 const names = (refs: { dataset: string; metric: string }[]) =>
@@ -157,7 +157,7 @@ const list = (
 ) =>
   guideFigureReads(principal, catalog, [{ blocks: [block] }], {
     filtered,
-    today: "2026-12-22",
+    days: { today: "2026-12-23" },
     allowed: new Set(allowed),
   });
 
@@ -166,7 +166,8 @@ it("reads what an areas and a metrics block draw", async () => {
   // and the building blocks.
   const areas = await list({ areas: {} });
   expect(names(areas.terms)).toEqual(["sales.net", "stock.on_hand"]);
-  expect(areas.periods.map(({ ranges }) => ranges)).toEqual([guide]);
+  // Each figure ends on its own metric's last complete day.
+  expect(areas.periods.map(({ ranges }) => ranges)).toEqual([guide, guide]);
   expect(names((await list({ areas: { areas: ["stock"] } })).terms)).toEqual([
     "stock.on_hand",
   ]);
