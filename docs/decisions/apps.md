@@ -122,8 +122,8 @@ checked and not run.
   counted for each person whose live token it holds.
 - **The app's server has a total, taken after the person's count.** 1200 calls a minute for
   one service account, with a key or a key pair: four people at their own limit of 300. A
-  person's refused calls take nothing from it, so one person's loop does not stop the app
-  for the others. An API key's 120 a minute would have, so declared reads do not count
+  person's calls past their own limit take nothing from it, so one person's loop does not
+  stop the app for the others, short of the key's ceiling of ten times the total. An API key's 120 a minute would have, so declared reads do not count
   against it. Stops being right when an app serves more people at once than the total holds.
 - **`mb check` holds a read to a table's rules.** Every name exists, and each metric's
   dataset holds the rows and filters. It does not compile the AQL: a definition anfra

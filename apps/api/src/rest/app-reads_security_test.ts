@@ -350,14 +350,14 @@ afterAll(async () => {
 
 /**
  * A limit's window is a minute of the database's clock. Waits, if need be, until
- * half of one is left, so a test counts exactly.
+ * `needed` seconds of one are left, so a test counts exactly.
  */
-async function wholeWindow() {
+async function wholeWindow(needed = 30) {
   const { rows } = await migrator.query<{ second: number }>(
     "select extract(second from clock_timestamp())::float8 as second",
   );
   const second = rows[0]?.second ?? 0;
-  if (second > 30)
+  if (second > 60 - needed)
     await new Promise((wait) => setTimeout(wait, (60 - second) * 1000 + 100));
 }
 
@@ -839,7 +839,7 @@ describe("a declared read", () => {
   it("counts bad tokens together, however they differ", async () => {
     const tight = served(undefined, 1);
     await wholeWindow();
-    await uncounted(`app_read_call:${account.declared.name}`);
+    await uncounted(`app_read_call:${account.declared.name}:refused`);
     const statuses: number[] = [];
     for (let each = 0; each < 11; each += 1)
       statuses.push(
@@ -859,17 +859,37 @@ describe("a declared read", () => {
     const shipped = served(undefined, APP_READ_LIMIT.default);
     const looping = await signedIn(["viewer"], { markets: MARKETS });
     const waiting = await signedIn(["viewer"], { markets: MARKETS });
+    // Room for the loop, inside the tokens' minute.
+    await wholeWindow(50);
+    const headers = forPerson(await tokenFor(looping));
+    const other = forPerson(await tokenFor(waiting));
+    await uncounted(`app_server_read:${account.declared.name}`);
+    // Far past the 120 a key has elsewhere, to a person's 300 calls.
+    for (let each = 0; each < APP_READ_LIMIT.default * 10; each += 1)
+      expect((await post("nothing", headers, {}, shipped)).status).toBe(404);
+    expect((await post("nothing", headers, {}, shipped)).status).toBe(429);
+    await answered(await post("channels", other, {}, shipped));
+  }, 150_000);
+
+  it("takes nothing from the account's total for a person past their own limit", async () => {
+    // A person has 10 calls, the account 15.
+    const small = served(undefined, 1, 15);
+    const looping = await signedIn(["viewer"], { markets: MARKETS });
+    const waiting = await signedIn(["viewer"], { markets: MARKETS });
     await wholeWindow();
     const headers = forPerson(await tokenFor(looping));
     const other = forPerson(await tokenFor(waiting));
     await uncounted(`app_server_read:${account.declared.name}`);
-    // Far past the 120 a key has elsewhere, and past a person's 300 calls.
-    for (let each = 0; each < APP_READ_LIMIT.default * 10; each += 1)
-      expect((await post("nothing", headers, {}, shipped)).status).toBe(404);
+    const statuses: number[] = [];
     for (let each = 0; each < 20; each += 1)
-      expect((await post("nothing", headers, {}, shipped)).status).toBe(429);
-    await answered(await post("channels", other, {}, shipped));
-  }, 120_000);
+      statuses.push((await post("nothing", headers, {}, small)).status);
+    expect(statuses).toEqual([
+      ...Array<number>(10).fill(404),
+      ...Array<number>(10).fill(429),
+    ]);
+    // Had the loop's refused calls been counted first, the total would be spent.
+    await answered(await post("channels", other, {}, small));
+  }, 90_000);
 
   it("holds one account's reads to a total, with a key or a key pair", async () => {
     const small = served(undefined, 600, 2);

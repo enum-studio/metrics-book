@@ -14658,11 +14658,15 @@ its server. That is a new way out of the warehouse's answers, to code we do not 
   for each dataset it reads, and each query also counts against the person's query rate.
   Every call, refused ones too, is counted for its caller at ten times the limit, before the
   app is looked at. An app's server is counted for each person whose live token it holds, and
-  its other calls together. A minute's first refusal is recorded and no later one.
+  its other calls together. A minute's first refusal is recorded and no later one. A body or
+  header the route itself refuses reaches no count here and writes no `read_app` row; of an
+  API key's such calls only the ceiling below counts.
   Two limits hold a server. Each person's: 300 calls and 30 queries a minute. The account's:
   1200 calls a minute for all it reads for (`MB_APP_SERVER_READS_PER_MINUTE`, 120 to 12000),
   the same count for an API key and a key pair. The person's is taken first, so their refused
-  calls take nothing from the account's, and one person cannot stop the app for the others.
+  calls past their own limit take nothing from the account's. One person's loop therefore does
+  not stop the app for the others, short of the ceiling below. The api refuses to start on a total under twenty times
+  `MB_APP_READS_PER_MINUTE`. A token that names nobody is counted apart and not in the total.
   An API key's 120 a minute does not count declared reads; a key stops at ten times the
   account's limit on this path, a ceiling on a flood that a loop of one person can reach.
 - **The audit.** A row `read_app` names the person the numbers are for, the app, the read

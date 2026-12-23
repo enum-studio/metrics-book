@@ -781,14 +781,19 @@ export function createAppReads(deps: AppReadsDeps) {
         });
       try {
         claimed = await claimedBy(caller, name, token);
+        // A token that names nobody is counted apart, so what an app forwards
+        // unchecked takes nothing from its own numbers or the total.
+        const refusedToken =
+          holdsAccount(caller) && token !== undefined && claimed === null;
+        const whose = refusedToken ? "refused" : claimed;
         // Before the app is looked at, so a refused call is counted too.
         await count(
           deps.calls,
           caller,
-          `app_read_call:${caller.id}${claimed === null ? "" : `:${claimed}`}`,
+          `app_read_call:${caller.id}${whose === null ? "" : `:${whose}`}`,
           "Too many reads asked for this minute.",
         );
-        if (holdsAccount(caller))
+        if (holdsAccount(caller) && !refusedToken)
           await count(
             deps.server,
             caller,

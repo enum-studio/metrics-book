@@ -604,12 +604,21 @@ export const readRecordReadsPerMinute = (environment: Environment) =>
 /** What an app's declared reads may take: a person's calls, the keys and the rows. */
 export const readAppReadsPerMinute = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READS_PER_MINUTE", APP_READ_LIMIT);
-export const readAppServerReadsPerMinute = (environment: Environment) =>
-  readPerMinute(
+export function readAppServerReadsPerMinute(environment: Environment) {
+  const total = readPerMinute(
     environment,
     "MB_APP_SERVER_READS_PER_MINUTE",
     APP_SERVER_READ_LIMIT,
   );
+  // A person may make ten times their reads in calls. A total under two of
+  // those lets one person's loop stop the app for everyone else.
+  const least = readAppReadsPerMinute(environment) * 20;
+  if (total < least)
+    throw new Error(
+      `MB_APP_SERVER_READS_PER_MINUTE must be at least ${String(least)}, twenty times MB_APP_READS_PER_MINUTE`,
+    );
+  return total;
+}
 export const readAppReadKeys = (environment: Environment) =>
   readPerMinute(environment, "MB_APP_READ_KEYS", APP_READ_KEY_LIMIT);
 export const readAppReadRows = (environment: Environment) =>

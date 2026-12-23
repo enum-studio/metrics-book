@@ -412,8 +412,8 @@ are held to ten times that: for one person, and for an app's server one count fo
 person whose token it holds.
 `MB_APP_SERVER_READS_PER_MINUTE` says how many calls one app's server may send in a minute, for
 all its people together, with an API key or a key pair: default 1200, from 120 to 12000. Each
-person's own count comes first, so one person's loop stops at theirs. Keep it well above ten
-times `MB_APP_READS_PER_MINUTE`. It counts declared reads only; an API key's other requests
+person's own count comes first, so one person's loop stops at theirs. It must be at least
+twenty times `MB_APP_READS_PER_MINUTE`, or the api does not start. It counts declared reads only; an API key's other requests
 keep their limit of 120 a minute.
 `MB_APP_READ_KEYS` says how many keys one read may name: default 200, from 1 to 1000.
 `MB_APP_READ_ROWS` says how many rows one read answers: default 1000, from 1 to 1000.
