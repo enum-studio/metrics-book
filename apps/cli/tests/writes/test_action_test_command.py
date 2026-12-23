@@ -110,6 +110,33 @@ def test_a_difference_fails_the_test(
     assert ("actions.test_failed", field) in refused(answer)
 
 
+@pytest.mark.parametrize(
+    ("changes", "person", "roles"),
+    [
+        ({"roles": "everyone", "policy": "task"}, {}, []),
+        (
+            {"roles": "everyone", "policy": "task"},
+            {"person": {"roles": ["viewer"]}},
+            ["viewer"],
+        ),
+        ({}, {}, ["sales_viewer"]),
+    ],
+)
+def test_a_person_of_a_test_holds_roles_and_never_the_word_everyone(
+    declared: Path, changes: dict[str, Any], person: dict[str, Any], roles: list[str]
+) -> None:
+    body = """
+        held = action.person.roles
+        return action.fail(f"They hold {len(held)}: {held}")
+    """
+    handler_action(declared, body, **changes)
+    test_file(
+        declared, **person, expect={"fail": f"They hold {len(roles)}: {tuple(roles)}"}
+    )
+    code, answer = ran(declared)
+    assert (code, answer["refusals"]) == (0, [])
+
+
 def test_the_handler_may_end_with_its_own_sentence(declared: Path) -> None:
     handler_action(declared, BODY, result=RESULT)
     test_file(

@@ -9,13 +9,14 @@ are proven. Cerbos itself compiles the policy and runs those tests
 
 import ast
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from metrics_book.project.action_questions import EVERYONE, for_everyone
 from metrics_book.project.policy_reads import (
     CORE_ATTRIBUTES,
     POLICIES,
@@ -57,6 +58,13 @@ _HELD = r"(?:P|request\.principal)\.attr\.(\w+)"
 # A typed value, a column or a total against an assigned value, by which one stands
 # first.
 _ASKED_FIRST = re.compile(rf"{_ASKED}\s*([<>])=?\s*{_HELD}")
+# What a rule of the shared policy asks where it lets an action for everyone run.
+EVERYONE_RULE = ('R.attr.roles == "everyone"', 'P.attr.principal_kind == "person"')
+EVERYONE_LINES = (
+    "- {actions: [run], effect: EFFECT_ALLOW, roles: ['*'], condition: {match: "
+    f"{{all: {{of: [{{expr: '{EVERYONE_RULE[0]}'}}, "
+    f"{{expr: '{EVERYONE_RULE[1]}'}}]}}}}}}}}"
+)
 _HELD_FIRST = re.compile(rf"{_HELD}\s*([<>])=?\s*{_ASKED}")
 # A column against text, where each text stands as its number in quotes. A value that
 # something is done to, by a call or a +, is not the column or the text itself.
@@ -370,6 +378,14 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
                 "is roles: in the action",
                 "Write actions: [submit].",
             )
+        if "everyone" in _items(rule.get("roles")):
+            fault(
+                "resourcePolicy.rules.roles",
+                "everyone",
+                "everyone is a word of roles: in the action and no role, so a rule for "
+                "it lets nobody in",
+                'Write roles: ["*"] for whoever may run the action.',
+            )
         for said in cel_expressions(rule.get("output"), True):
             unfinished = unfinished or PLACEHOLDER in said
             if not _LITERAL.fullmatch(said):
@@ -404,6 +420,62 @@ def read_action_policy(root: Path, path: Path) -> ActionPolicy:
         frozenset(_texts(expressions)),
         unfinished,
     )
+
+
+def everyone_fault(name: str, action: Mapping[str, Any]) -> PolicyFault | None:
+    """Why an action may not say `roles: everyone`, as the api starts on none."""
+    if not for_everyone(action):
+        return None
+    if "records" in action["target"]:
+        return PolicyFault(
+            "roles",
+            EVERYONE,
+            "roles: everyone is for an action on a connection. The roles of an "
+            "action on a record also say who may write that record type",
+            "List the roles that may write it.",
+        )
+    if "policy" not in action:
+        return PolicyFault(
+            "roles",
+            EVERYONE,
+            "roles: everyone leaves the whole decision to the action's own policy, "
+            "and this action has none, so any signed-in person could run it",
+            f"Run mb access policies new {name} and say policy: {name}, or "
+            "list the roles that may run it.",
+        )
+    return None
+
+
+def _asks(match: dict[Any, Any]) -> set[str]:
+    """Each thing a condition needs to hold, spelled one way. An `or` stays whole."""
+    each = [match, *map(_mapping, _items(_mapping(match.get("all")).get("of")))]
+    asked = [re.sub(r"\s+", "", str(one["expr"])) for one in each if "expr" in one]
+    return {
+        part.replace("'", '"')
+        for one in asked
+        for part in ([one] if "||" in one else one.split("&&"))
+    }
+
+
+def everyone_may_run(root: Path) -> bool:
+    """Whether the policy all actions share lets a person run an action that says
+    `roles: everyone`. A rule that asks it in other words is not known here."""
+    folder = root / POLICIES
+    wanted = {each.replace(" ", "") for each in EVERYONE_RULE}
+    for path in policy_files(folder) if folder.is_dir() else []:
+        policy = _mapping((_policy(path) or {}).get("resourcePolicy"))
+        if policy.get("resource") != "action" or policy.get("version") != "default":
+            continue
+        for rule in map(_mapping, _items(policy.get("rules"))):
+            match = _mapping(_mapping(rule.get("condition")).get("match"))
+            if (
+                rule.get("effect") == ALLOW
+                and "run" in _items(rule.get("actions"))
+                and "*" in _items(rule.get("roles"))
+                and wanted <= _asks(match)
+            ):
+                return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -534,8 +606,12 @@ def _named(path: Path, key: str) -> dict[Any, Any]:
     return found
 
 
-def tested_answers(root: Path, policy: str) -> set[str]:
-    """The answers to submit that a test in access/tests expects of this policy."""
+def tested_answers(
+    root: Path, policy: str, *, refused_person: bool = False
+) -> set[str]:
+    """The answers to submit that a test in access/tests expects of this policy. With
+    `refused_person` a refusal counts only of a person: an action for everyone refuses
+    a service account whatever its policy says, so that proves nothing of the rule."""
     tests = root / TESTS
     found: set[str] = set()
     for path in sorted(tests.rglob("*")):
@@ -547,13 +623,27 @@ def tested_answers(root: Path, policy: str) -> set[str]:
             continue
         resources = _named(path.parent, "resources")
         resources |= _mapping(suite.get("resources"))
-        groups = _mapping(suite.get("resourceGroups"))
+        principals = _named(path.parent, "principals")
+        principals |= _mapping(suite.get("principals"))
+        people = {
+            str(alias)
+            for alias, each in principals.items()
+            if _mapping(_mapping(each).get("attr")).get("principal_kind") == "person"
+        }
 
-        def members(names: Any, groups: dict[Any, Any] = groups) -> set[str]:
+        def named_in(
+            block: dict[Any, Any], kind: str, suite: dict[Any, Any] = suite
+        ) -> set[str]:
+            """The principals or resources a test names, one by one or by group."""
+            groups = _mapping(suite.get(f"{kind}Groups"))
             return {
-                str(each)
-                for name in _items(names)
-                for each in _items(_mapping(groups.get(name)).get("resources"))
+                *([str(block[kind])] if kind in block else []),
+                *map(str, _items(block.get(f"{kind}s"))),
+                *(
+                    str(each)
+                    for name in _items(block.get(f"{kind}Groups"))
+                    for each in _items(_mapping(groups.get(name)).get(f"{kind}s"))
+                ),
             }
 
         ours = {
@@ -566,15 +656,17 @@ def tested_answers(root: Path, policy: str) -> set[str]:
             asked = _mapping(test.get("input"))
             if test.get("skip") or "submit" not in _items(asked.get("actions")):
                 continue
-            used = ours & (
-                set(map(str, _items(asked.get("resources"))))
-                | members(asked.get("resourceGroups"))
-            )
+            used = ours & named_in(asked, "resource")
+            asking = people & named_in(asked, "principal")
             for expected in map(_mapping, _items(test.get("expected"))):
-                named = {str(expected.get("resource"))}
-                named |= set(map(str, _items(expected.get("resources"))))
-                named |= members(expected.get("resourceGroups"))
-                if used & named:
-                    answer = _mapping(expected.get("actions")).get("submit")
-                    found.add(str(answer))
+                if not used & named_in(expected, "resource"):
+                    continue
+                answer = str(_mapping(expected.get("actions")).get("submit"))
+                if (
+                    refused_person
+                    and answer == DENY
+                    and not asking & named_in(expected, "principal")
+                ):
+                    continue
+                found.add(answer)
     return found

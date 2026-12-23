@@ -25517,7 +25517,7 @@ export interface operations {
                     type: "number" | "bool" | "date" | "url";
                   }
               )[];
-              roles: string[];
+              roles: "everyone" | string[];
               /** @constant */
               starts_from?: "nothing";
               target:

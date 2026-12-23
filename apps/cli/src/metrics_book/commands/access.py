@@ -657,7 +657,8 @@ def new_policy(
     Writes access/policies/actions/NAME.yaml and access/tests/NAME_test.yaml, both
     or neither, with one case allowed and one refused. They pass mb check once an
     action names the policy, with a warning (actions.policy_placeholder) until you
-    write the rule's sentence. It never overwrites a file.
+    write the rule's sentence. Where the action says roles: everyone it is refused
+    until then, and a test must refuse a person. It never overwrites a file.
 
     Where an action already says `policy: NAME`, the rule has a condition for each
     value under its `decide_on`, with a value of its own to compare with: change

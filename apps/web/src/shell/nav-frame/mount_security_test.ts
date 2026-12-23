@@ -1,4 +1,3 @@
-import type { HostOptions, Plugin } from "@holistics/anfra-sdk/host";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +11,6 @@ import { framed } from "./fixture";
 import {
   actOf,
   FRAME_TOOLS,
-  mountNav,
   type NavAct,
   navDocument,
   navPlugin,
@@ -23,18 +21,6 @@ import {
  * (docs/specs/2026-12-23-parts-and-templates.md, D4): an entry, a tool, a fold or
  * a team of the object it was given, and nothing that reads or sends data.
  */
-
-const built = vi.hoisted(() => ({ options: [] as unknown[] }));
-vi.mock("@holistics/anfra-sdk/host", async (actual) => {
-  const sdk = await actual<typeof import("@holistics/anfra-sdk/host")>();
-  return {
-    ...sdk,
-    createHost: (options: HostOptions) => {
-      built.options.push(options);
-      return sdk.createHost(options);
-    },
-  };
-});
 
 const contract = parse(
   readFileSync(
@@ -58,40 +44,10 @@ const asked = {
   escape: vi.fn(),
 };
 beforeEach(() => {
-  built.options.length = 0;
   vi.clearAllMocks();
 });
 
-const callsOf = (plugins: readonly Plugin[]) =>
-  plugins.flatMap(({ name, host }) =>
-    Object.keys(host?.calls ?? {}).map((call) => `${name}.${call}`),
-  );
-
-describe("the frame's host", () => {
-  it("answers an ask and a key, and no query, export, record or action", () => {
-    const outer = document.body.appendChild(document.createElement("iframe"));
-    const body = outer.contentDocument?.body;
-    if (body === undefined) throw new Error("No frame document");
-    const mounted = mountNav(
-      outer,
-      body,
-      navDocument("", NO_LOOK),
-      "light",
-      content,
-      asked,
-    );
-    const [options] = built.options as HostOptions[];
-    expect(built.options).toHaveLength(1);
-    expect(callsOf(options?.plugins ?? [])).toEqual(["nav.act", "nav.key"]);
-    expect(options?.commands).toBeUndefined();
-    expect(options?.tabs).toBeUndefined();
-    expect(options?.allowOrigins).toBeUndefined();
-    expect(options?.captureConsole).toBe(false);
-    expect(mounted.frame.getAttribute("sandbox")).toBe("allow-scripts");
-    mounted.unmount();
-    outer.remove();
-  });
-
+describe("the frame's document and plugin", () => {
   it("holds the script to a policy with no network, library or outside host", () => {
     const html = navDocument("", NO_LOOK);
     const policy = /Content-Security-Policy" content="([^"]*)"/u.exec(

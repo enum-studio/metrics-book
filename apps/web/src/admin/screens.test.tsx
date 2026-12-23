@@ -1554,9 +1554,6 @@ it("shows what a person can do as the api answers it, and what gives each right"
     expect.stringMatching(/^Only these rowsRegion: eu/u),
     "At mostRefund limit: 5000Everyone at example.com",
   ]);
-  // A text that reads as a number does not look like one.
-  expect(front().textContent).toContain('Store: "1000"');
-  expect(front().textContent).toContain("Refund limit: 1000");
   // A long list of pages starts folded, with nothing left unsaid.
   const pages = Array.from({ length: 12 }, (_, n) => `Page ${String(n)}`);
   act(() => {
@@ -1585,6 +1582,24 @@ it("shows what a person can do as the api answers it, and what gives each right"
   await until(() => front().querySelector('[aria-label="Rights"]') !== null);
   // Every role is explained, so there is nothing left to check.
   expect(button("Check access", front())).toBeUndefined();
+});
+
+it("shows a rule's own values, with a text that reads as a number quoted", async () => {
+  // A rule's values are listed where it waits or stands beside another.
+  await openPeople(
+    [],
+    [
+      rule({
+        email: "ann@example.com",
+        state: "pending",
+        expires_at: "2099-01-01T00:00:00Z",
+        attributes: { refund_limit: 1000, store: ["1000"] },
+      }),
+    ],
+  );
+  press("ann@example.com");
+  expect(front().textContent).toContain('Store: "1000"');
+  expect(front().textContent).toContain("Refund limit: 1000");
 });
 
 it("marks one tab as the open one", async () => {

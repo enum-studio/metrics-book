@@ -30,14 +30,18 @@ from metrics_book.project.action_kinds import (
 from metrics_book.project.action_policies import (
     ALLOW,
     DENY,
+    EVERYONE_LINES,
     FOLDER,
     PLACEHOLDER,
     TESTS,
     action_policy_files,
+    everyone_fault,
+    everyone_may_run,
     other_answers,
     read_action_policy,
     tested_answers,
 )
+from metrics_book.project.action_questions import EVERYONE, for_everyone
 from metrics_book.project.connection_operations import (
     connection_problems,
     operation_reads,
@@ -1230,7 +1234,12 @@ def check_writes(
         found = []
         for other in definitions["actions"].values():
             record = records.get(other.document["target"].get("records", ""))
-            if record is None or not set(other.document["roles"]) & set(doc["roles"]):
+            if record is None:
+                continue
+            # Whoever may write the record may run an action for everyone.
+            if not for_everyone(doc) and not (
+                set(other.document["roles"]) & set(doc["roles"])
+            ):
                 continue
             about = dimensions.get(str(record.document.get("entity")))
             if (
@@ -1241,6 +1250,58 @@ def check_writes(
             ):
                 found.append((record.name, other.name))
         return found
+
+    def check_everyone(d: WriteDefinition) -> None:
+        """`roles: everyone` stands alone, and only where a policy decides."""
+        doc = d.document
+        if not for_everyone(doc):
+            if EVERYONE in doc["roles"]:
+                others = [role for role in doc["roles"] if role != EVERYONE]
+                refuse(
+                    d,
+                    "everyone_invalid",
+                    "roles",
+                    doc["roles"],
+                    "everyone is a word of its own: in a list it is only a role of "
+                    "that name, and beside it no other role would mean anything",
+                    "Write roles: everyone for every signed-in person"
+                    + (f", or roles: [{', '.join(others)}]." if others else "."),
+                    # Without a policy it means what it did before the word was there.
+                    severity="error" if "policy" in doc else "warning",
+                )
+            return
+        if fault := everyone_fault(d.name, doc):
+            refuse(
+                d,
+                "everyone_invalid",
+                fault.field,
+                fault.value,
+                fault.rule,
+                fault.suggestion,
+            )
+            return
+        limits = {field["name"]: field for field in doc["fields"]}
+        for name, total in doc.get("totals", {}).items():
+            if total["per"] != "everyone":
+                continue
+            summed = total.get("sum")
+            unlimited = "max" not in limits.get(summed, {}) if summed else False
+            refuse(
+                d,
+                "everyone_total",
+                f"totals.{name}",
+                name,
+                "Whoever may sign in can see what is left of this one total, and a "
+                "press counts in it until its policy refuses it",
+                (
+                    f"Give {summed} a max:, so one press holds no more than that. "
+                    if unlimited
+                    else ""
+                )
+                + "Write per: person, or list the roles that may run it, if they may "
+                "not see or hold up what all did together.",
+                severity="warning",
+            )
 
     def check_decide_on(d: WriteDefinition) -> None:
         """What the action tells its policy is its own, and exactly what it reads."""
@@ -1415,18 +1476,28 @@ def check_writes(
                         f"R.attr.totals.planned in {file}.",
                         severity="warning",
                     )
-        answers = tested_answers(root.parent, name)
+        everyone = for_everyone(doc)
+        answers = tested_answers(root.parent, name, refused_person=everyone)
         for answer, word in ((ALLOW, "allowed"), (DENY, "refused")):
             if answer not in answers:
+                person = everyone and answer == DENY
                 refuse(
                     d,
                     "policy_untested",
                     "policy",
                     name,
-                    f"A policy has a test for both answers, and none is {word}",
+                    "The policy of an action for everyone has a test that refuses a "
+                    "person, since a service account is refused without it"
+                    if person
+                    else f"A policy has a test for both answers, and none is {word}",
                     f"In {TESTS}/{name}_test.yaml, expect submit: {answer} of a "
-                    f"resource with kind: action and policyVersion: {name}; "
-                    "mb help actions has an example.",
+                    f"resource with kind: action and policyVersion: {name}"
+                    + (
+                        ", for a principal with principal_kind: person"
+                        if person
+                        else ""
+                    )
+                    + "; mb help actions has an example.",
                 )
 
     def check_result(d: WriteDefinition) -> None:
@@ -1501,6 +1572,12 @@ def check_writes(
         for file, read in own_policies.items()
         for comparison in read.minimums
     ]
+    # Nothing but the policy stands between these and whoever may sign in.
+    decides_alone = {
+        root.parent / FOLDER / f"{d.document.get('policy')}.yaml"
+        for d in definitions["actions"].values()
+        if for_everyone(d.document)
+    }
     found += [
         Problem(
             file,
@@ -1511,12 +1588,34 @@ def check_writes(
             PLACEHOLDER,
             "A rule says in its own words what it allows",
             "Write the rule and its sentence. As mb access policies new wrote it, it "
-            "compares with made-up values, or lets in every person with the role.",
-            severity="warning",
+            "compares with made-up values, or lets in every person with the role."
+            + (
+                " An action with roles: everyone names it, so that is whoever may "
+                "sign in."
+                if file in decides_alone
+                else ""
+            ),
+            severity="error" if file in decides_alone else "warning",
         )
         for file, read in own_policies.items()
         if read.unfinished
     ]
+    if any(
+        for_everyone(d.document) for d in definitions["actions"].values()
+    ) and not everyone_may_run(root.parent):
+        shared = "The policy all actions share has no rule for roles: everyone"
+        found.append(
+            Problem(
+                root.parent / POLICIES / "actions.yaml",
+                1,
+                shared,
+                "actions.everyone_closed",
+                "resourcePolicy.rules",
+                "missing",
+                f"{shared}, so an action that says it runs for nobody",
+                f"Add under rules: {EVERYONE_LINES}",
+            )
+        )
     tags: set[str] | None
     try:
         tags = set(load_policy_tags(root.parent))
@@ -1540,6 +1639,7 @@ def check_writes(
                 "owners: true names the owners of an edit: owner record type",
                 f"Remove owners from actions/{d.name}.yml and list its roles.",
             )
+        check_everyone(d)
         check_decide_on(d)
         if "records" in target:
             if unknown(d, "target.records", target["records"], records, "record_type"):

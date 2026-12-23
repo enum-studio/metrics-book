@@ -56,8 +56,9 @@ export const actionLimits = z.object({
       /** The column of the row that says the unit, where the row does. */
       unit_column: z.string().nullable(),
       /**
-       * The most one press may take, of a list the largest in it. Null where nothing
-       * but a total limits it, or where it cannot be said without a row.
+       * The most one press may take, of a list the largest in it that what is left
+       * still takes. Null where nothing but a total limits it, or where it cannot be
+       * said without a row.
        */
       per_press: most.nullable(),
       /**
@@ -318,15 +319,32 @@ function usedUp(
   ]);
 }
 
-/** The most the policy lets one press take of a field: of a list, the largest in it. */
-function mostOf(limits: readonly PlainLimit[], subject: string) {
+/**
+ * The most the policy lets one press take of a field: of a list, the largest in it
+ * that fits what is left, since nothing between two listed values passes. Where
+ * none fits there is no press, and it is the largest of all.
+ */
+function mostOf(
+  limits: readonly PlainLimit[],
+  subject: string,
+  left: Pick<Remaining, "op" | "value"> | null,
+) {
   for (const { subject: of, op, value } of limits) {
     if (of !== subject) continue;
     const values = [value].flat().filter((each) => typeof each === "number");
     if (values.length === 0) continue;
     if (op === "<" || op === "<=") return { op, value: Math.max(...values) };
-    if (op === "==" || op === "in")
-      return { op: "<=" as const, value: Math.max(...values) };
+    if (op === "==" || op === "in") {
+      const fit = values.filter(
+        (each) =>
+          left === null ||
+          (left.op === "<" ? each < left.value : each <= left.value),
+      );
+      return {
+        op: "<=" as const,
+        value: Math.max(...(fit.length > 0 ? fit : values)),
+      };
+    }
   }
   return undefined;
 }
@@ -386,7 +404,11 @@ export function limitsAnswer(
 
   const fields = action.fields.flatMap(({ name, type, max }) => {
     const subject = `fields.${name}`;
-    const bound = mostOf(limits, subject);
+    const [least = null] = remaining
+      .filter((each) => each.field === name)
+      .map((each) => ({ ...each, subject }))
+      .sort((a, b) => (tighter(a, b) ? -1 : tighter(b, a) ? 1 : 0));
+    const bound = mostOf(limits, subject, least);
     const summed = limits.some(
       (each) => sums.get(nameOf(each.subject)) === name && isTotal(each),
     );
@@ -397,10 +419,6 @@ export function limitsAnswer(
       bound ??
       (max === undefined ? undefined : ({ op: "<=", value: max } as const));
     const perPress = unit === null ? null : (own ?? null);
-    const [least = null] = remaining
-      .filter((each) => each.field === name)
-      .map((each) => ({ ...each, subject }))
-      .sort((a, b) => (tighter(a, b) ? -1 : tighter(b, a) ? 1 : 0));
     return [
       {
         name,

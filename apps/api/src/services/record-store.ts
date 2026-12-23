@@ -8,6 +8,7 @@ import {
 import { withoutLabelTags } from "../access/labels.js";
 import {
   recordTypeResource,
+  rolesNamed,
   type PageCatalog,
   type RecordOwnerInputs,
 } from "../access/page-catalog.js";
@@ -266,7 +267,7 @@ export function writeRecordTypeResource(
         (explains !== undefined &&
           action.target.records === explains &&
           action.target.explanation === type))
-        ? action.roles
+        ? rolesNamed(action)
         : [],
     ),
   );

@@ -304,10 +304,18 @@
       }
     },
     "roles": {
-      "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+      "description": "Who may run it: the role names, or the word everyone for every signed-in person and no service account, where the action's own policy decides.",
+      "errorMessage": "roles lists the role names in snake_case, each once, or is the word everyone",
+      "suggestion": "Write roles: [support], or roles: everyone for an action with a policy.",
+      "oneOf": [
+        { "const": "everyone" },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+        }
+      ]
     },
     "decide_on": {
       "description": "What the action's policy reads of what was typed, of the row and of the running totals. Only these are told to Cerbos.",

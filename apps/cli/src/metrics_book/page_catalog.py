@@ -16,6 +16,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.action_kinds import compiled_handler, compiled_kind
+from metrics_book.project.action_questions import for_everyone
 from metrics_book.project.app_files import (
     app_file_problems,
     compiled_app,
@@ -1048,7 +1049,8 @@ def add_owner_roles(
     }
     for action in actions:
         # The api reads roles alone, so the key itself stays out of the catalog.
-        if not action.pop("owners", False):
+        # The word everyone takes no roles beside it; mb check refuses the two.
+        if not action.pop("owners", False) or for_everyone(action):
             continue
         added = owners.get(action["target"].get("records"), set())
         action["roles"] = [

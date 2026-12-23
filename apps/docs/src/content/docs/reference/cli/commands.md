@@ -848,7 +848,7 @@ mb actions can refund --role support --attr markets=DK
 
 **Refusal codes**
 
-`actions.cerbos_unavailable`, `actions.outside_within`, `actions.policy_invalid`, `actions.policy_missing`, `actions.refused`, `actions.unknown`, `actions.value_missing`, `usage`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+`actions.cerbos_unavailable`, `actions.everyone_invalid`, `actions.outside_within`, `actions.policy_invalid`, `actions.policy_missing`, `actions.refused`, `actions.unknown`, `actions.value_missing`, `usage`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
 
 ### `mb actions list`
 
@@ -876,7 +876,7 @@ mb actions list --json
 
 ### `mb actions run`
 
-Run an action with your own sign-in and the roles it declares.
+Run an action with your own sign-in, if its roles and its policy let you.
 
 **Usage**
 

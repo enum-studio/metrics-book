@@ -1650,7 +1650,8 @@ file and grants no read or write operation.
   next load and tries the script again on the one after; after two such starts in a
   row ours stands for a day. A loop that starts later, in a handler, freezes that tab each time.
   Where the brand pins a font, a request inside its package folder may also carry any
-  path or query to the CDN, whose logs the script's author does not read. Tests: `shell/nav-frame/mount_security_test.ts`,
+  path or query to the CDN, whose logs the script's author does not read. Tests:
+  `reports/nav-host_security_test.ts`, `shell/nav-frame/mount_security_test.ts`,
   `shell/nav-frame/frame_security_test.ts`, `shell/nav-frame/own_security_test.tsx`.
   The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
@@ -11528,7 +11529,8 @@ Extends "Period records and budget owners". The design is
   `budget-owners_security_test.ts` proves the allowed and refused roles on real
   Cerbos, and the project's policy tests pin them. The audit row names the role
   that matched.
-- **Running the action.** An action runs for the roles its file names. With
+- **Running the action.** An action on a record runs for the roles its file
+  names; `roles: everyone` is only for one on a connection. With
   `owners: true` the build adds the owner roles of the type's metrics to that
   one action; no other action on the type changes, so one kept for admin stays
   with admin. The record write still decides each metric. `can_set` in the
@@ -12380,7 +12382,8 @@ Tests:
 request body cap and the admin and curation cross-site guard, and admits no
 impersonated write. Definitions remain in git. The deployed action catalog
 supplies roles and target; caller input cannot select either. Admin and
-service accounts need a role listed by the action like everyone else.
+service accounts need a role listed by the action like everyone else. With
+`roles: everyone` any signed-in person may ask and no service account may.
 
 The service and the records reader use the same `recordDatasets` function.
 An entity type requires query permission on every dataset containing its
@@ -12588,7 +12591,25 @@ a policy of `resource: action` elsewhere that has a rule on it or a version of i
 a condition that hides which value it reads. A batch with `replace` is refused for such an
 action, since the policy is not asked about the budgets it would hide.
 
-A send of such an action, or of one with a `within` field, carries `needs_release`.
+**`roles: everyone` widens `run` to every signed-in person, and to nothing else.** It is for an
+action on a connection with a policy of its own, which then decides alone: `mb check` refuses it
+elsewhere (`actions.everyone_invalid`), and the api does not start on such a catalog. The danger
+is a caller who is no person, or a role that passes for the word. The word travels as text where
+other actions have a list, so a role named `everyone`, from an assignment or a declaration,
+matches nothing. The authorizer answers no for a service account, a visitor and a channel before
+Cerbos is asked, for `run`, `submit` and the plan behind the limits shown, so a shared policy
+that forgot `principal_kind` opens nothing. The buttons, the press, the dry run, the limits and
+the release all ask through it. A person without a role is not signed in, so suspension and
+removal refuse as before. The dataset, the row and `within` are asked as for any action. What
+remains: whoever may sign in may try, so a policy that is too wide is too wide for all of them,
+and it is the reviewed file to read. `mb check` refuses one that still has the sentence
+`mb access policies new` wrote, and one with no test that refuses a person. With a total that is
+`per: everyone`, anyone who can sign in can also see the shared sum, and hold it for a moment by
+pressing large amounts that their policy refuses. A `max:` on the summed field bounds what one
+press holds, the action allowance bounds how often, and `mb check` warns about the pair
+(`actions.everyone_total`). Proof: `services/action-everyone_security_test.ts`.
+
+A send of an action with `policy`, or of one with a `within` field, carries `needs_release`.
 `api_rw` can no longer call the enqueue that leaves the flag out, only a plain `false`
 clears it, and a repeated press does not change it. `action_send_take` keeps such a send
 pending until `released_until` lies ahead. The sender, `sync_grant_consumer`, cannot give
@@ -12637,7 +12658,11 @@ which are decided with the total in them and reserve nothing. A read (`does: rea
 its answer lost, too large or unreadable ends as failed, so it does not count toward a `count` total
 although the service may have been asked. A person with two accounts has two totals. A deployment that makes a total sum
 another field in the same unit leaves what earlier presses added of the first field in it, until
-`within` has passed, and a waiting send in which both fields hold the same number still leaves. After a restore
+`within` has passed, and a waiting send in which both fields hold the same number still leaves. The
+presses are found by action, total and unit, so a deployment that turns a count into a sum or back,
+changes a fixed unit, or renames the action or the total finds none of the earlier ones, and somebody
+who used up their day starts a fresh one. `mb check` warns about it on the branch that does so
+(`actions.total_restarts`), where git has the branch it merges into; nothing holds it back. After a restore
 a total lacks what was pressed since the backup, and migration 0159 down and up again empties every
 total.
 Proof: `services/action-totals_security_test.ts`.
