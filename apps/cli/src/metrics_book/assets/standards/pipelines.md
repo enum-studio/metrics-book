@@ -18,7 +18,9 @@ pipelines/shopify/
 - `pipelines/<name>/__init__.py` defines `source`. dlt resolves its
   arguments from config and secrets, so in a container they come from
   environment variables named `SOURCES__<NAME>__<ARG>`
-  (`SOURCES__SHOPIFY__ACCESS_TOKEN`).
+  (`SOURCES__SHOPIFY__ACCESS_TOKEN`). `secrets.yml` declares each name, a
+  setting's too: jobs drop a name it does not declare. A setting such as a mode
+  lists its `plain_values` there, or its value counts as a secret.
 - The runner runs it as pipeline `<name>` into dataset `raw_<name>`,
   through the warehouse's dlt destination. Nothing in the package names a
   destination, so the package loads into any warehouse the project picks.
