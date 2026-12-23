@@ -1,5 +1,6 @@
 [
   "scripts/migration-expression.test.ts",
+  "src/access/action-decide.test.ts",
   "src/access/declared-apps.test.ts",
   "src/access/map-tile-path.test.ts",
   "src/access/metric-documentation.test.ts",
@@ -19,6 +20,7 @@
   "src/semantic/query-input.test.ts",
   "src/semantic/parse.test.ts",
   "src/semantic/query-admission.test.ts",
+  "src/services/action-cases.test.ts",
   "src/services/action-send.test.ts",
   "src/services/alerts-arithmetic.test.ts",
   "src/services/answer-flights.test.ts",

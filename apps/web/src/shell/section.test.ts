@@ -24,6 +24,7 @@ it.each([
   ["/questions", "Questions"],
   ["/questions/q-1", "Questions"],
   ["/inbox", "Alerts"],
+  ["/sent", "Sent"],
   ["/search", "Search"],
   ["/settings", "Settings"],
   ["/settings/alerts", "Settings"],

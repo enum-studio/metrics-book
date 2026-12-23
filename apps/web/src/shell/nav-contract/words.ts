@@ -13,6 +13,7 @@ export const WORDS = {
   guides: "Guides",
   overview: "Overview",
   goals: "Goals",
+  sent: "Sent",
   team: "Team",
   switchTeam: "Switch team",
   allTeams: "All teams",

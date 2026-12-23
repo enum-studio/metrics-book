@@ -146,9 +146,10 @@ def _finite_number(_checker: object, instance: object) -> bool:
 
 
 # A number assigned to a principal is the most it may do. A YAML .nan passes any
-# minimum and maximum, and the api takes neither it nor .inf as a number. Only
-# these schemas: the other files refuse such a value in words of their own.
-ASSIGNS_NUMBERS = {"service_accounts"}
+# minimum and maximum, and the api takes neither it nor .inf as a number. An action's
+# test and its people go to the api as JSON, which has neither. Only these schemas:
+# the other files refuse such a value in words of their own.
+ASSIGNS_NUMBERS = {"service_accounts", "people", "action_test"}
 _FiniteValidator = validators.extend(
     _Validator,
     type_checker=_Validator.TYPE_CHECKER.redefine("number", _finite_number),

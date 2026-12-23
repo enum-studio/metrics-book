@@ -354,6 +354,7 @@ LOADING_SELECTOR = "[data-loading]"
 BLOCK_KINDS = frozenset(
     {
         "alerts",
+        "app",
         "areas",
         "bridge",
         "custom",

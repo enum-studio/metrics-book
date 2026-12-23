@@ -23,7 +23,7 @@ from metrics_book.project.action_kinds import (
     DeclaredAction,
 )
 from metrics_book.project.action_result import ResultRefusedError, ResultTooLargeError
-from metrics_book.project.connection_operations import ConnectionOperation
+from metrics_book.project.connection_operations import ConnectionOperation, Verdict
 
 MAX_MESSAGE_CHARACTERS = 500
 _CONTENT_TYPES = {
@@ -53,6 +53,8 @@ Cause = Literal[
     "call_limit",
     "call_unanswered",
     "result_refused",
+    # It ended with `done`, but every write was refused, and not all as it named.
+    "refusal_unnamed",
 ]
 
 
@@ -78,6 +80,8 @@ class HandlerCall:
     query: tuple[tuple[str, str], ...]
     content: str | None
     body: bytes = field(repr=False)
+    # The refusals the handler reckons with, each a 4xx.
+    expect: frozenset[int] = frozenset()
 
     @property
     def name(self) -> str:
@@ -103,6 +107,18 @@ class CallRecord:
     operation: str
     status: int | None
     ms: int
+    # Not a read, by the connection's own word. The handler has no say in it.
+    write: bool
+    # It may have reached the service. False only where the sender knows that it
+    # never left.
+    started: bool = True
+    # Refused with a status the handler named when it made the call.
+    expected: bool = False
+    # A 2xx whose body holds a refusal, or one nobody can read for a refusal. Both by
+    # the connection's own `refused_at`, and judged here. Neither proves that a write of
+    # a handler did nothing: it wrote the request, which may hold a second change.
+    refused: bool = False
+    unclear: bool = False
 
 
 @dataclass(frozen=True)
@@ -112,6 +128,8 @@ class HandlerEnding:
     reason: Reason | None = None
     # A sentence of the handler's own, for the person.
     message: str | None = None
+    # What it gave back with `done`. Beside another status it is only what the handler
+    # said, never how the action stands.
     result: Mapping[str, Any] | None = None
     # Where the handler's code stopped, for whoever wrote it.
     error: str | None = None
@@ -120,10 +138,26 @@ class HandlerEnding:
     calls: tuple[CallRecord, ...] = ()
 
 
+def is_refusal(status: object) -> bool:
+    """A status that says the service did nothing. A 408 does not: it may have done it
+    and answered too late."""
+    return type(status) is int and 400 <= status < 500 and status != 408
+
+
 def handler_call(declared: DeclaredAction, message: Mapping[str, Any]) -> HandlerCall:
     """The call, or a refusal. `DeclaredAction.operation` decides which may be made."""
-    if message.keys() != {"type", "operation", "path", "query", "content", "body"}:
+    if message.keys() - {"expect"} != {
+        "type",
+        "operation",
+        "path",
+        "query",
+        "content",
+        "body",
+    }:
         raise CallRefusedError("call_shape")
+    expect = message.get("expect", [])
+    if not isinstance(expect, list) or not all(map(is_refusal, expect)):
+        raise CallRefusedError("call_expect")
     name, path, query = (message[key] for key in ("operation", "path", "query"))
     content, text = message["content"], message["body"]
     if (
@@ -159,7 +193,7 @@ def handler_call(declared: DeclaredAction, message: Mapping[str, Any]) -> Handle
         raise CallRefusedError("call_body")
     if len(body) > declared.limits.request_bytes:
         raise CallRefusedError("call_size")
-    return HandlerCall(found, path, tuple(pairs), content, body)
+    return HandlerCall(found, path, tuple(pairs), content, body, frozenset(expect))
 
 
 def _carried(name: str, value: Any) -> Iterator[tuple[str, str]]:
@@ -241,13 +275,13 @@ def run_handler(
     calls: list[CallRecord] = []
     # How many went out, the ones a sender made again included.
     spent = 0
+    # A call left, and no status proves that the service did nothing with it. A failed
+    # run gives back what it held of a total, so without that proof it is unknown.
     wrote = False
-    # A call that writes was not refused: only a 4xx says that nothing was done.
-    took = False
 
     def ended(cause: Cause, reason: Reason, **more: Any) -> HandlerEnding:
         # Only a handler that ended itself can say how a written thing stands. Where
-        # it wrote nothing, a failure of its own code is not one to go and look for.
+        # it wrote nothing, or every write was refused, there is nothing to look for.
         if wrote:
             return HandlerEnding(
                 "unknown", cause, "sender_failed", calls=tuple(calls), **more
@@ -290,43 +324,59 @@ def run_handler(
                     return ended("handler_timeout", "destination_unavailable")
                 started = time.monotonic()
                 status: int | None = None
+                left = True
+                said: Verdict | None = None
+                write = not call.operation.reads
+                # Before it leaves, so nothing that goes wrong from here on can
+                # keep a call that was made off the record.
+                calls.append(CallRecord(call.name, None, 0, write))
                 unanswered: Reason = "sender_failed"
                 try:
                     reply = send(call, deadline)
                     status = reply.status
                     spent += reply.attempts - 1
+                    if 200 <= status < 300:
+                        said = call.operation.verdict(reply.body)
                     # A GET of an action that changes something may change it too.
-                    # Only a 2xx or a 4xx answer to one says that it did not.
-                    if not call.operation.reads or not (
+                    # Only a 2xx or a 4xx says that it did not. A 2xx of any other call
+                    # proves nothing of a write, also where it is marked as a read or
+                    # holds a refusal: the handler wrote the request, so it may hold a
+                    # change the connection's file knows nothing of.
+                    wrote = wrote or not (
                         declared.reads_only
-                        or 200 <= reply.status < 300
-                        or 400 <= reply.status < 500
-                    ):
-                        wrote = True
-                        took = took or not 400 <= reply.status < 500
+                        or is_refusal(status)
+                        or (call.operation.method == "GET" and said is not None)
+                    )
                 except CallUnansweredError as error:
                     # The action says whether a lost call can have changed anything,
                     # as for one without a handler: an update may call such a GET.
                     wrote = wrote or (error.began and not declared.reads_only)
-                    took = took or (error.began and not declared.reads_only)
                     unanswered = error.reason
+                    left = error.began
                 except Exception:
                     # Nobody can say how far it came.
                     wrote = wrote or not declared.reads_only
-                    took = took or not declared.reads_only
                 finally:
                     spent += 1
-                    calls.append(
-                        CallRecord(
-                            call.name,
-                            status,
-                            round((time.monotonic() - started) * 1000),
-                        )
+                    calls[-1] = CallRecord(
+                        call.name,
+                        status,
+                        round((time.monotonic() - started) * 1000),
+                        write,
+                        left,
+                        status in call.expect,
+                        said == "refused",
+                        said == "unclear",
                     )
                 if status is None:
                     return ended("call_unanswered", unanswered)
                 channel.send(
-                    {"type": "answer", "status": reply.status, "body": reply.body},
+                    {
+                        "type": "answer",
+                        "status": reply.status,
+                        "ok": said == "taken",
+                        "body": reply.body,
+                    },
                     deadline,
                 )
             elif kind == "done" and message.keys() == {"type", "values"}:
@@ -340,15 +390,27 @@ def run_handler(
                     # The names of a rule, apart from what Python says of a value.
                     detail = str(error) if isinstance(error, ResultRefusedError) else ""
                     return ended("result_refused", "sender_failed", detail=detail)
+                unnamed = [each for each in calls if each.write and not each.expected]
+                if unnamed and not wrote:
+                    # Every write was refused, and the handler did not reckon with this
+                    # one, so its word is not how the action stands.
+                    return HandlerEnding(
+                        "failed",
+                        "refusal_unnamed",
+                        "destination_refused",
+                        result=result,
+                        detail=f"{unnamed[0].operation} answered {unnamed[0].status}",
+                        calls=tuple(calls),
+                    )
                 return HandlerEnding("done", result=result, calls=tuple(calls))
             elif kind == "fail" and message.keys() == {"type", "message"}:
                 text = message["message"]
                 if not isinstance(text, str):
                     raise ProtocolError
                 return HandlerEnding(
-                    "unknown" if took else "failed",
+                    "unknown" if wrote else "failed",
                     "handler_said_so",
-                    "sender_failed" if took else "destination_refused",
+                    "sender_failed" if wrote else "destination_refused",
                     # Cleaned whole, so a cut cannot leave the start of a secret.
                     message=_sentence(text, clean),
                     calls=tuple(calls),

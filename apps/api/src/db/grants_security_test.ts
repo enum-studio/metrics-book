@@ -3146,6 +3146,13 @@ it("pins every sync_owner relation, column, sequence and schema privilege", asyn
 
 const PAGE_DELIVERY_FUNCTIONS = [
   [
+    "action_send_ended",
+    ["timestamp with time zone", "uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "action_send_enqueue",
     [
       "text",
@@ -3301,6 +3308,20 @@ const PAGE_DELIVERY_FUNCTIONS = [
     true,
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
+  ],
+  [
+    "action_send_keep_effect",
+    ["uuid", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "action_send_list",
+    ["text", "text", "boolean", "timestamp with time zone", "uuid", "integer"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
   ],
   [
     "action_send_next",
@@ -3832,6 +3853,7 @@ async function pageDeliveryColumns(
 
 const ACTION_STATUS_COLUMNS = [
   "action",
+  "effect",
   "finished_at",
   "id",
   "reason",

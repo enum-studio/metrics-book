@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Pool, PoolClient } from "pg";
+import { type Submitted, Undecided } from "../access/action-decide.js";
 import type { Authorizer } from "../access/authorize.js";
 import type {
   CatalogAction,
@@ -8,7 +9,7 @@ import type {
 } from "../access/page-catalog.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
-import type { AuditLog } from "../audit/audit-log.js";
+import { type AuditLog, recordEach } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import {
   actionBinding,
@@ -22,13 +23,12 @@ import {
   errorName,
   needsRelease,
   startsFromRow,
-  type Submitted,
-  Undecided,
+  unfinished,
 } from "./action-decision.js";
-import { checkLimits } from "./action-limits.js";
 import type { ActionLimits } from "./action-limits-shown.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
+import { createSentList } from "./action-sent.js";
 import { randomUUID } from "node:crypto";
 import { invalidName } from "./audit-name.js";
 import {
@@ -49,14 +49,14 @@ import {
 import { narrowFields, narrowMasking } from "./narrow-masking.js";
 import { catalogTagPolicies, type TagPolicies } from "./query-masking.js";
 import {
-  editDistance,
   MAX_BUDGET_BATCH,
   recordProblem,
-  recordRefusal,
   type RecordStore,
   type RecordWrite,
   batchRefusal,
 } from "./record-store.js";
+import { outOfBounds } from "./action-words.js";
+import { editDistance, recordRefusal } from "./record-refusal.js";
 
 export type ActionDeps = {
   actions: CatalogAction[];
@@ -213,51 +213,6 @@ const replaceUndecided = () =>
     },
   );
 
-/** The declared fields the input breaks: an unknown name, or a required one missing. */
-export function checkFields(
-  action: CatalogAction,
-  given: Record<string, unknown>,
-) {
-  const known = action.fields.map((field) => field.name);
-  for (const name of Object.keys(given).sort()) {
-    if (known.includes(name)) continue;
-    const nearest = known
-      .map((option) => ({ option, distance: editDistance(name, option) }))
-      .sort((a, b) => a.distance - b.distance)[0]?.option;
-    throw new ServiceError(
-      400,
-      "actions.field_unknown",
-      `${name}: not a field of ${action.name}.`,
-      undefined,
-      {
-        field: name,
-        value: name,
-        rule: `a field of ${action.name}: ${known.join(", ") || "none"}`,
-        suggestion:
-          nearest === undefined
-            ? "Send only the fields the action declares."
-            : `Send "${nearest}", the nearest field.`,
-      },
-    );
-  }
-  for (const field of action.fields)
-    if (
-      field.required === true &&
-      (!Object.hasOwn(given, field.name) || given[field.name] === null)
-    )
-      throw new ServiceError(
-        400,
-        "actions.field_required",
-        `${field.name}: required by ${action.name}.`,
-        undefined,
-        {
-          field: field.name,
-          rule: "required",
-          suggestion: "Send a value for every field the action requires.",
-        },
-      );
-}
-
 /** A question about limits that names a row or a metric the action has not. */
 const limitsTarget = (
   action: CatalogAction,
@@ -278,13 +233,47 @@ const limitsTarget = (
     },
   );
 
+/** The status and the reason of the row that ends a press. */
+const endingOf = (error: unknown, dryRun: boolean) =>
+  error instanceof ServiceError
+    ? { status: error.code, reason: error.code }
+    : {
+        status: "unavailable",
+        // A dry run keeps nothing, however it ends.
+        reason: dryRun ? "unavailable" : unfinished(error),
+      };
+
+/**
+ * What the caller of a record write gets for its error. Where the audit says
+ * `outcome_unknown` the write may be there, and a record has no press_id, so the
+ * answer never says to send it again.
+ */
+const recordAnswer = (error: unknown, dryRun: boolean): unknown =>
+  endingOf(error, dryRun).reason === "outcome_unknown"
+    ? new ServiceError(
+        500,
+        "actions.outcome_unknown",
+        "We cannot tell whether this was saved. Look at the row before you send it again.",
+        undefined,
+        {
+          field: "request",
+          rule: "a write whose answer was lost may have been saved",
+          suggestion:
+            "Read the records and their history to see what was saved.",
+          cause: error,
+        },
+      )
+    : error;
+
 type SendBody = z.infer<typeof sendBody>;
+/** One press as it was sent, on a connection or on a record. */
+type Body = SendBody | z.infer<typeof singleActionBody>;
 
 /** What a send's body has to hold before anything is looked up for it. */
 function checkPress(
   principal: Principal,
   action: CatalogAction,
-  body: SendBody | z.infer<typeof singleActionBody>,
+  body: Body,
   dryRun: boolean,
 ) {
   const given = body as SendBody;
@@ -325,6 +314,18 @@ function checkPress(
       },
     );
 }
+
+/**
+ * The yeses of one press, by the dataset each was about, until it is done. Each
+ * has a row that says `accepted`, so a press that fails adds one that says how it
+ * ended. It is noted before that row is written: an insert whose answer is lost
+ * may have left one.
+ */
+type Accepted = {
+  datasets: (string | undefined)[];
+  /** Why it ended, where the audit says more than the answer. */
+  reason?: string;
+};
 
 /** Refused until the request carries the confirmation of these exact values. */
 function confirmRequired(
@@ -510,6 +511,57 @@ export function createActionService({
   }
 
   /**
+   * Waits for the row that says how a press ended. Without it a refusal is
+   * answered as "try again": it wrote nothing, or was a send, which its press_id
+   * keeps to one. Any other error may come after a commit, and a record has no
+   * press_id, so trying again could write it twice: the caller gets that error.
+   */
+  async function endingRecorded(
+    requestId: string,
+    error: unknown,
+    written: Promise<void>,
+  ) {
+    try {
+      await written;
+    } catch (cause) {
+      if (error instanceof ServiceError)
+        throw cause instanceof ServiceError ? cause : unavailable(cause);
+      logger.error("How an action ended could not be recorded", {
+        request_id: requestId,
+        error: errorName(cause),
+        ended_by: errorName(error),
+      });
+    }
+  }
+
+  /**
+   * A further row for every yes of a press that then failed: the log only takes
+   * rows, and the last one says how it ended.
+   */
+  async function refusedAfter(
+    principal: Principal,
+    requestId: string,
+    name: string,
+    dryRun: boolean,
+    accepted: Accepted,
+    error: unknown,
+  ) {
+    const { status, reason } = endingOf(error, dryRun);
+    const events = accepted.datasets.splice(0).map((dataset) => ({
+      principal,
+      requestId,
+      resource: { kind: "action", id: name },
+      action: dryRun ? "dry_run" : "run",
+      decision: "deny" as const,
+      status,
+      reason: accepted.reason ?? reason,
+      ...(dataset !== undefined && { dataset }),
+    }));
+    if (events.length === 0) return;
+    await endingRecorded(requestId, error, recordEach(audit, events));
+  }
+
+  /**
    * Counts the run before any decision, since each one is audited: a window's
    * first refusal leaves an audit row, and no later one does.
    */
@@ -593,128 +645,82 @@ export function createActionService({
       typeof raw.attach_metric === "string"
         ? raw.attach_metric
         : undefined;
-    let ran: Awaited<ReturnType<typeof decision.mayRun>>;
-    try {
-      ran = await decision.mayRun(principal, action, declared, {
-        record_id: recordId,
-        metric: attachMetric,
-      });
-    } catch (cause) {
-      if (!(cause instanceof Undecided)) throw cause;
-      const lookup = cause.stage === "datasets";
-      logger.error(
-        lookup ? "Action dataset lookup failed" : "Action authorization failed",
-        { request_id: requestId, error: errorName(cause) },
-      );
-      await record(principal, requestId, action.name, {
+    const denied = (
+      status: string,
+      reason: string,
+      more: {
+        dataset?: string;
+        masking?: MaskingAudit;
+        submitted?: Submitted;
+      } = {},
+    ) =>
+      record(principal, requestId, action.name, {
         action: verb,
         decision: "deny",
-        status: "action_not_found",
-        reason: lookup
-          ? "dataset_catalog_unavailable"
-          : "authorizer_unavailable",
+        status,
+        reason,
+        ...more,
       });
-      throw notFound("action_not_found");
-    }
-    const { datasets } = ran;
-    const [dataset] = datasets;
-    // A caller allowed to run the action learns its metric is written wrongly.
-    if (ran.run && datasets.length === 0 && attachMetric?.includes(".")) {
-      await record(principal, requestId, action.name, {
-        action: verb,
-        decision: "deny",
-        status: "records.metric_qualified",
-        reason: "records.metric_qualified",
-      });
-      refuseQualifiedMetric(attachMetric, "attach_metric");
-    }
-    if (!ran.all) {
-      await record(principal, requestId, action.name, {
-        action: verb,
-        decision: "deny",
-        status: "action_not_found",
-        reason: ran.run ? "dataset_not_queryable" : "run_not_allowed",
-      });
-      throw notFound("action_not_found");
-    }
-    // Before the body is read: no later refusal tells of a target's value,
-    // of what it would replace or of the record's fields.
+    const sends = !("records" in action.target);
+    /** Set once they may run it: before that, nothing is said of either. */
+    let dataset: string | undefined;
+    let body: Body | undefined;
     let masking: MaskingAudit | undefined;
-    if (declared !== undefined && holdsTargets(declared))
+    // A caller allowed to run the action learns its metric is written wrongly.
+    const refuseQualified = async (datasets: readonly string[]) => {
+      if (datasets.length > 0 || !attachMetric?.includes(".")) return;
+      await denied("records.metric_qualified", "records.metric_qualified");
+      refuseQualifiedMetric(attachMetric, "attach_metric");
+    };
+    /** What the caller did wrong, on record before it is told. */
+    const onRecord = async <T>(work: () => T | Promise<T>): Promise<T> => {
       try {
-        await refuseBlindTarget(
-          principal,
-          declared,
-          { metric: attachMetric, recordId },
-          access,
-          (decided) => {
-            masking = decided;
-          },
-        );
-      } catch (cause) {
-        const error =
-          cause instanceof ServiceError ? cause : unavailable(cause);
-        await record(principal, requestId, action.name, {
-          action: verb,
-          decision: "deny",
-          status: error.code,
-          reason:
+        return await work();
+      } catch (error) {
+        if (error instanceof ServiceError)
+          await denied(error.code, error.code, { dataset });
+        throw error;
+      }
+    };
+    const typed = async (datasets: readonly string[]): Promise<Body> => {
+      await refuseQualified(datasets);
+      [dataset] = datasets;
+      // Before the body is read: no later refusal tells of a target's value,
+      // of what it would replace or of the record's fields.
+      if (declared !== undefined && holdsTargets(declared))
+        try {
+          await refuseBlindTarget(
+            principal,
+            declared,
+            { metric: attachMetric, recordId },
+            access,
+            (decided) => {
+              masking = decided;
+            },
+          );
+        } catch (cause) {
+          const error =
+            cause instanceof ServiceError ? cause : unavailable(cause);
+          await denied(
+            error.code,
             error.code === "action_not_found"
               ? "target_value_withheld"
               : error.code,
-          dataset,
-          ...(masking && { masking }),
-        });
-        throw error;
-      }
-    const sends = !("records" in action.target);
-    let body: z.infer<typeof singleActionBody> | z.infer<typeof sendBody>;
-    try {
-      const parsed = (sends ? sendBody : singleActionBody).safeParse(raw);
-      if (!parsed.success) throw invalidBody();
-      body = parsed.data;
-      if ("fields" in body) {
-        checkFields(action, body.fields);
-        // An explanation's fields are written to the type it explains with.
-        const written =
-          "records" in action.target
-            ? byType.get(action.target.explanation ?? action.target.records)
-            : undefined;
-        checkLimits(action, written, body.fields, written?.name === "budget");
-      }
-      if (sends) checkPress(principal, action, body, dryRun);
-    } catch (error) {
-      if (error instanceof ServiceError)
-        await record(principal, requestId, action.name, {
-          action: verb,
-          decision: "deny",
-          status: error.code,
-          reason: error.code,
-          dataset,
-        });
-      throw error;
-    }
-    // Before the row rule: a writer whose rule sits on a masked key must get
-    // one answer for a value inside the rule and one outside it.
-    if ("attach_metric" in body) {
-      try {
-        await refuseMaskedNarrow(principal, declared, body);
-      } catch (error) {
-        if (error instanceof ServiceError)
-          await record(principal, requestId, action.name, {
-            action: verb,
-            decision: "deny",
-            status: error.code,
-            reason: error.code,
-            dataset,
-          });
-        throw error;
-      }
-    }
+            { dataset, ...(masking && { masking }) },
+          );
+          throw error;
+        }
+      return onRecord(() => {
+        const parsed = (sends ? sendBody : singleActionBody).safeParse(raw);
+        if (!parsed.success) throw invalidBody();
+        body = parsed.data;
+        return body;
+      });
+    };
     // A repeat answers with the first send, whatever has become of the row
     // since. Nothing is queued, so nothing more has to hold.
     const repeats = async () => {
-      if (!sends || dryRun) return null;
+      if (!sends || dryRun || body === undefined) return null;
       const earlier = await pressed(principal, action, body as SendBody);
       if (earlier === null) return null;
       await record(principal, requestId, action.name, {
@@ -727,18 +733,22 @@ export function createActionService({
       if (!earlier.same) throw pressReused();
       return { repeated: earlier.send };
     };
-    const repeated = await repeats();
-    if (repeated !== null) return repeated;
+    const ready = async (given: Body) => {
+      await onRecord(async () => {
+        if (sends) checkPress(principal, action, given, dryRun);
+        // Before the row rule: a writer whose rule sits on a masked key must get
+        // one answer for a value inside the rule and one outside it.
+        if ("attach_metric" in given)
+          await refuseMaskedNarrow(principal, declared, given);
+      });
+      return repeats();
+    };
     const refuse = async (
       error: ServiceError,
       reason: string,
       submitted?: Submitted,
     ) => {
-      await record(principal, requestId, action.name, {
-        action: verb,
-        decision: "deny",
-        status: error.code,
-        reason,
+      await denied(error.code, reason, {
         ...(dataset && { dataset }),
         ...(submitted && { submitted }),
       });
@@ -778,92 +788,117 @@ export function createActionService({
         row ? "row_undecided" : "submit_undecided",
       ];
     };
-    let found: Awaited<ReturnType<typeof decision.findRow>>;
+    let admission: Awaited<
+      ReturnType<typeof decision.admit<Body, { repeated: string }>>
+    >;
     try {
-      found = await decision.findRow(
-        principal,
-        requestId,
-        action,
-        declared,
-        datasets,
-        body,
+      admission = await decision.admit(
+        {
+          principal,
+          requestId,
+          action,
+          type: declared,
+          // An explanation's fields are written to the type it explains with.
+          written:
+            "records" in action.target
+              ? byType.get(action.target.explanation ?? action.target.records)
+              : undefined,
+        },
+        { record_id: recordId, metric: attachMetric },
+        { typed, ready },
       );
     } catch (cause) {
-      return refuseOrRepeat(undefined, ...undecided(cause));
-    }
-    if (found.refused !== undefined)
-      return refuseOrRepeat(
-        undefined,
-        found.refused,
-        found.reason,
-        found.submitted,
+      if (
+        !(cause instanceof Undecided) ||
+        (cause.stage !== "datasets" && cause.stage !== "run")
+      )
+        return refuseOrRepeat(undefined, ...undecided(cause));
+      const lookup = cause.stage === "datasets";
+      logger.error(
+        lookup ? "Action dataset lookup failed" : "Action authorization failed",
+        { request_id: requestId, error: errorName(cause) },
       );
-    const row = found;
+      await denied(
+        "action_not_found",
+        lookup ? "dataset_catalog_unavailable" : "authorizer_unavailable",
+      );
+      throw notFound("action_not_found");
+    }
+    const { made, keyDimension } = admission;
+    if (made.stopped !== undefined) return made.stopped;
+    if (made.refused !== undefined) {
+      const { refused, reason, by, datasets } = made;
+      // Whoever may run it, and not query what a metric of that name is about.
+      if (reason === "dataset_not_queryable") await refuseQualified(datasets);
+      if (by === "role" || by === "field") throw await refuse(refused, reason);
+      return refuseOrRepeat(undefined, refused, reason);
+    }
+    const { datasets } = made;
+    const given = made.typed;
     const counts: Counting = {
-      typed: "fields" in body ? body.fields : undefined,
-      units: row.units ?? {},
+      typed: "fields" in given ? given.fields : undefined,
+      units: made.units ?? {},
     };
 
     const decide = async ({
       hold,
+      accepted,
       batch,
       deferBudgetAcceptance = false,
     }: {
       hold: TotalHold | undefined;
+      /** Takes the yes, unless it is deferred. */
+      accepted: Accepted;
       /** Every item of a batch: a total counts those of one unit together. */
       batch?: readonly Counting[];
       deferBudgetAcceptance?: boolean;
     }) => {
-      let may: Awaited<ReturnType<typeof decision.maySubmit>>;
+      let may: Awaited<ReturnType<typeof decision.submit>>;
       try {
-        may = await decision.maySubmit(
-          principal,
-          requestId,
-          action,
-          declared,
-          datasets,
-          body,
+        may = await decision.submit(
+          made,
           hold &&
             (() =>
               hold.count(
                 // Only a send is held to one per press; a record is written each time.
-                (sends ? (body as SendBody).press_id : undefined) ??
+                (sends ? (given as SendBody).press_id : undefined) ??
                   randomUUID(),
                 batch ?? [counts],
                 counts.units,
               )),
-          row,
         );
       } catch (cause) {
         return refuseOrRepeat(hold, ...undecided(cause));
       }
       if (may.refused !== undefined)
         return refuseOrRepeat(hold, may.refused, may.reason, may.submitted);
-      const { keyDimension, submitted, units } = may;
+      const { submitted, units } = may;
       const confirm =
         sends && actionDeletes(connections, action)
           ? confirmation(
               action.name,
               actionBinding(connections, action)?.digest ?? "",
-              (body as SendBody).entity_key ?? null,
-              (body as SendBody).fields,
+              (given as SendBody).entity_key ?? null,
+              (given as SendBody).fields,
             )
           : undefined;
       if (
         confirm !== undefined &&
         !dryRun &&
-        (body as SendBody).confirm !== confirm
+        (given as SendBody).confirm !== confirm
       )
         return refuseOrRepeat(
           hold,
-          confirmRequired(action, body as SendBody, confirm),
+          confirmRequired(action, given as SendBody, confirm),
           "actions.unconfirmed",
+          submitted,
         );
       if (!(
         deferBudgetAcceptance &&
         "records" in action.target &&
         action.target.records === "budget"
-      ))
+      )) {
+        accepted.datasets.push(dataset);
         await record(principal, requestId, action.name, {
           action: verb,
           decision: "allow",
@@ -872,10 +907,11 @@ export function createActionService({
           ...(masking && { masking }),
           ...(submitted && { submitted }),
         });
+      }
       return {
         action,
         declared,
-        body,
+        body: given,
         dataset,
         datasets,
         keyDimension,
@@ -959,8 +995,9 @@ export function createActionService({
       "records" in action.target
         ? byType.get(action.target.records)
         : undefined;
+    const asked = { principal, requestId, action, type: declared };
     const ran = await decision
-      .mayRun(principal, action, declared, { metric: target.metric })
+      .mayRun(asked, { metric: target.metric })
       .catch(async (cause: unknown) => {
         // As a press answers it: a value that no lookup takes, such as a metric
         // with a NUL, must not tell that the action is there.
@@ -1015,7 +1052,7 @@ export function createActionService({
     if (target.entity_key !== undefined && !startsFromRow(action, declared))
       throw await refuse(limitsTarget(action, "entity_key", false));
     const most = await decision
-      .mayAtMost(principal, requestId, action, declared, ran.datasets, {
+      .mayAtMost(asked, ran.datasets, {
         ...(target.entity_key !== undefined && {
           entity_key: target.entity_key,
         }),
@@ -1041,6 +1078,7 @@ export function createActionService({
       raw: unknown,
       dryRun: boolean,
       hold: TotalHold | undefined,
+      accepted: Accepted,
     ): Promise<ActionAnswer> {
       const settle = hold && ((client: PoolClient) => hold.settle(client));
       if (typeof raw === "object" && raw !== null && "items" in raw) {
@@ -1116,7 +1154,7 @@ export function createActionService({
           const batch = checked.map((each) => each.counts);
           for (const [index, each] of checked.entries())
             try {
-              await each.decide({ hold, batch });
+              await each.decide({ hold, accepted, batch });
             } catch (error) {
               throw batchRefusal(error, index);
             }
@@ -1144,21 +1182,37 @@ export function createActionService({
             },
           };
         } catch (error) {
-          if (error instanceof ServiceError)
-            await record(principal, requestId, invalidName(name), {
+          // One no refuses the whole batch, and with it each item that had a yes.
+          if (error instanceof ServiceError) accepted.reason = "batch_refused";
+          await refusedAfter(
+            principal,
+            requestId,
+            name,
+            dryRun,
+            accepted,
+            error,
+          );
+          await endingRecorded(
+            requestId,
+            error,
+            record(principal, requestId, invalidName(name), {
               action: dryRun ? "dry_run" : "run",
               decision: "deny",
-              status: error.code,
-              reason: error.code,
-            });
-          throw error;
+              ...endingOf(error, dryRun),
+            }),
+          );
+          throw recordAnswer(error, dryRun);
         }
       }
       const checked = await prepare(principal, requestId, name, raw, dryRun);
       const prepared =
         "repeated" in checked
           ? checked
-          : await checked.decide({ hold, deferBudgetAcceptance: true });
+          : await checked.decide({
+              hold,
+              accepted,
+              deferBudgetAcceptance: true,
+            });
       if ("repeated" in prepared)
         return {
           status: "pending",
@@ -1177,8 +1231,11 @@ export function createActionService({
         });
         // What is counted is kept in the transaction that queues the send.
         let open = dryRun || hold !== undefined;
+        /** From here a send may be queued though nobody could tell the api. */
+        let mayBeQueued = false;
         try {
           if (open) await client.query("begin isolation level read committed");
+          mayBeQueued = !open;
           const result = await client.query<{ id: string }>(
             "select public.action_send_enqueue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) as id",
             [
@@ -1214,6 +1271,7 @@ export function createActionService({
             throw new Error("Action enqueue returned no id");
           if (!dryRun && hold !== undefined) {
             await hold.settle(client, id);
+            mayBeQueued = true;
             await client.query("commit");
             open = false;
           }
@@ -1240,20 +1298,19 @@ export function createActionService({
                     }))
                     .sort((a, b) => a.distance - b.distance)[0]?.option ?? null)
                 : null;
-            return recordRefusal(action.name, problem, nearest);
+            return recordRefusal(
+              action.name,
+              problem,
+              nearest,
+              outOfBounds(action, problem),
+            );
           }
           const broken = z
             .object({ code: z.literal("23514"), constraint: z.string() })
             .safeParse(cause).data?.constraint;
           if (broken === "action_send_press_used") throw pressReused();
           if (broken === "action_send_waiting_check") {
-            await record(principal, requestId, action.name, {
-              action: verb,
-              decision: "deny",
-              status: "rate_limited",
-              reason: "sends_waiting",
-              ...(dataset && { dataset }),
-            });
+            accepted.reason = "sends_waiting";
             throw new ServiceError(
               429,
               "rate_limited",
@@ -1281,6 +1338,7 @@ export function createActionService({
                   "Shorten the entity key or field values to fit the connection action body.",
               },
             );
+          if (mayBeQueued) accepted.reason = unfinished(cause);
           throw unavailable(cause);
         } finally {
           if (open) {
@@ -1304,6 +1362,7 @@ export function createActionService({
           if ("fields" in body && "value" in body.fields)
             checkBudgetValue(body.fields.value);
           // Authorization precedes value refusals; only validated requests are accepted.
+          accepted.datasets.push(dataset);
           await record(principal, requestId, action.name, {
             action: verb,
             decision: "allow",
@@ -1324,6 +1383,7 @@ export function createActionService({
             body.fields,
             dryRun,
             settle,
+            action,
           );
         } else if ("attach_metric" in body) {
           const { fields, ...target } = body;
@@ -1337,6 +1397,7 @@ export function createActionService({
             fields,
             dryRun,
             settle,
+            action,
           );
         } else {
           written =
@@ -1349,6 +1410,7 @@ export function createActionService({
                   body.fields,
                   dryRun,
                   settle,
+                  action,
                 )
               : "hide" in body
                 ? await records.hideRecord(
@@ -1367,18 +1429,26 @@ export function createActionService({
                     body.fields,
                     dryRun,
                     settle,
+                    action,
                   );
         }
       } catch (error) {
-        if (error instanceof ServiceError)
-          await record(principal, requestId, action.name, {
-            action: verb,
-            decision: "deny",
-            status: error.code,
-            reason: error.code,
-            dataset,
-          });
-        throw error;
+        // Without a yes on record this is its only row, so it names the policy.
+        if (accepted.datasets.length === 0)
+          await endingRecorded(
+            requestId,
+            error,
+            record(principal, requestId, action.name, {
+              action: verb,
+              decision: "deny",
+              ...endingOf(error, dryRun),
+              dataset,
+              ...(prepared.submitted && { submitted: prepared.submitted }),
+            }),
+          );
+        // Before the answer is made: the audit is about the error itself.
+        await refusedAfter(principal, requestId, name, dryRun, accepted, error);
+        throw recordAnswer(error, dryRun);
       }
       return dryRun
         ? { status: "dry_run", record: null }
@@ -1405,6 +1475,17 @@ export function createActionService({
       tagPolicies,
       maskingKey,
     }),
+    /** What was sent, the caller's own or everyone's (action-sent.ts). */
+    sent: createSentList({
+      actions,
+      connections,
+      pool,
+      logger,
+      authorizer,
+      catalog,
+      audit,
+      queries,
+    }),
     async run(
       principal: Principal,
       requestId: string,
@@ -1416,8 +1497,20 @@ export function createActionService({
       const action = byName.get(name);
       const hold =
         action?.totals && holdTotals(pool, principal, action, dryRun);
+      const accepted: Accepted = { datasets: [] };
       try {
-        return await press.run(principal, requestId, name, raw, dryRun, hold);
+        return await press.run(
+          principal,
+          requestId,
+          name,
+          raw,
+          dryRun,
+          hold,
+          accepted,
+        );
+      } catch (error) {
+        await refusedAfter(principal, requestId, name, dryRun, accepted, error);
+        throw error;
       } finally {
         // What was done stays counted. Left behind, the rest stops by itself.
         await hold?.drop().catch((cause: unknown) => {

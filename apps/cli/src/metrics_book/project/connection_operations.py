@@ -12,7 +12,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlencode, urlsplit
 
 from metrics_book.project import ProjectError, validate
@@ -38,6 +38,8 @@ _PATH = re.compile(r"/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|\{[a-z][a-z0-9_]*\})*")
 _FIELD = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 _HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}")
 _HEADER_VALUE = re.compile(r"[ -~]{0,256}")
+# What a 2xx answer says of its call. `unclear` is never taken for done or for refused.
+Verdict = Literal["taken", "refused", "unclear"]
 # The sender owns these: each changes where, how or how much is sent.
 _TRANSPORT_HEADERS = frozenset(
     {
@@ -442,6 +444,23 @@ def _address_tokens(target: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def _refusal_at(document: Mapping[str, Any], path: str) -> Verdict:
+    """What stands at a path that is empty unless the service refused the call. What
+    holds its last name must be there: a GraphQL answer with `errors` alone has none."""
+    *parents, last = path.split(".")
+    holder = document
+    for name in parents:
+        inner = holder.get(name)
+        if not isinstance(inner, dict):
+            return "unclear"
+        holder = inner
+    at = holder.get(last)
+    if at is None or at == [] or at == {}:
+        return "taken"
+    # An empty text, a zero or a false may say either.
+    return "refused" if at else "unclear"
+
+
 @dataclass(frozen=True)
 class ConnectionOperation:
     root: Path
@@ -459,6 +478,24 @@ class ConnectionOperation:
     digest: str
     # Outside the digest: the sender asks the deployed file at each call.
     reads: bool
+    # Where a refusal stands in a 2xx answer. Outside the digest too.
+    refused_at: tuple[str, ...] = ()
+
+    def verdict(self, answer: bytes | str | None) -> Verdict:
+        """What the body of a 2xx answer says of the call, for the sender to judge.
+        One word: nothing that the answer holds leaves here."""
+        if not self.refused_at:
+            return "taken"
+        try:
+            document = json.loads(answer or b"")
+        except (ValueError, RecursionError):
+            return "unclear"
+        if not isinstance(document, dict):
+            return "unclear"
+        found = {_refusal_at(document, path) for path in self.refused_at}
+        if "refused" in found:
+            return "refused"
+        return "unclear" if "unclear" in found else "taken"
 
     def path_fields(self) -> set[str]:
         """The names a caller fills in the path."""
@@ -675,6 +712,7 @@ def load_connection_operation(
         ),
         operation_digest(document, entry),
         operation_reads(entry),
+        tuple(entry.get("refused_at", ())),
     )
 
 

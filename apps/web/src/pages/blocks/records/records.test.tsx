@@ -54,6 +54,16 @@ const show = (change?: (client: QueryClient) => void, action = ACTION) =>
     });
     change?.(client);
   });
+const noLimits = () =>
+  Response.json({
+    action: "add_note",
+    allowed: true,
+    limits: [],
+    more_rules: false,
+    fields: [],
+    presses_left: null,
+    text: "You may run add_note.",
+  });
 const click = async (text: string) => {
   // The header's own Save button is not one of the record's.
   const button = [
@@ -64,6 +74,19 @@ const click = async (text: string) => {
   if (!button) throw new Error(`Missing ${text}`);
   await act(async () => {
     button.click();
+    await new Promise<void>((resolve) => {
+      notifyManager.schedule(resolve);
+    });
+  });
+};
+// The panel's own button carries the action's label, as its opener does.
+const submit = async (text: string) => {
+  const button = document.querySelector<HTMLButtonElement>(
+    "dialog button[type=submit]",
+  );
+  expect(button?.textContent).toBe(text);
+  await act(async () => {
+    button?.click();
     await new Promise<void>((resolve) => {
       notifyManager.schedule(resolve);
     });
@@ -135,7 +158,7 @@ it("opens the action drawer with every field type and asks once before writing",
   expect(document.querySelector("input[name=owner]")).not.toBeNull();
   expect(document.querySelector("textarea[name=text]")).not.toBeNull();
   expect(document.querySelector("select option[value=open]")).not.toBeNull();
-  await click("Save");
+  await submit("Add note");
   expect(document.body.textContent).toContain("Confirm Add note");
 });
 it("counts Unicode characters near the limit and keeps overlong input until it is corrected", async () => {
@@ -299,6 +322,8 @@ it.each(["done", "refused"])(
         return Promise.resolve(Response.json({ recorded: true }));
       if (new URL(request.url).pathname === "/api/auth/impersonation/context")
         return Promise.resolve(Response.json(null));
+      if (new URL(request.url).pathname === "/api/v1/actions/add_note")
+        if (request.method === "GET") return Promise.resolve(noLimits());
       if (request.method === "GET")
         return Promise.resolve(
           Response.json({
@@ -322,7 +347,7 @@ it.each(["done", "refused"])(
     });
     const { client } = await show();
     await click("Add note");
-    await click("Save");
+    await submit("Add note");
     await click("Confirm Add note");
     await act(async () => {
       await vi.waitFor(() => {
@@ -379,6 +404,8 @@ it.each(["Edit", "Hide"])(
         return Promise.resolve(Response.json({ recorded: true }));
       if (new URL(request.url).pathname === "/api/auth/impersonation/context")
         return Promise.resolve(Response.json(null));
+      if (new URL(request.url).pathname === "/api/v1/actions/add_note")
+        if (request.method === "GET") return Promise.resolve(noLimits());
       if (request.method === "GET")
         return Promise.resolve(
           Response.json({

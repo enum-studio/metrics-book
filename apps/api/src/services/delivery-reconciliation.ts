@@ -6,22 +6,34 @@ export function createDeliveryReconciliation(
   pool: pg.Pool,
   configuration: Pick<DeliveryConfiguration, "project" | "digest">,
   onFailure: () => void,
+  /** Runs after each round, which never waits for it (action-effects.ts). */
+  keepEffects: () => Promise<void> = () => Promise.resolve(),
 ) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let running: Promise<void> | undefined;
+  let keeping: Promise<void> | undefined;
   async function reconcile(): Promise<void> {
     await pool.query("select public.delivery_reconcile($1,$2)", [
       configuration.project,
       configuration.digest,
     ]);
   }
+  function keep(): void {
+    keeping ??= keepEffects()
+      .catch(onFailure)
+      .finally(() => {
+        keeping = undefined;
+      });
+  }
   return {
     async start(): Promise<void> {
       await reconcile();
+      keep();
       timer = setInterval(() => {
         if (running !== undefined) return;
         running = reconcile()
           .catch(onFailure)
+          .then(keep)
           .finally(() => {
             running = undefined;
           });
@@ -31,6 +43,7 @@ export function createDeliveryReconciliation(
     async stop(): Promise<void> {
       clearInterval(timer);
       await running;
+      await keeping;
     },
   };
 }

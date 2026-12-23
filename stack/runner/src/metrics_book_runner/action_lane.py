@@ -12,7 +12,7 @@ from typing import Any
 
 import psycopg
 
-from metrics_book.handlers.host import HandlerEnding
+from metrics_book.handlers.host import CallRecord, HandlerEnding, is_refusal
 from metrics_book.handlers.protocol import Channel
 from metrics_book.project import ProjectError
 from metrics_book.project.action_kinds import (
@@ -24,7 +24,7 @@ from metrics_book.project.action_result import (
     ResultTooLargeError,
     read_result,
 )
-from metrics_book.project.connection_operations import ConnectionOperation
+from metrics_book.project.connection_operations import ConnectionOperation, Verdict
 from metrics_book_runner.credential_forms import answer_forms
 from metrics_book_runner.handler_lane import deliver_handler
 from metrics_book_runner.records import Connection
@@ -43,6 +43,15 @@ _FAILURES: dict[str, str | None] = {
     "token_refused": "token_refused",
     "token_changes": "token_changes",
 }
+# The reasons that alone do not prove that nothing was written: an earlier version gave
+# each after a write as well. So the send keeps the call it made beside them, or none,
+# and without that record the api says that nobody can tell.
+_RECORDED = (
+    "destination_refused",
+    "destination_unavailable",
+    "request_refused",
+    "response_too_large",
+)
 # sync_worker.run_action kills this process so long after starting it, or so long
 # after the time an action with a handler may take.
 _CHILD_SECONDS = 15
@@ -140,6 +149,7 @@ def deliver_pending(
     reason: str | None = "sender_failed"
     result: dict[str, list[dict[str, Any]]] | None = None
     ending: HandlerEnding | None = None
+    made: list[CallRecord] = []
     try:
         raw = body.encode("utf-8")
         if not allowed:
@@ -187,12 +197,20 @@ def deliver_pending(
             )
             reason = _FAILURES[sent.reason]
             if reason is not None and sent.began and not declared.reads_only:
-                # The service had the request, and only a 4xx says that it did
-                # nothing. After a 5xx, a redirect or an answer that is lost, too
+                # The service had the request, and only a refusal says that it did
+                # nothing. After a 408, a 5xx, a redirect or an answer that is lost, too
                 # large or not readable, a repeat could write twice. The action says
                 # whether it only reads. A GET does not: an update may call one.
-                refused = sent.status is not None and 400 <= sent.status < 500
+                refused = is_refusal(sent.status)
                 reason = "destination_refused" if refused else "sender_failed"
+            said: Verdict = "taken"
+            if reason is None:
+                said = descriptor.verdict(answers[0][0] if answers else None)
+            if said == "refused":
+                # A refusal inside a 2xx, where the connection says it would stand.
+                reason = "destination_refused"
+            elif said == "unclear":
+                reason = "answer_refused" if declared.reads_only else "sender_failed"
             if reason is None and declared.result:
                 # The service did what it was asked. Nothing below undoes that, so no
                 # failure here may read as one from before the call.
@@ -212,6 +230,16 @@ def deliver_pending(
                     reason = (
                         "answer_refused" if declared.reads_only else "sender_failed"
                     )
+            made.append(
+                CallRecord(
+                    f"{name}.{operation}",
+                    sent.status,
+                    sent.elapsed_ms,
+                    not descriptor.reads,
+                    sent.began,
+                    refused=said == "refused",
+                )
+            )
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
     except Exception:
@@ -229,6 +257,12 @@ def deliver_pending(
                 else json.dumps(ending.result, ensure_ascii=False),
                 json.dumps(run_record(ending), ensure_ascii=False),
             ),
+        )
+    elif reason in _RECORDED:
+        # Without a status of its own it is no handler's run, so nobody is shown one.
+        connection.execute(
+            "select public.action_send_finish(%s,'failed',%s,null::jsonb,%s::jsonb)",
+            (send_id, reason, json.dumps({"calls": [vars(call) for call in made]})),
         )
     elif result is None:
         connection.execute(

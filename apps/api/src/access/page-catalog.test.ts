@@ -281,6 +281,12 @@ it("serves every kind of action, with what it does and may call", () => {
       [
         { operation: "categories", method: "GET", path: "/categories" },
         { operation: "search", method: "POST", path: "/q", reads: true },
+        {
+          operation: "change",
+          method: "POST",
+          path: "/q",
+          refused_at: ["data.change.userErrors"],
+        },
       ],
     );
     expect(served.actions.map(({ name }) => name)).toEqual([
@@ -379,6 +385,19 @@ it("serves every kind of action, with what it does and may call", () => {
       },
     ])
       expect(() => load([{ name: "wrong", ...wrong }])).toThrow(
+        "rebuild the api image",
+      );
+    const change = { operation: "change", method: "POST", path: "/q" };
+    for (const refused_at of [
+      [],
+      ["a", "b", "c", "d", "e", "f"],
+      ["a".repeat(201)],
+      [""],
+      ["a..b"],
+      ["a.0"],
+      ["$.a"],
+    ])
+      expect(() => load([], [{ ...change, refused_at }])).toThrow(
         "rebuild the api image",
       );
   } finally {

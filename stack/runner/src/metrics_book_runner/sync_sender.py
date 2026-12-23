@@ -22,6 +22,7 @@ from urllib.parse import quote, urlsplit
 import certifi
 import h11
 
+from metrics_book.project.action_result import MAX_ANSWER_BYTES
 from metrics_book.project.connection_operations import (
     ConnectionOperation,
     load_connection_operation,
@@ -57,7 +58,7 @@ _TOKEN_SECONDS = 7
 _SEND_SECONDS = 5
 # What one request and its answer hold, unless a handler's action says otherwise.
 _REQUEST_BYTES = 32768
-_RESPONSE_BYTES = 65536
+_RESPONSE_BYTES = MAX_ANSWER_BYTES
 
 
 @dataclass(frozen=True)

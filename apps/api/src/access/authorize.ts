@@ -133,7 +133,12 @@ const closedTo = (
   kind !== "person";
 
 /** One decision and the values its activated rules output for the action. */
-export type Decision = { allowed: boolean; outputs: unknown[] };
+export type Decision = {
+  allowed: boolean;
+  outputs: unknown[];
+  /** The rule each output is of, as Cerbos names it: `<policy>#<rule>`. */
+  sources?: string[];
+};
 
 /** A decision is one local round trip; a Cerbos that takes longer is as good as down. */
 const DECISION_TIMEOUT_MS = 2000;
@@ -496,12 +501,14 @@ export function createAuthorizer(
     });
     const allowed = result?.isAllowed(action);
     if (allowed === undefined) throw new AuthorizerUnavailable();
+    // An output whose expression failed says nothing about the allow.
+    const outputs = (result?.outputs ?? []).filter(
+      (each) => each.action === action && each.error === undefined,
+    );
     return {
       allowed,
-      // An output whose expression failed says nothing about the allow.
-      outputs: (result?.outputs ?? [])
-        .filter((each) => each.action === action && each.error === undefined)
-        .map((each) => each.value),
+      outputs: outputs.map((each) => each.value),
+      sources: outputs.map((each) => each.source),
     };
   }
   /** One planResources round trip. */

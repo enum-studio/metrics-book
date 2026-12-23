@@ -1,10 +1,12 @@
 """Check write declarations against AML and each other's declared limits."""
 
 import json
+import math
 import re
 import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from decimal import Decimal
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -40,6 +42,7 @@ from metrics_book.project.action_policies import (
     other_answers,
     read_action_policy,
     tested_answers,
+    written_answers,
 )
 from metrics_book.project.action_questions import EVERYONE, for_everyone
 from metrics_book.project.connection_operations import (
@@ -78,6 +81,14 @@ from metrics_book.semantic_rules.aml import AmlBlock, AmlField
 from metrics_book.semantic_rules.rules import UNITS, Problem
 from metrics_book.semantic_rules.terms import Document, read_document
 from metrics_book.templates.library import MANIFEST as TEMPLATE_MANIFEST
+
+
+def _bounds(number: float | Decimal) -> bool:
+    """Whether a min or max can hold anything back."""
+    try:
+        return math.isfinite(number)
+    except OverflowError:  # A whole number no double can hold.
+        return False
 
 
 def nearest(value: str, choices: Iterable[str], fallback: str) -> str:
@@ -390,6 +401,17 @@ def check_writes(
                     f"Keep one field named {name}.",
                 )
             for field in d.document["fields"]:
+                for side in ("min", "max"):
+                    if side in field and not _bounds(field[side]):
+                        refuse(
+                            d,
+                            "field_bound",
+                            f"fields.{field['name']}.{side}",
+                            str(field[side]),
+                            f"{side} is a finite number: .nan holds nothing back, "
+                            "and the api takes neither .nan nor .inf",
+                            f"Write a number, or leave {side} out.",
+                        )
                 if "min" in field and "max" in field and field["min"] > field["max"]:
                     refuse(
                         d,
@@ -1478,19 +1500,35 @@ def check_writes(
                     )
         everyone = for_everyone(doc)
         answers = tested_answers(root.parent, name, refused_person=everyone)
-        for answer, word in ((ALLOW, "allowed"), (DENY, "refused")):
+        answers |= written_answers(
+            root.parent,
+            d.name,
+            root.parent / FOLDER / f"{name}.yaml",
+            refused_person=everyone,
+        )
+        for answer, word, expect in (
+            (ALLOW, "allowed", "{outcome: done}"),
+            (DENY, "refused", "{outcome: refused, by: policy}"),
+        ):
             if answer not in answers:
                 person = everyone and answer == DENY
                 refuse(
                     d,
-                    "policy_untested",
+                    "missing",
                     "policy",
                     name,
                     "The policy of an action for everyone has a test that refuses a "
                     "person, since a service account is refused without it"
                     if person
                     else f"A policy has a test for both answers, and none is {word}",
-                    f"In {TESTS}/{name}_test.yaml, expect submit: {answer} of a "
+                    f"Add a test with expect: {expect} to {tests_path(d.name)}"
+                    + (" for a person" if person else "")
+                    + (
+                        " who has every value the policy reads"
+                        if answer == DENY
+                        else ""
+                    )
+                    + f". A suite in {TESTS}/ counts here too: submit: {answer} of a "
                     f"resource with kind: action and policyVersion: {name}"
                     + (
                         ", for a principal with principal_kind: person"
@@ -1498,6 +1536,7 @@ def check_writes(
                         else ""
                     )
                     + "; mb help actions has an example.",
+                    area="scenarios",
                 )
 
     def check_result(d: WriteDefinition) -> None:
@@ -1599,6 +1638,24 @@ def check_writes(
         )
         for file, read in own_policies.items()
         if read.unfinished
+    ]
+    found += [
+        Problem(
+            file,
+            1,
+            "No assistant comes through this door yet",
+            "actions.assistant_door",
+            "resourcePolicy.rules.condition",
+            "assistant",
+            "No assistant comes through this door yet: an agent that uses mb counts "
+            "as the person",
+            "Do not count on this rule to hold an agent back. Limit the person, or "
+            "do not give the role that may run it to whoever hands their sign-in "
+            "to an agent.",
+            severity="warning",
+        )
+        for file, read in own_policies.items()
+        if read.names_assistant
     ]
     if any(
         for_everyone(d.document) for d in definitions["actions"].values()

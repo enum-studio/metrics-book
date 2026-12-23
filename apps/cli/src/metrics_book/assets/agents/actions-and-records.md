@@ -46,6 +46,9 @@ never a service account. Read `mb help connections` and `mb help actions` before
 you write either file. `mb connections test`, `mb actions test` and
 `mb actions can` send nothing, and `mb actions show <action> --entity-key <row>`
 prints your own limit.
+`tests/actions/<name>.yml` proves who may run one, asked of the api's own decision: an action
+with a policy needs a test that ends `done` and one its policy refuses (`tests/people.yml`
+names the people). "Not proven" is no pass.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.
@@ -179,7 +182,12 @@ carries `press_id`, and after a lost answer the same command with
 `--press-id` asks again without a second send. A delete is refused with the
 text of what goes: show it to the person, and send back `--confirm` only when
 they say yes. `mb actions status SEND_ID --wait` says how it ended; `unknown`
-means look at the service before doing it again. For an annotation action, supply
+means look at the service before doing it again. `effect` says what was done there:
+`none`, `part`, `all` or `unknown`. Only `none` is safe to do again as it was.
+`run.result` is what a handler said, which its calls do not bear out: never report it as done.
+`mb actions sent --json` lists what you sent, newest first; an administrator adds
+`--everyone`. A row the person may no longer see is not named there.
+For an annotation action, supply
 `--metric METRIC --from YYYY-MM-DD --field text=NOTE`, where METRIC is the bare
 metric name without its dataset (`dataset.metric` is refused as
 `records.metric_qualified`). Add `--to` for a range and repeat

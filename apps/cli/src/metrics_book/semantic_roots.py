@@ -30,8 +30,11 @@ ROOT_MARKERS = (STACK_FILE, MANIFEST)
 
 
 def _read_by_rules(access: Path, path: Path) -> bool:
-    """Whether a semantic rule reads this file of access/: a policy for goals, or
-    what holds an action's own policy, its tests and what it imports included."""
+    """Whether a semantic rule reads this file of access/: a policy for goals, the
+    tags an action's result names, or what holds an action's own policy, its tests
+    and what it imports included."""
+    if path == access / "policy_tags.yml":
+        return (access.parent / "actions").is_dir()
     policies = access / "policies"
     own = policies / "actions"
     if path.is_relative_to(own):

@@ -20,7 +20,7 @@ EVERYONE = "everyone"
 # A decimal number as the api reads one written as text.
 _DECIMAL = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 # A whole number above this is rounded, and could equal another.
-_SAFE_INTEGER = 2**53 - 1
+SAFE_INTEGER = 2**53 - 1
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ def safe_number(text: str) -> float | None:
     """A row's or an assigned number as a policy meets it: none that a double had to
     round."""
     number = decimal(text)
-    if number is None or (number.is_integer() and abs(number) > _SAFE_INTEGER):
+    if number is None or (number.is_integer() and abs(number) > SAFE_INTEGER):
         return None
     return number
 

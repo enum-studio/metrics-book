@@ -207,9 +207,21 @@ const MAX_SENTENCE = 500;
  */
 export function refusalSentence({ outputs }: Decision): string | null {
   const said = new Set(
-    outputs.flatMap((each) =>
-      typeof each === "string" && each.trim() !== "" ? [each.trim()] : [],
-    ),
+    outputs.flatMap((each) => (isSentence(each) ? [each.trim()] : [])),
   );
   return said.size === 0 ? null : [...said].join(" ").slice(0, MAX_SENTENCE);
+}
+const isSentence = (output: unknown): output is string =>
+  typeof output === "string" && output.trim() !== "";
+
+/**
+ * The rule of the policy that a refusal's sentence is of, by the name it has
+ * there. Cerbos names a rule only where it said something.
+ */
+export function refusalRule({
+  outputs,
+  sources = [],
+}: Decision): string | undefined {
+  const source = sources[outputs.findIndex(isSentence)];
+  return source?.slice(source.indexOf("#") + 1);
 }
