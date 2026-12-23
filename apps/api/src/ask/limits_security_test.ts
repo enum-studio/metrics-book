@@ -429,9 +429,17 @@ it("refuses a change from a session that has ended, whatever the caller says", a
     "update session set expires_at=now()-interval '1 second' where id='ask-admin-session'",
   );
   try {
+    const request = randomUUID();
     await expect(
-      limits.set(admin, randomUUID(), { project_month_micro_usd: 1 }),
+      limits.set(admin, request, { project_month_micro_usd: 1 }),
     ).rejects.toMatchObject({ code: "ask_in_search.admin_required" });
+    const { rows: recorded } = await owner.query(
+      "select decision, reason from audit_event where request_id=$1 and decision='deny'",
+      [request],
+    );
+    expect(recorded).toEqual([
+      { decision: "deny", reason: "ask_in_search.admin_required" },
+    ]);
   } finally {
     await owner.query(
       "update session set expires_at=now()+interval '1 day' where id='ask-admin-session'",

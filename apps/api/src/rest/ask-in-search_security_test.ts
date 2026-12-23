@@ -1,0 +1,229 @@
+import pg from "pg";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  API,
+  authorizer,
+  BASE,
+  body,
+  build,
+  declaration,
+  from,
+  migrator,
+  pool,
+  signIn,
+} from "../../test/service-account.js";
+import { roleUrl } from "../../test/database.js";
+import type { Principal } from "../access/principal.js";
+import { createAskLimits } from "../ask/limits.js";
+import { createAuditLog } from "../audit/audit-log.js";
+import { requireOAuthGrant } from "../services/admin-action.js";
+import { deadlinedPool } from "../services/deadlined-pool.js";
+import { ServiceError } from "../services/query.js";
+
+// The three routes of AI spend over HTTP, and what a limits:write token opens.
+
+const account = declaration({
+  credential_kinds: ["api_key"],
+  roles: ["admin"],
+});
+const audit = createAuditLog(
+  new pg.Pool({ connectionString: roleUrl("audit_writer") }),
+  pool,
+);
+const on = build([account], {}, undefined, {
+  askLimits: createAskLimits({
+    pool: deadlinedPool(roleUrl("api_rw")),
+    authorizer,
+    audit,
+    baseUrl: new URL(BASE),
+  }),
+});
+/** A project that does not turn Ask AI in search on. */
+const off = build([account]);
+
+const ROUTES = [
+  ["GET", "/ask-in-search/use", undefined],
+  ["GET", "/ask-in-search/limits", undefined],
+  ["PUT", "/ask-in-search/limits", { project_month_micro_usd: 10_000_000 }],
+] as const;
+
+function call(
+  app: typeof on.app,
+  [method, path, sent]: readonly [string, string, object | undefined],
+  headers: Record<string, string>,
+) {
+  return from(app, `${API}${path}`, {
+    method,
+    headers: {
+      ...headers,
+      ...(sent === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(sent === undefined ? {} : { body: JSON.stringify(sent) }),
+  });
+}
+
+const form = (values: Record<string, string>) => ({
+  method: "POST",
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams(values).toString(),
+});
+
+/** mb's token for a person, from the device flow, holding these scopes. */
+async function cliToken(cookie: string, scope: string): Promise<string> {
+  const device = await body(
+    await from(
+      on.app,
+      "/api/auth/device/code",
+      form({ client_id: "mb-cli", resource: API, scope }),
+    ),
+  );
+  const userCode = z.string().parse(device.user_code);
+  const steps: Record<string, string>[] = [
+    { user_code: userCode },
+    { user_code: userCode, decision: "approve" },
+  ];
+  for (const fields of steps) {
+    const posted = form(fields);
+    const approved = await from(on.app, "/device", {
+      ...posted,
+      headers: { ...posted.headers, cookie, origin: BASE },
+    });
+    expect(approved.status).toBe(200);
+  }
+  const token = await body(
+    await from(
+      on.app,
+      "/api/auth/oauth2/token",
+      form({
+        client_id: "mb-cli",
+        resource: API,
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        device_code: z.string().parse(device.device_code),
+      }),
+    ),
+  );
+  return z.string().parse(token.access_token);
+}
+
+it.each(ROUTES)("%s %s needs a credential", async (...route) => {
+  const response = await call(on.app, route, { origin: BASE });
+  expect(response.status).toBe(401);
+});
+
+it.each(ROUTES)(
+  "%s %s refuses a signed-in browser's request from another site",
+  async (...route) => {
+    const cookie = await signIn(on, ["admin"]);
+    const response = await call(on.app, route, {
+      cookie,
+      origin: "https://elsewhere.example.com",
+      "sec-fetch-site": "cross-site",
+    });
+    expect(response.status).toBe(403);
+  },
+);
+
+it.each(ROUTES)("%s %s is not there where Ask AI is off", async (...route) => {
+  const cookie = await signIn(off, ["admin"]);
+  const response = await call(off.app, route, { cookie, origin: BASE });
+  expect(response.status).toBe(404);
+});
+
+it("audits a person who may not read or change the limits", async () => {
+  const cookie = await signIn(on, ["viewer"]);
+  const me = await body(
+    await from(on.app, `${API}/me`, { headers: { cookie } }),
+  );
+  for (const route of ROUTES.slice(1)) {
+    const response = await call(on.app, route, { cookie, origin: BASE });
+    expect(response.status).toBe(403);
+  }
+  const { rows } = await migrator.query(
+    `select action, decision, reason from audit_event
+     where principal_id=$1 and resource_id='ask_in_search' order by at`,
+    [me.id],
+  );
+  expect(rows).toEqual(
+    ["get_ask_limits", "set_ask_limits"].map((action) => ({
+      action,
+      decision: "deny",
+      reason: "ask_in_search.admin_required",
+    })),
+  );
+});
+
+it("opens nothing of access:write with limits:write, and no limit with access:write", async () => {
+  await on.sync();
+  const cookie = await signIn(on, ["admin"]);
+  const limitsToken = await cliToken(cookie, "metrics:read limits:write");
+  const accessToken = await cliToken(cookie, "metrics:read access:write");
+  const keys = `/admin/service-accounts/${account.name}/api-keys`;
+  const limit = ROUTES[2];
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  const code = async (response: Response) =>
+    (await body(response)).error ?? response.status;
+
+  const keyWithLimits = await call(
+    on.app,
+    ["POST", keys, {}],
+    bearer(limitsToken),
+  );
+  expect(keyWithLimits.status).toBe(403);
+  const limitWithAccess = await call(on.app, limit, bearer(accessToken));
+  expect(limitWithAccess.status).toBe(403);
+  expect(await code(limitWithAccess)).toBe("access.scope_required");
+
+  expect((await call(on.app, limit, bearer(limitsToken))).status).toBe(200);
+  expect(
+    (await call(on.app, ["POST", keys, {}], bearer(accessToken))).status,
+  ).toBe(201);
+});
+
+describe("one scope for one kind of change", () => {
+  const holding = (scopes: string[]): Principal => ({
+    kind: "person",
+    id: "p",
+    roles: ["admin"],
+    attributes: {},
+    via: "api",
+    client_id: "mb-cli",
+    scopes,
+    connection: {
+      kind: "oauth",
+      id: "mb-cli",
+      sessionId: "s",
+      issuedAt: Date.now() - 1000,
+      expiresAt: Date.now() + 60_000,
+    },
+  });
+  const refuse = () => new ServiceError(403, "forbidden", "no");
+  const may = (
+    held: string,
+    needed: "access:write" | "limits:write",
+    curation = false,
+  ) => {
+    try {
+      requireOAuthGrant(holding(["metrics:read", held]), refuse, {
+        baseUrl: new URL(BASE),
+        scope: needed,
+        curation,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it("lets access:write change access and curation and no limit", () => {
+    expect(may("access:write", "access:write")).toBe(true);
+    expect(may("access:write", "access:write", true)).toBe(true);
+    expect(may("access:write", "limits:write")).toBe(false);
+  });
+
+  it("lets limits:write change a limit and neither access nor curation", () => {
+    expect(may("limits:write", "limits:write")).toBe(true);
+    expect(may("limits:write", "access:write")).toBe(false);
+    expect(may("limits:write", "access:write", true)).toBe(false);
+  });
+});
