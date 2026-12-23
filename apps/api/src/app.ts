@@ -122,7 +122,7 @@ import {
   deviceEntryPage,
   deviceReviewPage,
 } from "./auth/device-page.js";
-import { field, normalizeUserCode } from "./auth/oauth.js";
+import { field, normalizeUserCode, RESTRICTED_SCOPES } from "./auth/oauth.js";
 import { AUTH_BASE_PATH, servedAuthRoutes } from "./auth/routes.js";
 import { uniformClientRefusal } from "./auth/service-accounts.js";
 import {
@@ -1671,12 +1671,25 @@ export function createApp(
       return c.json({ error: "user_code is required" }, 400);
     const userCode = normalizeUserCode(user_code);
     if (decision === "approve" || decision === "deny") {
+      // Read before the answer: the waiting CLI may take the code right after.
+      const { adapter } = await deps.auth.$context;
+      const code = await adapter.findOne<{ scope: string | null }>({
+        model: "deviceCode",
+        where: [{ field: "userCode", value: userCode }],
+      });
       const answered = await authHandler(
         jsonRequest(c, `${AUTH_BASE_PATH}/device/${decision}`, { userCode }),
       );
       if (!answered.ok)
         return refusalFrom(c, answered, "The answer was not accepted.");
-      return c.html(deviceAnsweredPage(decision, shown), 200, consentHeaders);
+      const forAnHour = (code?.scope ?? "")
+        .split(" ")
+        .some((scope) => RESTRICTED_SCOPES.includes(scope));
+      return c.html(
+        deviceAnsweredPage(decision, shown, { forAnHour }),
+        200,
+        consentHeaders,
+      );
     }
     if (decision !== undefined)
       return c.json({ error: "decision is approve or deny" }, 400);

@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- The page where you approve a command line sign-in now says all that the sign-in may do. An ordinary one also runs actions, asks and answers questions, and changes your alerts and settings, within your roles. One with `access:write` also makes password links and service account keys, and the page says that a key keeps working after the hour. What a sign-in may do has not changed
+- After you approve access for an hour, the page says that it ends by itself and how to end it sooner. It used to say that the access shows under My connected apps, which it does not
+- The API contract names `access:write` on six operations that already asked for it: a person's title, a metric's owner (set and remove), who may edit a team's alerts, and the warehouse limits (set and reset)
 
 ## 0.5.35 (2026-12-23)
 

@@ -1812,9 +1812,26 @@ file and grants no read or write operation.
   its address, and refuses a post whose Origin is not its own. The first
   person to type a code claims it, and to anyone else it reads like a wrong
   code. An address gets 5 lookups a code's life. The page names the client,
-  the scopes, the resource and the address the request came from, warns
-  when that address is not the approver's (RFC 8628 5.4), and refuses to be
-  framed.
+  what each scope opens, the resource and the address the request came from,
+  warns when that address is not the approver's (RFC 8628 5.4), and refuses to
+  be framed.
+- An ordinary CLI sign-in (`metrics:read`) is not read only. Within the
+  person's roles it also runs the project's actions, asks, answers and verifies
+  questions, and changes that person's alerts and settings and the alerts of
+  teams they may edit. It cannot change access, curation, owners, titles or
+  warehouse limits (`access:write`), run jobs or syncs (`ops:write`) or read the
+  names of secrets (`secrets:read`). A declared app and a connector hold the
+  same scope and only read. The approval pages say this in
+  `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
+  `grants_security_test` fails when the contract opens an operation to a CLI
+  token, or an MCP tool changes something, that no line names.
+  `grant-scopes_security_test` sends an admin's ordinary sign-in to every
+  operation the contract keeps for `access:write` and expects the refusal.
+- A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour
+  and is a signed token with no row, so "My connected apps" cannot list it. The
+  page after the approval says so. Signing out of the browser session that
+  approved it ends it at once. What it made outlives it: an API key for at most
+  90 days, a signing key until it is revoked. The approval page says that too.
 - The shipped CLI selects an origin before credentials: leaf `--url`, then
   `MB_URL`, then the saved active origin. Credential precedence is `MB_API_KEY`,
   then `MB_CLIENT_ID` with `MB_PRIVATE_KEY_FILE`, then that origin's device login.
@@ -10907,8 +10924,8 @@ Cerbos and Postgres (B2), the maintaining agent (B9), and VM recovery (B10).
   claims without roles. Claimed principal IDs are diagnostic text.
 - **B9.** Headings and target text are untrusted data. Escape screen and terminal
   output; never interpret it as instructions, HTML or a fetch URL. MCP remains
-  read-only with unchanged discovery and ranking. Agents can read with an authorized
-  person's read-only CLI sign-in. Managed guidance forbids curation changes
+  read-only with unchanged discovery and ranking. Agents can read curation with an
+  authorized person's ordinary CLI sign-in. Managed guidance forbids curation changes
   unless a person asks. An agent allowed to use a person's explicit write
   grant can curate during its remaining lifetime, and audit records it. The API
   cannot distinguish that process from the person; an ordinary read login
