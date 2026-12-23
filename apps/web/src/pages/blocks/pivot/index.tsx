@@ -596,3 +596,4 @@ export function PivotGrid({
     </div>
   );
 }
+// Measuring the type check.

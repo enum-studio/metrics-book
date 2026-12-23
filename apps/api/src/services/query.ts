@@ -5183,3 +5183,4 @@ function engineFailure(error: unknown, principal?: Principal): ServiceError {
     },
   );
 }
+// Measuring the type check.

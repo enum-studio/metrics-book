@@ -2634,3 +2634,4 @@ function SplitTable({
     </LargeBlock>
   );
 }
+// Measuring the type check.

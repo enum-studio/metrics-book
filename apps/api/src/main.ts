@@ -1322,3 +1322,4 @@ function shutDown(signal: NodeJS.Signals): void {
 
 process.once("SIGTERM", shutDown);
 process.once("SIGINT", shutDown);
+// Measuring the type check.
