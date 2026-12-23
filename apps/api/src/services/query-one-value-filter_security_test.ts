@@ -202,15 +202,24 @@ describe("under a row rule", () => {
   // anfra 0.28 indents the SQL it writes, inside a quoted text with a line end
   // too. The proof then finds a value the rule does not hold, and refuses.
   it("a rule's value with a line end shows no rows", async () => {
+    const all: QueryTransforms = { ...only(), filters: [] };
     await scoped(true);
     try {
+      // The same reads answer under a rule without one.
+      const plain = service({ ruled: true });
+      for (const input of [all, only("DK")])
+        expect((await plain.ask(input)).rows.length).toBeGreaterThan(0);
       for (const markets of [["D\nK"], ["DK", "D\nK"], ["D\r\nK", "SE"]]) {
         const { ask, sent } = service({ ruled: true, markets });
-        for (const input of [only(), only("DK")])
+        for (const input of [all, only("DK")])
           await expect(
             ask(input),
             JSON.stringify(markets),
-          ).rejects.toMatchObject({ status: 403, code: "forbidden" });
+          ).rejects.toMatchObject({
+            status: 403,
+            code: "forbidden",
+            field: "row_rules",
+          });
         expect(sent.length).toBeGreaterThan(0);
       }
     } finally {
