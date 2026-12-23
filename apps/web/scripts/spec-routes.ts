@@ -55,6 +55,7 @@ export const SPEC_ROUTES: readonly string[] = [
   "/admin/ops",
   "/admin/usage",
   "/admin/warehouse-resources",
+  "/admin/ai-spending",
   ...API_ROUTES,
 ];
 
@@ -98,6 +99,7 @@ export const MAY_BE_EMPTY: Readonly<Record<string, string>> = {
   "/settings/quality":
     "the seed runs no quality job, so the project has no score yet",
   "/admin/usage": "the seed runs no hourly usage rollup, so no read is counted",
+  "/admin/ai-spending": "the seeded project does not turn Ask AI on",
 };
 
 /**
