@@ -40,7 +40,9 @@ search opens the table there. `get_page` prints a block's title as its heading w
 questions under it: read them before you write a query of your own. A `decision` or an `action`, on a block as on a page, is a
 person's to give: never make one up. A block never takes its page's or parent's
 rows. `mb check` warns with `pages.block_about_missing` and names each block and
-what it lacks. Where `.metrics_book/conventions.md` lists block
+what it lacks. When you change what a block shows (a metric, a column, a table's
+`rows`), read its questions again: `mb check` warns with
+`pages.block_question_stale` while they are as they were. Where `.metrics_book/conventions.md` lists block
 documentation, write those sections too.
 
 Use `mb blocks list --json` for the built-in inputs and examples.

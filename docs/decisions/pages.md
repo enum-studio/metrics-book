@@ -1077,6 +1077,12 @@ split is named: a period is the reader's to pick, and no other choice of a
 block has been asked for. It lives inside `about:`, so every rule for a block's
 words covers it and a saved block keeps its key.
 
+`mb check` warns where a block's questions stayed and what it shows did not
+(T6). A block has no name, so its questions find it again in the files that
+differ from the change base. What it shows is what a saved block's key is made
+of, with a table's rows and a map's points, computed from the page file. It is a
+warning: a question can still be true after the change.
+
 ## A reader chooses a chart's step
 
 A trend opens on the step its author set, and a menu beside Chart and Table

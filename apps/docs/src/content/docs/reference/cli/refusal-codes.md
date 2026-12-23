@@ -112,6 +112,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.about_too_many` | current |
 | `pages.block_about_missing` | current |
 | `pages.block_question_repeated` | current |
+| `pages.block_question_stale` | current |
+| `pages.block_questions_not_compared` | current |
 | `pages.block_title_repeated` | current |
 | `pages.block_title_missing` | current |
 | `partial_build_mart_unserved` | current |
@@ -1278,6 +1280,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `pages.block_question_stale` and
+  `pages.block_questions_not_compared` added. Both warn: what a block shows
+  changed and its questions did not, or the change base could not be read.
 - 2026-12-23: `pages.about_opens_not_offered` added. A question's `opens:` in a
   block's `about:` names no split its table offers.
 - 2026-12-23: `pages.block_about_missing`, `pages.block_question_repeated`,

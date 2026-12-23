@@ -65,7 +65,9 @@ def check_block_about(
             for index, row in enumerate(block.rows):
                 if "question" not in row:
                     continue
-                first = asked.setdefault(_same(row["question"]), (page.path, block))
+                first = asked.setdefault(
+                    same_question(row["question"]), (page.path, block)
+                )
                 if first != (page.path, block):
                     found.append(
                         _problem(
@@ -247,7 +249,7 @@ def _titles(page: Page, document: Document) -> list[Problem]:
     return found
 
 
-def _same(question: str) -> str:
+def same_question(question: str) -> str:
     """A question as it is compared: case and punctuation make no difference."""
     words = "".join(
         " " if unicodedata.category(each).startswith("P") else each

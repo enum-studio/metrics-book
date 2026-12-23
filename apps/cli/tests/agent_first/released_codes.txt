@@ -404,6 +404,8 @@ pages.area_too_long
 pages.block_about_missing
 pages.block_export_off
 pages.block_question_repeated
+pages.block_question_stale
+pages.block_questions_not_compared
 pages.block_title_missing
 pages.block_title_repeated
 pages.book_group_repeated
