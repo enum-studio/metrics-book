@@ -25717,7 +25717,7 @@ export interface operations {
             live_parts?: {
               [key: string]: {
                 app: string;
-                by: string;
+                by?: string;
                 columns: {
                   [key: string]: {
                     label: string;

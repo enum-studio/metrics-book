@@ -3533,12 +3533,16 @@ export function createPageMarkdown(deps: Deps) {
     const noted = (
       rendered: Rendered,
       at: string,
-      { table }: CatalogBlock,
+      { table, kpi_tiles: tiles }: CatalogBlock,
     ): Rendered => {
-      // No file holds what an app answers for the rows on a screen.
+      // No file holds what an app answers for a screen.
       const said = [
         ...(notes.get(at) ?? []),
-        ...notInTheFile(table?.live ?? [], page, cell),
+        ...notInTheFile(
+          [...(table?.live ?? []), ...(tiles?.live ?? [])],
+          page,
+          cell,
+        ),
       ];
       return rendered === null ||
         rendered.block === undefined ||

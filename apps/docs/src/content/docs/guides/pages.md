@@ -620,7 +620,9 @@ A table can show, beside its numbers, facts that only an [app with its own backe
 - The table is read first and stands without the app. The person's browser then asks the app for the keys of the rows shown.
 - A live column has no sort, filter, total or comparison. It is not in a CSV, the Markdown export, `get_page`, a PDF or a scheduled message.
 - Who lacks the app's permission sees the table without it. So do an assistant, an API key, a demo visitor and an admin viewing as someone.
-- The table keeps at least one metric column. A table with `draw` or a list of `rows` takes no live column yet, and neither does a tile, a chart or a header.
+- The table keeps at least one metric column. A table with `draw` takes live columns as any table, and its drawing gets them in its data. A table with a list of `rows` takes none yet, and neither do drawn tiles, a chart or a header.
+
+A `kpi_tiles` block takes one as a tile, after its own metrics, such as `{from: purchasing.ad_spend, column: today}`. A part without `by` is one figure on any page. A part with `by` stands on the entity page of that field and shows the open entity's value. A live tile has no comparison, sparkline, breakdown or link.
 
 ## Switch a table between groups
 

@@ -78,7 +78,7 @@ from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.live_columns import (
     drop_live_sort,
-    table_live_problems,
+    live_problems,
     view_problems,
     written_elsewhere,
 )
@@ -2847,11 +2847,13 @@ def check_pages(
                     + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )
         elsewhere = [] if path == shell_path else written_elsewhere(document.value)
-        live = (
-            []
-            if path == shell_path
-            else table_live_problems(document.value, home, metrics, rows_named)
-        )
+        live = []
+        if path != shell_path:
+            parameter = page_parameter(page_path, pages)
+            entities = {
+                f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter
+            }
+            live = live_problems(document.value, home, metrics, rows_named, entities)
         for wrong in (*elsewhere, *live):
             refuse_at(document, *wrong)
         # A from in the wrong place is said once, not as a schema error too.

@@ -49115,7 +49115,6 @@
                           "origin",
                           "url",
                           "contract",
-                          "by",
                           "columns"
                         ],
                         "type": "object"

@@ -396,7 +396,7 @@
         "metrics": {
           "type": "array",
           "items": {
-            "errorMessage": "an entry is a metric's name, or {metric, label, where, breakdown, link, applies_when} with where a breakdown name and one value or a list of 1 to 20 different ones",
+            "errorMessage": "an entry is a metric's name, {from, column}, or {metric, label, where, breakdown, link, applies_when} with where a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -482,6 +482,26 @@
                   }
                 },
                 "required": ["metric"]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "A figure an app's own server answers live: provides.<part>.columns.<column> of apps/<app>.yml. A part with by stands on the entity page of that dimension, one without by on any page. It stands after the block's own metrics, beside at least one of them, and has no comparison, sparkline, breakdown, link or file. Not with draw.",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                    "description": "The app and the part it provides, as app.part.",
+                    "examples": ["purchasing.ad_spend"]
+                  },
+                  "column": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "description": "A column of that part.",
+                    "examples": ["today"]
+                  }
+                },
+                "required": ["from", "column"]
               }
             ]
           },
@@ -917,7 +937,7 @@
               {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "A column an app's own server answers live for the rows on the screen: provides.<part>.columns.<column> of apps/<app>.yml, whose by is this table's rows. It stands after the table's own columns, beside at least one metric, and has no sort, total or file. Not with draw or a list of rows.",
+                "description": "A column an app's own server answers live for the rows on the screen: provides.<part>.columns.<column> of apps/<app>.yml, whose by is this table's rows. It stands after the table's own columns, beside at least one metric, and has no sort, total or file. With draw, the drawing gets it in its data. Not with a list of rows.",
                 "properties": {
                   "from": {
                     "type": "string",

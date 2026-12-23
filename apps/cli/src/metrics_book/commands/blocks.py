@@ -12,7 +12,7 @@ from metrics_book.project.pages import block_catalog
 # The version of what a drawing reads and may ask for. It only grows. The web
 # app's `DRAWING_CONTRACT` (blocks/drawn-marks.ts) is the same string, which a
 # test holds equal.
-DRAWING_CONTRACT = "1.7"
+DRAWING_CONTRACT = "1.8"
 
 # What every drawing, whatever its block, may read of the metrics it uses. It
 # is the semantic layer's own definition, in the words a table column reads,
@@ -116,7 +116,8 @@ TABLE_DRAWING = {
     },
     "column_fields": {
         "name": "the key the rows hold the column's cells under",
-        "kind": "dimension, metric, change or record",
+        "kind": "dimension, metric, change, record or live",
+        "live": "for an app's live column, the app's label (from 1.8)",
         "heading": "the name the table writes above the column",
         "full_name": "the governed name in full, for hover",
         "format": "a metric's number format, or null",

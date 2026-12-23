@@ -129,9 +129,6 @@ def _contract_lines(key: str, entries: Any) -> list[str]:
             parts.append("columns " + ", ".join(entry["columns"]))
         if "permission" in entry:
             parts.append(f"needs {entry['permission']}")
-        # One figure for a tile has no key, and nothing draws it yet.
-        if key == "provides" and "by" not in entry:
-            parts.append(NOT_SERVED)
         lines.append(f"  {name}: {'; '.join(parts)}")
     return lines
 
@@ -247,8 +244,7 @@ def show(name: str, json_output: JsonOption = False) -> None:
     """Show who can do what in an app, and what it reads, feeds and accepts.
 
     `served` says whether the web app opens apps, which ui in shell.yml can turn
-    off. `not_served` lists the contracts this version checks and does not run,
-    and each `provides.<part>` without `by`.
+    off. `not_served` lists the contracts this version checks and does not run.
 
     Example: mb apps show purchasing --json
     """
@@ -264,12 +260,7 @@ def show(name: str, json_output: JsonOption = False) -> None:
                 "sidebar": places,
                 "served": opens,
                 "not_served": [
-                    *(k for k in CONTRACTS if k not in SERVED and shown.get(k)),
-                    *(
-                        f"provides.{part}"
-                        for part, entry in shown.get("provides", {}).items()
-                        if "by" not in entry
-                    ),
+                    k for k in CONTRACTS if k not in SERVED and shown.get(k)
                 ],
                 "file": f"{FOLDER}/{name}.yml",
             }

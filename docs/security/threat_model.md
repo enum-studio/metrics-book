@@ -14694,7 +14694,8 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   middleware lets a route add only origins the project declares, to exactly our own
   policy (`shellPolicy` in `apps/api/src/http/security-headers.ts`). With Cerbos down, the
   page opens and frames no app.
-- **Live columns on a page.** A table takes `{from: <app>.<part>, column: <name>}`, and the
+- **Live columns on a page.** A table, or a `kpi_tiles` block for one figure, takes
+  `{from: <app>.<part>, column: <name>}`, and the
   person's browser asks that app; the api still calls nobody. The page's answer names a
   part's address in `live_parts` only to a person's own browser session, for an app Cerbos
   lets them open and a part whose permission they hold. Everyone else, a file and an
@@ -14717,6 +14718,20 @@ no cookie of ours, no key, and one statement of one person that this api refuses
   it is drawn as text and stored in no query cache. The call is the one browser `fetch`
   outside the guards (`apps/web/src/pages/blocks/table/live-ask.ts`): that origin alone, no
   redirect, no cookie, no referrer, ten seconds and a bounded answer.
+- **What a tile sends.** A part with `by` stands only on the entity page of that dimension
+  (`mb check`) and sends the open entity's key, held as a table's keys are. That key is
+  the one in the page's address, which the person or whoever gave them the link chose, so
+  the app decides from the token who sees what of it. A part without `by` sends the one
+  empty key `""`, which names nothing, so no tag is checked. A table gets no address of
+  such a part, since it would send its rows' keys with no column to check them by.
+- **A drawing holds the app's answer.** A table with `draw` hands its script the live
+  values beside the metrics. The script gets no token and no address of the app, and the
+  report frame's `connect-src` stays closed. What it holds it can draw, as markup too
+  if it is written so, which runs the markup of whoever can write that text in the app;
+  put into the rows of `mb.csv` or into the values of a declared action; and send out
+  through the channels of the B1 row on report frames, together with everything else it
+  reads. The controls are the review of the script and writing values with
+  `textContent`.
 - **Views on a page.** An `app` block frames a piece of an app's screen. The page's answer
   names its address in `live_views` under the rules of `live_parts`: a person's own browser
   session, an app Cerbos lets them open, the view's permission, and nobody else. The token

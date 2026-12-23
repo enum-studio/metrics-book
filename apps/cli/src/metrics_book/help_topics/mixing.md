@@ -11,7 +11,8 @@ places. Choose before you write anything.
    not served yet, so use a pipeline (`mb init` writes `pipelines/`).
 2. Does something that is saved or sent rest on both? The app's server asks for the
    numbers itself, with a declared read (`mb help apps`).
-3. Is it only to look at beside a number? A live column in a page's table.
+3. Is it only to look at beside a number? A live column in a page's table, or a live
+   figure in a tile.
 4. Does the outside part have a form or a drawing of its own, and the numbers lead? A
    view: that piece of the app as a block on the page. Where the app's work leads, it is
    the app's own screen, which reads the numbers with `mb.read`.
@@ -68,9 +69,26 @@ total, and it is not in a CSV, a PDF, a message or an assistant's answer. Who la
 permission sees the table without it. A tagged `by` column needs the tag under the
 part's `unmask`, and a key the person sees masked is never sent.
 
-A table keeps a metric column of its own, and takes no live column yet when it is drawn
-(`draw`) or splits its rows (a list of `rows`). A figure in a tile is declared and not
-served yet.
+A table keeps a metric column of its own, and takes no live column yet when it splits its
+rows (a list of `rows`). A drawn table (`draw`) takes them as any table: the drawing gets
+them in its data.
+
+## A live figure in a tile
+
+A `kpi_tiles` block takes a column of a part as a tile, after its own metrics:
+
+```yaml
+- kpi_tiles:
+    metrics:
+      - {metric: sales}
+      - {from: purchasing.ad_spend, column: today}
+```
+
+A part without `by` is one figure, on any page: the page asks it with `"keys": [""]` and
+the app answers `{"rows": {"": {"today": 1250}}}`. A part with `by` stands only on the
+entity page of that dimension, and is asked with the open entity's key. The block keeps a
+metric tile of its own. A live tile has no comparison, sparkline, breakdown or link, and
+no file holds it. Drawn tiles (`draw`) take none yet.
 
 ## A view
 
