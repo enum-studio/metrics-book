@@ -13,7 +13,7 @@ import {
  * grants_security_test.ts holds the two together. It takes the operations and
  * the scope each needs from the published contract, and fails when a scope
  * opens one that no line here names. So an operation that changes something, or
- * reads what only an admin may, is added to a line, and the line's words must
+ * reads what only an admin or an operator may, is added to a line, and the line's words must
  * still say it.
  */
 export type GrantLine = {
@@ -40,10 +40,12 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       ],
     },
     {
-      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, and the audit log",
+      text: "If you are an admin, also read who has access, with their email addresses, roles and what they can do, the open invitations, the service accounts, how much Metrics Book is used, the audit log, what each team's home shows, who may edit its alerts, and the limits on the data warehouse",
       opens: [
         "get_person_access",
         "get_usage_report",
+        "get_warehouse_resources",
+        "list_alert_editors",
         "list_access_assignments",
         "list_access_invitations",
         "list_access_roles",
@@ -51,6 +53,27 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
         "list_policy_tag_people",
         "list_service_accounts",
         "read_audit",
+      ],
+    },
+    {
+      text: "If you may read operations, also read how the stack runs: its checks, its data loads, syncs and other jobs, what got slower since the last version, how busy the server is and how long queries take. That includes the SQL other people ran on data you may read, with the values they filtered by",
+      opens: [
+        "ops_chain",
+        "ops_check",
+        "ops_diff",
+        "ops_disk_report",
+        "ops_doctor",
+        "ops_metrics",
+        "ops_queries",
+        "ops_request",
+        "ops_rollback_current",
+        "ops_run",
+        "ops_top",
+        "ops_usage",
+        "ops_whoami",
+        "list_syncs",
+        "read_sync_review",
+        "sync_status",
       ],
     },
     {
