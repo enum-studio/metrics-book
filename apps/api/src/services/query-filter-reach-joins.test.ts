@@ -219,7 +219,8 @@ function rule(metric: string, field: string) {
       ],
     },
     relationships,
-    new Map(),
+    // Hidden in the model, so anfra does not show it and the catalog names it.
+    new Map([[DAY, null]]),
     "probe",
     field,
     states,

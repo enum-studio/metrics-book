@@ -1480,7 +1480,8 @@ export function metricLeaves(
   const tokensOf = (text: string) => {
     const { source, literals } = scanWarningText(text);
     // A space beside the dot of a field would hide its model.
-    if (/[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source)) unknown = true;
+    if (/\b[a-zA-Z_]\w*(?:\s+\.\s*|\.\s+)[a-zA-Z_]/.test(source))
+      unknown = true;
     // A join's name and direction are written in quotes, which the scan
     // blanks in place: a literal of one word is kept as a token of its own.
     let kept = source;
