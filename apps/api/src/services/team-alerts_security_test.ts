@@ -66,7 +66,7 @@ const app = createApp({
   personalAlerts: createPersonalAlerts({
     ...deps,
     available: ["inbox"],
-    limiter: { take: () => Promise.resolve({ allowed: true }) },
+    limiter: { reserve: () => Promise.resolve({ allowed: true }) },
   }),
 });
 const people: Record<string, { cookie: string; principal: Principal }> = {};

@@ -20,7 +20,16 @@ export function personalAlertTools(server: McpServer, context: ToolContext) {
     {
       description:
         "List active people available for a shared alert, each with an id and a name, which can be null. Use person:<id> in draft_alert_rule. Continue with next_cursor when present. With email, the whole address of one person, it answers with that person, or with nobody; use it when their name is null.",
-      inputSchema: recipientQuery.extend(recipientAddress.partial().shape),
+      inputSchema: recipientQuery
+        .extend(recipientAddress.partial().shape)
+        .refine(
+          ({ cursor, email }) => cursor === undefined || email === undefined,
+          {
+            path: ["cursor"],
+            error:
+              "Send email or cursor, not both: email answers with one person or nobody.",
+          },
+        ),
       annotations: ANNOTATIONS,
     },
     ({ cursor, email }) =>

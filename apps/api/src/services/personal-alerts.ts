@@ -59,8 +59,21 @@ export const recipientQuery = z.strictObject({
 });
 /** One person's whole address, to find who it belongs to. */
 export const recipientAddress = z.strictObject({
-  email: z.string().trim().min(3).max(254),
+  email: z
+    .string()
+    .trim()
+    .min(3)
+    .max(254)
+    .refine(
+      (value) => value.isWellFormed() && !/\p{Cc}/u.test(value),
+      "Use an address with no control characters.",
+    ),
 });
+/**
+ * What one look-up of an address takes from the caller's query allowance: six a
+ * minute at the default 60 queries, so nobody tests a list of guessed addresses.
+ */
+export const RECIPIENT_LOOKUP_COST = 10;
 export const recipientPage = z.object({
   /**
    * The address for a person who may read access (an admin), in their own
@@ -198,8 +211,8 @@ export function createPersonalAlerts(deps: {
   gitSha: string;
   datasets: DatasetCatalog;
   authorizer: Authorizer;
-  /** Counts each look-up of an address as one query. */
-  limiter: Pick<RateLimiter, "take">;
+  /** Counts each look-up of an address (RECIPIENT_LOOKUP_COST). */
+  limiter: Pick<RateLimiter, "reserve">;
   available: readonly string[];
   /** The project's first day of the week, which a weekly alert's period follows. */
   weekStarts: string;
@@ -450,7 +463,13 @@ export function createPersonalAlerts(deps: {
         "find_alert_recipient",
         principal.id,
         async (allow) => {
-          const taken = await limiter.take(principal);
+          if (limiter.reserve === undefined)
+            throw new Error("this limiter cannot reserve");
+          const taken = await limiter.reserve(
+            principal,
+            "query",
+            RECIPIENT_LOOKUP_COST,
+          );
           if (!taken.allowed)
             throw new ServiceError(
               429,
@@ -462,14 +481,16 @@ export function createPersonalAlerts(deps: {
             id: string;
             name: string | null;
           }>(
-            `select id,name from "user" where lower(email)=lower($1)
+            `select id,name from "user" where access_fold(email)=access_fold($1)
              and not coalesce(banned,false)
              and jsonb_array_length(access_person(id)->'roles')>0`,
             [email],
           );
-          await allow(rows[0]?.id ?? "nobody");
+          // Sign-in stores an address once. Two people under one is nobody.
+          const found = rows.length === 1 ? rows : [];
+          await allow(found[0]?.id ?? "nobody");
           return {
-            people: rows.map(({ id, name }) => ({
+            people: found.map(({ id, name }) => ({
               id,
               name: toldName(principal, name),
             })),

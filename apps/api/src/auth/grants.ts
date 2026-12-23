@@ -73,7 +73,7 @@ export const CLI_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
       ],
     },
     {
-      text: "Create, change and remove your own alerts, and the alerts of teams where you may edit them, and look up the person an address belongs to, to send them one",
+      text: "Create, change and remove your own alerts, and the alerts of teams where you may edit them, and find who an address belongs to, to name them in a shared alert",
       opens: [
         "create_personal_alert",
         "create_team_alert",
@@ -191,6 +191,10 @@ export const APP_GRANTS: Readonly<Record<string, readonly GrantLine[]>> = {
   [DATA_SCOPE]: [
     {
       text: "Read the metrics, dimensions and data that your roles let you read",
+      opens: [],
+    },
+    {
+      text: "See the names of the people here, and find who an address belongs to",
       opens: [],
     },
   ],

@@ -28,7 +28,7 @@ it("answers a condition the database refuses with a 400, not unavailable", async
     gitSha: "test",
     datasets: {} as never,
     authorizer: {} as never,
-    limiter: { take: () => Promise.resolve({ allowed: true }) },
+    limiter: { reserve: () => Promise.resolve({ allowed: true }) },
     available: ["inbox"],
     weekStarts: "monday",
   });
@@ -45,6 +45,42 @@ it("answers a condition the database refuses with a 400, not unavailable", async
       },
     ),
   ).rejects.toMatchObject({ status: 400, code: "invalid_body" });
+});
+
+it("answers nobody when one address belongs to two people, and names none in the record", async () => {
+  const record = vi.fn(() => Promise.resolve());
+  const service = createPersonalAlerts({
+    pool: {
+      query: () =>
+        Promise.resolve({
+          rows: [
+            { id: "one", name: "Mia Holm" },
+            { id: "two", name: "Mia Holm" },
+          ],
+        }),
+    } as unknown as pg.Pool,
+    audit: { record },
+    catalog: {} as never,
+    gitSha: "test",
+    datasets: {} as never,
+    authorizer: {} as never,
+    limiter: { reserve: () => Promise.resolve({ allowed: true }) },
+    available: ["inbox"],
+    weekStarts: "monday",
+  });
+  const found = await service.findRecipient(
+    { ...person([]), via: "browser", client_id: null },
+    "request",
+    { email: "mia@example.com" },
+  );
+  expect(found.people).toEqual([]);
+  expect(record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      action: "find_alert_recipient",
+      resource: { kind: "personal_alert", id: "nobody" },
+      decision: "allow",
+    }),
+  );
 });
 
 it("takes a limit on messages from 1 to 100 a day, week or month, or none", () => {
@@ -120,7 +156,7 @@ function resetting(answer: (since: string) => unknown) {
     gitSha: "test",
     datasets: {} as never,
     authorizer: {} as never,
-    limiter: { take: () => Promise.resolve({ allowed: true }) },
+    limiter: { reserve: () => Promise.resolve({ allowed: true }) },
     available: ["inbox"],
     weekStarts: "sunday",
   });
