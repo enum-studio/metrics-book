@@ -44,9 +44,7 @@ Format 5 makes DuckDB serve every project. It removes the Postgres warehouse, se
 `mb upgrade` sets `warehouse.type: duckdb` with no settings. It lists for your agent:
 
 - `materializations_left`: a mart whose materialization the DuckLake cannot hold.
-- `sql_left`: a function, operator, type or Jinja branch in a model's SQL that only Postgres has. It reads the SQL as text, so `mb check` has the last word.
-
-After the new version serves, a person drops the old `warehouse` and `warehouse_benchmark` databases, their roles and their secrets. The upgrade leaves them in place.
+- `sql_left`: a function, operator, type or Jinja branch in a model's SQL that only Postgres has, a Jinja `if` or `{{ ... }}` that names `postgres` among them. It reads the SQL as text, so `mb check` has the last word.
 
 A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. A person runs `mb secrets provision --enable-delivery` again, which writes `sync`.
 
@@ -54,9 +52,48 @@ A deployment that sets `MB_DELIVERY_ROLES=sync_postgres` does not start. A perso
 
 **Stay on the version you run**, or set `warehouse.type: duckdb`. This version refuses both types with `warehouse.build_not_ready`.
 
-`mb upgrade` keeps the type and removes the settings that only serving read: `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. A person later deletes the old `marts`, `serving` and `marts__*` datasets or schemas, the reader's secret and its service account or user.
+`mb upgrade` keeps the type and removes the settings that only serving read: `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. A person later deletes the old `marts`, `serving` and `marts__*` datasets or schemas and the reader's service account or user. Until then that account still works for whoever holds its key.
 
 ### Every project
+
+**Before the build, a person removes the secret names this version no longer has.** `mb check` and `mb build` refuse a stored name the version does not know, and anfra does not start with one. `mb upgrade` reads names only, never a value, and removes none itself.
+
+- With `sops`, `secrets_left` lists each name with its container and the exact command. Run each one, then commit the changed files with the upgrade:
+
+  ```bash
+  mb secrets remove WAREHOUSE_DATABASE_URL --container jobs
+  ```
+
+  The commit before the upgrade still holds the old encrypted files. That is your copy for going back.
+- With Infisical, copy the old names somewhere safe, then delete them from the folders `/jobs`, `/serve_init` and `/anfra`. `mb secrets check` names each one that is left.
+- With `env`, remove them from the platform's environment.
+
+| Container | Names |
+|---|---|
+| `jobs` | `BENCHMARK_WAREHOUSE_DATABASE_URL`, `WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON`, `WAREHOUSE_DATABASE_URL`, `WAREHOUSE_DIAGNOSTICS_DATABASE_URL`, `WAREHOUSE_EXPORT_READER_DATABASE_URL`, `WAREHOUSE_PUBLISHER_DATABASE_URL`, `WAREHOUSE_READER_DATABASE_URL`, `WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY` |
+| `serve_init` | `WAREHOUSE_READER_DATABASE_URL` |
+| `anfra` | `PGPASSWORD`, `WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON`, `WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY` |
+
+**After the new version serves, a person drops the old warehouse databases.** Every deployment's Postgres has them, on DuckDB too. They keep their data, their login roles and those roles' passwords. Postgres refuses each of those logins, so nothing breaks while they are there. Going back to the version before needs them, so drop them when you are sure:
+
+```bash
+docker compose exec -T postgres psql --username=postgres --set=ON_ERROR_STOP=1 <<'SQL'
+drop database if exists warehouse;
+drop database if exists warehouse_benchmark;
+drop role if exists warehouse_publisher;
+drop role if exists warehouse_publication;
+drop role if exists warehouse_reader;
+drop role if exists warehouse_diagnostics;
+drop role if exists benchmark_owner;
+drop role if exists warehouse;
+SQL
+```
+
+Leave the role `warehouse_export_reader`. A migration needs its name, and Postgres takes its login and password away at the next start.
+
+Then delete these lines from the host's environment file: `WAREHOUSE_PASSWORD`, `WAREHOUSE_PUBLISHER_PASSWORD`, `WAREHOUSE_READER_PASSWORD`, `WAREHOUSE_DIAGNOSTICS_PASSWORD`, `BENCHMARK_OWNER_PASSWORD` and `WAREHOUSE_EXPORT_READER_PASSWORD`.
+
+Also:
 
 - `mb upgrade` deletes `compose.warehouse_gateway.yml` and the gateway's script. Take that file out of `COMPOSE_FILE` and out of any `-f` list in your deploy command.
 - A project that deployed to Railway moves to [a VM](/docs/deploy/vm/) or [Dokploy or Coolify](/docs/deploy/dokploy-coolify/). There is no Railway build target.

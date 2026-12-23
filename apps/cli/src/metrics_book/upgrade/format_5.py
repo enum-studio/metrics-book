@@ -16,10 +16,15 @@ It never guesses. On a `postgres` project it lists, for the agent:
 - a function, an operator, a type or a Jinja branch in a model's SQL that only
   Postgres has. It reads the SQL as text, so `mb check` has the last word.
 
-It converts no data. What is lost or left for a person to delete is in the
-report's `notices`, the loss first.
+Under sops it also lists each stored secret name this version no longer has, with
+the command a person runs to remove it. It reads names, never a value, and removes
+none itself.
+
+It converts no data. What is lost or left for a person to do is in the report's
+`notices`, the loss first, then what to do before the build.
 """
 
+import os
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
@@ -30,6 +35,9 @@ from sqlglot.tokenizer_core import TokenType
 
 from metrics_book import project
 from metrics_book.brand.assets import ensure_inside
+from metrics_book.output.refusal import RefusalError
+from metrics_book.secrets.errors import SecretsError
+from metrics_book.secrets.providers import SopsProvider
 from metrics_book.upgrade.format_4 import (
     _list,
     _project_files,
@@ -47,8 +55,20 @@ ROWS_LOST = (
     "and nothing is copied out of the old warehouse database"
 )
 OLD_DATABASE = (
-    "the old databases warehouse and warehouse_benchmark, their roles and their "
-    "secrets are left in place: a person drops them once the new version serves"
+    "the databases warehouse and warehouse_benchmark, their login roles and "
+    "passwords are left in every deployment's Postgres, on duckdb too: a person "
+    "drops them once the new version serves (Upgrading to format 5, Every project)"
+)
+SECRETS_LEFT = (
+    "before the build a person removes each old secret name below: mb check and "
+    "mb build refuse a stored name this version does not have, and anfra does not "
+    "start with one. The commit before this upgrade keeps the encrypted files, for "
+    "going back"
+)
+SECRETS_IN_INFISICAL = (
+    "before the build a person removes the old warehouse names from the folders "
+    "/jobs, /serve_init and /anfra in Infisical, and keeps a copy for going back: "
+    "mb secrets check names each one, and anfra does not start with one"
 )
 DELIVERY = (
     "a deployment that sets MB_DELIVERY_ROLES=sync_postgres does not start: a person "
@@ -60,12 +80,36 @@ CLOUD_NOT_READY = (
     "warehouse.type: duckdb"
 )
 CLOUD_LEFT = (
-    "the old marts, serving and marts__* datasets, the reader's secret and its "
-    "service account or user are left in place: a person deletes them once the new "
-    f"version serves, and takes {OVERLAY} out of COMPOSE_FILE"
+    "the old marts, serving and marts__* datasets and the reader's service account "
+    "or user are left in place: a person deletes them once the new version serves, "
+    f"and takes {OVERLAY} out of COMPOSE_FILE"
 )
+# The names format 4 had for a container and format 5 has not.
+GONE_SECRETS: Mapping[str, tuple[str, ...]] = {
+    "jobs": (
+        "BENCHMARK_WAREHOUSE_DATABASE_URL",
+        "WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON",
+        "WAREHOUSE_DATABASE_URL",
+        "WAREHOUSE_DIAGNOSTICS_DATABASE_URL",
+        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
+        "WAREHOUSE_PUBLISHER_DATABASE_URL",
+        "WAREHOUSE_READER_DATABASE_URL",
+        "WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY",
+    ),
+    "serve_init": ("WAREHOUSE_READER_DATABASE_URL",),
+    "anfra": (
+        "PGPASSWORD",
+        "WAREHOUSE_BIGQUERY_READER_CREDENTIALS_JSON",
+        "WAREHOUSE_SNOWFLAKE_READER_PRIVATE_KEY",
+    ),
+}
 
-JINJA_BRANCH = re.compile(r"""\{%[^%]*?(["'])postgres\1[^%]*?%\}""")
+# A statement or an expression that names postgres, such as an if on target.type.
+JINJA_BRANCH = re.compile(
+    r"""\{%(?:(?!%\}).)*?(["'])postgres\1.*?%\}"""
+    r"""|\{\{(?:(?!\}\}).)*?(["'])postgres\2.*?\}\}""",
+    re.DOTALL,
+)
 JINJA = re.compile(r"\{#.*?#\}|\{%.*?%\}|\{\{.*?\}\}", re.DOTALL)
 OPERATORS = re.compile(r"!~\*|~\*|#>>|#>|\?\||\?&")
 TYPES = frozenset({"JSONB", "CITEXT", "TSVECTOR", "HSTORE"})
@@ -91,11 +135,22 @@ def migrate(root: Path) -> dict[str, object] | None:
         return None
     postgres = kind == "postgres"
     models = list(_models(root)) if postgres else []
-    notices: tuple[str, ...] = ()
+    provider = _provider(after)
+    secrets = _secrets_left(root) if provider == "sops" else []
+    notices: list[str] = []
     if postgres:
-        notices = (ROWS_LOST, OLD_DATABASE, DELIVERY)
+        notices.append(ROWS_LOST)
     elif after != before:
-        notices = (CLOUD_NOT_READY, CLOUD_LEFT)
+        notices.append(CLOUD_NOT_READY)
+    if secrets:
+        notices.append(SECRETS_LEFT)
+    elif provider == "infisical" and kind != "duckdb":
+        notices.append(SECRETS_IN_INFISICAL)
+    if postgres:
+        notices.append(DELIVERY)
+    elif after != before:
+        notices.append(CLOUD_LEFT)
+    notices.append(OLD_DATABASE)
     return {
         "files_removed": [OVERLAY] if removed else [],
         "warehouse": {
@@ -114,7 +169,8 @@ def migrate(root: Path) -> dict[str, object] | None:
             if path.suffix == ".sql"
             for line, value in postgres_only(text)
         ],
-        "notices": list(notices),
+        "secrets_left": secrets,
+        "notices": notices,
     }
 
 
@@ -122,6 +178,9 @@ def describe(report: Mapping[str, object]) -> list[str]:
     """The migration's report as lines for a person or an agent reading text."""
     notices = report.get("notices")
     lines = [str(notice) for notice in notices] if isinstance(notices, list) else []
+    lines += [
+        f"before the build: {left['command']}" for left in _list(report, "secrets_left")
+    ]
     files = report.get("files_removed")
     lines += [f"removed {file}" for file in files] if isinstance(files, list) else []
     warehouse = report.get("warehouse")
@@ -198,6 +257,35 @@ def _models(root: Path) -> Iterator[tuple[Path, str]]:
             yield path, path.read_text()
         except UnicodeError:
             continue
+
+
+def _provider(text: str) -> object:
+    secrets = project.parse_yaml(project.STACK_FILE, text).get("secrets")
+    return secrets.get("provider") if isinstance(secrets, dict) else None
+
+
+def _secrets_left(root: Path) -> list[dict[str, str]]:
+    """Each stored name this version no longer has. sops leaves names in the clear,
+    so no key is needed and no value is read."""
+    provider = SopsProvider(root, Path(os.devnull))
+    left = []
+    for container, gone in GONE_SECRETS.items():
+        ensure_inside(root, provider.file(container))
+        try:
+            stored = provider.names(container)
+        except (SecretsError, RefusalError):
+            # mb check refuses a file sops did not write, and names it.
+            continue
+        left += [
+            {
+                "name": name,
+                "container": container,
+                "command": f"mb secrets remove {name} --container {container}",
+            }
+            for name in gone
+            if name in stored
+        ]
+    return left
 
 
 def _settings_removed(before: str, after: str) -> list[str]:

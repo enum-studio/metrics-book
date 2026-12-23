@@ -65,8 +65,8 @@ warehouse:
 ```
 
 Two settings go: `reader_service_account` and `extra_outbound_hosts`. Nothing reads
-BigQuery for a page any more. `max_copy_bytes_per_run` and the `duckdb` warehouse's `export_max_bytes` are
-new here, both optional.
+BigQuery for a page any more. `max_copy_bytes_per_run` is new here and optional. The
+`duckdb` warehouse's `export_max_bytes` is as it was.
 
 There is no `served_by` setting or trait: with `postgres` gone (D15) the answer is always
 DuckDB. Every reader of `warehouse.type` that means "where anfra reads" stops asking and
@@ -227,8 +227,8 @@ a date is copied by its changed partitions. Every other mart is copied whole.**
 | `incremental`, partitioned by a date or time column, same columns as served | the partitions that changed |
 | everything else: a full `table`, no date partition, new, built in full, or other columns, types or partitioning than the served lake's | all of it |
 
-`mb check` warns about a mart over 1 GiB that is copied whole, and names the two config keys
-that change it.
+The copy step warns about a mart over 1 GiB that it copies whole, and names the two config
+keys that change it. `mb check` cannot: it does not know a mart's size.
 
 **Which date.** The partition column is the row's own date, such as the order date or
 `created_at`. It says where a row lives. It does not have to say when the row changed,
@@ -469,11 +469,20 @@ on both keeps its `duckdb` case. A security test that ran only on `postgres` fol
 D10's rule.
 
 **An existing `postgres` project** gets no conversion of its data. `mb upgrade` sets
-`type: duckdb`, removes the settings and the secrets' names, and lists for the agent any
+`type: duckdb`, removes the settings, and lists for the agent any
 model SQL that only Postgres accepts. The next chain loads from the sources and builds
 everything. The upgrade note says two things first: rows that no source still holds are
 lost unless they are exported before the upgrade, and the old warehouse database is left
 in place for a person to drop.
+
+**The old secret names go before the build, by a person's hand.** `mb check` and
+`mb build` refuse a stored name the manifest does not have, and anfra does not start with
+one, so they cannot wait until the new version serves. `mb upgrade` removes none. Under
+`sops` it reads the names, never a value, and lists each with its container and its
+`mb secrets remove` command. The commit before the upgrade keeps the encrypted files for
+going back. The databases, their roles and the cloud accounts go later, once the new
+version serves. The empty `warehouse` and `warehouse_benchmark` databases exist on a
+`duckdb` deployment too, so that step is every project's.
 
 ### D16. Moving from a cloud warehouse to DuckDB alone
 

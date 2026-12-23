@@ -20,9 +20,11 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 
 1. On a Postgres project, export every row that no source still holds. Do this first.
 2. Run `mb upgrade` and read its notices. On a Postgres project it sets `type: duckdb` and lists the marts and SQL to rewrite. On a cloud project it keeps the type and removes `reader_service_account`, `extra_outbound_hosts`, `reader_user` and `reader_role`. On every project it deletes `compose.warehouse_gateway.yml`.
-3. Take `compose.warehouse_gateway.yml` out of `COMPOSE_FILE` and any `-f` list.
-4. A deployment with `MB_DELIVERY_ROLES=sync_postgres` runs `mb secrets provision --enable-delivery` again.
-5. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
+3. Before the build, remove the secret names this version no longer has. With `sops`, `mb upgrade` lists each one with its `mb secrets remove` command. `mb check`, `mb build` and anfra refuse a name that is left.
+4. Take `compose.warehouse_gateway.yml` out of `COMPOSE_FILE` and any `-f` list.
+5. A deployment with `MB_DELIVERY_ROLES=sync_postgres` runs `mb secrets provision --enable-delivery` again.
+6. After the new version serves, drop the databases `warehouse` and `warehouse_benchmark` and their roles. Every deployment has them, on DuckDB too.
+7. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
 
 [Upgrading to format 5](/docs/guides/upgrading/#upgrading-to-format-5) has each step, and what a person deletes afterwards.
 
@@ -34,7 +36,9 @@ Project format 5. DuckDB serves every project. This is a breaking change.
 
 - Syncs work on every project that runs.
 - The shop template builds in BigQuery as it does in DuckDB. Models that need the first day of a week use the new macro `monday_of_week`, because BigQuery starts a week on a Sunday.
-- These refusal codes are gone with what raised them: `build.target_requires_env`, `build.target_requires_postgres`, `dialect_golden_compile`, `image_build_holds_credential`, `warehouse_type_invalid`.
+- The shop template's estimated lost sales divides once instead of twice, so a value can move by 0.0001 where the fifth decimal is a tie. On the sample data no value changes.
+- `mb sizing --json` no longer has `warehouse`. The sizes are the same for every project.
+- These refusal codes are gone with what raised them: `build.target_requires_env`, `build.target_requires_postgres`, `dialect_golden_compile`, `image_build_holds_credential`, `sync_warehouse_unsupported`, `warehouse_type_invalid`.
 - The page where you approve a command line sign-in now says more of what the sign-in may do. An ordinary one also runs actions, asks and answers questions, and changes your alerts and settings, within your roles. An admin's also reads who has access, with email addresses, and the audit log. One with `access:write` also makes password links and service account keys, and the page says that a key keeps working after the hour. What a sign-in may do has not changed
 - After you approve access for an hour, the page says that it ends by itself and how to end it sooner. It used to say that the access shows under My connected apps, which it does not
 - The audit log now has a row for each answer to an app or command line that asks to connect, Allow and Deny alike: who answered, for which app, with which scopes and from which session (`approve_connection`). If the row cannot be written, nothing is approved and the page asks the person to try again

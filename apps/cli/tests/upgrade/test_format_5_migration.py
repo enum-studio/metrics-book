@@ -4,6 +4,7 @@ serving settings, and a postgres project moves to duckdb. What is lost comes
 first in the report, and SQL that only Postgres reads is listed, not guessed."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -14,14 +15,20 @@ from upgrade_support import CORE, commit, snapshot
 
 from metrics_book.cli import app
 from metrics_book.commands import upgrade
-from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.output.refusal import RefusalError
+from metrics_book.project import ProjectError, load_project, parse_yaml
+from metrics_book.secrets.manifest import CORE_MANIFEST, read_entries
+from metrics_book.secrets.stored import check_stored_names
 from metrics_book.upgrade.format_5 import (
     CLOUD_LEFT,
     CLOUD_NOT_READY,
     DELIVERY,
+    GONE_SECRETS,
     OLD_DATABASE,
     OVERLAY,
     ROWS_LOST,
+    SECRETS_IN_INFISICAL,
+    SECRETS_LEFT,
     SQL_RULE,
     describe,
     migrate,
@@ -100,8 +107,9 @@ def test_the_gateway_overlay_goes_from_a_duckdb_project(root: Path) -> None:
         "to": "duckdb",
         "settings_removed": [],
     }
-    assert report["notices"] == []
-    assert describe(report) == [f"removed {OVERLAY}"]
+    # The two databases came with every first start, whatever the warehouse.
+    assert report["notices"] == [OLD_DATABASE]
+    assert describe(report) == [OLD_DATABASE, f"removed {OVERLAY}"]
     assert migrate(root) is None
 
 
@@ -144,9 +152,10 @@ def test_a_postgres_project_moves_to_duckdb_and_lists_what_it_cannot(
         f"{MARTS}/fct_acme__plain.sql"
     ]
     # Lost rows come before anything a person can still do.
-    assert report["notices"] == [ROWS_LOST, OLD_DATABASE, DELIVERY]
+    assert report["notices"] == [ROWS_LOST, DELIVERY, OLD_DATABASE]
+    assert report["secrets_left"] == []
     lines = describe(report)
-    assert lines[:3] == [ROWS_LOST, OLD_DATABASE, DELIVERY]
+    assert lines[:3] == [ROWS_LOST, DELIVERY, OLD_DATABASE]
     assert "set warehouse.type from postgres to duckdb" in lines
     assert "removed warehouse.settings.statement_timeout_seconds" in lines
     assert any(line.startswith(f"left for you: {file} {SQL_RULE}") for line in lines)
@@ -168,7 +177,7 @@ def test_a_cloud_project_keeps_its_type_and_loses_its_serving_settings(
         "to": "bigquery",
         "settings_removed": ["extra_outbound_hosts", "reader_service_account"],
     }
-    assert report["notices"] == [CLOUD_NOT_READY, CLOUD_LEFT]
+    assert report["notices"] == [CLOUD_NOT_READY, CLOUD_LEFT, OLD_DATABASE]
     assert report["sql_left"] == report["materializations_left"] == []
     after = yaml.safe_load((root / "stack.yml").read_text())
     settings = yaml.safe_load(before)["warehouse"]["settings"]
@@ -179,6 +188,134 @@ def test_a_cloud_project_keeps_its_type_and_loses_its_serving_settings(
         if name not in {"reader_service_account", "extra_outbound_hosts"}
     }
     assert migrate(root) is None
+
+
+def stored(root: Path, container: str, *names: str) -> str:
+    """A file as sops writes it: the names in the clear, each value encrypted."""
+    path = root / f"secrets/{container}.enc.yaml"
+    path.parent.mkdir(exist_ok=True)
+    document = {
+        **dict.fromkeys(names, "ENC[AES256_GCM,data:synthetic,type:str]"),
+        "sops": {
+            "age": [],
+            "lastmodified": "2026-12-23T00:00:00Z",
+            "mac": "ENC[AES256_GCM,data:synthetic,type:str]",
+            "unencrypted_suffix": "_unencrypted",
+            "version": "3.11.0",
+        },
+    }
+    path.write_text(yaml.safe_dump(document, sort_keys=False))
+    return path.read_text()
+
+
+def with_provider(root: Path, provider: str) -> None:
+    """Edited as text: a dump would write `checks.off` as a boolean."""
+    block = {"provider": provider}
+    if provider == "infisical":
+        block |= {
+            "project_id": "0b5e7c1a-4f2d-4e8b-9a61-3c2f8d7e6b10",
+            "environment": "prod",
+            "domain": "https://secrets.example.com",
+        }
+    stack = root / "stack.yml"
+    text, count = re.subn(
+        r"^secrets:.*\n(?:[ #].*\n)*",
+        yaml.safe_dump({"secrets": block}),
+        stack.read_text(),
+        flags=re.MULTILINE,
+    )
+    assert count == 1
+    stack.write_text(text)
+
+
+def test_each_stored_name_that_would_stop_the_build_is_listed_with_its_command(
+    root: Path,
+) -> None:
+    with_warehouse(root, POSTGRES)
+    with_provider(root, "sops")
+    before = {
+        "jobs": stored(
+            root,
+            "jobs",
+            "DATABASE_URL",
+            "WAREHOUSE_DATABASE_URL",
+            "WAREHOUSE_READER_DATABASE_URL",
+        ),
+        "serve_init": stored(root, "serve_init", "WAREHOUSE_READER_DATABASE_URL"),
+        "anfra": stored(root, "anfra", "PGPASSWORD"),
+    }
+
+    report = migrate(root)
+
+    assert report is not None
+    left = [
+        ("jobs", "WAREHOUSE_DATABASE_URL"),
+        ("jobs", "WAREHOUSE_READER_DATABASE_URL"),
+        ("serve_init", "WAREHOUSE_READER_DATABASE_URL"),
+        ("anfra", "PGPASSWORD"),
+    ]
+    assert report["secrets_left"] == [
+        {
+            "name": name,
+            "container": container,
+            "command": f"mb secrets remove {name} --container {container}",
+        }
+        for container, name in left
+    ]
+    assert report["notices"] == [ROWS_LOST, SECRETS_LEFT, DELIVERY, OLD_DATABASE]
+    lines = describe(report)
+    for container, name in left:
+        assert (
+            f"before the build: mb secrets remove {name} --container {container}"
+            in lines
+        )
+    assert "synthetic" not in json.dumps(report)
+    # It removes none itself: the old version still needs them until the switch.
+    for container, text in before.items():
+        assert (root / f"secrets/{container}.enc.yaml").read_text() == text
+    # What it lists is what mb check and mb build would refuse, and nothing else.
+    with pytest.raises(RefusalError) as refused:
+        check_stored_names(load_project(root))
+    assert {each.value for each in refused.value.refusals} == {name for _, name in left}
+
+
+def test_every_secret_name_format_5_dropped_is_known_to_the_migration() -> None:
+    declared = {
+        (container, secret.name)
+        for secret in read_entries(CORE_MANIFEST, core=True)
+        for container in secret.used_by
+    }
+    assert not declared & {
+        (container, name) for container, names in GONE_SECRETS.items() for name in names
+    }
+
+
+def test_an_infisical_project_is_told_to_clear_its_folders(root: Path) -> None:
+    with_warehouse(root, POSTGRES)
+    with_provider(root, "infisical")
+
+    report = migrate(root)
+
+    assert report is not None
+    assert report["secrets_left"] == []
+    assert report["notices"] == [
+        ROWS_LOST,
+        SECRETS_IN_INFISICAL,
+        DELIVERY,
+        OLD_DATABASE,
+    ]
+
+
+def test_a_file_sops_did_not_write_is_left_to_the_check(root: Path) -> None:
+    with_warehouse(root, POSTGRES)
+    with_provider(root, "sops")
+    (root / "secrets").mkdir(exist_ok=True)
+    (root / "secrets/jobs.enc.yaml").write_text("WAREHOUSE_DATABASE_URL: plain\n")
+
+    report = migrate(root)
+
+    assert report is not None
+    assert report["secrets_left"] == []
 
 
 @pytest.mark.parametrize("number", [1, 2, 3, 4])
@@ -271,6 +408,16 @@ def test_a_warehouse_it_cannot_edit_is_refused_not_guessed() -> None:
             "{% if target.type == 'postgres' %}\nselect 1\n{% endif %}",
             [(1, "{% if target.type == 'postgres' %}")],
         ),
+        (
+            "select\n    {{ 'now()' if target.type == 'postgres' else 'x' }} as a",
+            [(2, "{{ 'now()' if target.type == 'postgres' else 'x' }}")],
+        ),
+        (
+            '{% if\n    target.type == "postgres"\n%}select 1{% endif %}',
+            [(1, '{% if\n    target.type == "postgres"\n%}')],
+        ),
+        ("select {{ ref('a') }}.b, 'postgres' as c, {{ ref('d') }}.e from t", []),
+        ("{% if a %}select 'postgres' as b{% endif %}", []),
         ("select {{ json_value('payload', 'a') }} from t", []),
         ("select 'open", [(1, "SQL that cannot be read")]),
     ],
