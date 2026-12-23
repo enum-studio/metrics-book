@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Security**
+
+- The sign-in library `better-auth` moves from 1.7.12 to 1.7.16. It closes [GHSA-q747-mqgr-4gh7](https://github.com/advisories/GHSA-q747-mqgr-4gh7), a flaw in its phone number sign-in. Metrics Book does not use phone number sign-in, so no deployment was open to it.
 
 ## 0.5.35 (2026-12-23)
 
