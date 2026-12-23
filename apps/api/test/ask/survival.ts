@@ -84,6 +84,7 @@ function other(domain: string, things: readonly string[]) {
       metrics: made.slice(at * 6, at * 6 + 4).map(metricKey),
       splitBy: ["Team"],
       choices: [],
+      buttons: [],
       filters: [],
     })),
   );

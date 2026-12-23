@@ -34,8 +34,9 @@ const Metric = z.object({
 });
 const Field = z.object({
   hidden: z.boolean().catch(false),
-  // A tag that cannot be read leaves the field out, never in.
-  tags: z.array(z.string()).catch(["unread"]),
+  // The tags that protect a column, not the catalog's `tags` (terms, domains,
+  // templates). One that cannot be read leaves the field out, never in.
+  policy_tags: z.array(z.string()).default([]).catch(["unread"]),
 });
 
 /**
@@ -51,7 +52,7 @@ export function catalogEntries(
   for (const row of rows) {
     if (row.kind !== "dimension") continue;
     const field = row.id.slice("dimension:".length);
-    const { hidden, tags } = Field.parse(row.attrs);
+    const { hidden, policy_tags: tags } = Field.parse(row.attrs);
     fields.set(field, {
       label: row.label ?? row.name.replaceAll("_", " "),
       datasets: row.datasets,

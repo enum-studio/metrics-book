@@ -207,12 +207,12 @@ export function blockOf(
 }
 
 /**
- * The split buttons a table is not showing: all but the chosen one, or but the
- * first, which it opens on. What it shows is split by none of them.
+ * The fields of a table's split buttons that are not in view: all but the
+ * chosen one, or but the first, which it opens on, offered on the list or not.
  */
-export function unshown(block: ListBlock, choice: string | null) {
-  const shown = choice ?? block.choices[0]?.field;
-  return block.choices.filter(({ field }) => field !== shown);
+export function unshown(block: ListBlock, choice: string | null): string[] {
+  const shown = choice ?? block.buttons[0];
+  return block.buttons.filter((field) => field !== shown);
 }
 
 /** The reply as the person sees it, checked against the list it was given. */
@@ -318,13 +318,16 @@ export function resolve(
       .filter(([, metric]) => block.metrics.includes(metricKey(metric)))
       .map(([ref]) => ref);
     // Under split buttons, only the split in view splits the block.
-    const hidden = unshown(block, choice?.field ?? null);
-    const inView = block.choices.find((each) => !hidden.includes(each));
+    const hidden = new Set(unshown(block, choice?.field ?? null));
+    const inView = block.choices.find(({ field }) => !hidden.has(field));
+    const away = new Set(
+      block.choices
+        .filter(({ field }) => hidden.has(field))
+        .map(({ splitLabel }) => splitLabel),
+    );
     const splitBy = [
       ...block.splitBy.filter(
-        (label) =>
-          label === inView?.splitLabel ||
-          !hidden.some((each) => each.splitLabel === label),
+        (label) => label === inView?.splitLabel || !away.has(label),
       ),
       ...(choice ? [inView?.label ?? ""] : []),
     ];

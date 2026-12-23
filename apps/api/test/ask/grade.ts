@@ -54,9 +54,7 @@ function seen(answer: Answer) {
     const block = blocks.find(
       (each) => each.page.path === answer.page && each.place === answer.place,
     );
-    const hidden = new Set(
-      (block ? unshown(block, answer.choice) : []).map(({ field }) => field),
-    );
+    const hidden = new Set(block ? unshown(block, answer.choice) : []);
     const fields = [
       ...(shown.get(`${answer.page} ${answer.place}`) ?? []).filter(
         (field) => !hidden.has(field),

@@ -53,6 +53,8 @@ def listed_values(root: Path) -> dict[str, list[str]]:
     values["complaint_category"] = list(service.COMPLAINT_CATEGORIES)
     values["contact_channel"] = list(service.CONTACT_CHANNELS)
     values["campaign_name"] = [c.campaign_name for c in marketing.CAMPAIGNS]
+    values["first_order_main_product_category"] = list(catalog.CATEGORIES)
+    values["order_cost_type"] = ["shipping_out", "packaging", "payment_fees"]
     return values
 
 

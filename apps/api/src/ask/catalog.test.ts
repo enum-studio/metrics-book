@@ -35,8 +35,12 @@ const rows = [
     name: "helper",
     attrs: { hidden: true },
   }),
-  dimension("orders.country", { tags: [], hidden: false }),
-  dimension("orders.email", { tags: ["personal"], hidden: false }),
+  // Ordinary catalog tags, which protect nothing.
+  dimension("orders.country", {
+    tags: ["term", "template:ecommerce@1"],
+    hidden: false,
+  }),
+  dimension("orders.email", { policy_tags: ["pii"], hidden: false }),
 ];
 
 describe("catalogEntries", () => {
@@ -57,9 +61,12 @@ describe("catalogEntries", () => {
     ]);
   });
 
-  it("leaves a field out when its tags cannot be read", () => {
+  it("leaves a field out when its policy tags cannot be read", () => {
     const { metrics } = catalogEntries(
-      [rows[0] as CatalogRow, dimension("orders.country", {})],
+      [
+        rows[0] as CatalogRow,
+        dimension("orders.country", { policy_tags: "pii" }),
+      ],
       new Set(["sales"]),
     );
     expect(metrics[0]?.splits).toEqual([]);

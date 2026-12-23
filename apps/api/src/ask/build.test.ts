@@ -38,6 +38,7 @@ const block: ListBlock = {
   metrics: ["sales.net"],
   splitBy: ["Channel"],
   choices: [],
+  buttons: [],
   filters: ["orders.country"],
 };
 const list = renderList([block], metrics);
@@ -303,6 +304,7 @@ describe("resolve, a block a page has", () => {
           ...block,
           filters: [],
           splitBy: ["Channel", "Country"],
+          buttons: ["orders.channel", "orders.country"],
           choices: [
             {
               label: "Channel",
@@ -328,6 +330,30 @@ describe("resolve, a block a page has", () => {
     expect(at(null)).toEqual([{ code: "not_narrowed", typed: "Denmark" }]);
     expect(at("c1")).toEqual([{ code: "not_narrowed", typed: "Denmark" }]);
     expect(at("c2")).toEqual([]);
+  });
+
+  it("opens on the first button even where the list does not offer it", () => {
+    const unlisted = renderList(
+      [
+        {
+          ...block,
+          filters: [],
+          splitBy: ["Country"],
+          choices: [
+            { label: "Market", field: "orders.country", splitLabel: "Country" },
+          ],
+          buttons: ["orders.email", "orders.country"],
+        },
+      ],
+      metrics,
+    );
+    const got = resolve(
+      shown({ values: [{ field: "f2", typed: "Denmark" }] }),
+      unlisted,
+      "sales in Denmark",
+      project,
+    );
+    expect(got.gaps).toEqual([{ code: "not_narrowed", typed: "Denmark" }]);
   });
 
   it("says when it could not narrow to a value", () => {

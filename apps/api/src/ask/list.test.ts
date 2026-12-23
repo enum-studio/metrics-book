@@ -87,6 +87,7 @@ const block: ListBlock = {
   choices: [
     { label: "Channel", field: "sales.channel", splitLabel: "Channel" },
   ],
+  buttons: [],
   filters: [],
 };
 

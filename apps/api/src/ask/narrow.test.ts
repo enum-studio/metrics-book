@@ -26,6 +26,7 @@ const block = (name: string, key: string): ListBlock => ({
   metrics: [key],
   splitBy: [],
   choices: [],
+  buttons: [],
   filters: [],
 });
 const metrics = [

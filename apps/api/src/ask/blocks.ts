@@ -53,6 +53,7 @@ export function listBlocks(
           ? []
           : [{ label: button ?? label ?? held, field: rows, splitLabel: held }];
       }),
+      buttons: splits.map(({ rows }) => rows),
       filters: filters.get(page.path) ?? [],
     };
   });

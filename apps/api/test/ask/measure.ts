@@ -141,9 +141,7 @@ function seen(answer: Answer) {
   const block = blocks.find(
     (each) => each.page.path === answer.page && each.place === answer.place,
   );
-  const hidden = new Set(
-    (block ? unshown(block, answer.choice) : []).map(({ field }) => field),
-  );
+  const hidden = new Set(block ? unshown(block, answer.choice) : []);
   const [section = 0, at = 0] = answer.place.split(".").map(Number);
   return {
     ...shared,
@@ -163,7 +161,8 @@ function seen(answer: Answer) {
 
 // A run that stopped goes on where it was: what is written is not asked again.
 // A call that got no answer is set aside and asked once more. Both count
-// against the budget, and a call with no status may have been charged.
+// against the budget, and a call with no status may have been charged. So may
+// one that a killed run never wrote down: each call is noted before it starts.
 type Kept = {
   commit: string;
   run: number;
@@ -201,6 +200,11 @@ if (unanswered.length > 0) {
     lines(kept.filter((row) => row.why !== "unavailable")),
   );
 }
+const started = join(out, "started.jsonl");
+const unwritten = Math.max(
+  0,
+  read(started).length - read(results).length - read(failed).length,
+);
 const done = new Set(
   read(results).map((row) => `${String(row.run)} ${row.id}`),
 );
@@ -212,7 +216,7 @@ let spent = [...read(results), ...read(failed)].reduce(
         ? ONE_MOST
         : 0
       : Math.round(row.usd * 1_000_000)),
-  0,
+  unwritten * ONE_MOST,
 );
 let skipped = 0;
 
@@ -223,7 +227,8 @@ async function one(run: number, question: (typeof questions)[number]) {
     return;
   }
   spent += ONE_MOST;
-  const started = performance.now();
+  appendFileSync(started, `${JSON.stringify({ run, id: question.id })}\n`);
+  const from = performance.now();
   const got = await provider.ask({
     instructions: INSTRUCTIONS,
     list: list.text,
@@ -231,7 +236,7 @@ async function one(run: number, question: (typeof questions)[number]) {
     schema: REPLY_SCHEMA,
     maxOutputTokens: 2000,
   });
-  const ms = Math.round(performance.now() - started);
+  const ms = Math.round(performance.now() - from);
   // A refused call costs nothing. One that just stopped keeps what was held.
   if (got.usage) spent += cost(got.usage) - ONE_MOST;
   else if ("why" in got && got.status !== undefined) spent -= ONE_MOST;
