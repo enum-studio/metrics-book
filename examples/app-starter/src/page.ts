@@ -20,7 +20,10 @@ mb.on("theme", showTheme);
 // A role can be given or taken while the page is open.
 mb.on("permissions", () => void load());
 
-again.addEventListener("click", () => void load());
+again.addEventListener("click", () => {
+  status.textContent = "Reading the orders.";
+  void load();
+});
 
 const NO_ANSWER = "The orders are not answering. Try again.";
 

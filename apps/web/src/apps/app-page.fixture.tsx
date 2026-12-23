@@ -9,7 +9,7 @@ import { treeQuery } from "../api/catalog";
 import { ownHomeQuery } from "../api/curation";
 import { shellQuery, type Shell } from "../pages/data";
 import { routeTree } from "../router";
-import { brandQuery } from "../shell/brand";
+import { applyBrand, brandQuery } from "../shell/brand";
 import { sampleBrand } from "../shell/sample-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
@@ -18,7 +18,8 @@ import "../styles.css";
 /*
  * An app's screen drawn by the app's own router, with the frame, the bridge and
  * the reload of the real one. `?origin=` is where the app runs and `?at=` its
- * path. app-page-browser.test.ts serves it.
+ * path. `?inset=normal` stands the page in its sheet, where the sample look has
+ * none. app-page-browser.test.ts serves it.
  */
 const ASKED = new URLSearchParams(location.search);
 const AT = ASKED.get("at") ?? "/orders";
@@ -74,7 +75,12 @@ const client = new QueryClient({
   },
 });
 client.setQueryData(shellQuery.queryKey, SHELL);
-client.setQueryData(brandQuery.queryKey, sampleBrand());
+const brand = sampleBrand();
+if (ASKED.get("inset") === "normal") {
+  brand.components.page.inset = "normal";
+  applyBrand(brand);
+}
+client.setQueryData(brandQuery.queryKey, brand);
 client.setQueryData(meQuery.queryKey, {
   kind: "person",
   id: "viewer",

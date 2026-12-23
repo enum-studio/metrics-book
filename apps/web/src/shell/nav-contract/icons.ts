@@ -43,7 +43,7 @@ export const RESOURCE_ICONS = {
   "/catalog/models": "file-code-corner",
   "/catalog/data-sources": "database",
   "/catalog/reverse-etl": "send",
-  "/catalog/terms": "book-marked",
+  "/catalog/terms": "book-bookmark",
   "/catalog/policy-tags": "tags",
 } satisfies Record<ResourceSection["to"], string>;
 

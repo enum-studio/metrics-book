@@ -144,7 +144,8 @@ STACK = "https://metrics.example.com"  # your Metrics Book
 APP = "https://purchasing.example.com"  # `origin` in apps/purchasing.yml
 
 # Keeps the public keys for ten minutes. A token that names an unknown key makes
-# it read them again, at most every 30 seconds.
+# it read them again, at most every 30 seconds. While they cannot be read, each
+# request tries once: limit how many requests your server takes at a time.
 KEYS = jwt.PyJWKClient(f"{STACK}/api/auth/jwks", lifespan=600, timeout=5)
 CLAIMS = ["iss", "aud", "contract", "use", "sub", "email", "name"]
 CLAIMS += ["permissions", "attributes", "visit", "iat", "exp", "jti"]
@@ -268,7 +269,7 @@ Then open `http://localhost:8787`, sign in and choose the app in the sidebar.
 
 Link `/brand/palette.css` and `/brand/look.css` from your Metrics Book, and use their `--mb-` names, as the starter's `style.css` does. Set `data-theme` on the page's root element to the theme you are told, and the class `dark` when it is dark. When the project changes its colours, the app follows. Its fonts load too: Metrics Book serves them to the origins of declared apps.
 
-The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 860 pixels in the starter, and a card for each row below it.
+The frame is as wide as the space beside the sidebar, about 1010 pixels in a window of 1280. A width in the app's CSS is the frame's and never the window's. Show rows from the width at which they fit, 920 pixels in the starter, and a card for each row below it.
 
 ## Give a staging stack its own app
 

@@ -131,7 +131,7 @@ Three more things the app needs:
 - `/.well-known/metrics-book.json`, public: `contract`, the `permissions`,
   `operations` and `feeds` its code knows, and `protected`, one GET address that
   needs a token.
-- A card for each row where a row does not fit, below about 860 pixels. A CSS width is
+- A card for each row where a row does not fit, below about 920 pixels. A CSS width is
   the frame's and not the window's: beside the sidebar, 1280 leaves about 1010.
   `/brand/palette.css` and `/brand/look.css` of Metrics Book hold the project's look, as
   `--mb-` names, and declared apps may load its fonts.

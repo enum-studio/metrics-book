@@ -203,6 +203,27 @@ it("asks once in five seconds while the keys cannot be read, and lets nobody in"
   expect(asked).toBe(2);
 });
 
+it("does not wait longer because someone was refused just as the wait ended", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const good = file.vectors[0]?.parts.join(".") ?? "";
+  // The wait ends at every possible moment of a refusal that is under way.
+  for (let turns = 0; turns < 40; turns += 1) {
+    vi.advanceTimersByTime(60_000);
+    const { person } = check();
+    answer = { status: 500, body: "{}" };
+    await refusal(person(carrying(good)));
+    vi.advanceTimersByTime(4_999);
+    const late = person(carrying(good)).catch(() => undefined);
+    for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+    answer = { status: 200, body: JSON.stringify(KEYS) };
+    vi.advanceTimersByTime(1);
+    await late;
+    await expect(person(carrying(good))).resolves.toMatchObject({
+      id: "person-1",
+    });
+  }
+});
+
 it("still lets in who it knows the key of while a new read fails", async () => {
   vi.useFakeTimers({ toFake: ["Date", "performance"], now: Date.now() });
   vi.advanceTimersByTime(60_000);

@@ -9,7 +9,7 @@ from metrics_book.commands import project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError
 from metrics_book.output.result import Result, emit, refusing
-from metrics_book.project import ProjectError, load_project
+from metrics_book.project import ProjectError, find_root
 from metrics_book.project.connection_tests import run_connection_tests
 from metrics_book.remote.client import execute_read, remote_client
 from metrics_book.remote.connections_display import connections_text
@@ -70,7 +70,7 @@ def test_connection(
     connections.auth_incomplete, connections.token_url_unsafe.
     """
     try:
-        tests = run_connection_tests(load_project(project).root, name)
+        tests = run_connection_tests(find_root(project), name)
     except ProjectError as error:
         raise project_unusable(error) from error
     result = Result(

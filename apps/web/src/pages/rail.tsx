@@ -29,6 +29,7 @@ import { noEntity } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import {
   Link,
+  useLinkProps,
   useLocation,
   useNavigate,
   useParams,
@@ -117,19 +118,20 @@ function AppRow({
   compact: boolean;
 }) {
   const Icon = appIcon(entry);
+  const link = useLinkProps({
+    to: "/apps/$app/$",
+    params: { app: entry.app, _splat: entry.path.slice(1) },
+    // Hovering a page reads it ahead; nothing of an app is asked before it opens.
+    preload: false,
+    title: compact ? entry.label : undefined,
+    className: `${NAV_ROW} flex-1 ${compact ? "justify-center" : "nav-item"}`,
+    activeProps: {},
+  });
   return (
     <li className="flex items-center">
-      <Link
-        to="/apps/$app/$"
-        params={{ app: entry.app, _splat: entry.path.slice(1) }}
-        // Hovering a page reads it ahead; nothing of an app is asked before it opens.
-        preload={false}
-        title={compact ? entry.label : undefined}
-        className={`${NAV_ROW} flex-1 ${compact ? "justify-center" : "nav-item"}`}
-        aria-current={current ? "page" : undefined}
-        activeOptions={{ exact: true }}
-        activeProps={{}}
-      >
+      {/* A Link marks every row that leads to the address. Two may lead to one
+          screen, and only the caller knows which of them is the open one. */}
+      <a {...link} aria-current={current ? "page" : undefined}>
         <Icon
           size={16}
           strokeWidth={1.75}
@@ -139,7 +141,7 @@ function AppRow({
         <span className={compact ? "sr-only" : "min-w-0 flex-1 truncate"}>
           {entry.label}
         </span>
-      </Link>
+      </a>
     </li>
   );
 }
