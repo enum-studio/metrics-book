@@ -68,6 +68,7 @@ function apiProcess(
     datasets?: string[];
     /** Each dataset's own compile digest, as the catalog gives it. */
     own?: Record<string, string>;
+    textField?: (field: string) => boolean;
     admission?: {
       slots: number;
       state: () => { freeUnits: number; waiting: number };
@@ -105,6 +106,7 @@ function apiProcess(
       ...(options.own && {
         datasetDigest: (dataset: string) => options.own?.[dataset],
       }),
+      ...(options.textField && { textField: options.textField }),
     },
     logger,
     maskingKey: MASKING_KEY,
@@ -598,6 +600,30 @@ describe("compiled SQL shared across api processes", () => {
         failed: true,
       },
     ]);
+  });
+
+  it("keeps a page's filter with one value under the condition its reader sends", async () => {
+    const field = "orders.country";
+    const input = {
+      filters: [{ field, operator: "is", values: ["DK"] }],
+      conditions: [],
+      sorts: [],
+      dateDrills: [],
+    };
+    const api = apiProcess({ textField: (each) => each === field });
+    const report = await api.store.compilePlanned([
+      { dataset: "ecommerce_sales", aql: SALES, input },
+    ]);
+    expect(report).toMatchObject({ asked: 1, kept: 1 });
+    const under = (sent: typeof input | object) =>
+      api.sql(
+        compiledSqlKey({ ...compile(SALES), input: { ...input, ...sent } }),
+        false,
+      );
+    expect(
+      await under({ filters: [], conditions: [{ expr: `${field} == 'DK'` }] }),
+    ).toBe(`select /* ${SALES} */ 1`);
+    expect(await under(input)).toBeUndefined();
   });
 
   it("compiles before midnight the pages' reads as the next day plans them, so the day's first reader in this process or another compiles nothing", async () => {

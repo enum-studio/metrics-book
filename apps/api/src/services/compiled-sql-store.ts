@@ -4,6 +4,7 @@ import type pg from "pg";
 import type { Logger } from "../log.js";
 import { ANFRA_AML_ENGINE } from "../semantic/anfra-aml-engine.js";
 import type { SemanticEngine } from "../semantic/engine.js";
+import { withOneValueConditions } from "../semantic/one-value-filter.js";
 import { passthroughOffList } from "../semantic/passthrough.js";
 import { COLUMNS_VERSION, parseCompiledColumns } from "../semantic/parse.js";
 import { queryTransforms } from "../semantic/query-input.js";
@@ -815,7 +816,7 @@ export function sharedCompiledSql(options: {
       ]);
   };
   const planned = (requests: readonly AheadRequest[]) =>
-    admittedAll(requests).map((request) => ({
+    admittedAll(requests, catalog).map((request) => ({
       ...request,
       usedAt: plannedUsedAt(now()),
     }));
@@ -949,12 +950,25 @@ function admittedRequest(row: {
   return { dataset: row.dataset, aql: row.aql, input };
 }
 
-/** Each request admittedRequest admits, once, in the order given. */
-function admittedAll(requests: readonly AheadRequest[]): AheadRequest[] {
+/**
+ * Each planned request admittedRequest admits, once, in the order given, with
+ * the input as query.ts sends it: its reader looks the SQL up under that.
+ */
+function admittedAll(
+  requests: readonly AheadRequest[],
+  catalog: { textField?(field: string): boolean },
+): AheadRequest[] {
   const seen = new Set<string>();
   return requests.flatMap((request) => {
-    const admitted = admittedRequest(request);
-    if (admitted === undefined) return [];
+    const asked = admittedRequest(request);
+    if (asked === undefined) return [];
+    const admitted = {
+      ...asked,
+      input: withOneValueConditions(
+        asked.input,
+        (field) => catalog.textField?.(field) === true,
+      ),
+    };
     const at = JSON.stringify([
       admitted.dataset,
       admitted.aql,
@@ -1232,7 +1246,7 @@ async function warmCompiledSql(
         const begun = now();
         let failed = false;
         try {
-          const planned = admittedAll(await pages.requests()).map(
+          const planned = admittedAll(await pages.requests(), catalog).map(
             (request) => ({ ...request, usedAt: plannedUsedAt(begun) }),
           );
           report.planned = planned.length;
