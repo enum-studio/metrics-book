@@ -7,6 +7,7 @@ from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.remote import JsonObject
 from metrics_book.remote.client import remote_client
+from metrics_book.remote.display import cell, folded, literal, quoted_block
 from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
 from metrics_book.remote.people_content import (
     body_text,
@@ -87,20 +88,26 @@ def _question_text(question: object) -> str:
     if not isinstance(question, dict):
         return ""
     place = question.get("resource")
+    body = question.get("body")
+    reason = question.get("routing_reason")
+    # The command's own words come first on a line and typed text after them,
+    # quoted, so an answer cannot pass for a verified one.
     lines = [
-        f"{question.get('title')}  [{question.get('status')}]",
+        folded(f"[{question.get('status')}] {cell(question.get('title'))}"),
         f"on {place.get('kind')}:{place.get('key')}" if isinstance(place, dict) else "",
-        str(question.get("routing_reason") or ""),
+        folded(cell(reason)) if reason else "",
         "",
-        str(question.get("body") or "(no details)"),
+        quoted_block(str(body)) if body else "(no details)",
     ]
     for each in question.get("answers", []):
         if isinstance(each, dict):
             mark = "VERIFIED " if each.get("verified") else ""
             lines += [
                 "",
-                f"{mark}{each.get('author')} ({each.get('id')})",
-                each["body"],
+                folded(
+                    f"{mark}answer {each.get('id')} by {literal(each.get('author'))}"
+                ),
+                quoted_block(str(each["body"])),
             ]
     return "\n".join(lines)
 
@@ -406,8 +413,12 @@ def answers(
     )
     text = (
         "\n\n".join(
-            f"{each['question']}\n{each['answer']}\n"
-            f"answered by {each['answered_by']}, verified by {each['verified_by']}"
+            f"{folded(cell(each['question']), first='Question: ')}\n"
+            f"{quoted_block(str(each['answer']))}\n"
+            + folded(
+                f"answered by {literal(each['answered_by'])}, "
+                f"verified by {literal(each['verified_by'])}"
+            )
             for each in found
             if isinstance(each, dict)
         )
