@@ -385,6 +385,8 @@ class SecretSpec:
     show_hint: bool = True
     # `hint: last4`: the container's report may hold the last four characters.
     last4: bool = False
+    # Settings, not secrets: the runner redacts any other value of this name.
+    plain_values: tuple[str, ...] = ()
     # What a core secret is for; empty for a project's own.
     area: str = ""
 
@@ -642,6 +644,7 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
             generate=entry.get("generate", 0),
             show_hint=entry.get("hint") != "none",
             last4=entry.get("hint") == "last4",
+            plain_values=tuple(entry.get("plain_values", ())),
             area=entry.get("area", ""),
         )
         for entry in document
@@ -664,6 +667,26 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
                 name=secret.name,
                 field="hint",
                 suggestion="Remove hint: last4 from this entry.",
+            )
+        if secret.plain_values:
+            if not secret.name.startswith("SOURCES__"):
+                rule = "plain_values is for a SOURCES__ name, a pipeline's own setting"
+            elif secret.last4 or not secret.show_hint:
+                rule = "hint is for a secret, and plain_values says this is a setting"
+            elif secret.generate:
+                rule = (
+                    "generate is for a secret, and plain_values says this is a setting"
+                )
+            else:
+                continue
+            raise ManifestNameError(
+                path,
+                number,
+                rule,
+                name=secret.name,
+                field="plain_values",
+                suggestion="Remove plain_values from an entry that holds a secret; "
+                "on a setting, keep plain_values and remove hint and generate.",
             )
     names = [secret.name for secret in secrets]
     duplicates = sorted({name for name in names if names.count(name) > 1})

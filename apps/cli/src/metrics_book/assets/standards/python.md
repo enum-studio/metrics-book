@@ -76,7 +76,8 @@ template's sample data, and every project's `pipelines/` and `jobs/`.
   and the command to run next) and exits non-zero. A bug shows its
   traceback.
 - A secret value never appears in an exception, a log line or a run's
-  `log_tail`. The runner redacts every value named in `secrets.yml`.
+  `log_tail`. The runner redacts every value named in `secrets.yml`, except one
+  its entry lists under `plain_values`.
 
 ```python
 # Wrong: a bad cron line becomes no schedule, and the job never runs.

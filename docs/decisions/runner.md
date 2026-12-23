@@ -440,9 +440,12 @@ normalize workers or load workers can push the container past its memory.
 
 The step's environment stays an allowlist. The load child sets the dlt
 settings itself, before dlt reads its configuration, so a project's files
-reach no other dlt setting. The host's `SOURCES__<PACKAGE>__*` variables
-still reach the package's child, as before, and dlt reads its per-source
-sections from them; they are the operator's, set outside the project.
+reach no other dlt setting. A `SOURCES__<PACKAGE>__*` variable
+reaches the package's child only when `secrets.yml` declares its name with
+`used_by: [jobs]`, and dlt reads its per-source sections from those. The build
+lane drops an undeclared one (`lane_environment.py`), so a setting is declared
+too, and lists its values under `plain_values` ([secrets.md](secrets.md)). Its
+value is the operator's, set outside the project.
 
 Not done: `stop_grace_period`. dlt drains a load on SIGTERM, but the worker
 stops its children itself when it is stopped and records the run, and the
