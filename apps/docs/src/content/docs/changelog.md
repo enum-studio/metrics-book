@@ -30,6 +30,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
   and category. It used to be an empty panel over the whole height of the map.
 - A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column a `pivot` shows, which is at most 30. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds. The Total of a part reads "Total, all months" or "Total, all columns". A `table` too wide for a PDF is drawn smaller, so no column runs off the paper.
 - A table too wide for its slide no longer has every heading twice in a PowerPoint.
+- A stored compile that was refused and then compiled again keeps its new row. The delete of the refused
+  row could land late and take the new one with it, which cost one more compile.
 
 ## 0.5.37 (2026-12-23)
 

@@ -139,9 +139,14 @@ type MacFields = {
   columns: string | null;
   sql: string;
 };
-type StoredRow = MacFields & { mac: string | null };
+type StoredRow = MacFields & {
+  mac: string | null;
+  /** The row version that was read: Postgres' xmin, which every write changes. */
+  version: string;
+};
 const ROW_FIELDS = `key, compiler, dataset, aql, input, semantic_source_digest,
   utc_day::text as utc_day, data_source, columns, sql, mac`;
+const ROW_READ = `${ROW_FIELDS}, xmin::text as version`;
 
 /**
  * The key a row's MAC is made under: expanded from the masking key by HKDF
@@ -378,14 +383,14 @@ export function sharedCompiledSql(options: {
       code: sqlState(error),
     });
   };
-  const deleteRow = (row: {
-    key: string;
-    compiler: string;
-    mac: string | null;
-  }) =>
+  // Nobody waits for this delete, so it can land after the row was compiled
+  // and written again, under the same MAC. It takes only the version refused.
+  const deleteRow = (row: StoredRow) =>
     pool.query(
-      "delete from compiled_sql where key = $1 and compiler = $2 and mac is not distinct from $3",
-      [row.key, row.compiler, row.mac],
+      `delete from compiled_sql
+        where key = $1 and compiler = $2 and xmin::text = $3
+          and mac is not distinct from $4`,
+      [row.key, row.compiler, row.version, row.mac],
     );
   /**
    * A row as memory may hold it, or undefined: a wrong or missing MAC, SQL
@@ -514,7 +519,7 @@ export function sharedCompiledSql(options: {
       if (stamp === null) return undefined;
       try {
         const { rows } = await pool.query<StoredRow & { touch: boolean }>(
-          `select ${ROW_FIELDS},
+          `select ${ROW_READ},
                   used_at < clock_timestamp() - make_interval(secs => $3) as touch
              from compiled_sql where key = $1 and compiler = $2`,
           [key, stamp, TOUCH_MS / 1000],
@@ -725,7 +730,7 @@ export function sharedCompiledSql(options: {
     const stamp = await compiler();
     if (stamp === null) return undefined;
     const { rows } = await pool.query<StoredRow>(
-      `select ${ROW_FIELDS} from compiled_sql where key = $1 and compiler = $2`,
+      `select ${ROW_READ} from compiled_sql where key = $1 and compiler = $2`,
       [key, stamp],
     );
     const held = rows[0] && trusted(rows[0], at);
@@ -1097,8 +1102,8 @@ async function warmCompiledSql(
     // Bounded in bytes as well as rows: Postgres holds up to 256 KiB a row.
     // A row without a MAC is left out here and compiled again below.
     const kept = await pool.query<StoredRow>(
-      `select ${ROW_FIELDS} from (
-         select compiled_sql.*,
+      `select ${ROW_FIELDS}, version from (
+         select compiled_sql.*, compiled_sql.xmin::text as version,
                 sum(octet_length(sql)) over (order by used_at desc, key) as bytes
            from compiled_sql
           where mac is not null
