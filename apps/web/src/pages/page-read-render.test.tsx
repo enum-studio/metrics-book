@@ -1022,6 +1022,7 @@ it.each([
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     const page: Page = {
       ...PAGE,
+      days: OVER,
       exports: ["present"],
       metric_descriptors: {
         viewer: "person:viewer",
