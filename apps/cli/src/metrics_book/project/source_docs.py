@@ -17,7 +17,8 @@ from metrics_book.project.syncs import safe_input
 from metrics_book.text import UNSTORABLE, cut
 
 FILE = "catalog.json"
-KEYS = ("owner", "description", "grains", "labels")
+KEYS = ("name", "owner", "description", "grains", "labels")
+NAME_MAX = 60
 OWNER_MAX = 256
 DESCRIPTION_MAX = 4000
 GRAIN_MAX = 4000
@@ -139,6 +140,7 @@ def source_doc_problems(doc: object) -> list[SourceDocProblem]:
         for key in doc
         if key not in KEYS
     ]
+    found.extend(replace(it, key="name") for it in _name(doc.get("name")))
     for key, limit in (("owner", OWNER_MAX), ("description", DESCRIPTION_MAX)):
         if doc.get(key) is not None:
             found.extend(replace(it, key=key) for it in _text(key, doc[key], limit))
@@ -161,6 +163,47 @@ def source_doc_problems(doc: object) -> list[SourceDocProblem]:
             )
     found.extend(replace(it, key="labels") for it in _labels(doc.get("labels", [])))
     return found
+
+
+def name_key(name: str) -> str:
+    """What two names have in common when a reader cannot tell them apart."""
+    return " ".join(name.split()).casefold()
+
+
+def name_taken(name: str, other: str) -> SourceDocProblem:
+    """The problem of a name another package, `other`, already has."""
+    return SourceDocProblem(
+        "name",
+        name,
+        f"is the name of one source; {relative(other)} has it too",
+        "Give each source a name of its own.",
+        "name",
+    )
+
+
+def _name(name: object) -> list[SourceDocProblem]:
+    """A name is refused, not shortened: half a name says something else."""
+    if name is None:
+        return []
+    if isinstance(name, str) and len(name) > NAME_MAX:
+        return [
+            SourceDocProblem(
+                "name",
+                len(name),
+                f"is at most {NAME_MAX} characters",
+                f"Shorten `name` by {len(name) - NAME_MAX} characters.",
+            )
+        ]
+    if isinstance(name, str) and (not name.strip() or not name.isprintable()):
+        return [
+            SourceDocProblem(
+                "name",
+                _shown(name) if name.strip() else "empty",
+                "is one line of visible text",
+                "Write what a reader calls the source, or remove `name`.",
+            )
+        ]
+    return _text("name", name, NAME_MAX)
 
 
 def _shown(text: str) -> str:

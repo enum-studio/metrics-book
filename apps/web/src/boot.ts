@@ -25,7 +25,9 @@
  * `early-read.test.ts` holds them equal, and `boot-code.test.ts` its copy
  * of the renderers' names.
  */
-const EARLY_READS_KEY = "mb-early-reads";
+const EARLY_READS_KEY = "mb-page-reads";
+// Where records were before, with the shared filters' text and whose they were.
+const EARLIER_READS_KEY = "mb-early-reads";
 const SHARED_FILTERS_KEY = "mb-shared-filters";
 const SHARED_CLEARED_KEY = "mb-shared-cleared";
 const KEPT_KEY = "mb-kept-answers";
@@ -48,6 +50,16 @@ const sharedText = () => {
       ? sessionStorage.getItem(SHARED_FILTERS_KEY)
       : null;
   return (own ?? localStorage.getItem(SHARED_FILTERS_KEY)) || null;
+};
+
+/** The digest a record holds of those filters (`sharedNow`, pages/early-read.ts). */
+const sharedNow = () => {
+  const text = sharedText();
+  if (text === null) return null;
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < text.length; at++)
+    hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193);
+  return hash >>> 0;
 };
 
 /** The page the address names, or undefined where no read URL can. */
@@ -109,7 +121,7 @@ function replay(path: string): boolean {
     typeof body !== "string" ||
     typeof at !== "number" ||
     Date.now() - at > EARLY_READ_FOR_MS ||
-    shared !== sharedText()
+    shared !== sharedNow()
   )
     return false;
   // A kept answer is drawn without a read, or asked again once it is checked.
@@ -289,6 +301,13 @@ function start() {
     preload(code?.page);
     renderers();
   }
+}
+
+try {
+  // On every screen of the app, so they go whether or not this visit records a read.
+  localStorage.removeItem(EARLIER_READS_KEY);
+} catch {
+  // Storage blocked: nothing was recorded.
 }
 
 try {

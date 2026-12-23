@@ -28,6 +28,7 @@ export function StackedBars({
     const option: ChartOption = {
       animation: false,
       color: [...theme.categorical],
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- its successor measures the labels another way and moves the plot
       grid: { left: 8, right: 8, top: 12, bottom: 8, containLabel: true },
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
       xAxis: { type: "category", data: [...categories] },

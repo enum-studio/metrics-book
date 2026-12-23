@@ -69,10 +69,9 @@ def _node(document: yaml.Node | None, section: str) -> yaml.Node | None:
 def _add_empty_list(text: str, section: str) -> str:
     """Give an existing mapping such as `guides: {hide: [...]}` its empty list."""
     top, key = PATHS[section]
-    parent = next(
-        (value for k, value in (yaml.compose(text).value) if k.value == top),
-        None,
-    )
+    root = yaml.compose(text)
+    entries = root.value if isinstance(root, yaml.MappingNode) else []
+    parent = next((value for k, value in entries if k.value == top), None)
     if not isinstance(parent, yaml.MappingNode):
         raise TemplateError(f"shell.yml: {top} must list {key}: []")
     if parent.flow_style:

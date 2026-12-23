@@ -14,7 +14,7 @@ Tests get projects, images, wheels, Postgres, Cerbos and anfra from `apps/api/te
 - Node 24 (`.node-version`), pnpm 11 workspaces, ES modules only.
 - A dependency is pinned exactly in the `package.json` of the app that uses
   it, and `pnpm-lock.yaml` is committed in the same change.
-- `prettier@3.9.10` formats; eslint 9 with typescript-eslint's strict
+- `prettier@3.10.3` formats; eslint 9 with typescript-eslint's strict
   type-checked rules lints; `tsc --noEmit` checks types; vitest 5 runs
   tests, Playwright the UI flows. `mb fmt` and `mb check` run them for you.
 

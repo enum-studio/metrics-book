@@ -62,7 +62,7 @@ const resourceInput = z
   })
   .refine(validQualityKey, {
     path: ["key"],
-    message: "Use the resource's catalog name.",
+    error: "Use the resource's catalog name.",
   });
 
 /** The quality score: thin adapters over services/quality.ts, each checking its own credential. */

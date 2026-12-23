@@ -305,7 +305,8 @@ def main(
         node_cores: int | str = "not_applicable"
 
         def docker(*parts: str) -> str:
-            return run(["docker", *parts])
+            output: str = run(["docker", *parts])
+            return output
 
         def listed(label: str) -> list[str]:
             filters = ("--all", "--quiet", "--no-trunc", "--filter", f"label={label}")

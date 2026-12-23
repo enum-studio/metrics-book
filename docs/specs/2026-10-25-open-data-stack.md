@@ -114,7 +114,7 @@ Newest set that works together on 25 October 2026:
 | Policies | `ghcr.io/cerbos/cerbos:0.58.0`, `@cerbos/http@0.30.1` | |
 | UI | `react@19.3.1`, `vite@8.3.7`, `@tanstack/react-router@1.170.46`, `@tanstack/react-query@5.104.5`, `tailwindcss@4.3.3`, `@xyflow/react@12.12.0`, Radix primitives | |
 | Docs | Astro 7, `@astrojs/starlight@0.42.7` | Starlight's peer range is `astro ^7.2.10`. |
-| CLI | `typer==0.27.3`, `httpx==0.28.1` | |
+| CLI | `typer==0.27.3`, `httpx==0.29.0` | |
 | Brand rasteriser | `resvg-py==0.5.0` | A wheel with the renderer inside for macOS arm64 and Linux x86_64 and arm64: no system library. Draws the brand icons and the preview. |
 | Brand locales | `babel==2.18.0` | The CLDR locales a brand's `locale` is checked against (`localedata.locale_identifiers`, CLDR data bundled in that release). Already in the lock through dbt-core; pinned for the CLI because `mb` imports it. Currencies are checked against the active ISO 4217 codes in `brand/check.py`. |
 | Report font: Inter | `@fontsource-variable/inter@5.2.5` | `index.css` from `cdn.jsdelivr.net/npm/`, `sha384-ZTIcl2CmY0wyM9ANOhomBco7rEUIlWztf6lGcLKCocKUrIgGCsfisuZyE+hadW8K`. `mb fmt` writes it into each report. |
@@ -123,10 +123,10 @@ Newest set that works together on 25 October 2026:
 | Report font: Public Sans | `@fontsource-variable/public-sans@5.3.0` | `sha384-RGSylBhee/Zho/Qi1WnklAKa6aPa29jB09S5dI3dgCXSgIFnqyZjypynzQJJwErW` |
 | Report font: Atkinson Hyperlegible | `@fontsource/atkinson-hyperlegible@5.3.0` | `sha384-A+n77MhaWgh9YA2DMgsXAYDBUBWJd2iJAA3Jj1QNPvQIxjBxezYlSipvXNAn3KhV` |
 | Postgres | 18 with pgvector (`pgvector/pgvector:pg18`), `psycopg==3.3.6` | One app database. |
-| VictoriaMetrics | `victoriametrics/victoria-metrics:v1.154.1@sha256:c7884f32920dd45a9d86542a717227e63af03e060e53bbf8031e6e6fd0e1e05d` | `/victoria-metrics-prod`; HTTP 200 at `8428/health`; `/bin/sh`, `/usr/bin/wget`. |
-| vmalert | `victoriametrics/vmalert:v1.154.1@sha256:aafb962b5a5713c71f0d697d629416f9cccf23aecb74f0ec5e829ddbf3f221f2` | `/vmalert-prod`; HTTP 200 at `8880/health`; `/bin/sh`, `/usr/bin/wget`. |
+| VictoriaMetrics | `victoriametrics/victoria-metrics:v1.159.0@sha256:96d3d5b7f49e031b9fab57f4972ac792486fa0efa562bcc3b3113dffb6e1ea14` | `/victoria-metrics-prod`; HTTP 200 at `8428/health`; `/bin/sh`, `/usr/bin/wget`. |
+| vmalert | `victoriametrics/vmalert:v1.159.0@sha256:def50f99c54475118ef0d03f0f06e0675fed67a90e7eb5bcf9ead2f12a0c795c` | `/vmalert-prod`; HTTP 200 at `8880/health`; `/bin/sh`, `/usr/bin/wget`. |
 | Alertmanager | `prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a` | `/bin/alertmanager`; HTTP 200 at `9093/-/healthy`; `/bin/sh`, `/bin/wget`. |
-| node_exporter | `prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0` | `/bin/node_exporter`; HTTP 200 at `9100/metrics`; `/bin/sh`, `/bin/wget`. |
+| node_exporter | `prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe` | `/bin/node_exporter`; HTTP 200 at `9100/metrics`; `/bin/sh`, `/bin/wget`. |
 | cAdvisor | `ghcr.io/google/cadvisor:v0.60.6@sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a` | Probe only; excluded from restarts_only. `/usr/bin/cadvisor`; HTTP 200 at `8080/healthz`; `/bin/sh`, `/usr/bin/wget`. |
 | postgres_exporter | `quay.io/prometheuscommunity/postgres-exporter:v0.18.0@sha256:3a9be51b73ac4f007cec8a36d824253c0607d065196072b61d8808714d7e8044` | `/bin/postgres_exporter`; HTTP 200 at `9187/metrics`; `/bin/sh`, `/bin/wget`. |
 | Gatus | `twinproduction/gatus:v5.37.0@sha256:094eb186e55235db367e90e9d56140e5897b7044c41de23cde4cc18e6da1242e` | `/gatus`; HTTP 200 at `8080/health`; scratch, no sh/wget; use VM up alert. |
