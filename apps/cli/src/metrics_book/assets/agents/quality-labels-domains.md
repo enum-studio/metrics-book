@@ -7,7 +7,9 @@ Read it before you label a resource, declare a domain, change who reads a datase
 
 Every metric, dataset, dbt model and source has a score from 0 to 100 over
 documentation, ownership, tests and freshness, and every page one for saying
-what it is for. When you maintain the project,
+what it is for. Whether a page's blocks say what they answer counts only in
+`mb check` and `mb quality --local`: the api's score and its gaps count no
+blocks. When you maintain the project,
 start from `mb quality --fixable --json`: it lists the gaps a pull request can
 close, grouped by resource and ranked by what each adds to the project score.
 Each check carries `code`, `field`, `value`, `rule`, `suggestion`, the `file`
@@ -16,6 +18,11 @@ owner in the app) or `measured` (fix the data or pipeline). `--type`, `--area`
 and `--fixable` narrow the list. `mb quality --local --json` scores the working
 tree with no sign-in, so you see your change move the score before you merge;
 tests, freshness and business owners show as not measured locally.
+Before a pull request that changes blocks' `about:`, try the questions on
+`mb dev`: `mb quality --questions --url <its address> --json`, signed in there
+as someone who sees every page. It says for each question where its own block
+came, or that it is not in the top 5: reword those, or give the blocks titles
+that tell them apart. It asks no deployed stack.
 
 Documentation follows a template per type. Without `documentation:` in
 `conventions.yml` it is the core standard of the type: metrics in
@@ -26,7 +33,9 @@ owning team, primary key and schedule are read; `mb quality --json` gives the
 for example `documentation: {metric: {sections: [{name: Accounting treatment,
 applies_to: "unit:money"}]}}`, or turn a core section off with
 `off: [Not for]`. Turning off a required section is refused with
-`conventions.required_section_off`.
+`conventions.required_section_off`. `block` is the sixth type: what a page's data
+blocks write under `about:`, where `applies_to` also takes `block:<kind>`, such
+as `block:table`. `mb conventions show --json` lists every type's sections.
 
 ### Labels
 

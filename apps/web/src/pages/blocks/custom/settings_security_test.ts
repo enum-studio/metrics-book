@@ -81,6 +81,14 @@ it("hands the script its settings from the catalog as data, and runs none of the
   expect(body.dataset.owned).toBeUndefined();
 });
 
+it("never hands a script the questions written on its block", () => {
+  const about = [[{ section: "question", text: "Why did takings fall?" }]];
+  expect(scriptInputs({ script: "split", title: "Takings", about })).toEqual({
+    script: "split",
+    title: "Takings",
+  });
+});
+
 it("refuses a dataset, page or action that only a setting names", async () => {
   const { host } = plugin({
     datasets: ["payroll"],

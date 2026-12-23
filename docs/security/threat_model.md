@@ -13389,7 +13389,14 @@ not know exists.
 - **A trimmed block goes without its title and questions.** A table that loses a
   column or a split, a map that loses its heat layer and a tile row that loses a
   limited figure or what a tile applies to are served without them, in the page
-  answer as in search.
+  answer as in search. `get_page` and the Markdown export print a block's title
+  and `about` from that cut view only (`services/page-markdown-words.ts`). Where
+  a project marks a block documentation section `required`, a reader who sees a
+  block with no words can tell that something was cut from it.
+- **A press names only what the reader is offered.** A question's `opens:`
+  names a table split. It is part of the block's words, so a trimmed block,
+  paper, a preview and a script get none. Search and the Markdown say it only
+  where the served table offers that split (`services/block-opens.ts`).
 - **What cannot be decided is left out.** When the policy tags cannot be read
   or Cerbos cannot decide them, search answers without any limited figure or the
   words of its block, logs a warning and records `figures_undecided` as the
@@ -13399,6 +13406,10 @@ not know exists.
   (`also_called`) are read only where the page may send them (`readableValueNames`).
   A metric's or field's label or alias that names something the reader may not
   see is left out, as a catalog hit leaves it out.
+- **Paper, previews and scripts get no questions.** A print and a report preview
+  are answered without any block's `about`, and a custom block's script is never
+  handed it. A print keeps the title its reader's screen has, also where the
+  export's pins cut the block further.
 - **An id opens nothing by itself.** It holds the page's path, the block's place
   in the reader's view and part of its key, and opening it reads the page under
   the page's own decision.
@@ -13894,7 +13905,10 @@ hides are left out, as the catalog lists them. A page is no catalog node: the
 request asks Cerbos to `view` every page of the page catalog with
 `pageResourcesOf`, the page and, for a sub page, its parent, and the query reads
 only the paths it allowed. Cerbos failing answers 503, and a print or preview
-session reads no page's score. An invisible resource gives the
+session reads no page's score. A page's stored score counts no blocks: the check
+of a page's blocks (`block_about`) exists only in `mb quality --local`, which
+reads the project's files, so no served score, gap, rank or total differs by
+what a page holds that its reader may not get. An invisible resource gives the
 same `node_not_found` 404 as a missing one. A resource's `rank` and `of` count
 only the resources of its type the caller sees, so a hidden resource's score
 cannot be read off them. The project score, the type scores, counts and Poor

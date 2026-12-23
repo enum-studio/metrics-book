@@ -361,7 +361,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "device_code",
         "download_query_link",
         "ops_metrics",
-        *sorted(page_operations),
+        # mb quality --questions reads a page as its reader gets it.
+        *sorted(page_operations - {"get_page"}),
         *sorted(screen_operations),
     ):
         with pytest.raises(RefusalError) as caught:

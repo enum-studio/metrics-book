@@ -183,6 +183,19 @@ describe("search finds a block of a page", () => {
     expect(await seen(pages, ["ops"])).toHaveLength(2);
   });
 
+  it("cuts a block's links as its page does, so its key is the same", async () => {
+    const statement = {
+      profit_and_loss: { dataset: "sales", link: "sales" },
+    } as CatalogPage["sections"][number]["blocks"][number];
+    const page = blockPage("close", "Close", [{ blocks: [statement] }]);
+    const kept = (await seen([page, SALES]))[0]?.block;
+    expect(kept).toEqual(statement);
+    // A page the reader may not open is named nowhere.
+    expect((await seen([page]))[0]?.block).toEqual({
+      profit_and_loss: { dataset: "sales" },
+    });
+  });
+
   it("reads nothing of how a block is drawn", () => {
     const refs = blockRefs({
       custom: {
@@ -199,5 +212,53 @@ describe("search finds a block of a page", () => {
       fields: new Set(),
       labels: new Set(),
     });
+  });
+});
+
+describe("a hit whose question needs a press", () => {
+  const ON_CATEGORY = asks("Which categories come back most?")[0] ?? [];
+  const ON_BRAND = asks("Which brands come back most?")[0] ?? [];
+  const page = blockPage("brands", "Brands", [
+    {
+      blocks: [
+        {
+          table: {
+            about: [
+              ON_CATEGORY,
+              ON_BRAND.map((entry) => ({
+                ...entry,
+                opens: { split: "returns.brand" },
+              })),
+            ],
+            rows: "returns.category",
+            dataset: "returns",
+            splits: [{ rows: "returns.category" }, { rows: "returns.brand" }],
+            columns: [metric("returns.return_rate")],
+          },
+        },
+      ],
+    },
+  ]);
+  const hit = async (query: string) =>
+    (
+      await searchBlocks(db, await seen([page]), WORDS, {
+        query,
+        limit: 5,
+        capped: false,
+        rank: (position) => 1 / position,
+      })
+    ).anchors[0];
+
+  it("carries the press of the question that was asked", async () => {
+    expect(await hit("which brands come back")).toMatchObject({
+      summary: "Which brands come back most?",
+      opens: { split: "returns.brand", key: "table.returns.category.by" },
+    });
+  });
+
+  it("carries none where the question the block opens on was asked", async () => {
+    const found = await hit("which categories come back");
+    expect(found?.summary).toBe("Which categories come back most?");
+    expect(found).not.toHaveProperty("opens");
   });
 });

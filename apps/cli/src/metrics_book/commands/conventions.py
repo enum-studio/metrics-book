@@ -48,9 +48,12 @@ def _emit(command: str, result: Result, json_output: bool) -> NoReturn:
 @app.command()
 @refusing("conventions show", CODES)
 def show(json_output: JsonOption = False) -> None:
-    """List rules, their sources, allowed values, off states and exception counts.
+    """List rules, their sources, allowed values, off states and exception counts,
+    and the documentation sections of all six types.
 
     Without conventions.yml, show the core defaults. Fixed rules include reasons.
+    Each section says whether it is the core's or the project's, where it applies,
+    whether it is asked for and whether it is required.
 
     Example: mb conventions show --json
     """
@@ -77,6 +80,9 @@ def apply(
     ] = None,
 ) -> None:
     """Validate conventions.yml, generate agent guidance and check changed rules.
+
+    The guidance holds what documentation.block in conventions.yml asks of a data
+    block, when the project sets it.
 
     Compare with HEAD, or defaults for a new file. Return changed_rules,
     now_failing per rule and reformat_needed. Respect checks.off and list disabled

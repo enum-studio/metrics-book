@@ -49,7 +49,9 @@ An optional `documentation:` key sets one template per resource type: sections
 a project adds, core sections it tightens or turns off, each a typed literal
 (`docs/specs/2026-11-30-quality-score.md`, Q2). A required section cannot be
 turned off, because `mb check` already requires it. A metric section the
-project adds is allowed in descriptions after the core optional ones.
+project adds is allowed in descriptions after the core optional ones. A data block
+on a page is a type of its own, `block`; why it asks only for the question is in
+`docs/decisions/pages.md` ("A block says what it answers, in the page file").
 
 Stops being right when projects need a section whose presence depends on more
 than one tag or on the text of another section. Then add a typed condition,

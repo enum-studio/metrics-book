@@ -1046,6 +1046,53 @@ the kind `block`, one chart or table that a page shows.
 This stops being right when a project has so many blocks that reading their
 words on each search is too slow; then they need an index of their own.
 
+## A block says what it answers, in the page file
+
+A data block takes the page's `about:` rows and the `title` that only tiles had
+(`docs/specs/2026-12-23-questions-on-blocks.md`, D1 to D3 and D10). What is
+asked of a block is the sixth documentation type, `documentation.block`.
+
+- **Only the question is asked.** `decision` and `action` are part of the
+  format, allowed and not asked. A block's rows are ways to ask one thing, so a
+  section is answered by any one of them, not by each row as on a page.
+- **Missing words warn.** Every project that exists has none, so a refusal would
+  fail each of them on upgrade, and the format keeps its version.
+- **A kind, never a drawing.** `applies_to: block:table` holds for every drawing
+  of a table.
+- **One check per page in `mb quality --local`,** the share of its blocks with
+  every asked section, weighed like one of the page's sections. A sub page is
+  scored there on its blocks also without rows of its own.
+- **The served score counts no blocks.** The api shows a page's score to everyone
+  who may open the page, and a viewer may get fewer of its blocks than the file
+  holds. A count, a gap or a smaller score would tell them of a block they may not
+  see, and so would withholding the score from them alone. `mb check` and
+  `mb quality --local` read the files, so their reader has them already.
+- **A guide is asked nothing:** no missing, title or repeated-question warning.
+
+This stops being right when projects need a different weight for blocks than
+for a page's own sections.
+
+A question may carry `opens: {split}`, the one press a table needs (T4). Only a
+split is named: a period is the reader's to pick, and no other choice of a
+block has been asked for. It lives inside `about:`, so every rule for a block's
+words covers it and a saved block keeps its key.
+
+`mb check` warns where a block's questions stayed and what it shows did not
+(T6). A block has no name, so its questions find it again in the files that
+differ from the change base. What it shows is what a saved block's key is made
+of, with a table's rows and a map's points, computed from the page file. It is a
+warning: a question can still be true after the change.
+
+`mb quality --questions` asks each question of the project's own search (T7).
+It asks only `mb dev` on this machine. A deployed stack's `search_miss` is where
+we learn what people look for in vain, which the project's own lines must not
+enter, its search limit is its readers', and the useful moment is before the pull
+request. It refuses where the sign-in is not served every question, since a block
+the reader does not get would read as one search cannot find. It is a flag, not
+part of every `mb quality`, since it makes one search per question. Its result is
+printed, never stored or served. This stops being right if a project has to test
+lines only a deployed stack can answer, such as ones that need its embeddings.
+
 ## A reader chooses a chart's step
 
 A trend opens on the step its author set, and a menu beside Chart and Table
