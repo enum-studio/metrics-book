@@ -127,7 +127,13 @@ export function ActionResult({
   );
 }
 
-const ended = (send: Send | undefined) =>
+/** What the words of a result are made from: a send's status, or its line in a list. */
+type Told = Pick<Send, "status" | "effect" | "advice"> & {
+  message?: string | null | undefined;
+};
+const told = (send: Send): Told => ({ ...send, message: send.run?.message });
+
+const ended = <T extends Pick<Send, "status">>(send: T | undefined) =>
   send !== undefined && !["pending", "sending"].includes(send.status)
     ? send
     : undefined;
@@ -138,7 +144,7 @@ const ended = (send: Send | undefined) =>
  * with no `effect` is one whose record of calls is gone.
  */
 export function sendState(
-  send: Send | undefined,
+  send: Pick<Send, "status" | "effect"> | undefined,
   unread: boolean,
 ): ResultState {
   const over = ended(send);
@@ -163,12 +169,9 @@ const LOOK_FIRST = "Look at it before you do it again.";
  * Under the heading: the handler's own message, else the api's advice. Where
  * nobody can tell what was done, the advice always stands, the message below it.
  */
-function saidOf(send: Send, state: ResultState): string[] {
-  const message = send.run?.message;
+function saidOf({ advice, message }: Told, state: ResultState): string[] {
   const said =
-    state === "unknown"
-      ? [send.advice || LOOK_FIRST, message]
-      : [message || send.advice];
+    state === "unknown" ? [advice || LOOK_FIRST, message] : [message || advice];
   return [
     ...new Set(
       said.filter(
@@ -177,6 +180,32 @@ function saidOf(send: Send, state: ResultState): string[] {
     ),
   ];
 }
+
+/** The heading of a send and the lines under it, for the panel and the page Sent. */
+export function resultWords(send: Told) {
+  const state = sendState(send, false);
+  return {
+    state,
+    title: TITLES[state],
+    said:
+      state === "waiting"
+        ? [
+            send.status === "sending"
+              ? "It is being sent."
+              : "It is waiting to be sent.",
+          ]
+        : saidOf(send, state),
+  };
+}
+
+/** The colour of a result where there is room for a dot alone. */
+export const RESULT_DOTS: Record<ResultState, string> = {
+  waiting: "bg-ink-muted",
+  done: "bg-accent",
+  failed: "bg-worse",
+  part: "bg-warning",
+  unknown: "bg-warning",
+};
 
 /** A lookup changes nothing, so only the calls that write are steps. */
 function stepsOf(send: Send): ResultStep[] {
@@ -230,14 +259,14 @@ export function ActionSendStatus({
   const said =
     state === "waiting"
       ? [
-          send.data?.status === "sending"
-            ? "It is being sent."
-            : "It is waiting to be sent.",
-          "Closing this does not stop it.",
+          ...(send.data
+            ? resultWords(told(send.data)).said
+            : ["It is waiting to be sent."]),
+          "You can close this, it carries on.",
         ]
       : over === undefined
         ? [...(send.error ? [send.error.message] : []), LOOK_FIRST]
-        : saidOf(over, state);
+        : resultWords(told(over)).said;
   return (
     <ActionResult
       state={state}

@@ -176,6 +176,20 @@ const INVENTORY: Row[] = [
   ],
   ["apps", entry("app:purchasing/orders"), supply],
   ["Goals", entry("resource:goals")],
+  [
+    "Sent, where an action of the project sends",
+    entry("resource:sent"),
+    { shell: { ...SHELL, sends: true } },
+  ],
+  [
+    "no Sent where none does",
+    field((made) => at(made, "resource:sent"), undefined),
+  ],
+  [
+    "no Sent for a visitor",
+    field((made) => at(made, "resource:sent"), undefined),
+    { shell: { ...SHELL, sends: true }, person: "anonymous" },
+  ],
   ["your space's sections", entry("space:f1")],
   ["what sits in no section", entry("core:loose")],
   ["a section inside a section", entry("space:f2")],

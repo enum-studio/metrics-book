@@ -56,6 +56,12 @@ it.each([
   expect(heading(html(send, "Stock moved"))).toBe(title);
 });
 
+it("says that a send goes on when the panel closes", () => {
+  const markup = html({ status: "sending" });
+  expect(markup).toContain("It is being sent.");
+  expect(markup).toContain("You can close this, it carries on.");
+});
+
 it("reads Done where the action has no line of its own", () => {
   const markup = html({ status: "done", effect: "all" });
   expect(heading(markup)).toBe("Done");

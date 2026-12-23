@@ -273,6 +273,11 @@ export const questionsSearch = (
   search: Input<QuestionsState>,
 ): QuestionsState => ({ tab: oneOf(QUESTION_TABS, "you")(search.tab) });
 
+/** The Sent page's tab: a person's own sends (absent), or everyone's. */
+export type SentState = { show?: "everyone" };
+export const sentSearch = (search: Input<SentState>): SentState =>
+  search.show === "everyone" ? { show: "everyone" } : {};
+
 /** The Saved page's open folder: `all` (absent), `pinned` or a folder id. */
 export type SavedPageState = { folder?: string };
 export const savedPageSearch = (

@@ -560,11 +560,26 @@ export function navObject(given: NavInput): NavObject {
     ...marked(section === "" ? "page" : undefined),
     ...counted(input.counts, "home"),
   };
+  // What the project's actions sent for this person. The api says that it has any.
+  const sent: NavEntry[] =
+    shell?.sends === true && input.person === "person" && sectionOn(ui, "pages")
+      ? [
+          {
+            id: "resource:sent",
+            kind: "resource",
+            label: WORDS.sent,
+            icon: "send",
+            href: "/sent",
+            ...marked(section === "sent" ? "page" : undefined),
+          },
+        ]
+      : [];
   const resources = shows("resources")
     ? resourcesGroup({ ...input, shell }, book, addresses)
     : undefined;
   const entries: NavEntry[] = [
     ...(sectionOn(ui, "home") && shows("home") ? [home] : []),
+    ...sent,
     ...(withGroups
       ? [
           ...(space && selected === "" ? spaceEntries(input) : []),
