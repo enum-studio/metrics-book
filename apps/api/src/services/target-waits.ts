@@ -3,7 +3,7 @@ import type { Queryable } from "./freshness.js";
 /** The runner's LAST_GOOD in jobs/records_refresh.py. */
 const LAST_GOOD = `select coalesce((select p.id from run_step p join run r on r.id = p.run_id
     where p.status = 'passed' and p.kind in ('publish', 'rollback')
-      and p.kind = 'publish' and p.name = 'publish' and r.trigger <> 'bench'
+      and r.trigger <> 'bench'
       and (select b.status = 'passed' and not b.detail ? 'selection' from run_step b
         where b.run_id = p.run_id and b.kind = 'dbt_build' and b.name = 'dbt build'
         order by b.id desc limit 1)

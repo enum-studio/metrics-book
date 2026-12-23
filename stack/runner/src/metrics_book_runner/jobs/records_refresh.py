@@ -77,11 +77,12 @@ SERVED = """
 # The publish step of the last good chain: it built the whole project, passed and
 # was served. 0 before the first. Read on its own, newest first, so that UNPROVEN
 # gets its id as a value and reads the few steps after it, however long the
-# history is.
+# history is. It names the two kinds run_step_served_idx holds, so that index
+# gives the newest first; a rollback built nothing, so it is never the answer.
 LAST_GOOD = """
   select coalesce((select p.id from run_step p join run r on r.id = p.run_id
     where p.status = 'passed' and p.kind in ('publish', 'rollback')
-      and p.kind = 'publish' and p.name = 'publish' and r.trigger <> 'bench'
+      and r.trigger <> 'bench'
       and (select b.status = 'passed' and not b.detail ? 'selection' from run_step b
         where b.run_id = p.run_id and b.kind = 'dbt_build' and b.name = 'dbt build'
         order by b.id desc limit 1)
@@ -161,6 +162,9 @@ def request_due(connection: records.Connection, git_sha: str) -> bool:
     """Asks for one run of the type whose saved records waited longest, once it
     has been quiet, and says whether it did. git_sha is the worker's code."""
     with connection.transaction():
+        # Postgres overestimates this question and would compile it, for over a
+        # second each time the worker is idle; it runs in milliseconds.
+        connection.execute("set local jit = off")
         asked = connection.execute(
             ASK,
             {
