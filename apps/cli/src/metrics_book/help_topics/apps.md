@@ -131,8 +131,8 @@ confirm: true
 - **What the app does:** check it with `operations` of `@metrics-book/app/server`, decide
   whether this person may touch this object, and handle each `id` once.
 - **What it answers:** 2xx is done and 4xx is a refusal. Anything else reads as unknown.
-- **Where it runs:** on public `https`. An app on `http://<name>.localhost` is not called, so
-  the send fails there.
+- **Where it runs:** on public `https`. A press never reaches an app on
+  `http://<name>.localhost`. Try the operation there with `mb apps try`, below.
 
 `mb help actions` says what else such an action takes.
 
@@ -434,6 +434,31 @@ has the check in Python.
   Add `--url http://purchasing.localhost:5174` for the one on this machine. A pass
   shows that the app checks the signature. The audience and the time of a well signed
   token are proven by the app's own tests on `vectors.json`.
+
+### Try an operation on your machine
+
+`mb apps try purchasing` lists the operations. This sends one, signed as an action sends it,
+to the app running on your machine:
+
+```sh
+mb apps try purchasing receive_order --object PO-1042 \
+  --app purchasing=http://purchasing.localhost:5174 --json
+```
+
+- It signs with `CONNECTION__PURCHASING__SIGNING_KEY` from the project's `.env.local`, which
+  is gitignored, and never with a deployment's. A person adds it, and starts the app with the
+  same value as `METRICS_BOOK_SIGNING_KEY`. A refusal prints the command.
+- It sends to `localhost`, `127.0.0.1`, `[::1]` or a name under `.localhost`, which is never
+  looked up, follows no redirect and uses no proxy. A deployed stack is refused.
+- The person is invented, with the id `mb-apps-try`. Add values with `--field name=value`
+  and `--attribute name=a,b`.
+- `--expect done`, the default, fails unless the app answers 2xx. `--expect refused` sends a
+  wrong key, a time outside the five minutes and another operation, each to be answered 4xx,
+  then one good send twice with the same id, to be answered 2xx and the same both times.
+- It decides nothing about who may do it: `mb actions test` does.
+
+On a development stack the jobs worker starts no sender for actions, since it has no sender
+login. A press stays unsent, and the page says to use this command.
 
 Cerbos decides with three policies: `app` (`open`), `app_permission` (`hold`) and
 `app_service` (`set_work`, `list_people`, `read`). A project from before them

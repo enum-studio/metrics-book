@@ -58,7 +58,20 @@ METRICS_BOOK_URL=http://localhost:8787 APP_ORIGIN=http://app-starter.localhost:5
 
 Open `http://localhost:8787`, sign in and choose App starter in the sidebar. The app's address on its own shows no data, since only Metrics Book can say who you are.
 
-Receiving an order does not reach your machine: Metrics Book calls an operation over `https` at a public address alone. `npm test` signs a call itself and runs the operation.
+Receiving an order from the page does not reach your machine: Metrics Book calls an operation over `https` at a public address alone. Send the operation yourself instead. A person adds a signing key to the project's `.env.local`, which is gitignored:
+
+```sh
+printf 'CONNECTION__APP_STARTER__SIGNING_KEY=whsec_%s\n' "$(openssl rand -base64 32)" >> .env.local
+```
+
+Start the app with the same value as `METRICS_BOOK_SIGNING_KEY` beside the two variables above, without printing it. Then, in your project, with the same `MB_DEV_PORT` as the stack:
+
+```sh
+MB_DEV_PORT=8787 mb apps try app_starter receive_order --object PO-1042 \
+  --app app_starter=http://app-starter.localhost:5174 --json
+```
+
+Add `--expect refused` to see the app refuse a wrong key, an old time and another operation, and answer a repeated send as the first. `npm test` signs a call itself and runs the operation without a stack.
 
 After a change to `src/page.ts`, run `npm run build` and reload. The server restarts by itself.
 

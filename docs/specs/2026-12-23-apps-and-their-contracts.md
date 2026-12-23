@@ -838,7 +838,7 @@ history reaches an assistant as governed metrics through its feed.
 |---|---|
 | `mb apps new purchasing` | writes `apps/purchasing.yml` with every key explained; `--starter DIR` also writes a working backend and page to a folder of their own |
 | `mb apps list`, `mb apps show purchasing` | who can do what, in words, and what the app reads, feeds and accepts |
-| `mb apps try purchasing` | on a developer's machine: signed operations, the same one twice, a feed page by page, every test vector, with throwaway keys |
+| `mb apps try purchasing` | on a developer's machine: lists the operations, and sends one to the app on this machine, signed with the development stack's local key; `--expect refused` sends what the app must refuse and the same one twice. Not built: a feed page by page and the test vectors |
 | `mb apps verify purchasing` | on a deployed app, changing nothing and holding no secret: the manifest against git, `frame-ancestors`, and that it refuses no token, a token with another key and a feed without a credential. It sends an unsigned request to an operation name no app may declare, so a backend that forgot the check is found and nothing is written |
 | `mb apps preview purchasing` | pictures at four sizes, light and dark, on a development stack |
 | `mb apps feed purchasing` | writes the models and dataset of each feed |
