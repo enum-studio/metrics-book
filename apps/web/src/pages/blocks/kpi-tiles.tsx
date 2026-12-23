@@ -259,12 +259,14 @@ function Tile({
   );
   const appliesHere = useContext(AppliesHereContext);
   // Only a tile that read no number is left out, so none can be hidden by it.
+  // One whose metric has no date was never read and says nothing.
   const applies =
     metric.applies !== undefined &&
     descriptor !== null &&
     error === null &&
     data?.value === null &&
     data.comparison === null &&
+    data.data.current.unread === undefined &&
     data.data.current.masked === undefined &&
     data.data.comparison?.masked === undefined
       ? appliesHere(metric.applies)

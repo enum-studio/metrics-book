@@ -13,6 +13,12 @@ There is a database migration, which the api applies when it starts.
 
 - Each caller may run 120 declared actions a minute, dry runs included, and have 20 sends to a connection waiting at once. A call with 400 targets counts once, so saving targets and backfilling them with `mb budgets set` work as before. Over a limit the answer is 429 `rate_limited` and says when to try again.
 - A send to a connection leaves only while the person who asked for it is not suspended and still holds the roles they asked with. Otherwise it ends as failed with the reason `access_changed`, and nothing is sent.
+- A target saved after a run that failed, or that only loaded data, waits for the next good run, and the Targets tab says so. The
+  save is kept: that run serves it. After a good run a target is still in the plan about two minutes
+  after saving. The metric's budget in the API has a new field, `waits_for_run`.
+- A rollback goes to the chain before the served one, however many targets were saved since. On DuckDB
+  the run that serves a saved target takes the place of the run it was built on. Until the
+  first chain after the upgrade, a rollback can still go to a run that served a saved target.
 
 ## 0.5.36 (2026-12-23)
 
@@ -29,11 +35,37 @@ the version.
 
 **Security**
 
+- Fixed: a reader for whom a measure or metric is hidden by a policy tag (`aggregates: count_only`
+  or `deny`) could read its values with a specially written query. It made no difference whether the
+  tag was its own, a dimension's, or that of a mart column it counts. Such a query is now refused.
+  Treat every earlier version as affected. If a project uses policy tags, upgrade now. The values of
+  a tagged mart column itself were not shown, nor was a sum over one.
+- Fixed: the same reader could learn on which side of a value they chose a hidden measure was, for
+  each group, in two ways: from the groups an inner step of a query kept, and from whether a query
+  failed. Such queries are now refused, with `masked_field_filter` or `masked_field_use`. Treat
+  every earlier version as affected.
+- Fixed: under a row rule, a specially written query could still learn something about a value outside
+  the reader's rows, from whether the query failed. Treat every earlier version as affected. If a
+  project uses row rules, upgrade now. Under a row rule, a number in a query may now have at most six
+  decimal places and 19 digits, a quoted text must end on its own line, and a query holds at most one
+  `limit:`. Other queries are refused with `row_scoped_expression`.
 - The sign-in library `better-auth` moves from 1.7.12 to 1.7.16. It closes [GHSA-q747-mqgr-4gh7](https://github.com/advisories/GHSA-q747-mqgr-4gh7), a flaw in its phone number sign-in. Metrics Book does not use phone number sign-in, so no deployment was open to it.
 - The api image moves to Node 24.24.0, the security release of 7 December 2026. It fixes four high-severity issues in Node's TLS, HTTP/2 and crypto modules.
 
 **Changed**
 
+- For a reader with such a hidden measure on a model a query reads, two more queries are refused,
+  because the API cannot tell which aggregate is the hidden one: a breakdown by an aggregate per
+  customer, such as the month of their first order, and an aggregate over a step that kept its rows
+  by a measure. A query that names the hidden measure may no longer do arithmetic of its own; put
+  the computation in a definition in git. In a query written as a pipeline (`model | group(...) |
+  select(...)`) that names the hidden measure, every other computed column must be one the tag
+  allows too. A pipeline that names a measure which takes its tag from a mart column may do no
+  arithmetic of its own either, also where the tag allows the measure itself, such as a count. Other
+  readers and other queries answer as before.
+- For every reader, a filter's value may hold a `(`, a quote or `//` after a `)`, as in "Acme (UK)
+  (Ltd)", only where the dimension is declared `type: 'text'` in its model and no dataset declares it
+  again. Elsewhere the query is refused with `invalid_query`.
 - The page where you approve a command line sign-in now says more of what the sign-in may do. An ordinary one also runs actions, asks and answers questions, and changes your alerts and settings, within your roles. An admin's also reads who has access, with email addresses, and the audit log. One with `access:write` also makes password links and service account keys, and the page says that a key keeps working after the hour. What a sign-in may do has not changed
 - After you approve access for an hour, the page says that it ends by itself and how to end it sooner. It used to say that the access shows under My connected apps, which it does not
 - The audit log now has a row for each answer to an app or command line that asks to connect, Allow and Deny alike: who answered, for which app, with which scopes and from which session (`approve_connection`). If the row cannot be written, nothing is approved and the page asks the person to try again
