@@ -192,6 +192,7 @@ export const openApiApp = createApp({
   personalAlerts: {
     admit: notCalled,
     recipients: notCalled,
+    findRecipient: notCalled,
     list: notCalled,
     create: notCalled,
     setLimit: notCalled,
@@ -411,6 +412,7 @@ export const contractDependencies = {
   personalAlerts: {
     admit: invalidInput,
     recipients: invalidInput,
+    findRecipient: invalidInput,
     list: invalidInput,
     create: invalidInput,
     setLimit: invalidInput,

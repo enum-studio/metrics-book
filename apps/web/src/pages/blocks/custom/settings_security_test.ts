@@ -88,7 +88,9 @@ it("refuses a dataset, page or action that only a setting names", async () => {
     links: ["people/[member]"],
     actions: ["add_note"],
   });
-  const guard = host?.middleware?.find(({ name }) => name === "block-datasets");
+  const guard = host?.middleware?.find(
+    ({ name }) => name === "declared-datasets",
+  );
   const context = { signal: new AbortController().signal } as never;
   const ask = (dataset: string) =>
     guard?.handle({ dataset }, context, () => Promise.resolve("answer"));

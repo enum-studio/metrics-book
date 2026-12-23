@@ -27,11 +27,13 @@ same file sets `timeout_minutes`, `buffer_max_items`, `file_max_bytes` and
 `extract_workers`; `mb check` validates it. On `duckdb`, `store: lake` there loads
 the package into a DuckLake, for JSON documents and large tables that change a
 little each load; its dbt source then says `database: raw_lake`. `frozen: <reason>`
-says a source is a one-time copy, so its age is no freshness warning; never set it on
+says a source is a one-time copy, so its age is no freshness warning, and
+`copied_on: <YYYY-MM-DD>` the day of the copy; never set it on
 a source whose load is broken or waits for a login. Rules and refusals:
 `.metrics_book/standards/pipelines.md`, Before the load.
 
-`pipelines/<name>/catalog.json` says what the catalog shows of a source:
+`pipelines/<name>/catalog.json` says what the catalog shows of a source (`name`
+is what readers call it, one per source, at most 60 characters):
 `owner` (256 characters), `description` and `grains` (4,000 each) and `labels`
 (20). A longer text is published cut, ending with "…", and `mb check` only warns.
 Anything else wrong is refused by `mb check` and left out by a run. Long label

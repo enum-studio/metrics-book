@@ -50,8 +50,11 @@ from metrics_book.project.pipelines import (
 from metrics_book.project.schedules import maintenance_refusal
 from metrics_book.project.source_docs import FILE as SOURCE_DOC_FILE
 from metrics_book.project.source_docs import (
+    name_key,
+    name_taken,
     read_source_doc,
     source_doc_problems,
+    usable,
 )
 from metrics_book.project.source_docs import relative as source_doc_path
 from metrics_book.project.syncs import load_syncs
@@ -241,6 +244,7 @@ def source_doc_findings(home: Path) -> list[dict[str, object]]:
     except ProjectError:
         pass  # load_project refuses the records file under its own code.
     findings: list[dict[str, object]] = []
+    named: dict[str, str] = {}
     for package in packages:
         file = str(home / source_doc_path(package))
         try:
@@ -260,6 +264,11 @@ def source_doc_findings(home: Path) -> list[dict[str, object]]:
                 }
             )
             continue
+        name = usable(doc, problems).get("name")
+        if isinstance(name, str):
+            first = named.setdefault(name_key(name), package)
+            if first != package:
+                problems.append(name_taken(name, first))
         for problem in problems:
             field = f"{source_doc_path(package)}:{problem.field}"
             findings.append(

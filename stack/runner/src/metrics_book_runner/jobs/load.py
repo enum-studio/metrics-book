@@ -154,6 +154,10 @@ class ResourceReport:
     # Records each pipeline.yml column was dropped or pseudonymized in, by
     # column; empty when the resource names none.
     before_load: dict[str, dict[str, int]] = field(default_factory=dict)
+    # Whether the resource handed dlt anything, an empty page included: it asked
+    # its source. One that yields nothing at all did not, such as a source that
+    # waits for its login or a file that has not changed.
+    answered: bool = False
 
     @property
     def wall_ms(self) -> int:
@@ -321,6 +325,7 @@ def load_packages(
                     "normalize_ms": report.normalize_ms,
                     "load_ms": report.load_ms,
                     "tables": report.tables,
+                    "answered": report.answered,
                 }
                 if report.before_load:
                     detail["before_load"] = report.before_load
@@ -707,6 +712,7 @@ def read_reports(result: Path) -> list[ResourceReport]:
         "rows": int,
         "tables": dict,
         "before_load": dict,
+        "answered": bool,
     }
     for value in document["resources"]:
         report = fields(value, shape)
@@ -830,7 +836,7 @@ def load_in_child(
     loader_file_format = (
         warehouse.dlt_loader_file_format if records_input is None else None
     )
-    apply_plain_values(data, loader_file_format)
+    values = apply_plain_values(data, loader_file_format)
     steps = run_steps(pipeline, destination, data, loader_file_format)
     steps.loaded.raise_on_failed_jobs()
     reports = [
@@ -838,6 +844,9 @@ def load_in_child(
         if report.name in maps
         else report
         for report in report_resources(pipeline, data, steps)
+    ]
+    reports = [
+        replace(report, answered=values[report.name].answered) for report in reports
     ]
     result.write_text(json.dumps({"resources": [asdict(r) for r in reports]}))
 
