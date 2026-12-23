@@ -509,19 +509,23 @@ def test_rollback_warehouse_error_after_switch_started_is_uncertain(
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    three_runs(runs)
+    _, target, _ = three_runs(runs)
+    switch = type(warehouse).rollback
 
-    def fail_rollback(
+    def fail_after_switch(
         self: Warehouse, *, expected: tuple[str, str] | None = None
     ) -> str:
+        switch(self, expected=expected)
         raise WarehouseError("rollback_failed")
 
-    monkeypatch.setattr(type(warehouse), "rollback", fail_rollback)
+    monkeypatch.setattr(type(warehouse), "rollback", fail_after_switch)
     _, status, error = queued(runs, database)
     assert (status, error) == (
         "failed",
         "RollbackError: rollback_switch_uncertain: switch may have landed",
     )
+    # One that failed before the switch says rollback_failed (rollback_test.py).
+    assert served_run(warehouse) == target
 
 
 @pytest.mark.usefixtures("rollback_runs")
