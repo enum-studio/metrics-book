@@ -47,10 +47,6 @@ result:
 roles: [buyer]
 ```
 
-**Creates, reads, results, `within` and handlers are checked and built, and not run yet.**
-The api answers such an action as one that does not exist. Updates and deletes with one
-operation run.
-
 ## Who may do it to what
 
 An update, a delete and a read with an `entity` start from a row, so the person's row
@@ -81,6 +77,28 @@ Where one of the calls needs none, such as a list of categories, say `unscoped`.
 
 `entity` may be left out only for a create or a read. Then no path of its operation has
 `{entity_key}`, and the service gets `"entity_key": null`.
+
+The api holds `within` as well, before anything is sent: a value the person was not given is
+refused (`actions.outside_within`), through every door.
+
+## Running it
+
+`mb actions run add_product --field title="Red mug" --json`. Leave out `--entity-key` for one
+that starts from nothing.
+
+**One press sends once.** A run is one press, named by a UUID, `press_id`, and the database
+holds one send per press. `mb actions run` makes the id and prints it; over the API and MCP
+the caller sends a new one. The same press with the same values answers with the first send
+and `repeated: true`. The same press with other values is refused (`actions.press_reused`).
+So after a lost reply, run it again with `--press-id`, never as a new press.
+
+`mb actions status <send_id> --wait` says where it is: `pending`, `sending`, `done`, `failed`
+with a `reason` and what to do (`advice`), or `unknown`. Unknown means it may have gone
+through: check the service before doing it again.
+
+**The result** is given with the status to the person who asked, for 24 hours, and to
+nobody else. It is not given to someone who no longer holds a value it was asked with. A
+column with a policy tag is masked or left out as it would be in a read.
 
 ## What it may call
 
@@ -208,7 +226,10 @@ and tokens are taken out before anything is kept.
 
 ## Deleting
 
-The screens ask before every delete. `mb actions run` does not, and the api does not refuse a
-delete nobody confirmed yet: that check comes with the api's half. `mb check` refuses one with `confirm: false`
-(`actions.delete_unconfirmed`) and a `DELETE` that leaves `confirm` out
-(`actions.confirm_required`).
+The api refuses a delete that is not confirmed (`actions.unconfirmed`), through every door.
+This holds for an action with `does: delete` and for any that has a `DELETE` among `uses`.
+The refusal says what goes and gives a `confirm` value for exactly those values: show the
+person the text, and only when they say yes send the same request with it
+(`mb actions run --confirm`). `--dry-run` gives the value too. `mb check` refuses a delete
+with `confirm: false` (`actions.delete_unconfirmed`) and a `DELETE` that leaves `confirm`
+out (`actions.confirm_required`).

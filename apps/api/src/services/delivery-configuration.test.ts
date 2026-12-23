@@ -63,3 +63,23 @@ it("ignores declaration ordering but refuses an unresolved action binding", () =
     deliveryDeclaration("shop", { actions, connections: [] }, ["inbox"]),
   ).toThrow("delivery.configuration_invalid");
 });
+it("binds a handler to its digest on the first of its connections", () => {
+  const handled = {
+    ...action,
+    target: { connections: ["crm", "books"], handler: "sync_task" },
+    handler_digest: "a".repeat(64),
+  };
+  const declared = deliveryDeclaration(
+    "shop",
+    { actions: [handled], connections },
+    [],
+  );
+  expect(declared.actions).toEqual([`task/crm/sync_task/${"a".repeat(64)}`]);
+  expect(() =>
+    deliveryDeclaration(
+      "shop",
+      { actions: [{ ...handled, handler_digest: undefined }], connections },
+      [],
+    ),
+  ).toThrow("delivery.configuration_invalid");
+});

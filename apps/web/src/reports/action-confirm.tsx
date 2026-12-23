@@ -13,6 +13,7 @@ type Declaration = {
   label: string;
   confirm?: boolean;
   target?: object;
+  does?: string;
 };
 
 type Pending = Save & {
@@ -24,8 +25,10 @@ type Pending = Save & {
  * The confirm step for a save a script asks for. The script names the action
  * and its values, so the person reads both outside the frame before anything is
  * posted. It asks for every hide, every action with `confirm: true`, every
- * action that calls a connection, since that sends the script's values outside,
- * and every action it was given no declaration for. `dialog` must be rendered.
+ * action that calls a connection or a handler, since that sends the script's
+ * values outside, and every action it was given no declaration for. A delete is
+ * asked about once, in the api's words, after the api refused it unconfirmed.
+ * `dialog` must be rendered.
  */
 export function useActionConfirm(declarations: readonly Declaration[]) {
   const [pending, setPending] = useState<Pending>();
@@ -40,9 +43,13 @@ export function useActionConfirm(declarations: readonly Declaration[]) {
     const action = declared.current.find(({ name }) => name === save.name);
     const hide = "hide" in save.body;
     const outside =
-      action?.target !== undefined && "connection" in action.target;
-    if (action !== undefined && action.confirm !== true && !outside && !hide)
-      return Promise.resolve(true);
+      action?.target !== undefined &&
+      ("connection" in action.target || "handler" in action.target);
+    if (save.deletes === undefined) {
+      if (action?.does === "delete") return Promise.resolve(true);
+      if (action !== undefined && action.confirm !== true && !outside && !hide)
+        return Promise.resolve(true);
+    }
     if (signal.aborted) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
       const answer = (confirmed: boolean) => {
@@ -80,7 +87,7 @@ const shown = (value: unknown) =>
       ? value
       : JSON.stringify(value);
 
-function SaveDialog({ name, label, body, answer }: Pending) {
+function SaveDialog({ name, label, body, deletes, answer }: Pending) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -124,7 +131,7 @@ function SaveDialog({ name, label, body, answer }: Pending) {
               if (event.detail <= 1) answer(true);
             }}
           >
-            Confirm
+            {deletes === undefined ? "Confirm" : "Delete"}
           </button>
           <button
             type="button"
@@ -139,6 +146,11 @@ function SaveDialog({ name, label, body, answer }: Pending) {
         </>
       }
     >
+      {deletes !== undefined && (
+        <p className="[overflow-wrap:anywhere] text-ink">
+          <bdi>{deletes}</bdi>
+        </p>
+      )}
       <p className="text-ink-secondary">
         {"hide" in body
           ? "This hides the record. It is saved with your access and logged."

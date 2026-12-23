@@ -7,7 +7,7 @@ row. Only the api's half of the database, which keeps how a run ended, is made h
 import base64
 import html
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from textwrap import dedent, indent
 from typing import Any
@@ -63,23 +63,6 @@ CREATE = {"operation": "create", "method": "POST", "path": "/tasks/{list}"}
 REMOVE = {"operation": "remove", "method": "DELETE", "path": "/tasks/{id}"}
 
 
-@pytest.fixture
-def keeping(database) -> Iterator[Any]:
-    """The function the lane gives a run to, as the api's half will add it."""
-    signature = "uuid,text,text,jsonb,jsonb"
-    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
-        connection.execute("create table kept_run(send uuid,answer jsonb,run jsonb)")
-        connection.execute(
-            "create function public.action_send_finish(send uuid,result text,"
-            "failure_reason text,answer jsonb,run jsonb) returns void language sql as "
-            "$$ select public.action_send_finish(send,result,failure_reason); "
-            "insert into public.kept_run values(send,answer,run) $$"
-        )
-        yield database
-        connection.execute(f"drop function public.action_send_finish({signature})")
-        connection.execute("drop table kept_run")
-
-
 def handler(root: Path, body: str, **changes: Any) -> Path:
     """An action over three operations of crm, whose handler has `body` in run."""
     (root / "handlers").mkdir(exist_ok=True)
@@ -122,7 +105,7 @@ def ran(
             "select status,reason from action_send where id=%s", (send_id,)
         ).fetchone()
         kept = connection.execute(
-            "select answer,run from kept_run where send=%s", (send_id,)
+            "select result,run from action_send_result where send_id=%s", (send_id,)
         ).fetchone()
     assert row is not None
     return row, *(kept or (None, None))
@@ -151,7 +134,7 @@ def answers(monkeypatch: pytest.MonkeyPatch, *given: tuple[int, bytes] | None) -
 
 
 def test_several_calls_make_one_action(
-    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = crm(
         tmp_path,
@@ -171,7 +154,7 @@ def test_several_calls_make_one_action(
         ],
     )
     answers(monkeypatch, (404, b"no"), (201, b'{"id":"t1","price":10.50}'), (204, b""))
-    row, result, run = ran(keeping, root)
+    row, result, run = ran(database, root)
     assert row == ("done", None)
     assert result == {"task": "t1", "price": "10.5", "kept": True, "page": None}
     first, second, third = transport.requests
@@ -231,7 +214,7 @@ SPLIT = json.dumps("".join(f"\\u{ord(letter):04x}" for letter in TOKEN)).replace
 @pytest.mark.parametrize("status", [200, 500])
 def test_the_secret_reaches_no_handler_in_any_form(
     tmp_path: Path,
-    keeping,
+    database,
     transport: Receiver,
     monkeypatch: pytest.MonkeyPatch,
     answer: bytes,
@@ -244,7 +227,7 @@ def test_the_secret_reaches_no_handler_in_any_form(
         result=[{"name": "text", "type": "text", "max": 5000}],
     )
     answers(monkeypatch, (status, answer))
-    row, result, _ = ran(keeping, root)
+    row, result, _ = ran(database, root)
     assert row == ("done", None)
     seen = result["text"][::-1]
     assert "[redacted]" in seen or seen == '{"a": "plain"}'
@@ -256,11 +239,11 @@ def test_the_secret_reaches_no_handler_in_any_form(
 
 
 def test_what_leaves_the_handler_is_cleaned_as_well(
-    tmp_path: Path, keeping, transport: Receiver
+    tmp_path: Path, database, transport: Receiver
 ) -> None:
     # A handler that was given the value by its author's mistake.
     root = crm(tmp_path, f"return action.fail('It is {TOKEN}')")
-    row, _, run = ran(keeping, root)
+    row, _, run = ran(database, root)
     assert row == ("failed", "destination_refused")
     assert run is not None and run["message"] == "It is [redacted]"
 
@@ -292,33 +275,33 @@ def test_an_answer_that_is_not_text_is_none() -> None:
     ],
 )
 def test_a_call_that_is_not_declared_sends_nothing(
-    tmp_path: Path, keeping, transport: Receiver, asked: str
+    tmp_path: Path, database, transport: Receiver, asked: str
 ) -> None:
     root = crm(tmp_path, f"{asked}\nreturn action.done()")
-    row, _, run = ran(keeping, root)
+    row, _, run = ran(database, root)
     assert row == ("failed", "request_refused")
     assert run is not None and (run["cause"], run["calls"]) == ("call_refused", [])
     assert transport.requests == []
 
 
 def test_a_read_whose_handler_calls_a_write_sends_nothing(
-    tmp_path: Path, keeping, transport: Receiver
+    tmp_path: Path, database, transport: Receiver
 ) -> None:
     body = "call('create', path={'list': 1}, json={})\nreturn action.done()"
     # The files say it: the send is refused before the handler starts.
     root = crm(tmp_path / "listed", body, does="read")
-    row, _, run = ran(keeping, root, digest="0" * 64)
+    row, _, run = ran(database, root, digest="0" * 64)
     assert (row, run) == (("failed", "request_refused"), None)
     # Only the code says it: the call is refused.
     root = crm(tmp_path / "called", body, does="read", uses=["find"])
-    row, _, run = ran(keeping, root)
+    row, _, run = ran(database, root)
     assert row == ("failed", "request_refused")
     assert run is not None and run["cause"] == "call_refused"
     assert transport.requests == []
 
 
 def test_a_read_whose_handler_asks_about_another_row_sends_nothing(
-    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for asked, status in (("'other'", "failed"), ("action.entity_key", "done")):
         root = crm(
@@ -328,7 +311,7 @@ def test_a_read_whose_handler_asks_about_another_row_sends_nothing(
             uses=["find"],
         )
         answers(monkeypatch, (200, b""))
-        row, _, run = ran(keeping, root)
+        row, _, run = ran(database, root)
         assert row[0] == status
         assert run is not None
         assert run["cause"] == (None if status == "done" else "call_refused")
@@ -336,7 +319,7 @@ def test_a_read_whose_handler_asks_about_another_row_sends_nothing(
 
 
 def test_a_fifth_connection_sends_nothing(
-    tmp_path: Path, keeping, transport: Receiver
+    tmp_path: Path, database, transport: Receiver
 ) -> None:
     root = crm(tmp_path, "call('crm.find')\nreturn action.done()")
     names = ["crm", "one", "two", "three", "four"]
@@ -348,7 +331,7 @@ def test_a_fifth_connection_sends_nothing(
         target={"connections": names, "handler": HANDLER},
         uses=["crm.find", *(f"{name}.add_item" for name in names[1:])],
     )
-    row, _, run = ran(keeping, root, digest="0" * 64)
+    row, _, run = ran(database, root, digest="0" * 64)
     assert (row, run) == (("failed", "connection_changed"), None)
     assert transport.requests == []
 
@@ -375,7 +358,7 @@ def two_connections(root: Path, body: str) -> Path:
 
 
 def test_each_connection_is_called_with_its_own_secret(
-    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = two_connections(
         crm(tmp_path, ""),
@@ -385,7 +368,7 @@ def test_each_connection_is_called_with_its_own_secret(
     other = "synthetic-books/secret+value"
     # The first service echoes the second one's secret.
     answers(monkeypatch, (200, other.encode()), (200, b""))
-    row, _, _ = ran(keeping, root, {**CREDENTIALS, "CONNECTION__BOOKS__TOKEN": other})
+    row, _, _ = ran(database, root, {**CREDENTIALS, "CONNECTION__BOOKS__TOKEN": other})
     assert row == ("done", None)
     first, second = transport.requests
     assert first[2]["Authorization"] == f"Bearer {TOKEN}"
@@ -394,10 +377,10 @@ def test_each_connection_is_called_with_its_own_secret(
 
 
 def test_a_missing_second_secret_is_found_before_the_first_call(
-    tmp_path: Path, keeping, transport: Receiver
+    tmp_path: Path, database, transport: Receiver
 ) -> None:
     root = two_connections(crm(tmp_path, ""), "call('crm.find')\nreturn action.done()")
-    row, _, run = ran(keeping, root)
+    row, _, run = ran(database, root)
     assert (row, run) == (("failed", "connection_changed"), None)
     assert transport.requests == []
 
@@ -420,7 +403,7 @@ def test_the_child_gets_the_secrets_of_its_connections_alone(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("change", ["handler", "limits", "connection"])
 def test_a_file_changed_after_the_click_sends_nothing(
-    tmp_path: Path, keeping, transport: Receiver, change: str
+    tmp_path: Path, database, transport: Receiver, change: str
 ) -> None:
     body = "call('find')\nreturn action.done()"
     root = crm(tmp_path, body)
@@ -431,7 +414,7 @@ def test_a_file_changed_after_the_click_sends_nothing(
         handler(root, body, limits={"calls": 101})
     else:
         redeclare(root, origin="https://other.test")
-    row, _, run = ran(keeping, root, digest=digest)
+    row, _, run = ran(database, root, digest=digest)
     assert (row, run) == (("failed", "connection_changed"), None)
     assert transport.requests == []
 
@@ -498,7 +481,7 @@ def test_a_file_changed_after_the_click_sends_nothing(
 )
 def test_only_a_run_that_wrote_is_unknown(
     tmp_path: Path,
-    keeping,
+    database,
     transport: Receiver,
     monkeypatch: pytest.MonkeyPatch,
     body: str,
@@ -509,7 +492,7 @@ def test_only_a_run_that_wrote_is_unknown(
 ) -> None:
     root = crm(tmp_path, f"{body}\nreturn action.done()")
     answers(monkeypatch, *given)
-    found, _, run = ran(keeping, root)
+    found, _, run = ran(database, root)
     assert found == ("failed", row or "sender_failed")
     assert run is not None and run["status"] == status
     # Never a second time.
@@ -517,7 +500,7 @@ def test_only_a_run_that_wrote_is_unknown(
 
 
 def test_a_handler_may_end_well_after_a_5xx(
-    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = crm(
         tmp_path,
@@ -525,13 +508,13 @@ def test_a_handler_may_end_well_after_a_5xx(
         "return action.done() if call('find').ok else action.fail('No.')",
     )
     answers(monkeypatch, (502, b""), (200, b"[1]"))
-    row, _, run = ran(keeping, root)
+    row, _, run = ran(database, root)
     assert row == ("done", None)
     assert run is not None and run["status"] == "done"
 
 
 def test_a_lost_answer_is_unreachable_for_a_handler_that_only_reads(
-    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = crm(
         tmp_path,
@@ -541,7 +524,7 @@ def test_a_lost_answer_is_unreachable_for_a_handler_that_only_reads(
         unscoped="The tasks are the same for everyone.",
     )
     answers(monkeypatch, None)
-    row, _, run = ran(keeping, root)
+    row, _, run = ran(database, root)
     assert row == ("failed", "destination_unavailable")
     assert run is not None and run["status"] == "failed"
 
@@ -549,7 +532,7 @@ def test_a_lost_answer_is_unreachable_for_a_handler_that_only_reads(
 @pytest.mark.parametrize("broken", ["file", "result"])
 def test_no_failure_after_a_write_reads_as_one_from_before_the_call(
     tmp_path: Path,
-    keeping,
+    database,
     transport: Receiver,
     monkeypatch: pytest.MonkeyPatch,
     broken: str,
@@ -575,13 +558,13 @@ def test_no_failure_after_a_write_reads_as_one_from_before_the_call(
 
         monkeypatch.setattr(handler_lane, "read_values", unread)
         answers(monkeypatch, (201, b""), (200, b""))
-    row, _, run = ran(keeping, root)
+    row, _, run = ran(database, root)
     assert row == ("failed", "sender_failed")
     assert run is not None and run["status"] == "unknown"
 
 
 def test_an_answer_over_the_limit_ends_the_run(
-    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = crm(tmp_path, "return action.done(size=len(call('find').text))")
     handler(
@@ -591,10 +574,10 @@ def test_an_answer_over_the_limit_ends_the_run(
     )
     limit = handler_lane.ANSWER_BYTES
     answers(monkeypatch, (200, b"x" * limit))
-    assert ran(keeping, root)[:2] == (("done", None), {"size": str(limit)})
+    assert ran(database, root)[:2] == (("done", None), {"size": str(limit)})
     answers(monkeypatch, (200, b"x" * (limit + 1)))
     # An update cannot know what the call did. A read did nothing.
-    assert ran(keeping, root)[0] == ("failed", "sender_failed")
+    assert ran(database, root)[0] == ("failed", "sender_failed")
     handler(
         root,
         "return action.done(size=len(call('find').text))",
@@ -604,7 +587,7 @@ def test_an_answer_over_the_limit_ends_the_run(
         result=[{"name": "size", "type": "number"}],
     )
     answers(monkeypatch, (200, b"x" * (limit + 1)))
-    assert ran(keeping, root)[0] == ("failed", "response_too_large")
+    assert ran(database, root)[0] == ("failed", "response_too_large")
 
 
 @pytest.mark.parametrize(
@@ -626,7 +609,7 @@ def test_an_answer_over_the_limit_ends_the_run(
     ],
 )
 def test_a_result_that_is_not_the_declared_one_is_refused_whole(
-    tmp_path: Path, keeping, transport: Receiver, values: str
+    tmp_path: Path, database, transport: Receiver, values: str
 ) -> None:
     column = {"name": "id", "type": "text"}
     root = crm(
@@ -640,19 +623,19 @@ def test_a_result_that_is_not_the_declared_one_is_refused_whole(
             {"name": "rows", "type": "table", "columns": [column]},
         ],
     )
-    row, result, run = ran(keeping, root)
+    row, result, run = ran(database, root)
     assert row[0] == "failed" and result is None
     assert run is not None and run["cause"] == "result_refused"
 
 
 def test_a_token_is_fetched_once_for_all_calls_of_a_run(
-    tmp_path: Path, keeping, service: Service
+    tmp_path: Path, database, service: Service
 ) -> None:
     root = client_credentials(tmp_path)
     redeclare(root, allow=[CREATE])
     body = "call('create', path={'list': 1}, json={})\n"
     handler(root, f"{body}{body}return action.done()", uses=["create"])
-    assert ran(keeping, root, SIGN_IN)[0] == ("done", None)
+    assert ran(database, root, SIGN_IN)[0] == ("done", None)
     assert [host for host, *_ in service.requests] == [
         "login.test",
         "public.test",
@@ -681,7 +664,7 @@ class Turns(dict[str, tuple[int, dict[str, str], bytes]]):
     ],
 )
 def test_only_a_call_that_reads_is_made_again_when_a_kept_token_ran_out(
-    tmp_path: Path, keeping, service: Service, reads: bool, last: int, hosts: list[str]
+    tmp_path: Path, database, service: Service, reads: bool, last: int, hosts: list[str]
 ) -> None:
     root = client_credentials(tmp_path)
     search = {"operation": "search", "method": "POST", "path": "/search"}
@@ -693,7 +676,7 @@ def test_only_a_call_that_reads_is_made_again_when_a_kept_token_ran_out(
         uses=["search"],
     )
     service.answers = Turns(200, 401, 200)
-    row, _, run = ran(keeping, root, SIGN_IN)
+    row, _, run = ran(database, root, SIGN_IN)
     assert row[0] == "failed"
     # The token is taken out of what the handler reads, as a secret is.
     assert run is not None and run["message"] == f"{last} [redacted]"
@@ -701,7 +684,7 @@ def test_only_a_call_that_reads_is_made_again_when_a_kept_token_ran_out(
 
 
 def test_a_401_to_a_new_token_is_not_asked_again(
-    tmp_path: Path, keeping, service: Service
+    tmp_path: Path, database, service: Service
 ) -> None:
     root = client_credentials(tmp_path)
     search = {"operation": "search", "method": "POST", "path": "/search"}
@@ -714,12 +697,12 @@ def test_a_401_to_a_new_token_is_not_asked_again(
         unscoped="The tasks are the same for everyone.",
     )
     service.answers = Turns(401)
-    assert ran(keeping, root, SIGN_IN)[0][0] == "failed"
+    assert ran(database, root, SIGN_IN)[0][0] == "failed"
     assert len(service.requests) == 2
 
 
 def test_each_call_has_an_id_of_its_own(
-    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = crm(
         tmp_path,
@@ -731,7 +714,7 @@ def test_each_call_has_an_id_of_its_own(
         headers={"Idempotency-Key": "{send_id}"},
     )
     answers(monkeypatch, (200, b""), (200, b""))
-    _, _, run = ran(keeping, root)
+    _, _, run = ran(database, root)
     assert run is not None
     keys = [request[2]["Idempotency-Key"] for request in transport.requests]
     assert keys == [f"{run['message']}-1", f"{run['message']}-2"]
@@ -789,11 +772,11 @@ def test_a_secret_address_is_taken_out_whatever_query_a_handler_added(
 
 
 def test_a_send_with_a_handler_and_no_process_is_never_sent(
-    tmp_path: Path, keeping, transport: Receiver
+    tmp_path: Path, database, transport: Receiver
 ) -> None:
     root = crm(tmp_path, "call('find')\nreturn action.done()")
     digest = load_declared_action(root, HANDLER).digest
-    with psycopg.connect(keeping.url("migrator"), autocommit=True) as connection:
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
         send_id = enqueue(connection, digest)
         assert deliver_pending(connection, root, send_id, CREDENTIALS)
         assert connection.execute(

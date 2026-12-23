@@ -271,6 +271,7 @@ it("orders compact access after the unchanged public demo flood migration", () =
     { idx: 153, tag: "0153_page_export_png" },
     { idx: 154, tag: "0154_record_publish_change" },
     { idx: 155, tag: "0155_action_limits" },
+    { idx: 156, tag: "0156_action_sends" },
   ]);
   expect(journal.entries.at(-1)?.when).toBeGreaterThan(
     journal.entries.at(-2)?.when ?? 0,

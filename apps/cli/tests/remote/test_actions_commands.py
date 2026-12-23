@@ -47,6 +47,7 @@ def test_actions_list_reads_local_declarations(
         ),
         (["--entity-key", "p1", "--record-id", "123"], "body"),
         (["--record-id", "123", "--hide", "--field", "text=x"], "body"),
+        (["--record-id", "123", "--field", "text=x", "--confirm", "abc"], "body"),
     ],
 )
 def test_actions_rejects_ambiguous_input(
@@ -274,3 +275,108 @@ def test_annotation_action_reaches_server_with_metric_dates_and_dimension(
         )
     assert result.exit_code == 0, result.stdout
     assert requests == ["/api/v1/actions/add_annotation?dry_run=true"]
+
+
+class Server:
+    """Stands in for the api: keeps the bodies, then answers or fails."""
+
+    def __init__(self, failure: dict[str, object] | None = None) -> None:
+        self.bodies: list[dict[str, object]] = []
+        self.failure = failure
+
+    def call(self, operation_id: str, **request: object) -> object:
+        from types import SimpleNamespace
+
+        from metrics_book.output import codes
+        from metrics_book.output.refusal import refuse
+
+        body = request["body"]
+        assert operation_id == "run_action" and isinstance(body, dict)
+        self.bodies.append(body)
+        if self.failure is not None:
+            error = refuse(codes.USAGE, "No answer.", suggestion="Look again.")
+            error.details.update(self.failure)
+            raise error
+        return SimpleNamespace(
+            status_code=202, data={"status": "pending"}, request_id=None
+        )
+
+
+def run(
+    monkeypatch: pytest.MonkeyPatch, server: Server, *arguments: str
+) -> dict[str, object]:
+    from metrics_book.commands import actions
+
+    monkeypatch.setattr(actions, "remote_client", lambda url: server)
+    result = CliRunner().invoke(app, ["actions", "run", *arguments, "--json"])
+    document = json.loads(result.stdout)
+    assert isinstance(document, dict)
+    return document
+
+
+def test_each_run_is_a_new_press_unless_one_is_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = Server()
+    first = run(monkeypatch, server, "send_task", "--entity-key", "p1")
+    second = run(monkeypatch, server, "send_task", "--entity-key", "p1")
+    press = first["press_id"]
+    assert isinstance(press, str) and press != second["press_id"]
+    assert server.bodies[0] == {"entity_key": "p1", "fields": {}, "press_id": press}
+    run(monkeypatch, server, "send_task", "--entity-key", "p1", "--press-id", press)
+    assert server.bodies[2] == server.bodies[0]
+    # One that starts from nothing names no row, and a delete goes back confirmed.
+    run(
+        monkeypatch,
+        server,
+        "drop_lists",
+        "--field",
+        "name=a",
+        "--press-id",
+        press,
+        "--confirm",
+        "seen",
+    )
+    assert server.bodies[3] == {
+        "fields": {"name": "a"},
+        "press_id": press,
+        "confirm": "seen",
+    }
+
+
+def test_a_record_write_and_a_dry_run_carry_no_press(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = Server()
+    record = "00000000-0000-4000-8000-000000000001"
+    changed = run(
+        monkeypatch, server, "add_note", "--record-id", record, "--field", "text=x"
+    )
+    tried = run(monkeypatch, server, "send_task", "--entity-key", "p1", "--dry-run")
+    assert server.bodies == [
+        {"record_id": record, "fields": {"text": "x"}},
+        {"entity_key": "p1", "fields": {}},
+    ]
+    assert "press_id" not in changed and "press_id" not in tried
+
+
+@pytest.mark.parametrize(
+    "failure, repeatable",
+    [
+        ({"request_may_have_reached_server": True}, True),
+        ({"http_status": 502}, True),
+        ({"request_may_have_reached_server": False}, False),
+        ({"http_status": 409}, False),
+    ],
+)
+def test_a_lost_answer_says_how_to_ask_again_without_a_second_send(
+    failure: dict[str, object], repeatable: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = Server(failure)
+    document = run(monkeypatch, server, "send_task", "--entity-key", "p1")
+    refusals = document["refusals"]
+    assert isinstance(refusals, list)
+    suggestion = refusals[0]["suggestion"]
+    press = server.bodies[0]["press_id"]
+    assert (f"--press-id {press}" in suggestion) is repeatable
+    assert (suggestion == "Look again.") is not repeatable

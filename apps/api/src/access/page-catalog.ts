@@ -1191,19 +1191,22 @@ const declaredAction = action.extend({
 });
 
 /**
- * The action as the services run it, or none for one they cannot run yet: a
- * create, a read, one with a handler, one with a result, and one with a `within`
- * that nothing here would check. Such an action answers as one that does not exist.
+ * The action as a screen is given it: what it is, what to ask for and what it
+ * gives back, without what only the sender and the build read.
  */
-function served(entry: z.infer<typeof declaredAction>): CatalogAction[] {
-  if (entry.does === "create" || entry.does === "read") return [];
-  // Known here and used by the sender. `action` refuses every other new key.
-  const rest = { ...entry };
-  delete rest.does;
-  delete rest.uses;
-  const parsed = action.safeParse(rest);
-  return parsed.success ? [parsed.data] : [];
-}
+export const offeredAction = declaredAction.pick({
+  name: true,
+  label: true,
+  entity: true,
+  fields: true,
+  target: true,
+  roles: true,
+  confirm: true,
+  labels: true,
+  does: true,
+  starts_from: true,
+  result: true,
+});
 
 const catalog = z
   .strictObject({
@@ -1274,7 +1277,6 @@ const catalog = z
   // is kept beside, for the one answer that names it (services/pages.ts).
   .transform((value) => ({
     ...value,
-    actions: value.actions.flatMap(served),
     ...(value.shell.groups.some(({ pages }) => !pages.every(isServed)) && {
       placed_apps: value.shell.groups.map(({ pages }) => pages),
     }),
@@ -1378,7 +1380,7 @@ export const teamSuggestion = (
     : `Use one of the project's teams: ${teams.join(", ")}. Declare another as teams: [name] on a group in shell.yml.`;
 export type CatalogPage = z.infer<typeof page>;
 export type CatalogBlock = z.infer<typeof block>;
-export type CatalogAction = z.infer<typeof action>;
+export type CatalogAction = z.infer<typeof declaredAction>;
 export type CatalogRecordType = z.infer<typeof recordType>;
 export type CatalogAlertRule = z.infer<typeof alertRule>;
 

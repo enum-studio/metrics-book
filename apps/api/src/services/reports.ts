@@ -213,7 +213,7 @@ export function createReportService({
       ),
       visibleDatasets(authorizer, catalog, principal, "query"),
       Promise.all(
-        [...new Set(wanted.map(({ entity }) => entity))].map(
+        [...new Set(wanted.flatMap(({ entity }) => entity ?? []))].map(
           async (entity) => ({
             entity,
             datasets: await recordDatasets(project.db, {

@@ -547,6 +547,7 @@ const queries = observing(
   () => warmUpRef.current,
 );
 const actionService = createActionService({
+  maskingKey: maskingKey(config.authSecret),
   queries,
   logger,
   recordTypes: pages.record_types,

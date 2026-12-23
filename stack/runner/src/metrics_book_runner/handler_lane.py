@@ -37,8 +37,8 @@ _REASONS: dict[str, Reason] = {
     "timeout": "destination_unavailable",
     "too_large": "response_too_large",
     "redirect": "destination_refused",
-    "token_refused": "destination_refused",
-    "token_changes": "request_refused",
+    "token_refused": "token_refused",
+    "token_changes": "token_changes",
 }
 
 

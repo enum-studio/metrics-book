@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, read } from "../../../api/client";
+import { ApiError, api, read } from "../../../api/client";
+import { pressId } from "../../../api/press-id";
 import { SideSheet } from "../../../shell/side-sheet";
 import { Refused } from "../../../admin/ui";
 import type { Action, RecordEntry } from "./data";
@@ -27,13 +28,18 @@ export function ActionDrawer({
 }) {
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState(false);
+  // One press for the life of the drawer: saving again after a lost answer
+  // finds the first send and sends nothing more.
+  const [press] = useState(pressId);
+  // An action on a connection or a handler sends; one on records writes here.
+  const sends = !("records" in action.target);
   const label = hide
     ? "Hide record"
     : record === undefined
       ? action.label
       : "Edit record";
   const write = useMutation({
-    mutationFn: (data: FormData) => {
+    mutationFn: ({ data, confirm }: { data: FormData; confirm?: string }) => {
       if (hide && record !== undefined)
         return read(
           api.POST("/api/v1/actions/{name}", {
@@ -46,9 +52,14 @@ export function ActionDrawer({
         api.POST("/api/v1/actions/{name}", {
           params: { path: { name: action.name } },
           body:
-            record === undefined
-              ? { entity_key: entityKey, fields }
-              : { record_id: record.id, fields },
+            record !== undefined
+              ? { record_id: record.id, fields }
+              : {
+                  entity_key: entityKey,
+                  fields,
+                  ...(sends && { press_id: press }),
+                  ...(confirm !== undefined && { confirm }),
+                },
         }),
       );
     },
@@ -61,6 +72,13 @@ export function ActionDrawer({
     },
   });
   const error = write.error;
+  // A delete is refused until the person has read what goes and said yes.
+  const unconfirmed =
+    error instanceof ApiError &&
+    error.kind === "actions.unconfirmed" &&
+    typeof error.detail?.value === "string"
+      ? error.detail.value
+      : undefined;
   return (
     <SideSheet
       label={label}
@@ -96,12 +114,20 @@ export function ActionDrawer({
           className="flex flex-col gap-4"
           onChange={() => {
             setConfirmed(false);
+            // What was read before no longer is what would be deleted.
+            if (unconfirmed !== undefined) write.reset();
           }}
           onSubmit={(event) => {
             event.preventDefault();
-            if ((hide || action.confirm === true) && !confirmed)
+            const data = new FormData(event.currentTarget);
+            if (unconfirmed !== undefined)
+              write.mutate({ data, confirm: unconfirmed });
+            else if (
+              (hide || (action.confirm === true && action.does !== "delete")) &&
+              !confirmed
+            )
               setConfirmed(true);
-            else write.mutate(new FormData(event.currentTarget));
+            else write.mutate({ data });
           }}
         >
           {hide && (
@@ -119,7 +145,11 @@ export function ActionDrawer({
                 error={error}
               />
             ))}
-          <Refused error={error} />
+          {unconfirmed === undefined ? (
+            <Refused error={error} />
+          ) : (
+            <p role="alert">{error?.message}</p>
+          )}
           <button
             className="mb-button primary"
             type="submit"
@@ -127,11 +157,13 @@ export function ActionDrawer({
           >
             {write.isPending
               ? "Saving"
-              : confirmed
-                ? `Confirm ${label}`
-                : hide
-                  ? "Hide record"
-                  : "Save"}
+              : unconfirmed !== undefined
+                ? "Delete"
+                : confirmed
+                  ? `Confirm ${label}`
+                  : hide
+                    ? "Hide record"
+                    : "Save"}
           </button>
         </form>
       )}

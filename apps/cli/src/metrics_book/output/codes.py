@@ -1125,6 +1125,10 @@ ACTIONS_BATCH_SIZE: Final = "actions.batch_size"
 ACTIONS_CONFIRM_REQUIRED: Final = "actions.confirm_required"
 ACTIONS_FIELD_RESERVED: Final = "actions.field_reserved"
 ACTIONS_FIELD_REQUIRED: Final = "actions.field_required"
+ACTIONS_PRESS_ID_REQUIRED: Final = "actions.press_id_required"
+ACTIONS_PRESS_REUSED: Final = "actions.press_reused"
+ACTIONS_OUTSIDE_WITHIN: Final = "actions.outside_within"
+ACTIONS_UNCONFIRMED: Final = "actions.unconfirmed"
 ACTIONS_CONNECTION_NOT_YET: Final = "actions.connection_not_yet"
 RECORDS_FIELD_UNKNOWN: Final = "records.field_unknown"
 RECORDS_FIELD_REQUIRED: Final = "records.field_required"
@@ -1168,6 +1172,10 @@ ACTIONS_CODES: Final = (
     ACTIONS_FIELD_UNKNOWN,
     ACTIONS_FIELD_REQUIRED,
     ACTIONS_CONNECTION_NOT_YET,
+    ACTIONS_PRESS_ID_REQUIRED,
+    ACTIONS_PRESS_REUSED,
+    ACTIONS_OUTSIDE_WITHIN,
+    ACTIONS_UNCONFIRMED,
     RECORDS_FIELD_UNKNOWN,
     RECORDS_FIELD_REQUIRED,
     RECORDS_FIELD_TYPE,

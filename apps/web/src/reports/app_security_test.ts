@@ -115,6 +115,10 @@ const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
 
 it("lets an HTML app save only what it declares, from a click, after the person confirms, and open only its declared pages", async () => {
   const posted: unknown[] = [];
+  // Each save is its own press, which the api sends it once by.
+  const press: unknown = expect.stringMatching(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
   const vite = await startTestVite({
     name: "app-calls-test",
     configureServer(server) {
@@ -176,7 +180,7 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     await heard("app save: done");
     const saved = [
       "/api/v1/actions/add_note",
-      { entity_key: "P-1", fields: { note: "Seen" } },
+      { entity_key: "P-1", fields: { note: "Seen" }, press_id: press },
     ];
     expect(posted).toEqual([saved]);
     await rest();
@@ -209,7 +213,7 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     );
     const flagged = [
       "/api/v1/actions/flag",
-      { entity_key: "P-2", fields: { reason: "Broken" } },
+      { entity_key: "P-2", fields: { reason: "Broken" }, press_id: press },
     ];
     expect(posted).toEqual([saved, flagged]);
     await rest();
@@ -236,7 +240,10 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     expect(posted).toEqual([saved, flagged]);
     await dialog.getByRole("button", { name: "Confirm" }).dblclick();
     await heard("app once: done");
-    const once = ["/api/v1/actions/flag", { entity_key: "P-4", fields: {} }];
+    const once = [
+      "/api/v1/actions/flag",
+      { entity_key: "P-4", fields: {}, press_id: press },
+    ];
     expect(posted).toEqual([saved, flagged, once]);
     await rest();
 
@@ -316,7 +323,10 @@ it("lets an HTML app save only what it declares, from a click, after the person 
       saved,
       flagged,
       once,
-      ["/api/v1/actions/flag", { entity_key: "P-3", fields: {} }],
+      [
+        "/api/v1/actions/flag",
+        { entity_key: "P-3", fields: {}, press_id: press },
+      ],
     ]);
   } finally {
     await browser?.close();

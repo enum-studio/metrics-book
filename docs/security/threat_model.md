@@ -1376,8 +1376,11 @@ file and grants no read or write operation.
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
-  action with `confirm: true`, every action that calls a connection, and any
-  action it holds no declaration for. A connection action posts the script's
+  action with `confirm: true`, every action that calls a connection or runs a
+  handler, and any action it holds no declaration for. A delete is asked about
+  in the api's own words of what goes, after the api refused the unconfirmed
+  send; only that answer adds `confirm`, so a script cannot supply it (the host
+  builds the body from the fields alone). A connection action posts the script's
   values to an origin outside the project, the one way out of a frame whose
   `connect-src` is closed, so it is always asked about. A page names each
   action's target, and `mb build` marks such an action `confirm` in an app's
@@ -12313,8 +12316,8 @@ record transaction and persists only action audit rows marked `dry_run`.
 Both real and dry runs record a store refusal in a separate deny audit row
 with its code after rollback, including when the store's own deny audit row
 was rolled back.
-An action whose target is a connection sends outside the stack: it queues one
-send with its audit row (`action_send_enqueue`), and the isolated jobs lane
+An action whose target is a connection or a handler sends outside the stack: it
+queues one send with its audit row (`action_send_enqueue`), and the isolated jobs lane
 delivers it. A dry run queues nothing. Pages, custom blocks and the CLI share
 this endpoint. No MCP tool runs an action. MCP's own write tools create and
 remove the person's alerts (`alerts:write`) and ask a question in their name
@@ -12464,6 +12467,26 @@ a pending send and its grant, then notifies `action_send`. A failed audit or
 constraint leaves neither send nor grant. Dry runs exercise the same database
 constraints in a rolled-back transaction, leaving only the dry-run audit.
 The complete JSON body, `{action, entity_key, fields}`, is capped at 32 KiB.
+`entity_key` is null for an action that starts from no row; only one with no
+entity may queue without a dataset and key dimension.
+
+**One press sends once.** A send names its press, a UUID the caller makes, and a
+unique index holds one send per requester and press. The enqueue takes it under
+the caller's lock: the same press with the same body digest returns the first
+send, another digest is refused. `api_rw` can no longer call the enqueue that
+takes no press. `action_send_pressed` reads only the caller's own press, so a
+repeat answers without sending, after `action/run` was asked again but before
+the row and `within` checks, since nothing leaves: it returns the send's id,
+and the status route decides what may be read. A press id is not a credential;
+another person who learns one finds nothing.
+
+**What is typed is held to what was given.** For a field with `within`, the api
+refuses a value that is not among the person's assigned values, before anything
+is queued, through every door. An action that can delete (`does: delete`, or a
+`DELETE` under `uses`) is refused until the body carries `confirm`, a SHA-256 of
+the action, its binding, the key and the fields. It is no secret and no proof
+that a person looked: it makes a caller read what goes and send those exact
+values back. An agent with the person's sign-in can do both.
 
 Every declared action, records and sends alike, counts once a call in the
 `action` allowance: 120 a minute for each caller, dry runs included
@@ -12479,7 +12502,9 @@ and SHA-256 of the UTF-8
 Postgres jsonb text of that body. It expires after ten minutes. The existing
 isolated lane credential, `sync_grant_consumer`, can read only
 `action_send_pending` and execute `action_send_take`, `action_send_finish` and
-`action_send_recover`.
+`action_send_recover`. The view's `person` column gives it the requester's id,
+their email where they are a person, and the roles the send was queued with,
+for a handler's `action.person`.
 It cannot insert a send, create a grant, change a binding or extend expiry.
 `jobs_rw` has no action-send rights. Taking locks the pending row, compares
 all bindings and consumes the grant once before returning the sending row.
@@ -12502,8 +12527,9 @@ with record declarations and refuses a different project name. Renaming
 requires an explicit operator identity migration with the old API/jobs stopped.
 Each pass locks at most 100 rows of each queue with SKIP LOCKED,
 cancels removed action bindings and disabled channels, expires pending grants,
-and terminalizes sends abandoned beyond one minute. Fresh sending rows and
-consumed grants are preserved. No grant is recreated or released for retry.
+terminalizes sends abandoned beyond one minute and the action's own declared run
+time (`run_seconds`, at most an hour), and deletes results older than a day.
+Fresh sending rows and consumed grants are preserved. No grant is recreated or released for retry.
 Only backup_reader can read the configuration directly; the API cannot mutate
 it. This boundary has focused real-Postgres regression coverage; execution and
 independent security review remain deployment gates.
@@ -12514,8 +12540,10 @@ isolated lane. It must not retry a consumed grant. POST widens the existing
 sender's idempotent PUT/PATCH scope and requires the jobs-side guarded sender
 review before delivery is enabled. This queue adds no API egress or credential
 path. A worker crash after take can leave `sending`; the next scan marks sends
-older than one minute failed with `sender_failed`. Recovery has only that fixed
-transition, never restores a consumed grant and never retries an uncertain send.
+older than one minute, plus the send's `run_seconds`, failed with
+`sender_failed`. Recovery has only that fixed transition, never restores a
+consumed grant and never retries an uncertain send. The api shows it as
+`unknown`, with the advice to check the service first.
 An actual database recovery is different from ordinary sender reconciliation:
 the archive can predate a delivery that already reached its destination. Before
 any recovered API or sender starts, the recovery runbook deletes restored action
@@ -12530,12 +12558,29 @@ The sender child has a 15-second lifetime. Consuming a grant does not prove a
 destination accepted the write, and the API never resends it.
 
 `GET /api/v1/actions/sends/{id}` checks its own credential, audits the read,
-and returns only status, closed reason and times to the requester (including
+and returns status, closed reason and times to the requester (including
 principal kind) or an admin. Hidden, invalid and missing ids return the same
-not-found answer. It returns neither field values nor connection declarations.
+not-found answer. It returns no connection declaration and no field value.
 The CLI and drawer poll this route; neither can create delivery authority.
-Proofs: `rest/actions-connection_security_test.ts` and
-`rest/actions_security_test.ts`, against real Postgres and Cerbos.
+Proofs: `rest/actions-connection_security_test.ts`,
+`rest/action-sends_security_test.ts` and `rest/actions_security_test.ts`,
+against real Postgres and Cerbos.
+
+**The boundary moved on 23 December 2026: a destination's answer is kept in the
+app database and read by a person.** `action_send_finish` stores a declared
+result and a handler's run record in `action_send_result`: at most 2 MiB and
+512 KiB by constraint, deleted after 24 hours by the hourly recovery and the
+api's reconcile, left out of backups (`backup_reader` holds MAINTAIN, not
+SELECT) and readable by no role. `api_rw` reaches it through
+`action_send_result_read`, which answers only the requester. The api gives it
+with the status only while that person may still run the action on the row and
+holds every `within` value they typed, keeps only the columns the action
+declares today, and masks or empties a column by its policy tags as a query
+does, with the masking in the audit row. An admin gets the status alone. The
+text of a destination is data: it is shown as text, and an agent reading it over
+the API treats it as it treats a query result. What remains: a tag is only as
+good as the action's file, so an untagged column of personal data is shown as it
+came; the value typed, and the answer, sit in the database for a day.
 
 For a connection with one credential and neither `auth` nor `headers`, the
 operation digest is SHA-256 over the UTF-8 compact JSON array containing origin,
@@ -12862,9 +12907,8 @@ action that declares a `result` gets the body of a 2xx answer inside the child o
 answer of at most 64 KiB (1 MiB once every empty cell is written out; a handler's result
 is at most 1 MiB too), and takes out the run's secrets, its token, the header values made from them, the token in a secret URL (below), a
 signing key without its `whsec_` and their base64 and URL-encoded forms. An answer that breaks a rule is refused whole, and
-the reason names no value. The database cannot keep a result yet, and the api serves no
-create, read, result or `within` until it checks them, so none of this reaches a person
-today. What remains: a read over a call that changes something, `reads: true` on a POST or
+the reason names no value. What is left goes to the app database and to the person who
+asked (above, "a destination's answer is kept"). What remains: a read over a call that changes something, `reads: true` on a POST or
 a GET that is not one, is a reviewed file's mistake. So is a service that ignores the
 value of a `within`: the core holds only what may be typed. A handler's call that carries
 neither the typed value nor the row's key is refused in the child
@@ -12882,8 +12926,8 @@ lose its own values. What remains: a token of up to 15 letters without a digit, 
 
 **The boundary moved on 23 December 2026: project code runs beside the action child.**
 An action's handler (`handlers/<name>.py`) chooses several calls. It runs in a process of
-its own, and the child, which holds the secrets, makes every call. No handler runs until
-the api's half exists: the api does not serve such an action.
+its own, and the child, which holds the secrets, makes every call. Since the api serves
+such an action, a handler runs when a person with its role asks.
 
 What stands between the two, each on its own:
 

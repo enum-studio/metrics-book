@@ -40,9 +40,8 @@ _FAILURES: dict[str, str | None] = {
     "redirect": "destination_refused",
     "http": "destination_refused",
     "callback": "sender_failed",
-    # The database's list has no reason for a sign-in, so each takes the nearest.
-    "token_refused": "destination_refused",
-    "token_changes": "request_refused",
+    "token_refused": "token_refused",
+    "token_changes": "token_changes",
 }
 # sync_worker.run_action kills this process so long after starting it, or so long
 # after the time an action with a handler may take.
@@ -78,9 +77,8 @@ def deliver_pending(
     row = connection.execute(
         "select connection,operation,body_digest,body,entity_key,fields,"
         "operation_digest,action,requested_by,"
-        # A column the api's half adds. NULL while the view has none.
-        "to_jsonb(pending)->'person' "
-        "from public.action_send_pending as pending where id=%s",
+        "person "
+        "from public.action_send_pending where id=%s",
         (send_id,),
     ).fetchone()
     if row is None:
@@ -200,15 +198,16 @@ def deliver_pending(
                         "response_too_large" if declared.reads_only else "sender_failed"
                     )
                 except Exception:
-                    reason = "sender_failed"
+                    # A read changed nothing, so its answer alone was wrong.
+                    reason = (
+                        "answer_refused" if declared.reads_only else "sender_failed"
+                    )
     except (ValueError, KeyError, ProjectError):
         reason = "connection_changed"
     except Exception:
         # Neither driver errors nor reflected peer data are safe run evidence.
         reason = "sender_failed"
     if ending is not None:
-        # The api runs no action with a handler before it has this function. Without
-        # it the send ends as failed, and says to check the destination.
         connection.execute(
             "select public.action_send_finish(%s,%s,%s,%s::jsonb,%s::jsonb)",
             (
@@ -227,8 +226,6 @@ def deliver_pending(
             (send_id, "done" if reason is None else "failed", reason),
         )
     else:
-        # The api hands over no action with a result before it can keep one. Until
-        # then this has no function to call, and the send fails rather than lose it.
         connection.execute(
             "select public.action_send_finish(%s,'done',null,%s::jsonb)",
             (send_id, json.dumps(result, ensure_ascii=False)),

@@ -26,6 +26,11 @@ it.each([
     "access_changed",
     "Failed: The access of whoever sent it changed before it was sent.",
   ],
+  [
+    "unknown",
+    "sender_failed",
+    "Not known: It may have gone through. Check the service before doing it again.",
+  ],
 ] as const)("shows %s with a reason in words", (status, reason, text) => {
   const client = new QueryClient();
   client.setQueryData(actionSendQuery("send").queryKey, {
@@ -33,6 +38,7 @@ it.each([
     status,
     reason,
     requested_at: "2026-11-25T00:00:00Z",
+    advice: null,
     started_at: null,
     finished_at: null,
   });
@@ -55,6 +61,7 @@ it("polls only while pending or sending", () => {
       send_id: "send",
       reason: null,
       requested_at: "2026-11-25T00:00:00Z",
+      advice: null,
       started_at: null,
       finished_at: null,
     });
@@ -80,6 +87,7 @@ it.each([false, true])(
         status: "pending",
         reason: null,
         requested_at: "2026-11-25T00:00:00Z",
+        advice: null,
         started_at: null,
         finished_at: null,
       });

@@ -1,7 +1,9 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Annotated, Any
+from uuid import uuid4
 
 import typer
 
@@ -159,7 +161,8 @@ def fields_from_options(field: list[str], json_field: list[str]) -> JsonObject:
 def run(
     name: str,
     entity_key: Annotated[
-        str | None, typer.Option(help="Entity key for a new record.")
+        str | None,
+        typer.Option(help="The row's key, for a new record or an action on a row."),
     ] = None,
     metric: Annotated[
         str | None,
@@ -194,6 +197,17 @@ def run(
         str | None, typer.Option(help="Existing record to version or hide.")
     ] = None,
     hide: Annotated[bool, typer.Option(help="Hide the existing record.")] = False,
+    press_id: Annotated[
+        str | None,
+        typer.Option(
+            help="The UUID of an earlier run whose answer was lost, to repeat it "
+            "safely. A new one is made when left out."
+        ),
+    ] = None,
+    confirm: Annotated[
+        str | None,
+        typer.Option(help="What a refused or dry-run delete asked to be sent back."),
+    ] = None,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -202,17 +216,28 @@ def run(
 
     Agents run it against a production project only when a person tells them to.
     No access:write grant is needed. Dry-run calls the server and is audited.
-    Never retries a write. After a lost reply, inspect the records and audit.
+    Never retries a write. An action on a connection or a handler is one press:
+    the output carries its press_id, and the same command with --press-id answers
+    with the first send and sends nothing more. After a lost reply to any other
+    action, read the records and the audit first.
+
+    An action that starts from nothing takes neither --entity-key nor --record-id.
+    A delete is refused with the text of what goes and a confirm value: show the
+    person the text, and send it back with --confirm only when they say yes.
 
     Example: mb actions run add_note --entity-key P1 --field text=Called --json
+    From nothing: mb actions run create_product --field name=Lamp
     Annotation: mb actions run add_annotation --metric revenue --from 2026-11-01
     --field text=Launch (the bare metric name; records.metric_qualified refuses
     dataset.metric). A trend's Add note on a page sends this same request.
     """
+    # One on a connection or a handler sends; --record-id and --metric write records.
+    sends = record_id is None and metric is None
     if (
-        sum(item is not None for item in (entity_key, record_id, metric)) != 1
+        sum(item is not None for item in (entity_key, record_id, metric)) > 1
         or (metric is None and any((from_date, to_date, narrow)))
         or (metric is not None and not from_date)
+        or (not sends and any(item is not None for item in (press_id, confirm)))
     ) or (hide and (record_id is None or field or json_field)):
         raise refuse(
             codes.USAGE,
@@ -220,16 +245,17 @@ def run(
             field="body",
             suggestion=(
                 "Use --metric with --from, --entity-key and --field, "
-                "--record-id and --field, or --record-id and --hide."
+                "--record-id and --field, --record-id and --hide, or --field "
+                "alone for an action that starts from nothing."
             ),
             exit_code=2,
         )
     fields = fields_from_options(field or [], json_field or [])
-    payload: JsonObject = (
-        {"entity_key": entity_key}
-        if entity_key is not None
-        else {"record_id": record_id}
-    )
+    payload: JsonObject = {}
+    if entity_key is not None:
+        payload["entity_key"] = entity_key
+    if record_id is not None:
+        payload["record_id"] = record_id
     if metric is not None:
         payload = {"attach_metric": metric, "attach_from": from_date}
         if to_date is not None:
@@ -237,19 +263,51 @@ def run(
         if narrow:
             payload["narrow"] = fields_from_options(narrow, [])
     payload.update({"hide": True} if hide else {"fields": fields})
-    reply = remote_client(url).call(
-        "run_action",
-        path_parameters={"name": name},
-        parameters={"dry_run": str(dry_run).lower()},
-        body=payload,
+    press = press_id
+    if sends:
+        if press is None and not dry_run:
+            press = str(uuid4())
+        if press is not None:
+            payload["press_id"] = press
+        if confirm is not None:
+            payload["confirm"] = confirm
+    try:
+        reply = remote_client(url).call(
+            "run_action",
+            path_parameters={"name": name},
+            parameters={"dry_run": str(dry_run).lower()},
+            body=payload,
+        )
+    except RefusalError as error:
+        if press is not None and not dry_run:
+            name_the_press(error, press)
+        raise
+    result = remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
-    answer(
-        "actions run",
-        remote_result(
-            reply.data, status_code=reply.status_code, request_id=reply.request_id
-        ),
-        json_output,
-    )
+    if press is not None:
+        result = replace(result, details={**result.details, "press_id": press})
+    answer("actions run", result, json_output)
+
+
+def name_the_press(error: RefusalError, press: str) -> None:
+    """Where the send may have happened, say how to ask again without a second."""
+    status = error.details.get("http_status")
+    if (isinstance(status, int) and status < 500) or error.details.get(
+        "request_may_have_reached_server"
+    ) is False:
+        return
+    error.details["press_id"] = press
+    error.refusals[:] = [
+        replace(
+            item,
+            suggestion="It may have been sent. For an action on a connection or a "
+            f"handler, run the same command with --press-id {press}: it answers "
+            "with the first send and sends nothing more. For one on records, read "
+            "the records first.",
+        )
+        for item in error.refusals
+    ]
 
 
 @app.command("status")
@@ -266,6 +324,8 @@ def status(
 
     Wait polls pending or sending writes for up to 60 seconds. It never retries
     the write. A final pending answer means the write is still queued or sending.
+    `unknown` means it may have gone through: check the service before doing it
+    again. Who sent it is also given the result, for 24 hours.
 
     Example: mb actions status <send_id> --wait --json
     """

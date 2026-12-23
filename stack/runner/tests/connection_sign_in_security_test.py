@@ -333,7 +333,7 @@ def test_a_refresh_token_that_changes_stops_the_send_and_is_not_shown(
     result = send(root, secrets)
     assert result.reason == "token_changes"
     assert "synthetic-next" not in repr(result)
-    assert delivered(database, root, secrets) == ("failed", "request_refused")
+    assert delivered(database, root, secrets) == ("failed", "token_changes")
     assert {host for host, *_ in service.requests} == {"login.test"}
     assert "synthetic-next" not in "".join(capfd.readouterr())
 
@@ -385,9 +385,9 @@ def encodings(value: str) -> set[str]:
 @pytest.mark.parametrize(
     "status,shape,reason",
     [
-        (400, "echo", "destination_refused"),
-        (200, "echo", "destination_refused"),
-        (200, "no_token", "destination_refused"),
+        (400, "echo", "token_refused"),
+        (200, "echo", "token_refused"),
+        (200, "no_token", "token_refused"),
         (200, "token", None),
     ],
 )

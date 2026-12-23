@@ -4,10 +4,11 @@ An action should be able to use an ordinary API: send once, send and check the
 job later, or fetch a file for a row.
 
 **Built:** credentials and signing in for a token (below), `GET`, `DELETE` and
-`{entity_key}` in a path, what an action does, and handlers with several connections, up
-to and in the sender (below). **Not built:** the api's half of handlers, so none runs yet;
-`again` and `action.state`; files; and saved records. Without a handler an action sends
-one fixed JSON body and learns only whether it was accepted.
+`{entity_key}` in a path, what an action does, handlers with several connections, and
+results, through the API, the sender and `mb` (below). **Not built:** `again` and
+`action.state`; files; saved records; and the screens that start an action from nothing or
+show its result. Without a handler an action sends one fixed JSON body, and gets back
+whether it was accepted and the one table its `result` declares.
 
 **The connection says what may be called. A handler says how.** A handler is a
 short Python file, written for the action by whoever builds it. It chooses the
@@ -165,8 +166,30 @@ is downloaded, never rendered. Results live 24 hours, stay out of backups and
 are read only by the person who asked, while they may still run the action on
 that row.
 
-They show in the table's drawer, in `mb actions run --wait` and, for an HTML
-app, `mb.sent(send_id)`.
+The person who asked gets them with the send's status, over the API and in
+`mb actions status`. A column with a policy tag is masked or left out as in a read,
+decided when it is asked for. Not built: showing them in the table's drawer and
+giving them to an HTML app (`mb.sent(send_id)`).
+
+## One press sends once
+
+A browser repeats a request, a person presses twice, an agent runs a command again
+after a lost answer. Each would send twice. So a send names its press, a UUID from
+the caller, and the database holds one send per requester and press:
+
+- The same press with the same values answers with the first send. With other values
+  it is refused. A send without a press is refused, so no caller can leave it out.
+- A send that may have gone through reads as `unknown`, with "check the service
+  first", never as a plain failure to try again.
+- The api holds `within` and a delete's confirmation, so no door can skip them. A
+  delete is refused with the text of what goes and a value that stands for exactly
+  those values; a screen or an agent shows the text and sends the value back.
+- The database takes a run for lost after a minute more than the action's own
+  `timeout_seconds`, not after a minute, or a long handler would be marked failed
+  while it runs.
+
+This stops being right when a press must hold longer than the row it is kept in: a
+press is forgotten with its send.
 
 ## What is kept
 
@@ -313,8 +336,8 @@ steps, continuing after a failure and the row's own columns.
 
 ## Built in steps
 
-1. Credentials, handlers, the sender and action tests. Built, apart from the api's half.
-2. Results, files and saved records.
+1. Credentials, handlers, the sender and action tests. Built.
+2. Results, files and saved records. Results are built.
 3. The screens and `mb.sent`.
 4. An actions lane of their own, so a person waiting for a label is not queued
    behind a sync.

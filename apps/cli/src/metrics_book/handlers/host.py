@@ -37,6 +37,8 @@ Reason = Literal[
     "destination_refused",
     "destination_unavailable",
     "response_too_large",
+    "token_refused",
+    "token_changes",
     "sender_failed",
 ]
 Cause = Literal[

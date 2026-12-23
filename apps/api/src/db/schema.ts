@@ -3420,7 +3420,8 @@ export const actionSend = pgTable(
     action: text("action").notNull(),
     connection: text("connection").notNull(),
     operation: text("operation").notNull(),
-    entityKey: text("entity_key").notNull(),
+    /** Null for a send that starts from no row. */
+    entityKey: text("entity_key"),
     fields: jsonb("fields").notNull(),
     requestedBy: text("requested_by").notNull(),
     requestedByKind: text("requested_by_kind").notNull(),
@@ -3436,11 +3437,15 @@ export const actionSend = pgTable(
     actionEntity: text("action_entity"),
     keyDimension: text("key_dimension"),
     requiredDatasets: text("required_datasets").array(),
+    /** The id of the press that asked: one press queues one send. */
+    pressId: uuid("press_id"),
+    /** How long a handler may run, so a run is not taken for abandoned. */
+    runSeconds: integer("run_seconds"),
   },
   (t) => [
     check(
       "action_send_scope_check",
-      sql`(${t.actionEntity} is null and ${t.keyDimension} is null and ${t.requiredDatasets} is null) or (${t.actionEntity} is not null and length(${t.actionEntity}) > 0 and (${t.keyDimension} is null or length(${t.keyDimension}) > 0) and ${t.requiredDatasets} is not null and cardinality(${t.requiredDatasets}) > 0 and array_position(${t.requiredDatasets}, null) is null and array_position(${t.requiredDatasets}, '') is null)`,
+      sql`(${t.actionEntity} is null and ${t.keyDimension} is null and ${t.requiredDatasets} is null) or (${t.actionEntity} is null and ${t.keyDimension} is null and ${t.requiredDatasets} is not null and cardinality(${t.requiredDatasets}) = 0) or (${t.actionEntity} is not null and length(${t.actionEntity}) > 0 and (${t.keyDimension} is null or length(${t.keyDimension}) > 0) and ${t.requiredDatasets} is not null and cardinality(${t.requiredDatasets}) > 0 and array_position(${t.requiredDatasets}, null) is null and array_position(${t.requiredDatasets}, '') is null)`,
     ),
     check(
       "action_send_names_check",
@@ -3448,7 +3453,7 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_body_check",
-      sql`length(${t.entityKey}) >= 1 and length(${t.entityKey}) <= 1024 and jsonb_typeof(${t.fields}) = 'object' and octet_length(jsonb_build_object('action', ${t.action}, 'entity_key', ${t.entityKey}, 'fields', ${t.fields})::text) <= 32768`,
+      sql`(${t.entityKey} is null or (length(${t.entityKey}) >= 1 and length(${t.entityKey}) <= 1024)) and jsonb_typeof(${t.fields}) = 'object' and octet_length(jsonb_build_object('action', ${t.action}, 'entity_key', ${t.entityKey}, 'fields', ${t.fields})::text) <= 32768`,
     ),
     check(
       "action_send_requester_check",
@@ -3460,7 +3465,7 @@ export const actionSend = pgTable(
     ),
     check(
       "action_send_reason_check",
-      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed')`,
+      sql`${t.reason} is null or ${t.reason} in ('grant_expired','access_changed','connection_changed','destination_refused','destination_unavailable','request_refused','response_too_large','sender_failed','answer_refused','token_refused','token_changes','handler_failed')`,
     ),
     check(
       "action_send_times_check",
@@ -3474,6 +3479,13 @@ export const actionSend = pgTable(
       "action_send_operation_digest_check",
       sql`${t.operationDigest} ~ '^[a-f0-9]{64}$'`,
     ),
+    check(
+      "action_send_run_seconds_check",
+      sql`${t.runSeconds} is null or (${t.runSeconds} >= 0 and ${t.runSeconds} <= 3600)`,
+    ),
+    uniqueIndex("action_send_press_idx")
+      .on(t.requestedByKind, t.requestedBy, t.pressId)
+      .where(sql`${t.pressId} is not null`),
     unique("action_send_binding_unique").on(
       t.id,
       t.connection,
@@ -3522,6 +3534,30 @@ export const actionSendGrant = pgTable(
     check(
       "action_send_grant_expiry_check",
       sql`isfinite(${t.issuedAt}) and ${t.expiresAt} > ${t.issuedAt} and ${t.expiresAt} <= ${t.issuedAt} + interval '600 seconds' and (${t.consumedAt} is null or (${t.consumedAt} >= ${t.issuedAt} and ${t.consumedAt} < ${t.expiresAt}))`,
+    ),
+  ],
+);
+
+/**
+ * What a send gave back, for 24 hours and only for whoever asked. Backups leave
+ * its rows out: nothing from a destination is kept longer.
+ */
+export const actionSendResult = pgTable(
+  "action_send_result",
+  {
+    sendId: uuid("send_id")
+      .primaryKey()
+      .references(() => actionSend.id, { onDelete: "cascade" }),
+    result: jsonb("result"),
+    run: jsonb("run"),
+    keptAt: timestamp("kept_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    check(
+      "action_send_result_shape_check",
+      sql`(${t.result} is null or (jsonb_typeof(${t.result}) = 'object' and octet_length(${t.result}::text) <= 2097152)) and (${t.run} is null or (jsonb_typeof(${t.run}) = 'object' and octet_length(${t.run}::text) <= 524288))`,
     ),
   ],
 );

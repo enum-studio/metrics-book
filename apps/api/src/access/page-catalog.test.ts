@@ -11,17 +11,18 @@ import { expect, it } from "vitest";
 import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test/page-layouts.js";
 import {
   alertCondition,
-  catalogDigest,
-  type PageCatalog,
   alertConditionError,
+  catalogDigest,
   layoutDefinition,
-  personalAlertConditionError,
   loadPageCatalog,
-  recordType,
+  offeredAction,
   pageResourceOf,
   pageResourcesOf,
+  personalAlertConditionError,
+  recordType,
   recordTypeResource,
   sharedAlertName,
+  type PageCatalog,
 } from "./page-catalog.js";
 
 const empty = {
@@ -158,7 +159,7 @@ it("takes each way a connection signs in, by name and never with a value", () =>
     rmSync(root, { recursive: true, force: true });
   }
 });
-it("serves the actions it can run, and holds back one it cannot check yet", () => {
+it("serves every kind of action, with what it does and may call", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_action_kinds_"));
   const base = {
     label: "Hide product",
@@ -260,10 +261,34 @@ it("serves the actions it can run, and holds back one it cannot check yet", () =
         { operation: "search", method: "POST", path: "/q", reads: true },
       ],
     );
-    expect(served.actions).toEqual([
-      { name: "plain", ...base },
-      { name: "removes", ...base, confirm: true },
+    expect(served.actions.map(({ name }) => name)).toEqual([
+      "plain",
+      "removes",
+      "makes",
+      "looks",
+      "looks_anywhere",
+      "answers",
+      "handled",
+      "handled_by_two",
+      "narrowed",
     ]);
+    expect(served.actions[1]).toEqual({
+      name: "removes",
+      ...base,
+      does: "delete",
+      confirm: true,
+      uses: ["shop.hide"],
+    });
+    // A screen is given what to ask for, without what only the sender reads.
+    const [shown] = served.actions
+      .slice(6)
+      .map((each) => offeredAction.strip().parse(each));
+    expect(shown).toEqual({
+      name: "handled",
+      ...base,
+      target: { connection: "shop", handler: "hide_product" },
+      confirm: true,
+    });
     for (const wrong of [
       // Not left out in silence: only a create or a read has no entity.
       { ...base, entity: undefined },

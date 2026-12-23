@@ -349,24 +349,6 @@ def test_no_row_never_fills_the_key_in_a_path(
     assert transport.requests == []
 
 
-@pytest.fixture
-def keeping(database) -> Iterator[Any]:
-    """The function the lane gives a result to, as the api's half will add it."""
-    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
-        connection.execute("create table kept_result(send uuid,answer jsonb)")
-        connection.execute(
-            "create function public.action_send_finish(send uuid,result text,"
-            "failure_reason text,answer jsonb) returns void language sql as $$ "
-            "select public.action_send_finish(send,result,failure_reason); "
-            "insert into public.kept_result values(send,answer) $$"
-        )
-        yield database
-        connection.execute(
-            "drop function public.action_send_finish(uuid,text,text,jsonb)"
-        )
-        connection.execute("drop table kept_result")
-
-
 def result_of(
     database, root: Path, credentials: dict[str, str] = CREDENTIALS
 ) -> tuple[tuple[str, str | None], list[Any]]:
@@ -379,14 +361,17 @@ def result_of(
             "select status,reason from action_send where id=%s", (send_id,)
         ).fetchone()
         kept = [
-            each[0] for each in connection.execute("select answer from kept_result")
+            each[0]
+            for each in connection.execute(
+                "select result from action_send_result where send_id=%s", (send_id,)
+            )
         ]
     assert row is not None
     return row, kept
 
 
 def test_a_read_gives_its_table_without_the_secret_the_service_echoes(
-    tmp_path: Path, keeping, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = operation_project(tmp_path / "project")
     allow(root, {"operation": "create_task", "method": "GET", "path": "/items/{note}"})
@@ -397,7 +382,7 @@ def test_a_read_gives_its_table_without_the_secret_the_service_echoes(
         {"items": [{"id": f"Bearer {TOKEN}", "stock": 3}, {"id": "b"}], "total": 2},
     )
     empty = dict.fromkeys(("stock", "price", "shown", "since", "changed"))
-    status, kept = result_of(keeping, root)
+    status, kept = result_of(database, root)
     assert status == ("done", None)
     assert kept == [
         {
@@ -415,13 +400,13 @@ def test_a_read_gives_its_table_without_the_secret_the_service_echoes(
 @pytest.mark.parametrize(
     "document,reason",
     [
-        ([{"id": "a", "password": "x"}], "sender_failed"),
+        ([{"id": "a", "password": "x"}], "answer_refused"),
         ([{"id": "a"}] * 1001, "response_too_large"),
     ],
 )
 def test_a_refused_result_is_not_kept(
     tmp_path: Path,
-    keeping,
+    database,
     transport: Receiver,
     monkeypatch: pytest.MonkeyPatch,
     document: object,
@@ -431,7 +416,7 @@ def test_a_refused_result_is_not_kept(
     allow(root, {"operation": "create_task", "method": "GET", "path": "/items"})
     declare_action(root, does="read", result=[TABLE])
     answer_with(monkeypatch, "GET", document)
-    assert result_of(keeping, root) == (("failed", reason), [])
+    assert result_of(database, root) == (("failed", reason), [])
 
 
 @pytest.mark.parametrize("does", ["update", "read"])
@@ -449,7 +434,7 @@ def test_a_refused_result_is_not_kept(
 )
 def test_no_failure_after_a_2xx_reads_as_one_from_before_the_call(
     tmp_path: Path,
-    keeping,
+    database,
     transport: Receiver,
     monkeypatch: pytest.MonkeyPatch,
     does: str,
@@ -463,9 +448,11 @@ def test_no_failure_after_a_2xx_reads_as_one_from_before_the_call(
     allow(root, {"operation": "create_task", "method": "GET", "path": "/items"})
     declare_action(root, does=does, result=[TABLE])
     answer_with(monkeypatch, "GET", [])
-    large = does == "read" and isinstance(error, ResultTooLargeError)
-    reason = "response_too_large" if large else "sender_failed"
-    assert result_of(keeping, root) == (("failed", reason), [])
+    reason = "sender_failed"
+    if does == "read":
+        large = isinstance(error, ResultTooLargeError)
+        reason = "response_too_large" if large else "answer_refused"
+    assert result_of(database, root) == (("failed", reason), [])
     assert len(transport.requests) == 1
 
 
