@@ -1842,7 +1842,8 @@ file and grants no read or write operation.
   `apps/api/src/auth/grants.ts`, one line for each group of operations or tools.
   `grants_security_test` fails when the contract opens an operation to a CLI
   token that changes something, or reads what only an admin or an operator may, or
-  an MCP tool changes something, that no line names.
+  an MCP tool changes something, that no line names. Role reads outside `/admin/`
+  and `/ops/` stand in a list in that test, kept by hand.
   `grant-scopes_security_test` sends an admin's ordinary sign-in to every
   operation the contract keeps for `access:write` and expects the refusal.
 - A grant of `access:write`, `ops:write` or `secrets:read` lasts at most an hour

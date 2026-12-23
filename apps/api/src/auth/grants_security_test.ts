@@ -21,9 +21,13 @@ const named = (grants: Readonly<Record<string, readonly GrantLine[]>>) =>
     )
     .sort();
 
-/** Reads outside /admin/ and /ops/ that only an admin or an operator may make. */
+/**
+ * Reads outside /admin/ and /ops/ that only an admin or an operator may make.
+ * Kept by hand: the contract does not say which role an operation needs.
+ */
 const ROLE_READS = [
   "get_warehouse_resources",
+  "list_alert_editors",
   "list_syncs",
   "read_sync_review",
   "sync_status",
@@ -55,7 +59,7 @@ describe("what an approval page says a grant opens", () => {
         expect(extra.length, operation.operationId).toBeLessThan(2);
         opened.push(`${extra[0] ?? DATA_SCOPE} ${operation.operationId}`);
       }
-    expect(opened.length).toBeGreaterThan(87);
+    expect(opened.length).toBeGreaterThan(88);
     expect(named(CLI_GRANTS)).toEqual(opened.sort());
   });
 
