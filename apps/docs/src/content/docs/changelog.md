@@ -32,6 +32,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
   models it would build now leaves only those in doubt, for builds of the same commit. A stopped run
   that had not named them still leaves every model in doubt, unless it served a saved target and had
   not started dbt.
+- A `map` with `places` and `opens: everywhere` fits its points closely when they all lie in the listed
+  places. It used to keep at least half a degree of land, about 55 km, on every side, so one city's
+  points shrank to a spot. A single point keeps about 3 km around it.
+- Opening a point on such a map without a `link` or a `mix` shows a small card with its name, number
+  and category. It used to be an empty panel over the whole height of the map.
 - A PDF and a PowerPoint show every month of a `profit_and_loss` block and every column of a `pivot`. A year by month showed no month at all in a PDF, and in a PowerPoint the first months beside the Total of all of them. What does not fit now goes on in a next part, on a slide of its own, with the row names and the Total repeated and a line that says which columns it holds.
 
 ## 0.5.37 (2026-12-23)
