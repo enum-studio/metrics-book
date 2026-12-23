@@ -6,6 +6,7 @@ import {
   Building2,
   ChartNoAxesColumn,
   ClipboardList,
+  Coins,
   Database,
   Gauge,
   KeyRound,
@@ -85,6 +86,13 @@ const SECRETS_PAGE: SettingsPage = {
   icon: LockKeyhole,
 };
 
+/** Shown to an admin where the project turns Ask AI in search on. */
+const AI_SPENDING_PAGE: SettingsPage = {
+  to: "/admin/ai-spending",
+  label: "AI spending",
+  icon: Coins,
+};
+
 /**
  * Admin pages that serve a signed-in admin only: the api answers neither
  * their screen nor their data to the anonymous demo, which has no example of
@@ -101,6 +109,7 @@ export function settingsGroups(
   mayAdmin: boolean,
   demo = false,
   mayOpenSecrets = false,
+  askInSearch = false,
 ) {
   const admin = ADMIN_SETTINGS.map(({ heading, pages }) => ({
     heading,
@@ -121,6 +130,9 @@ export function settingsGroups(
       pages: [
         ...(mayAdmin
           ? (admin.find((group) => group.heading === heading)?.pages ?? [])
+          : []),
+        ...(heading === "Workspace" && mayAdmin && askInSearch && !demo
+          ? [AI_SPENDING_PAGE]
           : []),
         ...(heading === "Workspace" && mayOpenSecrets && !demo
           ? [SECRETS_PAGE]

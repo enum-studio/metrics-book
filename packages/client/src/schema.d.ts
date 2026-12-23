@@ -578,6 +578,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/ask-in-search/limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the limits of AI spend and what has been spent */
+    get: operations["get_ask_limits"];
+    /** Change the limits of AI spend */
+    put: operations["set_ask_limits"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ask-in-search/use": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get your own use of Ask AI this month */
+    get: operations["get_ask_use"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/book": {
     parameters: {
       query?: never;
@@ -3027,6 +3062,89 @@ export interface components {
       verified_at: string | null;
       verified_by: string | null;
     };
+    AskLimitChange: {
+      /** @description A named person's own line; {"email", "default": true} removes it. */
+      people?: (
+        | {
+            email: string;
+            /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+            month_micro_usd: number | null;
+          }
+        | {
+            /** @constant */
+            default: true;
+            email: string;
+          }
+      )[];
+      /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+      person_month_micro_usd?: number | null;
+      /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+      project_day_micro_usd?: number | null;
+      /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+      project_month_micro_usd?: number | null;
+    };
+    AskLimits: {
+      people: {
+        email: string;
+        /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+        limit_micro_usd: number | null;
+        marked_right: number;
+        /** @description Whether this person has a line of their own. */
+        own_limit: boolean;
+        questions: number;
+        /** @description Integer micro-dollars. */
+        spent_micro_usd: number;
+      }[];
+      /** @description What each person without a line of their own may spend. */
+      person_month: {
+        /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+        limit_micro_usd: number | null;
+      };
+      project: {
+        day: {
+          /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+          limit_micro_usd: number | null;
+          /**
+           * Format: date-time
+           * @description When it starts again, in UTC.
+           */
+          resets_at: string;
+          /** @description Search's share, a fifth of the limit, in micro-dollars: at it a search matches on words and questions go on. Null where there is no limit. */
+          search_limit_micro_usd: number | null;
+          /** @description What the embeddings of search queries came to, part of spent_micro_usd. */
+          search_spent_micro_usd: number;
+          /** @description Integer micro-dollars. */
+          spent_micro_usd: number;
+        };
+        month: {
+          /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+          limit_micro_usd: number | null;
+          /**
+           * Format: date-time
+           * @description When it starts again, in UTC.
+           */
+          resets_at: string;
+          /** @description Search's share, a fifth of the limit, in micro-dollars: at it a search matches on words and questions go on. Null where there is no limit. */
+          search_limit_micro_usd: number | null;
+          /** @description What the embeddings of search queries came to, part of spent_micro_usd. */
+          search_spent_micro_usd: number;
+          /** @description Integer micro-dollars. */
+          spent_micro_usd: number;
+        };
+      };
+    };
+    AskUse: {
+      /** @description Integer micro-dollars from 0 (off) to 10000000000 (USD 10,000), or null for no limit. */
+      limit_micro_usd: number | null;
+      questions: number;
+      /**
+       * Format: date-time
+       * @description When it starts again, in UTC.
+       */
+      resets_at: string;
+      /** @description Integer micro-dollars. */
+      spent_micro_usd: number;
+    };
     AuditPage: {
       events: {
         action: string;
@@ -4273,6 +4391,8 @@ export interface components {
         | "expiry_too_long"
         | "forbidden"
         | "invalid_body"
+        | "ask_in_search.admin_required"
+        | "ask_in_search.person_unknown"
         | "warehouse_resources.admin_required"
         | "warehouse_resources.changed"
         | "warehouse_resources.unsupported"
@@ -9126,6 +9246,313 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_ask_limits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskLimits"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  set_ask_limits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskLimitChange"];
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskLimits"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_ask_use: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AskUse"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -14753,6 +15180,8 @@ export interface operations {
         content: {
           "application/json": {
             access_version: string;
+            /** @constant */
+            ask_in_search?: true;
             email: string;
             id: string;
             /** @enum {string} */
@@ -18463,6 +18892,8 @@ export interface operations {
         content: {
           "application/json": {
             access_version: string;
+            /** @constant */
+            ask_in_search?: true;
             email: string;
             id: string;
             /** @enum {string} */

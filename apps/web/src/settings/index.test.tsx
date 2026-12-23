@@ -433,3 +433,39 @@ it("says what is true on each settings page, in amber when it needs action", asy
   expect(await ops("running")).toBe("A new version is being set up.");
   expect(await ops("failed")).toBe("1 check failing.");
 });
+
+it("warns while a grant that changes AI spending limits is live", async () => {
+  const { connectionsQuery } = await import("../admin/data");
+  await openAt("/settings", (client) => {
+    client.setQueryData(meQuery.queryKey, {
+      kind: "person",
+      id: "admin",
+      name: "Admin",
+      email: "admin@example.com",
+      may_admin: true,
+      access_version: "v1",
+      theme: "system",
+    });
+    client.setQueryData(connectionsQuery(true).queryKey, {
+      connections: [
+        {
+          client: { id: "mb", name: "Metrics Book CLI" },
+          created_at: new Date(Date.now() - 60_000).toISOString(),
+          expires_at: new Date(Date.now() + 42 * 60_000).toISOString(),
+          id: "c1",
+          kind: "cli",
+          last_used_at: new Date().toISOString(),
+          person: { email: "admin@example.com", id: "admin" },
+          revoke: "/",
+          scopes: ["metrics:read", "limits:write"],
+        },
+      ],
+      service_account_credentials: [],
+      truncated: false,
+    });
+  });
+  const row = [
+    ...document.querySelectorAll("main a.settings-destination"),
+  ].find((link) => link.getAttribute("href") === "/settings/connections");
+  expect(row?.textContent).toContain("Write grant ends in");
+});

@@ -599,6 +599,7 @@ function SpaceBlock({
               theme={theme}
               blocks={BLOCKS}
               choices={choices}
+              namedAbove={item.label}
             />
           </PageReadContext.Provider>
         )}

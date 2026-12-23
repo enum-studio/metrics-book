@@ -1,3 +1,4 @@
+import { LIMITS_WRITE_SCOPE } from "./scopes.js";
 import { randomUUID } from "node:crypto";
 import { defineRequestState } from "@better-auth/core/context";
 import {
@@ -305,9 +306,11 @@ export function serviceAccountGuards(
               asserted === null ? null : accountOfClient(asserted.clientId);
             if (asserted === null || name === null) return;
             const asked = requestedScope(context.body).split(" ");
-            const restricted = ["ops:write", SECRETS_READ_SCOPE].find((scope) =>
-              asked.includes(scope),
-            );
+            const restricted = [
+              "ops:write",
+              SECRETS_READ_SCOPE,
+              LIMITS_WRITE_SCOPE,
+            ].find((scope) => asked.includes(scope));
             if (restricted !== undefined)
               throw new APIError("BAD_REQUEST", {
                 error: "invalid_scope",

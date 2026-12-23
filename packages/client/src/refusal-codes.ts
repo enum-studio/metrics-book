@@ -149,6 +149,8 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "expiry_too_long",
     "forbidden",
     "invalid_body",
+    "ask_in_search.admin_required",
+    "ask_in_search.person_unknown",
     "warehouse_resources.admin_required",
     "warehouse_resources.changed",
     "warehouse_resources.unsupported",

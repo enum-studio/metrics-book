@@ -8,8 +8,10 @@ import {
   EmbeddingUnavailable,
   type QueryEmbedder,
   type Usage,
+  normalise,
 } from "../embedding/embedder.js";
 import { recordQueryUsage } from "../embedding/usage.js";
+import { createAskLedger } from "../ask/ledger.js";
 import type { ReadPool } from "./catalog.js";
 import { aliasLookup, distinctionOf, shortTextFor } from "./metric-text.js";
 import { nodeAttrs, summaryOf } from "./catalog-shapes.js";
@@ -84,9 +86,18 @@ export type SearchDeps = {
   audit: AuditLog;
   limiter: RateLimiter;
   embedder: QueryEmbedder | null;
+  /**
+   * The project has Ask AI on, so its limits cover search embeddings too
+   * (decision 10): only the start of a search text is embedded, and at a limit,
+   * or at search's share of one, a search matches on words.
+   */
+  aiLimited?: boolean;
   /** Warns when a search miss cannot be counted; the warning never holds the query. */
   logger?: Logger;
 };
+/** What of a search text is embedded where its spend is limited. */
+const EMBEDDED_WITH_LIMITS = 500;
+
 type SearchRow = {
   id: string;
   kind: string;
@@ -493,10 +504,24 @@ export function createSearchService(deps: SearchDeps): SearchService {
           reason = "documents_not_embedded";
           notice =
             "The documents are not embedded yet; search used words only.";
+        } else if (
+          deps.aiLimited === true &&
+          !(await createAskLedger(client).searchOpen())
+        ) {
+          reason = "ai_budget";
+          notice =
+            "The project's AI budget is used up; search used words only.";
         } else {
           let vector: number[] | null = null;
           try {
-            const embedded = await embedder.embed(input.query);
+            const embedded = await embedder.embed(
+              deps.aiLimited === true
+                ? // Spaces go first, so that they cannot fill the start.
+                  Array.from(normalise(input.query))
+                    .slice(0, EMBEDDED_WITH_LIMITS)
+                    .join("")
+                : input.query,
+            );
             if (!embedded.cached)
               billed = {
                 provider: embedder.provider,

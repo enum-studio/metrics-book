@@ -80,7 +80,8 @@ Break one and it is a security or correctness bug, not a style issue.
     changes made by a person through Access, the curation screen or `mb`, with
     their own sign-in and transactional audit. CLI changes need explicit
     `access:write`, at most one hour with no refresh; a read login cannot change
-    access or curation. Agents run access-changing or curation-changing commands
+    access or curation. The limits of AI spend are changed the same way, with a
+    `limits:write` grant of their own. Agents run access-changing or curation-changing commands
     only when a person tells them to. An agent allowed to use that person's
     write grant can change access or curation; the audit records it.
 15. A closed period's number changes only when the pull request says it

@@ -102,7 +102,8 @@ function decodeFloats(base64: string): number[] | null {
   return vector.every(Number.isFinite) ? vector : null;
 }
 
-function normalise(text: string): string {
+/** A text as it is embedded and cached: one spelling, single spaces. */
+export function normalise(text: string): string {
   return text.normalize("NFC").trim().replace(/\s+/g, " ");
 }
 

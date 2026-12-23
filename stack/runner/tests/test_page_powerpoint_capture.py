@@ -30,7 +30,8 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                 </div></section>
                 <section><h2>Metrics</h2><div>
                   <div data-block="trend" hidden>Hidden block</div>
-                  <div data-block="table"><p data-table-dates>All dates</p>
+                  <div data-block="table"><h3 data-block-title>By country</h3>
+                    <p data-table-dates>All dates</p>
                     <table><thead><tr>
                     <th>Country</th><th>Total</th><th>Actions</th></tr></thead>
                     <tbody><tr><td>Denmark</td><td>12.30</td>
@@ -38,7 +39,7 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                     <button>Next</button><a download
                     href="/api/v1/query-results/stored.csv">CSV</a>
                   </div>
-                  <div data-block="kpi_tiles"><h3 data-kpi-title>Scale</h3>
+                  <div data-block="kpi_tiles"><h3 data-block-title>Scale</h3>
                   <div data-kpi-tile><p>Orders</p>
                     <p data-kpi-value>42</p><p data-kpi-change>↑ 2</p></div>
                   <p data-tiles-left-out>Doesn't apply here: Visits</p>
@@ -60,7 +61,7 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             table, tiles, trend = section.blocks
             assert table.cells == (("Country", "Total"), ("Denmark", "12.30"))
             assert table.more_rows
-            assert table.title == "All dates"
+            assert table.title == "By country · All dates"
             assert table.csv == "/api/v1/query-results/stored.csv"
             assert tiles.tiles == (Tile("Orders", "42", "↑ 2"),)
             assert tiles.title == "Scale"

@@ -7,3 +7,5 @@
 export const DATA_SCOPE = "metrics:read";
 export const OPS_WRITE_SCOPE = "ops:write";
 export const ACCESS_WRITE_SCOPE = "access:write";
+/** Changes the limits of AI spend: a person's alone, like access:write. */
+export const LIMITS_WRITE_SCOPE = "limits:write";
