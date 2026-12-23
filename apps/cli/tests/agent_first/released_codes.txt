@@ -10,6 +10,8 @@ access.password_other_provider
 access.password_sign_in_off
 access.person_required
 access.policies_overwrite
+access.policy_exists
+access.policy_name
 access.recovery_local_only
 access.scope_required
 access.self_suspend
@@ -19,6 +21,7 @@ access.target_unavailable
 action_not_found
 actions.batch_duplicate
 actions.batch_size
+actions.cerbos_unavailable
 actions.confirm_required
 actions.connection_not_yet
 actions.decide_on_missing
@@ -58,6 +61,7 @@ actions.unknown_operation
 actions.unknown_policy_tag
 actions.unknown_record_type
 actions.unscoped
+actions.value_missing
 actions.within_unknown
 alert_editors.not_member
 alert_editors.unknown_team

@@ -1,0 +1,28 @@
+# Example: refund an order, up to a limit
+
+Support refunds a paid order in its own markets, up to 1,000 EUR. A lead refunds more.
+The shop service is made up. Copy these files to learn the shape, or to start from.
+
+| File | What it says |
+|---|---|
+| `actions/refund_order.yml` | what a person types, who sees the button, and what the rule reads |
+| `access/policies/actions/refund_order.yaml` | the rule, and the sentence a person gets when it says no |
+| `access/tests/refund_order_test.yaml` | a case on each side of every condition |
+| `connections/shop.yml` | the service, and the one call the action may make |
+| `tests/connections/shop.yml` | the request that leaves, with a made-up secret |
+| `secrets.yml` | the name of the secret, to add to the project's own `secrets.yml` |
+
+They lie here and not in the project's own folders, because one action that sends turns
+on the sending lane: every deployment then needs its login and this secret, or its jobs
+container does not start. To use them, copy each to the same path in a project, add the
+secret to its `secrets.yml`, then:
+
+```bash
+mb connections test shop
+mb actions can refund_order --role support --attr markets=DK --field amount=800 \
+  --row financial_status=paid --row shipping_country_code=DK
+mb check
+```
+
+`mb check` prints the command that writes `compose.yml` again for the lane.
+`mb help actions` and `mb help connections` explain every key.

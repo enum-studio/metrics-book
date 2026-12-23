@@ -28,8 +28,10 @@ the catalog, the sender and the api's half are built, so every kind of action an
 handler runs, over the API and `mb`
 ([Calling outside APIs from an action](../decisions/connections.md)). Not built: the screens
 that start an action from nothing or show what came back (A3). Of A5, `decide_on`, `policy`,
-`submit`, the release before sending, the decision log turned off and numbers as assigned
-values are built; `totals`, the filter shown, `roles: everyone` and `mb actions can` are not.
+`submit`, the release before sending, the decision log turned off, numbers as assigned
+values, `mb access policies new` and `mb actions can` are built; `totals`, the filter shown
+and `roles: everyone` are not. `mb actions can` asks `run`, `within` and `submit`, and says
+in its answer that it does not ask who may query the dataset or see the row.
 
 ## What is fixed, and what is the maker's
 

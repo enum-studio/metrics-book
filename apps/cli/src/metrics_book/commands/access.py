@@ -38,7 +38,7 @@ app.add_typer(people, name="people")
 app.add_typer(assignments, name="assignments")
 app.add_typer(invitations, name="invitations")
 policies = typer.Typer(
-    help="Refresh the project's access policy files from the core's copy."
+    help="Write an action's own policy, and refresh the core's policy files."
 )
 app.add_typer(policies, name="policies")
 
@@ -626,4 +626,61 @@ def sync_policies(
         result,
         json_output=json_output,
         text="\n".join(lines),
+    )
+
+
+@policies.command("new")
+@refusing(
+    "access policies new",
+    (
+        codes.ACCESS_POLICY_EXISTS,
+        codes.ACCESS_POLICY_NAME,
+        codes.PROJECT_UNUSABLE,
+        codes.FILESYSTEM,
+        codes.SYMLINK,
+    ),
+)
+def new_policy(
+    name: Annotated[
+        str, typer.Argument(help="The policy: what `policy:` in the action names.")
+    ],
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Write an action's own Cerbos policy and its test, to change into your rule.
+
+    Writes access/policies/actions/NAME.yaml and access/tests/NAME_test.yaml, both
+    or neither, with one case allowed and one refused. They pass mb check once an
+    action names the policy. It never overwrites a file.
+
+    Where an action already says `policy: NAME`, the rule has a condition for each
+    value under its `decide_on`, with a value of its own to compare with: change
+    those. Otherwise the rule lets people in and service accounts not, and reads no
+    value. `next` in the answer lists what is left to do. Changes only files: a
+    person reviews and merges a policy.
+
+    Example: mb access policies new refund --json
+    """
+    from metrics_book.commands import project_unusable
+    from metrics_book.new_action_policy import write_policy
+    from metrics_book.project import ProjectError, find_root
+
+    try:
+        result = write_policy(find_root(), name, dry_run=dry_run)
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    steps = result.details["next"]
+    assert isinstance(steps, list)
+    emit(
+        "access policies new",
+        result,
+        json_output=json_output,
+        text=str(result.details["diff"]).rstrip("\n")
+        if dry_run
+        else "\n".join(
+            [
+                *(f"wrote {each}" for each in result.changed),
+                *(f"{at}. {step}" for at, step in enumerate(steps, 1)),
+            ]
+        ),
     )

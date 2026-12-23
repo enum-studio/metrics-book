@@ -244,6 +244,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
+| `actions.cerbos_unavailable` | current |
 | `actions.decide_on_missing` | current |
 | `actions.decide_on_unused` | current |
 | `actions.delete_unconfirmed` | current |
@@ -274,6 +275,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.unknown_policy_tag` | current |
 | `actions.unknown_record_type` | current |
 | `actions.unscoped` | current |
+| `actions.value_missing` | current |
 | `actions.within_unknown` | current |
 | `alerts.channel_closed` | current |
 | `alerts.channel_policy_tag` | current |
@@ -399,6 +401,8 @@ and add a line under Changes. Do not delete the row.
 | `access.password_other_provider` | current |
 | `access.password_sign_in_off` | current |
 | `access.policies_overwrite` | current |
+| `access.policy_exists` | current |
+| `access.policy_name` | current |
 | `access.recovery_local_only` | current |
 | `access.scope_required` | current |
 | `access.self_suspend` | current |
@@ -1333,6 +1337,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `actions.value_missing` and `actions.cerbos_unavailable` added for
+  `mb actions can`: a value the answer rests on was not given, and the pinned Cerbos
+  could not be asked. `access.policy_exists` and `access.policy_name` added for
+  `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
+  of `mb actions can`.
 - 2026-12-23: `actions.policy_missing`, `actions.policy_invalid`,
   `actions.policy_untested`, `actions.decide_on_missing` and
   `actions.decide_on_unused` added for an action with a policy of its own.

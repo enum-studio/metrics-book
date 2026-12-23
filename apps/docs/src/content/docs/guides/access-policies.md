@@ -84,6 +84,18 @@ Someone who may list a secret also reads its description and the names of the pi
 
 To close Secrets to everyone, admins included, keep `secret.yaml` and change each effect in it to `EFFECT_DENY`. Change what `access/tests/secret_test.yaml` expects for an admin to `EFFECT_DENY` too. Deleting the files closes it too, and `mb upgrade` leaves it closed, but `mb access policies sync` writes every missing file back.
 
+## Write a rule for one action
+
+An action's `roles` say who sees its button. A rule such as "paid orders in your own markets, up to 1,000 EUR" is a policy of the action's own, in `access/policies/actions/`. `mb access policies new refund` writes the policy and its test, for you to change. The action names it with `policy: refund`, and `decide_on` lists the fields and columns it reads.
+
+`mb actions can` then answers for one person and one set of values, with no stack running:
+
+```bash
+mb actions can refund --role support --attr markets=DK --field amount=800 --row status=open --row country=DK
+```
+
+It asks Cerbos what the api asks and names the policy. It says which value is missing where you left one out. It does not check whether the person may see the row. `mb help actions` has every key and option.
+
 ## Test both allowed and refused requests
 
 Put Cerbos suites in `access/tests/`, named with the `_test.yaml` suffix. The generated project includes `default_roles_test.yaml` and test principals and resources under `testdata/`.

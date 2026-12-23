@@ -215,6 +215,10 @@ An action may have a policy of its own (`policy: refund`), for rules such as "up
   every door calls the same service. Besides the assigned values it has the person's email,
   `via` and `asked_via`, set last. The email is sent only where the sign-in verified it, or
   a rule such as "only my own" could be met with an address that is somebody else's.
+  `mb actions can` builds the same question in Python
+  (`apps/cli/src/metrics_book/project/action_questions.py`), so that it needs no api.
+  `apps/api/test/action-questions.json` holds both to the same cases. This stops being right
+  when the api's image has a command that asks, as the tests of an action are to use.
 - **It holds for a record's action too.** That one writes at once, so it is asked once. The
   policy hears what the request does: `delete` for a hide, `create` where the write can only
   add, else `update`, as for a budget, whose period may hold one. `replace` in a batch of
