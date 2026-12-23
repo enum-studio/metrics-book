@@ -300,7 +300,6 @@ def test_the_builder_whose_cache_is_kept_has_a_limit(
     assert limits == [{"gc": True, "maxUsedSpace": "20GB"}]
 
 
-@pytest.mark.parametrize("failing", ["registry", "builder"])
 def test_the_image_scan_fetches_its_own_vulnerability_list(
     tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -334,6 +333,7 @@ def test_the_image_scan_fetches_its_own_vulnerability_list(
     assert built["vulnerability_list"] == "2026-12-23T06:00:00Z"
 
 
+@pytest.mark.parametrize("failing", ["registry", "builder"])
 def test_a_refused_create_leaves_that_name_to_its_owner(
     tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch, failing: str
 ) -> None:
