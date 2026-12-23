@@ -69,8 +69,8 @@ export type ActionDeps = {
   >;
   /** Reads the policies of the named tags; the catalog's by default. */
   tagPolicies?: TagPolicies;
-  /** Counts each caller's runs. The api always passes its own; a test may not. */
-  limiter?: Pick<RateLimiter, "take">;
+  /** Counts each caller's runs. */
+  limiter: Pick<RateLimiter, "take">;
 };
 
 const fields = z.record(z.string(), z.json());
@@ -141,11 +141,12 @@ export type ActionAnswer = z.infer<typeof actionAnswer>;
 /**
  * The sends of one caller that may wait at once, as action_send_enqueue
  * refuses the next one. One lane sends for everyone, and gives up on a send
- * after 15 seconds, so a full 20 hold it five minutes at most: half the ten
- * minutes another caller's send may wait before its permission expires.
+ * after 15 seconds, so a full 20 are five minutes of sending: half the ten
+ * minutes another caller's send may wait before its permission expires. Syncs
+ * and notifications share the lane, so the wait can be longer.
  */
 const MAX_WAITING_SENDS = 20;
-/** One send's longest time: when a full queue has room again at the latest. */
+/** One send's longest time: a hint, since others may wait in front. */
 const WAITING_RETRY_SECONDS = 15;
 
 const invalidBody = () =>
@@ -340,11 +341,11 @@ export function createActionService({
     dryRun: boolean,
   ) {
     const taken = await limiter
-      ?.take(principal, "action")
+      .take(principal, "action")
       .catch((cause: unknown) => {
         throw unavailable(cause);
       });
-    if (taken === undefined || taken.allowed) return;
+    if (taken.allowed) return;
     if (taken.first === true)
       await record(principal, requestId, invalidName(name), {
         action: dryRun ? "dry_run" : "run",

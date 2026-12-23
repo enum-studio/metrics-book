@@ -4,8 +4,8 @@ ALTER TABLE "action_send" ADD CONSTRAINT "action_send_reason_check" CHECK ("acti
 ALTER TABLE "query_rate" ADD CONSTRAINT "query_rate_bucket_check" CHECK ("query_rate"."bucket" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start','action'));
 --> statement-breakpoint
 -- A caller has at most 20 sends waiting. One lane sends for everyone, 15 seconds
--- for a send at most, so a full 20 leave others half the ten minutes a send may
--- wait. The API answers the refusal as rate_limited (services/actions.ts).
+-- for a send at most, so a full 20 are five minutes of sending, half the ten
+-- minutes a send may wait. The API answers the refusal as rate_limited (services/actions.ts).
 CREATE OR REPLACE FUNCTION public.action_send_enqueue(action_name text,connection_name text,operation_name text,
   entity text,checked_fields jsonb,caller_kind text,caller_id text,caller_roles text[],caller_via text,
   caller_client text,caller_session text,request uuid,dataset_name text,declared_fields jsonb,declared_operation_digest text,

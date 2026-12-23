@@ -12297,7 +12297,9 @@ The complete JSON body, `{action, entity_key, fields}`, is capped at 32 KiB.
 Every declared action, records and sends alike, counts once a call in the
 `action` allowance: 120 a minute for each caller, dry runs included
 (`ACTION_RATE_LIMIT`). It is counted before the decision, since each decision is
-audited, and only a window's first refusal is audited. One lane sends for
+audited, and only a window's first refusal is audited. It bounds calls, not
+audit rows: a batch writes a row for each of its targets, for a caller who may
+set them. One lane sends for
 everyone, so a caller has at most 20 sends waiting: `action_send_enqueue` counts
 them under a lock for each caller, and the api answers 429.
 
@@ -12314,8 +12316,10 @@ An expired take marks the send failed with `grant_expired`. Taking a person's
 send also reads their access as it is then: when they are suspended, gone, or no
 longer hold a role they queued it with, it ends as `access_changed` and nothing
 is sent. Row attributes are not compared, so a send that waits when only those
-change may still leave within its ten minutes. A service account's send rests on
-its declaration, which changes with a deployment. Finishing accepts
+change may still leave within its ten minutes. A service account's
+waiting sends are not checked again, and revoking a key, a session or a connector
+ends none that wait: they leave or expire within ten minutes. Removing the
+action's connection binding ends them. Finishing accepts
 only done or a failure from the closed reason list, and only once after take.
 
 API startup and a ten-second timer call `delivery_reconcile` even when the last

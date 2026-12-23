@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { noLimit } from "./no-limit.js";
 import pg from "pg";
 import { datasetAttributes } from "./project-catalog.js";
 import { cerbosUrl, roleUrl } from "./database.js";
@@ -62,6 +63,7 @@ export function budgetBatchFixture() {
     record_types: types,
   });
   const service = createActionService({
+    limiter: noLimit,
     actions,
     recordTypes: types,
     pool: api,

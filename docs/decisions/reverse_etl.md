@@ -382,12 +382,14 @@ to change them:
   to start, so a backfill that runs it for one metric after another in a loop
   stays under two calls a second.
 - **20 sends waiting.** One lane sends for everyone and gives a send 15 seconds at
-  most, so a full 20 hold it for five minutes, half the ten minutes another
-  caller's send may wait. The database counts them, since sends arrive together.
+  most, so a full 20 are five minutes of sending, half the ten minutes another
+  caller's send may wait. Syncs and notifications share the lane, so with slow
+  destinations the wait can still pass ten minutes. The database counts them,
+  since sends arrive together.
 
-A person's send leaves only while they still hold every role they queued it with.
-The database checks that when the lane takes the send, so a suspension needs to
-cancel nothing. This stops being right when a project queues sends in bulk, or
+A person's send leaves only while they are not suspended and still hold every
+role they queued it with. The database checks that when the lane takes the send,
+so suspending a person or taking a role away needs to cancel nothing. This stops being right when a project queues sends in bulk, or
 when more than one lane sends.
 
 Delivery activation is explicit operator work. `mb secrets provision

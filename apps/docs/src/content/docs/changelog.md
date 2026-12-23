@@ -12,7 +12,7 @@ There is a database migration, which the api applies when it starts.
 **Changed**
 
 - Each caller may run 120 declared actions a minute, dry runs included, and have 20 sends to a connection waiting at once. A call with 400 targets counts once, so saving targets and backfilling them with `mb budgets set` work as before. Over a limit the answer is 429 `rate_limited` and says when to try again.
-- A send to a connection leaves only while the person who asked for it still has the access they asked with. Otherwise it ends as failed with the reason `access_changed`, and nothing is sent.
+- A send to a connection leaves only while the person who asked for it is not suspended and still holds the roles they asked with. Otherwise it ends as failed with the reason `access_changed`, and nothing is sent.
 
 ## 0.5.35 (2026-12-23)
 
