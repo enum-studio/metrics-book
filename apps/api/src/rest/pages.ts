@@ -331,15 +331,43 @@ const pageAnswer = z.object({
     )
     .optional(),
   /**
-   * The apps with a live column on the page that is not asked for this reader:
-   * a column whose `from` is not in live_parts is not drawn.
+   * The views the page's `app` blocks frame (a block's `view` names each as
+   * app.view), for a person's own signed-in browser session and an app they
+   * may open and hold the view's permission in. The frame is at origin + path,
+   * with a token for that view alone (create_app_token, part = view).
+   */
+  live_views: z
+    .record(
+      z.string(),
+      z.object({
+        app: z.string(),
+        view: z.string(),
+        label: z.string(),
+        origin: z.string(),
+        path: z.string(),
+        contract: z.string(),
+        /** The dimension whose open entity replaces {key} in path. */
+        entity: z.string().optional(),
+        /** `period` and dimension filters of the page, sent in the address. */
+        takes: z.array(z.string()).optional(),
+        permission: z.string(),
+        permission_label: z.string(),
+        /** The app's listed pages this person may open. */
+        links: z.array(z.string()).optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * The apps with a live column or a view on the page that this reader is not
+   * given: a column whose `from` is not in live_parts is not drawn, and a view
+   * that is not in live_views is left out.
    */
   live_left_out: z
     .array(z.object({ app: z.string(), label: z.string() }))
     .optional(),
   /**
-   * The `app.part` left out because what names its rows is tagged and may not
-   * leave for the app, for this reader.
+   * The `app.part` and `app.view` left out because what names them is tagged
+   * and may not leave for the app, for this reader.
    */
   live_tagged: z.array(z.string()).optional(),
   /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */

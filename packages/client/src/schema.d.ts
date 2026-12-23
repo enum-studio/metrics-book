@@ -609,7 +609,7 @@ export interface paths {
     put?: never;
     /**
      * Get a token for an app on the screen
-     * @description For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. With part it signs for one live part of a page: use is part:<name>, only that part's permission is named, an unknown part answers 404 and a permission the person lacks 403. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.
+     * @description For the web app's own shell. Signs who the person is and which of the app's permissions they hold, for 60 seconds and for the app's origin alone; this API takes no such token. An app the person may not open answers like one that does not exist. With part it signs for one live part or view of a page: use is part:<name>, only that one's permission is named, an unknown part answers 404 and a permission the person lacks 403. 409 app_changed means the person or the origin is no longer the one sent: read the shell again.
      */
     post: operations["create_app_token"];
     delete?: never;
@@ -25740,6 +25740,21 @@ export interface operations {
               };
             };
             live_tagged?: string[];
+            live_views?: {
+              [key: string]: {
+                app: string;
+                contract: string;
+                entity?: string;
+                label: string;
+                links?: string[];
+                origin: string;
+                path: string;
+                permission: string;
+                permission_label: string;
+                takes?: string[];
+                view: string;
+              };
+            };
             metric_descriptors?: {
               items: {
                 [key: string]: {

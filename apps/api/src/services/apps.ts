@@ -10,7 +10,7 @@ import { assignedTexts, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { AppStatement, AppToken } from "../auth/app-token.js";
 import { invalidName } from "./audit-name.js";
-import { keysMayLeave } from "./part-keys.js";
+import { keysMayLeave, viewMayLeave } from "./part-keys.js";
 import {
   APP_TOKEN_LIMIT,
   createRateLimiter,
@@ -280,14 +280,23 @@ type Shown = {
 };
 
 /**
+ * What a token's `part` names: a part under `provides` or a view, which never
+ * share a name (mb check).
+ */
+function partOf({ provides = {}, views = {} }: ProjectApp, part: string) {
+  if (Object.hasOwn(provides, part)) return { provided: provides[part] };
+  if (Object.hasOwn(views, part)) return { view: views[part] };
+  return undefined;
+}
+
+/**
  * The permissions the token names: all the person holds in the app, or, for
  * one live part, that part's alone, which they must hold.
  */
 function granted({ app, held }: OpenedApp, part: string | undefined): string[] {
   if (part === undefined) return held;
-  const declared = Object.hasOwn(app.provides ?? {}, part)
-    ? app.provides?.[part]
-    : undefined;
+  const found = partOf(app, part);
+  const declared = found?.provided ?? found?.view;
   if (declared === undefined) throw notFound("app_part_not_found");
   if (!held.includes(declared.permission))
     throw new ServiceError(
@@ -310,6 +319,8 @@ export type AppsDeps = {
   authorizer: Authorizer;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
+  /** shell.yml's filters: a view's `takes` names their dimensions. */
+  filters?: PageCatalog["shell"]["filters"];
   /** Reads the person's own name and address, and a key column's tags. */
   pool: Pick<Pool, "query" | "connect">;
   /** Signs with the token issuer's key (auth/app-token.ts). */
@@ -336,6 +347,7 @@ export function createApps({
   pool,
   sign,
   limiter,
+  filters = [],
 }: AppsDeps) {
   const byName = new Map(apps.map((app) => [app.name, app]));
 
@@ -411,11 +423,28 @@ export function createApps({
     if (shown.origin !== app.origin) throw changed("origin");
     const permissions = granted(opened, shown.part);
     // Asked again at each token: a tab left open holds rows, not the right.
-    const declared =
-      shown.part === undefined ? undefined : app.provides?.[shown.part];
+    const found =
+      shown.part === undefined ? undefined : partOf(app, shown.part);
+    const deps = { pool, authorizer };
     if (
-      declared !== undefined &&
-      !(await keysMayLeave({ pool, authorizer }, principal, declared))
+      found?.view !== undefined &&
+      !(await viewMayLeave(deps, principal, found.view, filters))
+    )
+      throw new ServiceError(
+        403,
+        "forbidden",
+        "What names this view's page may not leave Metrics Book.",
+        undefined,
+        {
+          field: "part",
+          rule: "A view whose `entity` or a filter it takes is tagged is signed for only when its `unmask` lists each tag and you see them in the clear.",
+          suggestion:
+            "List the tag under the view's unmask in apps/<name>.yml, or take the filter out of its takes.",
+        },
+      );
+    if (
+      found?.provided !== undefined &&
+      !(await keysMayLeave(deps, principal, found.provided))
     )
       throw new ServiceError(
         403,
@@ -465,10 +494,11 @@ export function createApps({
     ) {
       // A name the project does not declare could be anything (audit-name.ts).
       const recorded = byName.has(name) ? name : invalidName(name);
+      const app = byName.get(name);
       const part =
         shown.part === undefined
           ? undefined
-          : Object.hasOwn(byName.get(name)?.provides ?? {}, shown.part)
+          : app !== undefined && partOf(app, shown.part) !== undefined
             ? shown.part
             : invalidName(shown.part);
       try {

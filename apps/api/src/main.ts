@@ -946,6 +946,7 @@ const app = createApp({
   ...(pages.apps !== undefined && {
     apps: createApps({
       apps: servedApps(pages),
+      filters: pages.shell.filters,
       authorizer,
       audit,
       pool: limiterPool,
