@@ -46,6 +46,7 @@ from metrics_book_runner.descendants import (
     lane_quiet,
     stop_other_processes,
 )
+from metrics_book_runner.feed_read import apps_with_feeds
 from metrics_book_runner.identity import (
     child_command,
     start_with_credentials,
@@ -53,12 +54,17 @@ from metrics_book_runner.identity import (
 )
 from metrics_book_runner.jobs import Job, JobError, find_job, locate_job
 from metrics_book_runner.lane_environment import enter_lane, lane_environment, lane_of
-from metrics_book_runner.lock import take_build_lock, take_model_profile_lock
+from metrics_book_runner.lock import (
+    take_build_lock,
+    take_feeds_lock,
+    take_model_profile_lock,
+)
 from metrics_book_runner.protection import protect_process, protection_failure_message
 from metrics_book_runner.report import LOAD_STEP, Outcome, measured_steps, report
 from metrics_book_runner.schedule import (
-    HOURLY_JOBS,
+    FEEDS_JOB,
     effective_schedules,
+    hourly_jobs,
     render_crontab,
     report_schedules,
     request_scheduled_job,
@@ -265,7 +271,8 @@ def execute(
 def run_when_free(
     run: Run, job: Job | JobError | None, arguments: Mapping[str, object], wait: float
 ) -> Outcome:
-    """Runs job once run holds the build lock; skipped if it stays held.
+    """Runs job once run holds the build lock; skipped if it stays held. A feeds
+    run holds its own lane's lock instead and takes the build lock for each load.
 
     A JobError stands for a job that was not found: the run fails with it
     without taking the lock.
@@ -282,13 +289,15 @@ def run_when_free(
     if isinstance(job, JobError):
         return run.finish("failed", redact(str(job), values))
     with skipped_if_stopped(run):
-        lock = (
-            take_model_profile_lock if run.job == "model_profiles" else take_build_lock
-        )
+        lock = {
+            "model_profiles": take_model_profile_lock,
+            FEEDS_JOB: take_feeds_lock,
+        }.get(run.job, take_build_lock)
         held = lock(run.connection, wait)
     if not held:
         seconds = f"{round(wait, 1):g}"
-        error = f"another run held the build lock for all of {seconds} seconds"
+        name = "feeds" if run.job == FEEDS_JOB else "build"
+        error = f"another run held the {name} lock for all of {seconds} seconds"
         return run.finish("skipped", error)
     begun = replace(run, started_at=datetime.now(UTC))
     context = JobContext(
@@ -301,7 +310,9 @@ def run_when_free(
     )
     try:
         try:
-            if not build_lane_quiet(wait=2):
+            # A build may well be running beside a feeds run, which starts nothing in
+            # its lane until a load holds the build lock (jobs/feeds.py).
+            if run.job != FEEDS_JOB and not build_lane_quiet(wait=2):
                 raise DescendantsSurvived("build_lane_not_quiescent")
             records.begin_run(run.connection, run.id)
             # Project code is imported only once the lane is quiet and locked.
@@ -669,9 +680,10 @@ def take_and_run(
     git_sha: str,
     *,
     restore_only: bool = False,
+    feeds: bool | None = None,
 ) -> bool:
     """Runs the oldest request no one has taken; False when there is none."""
-    if not build_lane_quiet():
+    if feeds is not True and not build_lane_quiet():
         _lane_quiet_since.pop("build", None)
         if "build" not in _reported_lane_pauses:
             _reported_lane_pauses.add("build")
@@ -683,7 +695,9 @@ def take_and_run(
     quiet_since = _lane_quiet_since.setdefault("build", time.monotonic())
     if time.monotonic() - quiet_since >= PAUSE_SETTLE_SECONDS:
         _reported_lane_pauses.discard("build")
-    request = records.take_request(connection, git_sha, restore_only=restore_only)
+    request = records.take_request(
+        connection, git_sha, restore_only=restore_only, feeds=feeds
+    )
     if request is None:
         return False
     _reported_lane_pauses.discard("build")
@@ -849,9 +863,10 @@ def worker(
     except Exception as error:
         # Driver errors may contain logins. Refuse before claiming any work.
         fail(f"sync_startup_refused ({type(error).__name__})", code=1)
+    feeds = bool(apps_with_feeds(project.root))
     if with_scheduler:
         try:
-            rendered = render_crontab(project.stack.schedules)
+            rendered = render_crontab(project.stack.schedules, feeds=feeds)
         except ValueError as error:
             fail(str(error))
         with psycopg.connect(database_url, autocommit=True) as connection:
@@ -860,6 +875,8 @@ def worker(
         children = [["supercronic"], [sys.argv[0], "worker"]]
         if sync_command is not None:
             children.append(sync_command)
+        if feeds:
+            children.append([sys.argv[0], "feeds-worker"])
         if os.environ.get("VICTORIAMETRICS_URL"):
             children.append([sys.argv[0], "observe-schedules"])
         with tempfile.TemporaryDirectory(prefix="mbr-") as directory:
@@ -892,7 +909,7 @@ def worker(
             jobs = {
                 name: max_wait(project, name)
                 for name in {
-                    *HOURLY_JOBS,
+                    *hourly_jobs(feeds=feeds),
                     *(
                         schedule.job
                         for schedule in effective_schedules(project.stack.schedules)
@@ -917,7 +934,10 @@ def worker(
                 if refresh_records:
                     records_refresh.listen(connection)
                 while True:
-                    if not take_and_run(connection, project, git_sha):
+                    # A feeds run waits on apps, so another worker has those.
+                    if not take_and_run(
+                        connection, project, git_sha, feeds=False if feeds else None
+                    ):
                         upkeep_due(connection)
                         # A saved target next: someone is waiting to see it.
                         if refresh_records and records_refresh.request_due(
@@ -938,6 +958,21 @@ def worker(
                             records_refresh.wait_for_save(connection, IDLE_SECONDS)
                         else:
                             time.sleep(IDLE_SECONDS)
+
+
+@app.command("feeds-worker")
+def feeds_worker() -> None:
+    """Run the feeds job's requests, beside the builds and never in their way."""
+    enter_lane("feeds-worker")
+    project = load_project()
+    git_sha = required("GIT_SHA")
+    with (
+        stoppable(),
+        psycopg.connect(required("DATABASE_URL"), autocommit=True) as connection,
+    ):
+        while True:
+            if not take_and_run(connection, project, git_sha, feeds=True):
+                time.sleep(IDLE_SECONDS)
 
 
 @app.command("jobs")

@@ -17,6 +17,7 @@ import { choiceWords, readable, sentence } from "../shell/text";
 import { AnswerLink } from "../shell/ui";
 import { inboxQuery, type Undelivered } from "./data";
 import { NotDelivered } from "./not-delivered";
+import { Waiting } from "./waiting";
 import { useNameOf } from "../pages/value-names";
 
 type Notification =
@@ -363,7 +364,10 @@ function GroupedEntry({
   );
 }
 
-/** Alerts: only what fired, newest first. Rules and delivery live in Settings. */
+/**
+ * What waits in the apps, then the alerts that fired, newest first. Rules and
+ * delivery live in Settings.
+ */
 export default function Alerts() {
   const { cursor } = getRouteApi("/shell/notree/inbox").useSearch();
   const client = useQueryClient();
@@ -456,6 +460,7 @@ export default function Alerts() {
         </div>
         <PageActions actions={actions} />
       </div>
+      {cursor === undefined && <Waiting />}
       {query.error && <BlockFailure error={query.error} />}
       {mark.error && <BlockFailure error={mark.error} />}
       {query.isPending && <Loading what="alerts" />}

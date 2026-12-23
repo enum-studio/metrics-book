@@ -279,8 +279,17 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     # An app's own callers, never mb: a person's browser asks for the token that
     # says who they are to the app, and the app's page or server asks a read its
     # file declares, with the app's own account or the person's session. A login
-    # of the CLI is neither. Both answer one JSON shape the app relies on.
-    app_operations = {"create_app_token", "read_app_data"}
+    # of the CLI is neither. The app's own account sets and ends work and reads
+    # the app's people, and a person's browser reads what waits for them. Each
+    # answers one JSON shape.
+    app_operations = {
+        "create_app_token",
+        "read_app_data",
+        "set_app_work",
+        "end_app_work",
+        "list_app_people",
+        "list_own_work",
+    }
     assert app_operations <= operations
     assert not app_operations & wire._ALLOWED
     answers = {

@@ -339,6 +339,10 @@ Agents use an explicitly authorized person's `mb` login
 to run `mb access people list --json`, `assignments list`, `invitations list`
 and `test`. They run access-changing commands only when a person tells them to.
 No service-account or MCP access to people's addresses is added.
+One service account does get names: the one an app's file names, which reads the id, name
+and permissions of the people who hold a permission in that app
+([D10 of the apps spec](2026-12-23-apps-and-their-contracts.md)). It never gets an address,
+also not where a sign-in stored one as the name.
 An agent without that permission gets a refusal; it cannot infer counts.
 
 ## Bootstrap and recovery on the server

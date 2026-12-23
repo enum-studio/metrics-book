@@ -46,6 +46,11 @@ export function createNotificationDelivery(deps: {
     principal: Principal,
     ids: readonly string[],
   ) => Promise<ReadonlySet<string>>;
+  /** Of these pieces of an app's work, the ones the principal may see now (app-work.ts). */
+  workVisibleTo?: (
+    principal: Principal,
+    ids: readonly string[],
+  ) => Promise<ReadonlySet<string>>;
   /** The names a message reads stored values by, as the pages do. */
   pages?: Pick<PageCatalog, "value_names">;
   /** How a message writes its numbers, as the pages do. */
@@ -223,8 +228,9 @@ export function createNotificationDelivery(deps: {
       );
       const { rows: batch } = await deps.pool.query<{
         id: string;
-        kind: "alert" | "question";
+        kind: "alert" | "question" | "work";
         question_id: string | null;
+        work_id: string | null;
         metric: string;
         withheld: boolean;
         personal: boolean;
@@ -232,11 +238,12 @@ export function createNotificationDelivery(deps: {
         semantic_source_digest: string | null;
         unmasked_tags: string[];
       }>(
-        `select n.id,n.kind,n.question_id,n.metric,n.withheld,n.catalog_sync_id,n.semantic_source_digest,n.unmasked_tags,
+        `select n.id,n.kind,n.question_id,n.work_id,n.metric,n.withheld,n.catalog_sync_id,n.semantic_source_digest,n.unmasked_tags,
                 n.personal_rule_id is not null as personal
            from (
-           select notification_id from notification_delivery where batch_id=$1 and status='sending'
-           order by notification_id limit 16
+           -- As notification_delivery_release orders them: an app's work after the rest.
+           select o.notification_id from notification_delivery o join notification m on m.id=o.notification_id
+           where o.batch_id=$1 and o.status='sending' order by m.kind='work',o.notification_id limit 16
          ) d join notification n on n.id=d.notification_id`,
         [claim.batch_id],
       );
@@ -246,37 +253,51 @@ export function createNotificationDelivery(deps: {
       const allowed = new Set<string>();
       // A question event is sent only while its recipient may still see the
       // question's resource, decided as the questions service decides a read.
-      const questions = batch.filter((item) => item.kind === "question");
-      if (questions.length) {
-        const ids = [
-          ...new Set(questions.flatMap(({ question_id: id }) => id ?? [])),
-        ];
+      // A piece of an app's work likewise, as their own list of it decides.
+      for (const { kind, resource, of, visibleTo } of [
+        {
+          kind: "question",
+          resource: "question",
+          of: (item: (typeof batch)[number]) => item.question_id,
+          visibleTo: deps.questionsVisibleTo,
+        },
+        {
+          kind: "work",
+          resource: "app_work",
+          of: (item: (typeof batch)[number]) => item.work_id,
+          visibleTo: deps.workVisibleTo,
+        },
+      ] as const) {
+        const events = batch.filter((item) => item.kind === kind);
+        if (events.length === 0) continue;
+        const ids = [...new Set(events.flatMap((item) => of(item) ?? []))];
         let visible: ReadonlySet<string> = new Set();
-        let questionError = false;
-        if (principal.roles.length && deps.questionsVisibleTo)
+        let failed = false;
+        if (principal.roles.length && visibleTo)
           try {
-            visible = await deps.questionsVisibleTo(principal, ids);
+            visible = await visibleTo(principal, ids);
           } catch {
-            questionError = true;
+            failed = true;
           }
         for (const id of ids)
           await deps.audit.record({
             principal,
             requestId: claim.batch_id,
-            action: "notification_delivery_question",
-            resource: { kind: "question", id },
+            action: `notification_delivery_${kind}`,
+            resource: { kind: resource, id },
             decision: visible.has(id) ? "allow" : "deny",
-            status: questionError
+            status: failed
               ? "unavailable"
               : visible.has(id)
                 ? "ok"
                 : "forbidden",
           });
-        if (questionError)
-          throw new Error("Notification question decision unavailable");
-        for (const item of questions)
-          if (item.question_id !== null && visible.has(item.question_id))
-            allowed.add(item.id);
+        if (failed)
+          throw new Error(`Notification ${kind} decision unavailable`);
+        for (const item of events) {
+          const id = of(item);
+          if (id !== null && visible.has(id)) allowed.add(item.id);
+        }
       }
       const decided = await decide(principal, claim.batch_id, items);
       for (const id of decided.allowed) allowed.add(id);

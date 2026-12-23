@@ -31,6 +31,10 @@ The bell in the left column opens [Alerts](app:/inbox): what fired for you, newe
 
 > **"Number not shown here"** means the alert is about a number you may not see. Open the metric to see it, or to ask for access.
 
+## See what waits for you
+
+An app of your company's own can say that something waits for you, such as an order to approve. It stands under **Waiting for you**, above your alerts, by app and with the day it is due. Open it to go to the app's own screen. It leaves the list when it is done there. The number beside an app in the left column is how many wait. A page that stays open catches up within a minute or so.
+
 ## Choose how alerts reach you
 
 In Settings, under Notifications, pick your default channels: the inbox, email or Slack. Each alert rule can use your defaults, or be muted.

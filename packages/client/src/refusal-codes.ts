@@ -145,6 +145,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "ambiguous_name",
     "app_changed",
     "app_token_refused",
+    "app_work_limit",
     "answer_too_large",
     "answer_budget_full",
     "answer_over_share",

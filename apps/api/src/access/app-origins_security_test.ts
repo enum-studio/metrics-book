@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { deployedApps } from "./app-origins.js";
 import type { AppDeclaration } from "./declared-apps.js";
@@ -23,6 +24,39 @@ const deployed = (
   value: string,
   { base = PUBLIC, declared = apps, frontends = [] as AppDeclaration[] } = {},
 ) => deployedApps(declared, value, base, frontends).map(({ origin }) => origin);
+
+// The feeds job sends an app's credential to the origin its own Python finds
+// (apps/cli/tests/project/deployed_origins_security_test.py): one list for both.
+type Case = {
+  name: string;
+  apps: Record<string, string>;
+  value: string;
+  public_base_url: string;
+  frontends: Omit<AppDeclaration, "scopes">[];
+} & ({ origins: Record<string, string> } | { refused: string });
+const shared = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../../stack/tests/fixtures/app_origins.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+) as Case[];
+
+it.each(shared)("finds the origins the feeds job finds: $name", (each) => {
+  const find = () =>
+    Object.fromEntries(
+      deployedApps(
+        Object.entries(each.apps).map(([name, origin]) => app(name, origin)),
+        each.value,
+        new URL(each.public_base_url),
+        each.frontends.map((frontend) => ({ scopes: [], ...frontend })),
+      ).map(({ name, origin }) => [name, origin]),
+    );
+  if ("origins" in each) expect(find()).toEqual(each.origins);
+  else expect(find).toThrow(each.refused);
+});
 
 it("keeps each file's origin, and takes a deployment's own where it names one", () => {
   expect(deployed("")).toEqual([

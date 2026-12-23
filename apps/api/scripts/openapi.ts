@@ -235,6 +235,13 @@ export const openApiApp = createApp({
     origins: [],
   },
   appReads: { read: notCalled },
+  appWork: {
+    admit: notCalled,
+    set: notCalled,
+    end: notCalled,
+    people: notCalled,
+    mine: notCalled,
+  },
 
   recordService: {
     listByKeys: notCalled,
@@ -469,6 +476,14 @@ export const contractDependencies = {
     origins: [],
   },
   appReads: { read: invalidInput },
+  appWork: {
+    // Counted before what was sent is checked, which this contract tests.
+    admit: () => Promise.resolve(),
+    set: invalidInput,
+    end: invalidInput,
+    people: invalidInput,
+    mine: invalidInput,
+  },
 
   recordService: {
     listByKeys: invalidInput,

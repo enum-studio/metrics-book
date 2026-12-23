@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from metrics_book_runner.catalog.graph import Graph
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.feed_read import apps_with_feeds
 from metrics_book_runner.jobs.transform import BUILD_STEP
 from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import WarehouseError
@@ -19,7 +20,9 @@ RECORDS_PACKAGE = "records"
 # returned successfully. A later failed package may have written some data.
 # A source table counts only a load that brought rows. The records package is
 # the exception: it replaces every record type's table on each load, so a load
-# of a type nobody has written to still makes its empty table current.
+# of a type nobody has written to still makes its empty table current. So is an
+# app's feed: no news from the app is an answer too, and a feed that failed left
+# its last good table, so only that load's time counts for it.
 RAW_INGESTION = """
 with packages as (
   select s.run_id, s.name, s.started_at, s.status,
@@ -41,10 +44,12 @@ cross join lateral jsonb_each(
 ) as transferred(name, rows)
 left join failures f on f.name=p.name
 where p.status='passed' and p.finished_at <= %(started_at)s
-  and (f.started_at is null or p.started_at > f.started_at)
+  and (f.started_at is null or p.started_at > f.started_at
+    or p.name = any(%(feeds)s))
   and s.started_at <= p.finished_at
   and jsonb_typeof(transferred.rows)='number'
-  and (transferred.rows > '0'::jsonb or p.name = %(replacing)s)
+  and (transferred.rows > '0'::jsonb or p.name = %(replacing)s
+    or p.name = any(%(feeds)s))
   and 'raw_table:raw_' || p.name || '.' || transferred.name = any(%(tables)s)
 group by 1
 """
@@ -74,7 +79,13 @@ def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str
         return _unread("the served run has no passed build on record")
     return {
         **_transforms(publication, builds),
-        **_ingestions(context.connection, publication, _read_by(graph, builds), graph),
+        **_ingestions(
+            context.connection,
+            publication,
+            _read_by(graph, builds),
+            graph,
+            [app.name for app in apps_with_feeds(context.project.root)],
+        ),
     }
 
 
@@ -208,6 +219,7 @@ def _ingestions(
     publication: str,
     limits: dict[str, datetime],
     graph: Graph,
+    feeds: list[str],
 ) -> dict[str, dict[str, str]]:
     packages = [node.name for node in graph.nodes.values() if node.kind == "source"]
     if not packages:
@@ -228,6 +240,7 @@ def _ingestions(
                 "packages": packages,
                 "tables": read,
                 "replacing": RECORDS_PACKAGE,
+                "feeds": feeds,
             },
         )
     }

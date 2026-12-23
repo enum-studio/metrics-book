@@ -19,6 +19,7 @@ from metrics_book.cli import app
 from metrics_book.output import codes
 from metrics_book.project import FORMAT
 from metrics_book.project.app_files import app_file_problems, load_app_files
+from metrics_book.secrets.manifest import read_entries
 
 REPOSITORY = Path(__file__).resolve().parents[4]
 EXAMPLE = REPOSITORY / "examples/app-starter"
@@ -51,7 +52,7 @@ def files(folder: Path) -> list[str]:
 def test_the_file_it_writes_passes_the_rules_of_the_check(root: Path) -> None:
     done = new("stock_orders", "--origin", "https://stock.example.com")
 
-    assert done["changed"] == ["apps/stock_orders.yml"]
+    assert done["changed"] == ["apps/stock_orders.yml", "secrets.yml"]
     [made] = load_app_files(root)
     assert made.document["label"] == "Stock orders"
     assert made.document["origin"] == "https://stock.example.com"
@@ -69,7 +70,13 @@ def test_the_starter_holds_the_apps_own_name_and_takes_the_package_from_a_file(
         name for name in APP_STARTER_FILES if not name.startswith("project/")
     )
     text = "".join((folder / name).read_text() for name in files(folder))
-    for left in ("app_starter", "app-starter", "App starter", "workspace:"):
+    for left in (
+        "app_starter",
+        "APP_STARTER",
+        "app-starter",
+        "App starter",
+        "workspace:",
+    ):
         assert left not in text
     assert "mb apps new" not in (folder / "README.md").read_text().split("##")[0]
     package = json.loads((folder / "package.json").read_text())
@@ -99,6 +106,71 @@ def test_a_declared_app_is_left_as_it_is(root: Path) -> None:
     assert refused["refusals"][0]["code"] == codes.APPS_EXISTS
     assert (root / "apps/purchasing.yml").read_bytes() == before
     assert not (root.parent / "purchasing").exists()
+
+
+SECRETS = """# The names of our secrets.
+# - name: SOURCES__SHOPIFY__ACCESS_TOKEN
+"""
+HELD = """- name: SOURCES__SHOP__TOKEN
+  used_by: [jobs]
+  description: The shop's token
+  required: true
+  rotate_days: 180
+"""
+
+
+@pytest.mark.parametrize("held", ["[]\n", "", HELD, HELD.rstrip()])
+def test_secrets_yml_gets_the_name_of_the_feeds_secret_and_no_value(
+    root: Path, held: str
+) -> None:
+    (root / "secrets.yml").write_text(SECRETS + held)
+    before = read_entries(root / "secrets.yml") if held else ()
+
+    done = new("stock_orders")
+
+    text = (root / "secrets.yml").read_text()
+    assert text.startswith(SECRETS + held.removesuffix("[]\n"))
+    *kept, added = read_entries(root / "secrets.yml")
+    assert tuple(kept) == tuple(before)
+    assert (added.name, added.used_by) == ("SOURCES__STOCK_ORDERS__TOKEN", ("jobs",))
+    # An app is declared before it runs, and must not stop a deployment until then.
+    assert added.required is False
+    assert any("SOURCES__STOCK_ORDERS__TOKEN" in step for step in done["next"])
+
+
+def test_a_secret_that_is_there_already_is_left_as_it_is(root: Path) -> None:
+    text = HELD.replace("SHOP", "STOCK_ORDERS")
+    (root / "secrets.yml").write_text(text)
+
+    assert new("stock_orders")["changed"] == ["apps/stock_orders.yml"]
+    assert (root / "secrets.yml").read_text() == text
+
+
+def test_a_list_it_cannot_add_to_is_refused_and_nothing_is_written(root: Path) -> None:
+    text = "[{name: SOURCES__SHOP__TOKEN, used_by: [jobs]}]\n"
+    (root / "secrets.yml").write_text(text)
+
+    [refusal] = new("stock_orders", exit_code=1)["refusals"]
+
+    assert refusal["code"] == codes.APPS_SECRET_MISSING
+    assert (root / "secrets.yml").read_text() == text
+    assert files(root) == ["secrets.yml", "stack.yml"]
+
+
+def test_a_folder_that_cannot_take_its_place_leaves_the_project_as_it_was(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (root / "secrets.yml").write_text(SECRETS)
+
+    def refuses(staged: Path, folder: Path) -> None:
+        raise PermissionError(13, "Permission denied", str(folder))
+
+    monkeypatch.setattr("metrics_book.app_backends.starter._move", refuses)
+    new("stock_orders", "--starter", "../stock", exit_code=1)
+
+    assert files(root) == ["secrets.yml", "stack.yml"]
+    assert (root / "secrets.yml").read_text() == SECRETS
+    assert [path.name for path in root.parent.iterdir()] == ["project"]
 
 
 def test_a_folder_with_files_is_refused_and_nothing_is_declared(

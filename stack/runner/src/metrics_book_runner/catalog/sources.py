@@ -46,7 +46,9 @@ from metrics_book_runner.catalog.graph import (
     source_id,
 )
 from metrics_book_runner.catalog.refresh_schedules import refresh_schedules
+from metrics_book_runner.feed_read import apps_with_feeds
 from metrics_book_runner.jobs.load import PIPELINES_FOLDER, find_packages
+from metrics_book_runner.schedule import FEEDS_CRON
 from metrics_book_runner.warehouses import Warehouse
 from metrics_book_runner.warehouses.native import malformed, strings
 
@@ -59,7 +61,7 @@ def read_sources(
     ignored: list[str] | None = None,
 ) -> Graph:
     """The source, resource, raw table and raw column nodes of each package in
-    the project's pipelines/, with the edges between them.
+    the project's pipelines/ and of each app with a feed, with the edges between.
 
     What a package's catalog.json says is added where it can be used; the rest
     is appended to `ignored` and fails nothing.
@@ -72,13 +74,22 @@ def read_sources(
     packages = find_packages(project_root / PIPELINES_FOLDER)
     if published_types(project_root):
         packages.append("records")
+    apps = {app.name: app for app in apps_with_feeds(project_root)}
+    packages += [name for name in apps if name not in packages]
     records = warehouse.source_tables(packages)
     if not isinstance(records, list) or len(records) != len(packages):
         raise malformed(records)
     plans = refresh_schedules(schedules, datetime.now(UTC))
+    # The load job is what the forecast knows; the feeds job loads as it does.
+    feed_plans = refresh_schedules(
+        (Schedule("load", FEEDS_CRON, 0),) if apps else (), datetime.now(UTC)
+    )
     named: dict[str, str] = {}
     for package, tables in zip(packages, records, strict=True):
         timings = [entry.cron for entry in schedules if entry.job in ("chain", "load")]
+        app = apps.get(package)
+        if app is not None:
+            timings = [FEEDS_CRON]
         try:
             settings = load_pipeline_settings(project_root, package)
         except ProjectError as unreadable:
@@ -93,8 +104,10 @@ def read_sources(
                 "source",
                 "source",
                 package,
+                label=None if app is None else app.document["label"],
                 attrs={
-                    "refresh_schedules": plans,
+                    "refresh_schedules": plans if app is None else feed_plans,
+                    **({} if app is None else {"owner": app.document["owner"]}),
                     **({"schedule": ", ".join(timings) + " UTC"} if timings else {}),
                     **({"frozen": True} if frozen else {}),
                     **(

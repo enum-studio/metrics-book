@@ -23,6 +23,7 @@ const listening = async (listener: RequestListener) => {
 };
 let app: ReturnType<typeof createApp>;
 let keysAt: string;
+const FEED_TOKEN = "synthetic-feed-token";
 beforeAll(async () => {
   const keys = [
     ...vectors.keys.keys,
@@ -44,6 +45,7 @@ beforeEach(() => {
     stack: vectors.stack,
     origin: vectors.origin,
     keys: keysAt,
+    feedToken: FEED_TOKEN,
   });
 });
 afterAll(() => {
@@ -188,6 +190,39 @@ it("answers its view to a token for that view alone", async () => {
   expect((await ask("/views/open-orders?product=Canvas%20tote")).status).toBe(
     200,
   );
+});
+
+it("gives the warehouse its orders with the feed's token, and nobody else", async () => {
+  const path = "/metrics-book/feeds/orders";
+  const everything = holding("see_orders", "edit_orders");
+  for (const token of [undefined, "wrong", everything])
+    expect((await ask(path, token)).status).toBe(401);
+  expect((await ask("/api/orders", FEED_TOKEN)).status).toBe(401);
+  const closed = createApp({ stack: vectors.stack, origin: vectors.origin });
+  const unset = new Request(`${vectors.origin}${path}`, {
+    headers: { Authorization: `Bearer ${FEED_TOKEN}` },
+  });
+  expect((await closed(unset)).status).toBe(401);
+
+  type Page = { rows: Record<string, unknown>[]; after: string; more: boolean };
+  const whole = (await (await ask(path, FEED_TOKEN)).json()) as Page;
+  expect(whole.rows).toHaveLength(3);
+  expect(whole.rows[0]).toEqual({
+    order_id: "1",
+    supplier: "Example Mills",
+    product: "Canvas tote",
+    ordered_units: 240,
+    order_cost_excl_vat_eur: "1200.00",
+    expected_date: "2027-01-08",
+    is_received: false,
+  });
+  expect(whole.more).toBe(false);
+
+  // Then only what changed since.
+  await ask("/api/orders/1/received", everything, "POST");
+  const since = await ask(`${path}?after=${whole.after}`, FEED_TOKEN);
+  const { rows } = (await since.json()) as Page;
+  expect(rows).toMatchObject([{ order_id: "1", is_received: true }]);
 });
 
 it("serves the page at each path it can show, and at no other", async () => {

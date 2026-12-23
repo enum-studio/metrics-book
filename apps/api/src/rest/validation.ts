@@ -281,6 +281,8 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  *   services/preferences.ts; authenticate asks every token for the scope).
  * - session_or_service_account: a person's own browser session, or a service
  *   account's credential (an app's server, services/app-reads.ts).
+ * - service_account: a service account's credential alone (an app's server,
+ *   services/app-work.ts).
  * - renderer: the page export renderer alone, with the one-time render ticket
  *   the API gave it (auth/page-export-render.ts); no other caller holds one.
  */
@@ -292,6 +294,7 @@ export type Callers =
   | "session"
   | "session_or_app_profile"
   | "session_or_service_account"
+  | "service_account"
   | "renderer";
 
 /** The operations whose callers a route module declares (Callers); every operation must have one. */

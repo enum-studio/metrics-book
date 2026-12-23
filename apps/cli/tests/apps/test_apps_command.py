@@ -110,7 +110,7 @@ def test_show_says_who_can_do_what_and_what_is_not_served(root: Path) -> None:
     )
 
     document = run("show", "purchasing")
-    assert document["not_served"] == ["work"]
+    assert document["not_served"] == []
     assert document["served"] is True
     assert document["sidebar"] == [{"group": "Supply", "screen": "orders"}]
     assert document["app"]["permissions"]["configure"]["roles"] == []
@@ -122,9 +122,24 @@ def test_show_says_who_can_do_what_and_what_is_not_served(root: Path) -> None:
     )
     assert "Change the settings: nobody  [configure]" in text
     assert "Governed numbers it may read:" in text
-    assert "Work it tells people about (not served yet):" in text
+    assert "Work it tells people about:" in text
     assert "Screens:" in text
     assert "In the sidebar: Supply (orders)" in text
+
+
+def test_a_feed_is_served_and_named_with_its_columns(root: Path) -> None:
+    feed = {
+        "path": "/metrics-book/feeds/orders",
+        "key": "order_id",
+        "columns": {"order_id": {"type": "text", "description": "Its number."}},
+    }
+    (root / "apps/purchasing.yml").write_text(
+        yaml.safe_dump({**APP, "feeds": {"orders": feed}}, sort_keys=False)
+    )
+
+    assert run("show", "purchasing")["not_served"] == []
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    assert "Gives the warehouse:\n  orders: /metrics-book/feeds/orders" in text
 
 
 def test_live_columns_for_a_page_are_served(root: Path) -> None:
@@ -138,7 +153,7 @@ def test_live_columns_for_a_page_are_served(root: Path) -> None:
         yaml.safe_dump({**APP, "provides": {"on_order": part}}, sort_keys=False)
     )
 
-    assert run("show", "purchasing")["not_served"] == ["work"]
+    assert run("show", "purchasing")["not_served"] == []
     text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
     assert "Live values for pages:" in text
     assert "needs see_orders; not served yet" not in text
@@ -150,7 +165,7 @@ def test_live_columns_for_a_page_are_served(root: Path) -> None:
     )
     text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
     assert "needs see_orders; not served yet" not in text
-    assert run("show", "purchasing")["not_served"] == ["work"]
+    assert run("show", "purchasing")["not_served"] == []
 
 
 def test_show_refuses_an_unknown_app_with_the_nearest(root: Path) -> None:

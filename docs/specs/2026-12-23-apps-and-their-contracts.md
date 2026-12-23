@@ -24,7 +24,9 @@ which is the file, its checks, policies and catalog, and `mb apps list` and `sho
 `can`, `title`, `path`, `unsaved`, `notice`, `open` for pages, `records` and `token`. An app
 opens in the web app. Not built of B2: `/brand/app.css` and the table of visits. Of B3:
 `@metrics-book/app`, the starter with a server and no database, `mb apps new` and `verify`,
-`mb dev up --app`, and the reads (D7, and asking for a person in D18). Not built of B3: `mb apps try` and `preview`, and the SDK's session
+`mb dev up --app`, and the reads (D7, and asking for a person in D18). Step 9: the feeds job (D8), the
+package's `feed`, the starter's feed and `mb apps feed`. Step 10: the routes for work and
+people (D9, D10), the messages, the web app's list and counts, and the package's `work`. Not built of B3: `mb apps try` and `preview`, and the SDK's session
 for an app that has its own (D3).
 
 ## The design on one page
@@ -450,17 +452,26 @@ A feed is a table the app gives back:
 - **Always with a credential.** The request carries `SOURCES__PURCHASING__TOKEN` as a
   Bearer token, apart from the signing key. `mb check` refuses a feed whose secret is
   not in `secrets.yml`, and the SDK's helper answers nothing without it.
-- **An app never holds up the numbers.** Feeds load in a run of their own, before the chain
-  and beside the other loads, with 5 minutes for each app. The chain does not wait for one: it
-  builds from the last good load, and freshness says how old that is.
-- **No pipeline to write.** dlt loads every declared feed into `raw_<app>`, merged on `key`. dlt accepts an HTTP session of
-  ours, so the request goes to the declared origin alone, over `https`, to a public
-  address, with no redirect, a cap on pages and bytes, and no answer in the logs.
-- **Types are held.** dlt's schema contract freezes the declared columns' types. A
-  value of another type fails that feed's load and keeps the last good one. A column
-  nobody declared is left out and named in the run.
-- **From a feed to a metric.** `mb apps feed purchasing` writes the staging model, a
-  mart and a dataset from the declaration, with descriptions and tags. An agent
+- **An app never holds up the numbers.** Feeds are a job of their own, `feeds`, each hour and
+  never part of the chain, with 5 minutes for each app. Reading an app holds no build lock;
+  only the load of rows already read does. The chain does not wait for one: it
+  builds from the last good load, and freshness says how old that is. A feed that never
+  loaded has an empty table, so a model on it builds.
+- **No pipeline to write.** Our guarded reader asks the app and hands dlt the rows; dlt makes
+  no request. It calls the declared origin alone, over `https`, at a public
+  address, with no redirect, a cap on pages and bytes, and no answer in the logs. dlt loads
+  every declared feed into `raw_<app>`, merged on `key`.
+- **Types are held.** Our reader compares every value with the declared type before dlt
+  sees the row, since dlt would make it fit. A value of another type, or a declared column
+  that a row leaves out, fails that feed and keeps the last good table: an empty value is
+  `null`. A column nobody declared is left out and named in the run.
+- **It starts over when it must.** The whole table is read again when the feed's path, key or
+  columns changed, when the app's origin changed, and when the warehouse is not where the
+  last load left it, as after a restore.
+- **From a feed to a metric.** `mb apps feed purchasing --domain supply` writes the staging
+  model, a mart and a dataset from the declaration, with descriptions and tags. The domain
+  decides who reads the numbers, so it is asked for and never guessed. The one metric counts
+  the rows, since a declaration does not say which column adds up. An agent
   shapes them from there. Once the dataset exists, its key can be an `entity` in
   `opens`, and a table's row opens the order.
 - **Secrecy is declared with the column.** `policy_tags` follow it into the
@@ -484,33 +495,55 @@ PUT /api/v1/apps/purchasing/work/order_to_approve/PO-1042
  "open": {"name": "order", "key": "PO-1042"}, "due": "2027-01-04"}
 ```
 
-`DELETE` on the same address ends it. From that the core draws the count beside
+`DELETE` on the same address ends it, and answers the same for a key that is not open.
+The app's own account alone may call either. The list and the counts are worked out when a
+person looks (`GET /api/v1/me/work`), so no row is kept for each person. From that the core draws the count beside
 the screen, an inbox entry that opens the right place, the email or Slack message
 in each person's own settings, and its removal everywhere when it is done.
 
 - **`for`** is up to 50 people by id, or everyone who holds a permission. `where`
   narrows that to people whose assigned values match, so a title about one market
   does not reach another. A person with no value for it does not match, and `where`
-  takes only attributes the app's file lists. The core works it out when it shows it: someone who joins
+  takes only attributes the app's file lists, all together at most 2 KiB. The core works it out when it shows it: someone who joins
   the team sees what waits, and someone who left does not.
 - **`open`** names one of the app's own entries, never an address.
-- **The title** is plain text, at most 140 characters, always beside the app's name,
-  and is shown and sent only to a person who holds the permission
-  of the entry it opens.
+- **The title** is plain text, at most 140 characters, without `://` or `www.`, always beside
+  the app's name,
+  and is shown, counted and sent only to a person who holds the permission
+  of the entry it opens and the permission of the screen its `work` entry names.
 - **Limits:** 10,000 open pieces of work for an app, and 20 messages a day to one
-  person from one app, counted across pieces that were ended and set again. Past that
-  the count still moves and no message goes out. Both are settings.
+  person from one app and 2,000 to all its people together, counted across pieces that were
+  ended and set again. Past that the count still moves and no message goes out. All three
+  are settings.
+- **A message** goes out once, when a piece is new, to the people it is for at that moment who
+  have email or Slack on for it, under the rule `work:<app>/<work>` in their settings. An update sends none,
+  and ends what still waits for a person the piece is no longer for. In a digest work stands
+  after alerts and questions, so it takes no place from them.
+  It is decided again when it leaves: a piece that ended or is no longer theirs is not sent. It is
+  not an inbox entry of its own, since the list holds the work. One piece is one message of the
+  20, on the UTC day it was set, also when it goes by both email and Slack.
 - The answer does not say whether a named person exists.
+- A piece that ended is kept for 30 days, then removed.
 
 ### D10. People: who can this be given to
 
 An app that assigns work needs names, some of people who never opened it. `GET
 /api/v1/apps/{name}/people?permission=edit_orders`, asked by the app's service
-account, answers the id, name, email and permissions of those who hold a
+account, answers the id, name and permissions of those who hold that
 permission in this app, and nobody else. It lists people who have signed in to
 Metrics Book at least once, since an invited person has no id yet. A person who
-loses access is gone from the next answer. There is no user list to copy or keep
-in step.
+loses access is gone within a minute, which is how long an answer is kept. There
+is no user list to copy or keep in step.
+
+**No address is in it, not even when asked for.** An app needs a name to show and an id to
+name in a piece of work, and Metrics Book sends the messages itself. A list of
+addresses would leave with an app that is taken over, for people who never opened
+it. A person with no name of their own, or whose sign-in gave their address as the
+name, is `Unnamed person`. An address reaches an app only in the token of the
+person who opened it (D3).
+
+`complete: false` says that more than 1,000 people have access to this deployment, so
+some were not looked at. Those with a role the app's file names are looked at first.
 
 Only the account named in the app's file may call this and the work routes, and an account serves one app. These
 routes and the token's have request limits of their own.
@@ -946,7 +979,7 @@ Two tracks run side by side. Each step's bridge calls are the ones it can prove.
 | **7** | A3, B3 | Operations and `mb.action`, with their own path to queue, take and follow a send; the starter gains one | a migration, both tracks | a forged, moved or repeated operation is refused, also after a restart; a role or attribute changed between click and send stops it |
 | **8** | B3 | Reads, `mb.read`, asking for a person, and lineage to the app | page planner, catalog | the same answer as a drawn table; masked unless declared; limits hold; either credential alone, an old token and another app's are refused |
 | **8b** | 8 | Pages with both: `provides` in tables, tiles and drawings, `views` as blocks, `mb help mixing` | page schema and blocks, the frame | the page draws while the app hangs; a wrong type, key or size; a tagged key is not sent; a token of one live part opens nothing else; what a PDF, a CSV and `get_page` say |
-| **9** | B3 | Feeds; the starter gains one | `jobs/load.py` with dlt and a guarded session | the chain publishes while every feed hangs; two rows saved at once, a late one and a forgotten deletion all arrive right; a changed type keeps the last good load; a redirect, a private address and an address that changed after the check are refused; no answer in a log or a dlt table |
+| **9** | B3 | Feeds; the starter gains one | `jobs/feeds.py`, the guarded reader in `sync_sender.py`, and dlt | the chain publishes while every feed hangs; two rows saved at once, a late one and a forgotten deletion all arrive right; a changed type keeps the last good load; a redirect, a private address and an address that changed after the check are refused; no answer in a log or a dlt table |
 | **10** | B3 | Work, people, counts in the navigation | a migration, inbox and delivery services | someone who left sees nothing and is sent nothing; the limits hold across delete and set; one app's account is refused on another |
 | **11** | 7, 10 | Assistants: steps M1 to M3 of [their spec](2026-12-23-what-an-assistant-may-do.md) | `apps/api/src/mcp`, `access/`, `mb assistants` | in that spec |
 | **12** | all of round 2 | One existing app moved in, the three flows of the acceptance, the docs | a project | the acceptance below |

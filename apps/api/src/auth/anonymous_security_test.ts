@@ -710,6 +710,7 @@ it("opens demo screens and me without granting access to settings data", async (
     "/api/v1/me/saved",
     "/api/v1/me/saved/state",
     "/api/v1/me/metrics",
+    "/api/v1/me/work",
     "/api/v1/admin/people",
     "/api/v1/admin/access/assignments",
     "/api/v1/admin/service-accounts",

@@ -1439,6 +1439,33 @@ mb alerts unmute ALERT_ID --json
 
 ## apps
 
+### `mb apps feed`
+
+Write the models and the dataset that make metrics of an app's feeds.
+
+**Usage**
+
+```text
+mb apps feed [OPTIONS] NAME
+```
+
+**Options**
+
+- `--domain VALUE`: The domain of access/domains.yml the datasets are in. It decides who reads them, so it is asked for and not guessed.
+- `--feed VALUE`: A feed to write. Repeat it. Left out: every one.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb apps feed purchasing --domain supply --dry-run --json
+```
+
+**Refusal codes**
+
+`apps.invalid`, `apps.not_found`, `repository.not_found`, `project.unusable`, `filesystem.error`, `apps.exists`, `apps.feed_untagged_personal`, `apps.secret_missing`, `apps.unknown_column`, `apps.unknown_policy_tag`, `domains.invalid`, `domains.undeclared`, `usage`.
+
 ### `mb apps list`
 
 List the apps in apps/ with their screens and the roles that may open them.
@@ -3635,7 +3662,7 @@ mb notifications set [OPTIONS]
 **Options**
 
 - `--channel VALUE`: Replace channels; repeat inbox, email or slack. Use none to clear.
-- `--rule VALUE`: Repeat RULE=inbox,email, RULE=none or RULE=default. RULE is an alert name or question:asked, question:answered or question:verified.
+- `--rule VALUE`: Repeat RULE=inbox,email, RULE=none or RULE=default. RULE is an alert name, question:asked, question:answered, question:verified, or work:APP/WORK for the work of an app.
 - `--quiet VALUE`: Quiet hours as 22:00-07:00, or off.
 - `--timezone VALUE`: IANA time zone, such as Europe/Copenhagen.
 - `--digest VALUE`: off or daily.

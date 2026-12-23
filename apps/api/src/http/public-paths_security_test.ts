@@ -134,6 +134,13 @@ const deps = {
   },
   apps: { token: unreachable, frameOrigins: unreachable, origins: [] },
   appReads: { read: unreachable },
+  appWork: {
+    admit: unreachable,
+    set: unreachable,
+    end: unreachable,
+    people: unreachable,
+    mine: unreachable,
+  },
   pagePreviews: {
     get: unreachable,
     recordRefusal: () => Promise.resolve(false),
@@ -842,8 +849,10 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
+  "/api/v1/apps/:name/people",
   "/api/v1/apps/:name/reads/:read",
   "/api/v1/apps/:name/token",
+  "/api/v1/apps/:name/work/:work/:key",
   "/api/v1/book",
   "/api/v1/book/areas/:area",
   "/api/v1/brand.schema.json",
@@ -905,6 +914,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/team-alerts/:id/mute",
   "/api/v1/me/views",
   "/api/v1/me/views/:id",
+  "/api/v1/me/work",
   "/api/v1/metrics/:dataset/:metric/bridge",
   "/api/v1/metrics/:dataset/:metric/drivers",
   "/api/v1/metrics/:name",
@@ -1061,7 +1071,12 @@ describe("every REST endpoint", () => {
     // each role and one person may do with the project's actions. The walk above
     // proves they refuse without a credential, and
     // services/action-rights_security_test.ts that only an admin reads them.
-    expect(paths.size).toBe(159);
+    // 162: /api/v1/apps/:name/work/:work/:key, what an app says waits for its
+    // people, /api/v1/apps/:name/people, who holds a permission in it, and
+    // /api/v1/me/work, what waits for the person asking. The walk above proves
+    // each refuses without a credential, and rest/app-work_security_test.ts which
+    // account may call the first two and who sees what in the third.
+    expect(paths.size).toBe(162);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1112,6 +1127,9 @@ describe("every REST endpoint", () => {
       "/api/v1/pages/:path{.+}/opened",
       "/api/v1/apps/:name/token",
       "/api/v1/apps/:name/reads/:read",
+      "/api/v1/apps/:name/work/:work/:key",
+      "/api/v1/apps/:name/people",
+      "/api/v1/me/work",
     ])
       expect(paths.has(path), path).toBe(true);
     expect(paths.has("/api/v1/me")).toBe(true);

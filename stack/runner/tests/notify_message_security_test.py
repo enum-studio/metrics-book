@@ -742,6 +742,22 @@ def test_without_an_alert_message_the_legacy_path_runs_as_before(providers) -> N
     assert idle.functions() == ["alert_message_take", "notification_delivery_take"]
 
 
+def test_a_batch_with_nothing_left_ends_at_once(
+    providers, clock: SimpleNamespace
+) -> None:
+    requests, _ = providers
+    database = Database(
+        None,
+        legacy_take={"batch_id": LEGACY_HANDLE, "count": 1},
+        legacy_release={"send": False},
+    )
+    assert deliver(database) is True
+    assert clock.sleeps == 0
+    assert requests == []
+    # The database ended what it refused, and there is nothing more to finish.
+    assert database.finished() == []
+
+
 def test_either_queue_can_go_first_and_one_child_sends_one_thing(providers) -> None:
     def both() -> Database:
         return Database(

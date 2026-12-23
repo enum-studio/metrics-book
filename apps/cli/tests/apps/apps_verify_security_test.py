@@ -218,6 +218,47 @@ def test_an_app_that_takes_a_wrong_token_is_found(
     assert refused(done) == [(codes.APPS_TOKEN_ACCEPTED, "/api/orders")] * found
 
 
+FEED = "/metrics-book/feeds/orders"
+FEEDS = f"""feeds:
+  orders:
+    path: {FEED}
+    key: order_id
+    columns:
+      order_id: {{ type: text, description: The order's number. }}
+"""
+
+
+@pytest.mark.parametrize(
+    ("feed", "code", "found"),
+    [
+        (lambda _: 401, None, 0),
+        # It gives the whole table to anybody, or to anybody who says something.
+        (lambda _: 200, codes.APPS_TOKEN_ACCEPTED, 2),
+        (lambda sent: 200 if sent else 401, codes.APPS_TOKEN_ACCEPTED, 1),
+        (lambda _: 404, codes.APPS_TOKEN_ACCEPTED, 2),
+        (lambda _: 500, codes.APPS_NOT_ANSWERING, 2),
+    ],
+)
+def test_a_feed_that_answers_without_its_credential_is_found(
+    project: Path, feed: Callable[[str | None], int], code: str | None, found: int
+) -> None:
+    (project / "apps/purchasing.yml").write_text(APP + FEEDS)
+    good = an_app(manifest={**GOOD, "feeds": ["orders"]})
+
+    def answer(path: str, authorization: str | None) -> Reply:
+        if path == FEED:
+            return feed(authorization), {}, b"{}"
+        return good(path, authorization)
+
+    with serving(answer) as (url, heard):
+        done = verify(url, exit_code=1 if found else 0)
+
+    assert refused(done) == [(code, FEED)] * found
+    asked = [(method, sent) for method, path, sent in heard if path == FEED]
+    assert [method for method, _ in asked] == ["GET", "GET"]
+    assert ["authorization" in sent for _, sent in asked] == [False, True]
+
+
 def test_an_app_that_fails_is_told_apart_from_one_that_lets_in() -> None:
     with serving(an_app(api=lambda token: 503 if token else 401)) as (url, _):
         done = verify(url, exit_code=1)
