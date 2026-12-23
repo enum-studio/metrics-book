@@ -22,8 +22,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
   filtered on one. This takes back a part of what 0.5.36 and earlier versions refused. The tagged column
   itself, and a metric with a tag of its own, are as protected as before.
 - Look through the metrics that show a policy tag nobody gave them by hand. One that must stay
-  hidden needs a tag of its own. Do this before you upgrade: add `@tag('policy:<tag>')` to the metric, deploy, let the
-  chain run, and check that a reader without the tag is refused.
+  hidden needs a tag of its own. Do this before you upgrade: add `@tag('policy:<tag>')` to the
+  metric, deploy and let the chain run. After the upgrade, check that a reader without the tag is
+  refused that metric in a period.
 
 ## 0.5.36 (2026-12-23)
 

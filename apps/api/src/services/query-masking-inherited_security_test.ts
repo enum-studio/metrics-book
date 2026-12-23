@@ -52,6 +52,7 @@ const METRICS = {
   zz_days: { aql: `count(${DAY})` },
   zz_sales: { aql: `sum(${SALES})` },
   zz_customers: { aql: `count_distinct(${CUSTOMER})`, attrs: INHERITED },
+  zz_customers_own: { aql: `count_distinct(${CUSTOMER})`, attrs: OWN },
   zz_days_each: { aql: DAYS_EACH, attrs: INHERITED },
   zz_sales_each: { aql: SALES_EACH, attrs: INHERITED },
   // The checker names no median: it is answered as the sum is.
@@ -86,6 +87,11 @@ const METRICS = {
   // The tagged column's own value, and what depends on one value of it.
   zz_first: { aql: `min(${CUSTOMER})`, type: "text", attrs: INHERITED },
   zz_last: { aql: `max(${CUSTOMER})`, type: "text", attrs: INHERITED },
+  // One customer's total divided by how many there are: a step groups by them.
+  zz_top_share: {
+    aql: `safe_divide(${orders} | group(${CUSTOMER}) | select(s: sum(${SALES})) | max(s), count_distinct(${CUSTOMER}))`,
+    attrs: INHERITED,
+  },
   zz_sales_of_some: {
     aql: `safe_divide(sum(${SALES}) | where(${CUSTOMER} != 'x'), count_distinct(${CUSTOMER}))`,
     attrs: INHERITED,
@@ -153,6 +159,11 @@ const policy = tagPolicy("pii", "Identifies a single person.", {
   mask: "null",
   aggregates: "count_only",
 });
+// A hash may be a group key, so a step of a definition may group by it.
+const hashed = tagPolicy("pii", "Identifies a single person.", {
+  mask: "sha256",
+  aggregates: "count_only",
+});
 const denied = tagPolicy("pii", "Identifies a single person.", {
   mask: "null",
   aggregates: "deny",
@@ -160,8 +171,15 @@ const denied = tagPolicy("pii", "Identifies a single person.", {
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
 let serving: AnfraFixture;
-/** The served run, which recorded every column it built, as the chain does. */
 let served: Awaited<ReturnType<typeof serveFlaggedRun>>;
+/** Serves a run that recorded every column and its relation, as the chain does. */
+async function serveRun() {
+  served = await serveFlaggedRun(migrator);
+  await migrator.query(
+    "update policy_tag_lineage_column set relation = split_part(substr(node_id, 12), '.', 1) where run_id = $1 and node_id like 'dbt_column:%'",
+    [served.run],
+  );
+}
 
 /** Writes `aml` before the last brace of a definition file. */
 function append(root: string, name: string, aml: string) {
@@ -197,7 +215,7 @@ beforeAll(async () => {
     "insert into catalog_edge (child_id, parent_id, level, edge_type) select 'model:' || name, 'dbt_model:' || name, 'column', 'reads' from unnest($1::text[]) as name",
     [models],
   );
-  served = await serveFlaggedRun(migrator);
+  await serveRun();
 }, 240_000);
 afterAll(async () => {
   try {
@@ -398,26 +416,63 @@ describe("what the tag still refuses", () => {
     120_000,
   );
 
-  // Without a record a column renamed since the sync reads as untagged, so the
-  // tag stands for whatever the metric reads.
-  it.each<Name>(["zz_days_each", "zz_sales_each", "zz_sales_of_two_or_more"])(
-    "%s in a period while no served run recorded its columns",
-    async (name) => {
-      await served.drop();
+  // A column renamed since the sync, or read through a mart's alias, reads as
+  // untagged there, so the tag stands for whatever the metric reads.
+  it.each<[string, () => Promise<unknown>]>([
+    ["recorded its columns", () => served.drop()],
+    [
+      "recorded its relations",
+      () =>
+        migrator.query(
+          "update policy_tag_lineage_column set relation = null where run_id = $1",
+          [served.run],
+        ),
+    ],
+  ])(
+    "such a metric in a period while no served run %s",
+    async (_what, change) => {
+      await change();
       try {
-        const forms = asked(name);
+        const names = [
+          "zz_days_each",
+          "zz_sales_each",
+          "zz_sales_of_two_or_more",
+        ];
         expect(
-          await refusedOf([
-            forms["in a period"] ?? "",
-            forms["as a tile"] ?? "",
-          ]),
+          await refusedOf(
+            names.flatMap((name) => {
+              const forms = asked(name);
+              return [forms["in a period"] ?? "", forms["as a tile"] ?? ""];
+            }),
+          ),
         ).toEqual([]);
       } finally {
-        served = await serveFlaggedRun(migrator);
+        await served.drop();
+        await serveRun();
       }
     },
     120_000,
   );
+
+  it("a metric whose definition groups by the tagged column", async () => {
+    const forms = Object.values(asked("zz_top_share"));
+    expect(await refusedOf(forms, hashed)).toEqual([]);
+    expect(await refusedOf(forms)).toEqual([]);
+    // The hash changes nothing for one that only counts the column.
+    for (const name of ["zz_days_each", "zz_sales_each"])
+      expect(
+        (await outcome(viewer(), asked(name)["in a period"] ?? "", hashed))
+          .refused,
+        name,
+      ).toBeUndefined();
+  }, 120_000);
+
+  it("a metric beside one with the same tag of its own", async () => {
+    const both = `explore { measures { z: zz_days_each, o: zz_customers_own } filters { ${PERIOD} } }`;
+    expect(await refusedOf([both])).toEqual([]);
+    const own = `explore { measures { o: zz_customers_own } }`;
+    expect((await outcome(viewer(), own)).refused).toBeUndefined();
+  });
 
   it("a metric its tag's mask does not fit", async () => {
     expect(

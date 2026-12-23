@@ -6035,8 +6035,10 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   its output and proves the streamed plan again, so a filter on a masked
   measure is refused. One tag stays where it is: a listed metric or measure
   that took it only from a column it reads, where the first proof found that
-  column inside an aggregate the tag allows and nowhere else in the output, and
-  where the run in force recorded its columns. A sort or filter on the metric is
+  column inside an aggregate the tag allows, in no other part of the output and as
+  no step's group key, and where the run in force recorded its columns by
+  relation. A definition that groups by the tagged column, such as the largest
+  customer's sales, keeps the tag on every column. A sort or filter on the metric is
   still refused, as one on that count is. The metric's other columns do not take
   the tag, or orders per customer would refuse the join on the order's date, and
   sales per customer the sum. So such a metric shows a reader a number made of

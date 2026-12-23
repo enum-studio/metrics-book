@@ -1574,8 +1574,9 @@ function fieldTags(
  * The tags a listed metric or measure takes only from columns it reads. Not
  * its own, those of its fallback or of a field it references, nor one that
  * does not fit it. None where the catalog does not publish which are its own,
- * for a value the query computes, and where no run in force recorded its
- * columns: a column renamed since the sync would read as untagged.
+ * for a value the query computes, and where a run in force recorded no
+ * columns, or none by relation: a column renamed since the sync, or read
+ * through a mart's alias, would read as untagged.
  */
 function inheritedTags(
   catalog: TagCatalog,
@@ -1589,7 +1590,8 @@ function inheritedTags(
         (!column.adhoc || (!column.isMeasure && computed))
       : !column.adhoc && column.isMeasure && catalog.listed.has(key);
   const own = catalog.own.get(key);
-  if (!listed || own === undefined || catalog.recorded === null)
+  const { recorded } = catalog;
+  if (!listed || own === undefined || !recorded || recorded.unrelated)
     return new Set();
   const loose = new Set([...own, ...(catalog.fieldsUnfit.get(key) ?? [])]);
   return new Set(
@@ -1987,6 +1989,8 @@ async function readMasking(
   let checked: readonly MaskedOutput[] | undefined;
   // How many tags were masked when `checked` was proved.
   let checkedWith = 0;
+  // Whether `checked` was proved with the tags of fields put on columns too.
+  let checkedPlaced = false;
   let lastPlan: string | undefined;
   let lastRelations: string[] = [];
   let lastOutput: PlanOutput | undefined;
@@ -2008,6 +2012,7 @@ async function readMasking(
   ) => {
     if (unprobed) throw unprobed;
     checkedWith = masked.size;
+    checkedPlaced = extra.size > 0 || unattributed.size > 0;
     const placements = probed.size > 0 ? mergePlacements(extra, probed) : extra;
     checked = await provedPlan(
       catalog,
@@ -2279,11 +2284,12 @@ async function readMasking(
           .sort();
       });
       if (masked.size === 0) return;
-      if (!checked || checkedWith !== masked.size) await prove(plan);
+      if (!checked || checkedWith !== masked.size || checkedPlaced)
+        await prove(plan);
       if (!checked) throw notChecked(fields[0] ?? "aql", masked);
       // A tag a metric took from a column it reads stays on that column: the
-      // proof above found it there, inside an aggregate the tag allows, and
-      // nowhere else in the plan. It says nothing of the metric's other
+      // proof above found it there, inside an aggregate the tag allows, in no
+      // other part of the output and as no step's group key. It says nothing of the metric's other
       // columns, which the query may join on or sum.
       const proved = checked;
       const settled = new Map(
