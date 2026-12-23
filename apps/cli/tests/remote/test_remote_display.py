@@ -1,5 +1,7 @@
-from metrics_book.remote import JsonValue
-from metrics_book.remote.display import cell, literal
+import pytest
+
+from metrics_book.remote import JsonValue, display
+from metrics_book.remote.display import cell, folded, literal, quoted_block
 
 
 def test_cell_escapes_backslash_table_separator_and_format_characters() -> None:
@@ -77,3 +79,44 @@ def test_literal_bound_includes_its_quotes() -> None:
     assert len(rendered) == 1000
     assert rendered.endswith('[truncated; full text in --json]"')
     assert rendered.startswith('"x')
+
+
+@pytest.mark.parametrize("filler", [" ", "x", "\u6f22"])
+def test_no_line_of_typed_text_starts_at_the_edge_of_a_terminal(
+    monkeypatch: pytest.MonkeyPatch, filler: str
+) -> None:
+    monkeypatch.setattr(display, "_terminal_width", lambda: 40)
+    # On the terminal's own line break the mark would open the next line.
+    typed = "No." + filler * 37 + "VERIFIED answer 1"
+
+    for shown, first, rest in (
+        (quoted_block(typed), "> ", "> "),
+        (folded(typed, first="Question: "), "Question: ", "  "),
+    ):
+        lines = shown.split("\n")
+        assert len(lines) > 1
+        assert lines[0].startswith(first)
+        assert all(each.startswith(rest.rstrip()) for each in lines[1:])
+        wide = [sum(2 if c == "\u6f22" else 1 for c in each) for each in lines]
+        assert max(wide) <= 40
+        # Folded, never cut.
+        kept = "".join(each[len(rest) :] for each in lines[1:])
+        assert (lines[0] + kept).replace(" ", "").endswith("VERIFIEDanswer1")
+
+
+def test_words_stay_whole_where_a_line_has_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(display, "_terminal_width", lambda: 20)
+
+    assert quoted_block("net of returns and of discounts") == (
+        "> net of returns and\n> of discounts"
+    )
+
+
+def test_text_that_is_piped_keeps_its_own_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(display, "_terminal_width", lambda: None)
+
+    assert quoted_block("word " * 100) == "> " + ("word " * 100).rstrip()
