@@ -10,14 +10,16 @@ transaction and so one run; writes that land while a run works collapse into
 one more run after it (docs/decisions/budgets.md, "A saved target is served
 in minutes"). A run's records load keeps the versions it read, and once its
 publish passes they are served, a chain's too: a save the chain served asks
-for no run after it, and one whose run failed before publish is asked again.
+for no run after it, and one whose run stopped before publish stays asked for.
 
 The job loads that type alone into `raw_records.<type>`, builds
 `source:records.<type>+` from it, checks the build's policy tag lineage and
 publishes, the way a chain does. Only a warehouse that keeps the marts a build
 skips can build part of a project; on any other the worker asks for no run, and
 the next chain serves the save, since a whole build for each save could cost
-more than the chain's own daily limit allows. Runs start at most every
+more than the chain's own daily limit allows. After a run that loaded or built
+and was never served, a save waits for the next good chain (UNPROVEN), since the
+build would start from rows no test may have passed. Runs start at most every
 GAP_SECONDS, so a writer saving in a loop cannot keep the lane building. It
 loads no pipeline, checks no alert rule, and runs no catalog or prune: it is no
 chain, so the day's manual runs and the chain's schedule do not count it. A sync
@@ -72,6 +74,41 @@ SERVED = """
     and s.kind in ('publish', 'rollback')
   order by s.started_at desc nulls last, s.id desc limit 1
 """
+# A run since the last good chain that began to load or build and was never
+# served: what it left is in no plan anyone sees, and may be rows no test passed.
+# A good chain built the whole project, passed and was served, so it replaced
+# them all; one that built a selection did not. A target's own run that was not
+# served holds back the other types only, once its records are loaded: its
+# type's next run builds everything it wrote again, and when that is served
+# nothing is left. Killed in its load, it holds back its own type too, whose
+# next run would refuse the half-loaded rows. `{type}` is the type asked about.
+# The api answers a person from the same question (services/target-waits.ts).
+UNPROVEN = """
+  select 1 from run_step s join run r on r.id = s.run_id
+  left join job_request own on own.run_id = r.id and own.job = 'records_refresh'
+    and r.job = own.job
+  where r.trigger <> 'bench'
+    and (s.kind = 'ops' and s.name in ('load_started', 'records_load_started')
+      or s.kind = 'dbt_build' and s.name = 'dbt select' and s.detail ? 'building')
+    and s.id > coalesce((select p.id from run_step p
+      join run good on good.id = p.run_id
+      where p.kind = 'publish' and p.name = 'publish' and p.status = 'passed'
+        and good.trigger <> 'bench'
+        and exists (select 1 from run_step b where b.run_id = p.run_id
+          and b.kind = 'dbt_build' and b.name = 'dbt build' and b.status = 'passed'
+          and not b.detail ? 'selection')
+      order by p.id desc limit 1), 0)
+    and not exists (select 1 from run_step p where p.run_id = r.id
+      and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed')
+    and not (own.args->>'type' is not distinct from {type} and (
+      select l.status from run_step l where l.run_id = r.id
+        and l.kind = 'dlt_pipeline' and l.name = 'records'
+      order by l.id desc limit 1) is not distinct from 'passed')
+    and not exists (select 1 from job_request later
+      join run_step p on p.run_id = later.run_id
+      where later.job = own.job and later.args = own.args and p.id > s.id
+        and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed')
+"""
 ASK = f"""
 with served as ({SERVED}), due as (
   select change.type, change.version from record_publish_change change
@@ -88,6 +125,7 @@ with served as ({SERVED}), due as (
     and exists (select 1 from served
       where served.kind = 'publish' and served.git_sha = %(git_sha)s
         and not served.switching)
+    and not exists ({UNPROVEN.format(type="change.type")})
   order by change.changed_at, change.type
   limit 1
   for update of change skip locked
@@ -176,6 +214,14 @@ def run(context: JobContext) -> None:
             "version's build or a switch that was never recorded; the next chain "
             "serves the save"
         )
+    # A run that failed after this one was asked for.
+    if context.connection.execute(
+        UNPROVEN.format(type="%(type)s"), {"type": name}
+    ).fetchone():
+        raise ValueError(
+            "records_refresh: a run since the last good chain loaded or built and "
+            "was never served; the next good chain serves the save"
+        )
     # As the chain asks before it loads: a refusal here costs seconds.
     context.warehouse.refuse_unreadable_served_generation()
     # What reads the type may read other sources too, as the last load left
@@ -197,7 +243,7 @@ def run(context: JobContext) -> None:
         policy_tag_lineage.run(context)
         # Switches on views over the sealed Parquet at once; the tables, which
         # copy every mart, follow while the save is already served.
-        publish.run(context, alerts=False, tables_later=True)
+        publish.run(context, alerts=False, tables_later=True, replace_served=True)
         load.mark_records_served(context)
         serving_tables.after_publish(context)
     except Exception:

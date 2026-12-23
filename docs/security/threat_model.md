@@ -6259,7 +6259,19 @@ built: the worker checks that when it asks, and the run again when it starts.
 Both also refuse while a `publish_intent` is later than the last recorded
 switch, and the run when the warehouse serves another run than that record
 names, so a rollback that landed without its record is not undone by a save.
-Tests: `rollback_test.py` and `test_records_refresh.py`. A
+Both refuse as well after a run that loaded or built and was never served,
+until a chain has built the whole project and was served. So a save is built on
+rows of runs that were served, not on what a failed run, a run that stopped or a
+load on its own left. Two limits remain. A chain that builds a selection loads
+every source and tests what it selects; once served, it holds nothing back. And
+a target's own run that failed after its load does not hold back its own type,
+whose next run builds and tests the same models again; it holds back the others.
+So a record that no build accepts, or a run that was killed, delays every other
+type's saves until that record is corrected or a good chain is served. It
+delays them only: each save is kept. On `duckdb` its generation takes the served
+run's place among the kept runs, so a rollback goes to the chain before it.
+Tests: `rollback_test.py`, `test_records_refresh.py` and, for what a person is
+told, `target-waits.test.ts`. A
 refresh counts as a complete load for a later `skip_load` only once its
 `records` step passed; one killed during its load has no such step and counts
 as a load that stopped.
@@ -7800,7 +7812,8 @@ guard in Phase 7.
   Before a first publish, its catalog holds empty views typed from dbt contracts.
   Redeploy refreshes them without writing stub Parquet.
   Rollback selects a saved non-empty run's file.
-  Retention keeps the last three runs and newest non-empty rollback target.
+  Retention keeps the last three runs and newest non-empty rollback target. A
+  saved target's run counts as one with the run it was built on.
   After a run stops being served, its data and serving catalog survive at least
   five minutes, including unpublished, expired and rolled-away runs. Readers
   must finish within that grace period; an old pool connection is not protected

@@ -6,6 +6,7 @@ import { api } from "../../../api/client";
 import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { useDialogs } from "../../../shell/dialog-test";
+import { ownersQuery } from "../ownership";
 import type { Metric } from "../queries";
 import { BudgetView, type BudgetBlock } from "./page";
 import {
@@ -64,6 +65,7 @@ const BUDGET: BudgetBlock = {
   owners_from: ["budget"],
   can_set: true,
   owner_closed: false,
+  waits_for_run: false,
 };
 
 /** The last day of the period a record of a grain attaches to. */
@@ -1807,6 +1809,8 @@ it("rejects a malformed cell inline and will not review it", async () => {
 });
 
 it("sends one dry run, then one write holding every changed cell under the bare metric name", async () => {
+  const owners = ownersQuery("shop.net_sales").queryKey;
+  client.setQueryData(owners, { owners: [], budget: BUDGET } as never);
   seed(2027, [record("2027-01-01", "100")]);
   const post = vi.spyOn(api, "POST").mockResolvedValue(
     reply({
@@ -1855,6 +1859,8 @@ it("sends one dry run, then one write holding every changed cell under the bare 
     },
   ]);
   expect(container.textContent).toContain("Saved.");
+  // Read again after the save, for a run may have failed meanwhile.
+  expect(client.getQueryState(owners)?.isInvalidated).toBe(true);
 });
 
 it("shows a refusal on its cell with the code, rule and suggestion", async () => {
@@ -2900,6 +2906,17 @@ describe("a month's days", () => {
     });
     expect(container.textContent).toContain("are not saved.");
     expect(container.textContent).toContain("The server did not answer.");
+  });
+
+  it("says when a saved target waits for the next good run", async () => {
+    const waiting = { ...BUDGET, waits_for_run: true };
+    seed(2027, [record("2027-01-01", "120000.25")], actuals([]));
+    await show({ year: 2027 }, { budget: waiting, hasPlan: true });
+    expect(container.textContent).not.toContain("two minutes");
+    expect(container.textContent).toContain("after the next good run");
+    await show({ year: 2027 }, { hasPlan: true });
+    expect(container.textContent).toContain("two minutes");
+    expect(container.textContent).not.toContain("the next good run");
   });
 
   it("tells an owner the action is kept for others", async () => {

@@ -9,6 +9,7 @@ import { type DatasetCatalog, notFound, ServiceError } from "./query.js";
 import type { QueryService } from "./query.js";
 import type { TagPolicies } from "./query-masking.js";
 import { createTargetAccess, type TargetAccess } from "./target-access.js";
+import { targetWaits } from "./target-waits.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
@@ -86,7 +87,19 @@ export const metricBudget = z.object({
   owner_closed: z.boolean(),
 });
 export const metricOwnerRead = metricOwnersAnswer
-  .extend({ budget: metricBudget.nullable() })
+  .extend({
+    budget: metricBudget
+      .extend({
+        /**
+         * A target the caller saves now is in the plan after the next good
+         * run, not minutes after saving: a run since the last good one was
+         * never served, or a rollback is. Always false for a caller who may
+         * not set it.
+         */
+        waits_for_run: z.boolean(),
+      })
+      .nullable(),
+  })
   .meta({ id: "MetricOwnerRead" });
 export const metricOwnersPage = z.object({
   metrics: z.array(metricOwnersAnswer.extend({ metric: z.string() })),
@@ -225,13 +238,13 @@ export function createMetricBudget(
  * a refused write, so a value nobody can decide right now offers nothing and
  * leaves the rest of the answer standing.
  */
-export async function openBudget(
+export async function openBudget<Budget extends z.infer<typeof metricBudget>>(
   targetAccess: TargetAccess,
   logger: Logger,
   person: Principal,
   metric: string,
-  budget: z.infer<typeof metricBudget> | null,
-): Promise<z.infer<typeof metricBudget> | null> {
+  budget: Budget | null,
+): Promise<Budget | null> {
   if (budget === null || !(budget.can_set || budget.owner_closed))
     return budget;
   const open = await targetAccess(person, metric).then(
@@ -443,24 +456,35 @@ export function createMetricOwners(deps: {
           const row = (await snapshots(client, person, [metric]))[0];
           if (!row) throw new Error("Owner snapshot missing");
           await readAudit(client, person, session, channel, requestId, metric);
+          const budget = await budgetOf(client, person, metric);
           return metricOwnerRead.parse({
             ...row,
-            budget: await budgetOf(client, person, metric),
+            budget: budget && {
+              ...budget,
+              // Only for whoever may save one: it tells how the last run went.
+              waits_for_run:
+                budget.can_set &&
+                (await targetWaits(client, budget.record_type)),
+            },
           });
         },
         false,
       );
       // After the transaction: it may compile in anfra, and takes a client of
       // the pool this read held one of.
+      const budget = await openBudget(
+        targetAccess,
+        deps.logger,
+        reader,
+        metric.slice(metric.indexOf(".") + 1),
+        answer.budget,
+      );
       return {
         ...answer,
-        budget: await openBudget(
-          targetAccess,
-          deps.logger,
-          reader,
-          metric.slice(metric.indexOf(".") + 1),
-          answer.budget,
-        ),
+        budget: budget && {
+          ...budget,
+          waits_for_run: budget.can_set && budget.waits_for_run,
+        },
       };
     },
     list: (principal: Principal, requestId: string, query: unknown) =>
