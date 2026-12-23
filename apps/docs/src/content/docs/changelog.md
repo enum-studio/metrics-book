@@ -7,16 +7,75 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- A target saved after a run that failed, or that only loaded data, waits for the next good run, and the Targets tab says so. The
+  save is kept: that run serves it. After a good run a target is still in the plan about two minutes
+  after saving. The metric's budget in the API has a new field, `waits_for_run`.
+- A rollback goes to the chain before the served one, however many targets were saved since. On DuckDB
+  the run that serves a saved target takes the place of the run it was built on. Until the
+  first chain after the upgrade, a rollback can still go to a run that served a saved target.
+- An HTML app's script reads only the datasets its own queries and filters name, as a `custom` block reads only those it lists. An app that passes `mb build` names them all, so nothing changes for it.
+- What a browser keeps to open a page faster holds a short number for the filters set on other pages. Their values are in it only where the page's own address has them. Records from earlier versions are removed when the app is next opened.
+
+## 0.5.36 (2026-12-23)
+
+Project format 4. To upgrade: `mb upgrade 0.5.36`.
+
+0.5.35 was tagged but never published: its api image did not pass the vulnerability scan, because
+of an advisory for the sign-in library that came out on 22 December. Everything listed under 0.5.35
+is in this release. If you come from 0.5.34, follow the upgrade steps of 0.5.35 too, with 0.5.36 as
+the version.
+
 **To upgrade**
 
 1. A script that runs `mb skills sync --update --yes` now needs `--expect COMMIT` for each source that moves. `mb skills sync --update` ends with the command to run.
 
+**Security**
+
+- Fixed: a reader for whom a measure or metric is hidden by a policy tag (`aggregates: count_only`
+  or `deny`) could read its values with a specially written query. It made no difference whether the
+  tag was its own, a dimension's, or that of a mart column it counts. Such a query is now refused.
+  Treat every earlier version as affected. If a project uses policy tags, upgrade now. The values of
+  a tagged mart column itself were not shown, nor was a sum over one.
+- Fixed: the same reader could learn on which side of a value they chose a hidden measure was, for
+  each group, in two ways: from the groups an inner step of a query kept, and from whether a query
+  failed. Such queries are now refused, with `masked_field_filter` or `masked_field_use`. Treat
+  every earlier version as affected.
+- Fixed: under a row rule, a specially written query could still learn something about a value outside
+  the reader's rows, from whether the query failed. Treat every earlier version as affected. If a
+  project uses row rules, upgrade now. Under a row rule, a number in a query may now have at most six
+  decimal places and 19 digits, a quoted text must end on its own line, and a query holds at most one
+  `limit:`. Other queries are refused with `row_scoped_expression`.
+- The sign-in library `better-auth` moves from 1.7.12 to 1.7.16. It closes [GHSA-q747-mqgr-4gh7](https://github.com/advisories/GHSA-q747-mqgr-4gh7), a flaw in its phone number sign-in. Metrics Book does not use phone number sign-in, so no deployment was open to it.
+- The api image moves to Node 24.24.0, the security release of 7 December 2026. It fixes four high-severity issues in Node's TLS, HTTP/2 and crypto modules.
+
 **Changed**
 
+- For a reader with such a hidden measure on a model a query reads, two more queries are refused,
+  because the API cannot tell which aggregate is the hidden one: a breakdown by an aggregate per
+  customer, such as the month of their first order, and an aggregate over a step that kept its rows
+  by a measure. A query that names the hidden measure may no longer do arithmetic of its own; put
+  the computation in a definition in git. In a query written as a pipeline (`model | group(...) |
+  select(...)`) that names the hidden measure, every other computed column must be one the tag
+  allows too. A pipeline that names a measure which takes its tag from a mart column may do no
+  arithmetic of its own either, also where the tag allows the measure itself, such as a count. Other
+  readers and other queries answer as before.
+- For every reader, a filter's value may hold a `(`, a quote or `//` after a `)`, as in "Acme (UK)
+  (Ltd)", only where the dimension is declared `type: 'text'` in its model and no dataset declares it
+  again. Elsewhere the query is refused with `invalid_query`.
+- The page where you approve a command line sign-in now says more of what the sign-in may do. An ordinary one also runs actions, asks and answers questions, and changes your alerts and settings, within your roles. An admin's also reads who has access, with email addresses, and the audit log. One with `access:write` also makes password links and service account keys, and the page says that a key keeps working after the hour. What a sign-in may do has not changed
+- After you approve access for an hour, the page says that it ends by itself and how to end it sooner. It used to say that the access shows under My connected apps, which it does not
+- The audit log now has a row for each answer to an app or command line that asks to connect, Allow and Deny alike: who answered, for which app, with which scopes and from which session (`approve_connection`). If the row cannot be written, nothing is approved and the page asks the person to try again
+- The API contract names `access:write` on six operations that already asked for it: a person's title, a metric's owner (set and remove), who may edit a team's alerts, and the warehouse limits (set and reset)
+- In the rows behind a number, a part that keeps some rows of a metric has that metric's name, such as "Members who left". It used to be called after the first field of its condition, such as "Count of Is test". Where two parts would read the same, the narrower one says "(filtered)"
+- When the api starts, it removes apps that registered themselves more than 30 days ago and that nobody ever allowed. An app that is connected, was disconnected or is disabled stays
+- The list of people a shared alert can go to (`mb alerts recipients`, `GET /me/alert-recipients`) now gives names. Only admins get email addresses, as in the list of people. Until now every signed-in person's browser session and `mb` got the addresses
 - `mb skills sync --update` pins only the commits that were reviewed. `--yes` needs each one named with `--expect`, and a source that has moved since is refused with `skills.commit_not_reviewed`; no pin changes. With `--json` the command is `pin_command`. The diff starts from the pinned commit, not from the folders installed now, and names empty files and files that become executable. In a terminal it shows control and invisible characters as escapes. A source with two file names that differ only in case is refused.
 - The text output of `mb questions`, `mb saved` and `mb usage` is laid out differently, so a script that reads it needs a look; `--json` is unchanged. In `mb questions` the status or the verified mark comes first on its line, what people typed stands behind `> `, and names are in quotes. In all three a list keeps one row per item, and on a terminal a line that is too wide is folded under itself.
-- An HTML app's script reads only the datasets its own queries and filters name, as a `custom` block reads only those it lists. An app that passes `mb build` names them all, so nothing changes for it.
-- What a browser keeps to open a page faster holds a short number for the filters set on other pages. Their values are in it only where the page's own address has them. Records from earlier versions are removed when the app is next opened.
+
+**Fixed**
+
+- A long number on a tile gets smaller to fit before it is cut, down to the size of a heading, so a large amount in a narrow tile no longer ends in an ellipsis. The height of the row stays.
+- A line by week on the home marks its first week as partial when the days shown begin inside that week, and says how many of its days it holds. It did so for a month already.
 
 ## 0.5.35 (2026-12-23)
 

@@ -331,7 +331,7 @@ the catalog records datasets for every dimension. An attached type requires
 every dataset of its metric.
 Admin has no exception to an action's roles. Service accounts obey the same role rule.
 Agents run actions against a production project only when a person tells
-them to. MCP has no write tool.
+them to. No MCP tool runs an action.
 
 Stops being right when a business requires a separate approval for data
 writes; then actions gain their own grant, never `access:write`.
@@ -1630,7 +1630,9 @@ number can never exist for this entity. The page file now says the second
   language in the page file would hide a business rule there.
 - **The field alone never leaves a tile out.** The tile must also have no number
   in the period and in the one it is compared with. A wrong field then costs a
-  line of text, never a figure.
+  line of text, never a figure. A metric without a date is not read for a period,
+  so its tile has no missing number and stays, unless its block has
+  `period: false`.
 - **What does not say "no" keeps the tile.** An empty field, several values, a
   mask, a refusal and a failed read all leave it with "No value".
 - **It is read with the header**, which every entity page already asks for, so a

@@ -85,6 +85,43 @@ it.each([1280, 375])(
   30_000,
 );
 
+it("makes a north star's long value smaller in a narrow tile, and cuts it in none", async () => {
+  if (!browser || !vite) throw new Error("No browser");
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+  });
+  await page.goto(`${vite.origin}${path}#long`);
+  const tile = page.locator("[data-kpi-tile][data-hero]");
+  await tile.locator(SPARK).first().waitFor();
+  const at = (width: number) =>
+    tile.evaluate((element, px) => {
+      if (!(element instanceof HTMLElement)) throw new Error("No tile");
+      element.style.flex = "none";
+      element.style.width = `${String(px)}px`;
+      const value = element.querySelector<HTMLElement>("[data-kpi-value]");
+      if (value === null) throw new Error("No value");
+      return {
+        size: Number.parseFloat(getComputedStyle(value).fontSize),
+        height: value.getBoundingClientRect().height,
+        cut: value.scrollWidth > value.clientWidth,
+        says: value.innerText,
+      };
+    }, width);
+  const [wide, narrow, narrower] = [
+    await at(600),
+    await at(270),
+    await at(240),
+  ];
+  for (const shown of [wide, narrow, narrower]) {
+    expect(shown.cut).toBe(false);
+    expect(shown.says).toContain("12,345,678");
+    // The row's offsets hold at every size.
+    expect(shown.height).toBe(wide.height);
+  }
+  expect(narrow.size).toBeLessThan(wide.size);
+  expect(narrower.size).toBeLessThan(narrow.size);
+}, 30_000);
+
 it.each([1280, 375])(
   "opens a page from a tile's number and keeps the tile's size in a window %i px wide",
   async (width) => {

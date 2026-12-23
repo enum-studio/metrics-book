@@ -252,13 +252,14 @@ export async function metricValueData(
   );
 }
 
-/** A scalar answer as a block reads it: its number, columns and rows; no answer when the metric has no date field. */
+/** A scalar answer as a block reads it: its number, columns and rows; no answer when the metric has no date field, and then the number is `unread`, not missing. */
 export function valueData(answer: QueryAnswer | null) {
   const at = answer?.result.fields.indexOf("value") ?? -1;
   return {
     value: answer === null ? null : numberCell(answer.result.records[0]?.[at]),
     columns: answer?.columns ?? [],
     rows: answer?.result.records ?? [],
+    ...(answer === null && { unread: true }),
     // A number behind a mask is no missing one.
     ...(answer?.masked_fields?.length && { masked: true }),
   };
