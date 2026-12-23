@@ -3541,3 +3541,117 @@ it("leaves a pivot over a pii customer out of get_page for a masked reader and s
     );
   }
 });
+
+// The two ways in that take a caller's own query. Pages, exports, alerts and
+// the rows behind a number take fields and filter values only.
+it.each(["the MCP query tool", "the REST query route"])(
+  "shows no value of a hidden measure through %s",
+  async (way) => {
+    const country = `${ORDERS}.shipping_country_code`;
+    const hidden = `${ORDERS}.total_order_value_incl_vat`;
+    const open = `explore { dimensions { k: ${country} } measures { z: ${ORDERS}.number_of_orders } }`;
+    const steps = `${ORDERS} | group(${country}) | select(k: ${country}, z: ${hidden})`;
+    const over = `case(when: ${hidden} > 300000, then: 1, else: null)`;
+    const model = `model:${ORDERS}`;
+    const before = await migrator.query<{ attrs: unknown }>(
+      "select attrs from catalog_node where id = $1",
+      [model],
+    );
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs)
+       values ($1, 'model', 'semantic', $2, $3::jsonb)
+       on conflict (id) do update set attrs = excluded.attrs`,
+      [
+        model,
+        ORDERS,
+        JSON.stringify({
+          measure_policy_tags: {
+            total_order_value_incl_vat: ["pii"],
+            number_of_orders: [],
+          },
+        }),
+      ],
+    );
+    // Without it the catalog knows no such field, which is refused by itself.
+    const dimension = await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dimension', 'semantic', $2, '{}'::jsonb, array['ecommerce_sales'])
+       on conflict (id) do nothing`,
+      [`dimension:${country}`, country],
+    );
+    maskedPivot = true;
+    app = appWith(audit);
+    /** The refusal's code and rule, or the answer's records. */
+    const ask = async (role: string, query: Record<string, unknown>) => {
+      const body = { dataset: "ecommerce_sales", ...query };
+      if (way === "the MCP query tool")
+        return JSON.stringify(
+          (await call(role, "query", body)).structuredContent,
+        );
+      const response = await send(
+        "/api/v1/query",
+        {
+          method: "POST",
+          headers: {
+            cookie: identity(role).cookie,
+            origin: BASE,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        },
+        undefined,
+        app,
+      );
+      return response.text();
+    };
+    try {
+      expect(await ask("viewer", { aql: open })).toContain('"records"');
+      for (const aql of [
+        `${open}; ${steps}`,
+        steps,
+        `${open.slice(0, -2)} filters { ${country} != 'x\\' } }; ${steps}\n// ' } }`,
+        `explore { dimensions { k: ${country} } measures { z: ${over} } }`,
+        `explore { dimensions { k: ${country} } measures { z: sqrt(300000 - ${hidden}) } }`,
+      ]) {
+        const refused = await ask("viewer", { aql });
+        expect(refused, aql).toMatch(
+          /"(?:code|error)":"masked_field_(?:use|filter)"/u,
+        );
+        expect(refused, aql).not.toContain('"records"');
+      }
+      // The same text answers whoever may see the measure.
+      expect(await ask("admin", { aql: `${open}; ${steps}` })).toContain(
+        '"records"',
+      );
+      const value = await ask("viewer", {
+        aql: open,
+        input: {
+          filters: [
+            {
+              field: country,
+              operator: "is",
+              values: [`x' }; ${steps}\u2028//`],
+            },
+          ],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+      });
+      expect(value).toMatch(/"(?:code|error)":"invalid_query"/u);
+    } finally {
+      maskedPivot = false;
+      if (dimension.rowCount)
+        await migrator.query("delete from catalog_node where id = $1", [
+          `dimension:${country}`,
+        ]);
+      if (before.rows[0])
+        await migrator.query(
+          "update catalog_node set attrs = $2::jsonb where id = $1",
+          [model, JSON.stringify(before.rows[0].attrs)],
+        );
+      else
+        await migrator.query("delete from catalog_node where id = $1", [model]);
+    }
+  },
+);
