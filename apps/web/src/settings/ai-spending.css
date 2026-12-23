@@ -22,18 +22,27 @@
   gap: 0.4rem;
 }
 
-.ai-person-form {
-  display: grid;
-  gap: 0.25rem;
+/* A limit that is close is a warning, not yet a stop. */
+.resource-usage progress.ai-close::-webkit-progress-value {
+  background: var(--mb-warning);
 }
 
-.ai-person-form .resource-field input[type="email"] {
+.resource-usage progress.ai-close::-moz-progress-bar {
+  background: var(--mb-warning);
+}
+
+/* "Saved", or why not, sits beside the button. */
+.ai-actions {
+  align-items: center;
+}
+
+.resource-field input.ai-email {
   width: min(18rem, 100%);
 }
 
-/* A card has no use for the empty cell. */
-@container data-table (width < 56rem) {
-  .ai-spending .data-table tr.data-row > .data-actions:empty {
-    display: none;
+/* Under its label it takes the whole line, to the panel's edge. */
+@media (width < 640px) {
+  .resource-field input.ai-email {
+    width: 100%;
   }
 }

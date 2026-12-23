@@ -29,11 +29,15 @@ const SPENDING: Spending = {
       limit_micro_usd: 1_000_000,
       spent_micro_usd: 250_000,
       resets_at: RESETS,
+      search_limit_micro_usd: 200_000,
+      search_spent_micro_usd: 1_000,
     },
     month: {
       limit_micro_usd: 10_000_000,
       spent_micro_usd: 250_000,
       resets_at: RESETS,
+      search_limit_micro_usd: 2_000_000,
+      search_spent_micro_usd: 1_000,
     },
   },
   person_month: { limit_micro_usd: 2_000_000 },
@@ -52,21 +56,21 @@ const SPENDING: Spending = {
 const container = document.createElement("div");
 let root: ReturnType<typeof createRoot> | undefined;
 let sent: Change[] = [];
+/** What the next save answers with: nothing, or a refusal. */
+let refusal: Error | undefined;
+
+function record(change: Change) {
+  sent.push(change);
+  return refusal === undefined ? Promise.resolve() : Promise.reject(refusal);
+}
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   document.body.append(container);
   sent = [];
+  refusal = undefined;
   root = createRoot(container);
-  act(() =>
-    root?.render(
-      <AiSpendingView
-        spending={SPENDING}
-        locale="en-GB"
-        onSave={(change) => sent.push(change)}
-      />,
-    ),
-  );
+  draw(SPENDING);
 });
 
 afterEach(() => {
@@ -75,6 +79,14 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
 });
+
+function draw(spending: Spending) {
+  act(() =>
+    root?.render(
+      <AiSpendingView spending={spending} locale="en-GB" onSave={record} />,
+    ),
+  );
+}
 
 function input(label: string) {
   const id = [...container.querySelectorAll("label")].find(
@@ -99,13 +111,15 @@ function fill(label: string, value: string) {
   });
 }
 
-function press(text: string, at = 0) {
+/** Presses a button and lets what it saves come back. */
+async function press(text: string, at = 0) {
   const button = [...container.querySelectorAll("button")].filter(
     (node) => node.textContent === text,
   )[at];
   if (!button) throw new Error(`Missing button "${text}"`);
-  act(() => {
+  await act(async () => {
     button.click();
+    await Promise.resolve();
   });
 }
 
@@ -124,24 +138,34 @@ it("reads a typed amount as micro-dollars and refuses what is no amount", () => 
 
 it("says when a limit of 0 or a used one stops questions", () => {
   const line = SPENDING.project.day;
-  expect(standing(line, "en-GB").warn).toBe(false);
-  expect(standing({ ...line, limit_micro_usd: 0 }, "en-GB").text).toContain(
-    "off",
-  );
+  expect(standing(line, "en-GB").tone).toBe("ok");
+  expect(standing({ ...line, limit_micro_usd: 0 }, "en-GB")).toMatchObject({
+    tone: "stop",
+  });
   expect(
     standing({ ...line, spent_micro_usd: 1_000_000 }, "en-GB").text,
   ).toContain("Used up");
-  expect(standing({ ...line, spent_micro_usd: 800_000 }, "en-GB").warn).toBe(
-    true,
+  expect(standing({ ...line, spent_micro_usd: 800_000 }, "en-GB").tone).toBe(
+    "close",
   );
-  expect(standing({ ...line, limit_micro_usd: null }, "en-GB").warn).toBe(
-    false,
-  );
+  expect(standing({ ...line, limit_micro_usd: null }, "en-GB").tone).toBe("ok");
 });
 
-it("sends only the limit that changed, and none for No limit", () => {
+it("says when search has used its share and questions go on", () => {
+  const line = SPENDING.project.day;
+  expect(standing(line, "en-GB").search).toBeUndefined();
+  const shared = { ...line, search_spent_micro_usd: 200_000 };
+  expect(standing(shared, "en-GB")).toMatchObject({ tone: "ok" });
+  expect(standing(shared, "en-GB").search).toContain(
+    "Search has used its share and matches words only until",
+  );
+  draw({ ...SPENDING, project: { ...SPENDING.project, day: shared } });
+  expect(container.textContent).toContain("Search has used its share");
+});
+
+it("sends only the limit that changed, and none for No limit", async () => {
   fill("Daily limit", "3");
-  press("Save limits", 0);
+  await press("Save limits");
   act(() => {
     container
       .querySelector<HTMLInputElement>(
@@ -149,32 +173,71 @@ it("sends only the limit that changed, and none for No limit", () => {
       )
       ?.click();
   });
-  press("Save limits", 1);
+  await press("Save limit");
   expect(sent).toEqual([
     { project_day_micro_usd: 3_000_000 },
     { person_month_micro_usd: null },
   ]);
 });
 
-it("sends nothing for an amount it cannot read", () => {
+it("sends nothing for an amount it cannot read", async () => {
   fill("Monthly limit", "10,000");
-  press("Save limits", 0);
+  await press("Save limits");
   expect(sent).toEqual([]);
   expect(container.querySelector("[role=alert]")?.textContent).toContain(
     "Monthly limit",
   );
 });
 
-it("sets one person's own limit and puts them back", () => {
+it("says in the form that was saved whether it worked", async () => {
+  refusal = new ApiError(403, "forbidden", "Ask your admin.");
+  fill("Daily limit", "3");
+  await press("Save limits");
+  const form = input("Daily limit").closest("form");
+  expect(form?.querySelector("[role=alert]")?.textContent).toContain(
+    "Ask your admin.",
+  );
+  expect(container.querySelectorAll("[role=alert]")).toHaveLength(1);
+  // What was typed is still there to try again.
+  expect(input("Daily limit").value).toBe("3");
+  refusal = undefined;
+  await press("Save limits");
+  expect(form?.textContent).toContain("Saved.");
+  expect(form?.querySelector("[role=alert]")).toBeNull();
+});
+
+it("clears one person's form once their limit is set", async () => {
   fill("Their email", " sam@example.com ");
   fill("Their monthly limit", "0");
-  press("Set their limit");
-  press("Remove own limit");
-  press("Remove");
+  await press("Set their limit");
   expect(sent).toEqual([
     { people: [{ email: "sam@example.com", month_micro_usd: 0 }] },
+  ]);
+  expect(input("Their email").value).toBe("");
+  expect(input("Their monthly limit").value).toBe("");
+});
+
+it("fills the form from a person's row, and puts them back", async () => {
+  await press("Change limit");
+  expect(input("Their email").value).toBe("alex@example.com");
+  expect(input("Their monthly limit").value).toBe("5");
+  expect(document.activeElement).toBe(input("Their monthly limit"));
+  await press("Remove own limit");
+  await press("Remove");
+  expect(sent).toEqual([
     { people: [{ email: "alex@example.com", default: true }] },
   ]);
+});
+
+it("says who has used up their own month", () => {
+  draw({
+    ...SPENDING,
+    people: SPENDING.people.map((person) => ({
+      ...person,
+      spent_micro_usd: 5_000_000,
+    })),
+  });
+  expect(container.querySelector("tbody")?.textContent).toContain("used up");
 });
 
 it("is in the menu only for an admin of a project with Ask AI on", () => {
@@ -244,14 +307,6 @@ it("has a loading, an error and a refusal state", async () => {
 });
 
 it("says when nobody has asked", () => {
-  act(() =>
-    root?.render(
-      <AiSpendingView
-        spending={{ ...SPENDING, people: [] }}
-        locale="en-GB"
-        onSave={(change) => sent.push(change)}
-      />,
-    ),
-  );
-  expect(container.textContent).toContain("Nobody has asked this month.");
+  draw({ ...SPENDING, people: [] });
+  expect(container.textContent).toContain("Nobody has asked this month");
 });
