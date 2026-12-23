@@ -229,6 +229,28 @@ describe("a metric that switches its joins", () => {
     expect(says(`orders.amount | ${pipes}`, "dates.month", [])).toBe(reaches);
   });
 
+  it("reads conditions on one model, and two of them side by side", () => {
+    for (const where of [
+      "where(orders.channel == 'a')",
+      "where(orders.channel == 'a' and orders.date_id > 1)",
+      "where(orders.channel == 'a', returns.reason == 'b')",
+      "where(orders.channel == 'a') | where(returns.reason == 'b')",
+    ])
+      expect(says(`returns.cost | ${where}`, "orders.channel", [])).toBe(false);
+  });
+
+  it("does not guess the direction of a join switched off, then on", () => {
+    const again = (first: string) =>
+      says(
+        `orders.amount | with_relationships(${RETURNED}) | with_relationships(relationship(${RETURNED}, ${first}))`,
+        "dates.month",
+        [],
+      );
+    expect(again("false, 'two_way'")).toBeUndefined();
+    expect(again("false")).toBe(true);
+    expect(again("true, 'two_way'")).toBe(true);
+  });
+
   it("applies a pipe to the arguments of the pipes before it", () => {
     const list = `dates | group(dates.month) | select(a: orders.amount) | sum(a) | ${off}`;
     expect(
@@ -390,6 +412,38 @@ describe("a metric that switches its joins", () => {
       "a statement before the metric",
       "metric z = returns.cost; z + orders.amount",
       "rates.rate",
+    ],
+    // One condition over two models: anfra lists the matching rows first, and
+    // a filter on either model changes that list.
+    [
+      "a condition over two models",
+      "returns.cost | where(returns.reason == 'a' and orders.channel == 'b')",
+      "orders.channel",
+    ],
+    [
+      "a condition over two models in brackets",
+      "returns.cost | where((returns.reason == 'a') or (orders.channel == 'b'))",
+      "orders.channel",
+    ],
+    [
+      "a field compared with another model's aggregate",
+      "returns.cost | where(orders.channel == min(rates.rate))",
+      "orders.channel",
+    ],
+    [
+      "a date in brackets that holds a comment sign",
+      "count_if(orders.date_id == @(today // )) + returns.cost",
+      "returns.reason",
+    ],
+    [
+      "a function written with an exclamation mark",
+      "running_total!(orders.amount, dates.month)",
+      "orders.channel",
+    ],
+    [
+      "a field with a leading ::",
+      "orders.amount | of_all(::orders.channel)",
+      "orders.channel",
     ],
     [
       "an explore block",

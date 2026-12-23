@@ -721,8 +721,11 @@ field's model: a filter flows from the one side to the many side, and back only
 across a two-way relationship. The field reaches the metric when it reaches one
 of those models. `of_all` and `exclude_grains` remove the fields they name
 unless they keep filters; `with_relationships` switches the joins it names, on
-or off. A field a `where` condition compares adds no model. A call or a metric in
-the condition, such as `max(dates.day)`, reads rows of its own, and so does a
+or off. A `where` condition on fields of one model adds no model. One condition
+over fields of several, as in `where(dates.month == 'a' and orders.channel ==
+'b')`, or over a field and an aggregate, does: anfra 0.28.0 lists the matching
+rows first, and a filter on either model changes that list. Two conditions side
+by side, `where(a, b)`, do not. A call or a metric in the condition, such as `max(dates.day)`, reads rows of its own, and so does a
 bare model, as in `orders | group(dates.day) | select(...)`. A filter that
 reaches only such rows, on the metric's joins or on the dataset's, is left
 undecided. The rule never sees the query's
@@ -739,7 +742,10 @@ using something the rule does not model (`of_all_except`, `keep_grains`,
 `dimensionalize`, a period or running-total function, `of_all` or
 `exclude_grains` of a whole model, which on anfra 0.24.0 also drops filters on
 other models' fields, a pipe it cannot parse, a join switched in a form below
-that it does not know or a circular reference), a field that could reach the
+that it does not know, a circular reference, statements or an `explore` block, a
+field written with `::`, a function written with `!`, `where` without a metric,
+or a text, date or comment that anfra may end elsewhere, as one with a
+backslash), a field that could reach the
 metric only through a join the catalog leaves out, and a field that is no dimension of the dataset settle as
 `warnings_not_checked`. No template metric does.
 
@@ -748,7 +754,8 @@ How a metric switches its joins, each read as anfra 0.28.0 compiles it
 
 - `a.x > b.y`, a join's name in quotes, or `relationship(...)` around either with
   `true` or `false` and, if written, `'one_way'` or `'two_way'`. Without a
-  direction the dataset's own holds.
+  direction the dataset's own holds. After an outer switch that turned the join
+  off with another direction, it is undecided.
 - Of two `with_relationships`, one inside the other or one after the other in a
   pipe, the inner or earlier one wins.
 - A pipe applies to the arguments of the pipes before it, `select` included, and

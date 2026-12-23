@@ -1372,6 +1372,11 @@ const UNMODELLED_CONTEXT = new Set([
   "relative_period",
   "running_total",
   "running_total_all",
+  "by",
+  "exclude",
+  "keep",
+  "previous",
+  "time_spine",
 ]);
 const EXCLUDES = new Set(["of_all", "exclude_grains"]);
 /** Operators written as words, which a bracket may follow as it follows a call. */
@@ -1493,9 +1498,10 @@ export function metricLeaves(
     const { source, literals } = scanWarningText(text);
     // anfra ends a text or a comment elsewhere than the scan where a backslash,
     // a line break or a missing quote is in it, so what follows could be hidden.
-    // Statements and explore blocks are not read.
+    // Statements, explore blocks, `::` and calls written with ! are not read.
     if (
-      /[;{}]|(?<![=!<>])=(?!=)/.test(source) ||
+      /[;{}]|::|\w!\s*\(|(?<![=!<>])=(?!=)/.test(source) ||
+      /@\([^)]*(?:['"]|\/\/)/.test(text) ||
       /\r(?!\n)/.test(text) ||
       literals.some(([start, end]) => {
         const literal = text.slice(start, end);
@@ -1637,6 +1643,15 @@ export function metricLeaves(
       : -1 - context.uncatalogued.findIndex((each) => each === leftOut[0]);
     if (seen.has(at)) return undefined;
     seen.add(at);
+    // On again without a direction, after a switch turned it off and gave one:
+    // which of the two directions anfra takes is not modelled.
+    if (
+      found[0] &&
+      !direction &&
+      !found[0].active &&
+      found[0].direction !== relationships[at]?.direction
+    )
+      return undefined;
     return {
       ...context,
       relationships: context.relationships.map((each) =>
@@ -1762,11 +1777,36 @@ export function metricLeaves(
     return close + 1;
   };
   /**
-   * A `where` condition: a field it compares only selects rows, but a call
-   * that is no function of one row, as max(dates.day), or a metric reads rows
-   * of its own.
+   * A `where` condition. Fields of one model it compares only select rows. For
+   * fields of several, or beside a value read from rows, anfra first lists the
+   * rows that match, and a filter on any of those models changes that list.
    */
   const condition = (
+    tokens: string[],
+    range: [number, number],
+    context: ReachContext,
+  ) => {
+    const fields = new Map<string, string>();
+    let rows = false;
+    for (let at = range[0]; at < range[1]; at++) {
+      const token = tokens[at] ?? "";
+      const [model = "", column] = token.split(".");
+      if (definitions.get(token) !== undefined) rows = true;
+      else if (column !== undefined && models.has(model))
+        fields.set(model, token);
+      else if (isCall(tokens, at) && !ROW_FUNCTIONS.has(token))
+        rows ||= !INFIX_WORDS.has(token);
+    }
+    if (fields.size > 1 || (rows && fields.size > 0))
+      for (const field of fields.values())
+        reference(field, { ...context, condition: true });
+    conditionValues(tokens, range, context);
+  };
+  /**
+   * What a condition reads from rows of its own: a call that is no function of
+   * one row, as max(dates.day), and a metric.
+   */
+  const conditionValues = (
     tokens: string[],
     [start, end]: [number, number],
     context: ReachContext,
@@ -1785,7 +1825,7 @@ export function metricLeaves(
         const open = called ? at + 1 : at;
         at = closing(tokens, open);
         for (const range of split(tokens, open + 1, at, ","))
-          condition(tokens, range, context);
+          conditionValues(tokens, range, context);
       } else if (definitions.get(token) !== undefined) reference(token, inside);
     }
   };
