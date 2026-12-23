@@ -80,6 +80,7 @@ async function show({
   live = HELD,
   parameter = null,
   masked,
+  entity,
   search = "",
 }: {
   app: (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -88,14 +89,18 @@ async function show({
   parameter?: Page["parameter"];
   /** The open entity's key came masked. */
   masked?: boolean;
+  /** What the api answers the entity's own read, where the page lists them. */
+  entity?: () => Promise<unknown>;
   search?: string;
 }) {
   vi.stubGlobal("fetch", app);
-  const token = vi.spyOn(api, "POST").mockImplementation((() =>
-    Promise.resolve({
-      data: { token: "part-token", expires_at: 0, permissions: [] },
-      response: new Response(),
-    })) as never);
+  const token = vi.spyOn(api, "POST").mockImplementation(((path: string) =>
+    path === "/api/v1/query" && entity !== undefined
+      ? entity()
+      : Promise.resolve({
+          data: { token: "part-token", expires_at: 0, permissions: [] },
+          response: new Response(),
+        })) as never);
   const { client } = await openAt(
     `/pages/sales/overview${search}`,
     (client) => {
@@ -185,6 +190,67 @@ it("asks a part without `by` for the empty key, on any page", async () => {
 it("asks a part with `by` about the open entity", async () => {
   const app = answered({ rows: { "P-1": { units: 7 } } });
   await show({ app, refs: [KEYED_REF], parameter: PARTNER });
+  await vi.waitFor(() => {
+    expect(values()).toEqual(["7"]);
+  });
+  expect(sentToApps(app)[0]?.[1]?.body).toBe(
+    JSON.stringify({ contract: "trial-1", keys: ["P-1"] }),
+  );
+});
+
+/** A page that lists its entities, so the open one is read before its key goes. */
+const LISTED = {
+  ...PARTNER,
+  choices: { dataset: "shop", label: "partners.partner_name" },
+};
+const keyed = (
+  app: ReturnType<typeof answered>,
+  entity: () => Promise<unknown>,
+) => show({ app, refs: [KEYED_REF], parameter: LISTED, entity });
+
+it("sends no key while the entity's read has not answered", async () => {
+  const app = answered({ rows: {} });
+  const { token } = await keyed(app, () => new Promise(() => undefined));
+  expect(tiles()[0]?.querySelector("[data-live-loading]")).not.toBeNull();
+  expect(sentToApps(app)).toEqual([]);
+  expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
+  expect(said()).toContain("1,200");
+});
+
+it("sends no key after the entity's read failed, and offers it again", async () => {
+  const app = answered({ rows: {} });
+  const { token } = await keyed(app, () =>
+    Promise.resolve({
+      error: { error: "unavailable", message: "The read failed." },
+      response: new Response(null, { status: 500 }),
+    }),
+  );
+  await vi.waitFor(() => {
+    expect(tiles()[0]?.querySelector("[data-live-silent]")).not.toBeNull();
+  });
+  expect(tiles()[0]?.textContent).toContain("Try again");
+  expect(values()).toEqual([]);
+  expect(sentToApps(app)).toEqual([]);
+  expect(token).not.toHaveBeenCalledWith(TOKEN, expect.anything());
+  expect(said()).toContain("1,200");
+});
+
+it("sends the key once the entity's read says it is not masked", async () => {
+  const app = answered({ rows: { "P-1": { units: 7 } } });
+  await keyed(app, () =>
+    Promise.resolve({
+      data: {
+        total_rows: 1,
+        columns: [],
+        result: {
+          fields: ["entity_key", "entity_name"],
+          records: [["P-1", "Alder"]],
+        },
+        masked_fields: [],
+      },
+      response: new Response(),
+    }),
+  );
   await vi.waitFor(() => {
     expect(values()).toEqual(["7"]);
   });
