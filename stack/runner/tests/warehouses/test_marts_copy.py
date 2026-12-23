@@ -147,7 +147,7 @@ def test_each_mart_is_one_bounded_query_that_names_its_columns(copier: Copier) -
     # The table holds 1000 bytes, and BigQuery bills a query for 10 MiB or more.
     assert copier.reserved == [10 * 1024**2]
     copier.reserved.clear()
-    copier.copy(replace(orders(0), logical_bytes=10 * 1024**2 + 7))
+    copier.copy(replace(orders(10), logical_bytes=10 * 1024**2 + 7))
     assert copier.reserved == [10 * 1024**2 + 7]
 
 
