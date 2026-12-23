@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
-import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import { policiesBefore } from "../../test/policies-before.js";
 import { roleUrl, superuserUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import {
@@ -273,42 +273,51 @@ it("queues nothing while Slack is off", async () => {
   expect(await claim()).toBeUndefined();
 });
 
-it.each(["describe", "query"])(
-  "sends nothing when the policy closed %s after the check, and tells the admins",
-  async (action) => {
-    const admin = await identity(["admin"]);
-    await check(open);
-    const handle = await claim();
-    if (!handle) throw new Error("Missing claim");
-    const stricter = startCerbosPolicy({
+describe("a policy that closed after the check", () => {
+  const policies = policiesBefore({
+    describe: {
       "dataset.yaml": `
-    - actions: [${action}]
+    - actions: [describe]
       effect: EFFECT_DENY
       roles: ["*"]
       condition: { match: { expr: 'P.attr.principal_kind == "channel"' } }
 `,
-    });
-    try {
-      await review(createAuthorizer(stricter.url));
-    } finally {
-      stricter.close();
-    }
-    expect(await release(handle)).toEqual({ send: false });
-    const { rows } = await migrator.query(
-      `select "group" from notification where kind='delivery' and recipient_user_id=$1`,
-      [admin.id],
-    );
-    expect(rows).toEqual([
-      {
-        group: {
-          alert: open.name,
-          channel: "leadership",
-          reason: "no_longer_allowed",
+    },
+    query: {
+      "dataset.yaml": `
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: ["*"]
+      condition: { match: { expr: 'P.attr.principal_kind == "channel"' } }
+`,
+    },
+  });
+
+  it.each(["describe", "query"] as const)(
+    "sends nothing when the policy closed %s after the check, and tells the admins",
+    async (action) => {
+      const admin = await identity(["admin"]);
+      await check(open);
+      const handle = await claim();
+      if (!handle) throw new Error("Missing claim");
+      await review(createAuthorizer(policies.url(action)));
+      expect(await release(handle)).toEqual({ send: false });
+      const { rows } = await migrator.query(
+        `select "group" from notification where kind='delivery' and recipient_user_id=$1`,
+        [admin.id],
+      );
+      expect(rows).toEqual([
+        {
+          group: {
+            alert: open.name,
+            channel: "leadership",
+            reason: "no_longer_allowed",
+          },
         },
-      },
-    ]);
-  },
-);
+      ]);
+    },
+  );
+});
 
 it("shows an admin why a channel got nothing, without a number, and only while they are an admin", async () => {
   const admin = await identity(["admin"]);
