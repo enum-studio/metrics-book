@@ -285,8 +285,21 @@ it("orders compact access after the unchanged public demo flood migration", () =
 it("checks compact access expression indexes against real Postgres", () => {
   const result = script("--check");
   expect(result.status, result.stdout + result.stderr).toBe(0);
+  // Both reach the journal's last entry, so a new migration is checked without
+  // an edit here.
+  const { entries } = z
+    .object({ entries: z.array(z.object({ idx: z.number() })) })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          new URL("../../drizzle/meta/_journal.json", import.meta.url),
+          "utf8",
+        ),
+      ),
+    );
+  const last = String(entries.at(-1)?.idx);
   expect(result.stdout).toContain(
-    "Checked snapshots 0017 to 157, migrations through 157",
+    `Checked snapshots 0017 to ${last}, migrations through ${last}`,
   );
 }, 120_000);
 
