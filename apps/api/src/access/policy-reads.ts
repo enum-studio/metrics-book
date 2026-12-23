@@ -21,7 +21,14 @@ const document = z
   .object({
     version: z.literal(1),
     reads: z.array(
-      z.object({ file: z.string().min(1), reason: z.string() }).strict(),
+      z
+        .object({
+          file: z.string().min(1),
+          reason: z.string(),
+          // Whether the file may read the clock. A list without it says yes.
+          clock: z.boolean().optional(),
+        })
+        .strict(),
     ),
   })
   .strict();
@@ -34,19 +41,6 @@ function readsOf(projectRoot: string) {
 
 const ACTION_FILE = /^access\/policies\/actions\/([^/]+)\.(?:ya?ml|json)$/iu;
 
-// The functions Cerbos answers from its own clock. A comment may sit before the
-// bracket, so one that follows the name counts too.
-const CLOCK = /\b(?:now|timeSince)\s*(?:\(|\/\/)/u;
-
-/** A listed file that cannot be read may hold anything. */
-function readsClock(projectRoot: string, file: string): boolean {
-  try {
-    return CLOCK.test(readFileSync(join(projectRoot, file), "utf8"));
-  } catch {
-    return true;
-  }
-}
-
 /**
  * Whether what Cerbos says of an action's policy may be another answer a moment
  * later. Cerbos works a clock out while it plans, so its plan does not show one.
@@ -56,14 +50,16 @@ function readsClock(projectRoot: string, file: string): boolean {
 export function policyReadsMore(
   projectRoot: string,
   policies: readonly (string | undefined)[],
-): (policy: string) => boolean {
+): (policy?: string) => boolean {
   let files: string[];
   try {
     // The list names every file that reads more than the question, which is far
-    // more than the clock: a conversion such as double() is on it too.
+    // more than the clock: a conversion such as double() is on it too. `mb
+    // build` says which of them may read the clock, from the policies as parsed;
+    // the image of the api holds no policy to look in.
     files = readsOf(projectRoot)
-      .map(({ file }) => file)
-      .filter((file) => readsClock(projectRoot, file));
+      .filter(({ clock }) => clock !== false)
+      .map(({ file }) => file);
   } catch {
     return () => true;
   }
@@ -71,7 +67,7 @@ export function policyReadsMore(
   const shared = own.some(
     (name) => name === undefined || !policies.includes(name),
   );
-  return (policy) => shared || own.includes(policy);
+  return (policy) => shared || (policy !== undefined && own.includes(policy));
 }
 
 /**

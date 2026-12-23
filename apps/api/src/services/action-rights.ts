@@ -316,13 +316,14 @@ function named(limit: PlainLimit, who: StandIn) {
 /** What holds for every one who holds the role, and whether anything else does. */
 type RoleReading = { conditions: Condition[]; more: boolean };
 
+const isList = ({ op }: { op: PlainLimit["op"] }) => op === "in" || op === "==";
+
 /** Whether a condition lets through nothing that the other does not. */
 function within(tight: Condition, loose: Condition): boolean {
   if (tight.subject !== loose.subject) return false;
   if (keyOf(tight) === keyOf(loose)) return true;
   if (tight.own !== undefined || loose.own !== undefined) return false;
-  const lists = (op: PlainLimit["op"]) => op === "in" || op === "==";
-  if (lists(tight.op) && lists(loose.op)) {
+  if (isList(tight) && isList(loose)) {
     const of = [loose.value].flat();
     return [tight.value].flat().every((each) => of.includes(each));
   }
@@ -641,7 +642,7 @@ export function createActionRights(deps: {
     const [least] = both;
     const { conditions: all, ...said } =
       policy === undefined
-        ? { conditions: [], more: false }
+        ? { conditions: [], more: authorizer.sharedReadsMore === true }
         : await standInReading(action, policy, both);
     let kept = all;
     let more =
@@ -744,13 +745,25 @@ export function createActionRights(deps: {
       ),
     );
     // A figure of the policy above it is never reached, so it is not said.
-    const stated = conditions.filter((condition) => {
+    const stated = conditions.flatMap((condition): Condition[] => {
       const most = ownMost.get(condition.subject);
-      return (
-        most === undefined ||
-        within(condition, most) ||
-        !within(most, condition)
-      );
+      if (most === undefined) return [condition];
+      if (condition.own === undefined && isList(condition)) {
+        const taken = [condition.value]
+          .flat()
+          .filter((each) => Number(each) <= Number(most.value));
+        const [only] = taken;
+        return only === undefined
+          ? [condition]
+          : [
+              taken.length === 1
+                ? { ...condition, op: "==", value: only }
+                : { ...condition, op: "in", value: taken },
+            ];
+      }
+      return within(condition, most) || !within(most, condition)
+        ? [condition]
+        : [];
     });
     for (const condition of stated) {
       const { subject, op, own } = condition;
@@ -798,7 +811,15 @@ export function createActionRights(deps: {
     }
     // The action's own most holds as well, and says something where it is lower.
     for (const own of ownMost.values()) {
-      if (stated.some((condition) => within(condition, own))) continue;
+      // A list names every value a press takes, so a most beside it would read
+      // as one more.
+      const named = stated.some(
+        (condition) =>
+          condition.subject === own.subject &&
+          condition.own === undefined &&
+          isList(condition),
+      );
+      if (named || stated.some((condition) => within(condition, own))) continue;
       const name = nameOf(own.subject);
       const size = mostWords({ ...own, ...unitIn(action, name, null) });
       if (size !== undefined) each.push(sized(name, size));
@@ -1026,8 +1047,10 @@ export function createActionRights(deps: {
         return Promise.resolve(finished.table);
       finished = undefined;
       const mine = inTurn(async () => {
+        // People and roles are read as it starts, so its age counts from here.
+        const at = performance.now();
         const table = await readTable();
-        finished = { table, at: performance.now() };
+        finished = { table, at };
         return table;
       });
       if (mine === null) return null;

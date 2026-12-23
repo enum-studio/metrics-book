@@ -112,6 +112,15 @@ def test_a_get_reads_and_a_post_writes_unless_the_connection_says_otherwise(
         assert [c for c in codes(declared) if c != "actions.unscoped"] == writing
 
 
+def test_a_read_through_a_changing_get_says_which_line_to_remove(
+    declared: Path,
+) -> None:
+    operation(declared, "GET", reads=False)
+    action(declared, does="read")
+    [problem] = [p for p in found(declared) if p.code == "actions.read_writes"]
+    assert "remove reads: false" in problem.suggestion
+
+
 def test_a_write_through_one_get_names_the_line_that_allows_it(declared: Path) -> None:
     operation(declared, "GET")
     [problem] = [p for p in found(declared) if p.code == "actions.write_reads"]

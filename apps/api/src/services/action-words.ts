@@ -122,10 +122,12 @@ function listed(value: Value | readonly Value[], unit: string | null): string {
     typeof each === "number" ? written(each, unit) : String(each);
   if (typeof value !== "object") return said(value);
   const rest = value.length - NAMED;
-  return (
-    value.slice(0, NAMED).map(said).join(", ") +
-    (rest > 0 ? ` and ${number.format(rest)} more` : "")
-  );
+  const shown = value.slice(0, NAMED).map(said);
+  if (rest > 0) return `${shown.join(", ")} and ${number.format(rest)} more`;
+  // "or" closes the list, so a part that follows it does not read as one more.
+  return shown.length < 2
+    ? shown.join("")
+    : `${shown.slice(0, -1).join(", ")} or ${shown.at(-1) ?? ""}`;
 }
 
 type Limit = {

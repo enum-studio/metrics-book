@@ -71,6 +71,9 @@ _ASSIGNED = re.compile(
 # What the api itself says of every person, so nobody is assigned one.
 CORE_ATTRIBUTES = frozenset({"principal_kind", "email", "via", "asked_via"})
 _OUTSIDE = re.compile(r"\b(request|runtime|auxData|aux_data|globals)\b")
+# The functions Cerbos answers from its own clock while it plans, so a plan does
+# not show them. A comment can sit before the bracket and hide a call.
+_CLOCK = re.compile(r"\b(?:now|timeSince)\s*\(|//")
 
 
 class _Strict(yaml.SafeLoader):
@@ -172,26 +175,36 @@ def policy_attributes(root: Path) -> set[str]:
     return names - CORE_ATTRIBUTES
 
 
-def policy_reads(root: Path) -> list[dict[str, str]]:
+def policy_reads(root: Path) -> list[dict[str, str | bool]]:
     """Each policy file of the project with a condition that reads more than the
-    question, as {"file", "reason"}; empty when none does. A folder that is
-    missing, or a file that does not parse, is a read too: nothing is known."""
+    question, as {"file", "reason", "clock"}; empty when none does. `clock` says
+    that the file may read the clock, so what Cerbos plans for it may be another
+    answer a moment later. A folder that is missing, or a file that does not
+    parse, is a read too, of the clock also: nothing is known."""
     folder = root / POLICIES
     if not folder.is_dir():
-        return [{"file": POLICIES, "reason": "the policies folder is missing"}]
-    found: list[dict[str, str]] = []
+        return [
+            {
+                "file": POLICIES,
+                "reason": "the policies folder is missing",
+                "clock": True,
+            }
+        ]
+    found: list[dict[str, str | bool]] = []
     for path in policy_files(folder):
         name = f"{POLICIES}/{path.relative_to(folder).as_posix()}"
         try:
             document = yaml.load(path.read_text(), Loader=_Strict)
         except (yaml.YAMLError, UnicodeDecodeError, OSError):
-            found.append({"file": name, "reason": "the file cannot be read"})
+            found.append(
+                {"file": name, "reason": "the file cannot be read", "clock": True}
+            )
             continue
-        for expression in cel_expressions(document):
-            reason = expression_reads(expression)
-            if reason is not None:
-                found.append({"file": name, "reason": reason})
-                break
+        expressions = cel_expressions(document)
+        reason = next(filter(None, map(expression_reads, expressions)), None)
+        if reason is not None:
+            clock = any(map(_CLOCK.search, expressions))
+            found.append({"file": name, "reason": reason, "clock": clock})
     return found
 
 

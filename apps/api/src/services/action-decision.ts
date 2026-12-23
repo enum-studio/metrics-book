@@ -22,7 +22,12 @@ import type {
   CatalogAction,
   CatalogRecordType,
 } from "../access/page-catalog.js";
-import { DENIED, NO_LIMIT, type PlanReading } from "../access/plan-limits.js";
+import {
+  DENIED,
+  NO_LIMIT,
+  type PlanReading,
+  UNREAD,
+} from "../access/plan-limits.js";
 import { assignedTexts, type Principal } from "../access/principal.js";
 import {
   actionKeyDimension,
@@ -323,7 +328,11 @@ export function createActionDecision({
       if (policy === undefined)
         return limitsReading(
           action,
-          heldWithin(principal, action, NO_LIMIT),
+          heldWithin(
+            principal,
+            action,
+            authorizer.sharedReadsMore === true ? UNREAD : NO_LIMIT,
+          ),
           null,
           named,
         );

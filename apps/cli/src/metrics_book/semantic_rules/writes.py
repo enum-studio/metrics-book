@@ -908,8 +908,13 @@ def check_writes(
                     "An action with does: read uses only operations that read: a GET, "
                     f"or a POST with reads: true. {connection}.{operation} is a "
                     f"{entry['method']}",
-                    f"If {operation} changes nothing at the service, add reads: true "
-                    f"to it in connections/{connection}.yml. Otherwise say what the "
+                    f"If {operation} changes nothing at the service, "
+                    + (
+                        "remove reads: false from it"
+                        if entry["method"] == "GET"
+                        else "add reads: true to it"
+                    )
+                    + f" in connections/{connection}.yml. Otherwise say what the "
                     "action does: create, update or delete.",
                 )
             one = (own[0], target.get("operation"))

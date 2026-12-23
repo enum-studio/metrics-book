@@ -74,6 +74,11 @@ export class DuplicateResource extends Error {
 }
 
 export interface Authorizer {
+  /**
+   * Whether a shared policy file may read the clock, so that what Cerbos says of
+   * an action without a policy of its own may be another answer a moment later.
+   */
+  sharedReadsMore?: boolean;
   hasAdminPermission: (
     principal: Principal,
     actions: readonly string[],
@@ -227,8 +232,9 @@ export type AuthorizerOptions = {
   /**
    * Whether the action's policy of this name reads more than the question, such
    * as the clock (policy-reads.ts). Its plans say so, since Cerbos does not.
+   * Without a name: whether the files every action shares do.
    */
-  readsMore?: (policy: string) => boolean;
+  readsMore?: (policy?: string) => boolean;
 };
 
 export function createAuthorizer(
@@ -544,6 +550,7 @@ export function createAuthorizer(
     return plan;
   }
   const authorizer: Authorizer = {
+    sharedReadsMore: options.readsMore?.() === true,
     async hasAdminPermission(principal, actions) {
       if (!principal.roles.length) return false;
       const plans = await Promise.all(

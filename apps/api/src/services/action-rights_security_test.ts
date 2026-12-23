@@ -77,6 +77,7 @@ const POLICIES: Record<string, Rule[]> = {
   free: [{ when: ["true"] }],
   clock: [{ when: ['now() > timestamp("2020-01-01T00:00:00Z")'] }],
   capped: [{ when: [`${AMOUNT} <= 1000.0`] }],
+  listed: [{ when: [`${AMOUNT} in [100.0, 250.0, 600.0]`] }],
   shared: [{ when: ["R.attr.totals.shared <= 5000.0"] }],
   // A value of one market, which nobody who holds the role shows.
   market_wider: [
@@ -229,7 +230,7 @@ const action = (
 };
 const ACTIONS = [
   ...Object.keys(POLICIES)
-    .filter((name) => !["refund", "capped", "shared"].includes(name))
+    .filter((name) => !["refund", "capped", "listed", "shared"].includes(name))
     .map((name) => action(name)),
   action("capped", {
     fields: [
@@ -585,6 +586,33 @@ describe("each role's line", () => {
     });
   });
 
+  it("says a list as what the field takes of it, and no most beside it", async () => {
+    const [amount] = action("listed").fields;
+    if (amount === undefined) throw new Error("no amount");
+    const { rights: reader } = readerOf(authorizer, [
+      action("listed", { fields: [{ ...amount, max: 500 }] }),
+    ]);
+    const read = await reader.table();
+    expect(read?.actions[0]?.roles[0]?.each_time).toBe(
+      "Amount is one of 100 DKK or 250 DKK",
+    );
+  });
+
+  it("counts a shared file's clock also for an action without a policy", async () => {
+    const plain = action("free");
+    delete plain.policy;
+    delete plain.decide_on;
+    const { rights: reader } = readerOf(
+      { ...authorizer, sharedReadsMore: true },
+      [plain],
+    );
+    const read = await reader.table();
+    expect(read?.actions[0]?.roles[0]).toMatchObject({ more_rules: true });
+    expect((await heldBy("sam", reader)).get("free")).toMatchObject({
+      more_rules: true,
+    });
+  });
+
   it("says so where Cerbos refuses what its own plan allows", async () => {
     const { rights: reader } = readerOf({
       ...authorizer,
@@ -740,7 +768,7 @@ describe("one person's reading", () => {
     });
     expect((await heldBy("lea")).get("refund")).toMatchObject({
       through: ["lead"],
-      text: "Up to 2,500 DKK each time. Only where status is open and country is one of DK, SE.",
+      text: "Up to 2,500 DKK each time. Only where status is open and country is one of DK or SE.",
     });
   });
 

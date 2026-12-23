@@ -61,9 +61,9 @@ export type PersonActions =
 export const actionRightsQuery = queryOptions({
   queryKey: ["access", "actions"],
   queryFn: () => read(api.GET("/api/v1/admin/access/actions")),
-  // Each read asks the policies many questions and a reader has few a minute.
-  // A change of access reads it again at once.
-  staleTime: 60_000,
+  // The api keeps a finished table for 30 seconds, so nothing is kept here on top
+  // of that: the tab reads again each time it is opened.
+  staleTime: 0,
 });
 /** What one person may do with each action now, and what is left of it. */
 export const personActionsQuery = (id: string) =>

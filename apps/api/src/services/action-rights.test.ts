@@ -1,7 +1,12 @@
 import { expect, it } from "vitest";
 import type { PlainLimit } from "../access/plan-limits.js";
 import { byReach } from "./action-rights.js";
-import { mostWords, personText, spanWords } from "./action-words.js";
+import {
+  limitWords,
+  mostWords,
+  personText,
+  spanWords,
+} from "./action-words.js";
 
 const line = (role: string, limits: PlainLimit[], more = false) => ({
   role,
@@ -77,4 +82,11 @@ it("writes a size, a span and a person's sentences", () => {
   ).toBe(
     "Up to 1,000 DKK each time, 640 of 5,000 DKK left in 7 days. Only where status is open and country is DK.",
   );
+});
+
+it("ends a list so that what follows is not read as one more of it", () => {
+  const listed = (value: string[]) =>
+    limitWords("country", { op: "in", value, unit: null, column: null });
+  expect(listed(["DK", "SE"])).toBe("country is one of DK or SE");
+  expect(listed(["DK", "SE", "NO"])).toBe("country is one of DK, SE or NO");
 });

@@ -71,7 +71,7 @@ it.each([
 });
 
 it("names the action policies whose answer may be another a moment later", () => {
-  const more = (content: string | null, policy: string) =>
+  const more = (content: string | null, policy?: string) =>
     policyReadsMore(project(content).root, ["refund", "restock", undefined])(
       policy,
     );
@@ -84,32 +84,30 @@ it("names the action policies whose answer may be another a moment later", () =>
   const refund = reading("access/policies/actions/refund.yaml");
   expect(more(refund, "refund")).toBe(true);
   expect(more(refund, "restock")).toBe(false);
+  // An action without a policy of its own is answered by the shared files.
+  expect(more(refund)).toBe(false);
+  expect(more(reading("access/policies/common.yaml"))).toBe(true);
   // What another file holds may be shared by every policy.
   for (const file of [
     "access/policies/common.yaml",
     "access/policies/actions/common.yml",
   ])
     expect(more(reading(file), "refund"), file).toBe(true);
-  // A listed file that does not read the clock says what its plan says.
-  const written = (expression: string) => {
-    const made = project(refund);
-    const folder = join(made.root, "access/policies/actions");
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "refund.yaml"), `expr: ${expression}\n`);
-    return policyReadsMore(made.root, ["refund"])("refund");
-  };
-  for (const expression of [
-    "R.attr.fields.amount <= double(P.attr.limit)",
-    "request.principal.attr.markets",
-    "R.attr.row.note == 'snow()'",
-  ])
-    expect(written(expression), expression).toBe(false);
-  for (const expression of [
-    'now() > timestamp("2020-01-01T00:00:00Z")',
-    "timestamp(R.attr.row.paid_at).timeSince() < duration('720h')",
-    "now // soon\n  ()",
-  ])
-    expect(written(expression), expression).toBe(true);
+  // A listed file that does not read the clock says what its plan says. The
+  // image of the api holds no policy, so the list alone decides.
+  const listed = (clock: boolean) =>
+    JSON.stringify({
+      version: 1,
+      reads: [
+        {
+          file: "access/policies/actions/refund.yaml",
+          reason: "calls double()",
+          clock,
+        },
+      ],
+    });
+  expect(more(listed(false), "refund")).toBe(false);
+  expect(more(listed(true), "refund")).toBe(true);
   // Without the list nobody knows.
   expect(more(null, "refund")).toBe(true);
   expect(more("not json", "refund")).toBe(true);
