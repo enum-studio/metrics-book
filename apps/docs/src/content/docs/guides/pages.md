@@ -81,6 +81,8 @@ refuse both keys.
 
 Write what a colleague would type rather than the metric's name, only what the block answers as it opens or after one of its own buttons, and no figure. Another word for a metric or a value, such as Facebook for Meta, belongs in the definition. Leave `title` out where the section's title already names the block. An agent may draft a block's questions for a person to review, and never makes up a `decision` or an `action`.
 
+Everyone who may open a page can read its title and its sections' titles, whatever figures of it they get. Put no limited figure's name or value in either.
+
 A table that offers several `rows` often answers a question only after one
 press. Name it:
 

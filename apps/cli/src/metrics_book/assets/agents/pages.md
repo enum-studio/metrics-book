@@ -45,6 +45,9 @@ what it lacks. When you change what a block shows (a metric, a column, a table's
 `pages.block_question_stale` while they are as they were. Where `.metrics_book/conventions.md` lists block
 documentation, write those sections too.
 
+Everyone who may open a page can read its title and its sections' titles,
+whatever figures of it they get. Put no limited figure's name or value in either.
+
 Use `mb blocks list --json` for the built-in inputs and examples.
 `mb check`'s required `definition_files` check refuses unselected files in pages,
 actions, records, connections and alerts with `project.definition_file`.
