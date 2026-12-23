@@ -4484,7 +4484,7 @@ from runtime resolution to the merge.
   carrying a tag unless it carries the tag or declassifies it with a reason
   (`policy_tags.lineage_untagged`), and a tagged column passing an untagged
   one through (`policy_tags.upstream_untagged`). Since 23 December 2026 it also
-  refuses a source column that a model reads and no YAML declares
+  refuses a source column that a model reads by name and no YAML declares
   (`policy_tags.source_column_undeclared`), since it can carry no tag; dlt's own
   columns are exempt, and so are a seed's, whose values are in git. A bare name
   in a subquery that an outer query's table declares counts as that table's. It
@@ -6081,7 +6081,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   tags the column's YAML declares, so a tag written on the dimension alone left
   the column's stored values clear there. They now add the tags of every dimension
   that reads the column, by the same edges (`services/column-tags-sql.ts`). It can
-  only mask or withhold more. Residual: a dimension with no `reads` edge names no
+  only mask or withhold more: a `pii: true` flag is still judged by the column's
+  own tags. Residual: a dimension with no `reads` edge names no
   column, so its tag does not reach these three; `mb check` warns about it, and
   the stored preview still holds the value of a column whose `deny` tag sits on a
   dimension alone, which the api leaves out for a reader without the tag. Test:

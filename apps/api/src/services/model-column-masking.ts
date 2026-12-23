@@ -64,12 +64,15 @@ const strings = (value: unknown): string[] =>
 export function columnNode(
   attrs: unknown,
   lineage: LineageFlag[] = [],
+  /** The column's own tags with those of the dimensions that read it. */
+  carriedTags?: { tags: unknown; unfit: unknown },
 ): ColumnNode {
   const record =
     attrs !== null && typeof attrs === "object"
       ? (attrs as Record<string, unknown>)
       : {};
-  const tags = strings(record.policy_tags);
+  // The flag is about the column's own YAML: a dimension's `pii` never lifts it.
+  const own = strings(record.policy_tags);
   const declassified =
     record.declassified !== null && typeof record.declassified === "object"
       ? Object.keys(record.declassified)
@@ -79,10 +82,10 @@ export function columnNode(
     hidden: record.hidden === true,
     legacyPii:
       record.pii === true &&
-      !tags.includes("pii") &&
+      !own.includes("pii") &&
       !declassified.includes("pii"),
-    tags,
-    unfit: strings(record.policy_tags_unfit),
+    tags: carriedTags ? strings(carriedTags.tags) : own,
+    unfit: strings(carriedTags ? carriedTags.unfit : record.policy_tags_unfit),
     lineage,
     dataType: typeof type === "string" ? type : null,
   };
@@ -104,10 +107,14 @@ export async function readColumnNodes(
   columns: readonly string[],
 ): Promise<Map<string, ColumnNode>> {
   const columnKind = kind === "dbt_model" ? "dbt_column" : "raw_column";
-  const { rows } = await db.query<{ name: string; attrs: unknown }>(
-    `select name, attrs || jsonb_build_object(
-              'policy_tags', ${carried("policy_tags")},
-              'policy_tags_unfit', ${carried("policy_tags_unfit")}) as attrs
+  const { rows } = await db.query<{
+    name: string;
+    attrs: unknown;
+    tags: unknown;
+    unfit: unknown;
+  }>(
+    `select name, attrs, ${carried("policy_tags")} as tags,
+            ${carried("policy_tags_unfit")} as unfit
        from catalog_node where kind=$1 and id=any($2::text[])`,
     [columnKind, columns.map((column) => `${columnKind}:${model}.${column}`)],
   );
@@ -119,7 +126,7 @@ export async function readColumnNodes(
   const flags = (name: string) =>
     flagged.get(`${model}.${name}`.toLowerCase()) ?? [];
   const nodes = new Map(
-    rows.map((row) => [row.name, columnNode(row.attrs, flags(row.name))]),
+    rows.map((row) => [row.name, columnNode(row.attrs, flags(row.name), row)]),
   );
   for (const column of columns)
     if (!nodes.has(column) && flags(column).length > 0)

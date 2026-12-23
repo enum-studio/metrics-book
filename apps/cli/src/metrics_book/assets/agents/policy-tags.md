@@ -52,8 +52,8 @@ private detail in either.
   `lineage_refusals`.
 - A source column that no YAML declares can carry no tag, so a model that reads
   it under a new name would show its values in full. Where any column is tagged,
-  `mb check` refuses each one a model reads, in a filter, a join or through
-  `select *` too (`policy_tags.source_column_undeclared`). Look at what it holds,
+  `mb check` refuses each one a model reads, in a filter, a join condition or
+  through a `select *` of that model too (`policy_tags.source_column_undeclared`). Look at what it holds,
   declare it with its `data_type`, and tag it when it points to a person. When
   the load renamed a column, correct its name in the YAML and keep its tag: the
   catalog sync names each tagged column its loaded table does not have, in the

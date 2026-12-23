@@ -10,7 +10,6 @@ over a source carries it at run time, and no YAML says it is there.
 from collections.abc import Collection, Iterator, Mapping
 
 from sqlglot import exp
-from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.scope import Scope, ScopeType, traverse_scope, walk_in_scope
 
@@ -31,12 +30,9 @@ def undeclared_reads(
     does not list for it. A bare name that more than one of them may hold is
     given for each. Left out are a name the query makes itself, and a bare name
     another relation in reach holds or, being `partial` or unknown to the
-    schema, may hold."""
-    try:
-        query = normalize_identifiers(parsed.copy(), dialect)
-        scopes = _scopes(query)
-    except SqlglotError:
-        return ()
+    schema, may hold. A query sqlglot cannot analyse raises SqlglotError."""
+    query = normalize_identifiers(parsed.copy(), dialect)
+    scopes = _scopes(query)
     names = {_parts(exp.to_table(r, dialect=dialect), dialect): r for r in schema}
     resolver = _Resolver(
         names, schema, frozenset(open_relations), frozenset(partial), dialect

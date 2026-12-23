@@ -594,19 +594,28 @@ def _trace_parsed(
             and not any(u.column == name for u in unresolved)
         ]
         edges = [e for e in edges if spelled(e.column, dialect) not in duplicated]
+    undeclared: tuple[tuple[str, str], ...] = ()
+    try:
+        undeclared = undeclared_reads(
+            parsed,
+            {r: schema[r] for r in relations if r in schema},
+            [r for r in relations if r in open_relations and r in schema],
+            partial,
+            dialect,
+        )
+    except SqlglotError as error:
+        # What it reads is unknown, so no column of it counts as traced.
+        outputs = None
+        reason = f"the compiled SQL cannot be analysed: {_describe(error)}"
+        edges = []
+        unresolved = [UnresolvedColumn(model.name, name, reason) for name in names]
     return ModelTrace(
         None if outputs is None else tuple(outputs),
         tuple(relations),
         tuple(edges),
         tuple(unresolved),
         reason,
-        undeclared_reads(
-            parsed,
-            {r: schema[r] for r in relations if r in schema},
-            [r for r in relations if r in open_relations and r in schema],
-            partial,
-            dialect,
-        ),
+        undeclared,
     )
 
 

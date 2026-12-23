@@ -1103,7 +1103,8 @@ value the column. A model reads a source column that no YAML declares, such as o
 the load renamed or the YAML misspells. It can carry no tag, so a model that shows
 it under a new name would show its values in full. Declare the column, with a tag
 when it points to a person. Only a project that tags a column is checked. A read in
-a filter or a join counts too, and so does one through `select *`. dlt's own columns
+a filter or a join condition counts too, and so does one through a `select *` of the
+same model. dlt's own columns
 (`_dlt_id`, `_dlt_load_id` and the like) need no declaration.
 
 ## Delivery refusal details

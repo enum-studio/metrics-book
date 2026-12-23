@@ -5,7 +5,9 @@ a column, the guard names each such column, whatever shape the SQL reads it in."
 from collections.abc import Mapping
 
 import pytest
+from sqlglot.errors import SqlglotError
 
+from metrics_book import column_lineage
 from metrics_book.project.column_tags import trace_lineage
 
 SOURCE = "source.t.raw.customers"
@@ -182,3 +184,22 @@ def test_a_model_column_no_yaml_declares_is_not_a_source_column() -> None:
     )
 
     assert found == {}
+
+
+def test_a_query_that_cannot_be_analysed_leaves_no_column_traced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fails(*_: object) -> tuple[tuple[str, str], ...]:
+        raise SqlglotError("no scope")
+
+    monkeypatch.setattr(column_lineage, "undeclared_reads", fails)
+    manifest = {
+        "metadata": {"project_name": "t"},
+        "sources": {SOURCE: source("customers", "id", "email")},
+        "nodes": {"model.t.stg": model("stg", f"select id from {SRC}", SOURCE)},
+    }
+    lineage = trace_lineage(manifest, {"pii"}, "duckdb")
+
+    own = [c for c in lineage.columns.values() if c.owner == "model.t.stg"]
+    assert [c.name for c in own] == ["id"]
+    assert "cannot be analysed" in str(own[0].untraced)

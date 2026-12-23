@@ -551,6 +551,17 @@ describe("model preview", () => {
     expect(answer.columns).toEqual(["id", "salary", "vault", "note"]);
   });
 
+  it("keeps a pii flag withheld when only a dimension over it carries pii", async () => {
+    await tagColumns();
+    await column(seed.model, "email", { pii: true, data_type: "text" });
+    await dimensionOver(seed.model, "email", { policy_tags: ["pii"] });
+    await publish();
+    const answer = await previews().get(piiReader(), seed.model, requestId());
+
+    expect(answer.columns).not.toContain("email");
+    expect(JSON.stringify(answer)).not.toContain(EMAIL);
+  });
+
   it("refuses the request when Cerbos cannot decide a tag, showing nothing", async () => {
     await tagColumns();
     await publish();
