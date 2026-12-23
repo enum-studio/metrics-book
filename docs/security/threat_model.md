@@ -13305,8 +13305,8 @@ branch that may not be the author's own, so the project's files are taken as hos
   another type than its column or for a column without a known type, a field value of another
   type than its field, a missing, empty or extra row key and an unknown or extra metric are
   refused. A service account is asked without an address. A policy's refused side counts only
-  where every value it reads is there, none it compares by order is a list, and each one it
-  reads as a list is one.
+  where every value it reads is there, none it compares by order is a list, each one it reads
+  as a list is one, and none it indexes is an empty list.
 - **What it does not show:** a row the person may not see, an assistant's door, and values that
   Postgres refuses after the yes, such as a number under a connection field's `min`. A
   comparison by order, or a reading as a list, through a variable, a call or brackets is not

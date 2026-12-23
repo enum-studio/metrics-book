@@ -709,6 +709,29 @@ def test_no_list_where_a_rule_reads_one_is_no_refused_side(
     assert not proves(example, person("DK"))
 
 
+def test_an_address_read_as_a_list_is_no_refused_side(example: Path) -> None:
+    ruled(
+        example, "R.attr.fields.amount <= 1000.0", "R.attr.row.country in P.attr.email"
+    )
+    person = {
+        "roles": ["support"],
+        "assigned": {"markets": ["DK"]},
+        "email": "anna@example.com",
+    }
+    assert not proves(example, person)
+
+
+def test_an_empty_list_a_rule_indexes_is_no_refused_side(example: Path) -> None:
+    ruled(example, "R.attr.fields.amount <= 1000.0", 'P.attr.regions[0] == "DK"')
+
+    def person(regions: list[str]) -> dict[str, Any]:
+        assigned = {"markets": ["DK"], "regions": regions}
+        return {"roles": ["support"], "assigned": assigned}
+
+    assert proves(example, person(["DK"]))
+    assert not proves(example, person([]))
+
+
 def test_a_text_a_rule_reads_by_a_call_still_proves_the_refused_side(
     example: Path,
 ) -> None:
