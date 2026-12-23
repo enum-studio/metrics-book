@@ -6885,7 +6885,7 @@ export interface operations {
               revision: string;
               roles: string[];
             }[];
-            /** @description The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. */
+            /** @description The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. Of several rules the largest number holds. A name that is not here has no value, neither no limit nor 0: a policy that needs it refuses. */
             attributes: {
               [key: string]: string[] | number;
             };

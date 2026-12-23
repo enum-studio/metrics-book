@@ -136,7 +136,7 @@ export const personAccess = z.object({
     .describe("True for a suspended person, whose rules give no role now."),
   ...heldRightsShape.shape,
   attributes: grantShape.shape.attributes.describe(
-    "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does.",
+    "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. Of several rules the largest number holds. A name that is not here has no value, neither no limit nor 0: a policy that needs it refuses.",
   ),
   assignments: z
     .array(assignmentEvidence)

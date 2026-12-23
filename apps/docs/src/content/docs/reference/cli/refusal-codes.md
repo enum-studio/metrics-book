@@ -244,6 +244,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
 | `semantic.unique_source_other_fact` | current |
+| `actions.assigned_minimum` | current |
 | `actions.cerbos_unavailable` | current |
 | `actions.decide_on_missing` | current |
 | `actions.decide_on_unused` | current |
@@ -1342,6 +1343,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   could not be asked. `access.policy_exists` and `access.policy_name` added for
   `mb access policies new`. `actions.refused` and `actions.outside_within` are also a no
   of `mb actions can`.
+- 2026-12-23: `actions.assigned_minimum` added, a warning: the policy of an action takes an
+  assigned number as a minimum, and it is the most a person may.
 - 2026-12-23: `actions.policy_missing`, `actions.policy_invalid`,
   `actions.policy_untested`, `actions.decide_on_missing` and
   `actions.decide_on_unused` added for an action with a policy of its own.

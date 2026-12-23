@@ -10,7 +10,7 @@ export const assignedValues = z.record(
   z
     .union([z.array(z.string()), z.number()])
     .describe(
-      "A list of text, or one number that a policy compares with, at most 9007199254740991 either way.",
+      "A list of text, or one number, always a ceiling: the most this person or account may. At most 9007199254740991 either way.",
     ),
 );
 export const grantShape = z.object({

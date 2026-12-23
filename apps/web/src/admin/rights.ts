@@ -317,6 +317,45 @@ export function rightsOf(
       folderWords,
       "target_folder",
     ).map((line) => ({ ...line, note }));
+  /** The rules that give an attribute, as "Given to this person" or the sign-in rule. */
+  const givenBy = (name: string, value?: number) =>
+    list.format([
+      ...new Set(
+        assignments
+          .filter(
+            ({ attributes: given }) =>
+              Object.hasOwn(given, name) &&
+              (value === undefined || given[name] === value),
+          )
+          .map((rule) => (rule.email !== null ? OWN : admits(rule))),
+      ),
+    ]);
+  // Of several numbers the api gives the largest. A name that is a list in another
+  // rule has no value, and must not read as no limit.
+  const numbers = [
+    ...new Set(
+      [access, ...assignments].flatMap(({ attributes: given }) =>
+        Object.keys(given).filter((name) => typeof given[name] === "number"),
+      ),
+    ),
+  ].sort();
+  const ceilings = numbers.flatMap((name): Right[] => {
+    const held = Object.hasOwn(access.attributes, name)
+      ? access.attributes[name]
+      : undefined;
+    if (Array.isArray(held)) return [];
+    return [
+      {
+        label: "At most",
+        value: `${sentence(name)}: ${held === undefined ? "no value, so refused where one is needed" : String(held)}`,
+        through: givenBy(name, held),
+        ...(held === undefined && {
+          where:
+            "One rule gives a number and another a list, so neither counts.",
+        }),
+      },
+    ];
+  });
   const rights: Right[] = [
     ...(together.admin_actions.length > 0
       ? [
@@ -414,15 +453,10 @@ export function rightsOf(
         values.length > 0
           ? `${sentence(attribute)}: ${values.join(", ")}`
           : `${sentence(attribute)}: no value given, so no rows`,
-      through: list.format([
-        ...new Set(
-          assignments
-            .filter((rule) => attribute in rule.attributes)
-            .map((rule) => (rule.email !== null ? OWN : admits(rule))),
-        ),
-      ]),
+      through: givenBy(attribute),
       where: `Counts in ${list.format(datasets.map(sentence))}.`,
     })),
+    ...ceilings,
   ];
   // A team is named at the top. Any other role must not go unseen, such as a
   // mistyped one, or one that only a policy of the project reads.

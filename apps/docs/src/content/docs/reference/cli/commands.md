@@ -234,7 +234,7 @@ mb access assignments create [OPTIONS]
 - `--email VALUE`: Address matcher.
 - `--domain VALUE`: Domain matcher.
 - `--idp-group VALUE`: Provider group matcher.
-- `--attributes VALUE`: JSON file of attributes, each a string array or one number, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
+- `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -263,7 +263,7 @@ mb access assignments edit [OPTIONS] IDENTIFIER
 
 - `--revision VALUE`: Current displayed revision; stale revisions refuse. Required.
 - `--role VALUE`: Replacement role; repeat for each role. Required.
-- `--attributes VALUE`: JSON file of attributes, each a string array or one number, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
+- `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -402,7 +402,7 @@ mb access invitations create [OPTIONS]
 - `--email VALUE`: Address that must prove provider ownership. Required.
 - `--provider VALUE`: Sign-in provider. Required.
 - `--role VALUE`: Replacement role; repeat for each role. Required.
-- `--attributes VALUE`: JSON file of attributes, each a string array or one number, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
+- `--attributes VALUE`: JSON file of attributes, each a string array or one number, the most the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is an empty object.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.

@@ -1287,6 +1287,24 @@ def check_writes(
         )
         for file, fault in faults
     ]
+    least = "An assigned number is the most a person may, never the least"
+    found += [
+        Problem(
+            file,
+            1,
+            least,
+            "actions.assigned_minimum",
+            "condition",
+            comparison,
+            least,
+            "Of several assignments the largest number counts, so one more would "
+            "ask for more. Write the minimum in the policy, such as "
+            "R.attr.fields.margin >= 10.0, or compare with <= where it is a limit.",
+            severity="warning",
+        )
+        for file, read in own_policies.items()
+        for comparison in read.minimums
+    ]
     tags: set[str] | None
     try:
         tags = set(load_policy_tags(root.parent))

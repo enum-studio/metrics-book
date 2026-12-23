@@ -19,6 +19,7 @@ access.sensitivity_tag_retired
 access.stale_revision
 access.target_unavailable
 action_not_found
+actions.assigned_minimum
 actions.batch_duplicate
 actions.batch_size
 actions.cerbos_unavailable

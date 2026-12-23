@@ -49,8 +49,9 @@ AttributesOption = Annotated[
     Path | None,
     typer.Option(
         "--attributes",
-        help="JSON file of attributes, each a string array or one number, like "
-        '{"markets": ["DK"], "refund_limit": 1000}; default is an empty object.',
+        help="JSON file of attributes, each a string array or one number, the most "
+        'the person may, like {"markets": ["DK"], "refund_limit": 1000}; default is '
+        "an empty object.",
     ),
 ]
 RevisionOption = Annotated[
@@ -128,7 +129,11 @@ def explain(
 
     The policies decide it, as for the person's next request. --json holds what
     the roles open together, what each opens alone, the policy tags whose values
-    stay hidden from them, and the rules that give the roles.
+    stay hidden from them, and the rules that give the roles and attributes.
+
+    A number among the attributes is the most they may, and "At most" names the
+    rule that gives the one that holds. A number nobody gave them is not listed: a
+    policy that needs it refuses them, so it is neither no limit nor 0.
 
     Example: mb access people explain person@example.com --json
     """

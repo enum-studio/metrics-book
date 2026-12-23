@@ -874,6 +874,7 @@ BRAND_SIGN_IN_VIDEO_AUDIO: Final = "brand.sign_in_video_audio"
 BRAND_SIGN_IN_VIDEO_WITHOUT_IMAGE: Final = "brand.sign_in_video_without_image"
 BRAND_MEDIA_METADATA: Final = "brand.media_metadata"
 
+ACTIONS_ASSIGNED_MINIMUM: Final = "actions.assigned_minimum"
 ACTIONS_CERBOS_UNAVAILABLE: Final = "actions.cerbos_unavailable"
 ACTIONS_DECIDE_ON_MISSING: Final = "actions.decide_on_missing"
 ACTIONS_DECIDE_ON_UNUSED: Final = "actions.decide_on_unused"
