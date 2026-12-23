@@ -2775,7 +2775,8 @@ Crossing: authorization questions, the api's reads and writes.
   `csv` and older replicas serve no row of: a page or CSV request waits for
   the publication up to four seconds, then gets `result_pending` (at once
   while the waiter caps are full), or `result_publication_failed` if the
-  writer rolled back, a failed queued insert included. The receipt names the
+  writer rolled back, a failed queued insert included, or missed its 20-second
+  deadline. The receipt names the
   owner, and every wait and read keeps the ownership and Cerbos checks above.
   Anonymous readers and page exports never hand off. A page read's writer
   holds at most 8 MiB of unanswered inserts (about twice that on the heap).

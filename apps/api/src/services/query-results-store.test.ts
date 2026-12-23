@@ -805,7 +805,9 @@ it("reports an interrupted publication from a killed API writer process while it
 
 it.each([
   ["another reader ends it", "result_publication_failed"],
+  ["another reader's attempt is undone", "result_publication_failed"],
   ["its writer publishes it", null],
+  ["whoever holds it does not let go", "result_pending"],
 ] as const)(
   "gives a reader of an overdue result the outcome when %s at that moment",
   async (ending, code) => {
@@ -864,10 +866,14 @@ it.each([
         (error: unknown) =>
           error instanceof ServiceError ? error.code : String(error),
       );
-      await vi.waitFor(() => {
-        expect(refused, ending).toBeGreaterThan(0);
-      });
-      await first.query("commit");
+      await vi.waitFor(
+        () => {
+          expect(refused, ending).toBeGreaterThan(0);
+        },
+        { timeout: 10_000 },
+      );
+      if (code !== "result_pending")
+        await first.query(ending.endsWith("undone") ? "rollback" : "commit");
       expect(await outcome).toBe(code);
     } finally {
       await first.query("rollback");
