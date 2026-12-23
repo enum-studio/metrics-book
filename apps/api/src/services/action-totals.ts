@@ -3,7 +3,7 @@ import { z } from "zod";
 import { typedValue } from "../access/action-question.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
-import { pressReused } from "./action-send.js";
+import { pressHeld } from "./action-send.js";
 import { recordRefusal } from "./record-store.js";
 import { ServiceError, unavailable } from "./service-error.js";
 
@@ -124,7 +124,7 @@ export function holdTotals(
         .object({ constraint: z.literal("action_total_press_used") })
         .safeParse(cause).success;
       if (!used) throw cause;
-      const refused = pressReused();
+      const refused = pressHeld();
       return { refused, reason: refused.code };
     }
   }

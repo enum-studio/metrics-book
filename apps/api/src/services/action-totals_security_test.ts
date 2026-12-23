@@ -258,7 +258,7 @@ beforeAll(async () => {
         "lowered",
         "R.attr.totals.refunded <= 3000.0",
       ),
-      "actions/twice.yaml": policy("twice", "R.attr.totals.times <= 2"),
+      "actions/twice.yaml": policy("twice", "R.attr.totals.times <= 2.0"),
     },
   );
   authorizer = createAuthorizer(cerbos.url);
@@ -533,6 +533,28 @@ describe("the same press again", () => {
     ]);
   });
 
+  it("answers with the send when it was accepted while this one was not confirmed", async () => {
+    const who = caller("bot");
+    const press = randomUUID();
+    const action = "void_order";
+    const { confirm } = await refund(who, 100, { action, dryRun: true });
+    let id: string | undefined;
+    const service = serve({
+      ask: async (question) => {
+        id = await sent(who, 100, { action, press, confirm });
+        return ask(question);
+      },
+    });
+    expect(await refund(who, 100, { action, press, service })).toMatchObject({
+      send_id: id,
+      repeated: true,
+    });
+    expect(id).toBeDefined();
+    expect(await reservations()).toEqual([
+      expect.objectContaining({ send_id: id, settled: true }),
+    ]);
+  });
+
   it("cannot pass on the amount of the first with a larger one", async () => {
     const who = caller("bot");
     const press = randomUUID();
@@ -585,6 +607,17 @@ describe("a reservation a crash left", () => {
       expect(await reservations()).toHaveLength(1);
     },
   );
+
+  it("says that the press is held, not sent, when another amount comes with it", async () => {
+    const press = randomUUID();
+    await left("bot", press);
+    await expect(refund(caller("bot"), 1, { press })).rejects.toMatchObject({
+      code: "actions.press_reused",
+      message: "This press is still held with another amount.",
+      suggestion: expect.stringContaining("new press_id") as string,
+    });
+    expect(await sends()).toBe(0);
+  });
 
   it("fails the send that comes too late, and nothing is queued", async () => {
     const service = serve({
@@ -671,8 +704,11 @@ describe("the release before sending", () => {
 });
 
 describe("budgets", () => {
-  /** The batch's own action, with a total of 500 a day. */
-  const planner = (asked: number[] = []) =>
+  /**
+   * The batch's own action, with a total of 500 a day. `held` is what was on any
+   * total each time an item's dataset was looked up, before its policy is asked.
+   */
+  const planner = (asked: number[] = [], held: number[] = []) =>
     createActionService({
       limiter: noLimit,
       logger,
@@ -699,7 +735,10 @@ describe("budgets", () => {
       audit,
       catalog: {
         names: () => ["orders"],
-        attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+        attributes: async () => {
+          held.push((await reservations()).length);
+          return datasetAttributes(["domain:sales"]);
+        },
       },
     });
   const set = (
@@ -750,6 +789,37 @@ describe("budgets", () => {
     });
   });
 
+  it("are all checked before any of it is on the total", async () => {
+    const asked: number[] = [];
+    const held: number[] = [];
+    const service = planner(asked, held);
+    const before = await batches.count();
+    const refused = await budgetRefusal(
+      service.run(
+        batches.principal(),
+        randomUUID(),
+        "set_budget",
+        {
+          items: [
+            batches.item("100", "07"),
+            batches.item("100", "08"),
+            batches.item("100", "09", "no_such_metric"),
+          ],
+        },
+        false,
+      ),
+    );
+    expect(refused.code).toBe("action_not_found");
+    // The policy is asked with the total, so nothing was on it yet.
+    expect(asked).toEqual([]);
+    expect(await batches.count()).toBe(before);
+
+    await set(service, ["100", "100"]);
+    expect(asked).toEqual([200, 200]);
+    expect(held.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(held)).toEqual(new Set([0]));
+  });
+
   it("written one at a time count each time, whatever press they name", async () => {
     const service = planner();
     const write = () =>
@@ -788,7 +858,7 @@ describe("budgets", () => {
 it("puts the totals' names on record, and never a value", async () => {
   await sent(caller("bot"), 1234.5);
   const { rows } = await migrator.query<{ after: unknown }>(
-    "select after from audit_event where resource_kind='action' and action='run' order by id desc limit 1",
+    "select after from audit_event where resource_kind='action' and action='run' and status='accepted' order by id desc limit 1",
   );
   expect(rows).toEqual([
     {

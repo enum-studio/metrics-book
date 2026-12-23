@@ -12584,14 +12584,20 @@ transaction. It takes the same lock, and refuses a reservation older than five m
 another send holds and, for a send, one of another press, person or action. Both refuse any
 isolation but read committed, which could not see the press before. `api_rw` has no right on the
 table, only these functions, and cannot delete what was settled. What counts is everything but a
-send that surely failed. A batch is reserved whole before its first item is asked about. An amount
-below 0 or that is no number is refused, a total that cannot be read decides nothing, and a send
-without a part in a total its action has now is refused at the release. The audit row names the
-totals, never an amount. What remains: an api that is taken over can leave the reservation out, as
+send that surely failed. A batch is reserved whole before the policy is asked about its first item,
+and after every item passed the checks that need no total: the right to run, the values and the row.
+An amount below 0 or that is no number is refused, a total that cannot be read decides nothing, and
+a send without a part in a total its action has now is refused at the release. The audit row names
+the totals, never an amount. What remains: an api that is taken over can leave the reservation out, as
 it can queue a send without asking. Somebody who may run an action with `per: everyone` can hold
-others up: each of their presses counts while it is decided, and for five minutes after a crash of
-the api. The action allowance bounds how often. A person with two accounts has two totals. After a
-restore a total lacks what was pressed since the backup.
+others up: each of their presses counts while it is decided, a batch while the policy is asked about
+each of up to 400 items and they are written, and any of them for five minutes after a crash of the
+api. The action allowance bounds how often. They can also work out the shared sum from dry runs,
+which are decided with the total in them and reserve nothing. A read (`does: read`) that failed with
+its answer lost, too large or unreadable ends as failed, so it does not count toward a `count` total
+although the service may have been asked. A person with two accounts has two totals. After a restore
+a total lacks what was pressed since the backup, and migration 0159 down and up again empties every
+total.
 Proof: `services/action-totals_security_test.ts`.
 
 **What is typed is held to what was given.** For a field with `within`, the api

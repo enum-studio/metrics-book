@@ -250,7 +250,12 @@ browser, `mb`, assistants and the API together, and two presses at the same mome
 take the last of it. What waits, what is being sent, what was done and what reads as `unknown`
 counts. What was refused or surely failed does not, and neither does a dry run. While a press is
 being decided it counts too, so another at that moment may be refused because of one that is then
-refused itself: try again. With `per: everyone` anybody who may run the action can cause that.
+refused itself: try again. With `per: everyone` anybody who may run the action can cause that, and
+can work out the shared sum: a dry run is decided with the total in it, so trying amounts finds
+how much is left.
+
+An action with `does: read` whose read failed, because the answer was lost, too large or not the
+declared result, does not count toward a `count` total, though the service may have been asked.
 
 Budgets sent together count as a whole before any is written, and each is asked about with that
 total. A limit on `value` alone lets 400 budgets through at the limit each, so `mb check` warns
@@ -347,7 +352,8 @@ that starts from nothing.
 **One press sends once.** A run is one press, named by a UUID, `press_id`, and the database
 holds one send per press. `mb actions run` makes the id and prints it; over the API
 the caller sends a new one. The same press with the same values answers with the first send
-and `repeated: true`. The same press with other values is refused (`actions.press_reused`).
+and `repeated: true`. The same press with other values is refused (`actions.press_reused`), also
+while the first is still held in a total and nothing was sent: wait for it, or use a new press.
 So after a lost reply, run it again with `--press-id`, never as a new press.
 
 `mb actions status <send_id> --wait` says where it is: `pending`, `sending`, `done`, `failed`

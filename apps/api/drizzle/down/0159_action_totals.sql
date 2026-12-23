@@ -1,5 +1,8 @@
 -- Reverses 0159. The earlier api reads no total, so a send that counted in one must not
 -- leave under it: the limit it was held to is no longer asked.
+-- Every total is lost: after going up again each starts from nothing, so until the longest
+-- `within` has passed a person may do their whole limit once more. Where that matters, take
+-- the action's roles away until then, or lower the limit in its policy.
 update public.action_send set status='failed',reason='access_changed',finished_at=clock_timestamp()
   where status='pending' and id in (select send_id from public.action_total);
 --> statement-breakpoint

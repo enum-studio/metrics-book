@@ -596,6 +596,8 @@ async function kindClashes(client: PoolClient, assignment: string) {
      join access_assignment other on other.id<>a.id and other.state<>'revoked'
        and other.attributes ? mine.key
        and jsonb_typeof(other.attributes->mine.key)<>jsonb_typeof(mine.value)
+       -- Nobody matches two different addresses. Null where one is a domain or a group.
+       and (public.access_fold(other.email)<>public.access_fold(a.email)) is not true
      where a.id=$1 and a.state<>'revoked' group by mine.key order by mine.key`,
     [assignment],
   );

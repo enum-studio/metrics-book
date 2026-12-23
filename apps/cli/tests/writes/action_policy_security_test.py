@@ -252,6 +252,20 @@ def test_a_total_that_the_policy_reads_passes(refund: Path, total: str) -> None:
     assert found(refund) == []
 
 
+def test_the_catalog_carries_totals_as_written(refund: Path) -> None:
+    # Names that mean something else in a page.
+    names = ["refunded", "settings", "ignores", "text", "split_by"]
+    count = {"count": True, "per": "everyone", "within": "24h"}
+    totals = {name: count for name in names}
+    listed = ", ".join(names)
+    edit(refund, ACTION, "fields: [amount],", f"fields: [amount], totals: [{listed}],")
+    edit(refund, ACTION, "decide_on: {", f"totals: {json.dumps(totals)}\ndecide_on: {{")
+    catalog = json.loads(page_catalog_json(refund))["actions"]
+    [action] = [each for each in catalog if each["name"] == "refund"]
+    assert action["totals"] == totals
+    assert action["decide_on"]["totals"] == names
+
+
 def test_a_total_is_declared_listed_and_read(refund: Path) -> None:
     with_total(refund)
     edit(refund, ACTION, ", totals: [refunded]", "")

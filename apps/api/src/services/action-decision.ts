@@ -49,6 +49,19 @@ export type Submitted = {
   totals?: readonly string[];
 };
 
+/** A no, and why. */
+type Refused = {
+  refused: ServiceError;
+  reason: string;
+  submitted?: Submitted;
+};
+/** The row a request is about, as its policy reads it. */
+type Found = {
+  refused?: undefined;
+  keyDimension: string | null;
+  row: Record<string, AttributeValue>;
+};
+
 /**
  * Nothing was decided: Cerbos, anfra or Postgres did not answer. It is no
  * refusal, so a send that waits is asked about again.
@@ -137,7 +150,7 @@ export const needsRelease = (
 
 /**
  * May this person do this, with these values, on this row? A press asks it, and
- * the release of a send that waited asks it again, through these two functions.
+ * the release of a send that waited asks it again, through these functions.
  * They write nothing: the caller records the decision.
  */
 export function createActionDecision({
@@ -202,7 +215,74 @@ export function createActionDecision({
     );
   }
 
+  /** Is what they typed theirs to type, and the row theirs to see? It counts nothing. */
+  async function findRow(
+    principal: Principal,
+    requestId: string,
+    action: CatalogAction,
+    type: CatalogRecordType | undefined,
+    datasets: readonly string[],
+    body: Asked,
+  ): Promise<Refused | Found> {
+    const { target } = action;
+    const sends = !("records" in target);
+    const outside = sends
+      ? outsideWithin(principal, action, body.fields ?? {})
+      : null;
+    if (outside !== null) return { refused: outside, reason: outside.code };
+    const hidden = {
+      refused: notFound("action_not_found"),
+      reason: "row_not_queryable",
+    };
+    // A create has no row to check, and an action about nothing has no dataset.
+    const rowless =
+      sends &&
+      (action.starts_from === "nothing" || action.entity === undefined);
+    let keyDimension: string | null = null;
+    try {
+      if (!rowless) {
+        keyDimension = sends
+          ? await actionKeyDimension(pool, action.entity ?? "")
+          : (type?.key ?? null);
+        const visible = await actionRowVisible(
+          pool,
+          catalog,
+          queries,
+          principal,
+          datasets,
+          keyDimension,
+          type,
+          body,
+          !sends && target.explanation !== undefined,
+        );
+        if (visible === null) throw new RowRulesUnpublished();
+        if (!visible) return hidden;
+      }
+    } catch (cause) {
+      if (!refuses(cause)) throw new Undecided("row", cause);
+      return hidden;
+    }
+    if (action.policy === undefined) return { keyDimension, row: {} };
+    try {
+      const row = await columnsOf(
+        principal,
+        requestId,
+        action,
+        type,
+        datasets[0],
+        keyDimension,
+        body,
+      );
+      return row === null ? hidden : { keyDimension, row };
+    } catch (cause) {
+      if (!refuses(cause)) throw new Undecided("submit", cause);
+      return hidden;
+    }
+  }
+
   return {
+    findRow,
+
     /** May this person use the action at all, and query what it is about? */
     async mayRun(
       principal: Principal,
@@ -257,68 +337,25 @@ export function createActionDecision({
       body: Asked,
       /** Reads the action's totals with this press in them, once its row is found. */
       countTotals?: () => Promise<CountedTotals>,
+      /** What findRow gave for this very request, where it was asked before. */
+      before?: Found,
     ): Promise<
-      | {
-          refused: ServiceError;
-          reason: string;
-          submitted?: Submitted;
-        }
+      | Refused
       | {
           refused?: undefined;
           keyDimension: string | null;
           submitted?: Submitted;
         }
     > {
+      const found =
+        before ??
+        (await findRow(principal, requestId, action, type, datasets, body));
+      if (found.refused !== undefined) return found;
+      const { keyDimension, row } = found;
       const { target, policy } = action;
       const sends = !("records" in target);
-      const outside = sends
-        ? outsideWithin(principal, action, body.fields ?? {})
-        : null;
-      if (outside !== null) return { refused: outside, reason: outside.code };
-      const hidden = {
-        refused: notFound("action_not_found"),
-        reason: "row_not_queryable",
-      };
-      // A create has no row to check, and an action about nothing has no dataset.
-      const rowless =
-        sends &&
-        (action.starts_from === "nothing" || action.entity === undefined);
-      let keyDimension: string | null = null;
-      try {
-        if (!rowless) {
-          keyDimension = sends
-            ? await actionKeyDimension(pool, action.entity ?? "")
-            : (type?.key ?? null);
-          const visible = await actionRowVisible(
-            pool,
-            catalog,
-            queries,
-            principal,
-            datasets,
-            keyDimension,
-            type,
-            body,
-            !sends && target.explanation !== undefined,
-          );
-          if (visible === null) throw new RowRulesUnpublished();
-          if (!visible) return hidden;
-        }
-      } catch (cause) {
-        if (!refuses(cause)) throw new Undecided("row", cause);
-        return hidden;
-      }
       if (policy === undefined) return { keyDimension };
       try {
-        const row = await columnsOf(
-          principal,
-          requestId,
-          action,
-          type,
-          datasets[0],
-          keyDimension,
-          body,
-        );
-        if (row === null) return hidden;
         const submitted: Submitted = {
           policy,
           fields: action.decide_on?.fields ?? [],
@@ -370,7 +407,10 @@ export function createActionDecision({
         };
       } catch (cause) {
         if (!refuses(cause)) throw new Undecided("submit", cause);
-        return hidden;
+        return {
+          refused: notFound("action_not_found"),
+          reason: "row_not_queryable",
+        };
       }
     },
   };

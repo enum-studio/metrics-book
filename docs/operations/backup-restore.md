@@ -636,6 +636,10 @@ pressed since then is not in them, so until the longest `within` has passed a pe
 more than their limit: up to what was done since the backup, once more. Where that matters,
 take the action's roles away until then, or lower the limit in its policy.
 
+Taking migration 0159 down and up again resets every total to nothing, since down drops the table
+that holds them. Until the longest `within` has passed a person may do their whole limit once more.
+The advice is the same: take the action's roles away until then, or lower the limit in its policy.
+
 5. Rotate `AUTH_SECRET` through the configured secrets provider before API
    startup. Set `RECOVERY_API_IMAGE` to the reviewed project image of the exact
    backed-up core and project version. Inject its `DATABASE_URL` (`api_rw`) and

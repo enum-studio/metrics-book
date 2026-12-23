@@ -216,6 +216,21 @@ export function sendStatus(row: {
   });
 }
 
+/** The press holds its part of a total and nothing was sent for it yet. */
+export const pressHeld = () =>
+  new ServiceError(
+    409,
+    "actions.press_reused",
+    "This press is still held with another amount.",
+    undefined,
+    {
+      field: "press_id",
+      rule: "a press_id names one send, with one amount",
+      suggestion:
+        "Wait for the first press to be answered, at most five minutes, or use a new press_id.",
+    },
+  );
+
 export const pressReused = () =>
   new ServiceError(
     409,

@@ -525,17 +525,18 @@ export function createActionService({
     );
   }
 
+  /**
+   * Everything about a request that needs no total: who asks, what they typed and
+   * the row. `decide` then asks the action's own policy, and is the only part that
+   * counts, so a batch is checked whole before any of it is on a total.
+   */
   async function prepare(
     principal: Principal,
     requestId: string,
     name: string,
     raw: unknown,
     dryRun: boolean,
-    deferBudgetAcceptance = false,
     access: TargetAccess = targetAccess,
-    hold?: TotalHold,
-    /** What every item of a batch types: a total counts them together. */
-    batch?: readonly Record<string, unknown>[],
   ) {
     const action = byName.get(name);
     const verb = dryRun ? "dry_run" : "run";
@@ -721,24 +722,24 @@ export function createActionService({
       });
       return error;
     };
-    let may: Awaited<ReturnType<typeof decision.maySubmit>>;
-    try {
-      may = await decision.maySubmit(
-        principal,
-        requestId,
-        action,
-        declared,
-        datasets,
-        body,
-        hold &&
-          (() =>
-            hold.count(
-              // Only a send is held to one per press; a record is written each time.
-              (sends ? (body as SendBody).press_id : undefined) ?? randomUUID(),
-              batch ?? ["fields" in body ? body.fields : undefined],
-            )),
-      );
-    } catch (cause) {
+    /**
+     * Refuses, unless the same press was accepted beside this one: a repeat never
+     * reads as refused. Where the action has a total, giving back the share they
+     * have in common first means that the other cannot be accepted after this look.
+     */
+    const refuseOrRepeat = async (
+      hold: TotalHold | undefined,
+      ...refusal: Parameters<typeof refuse>
+    ) => {
+      await hold?.drop().catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+      const accepted = await repeats();
+      if (accepted !== null) return accepted;
+      throw await refuse(...refusal);
+    };
+    /** Nobody could say. Past the row the person knows the action is there. */
+    const undecided = (cause: unknown): [ServiceError, string] => {
       if (!(cause instanceof Undecided)) throw cause;
       const row = cause.stage === "row";
       logger.error(
@@ -747,70 +748,107 @@ export function createActionService({
           : "Action submit decision failed",
         { request_id: requestId, error: errorName(cause) },
       );
-      // Past the row the person knows the action is there, and nothing is queued.
-      throw await (row
-        ? refuse(notFound("action_not_found"), "row_not_queryable")
-        : refuse(unavailable(cause.cause), "submit_undecided"));
+      return row
+        ? [notFound("action_not_found"), "row_not_queryable"]
+        : [unavailable(cause.cause), "submit_undecided"];
+    };
+    let found: Awaited<ReturnType<typeof decision.findRow>>;
+    try {
+      found = await decision.findRow(
+        principal,
+        requestId,
+        action,
+        declared,
+        datasets,
+        body,
+      );
+    } catch (cause) {
+      return refuseOrRepeat(undefined, ...undecided(cause));
     }
-    if (may.refused !== undefined) {
-      if (hold !== undefined) {
-        // The same press may have been accepted beside this one. Once its share of
-        // the totals is given back it cannot be any more, so this finds it or not.
-        await hold.drop().catch((cause: unknown) => {
-          throw unavailable(cause);
-        });
-        const accepted = await repeats();
-        if (accepted !== null) return accepted;
+    if (found.refused !== undefined)
+      return refuseOrRepeat(undefined, found.refused, found.reason);
+    const row = found;
+
+    const decide = async ({
+      hold,
+      batch,
+      deferBudgetAcceptance = false,
+    }: {
+      hold: TotalHold | undefined;
+      /** What every item of a batch types: a total counts them together. */
+      batch?: readonly Record<string, unknown>[];
+      deferBudgetAcceptance?: boolean;
+    }) => {
+      let may: Awaited<ReturnType<typeof decision.maySubmit>>;
+      try {
+        may = await decision.maySubmit(
+          principal,
+          requestId,
+          action,
+          declared,
+          datasets,
+          body,
+          hold &&
+            (() =>
+              hold.count(
+                // Only a send is held to one per press; a record is written each time.
+                (sends ? (body as SendBody).press_id : undefined) ??
+                  randomUUID(),
+                batch ?? ["fields" in body ? body.fields : undefined],
+              )),
+          row,
+        );
+      } catch (cause) {
+        return refuseOrRepeat(hold, ...undecided(cause));
       }
-      throw await refuse(may.refused, may.reason, may.submitted);
-    }
-    const { keyDimension, submitted } = may;
-    const confirm =
-      sends && actionDeletes(connections, action)
-        ? confirmation(
-            action.name,
-            actionBinding(connections, action)?.digest ?? "",
-            (body as SendBody).entity_key ?? null,
-            (body as SendBody).fields,
-          )
-        : undefined;
-    if (confirm !== undefined && !dryRun) {
-      const given = (body as SendBody).confirm;
-      if (given !== confirm) {
+      if (may.refused !== undefined)
+        return refuseOrRepeat(hold, may.refused, may.reason, may.submitted);
+      const { keyDimension, submitted } = may;
+      const confirm =
+        sends && actionDeletes(connections, action)
+          ? confirmation(
+              action.name,
+              actionBinding(connections, action)?.digest ?? "",
+              (body as SendBody).entity_key ?? null,
+              (body as SendBody).fields,
+            )
+          : undefined;
+      if (
+        confirm !== undefined &&
+        !dryRun &&
+        (body as SendBody).confirm !== confirm
+      )
+        return refuseOrRepeat(
+          hold,
+          confirmRequired(action, body as SendBody, confirm),
+          "actions.unconfirmed",
+        );
+      if (!(
+        deferBudgetAcceptance &&
+        "records" in action.target &&
+        action.target.records === "budget"
+      ))
         await record(principal, requestId, action.name, {
           action: verb,
-          decision: "deny",
-          status: "actions.unconfirmed",
-          reason: "actions.unconfirmed",
+          decision: "allow",
+          status: "accepted",
           ...(dataset && { dataset }),
+          ...(masking && { masking }),
+          ...(submitted && { submitted }),
         });
-        throw confirmRequired(action, body as SendBody, confirm);
-      }
-    }
-    if (!(
-      deferBudgetAcceptance &&
-      "records" in action.target &&
-      action.target.records === "budget"
-    ))
-      await record(principal, requestId, action.name, {
-        action: verb,
-        decision: "allow",
-        status: "accepted",
-        ...(dataset && { dataset }),
-        ...(masking && { masking }),
-        ...(submitted && { submitted }),
-      });
-    return {
-      action,
-      declared,
-      body,
-      dataset,
-      datasets,
-      keyDimension,
-      verb,
-      confirm,
-      submitted,
+      return {
+        action,
+        declared,
+        body,
+        dataset,
+        datasets,
+        keyDimension,
+        verb,
+        confirm,
+        submitted,
+      };
     };
+    return { action, declared, decide };
   }
 
   /** One press, with what it holds of its action's totals where it has any. */
@@ -862,6 +900,7 @@ export function createActionService({
           }
           checkBudgetItems(items);
           const access = onceEach();
+          const checked = [];
           for (const [index, item] of items.entries()) {
             let policy: string | undefined;
             try {
@@ -871,10 +910,7 @@ export function createActionService({
                 name,
                 item,
                 dryRun,
-                false,
                 access,
-                hold,
-                items.map((each) => each.fields),
               );
               // A budget item is a record's body, never a send's.
               if ("repeated" in prepared) throw invalidBody();
@@ -887,6 +923,7 @@ export function createActionService({
                 action.target.explanation !== undefined
               )
                 throw invalidBody();
+              checked.push(prepared);
             } catch (error) {
               throw batchRefusal(error, index);
             }
@@ -894,6 +931,14 @@ export function createActionService({
             if (policy !== undefined && parsed.data.replace === true)
               throw replaceUndecided();
           }
+          // Only now: the first of these puts the whole batch on its totals.
+          const batch = items.map((each) => each.fields);
+          for (const [index, each] of checked.entries())
+            try {
+              await each.decide({ hold, batch });
+            } catch (error) {
+              throw batchRefusal(error, index);
+            }
           const { changes, replaced } = await records.setBudgetBatch(
             principal,
             requestId,
@@ -928,16 +973,11 @@ export function createActionService({
           throw error;
         }
       }
-      const prepared = await prepare(
-        principal,
-        requestId,
-        name,
-        raw,
-        dryRun,
-        true,
-        targetAccess,
-        hold,
-      );
+      const checked = await prepare(principal, requestId, name, raw, dryRun);
+      const prepared =
+        "repeated" in checked
+          ? checked
+          : await checked.decide({ hold, deferBudgetAcceptance: true });
       if ("repeated" in prepared)
         return {
           status: "pending",
