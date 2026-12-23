@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it } from "vitest";
 import { meQuery } from "./account";
+import { readShared, writeShared } from "../pages/shared-filters";
 import { ApiError } from "./client";
 import {
   HOME,
@@ -11,6 +12,8 @@ import {
 } from "./session-ended";
 
 afterEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
   window.history.replaceState(null, "", "/");
 });
 
@@ -79,7 +82,7 @@ const person = {
 const unauthorized = new ApiError(401, "unauthorized", "Sign in again.");
 
 it("sends a signed-in person to sign-in once, however many queries are refused", () => {
-  window.history.replaceState(null, "", "/catalog/datasets?q=orders");
+  window.history.replaceState(null, "", "/catalog/datasets");
   const client = new QueryClient();
   client.setQueryData(meQuery.queryKey, person);
   const sent: string[] = [];
@@ -87,9 +90,24 @@ it("sends a signed-in person to sign-in once, however many queries are refused",
   handle(unauthorized);
   handle(unauthorized);
   handle(new ApiError(401, "unauthorized", "Again."));
-  expect(sent).toEqual([
-    "/sign-in?ended=1&return=%2Fcatalog%2Fdatasets%3Fq%3Dorders",
-  ]);
+  expect(sent).toEqual(["/sign-in?ended=1&return=%2Fcatalog%2Fdatasets"]);
+});
+
+it("leaves this person's filters out of the address sign-in returns to, and keeps them for this person alone", () => {
+  const chosen = { country: ["DK"] };
+  window.history.replaceState(
+    null,
+    "",
+    `/pages/sales/overview?country=${encodeURIComponent('["DK"]')}&open=1.0:DK`,
+  );
+  writeShared(chosen, person.id);
+  const client = new QueryClient();
+  client.setQueryData(meQuery.queryKey, person);
+  const sent: string[] = [];
+  onSessionEnd(client, (address) => sent.push(address))(unauthorized);
+  expect(sent).toEqual(["/sign-in?ended=1&return=%2Fpages%2Fsales%2Foverview"]);
+  expect(readShared("someone-else")).toEqual({});
+  expect(readShared(person.id)).toEqual(chosen);
 });
 
 it("leaves the anonymous demo, an unknown reader and other refusals where they are", () => {

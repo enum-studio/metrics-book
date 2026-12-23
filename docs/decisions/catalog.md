@@ -385,7 +385,8 @@ store or a client, by the name the page's own switcher shows
   open.
 - **Two tokens.** The names cost one beside the search's own. A visitor of a
   public demo pays one per list. Their lists are read one after the other, and
-  none starts after 5 seconds: `unsearched` names those left.
+  none starts after 5 seconds or once the visitor has left: `unsearched` names
+  those left.
 - **At most 200 characters.** The text is matched with every name of every list
   on the event loop, so a longer one, which is nobody's name, is not matched.
 - **A lost audit row refuses the search,** as it refuses a page read.

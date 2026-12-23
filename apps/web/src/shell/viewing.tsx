@@ -66,7 +66,7 @@ export function useViewing() {
 
 /**
  * Opens that person's home as they see it, once the api allows it. The
- * admin's shared filter values stay behind, so the view starts clean.
+ * admin's shared filter values are forgotten in every tab, so the view starts clean.
  */
 export async function viewAs(personId: string) {
   await read(
@@ -82,7 +82,7 @@ export async function viewAs(personId: string) {
 
 /**
  * Back to the admin's own session, or to sign-in when that has ended. Filter
- * values set while viewing as the other person are forgotten either way.
+ * values set while viewing as the other person are forgotten either way, in every tab.
  */
 export async function returnToOwnAccount() {
   clearShared();

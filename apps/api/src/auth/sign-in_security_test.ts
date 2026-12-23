@@ -623,6 +623,8 @@ describe("where a sign-in returns to a screen", () => {
     "/catalog/lineage/stg_orders?up=2&level=columns",
     "/search?q=net%20sales",
     "/admin/ops?range=7d",
+    // A shared link opened without a session keeps its filters.
+    "/pages/sales/overview?country=%5B%22DK%22%5D&period=last_month",
   ];
   const REJECTED = [
     "//evil.example/catalog",

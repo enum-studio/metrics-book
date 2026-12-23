@@ -1,17 +1,19 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import {
   approveLogin,
   startCliStack,
   type CliStack,
 } from "../../test/cli/cli-stack.js";
+import { START_LIMIT_MS } from "../../test/policies-before.js";
 
-let stack: CliStack | undefined;
+let current: CliStack;
+beforeEach(async () => {
+  current = await startCliStack({ access: true });
+}, START_LIMIT_MS);
 afterEach(async () => {
-  await stack?.close();
+  await current.close();
 });
 it("uses the explicit access grant for owners and titles and the read login for personal follows", async () => {
-  const current = await startCliStack({ access: true });
-  stack = current;
   const admin = await current.deviceIdentity("admin");
   const member = await current.deviceIdentity("viewer");
   for (const args of [

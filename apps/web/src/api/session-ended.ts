@@ -41,6 +41,12 @@ export function signInAddress(path: string) {
  * session ended mid-use. Only a person is sent: the anonymous demo and a
  * reader who never signed in stay where they are. Several queries failing at
  * once send the reader once.
+ *
+ * Only the path goes along, not what stands after it: someone else may sign in
+ * there, and the filters in the address are this person's. The same person gets
+ * a page's filters back from what this browser keeps under their id
+ * (pages/shared-filters.ts). A link opened without a session never comes here:
+ * the api sends it to sign-in with its whole address (apps/api/src/http/gate.ts).
  */
 export function onSessionEnd(
   client: QueryClient,
@@ -54,6 +60,6 @@ export function onSessionEnd(
     if (client.getQueryData(meQuery.queryKey)?.kind !== "person") return;
     sent = true;
     forgetKept();
-    go(signInAddress(window.location.pathname + window.location.search));
+    go(signInAddress(window.location.pathname));
   };
 }

@@ -506,13 +506,23 @@ file and grants no read or write operation.
   not an access bound: Cerbos and row rules decide what each query returns. The shell and the family list only the sub pages the
   person may view, and a family with none of them is `null`. A page in a
   family asks one more batch call, for its family's sub pages. Filter values
-  shared between pages stay in the browser's `localStorage` with the id of
-  the person whose data the page shows (the viewed person during a view as
-  another person), grant nothing, and are read or written only for that
-  person and only once they are known. A session that ends without sign
-  out leaves its entry in the browser until the next person's first write
-  replaces it, but that person's pages never read it. Sign-out and the start
-  or end of a view remove the entry. An open page's read can start from the
+  shared between pages stay in the browser, in each tab's own
+  `sessionStorage` and, the choice made last in any tab, in `localStorage`,
+  with the id of the person whose data the page shows (the viewed person
+  during a view as another person). They grant nothing, and are read or written
+  only for that person and only once they are known. A session that ends without
+  sign out leaves its entries in the browser: the one in `localStorage` until the
+  next person's first write replaces it, a tab's own until that person has a
+  choice there or the tab is closed. That person's pages never read them.
+  Sign-out and the start or end of a view remove the entry in `localStorage` and
+  that of the tab they happen in, and end every other tab's: they put a new
+  random marker in `localStorage` (`mb-shared-cleared`), and a tab's entry
+  counts only beside the marker it was stored with. Where either is missing, as
+  after `localStorage` was wiped or had no room for a new one, the entry counts
+  for nothing. So an entry in a sleeping,
+  duplicated or restored tab is never read after them, though its text stays
+  in that tab's `sessionStorage` until the tab next opens a page with filters
+  or is closed. An open page's read can start from the
   HTML (`apps/web/src/boot.ts`, a script of its own under the same CSP): the
   SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
   body of each read it sent whose filters are all in the page's address, so a
@@ -526,7 +536,7 @@ file and grants no read or write operation.
   values. The export reads the parts of every row by the same queries as the
   screen, each decided, masked and audited, and the open keys only choose what
   is drawn. On a later load of that exact address, with the shared filters
-  unchanged and no kept answer, the boot script sends that body to the read
+  the tab holds unchanged and no kept answer, the boot script sends that body to the read
   URL it builds from the address, never one from storage, so it can only send
   the open page's read. The api decides and audits it for the session like
   any read. The SPA takes the response only when its own read is the same
@@ -1033,6 +1043,13 @@ file and grants no read or write operation.
   `q=0`. `*/*` and `text/htmlx` do not count. Every other request without one
   gets 401. A screen sends such a browser there too when its cookie is dead
   (signed out, expired, forged) and it sends no `Authorization` header.
+  So a link someone shares keeps its filters through sign-in. Where a session
+  ends under an open screen, the SPA goes to sign-in itself
+  (`apps/web/src/api/session-ended.ts`), with the path alone: the filters in
+  that address are the person's who left, and someone else may sign in. The path
+  stays, so the address of an entity page still names its entity, and a
+  reload or the browser's Back opens the old address with its filters. The api
+  decides what the new person may see at either.
   The one address that is not carried as written is Access and its old People
   address with a search (`q`), which can hold an email: the API redirects to
   the tab and list alone, to the screen or to sign-in's `return`, with
@@ -1088,7 +1105,8 @@ file and grants no read or write operation.
   reuse of them included. What an unmarked document stores is
   kept out of a marked one: its shared filters, and the last entity it opened
   on each entity page (`mb-last-entities`), carry `opened_elsewhere`, which
-  a marked document does not read, and it records no early read
+  a marked document does not read, in the tab's own copy or in the last one
+  made, and it records no early read
   (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
   remains: a person who reloads, signs in again or follows an in-app link
   inside a document another site opened makes a same-origin navigation to an

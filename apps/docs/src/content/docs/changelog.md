@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-- A tile on an entity page can say which entities it is about with `applies_when`, one field and a list of values. For another entity it is left out while it has no number, and one line under the tiles names it: "Doesn't apply here: Average shipping cost". The PDF, PowerPoint, Markdown and `get_page` do the same. Nothing looks different after the upgrade until a page file uses it
+Nothing yet.
 
 ## 0.5.35 (2026-12-23)
 
@@ -40,15 +40,18 @@ moves to anfra 0.28.0.
 
 **Added**
 
-- Search finds things by their name: a partner, a store or a client, whatever a project has an entity Page for. ⌘K and the Search screen list them first, and MCP's `search` and `mb search` return them as the kind `entity`. A reader finds only what they may open. A list whose key or name carries a policy tag is never searched by name, and `search: false` keeps any other Page out. An installed `mb` from before this release does not know the kind `entity`, so upgrade `mb` together with the deployment.
+- Search finds things by their name: a partner, a store or a client, whatever a project has an entity Page for. ⌘K and the Search screen list them first, and MCP's `search` and `mb search` return them as the kind `entity`. A reader finds only what they may open. A list whose key or name carries a policy tag is never searched by name, and `search: false` keeps any other Page out. When a search could not look through every list, the answer names the ones left: "Not searched by name: Stores." An installed `mb` from before this release does not know the kind `entity`, so upgrade `mb` together with the deployment.
 - An entity Page can show a small picture beside the name: set `image` in its `header:` to a dimension that holds one as text, such as `data:image/webp;base64,...`. The Page reads it last, and shows the name's initials where there is none ([Pages](/docs/guides/pages/)).
 - A palette can give the sidebar its own colours in each mode, under `sidebar`. A dark sidebar was drawn in dark mode's colours in light mode too, so a change to dark mode's cards also changed light mode. With its own colours neither mode borrows from the other. They may name the current item's ground and text (`selected`, `selected-ink`), and the sign-in page's brand panel follows a dark sidebar. A palette without `sidebar` looks as before.
 - `components.charts.tooltip: dark` draws a chart's tooltip dark in both modes. `inverse` turns it light in dark mode.
 - A guide's text can link to a page: `[Which products sell?](/pages/products/overview)`. `mb check` refuses a path that is not a page of the project and suggests the nearest one. A reader who may not open the page reads the words without the link.
 - `value_tones` in `semantic/metric_values.yml` says which values of a field are a bad state, one to watch or a fine one. Tiles, tables, pivots and maps draw the same red, amber or green mark beside the value's name, in three colours measured to be told apart by colour-blind readers, in light and in dark. A `draw` script reads them as `--mb-tone-bad`, `--mb-tone-watch` and `--mb-tone-fine`, and `mb.valueTone(value, field)` and `mb.valueOrder(field)` say which value has which, so no script lists the values itself. `mb check` refuses tones over a field with a policy tag (`policy_tags.value_tones_tagged`).
+- A tile on an entity page can say which entities it is about with `applies_when`, one field and a list of values. For another entity it is left out while it has no number, and one line under the tiles names it: "Doesn't apply here: Average shipping cost". The PDF, PowerPoint, Markdown and `get_page` do the same. Nothing looks different after the upgrade until a page file uses it.
 
 **Changed**
 
+- A filter a reader sets follows them from page to page in the same tab, and no longer changes a page open in another tab. A new tab starts from the choice made last.
+- When a session ends under an open screen, sign-in returns to the page without what its address held after the path. Someone else who signs in there no longer opens the page with the last reader's filters. The same reader gets a page's filters back; rows they had opened are closed. A shared link opened without a session keeps its filters.
 - Back opens a screen where the reader left it. A list's own scroll is put back too, so the row they opened is in view again. It opened at the top.
 - A row lights up under the pointer only where a click anywhere on it opens something. Every row did, in tables, lists and the profit and loss.
 - The rows behind a number on an entity page name the entity, such as Customer: Nordlys. They gave its key.
