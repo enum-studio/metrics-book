@@ -378,7 +378,9 @@ A run that passed can show a failed `marts_copy` step before one that passed. Th
 of the changed partitions of a mart gave another number of rows, was dropped, and the
 mart was read whole. Or BigQuery would have read more than the changed partitions
 hold. The second step says which mart and why. One such run needs nothing. If it is
-the same mart every run, look for what writes to the run's dataset.
+the same mart every run and its rows differed, look for what writes to the run's dataset.
+If BigQuery would have read more, every mart that would have been copied by partitions was
+read whole. If that happens every run, report it as a fault of the core.
 
 `{"full_refresh": true}` ends the first three. A person decides it: it builds **every**
 incremental model from nothing. A mart with `full_refresh: false` in its config keeps

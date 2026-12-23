@@ -79,9 +79,10 @@ For a large mart, write both settings in the model:
 - `hour`, `day`, `month` and `year` work, on a `DATE`, `DATETIME` or `TIMESTAMP` column. BigQuery cuts partitions in UTC.
 - A mart is read whole the first time, after `full_refresh`, and when its columns, types, partitioning or sort keys changed. It is also read whole when it changed in more than 500 separate stretches of dates, or when a row dated before 1960 or after 2159 changed.
 - **Leave `persist_docs` off for a large mart.** It makes dbt change the table's description after the build. The copy cannot tell that from a write it has not seen, so it reads the mart whole.
+- **Do not end a run with a delete of whole days.** A day that is gone leaves no trace in BigQuery's record, so the copy reads the mart whole. To keep only the last months, delete in a `pre_hook`, before the merge, or set `partition_expiration_days`.
 - `require_partition_filter: true` works on a mart with such a partition. On a mart partitioned any other way the run is refused with `copy.plan_refused`, before BigQuery bills the copy.
 
-After the copy, each mart must have as many rows on the server as in BigQuery. If a mart that was copied by its partitions has not, the run reads that mart whole, once. The run's list of steps then shows `marts_copy` twice, the first one failed. If the rows still differ, the run is refused with `copy.rows_differ` and the served run stays.
+After the copy, each mart must have as many rows on the server as in BigQuery. If a mart that was copied by its partitions has not, the run reads that mart whole, once. It does the same with every mart it would have copied by partitions when BigQuery would read more than those partitions for one of them. The run's list of steps then shows `marts_copy` twice, the first one failed. If the rows still differ, the run is refused with `copy.rows_differ` and the served run stays.
 
 The `marts_copy` step records for each mart whether it was read whole or by partitions, how many bytes, and why it was read whole. A mart over 1 GiB that is read whole also gives a warning in the log of `jobs`.
 

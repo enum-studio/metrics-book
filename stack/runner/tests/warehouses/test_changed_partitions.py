@@ -247,6 +247,9 @@ def test_a_table_that_changed_after_its_newest_partition_is_read_whole() -> None
     assert late == Read(12345, whole=changes.RECORD_BEHIND)
     second = NOW + timedelta(milliseconds=1)
     assert read(served, before, before, modified=second).whole == changes.RECORD_BEHIND
+    # Less than the table's time can tell is no difference.
+    rounded = NOW + timedelta(microseconds=999)
+    assert read(served, before, before, modified=rounded).nothing
     # One write of two is in it: the newest decides.
     half = {**before, "20260102": part(6, at=NOW + timedelta(minutes=1))}
     assert read(served, before, half, modified=LATER).whole == changes.RECORD_BEHIND

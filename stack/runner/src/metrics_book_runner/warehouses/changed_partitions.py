@@ -36,7 +36,8 @@ OTHER_LAYOUT = (
 ROWS_UNKNOWN = "its partitions do not add up to its rows"
 RECORD_BEHIND = (
     "the table changed after its newest partition: the record of its partitions is "
-    "late, or something else of the table was changed, as persist_docs does"
+    "late, or its last change was none of a partition's rows, such as persist_docs "
+    "or a delete of whole partitions"
 )
 UNKNOWN_PARTITION = "it has a partition the core does not know"
 OUT_OF_RANGE_CHANGED = "rows with a date before 1960 or after 2159 changed"
@@ -127,7 +128,11 @@ def record_behind(
         return True
     if table.modified == started:
         return False
-    return all(partition.modified < table.modified for partition in after.values())
+    # The table's time has milliseconds and a partition's can have more.
+    return all(
+        table.modified - partition.modified >= timedelta(milliseconds=1)
+        for partition in after.values()
+    )
 
 
 def decide(

@@ -8544,8 +8544,9 @@ reads anywhere.
   least the 10 MiB that BigQuery bills a query for, and its query may bill no more
   than was reserved for it. The two readings of the partitions' metadata are outside this limit: each
   may bill 100 MiB, and reserves it of the same allowance. When the rows of a mart copied in
-  part differ, or BigQuery would read more than its changed partitions, a second step
-  reads it whole, once. Its plan is reserved first, and
+  part differ, a second step reads it whole, once. When BigQuery would read more than a
+  mart's changed partitions, that step reads every mart whole that was to be copied in
+  part. Its plan is reserved first, and
   both plans fit the same limit. The manifest that names the marts is read only once
   no process that ran the project's code is left.
   Column names and types reach SQL only as quoted identifiers and through the
@@ -8559,14 +8560,15 @@ reads anywhere.
   one that every Viewer of the Google Cloud project can read. A model in another
   Google Cloud project refuses before the build. SQL in a project's own hook can
   still make a dataset: that is reviewed code with the owner's credential.
-- Two risks stay with a BigQuery build. Whoever can write a retained run dataset
+- Three risks stay with a BigQuery build. Whoever can write a retained run dataset
   can change a later number: an incremental mart of the next run starts from the
   served run's dataset, and the copy compares row counts, so a value changed
   between runs is not noticed until its partition is next read. And a query's result
   stays about a day in a temporary table that only the owner's account can read, with
   the values of masked columns in it. Google does not say how soon its record of a
   partition shows a write, so a table that is newer than its newest partition is read
-  whole.
+  whole. A record that shows a run's last write and not an earlier one would still
+  leave the earlier one's old value served; a trial did not see that in 8 tries.
 - `jobs` is on `egress`. Each source's credentials are in the jobs
   container's own secrets, which no other container can decrypt.
 - Raw columns tagged `meta: {pii: true}` stay out of marts unless their

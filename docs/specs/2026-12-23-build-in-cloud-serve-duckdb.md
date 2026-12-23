@@ -317,7 +317,10 @@ touches the same time. A table that is newer than all its partitions is read in 
 whole day replaced, and read the view right after each. It showed every one at once, and
 the newest partition had the table's time to the millisecond. A change of the table's
 description moves the table's time alone, so a mart with dbt's `persist_docs` is read in
-full on every run that changes its description or writes it again.
+full on every run that changes its description or writes it again. So is one whose last
+write only deletes whole partitions, since a partition that is gone has no time. What stays
+open is a record that shows a run's last write and not an earlier one: the old value of the
+earlier one would be served. The trial wrote two partitions in turn 8 times and never saw it.
 
 The decision is one function over the three readings that reads nothing itself
 (`warehouses/changed_partitions.py`). The query's condition and the lake's `delete` are
@@ -344,7 +347,8 @@ second plan is reserved whole, and both plans together fit `max_copy_bytes_per_r
 does not start. There is no third. The first step is recorded as failed.
 
 A query may bill what was reserved for its mart and no more. If BigQuery refuses the
-query of changed partitions for that, every mart copied by its partitions is read in full
+query of changed partitions for that, and the project's own cap leaves room for the whole
+mart, every mart copied by its partitions is read in full
 in that same second step: the condition does not keep BigQuery to the partitions, and the
 next run would meet the same refusal.
 
@@ -718,6 +722,8 @@ Prices and quotas are from Google's pages, read the same day.
 - D7's price, on a bill, and its speed from a server.
 - dbt's own `merge`, `insert_overwrite` and `microbatch` in D5's comparison. The trial ran
   the statements they send, not dbt.
+- Whether the table's time goes past its partitions' after dbt's `grants`, after
+  `copy_partitions: true` and after partitions expire. The mart would be read in full.
 - What reading the partitions of many marts bills, against its limit of 100 MiB.
 
 The tests' emulator, `bigquery-emulator`, documents the Storage Read API for Python

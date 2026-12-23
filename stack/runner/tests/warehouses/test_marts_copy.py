@@ -629,11 +629,12 @@ def over_cap(copier: Copier, **script: Any) -> None:
 
 
 def test_partitions_that_bigquery_cannot_read_alone_are_read_with_the_whole_mart(
-    copier: Copier,
+    copier: Copier, caplog: pytest.LogCaptureFixture
 ) -> None:
     mart, readings = stale(copier)
     over_cap(copier, failing_in_part=True)
     copier.copy(mart.table(), **readings)
+    assert "would have read more of fct_days" in caplog.text
     assert mart.served() == mart.held()
     assert [" where " in run["queries"][0]["sql"] for run in copier.runs] == [
         True,
@@ -644,6 +645,17 @@ def test_partitions_that_bigquery_cannot_read_alone_are_read_with_the_whole_mart
     assert steps[1]["detail"]["marts"]["fct_days"]["reason"] == (
         "BigQuery would have read more than the changed partitions hold"
     )
+
+
+def test_no_second_step_starts_that_the_projects_own_cap_refuses(
+    copier: Copier,
+) -> None:
+    mart, readings = stale(copier)
+    over_cap(copier, failing_in_part=True)
+    large = replace(mart.table(), logical_bytes=2 * 10**9)
+    with pytest.raises(StepRefusal, match="query_over_cap"):
+        copier.copy(large, limit=10**11, **readings)
+    assert len(copier.runs) == len(copier.reserved) == 1
 
 
 def test_a_whole_mart_over_its_cap_is_refused_and_never_read_a_third_time(

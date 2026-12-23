@@ -494,8 +494,20 @@ def copy_marts(
     except StepRefusal as error:
         read = reads.get(error.refused.field)
         over = (error.code, error.refused.value) == (codes.COPY_FAILED, QUERY_OVER_CAP)
-        if not over or read is None or read.whole is not None:
+        if (
+            not over
+            or read is None
+            or read.whole is not None
+            # The project's own cap refuses the whole mart as well.
+            or billed_bytes(by_name[error.refused.field].logical_bytes)
+            > source.maximum_bytes_billed
+        ):
             raise
+        logging.getLogger(__name__).warning(
+            "marts_copy reads each mart whole that it would have read by partitions, "
+            "because BigQuery would have read more of %s than its changed ones hold",
+            error.refused.field,
+        )
         reason = OVER_ITS_PARTITIONS
         differing = [
             name
