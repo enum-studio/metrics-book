@@ -372,6 +372,24 @@ five-second, 32 KiB request and 64 KiB response bounds apply. Actions send once,
 with no retry, and use the same isolated dispatcher and uid-1003 cleanup lock
 as syncs. Only that action's declared credential reaches its child.
 
+Two limits hold for each caller, both constants, because a project has no reason
+to change them:
+
+- **120 calls a minute** to any declared action, dry runs included. A save on the
+  Targets screen is two calls, the review and the save, and `mb budgets set` is
+  one, each with up to 400 targets. A call counts once whatever it holds, so the
+  limit never depends on how many targets are saved. `mb` takes over half a second
+  to start, so a backfill that runs it for one metric after another in a loop
+  stays under two calls a second.
+- **20 sends waiting.** One lane sends for everyone and gives a send 15 seconds at
+  most, so a full 20 hold it for five minutes, half the ten minutes another
+  caller's send may wait. The database counts them, since sends arrive together.
+
+A person's send leaves only while they still hold every role they queued it with.
+The database checks that when the lane takes the send, so a suspension needs to
+cancel nothing. This stops being right when a project queues sends in bulk, or
+when more than one lane sends.
+
 Delivery activation is explicit operator work. `mb secrets provision
 --enable-delivery` prepares the reviewed project's role credentials and a
 names-only override; it does not contact Postgres. A separate person-invoked

@@ -543,6 +543,7 @@ const actionService = createActionService({
   catalog,
   audit,
   records: createRecordStore(pool, authorizer, pages),
+  limiter,
 });
 const recordService = createRecordService({
   queries,

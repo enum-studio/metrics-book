@@ -21,6 +21,16 @@ async function transaction(work: (client: pg.PoolClient) => Promise<void>) {
        values('delivery_test',$1,$2,array['inbox'])`,
       [DIGEST, [`kept/crm/create_task/${OPERATION}`]],
     );
+    // Whoever the sends below are for: a send leaves only for a person who
+    // still holds the roles it was queued with.
+    await client.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in)
+       values('test','Test','sends@example.com','oidc',true)`,
+    );
+    await client.query(
+      `insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at)
+       values('sends@example.com','oidc','{admin}','fixture','test',now())`,
+    );
     await work(client);
   } finally {
     await client.query("rollback");
