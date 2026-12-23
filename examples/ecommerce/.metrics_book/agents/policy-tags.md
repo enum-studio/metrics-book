@@ -50,6 +50,14 @@ private detail in either.
   (`policy_tags.upstream_untagged`). Each refusal's suggestion is the
   `mb tags apply` command that fixes it, and `mb tags --json` lists them under
   `lineage_refusals`.
+- A source column that no YAML declares can carry no tag, so a model that reads
+  it under a new name would show its values in full. Where any column is tagged,
+  `mb check` refuses each one a model reads, in a filter, a join or through
+  `select *` too (`policy_tags.source_column_undeclared`). Look at what it holds,
+  declare it with its `data_type`, and tag it when it points to a person. When
+  the load renamed a column, correct its name in the YAML and keep its tag: the
+  catalog sync names each tagged column its loaded table does not have, in the
+  job's log. dlt's own columns (`_dlt_id`, `_dlt_load_id`) need no declaration.
 - A metric's targets follow its value: a person the metric is withheld from
   reads none of its targets and sets none, whatever role sets targets. The
   targets of all metrics share one column in the plan mart, which keeps its own

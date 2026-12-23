@@ -15,6 +15,8 @@ from sqlglot.optimizer.qualify import qualify
 from sqlglot.optimizer.scope import Scope, build_scope, traverse_scope
 from sqlglot.schema import MappingSchema
 
+from metrics_book.undeclared_reads import undeclared_reads
+
 EdgeType = Literal["pass_through", "rename", "transformation"]
 
 # A chain of hops has the type of its strongest hop.
@@ -74,7 +76,9 @@ class ModelTrace:
     be named: the SQL does not parse, or a `*` reads a relation the schema
     does not describe in full. `relations` holds each relation the query
     reads, written as the schema writes it, or dotted when the schema does
-    not hold it; a table function is written `<function>`.
+    not hold it; a table function is written `<function>`. `undeclared` holds
+    each column the query reads, anywhere in it, from an open relation the
+    schema does not list it for, as (relation, column).
     """
 
     columns: tuple[str, ...] | None
@@ -82,6 +86,7 @@ class ModelTrace:
     edges: tuple[ColumnEdge, ...]
     unresolved: tuple[UnresolvedColumn, ...]
     reason: str = ""
+    undeclared: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -595,6 +600,13 @@ def _trace_parsed(
         tuple(edges),
         tuple(unresolved),
         reason,
+        undeclared_reads(
+            parsed,
+            {r: schema[r] for r in relations if r in schema},
+            [r for r in relations if r in open_relations and r in schema],
+            partial,
+            dialect,
+        ),
     )
 
 

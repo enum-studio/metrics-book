@@ -4371,7 +4371,12 @@ from runtime resolution to the merge.
   every model with sqlglot. It refuses a column whose lineage reaches a column
   carrying a tag unless it carries the tag or declassifies it with a reason
   (`policy_tags.lineage_untagged`), and a tagged column passing an untagged
-  one through (`policy_tags.upstream_untagged`). It fails closed: a column it
+  one through (`policy_tags.upstream_untagged`). Since 23 December 2026 it also
+  refuses a source column that a model reads and no YAML declares
+  (`policy_tags.source_column_undeclared`), since it can carry no tag; dlt's own
+  columns are exempt, and so are a seed's, whose values are in git. A bare name
+  in a subquery that an outer query's table declares counts as that table's. It
+  fails closed: a column it
   cannot trace takes every tag at or above each parent, undeclared columns of
   a parent without an enforced contract included; a relation outside
   `depends_on` reaches every tag; a model whose output columns it cannot name

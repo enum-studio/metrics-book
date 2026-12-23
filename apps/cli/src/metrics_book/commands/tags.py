@@ -73,8 +73,9 @@ derived from a tagged one that no longer carries the value states
 meta.declassify with a reason instead. mb check refuses a column whose lineage
 reaches a tag it neither carries nor declassifies (policy_tags.lineage_untagged)
 and a tagged column passing an untagged one through
-(policy_tags.upstream_untagged); lineage_refusals lists both, with the mb tags apply
-command that fixes each. Listing them runs dbt compile offline when a column
+(policy_tags.upstream_untagged), and a source column a model reads that no YAML
+declares (policy_tags.source_column_undeclared); lineage_refusals lists all three,
+each with what fixes it. Listing them runs dbt compile offline when a column
 carries a tag.
 
 Example: mb tags list --json

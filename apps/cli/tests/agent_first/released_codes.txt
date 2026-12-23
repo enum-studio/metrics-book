@@ -551,6 +551,7 @@ policy_tags.new_locks_held
 policy_tags.package_hook
 policy_tags.query_name_capital
 policy_tags.rollback_unrecorded
+policy_tags.source_column_undeclared
 policy_tags.split_by_tagged
 policy_tags.target_untagged
 policy_tags.undeclared

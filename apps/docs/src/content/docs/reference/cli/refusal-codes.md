@@ -279,6 +279,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.package_hook` | current |
 | `policy_tags.query_name_capital` | current |
 | `policy_tags.rollback_unrecorded` | current |
+| `policy_tags.source_column_undeclared` | current |
 | `policy_tags.split_by_tagged` | current |
 | `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
@@ -1094,6 +1095,14 @@ through unchanged or renamed too, so an upstream preview never shows what the
 column masks. Run the suggested `mb tags apply <tag> <column> --upstream`;
 where `mb check` cannot trace the column, tag the same-named upstream column.
 
+`policy_tags.source_column_undeclared`: field `<file>:<source>.<table>.<column>`,
+value the column. A model reads a source column that no YAML declares, such as one
+the load renamed or the YAML misspells. It can carry no tag, so a model that shows
+it under a new name would show its values in full. Declare the column, with a tag
+when it points to a person. Only a project that tags a column is checked. A read in
+a filter or a join counts too, and so does one through `select *`. dlt's own columns
+(`_dlt_id`, `_dlt_load_id` and the like) need no declaration.
+
 ## Delivery refusal details
 
 - `sync.snapshot_unavailable`: field `source_run_id`. Rule: The source must be a successful published build from the deployed commit. Wait for a publish from the deployed commit, then select that source run.
@@ -1260,6 +1269,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-23: `policy_tags.source_column_undeclared` added. A source column that a
+  model reads and no YAML declares carries no tag, and nothing said so.
 - 2026-12-22: `pages.applies_when` added. A tile's `applies_when` stands on an
   entity page, not beside `draw`, and names one field with one value for each
   entity, on the dataset the page's header reads, with values of the field's type.

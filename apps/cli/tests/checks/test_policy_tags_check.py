@@ -383,6 +383,30 @@ def test_a_declassify_of_a_tag_nothing_upstream_carries_is_refused(
     assert codes.POLICY_TAGS_DECLASSIFIED not in found
 
 
+def test_a_source_column_no_yaml_declares_is_refused_where_a_column_is_tagged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = compiled(
+        "with source as (select * from {{ source('shop', 'customers') }}) "
+        "select lower(email) as email_domain, mobile as country from source"
+    )
+    monkeypatch.setattr(policy_tags._Compiled, "manifest", lambda self: manifest)
+    root = dbt_project(project(tmp_path))
+
+    (refused,) = by_code(root)[codes.POLICY_TAGS_SOURCE_COLUMN_UNDECLARED]
+
+    assert refused["field"] == "transform/models/shop.yml:shop.customers.mobile"
+    assert refused["value"] == "mobile"
+    assert "read by dim_customers" in str(refused["what"])
+    assert "shop.customers's columns" in str(refused["suggestion"])
+    assert refused.get("severity") is None
+
+    # Declared, with or without a tag, it is a decision a person made.
+    source = manifest["sources"]["source.test.shop.customers"]  # type: ignore[index]
+    source["columns"]["mobile"] = {"name": "mobile", "meta": {}}
+    assert codes.POLICY_TAGS_SOURCE_COLUMN_UNDECLARED not in by_code(root)
+
+
 def test_a_declassify_of_a_value_passed_through_unchanged_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

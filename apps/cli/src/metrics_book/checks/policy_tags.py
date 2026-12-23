@@ -44,6 +44,7 @@ from metrics_book.project.column_tags import (
     declassify_unchanged_text,
     gap_text,
     trace_lineage,
+    undeclared_text,
     upward_text,
 )
 from metrics_book.project.entity_keys import KEY as ENTITY_KEYS
@@ -1213,6 +1214,11 @@ LINEAGE_RULE = (
     "trace takes every tag upstream of its model. At runtime only "
     "declared tags are masked."
 )
+SOURCE_COLUMN_RULE = (
+    "In a project that tags a column, each source column a model reads is "
+    "declared in YAML, where a person decides whether it needs a policy tag. "
+    "dlt's own columns (_dlt_id, _dlt_load_id and the like) need none."
+)
 PACKAGE_HOOK_RULE = (
     "A dbt package's pre-hook, post-hook or on-run hook may write any value "
     "into any relation, so it runs only when the core's allowlist names the "
@@ -1253,7 +1259,8 @@ def lineage_findings(
 ) -> Iterator[Finding]:
     """`policy_tags.lineage_untagged` for each gap the guard finds and
     `policy_tags.upstream_untagged` for each tag that must also be on a column
-    passed through."""
+    passed through, and `policy_tags.source_column_undeclared` for each source
+    column a model reads that no YAML declares."""
     declared = {column.address: column for column in columns}
     files = {column.owner: column.file for column in columns if column.kind == "model"}
     for hook in lineage.package_hooks:
@@ -1316,6 +1323,25 @@ def lineage_findings(
             f"{file}:{column.address}.meta.policy_tags",
             upward.parent,
             UPSTREAM_RULE,
+            suggestion,
+        )
+    tables = {column.owner: column.file for column in columns}
+    for read in lineage.undeclared:
+        # The file that declares the table's other columns, else the table.
+        file = tables.get(
+            lineage.names[read.source],
+            f"transform/{read.file}" if read.file else "transform",
+        )
+        what, suggestion = undeclared_text(read)
+        yield _finding(
+            root,
+            file,
+            None,
+            codes.POLICY_TAGS_SOURCE_COLUMN_UNDECLARED,
+            what,
+            f"{file}:{read.address}",
+            read.name,
+            SOURCE_COLUMN_RULE,
             suggestion,
         )
 
