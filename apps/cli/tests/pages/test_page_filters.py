@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 from metrics_book.cli import app
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError
-from metrics_book.project.pages import load_pages
+from metrics_book.project.pages import load_pages, load_shell
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
 
@@ -218,19 +218,20 @@ def test_a_dimension_filter_may_take_one_value_at_a_time(page_project: Path) -> 
 
 
 @pytest.mark.parametrize(
-    ("name", "key", "value"),
-    [("period", "pick", "one"), ("country", "default", ["AE", "QA"])],
+    ("name", "wrong", "field"),
+    [
+        ("period", {"pick": "one"}, ""),
+        ("country", {"pick": "one", "default": ["AE", "QA"]}, ".default"),
+    ],
 )
 def test_pick_takes_a_dimension_filter_and_one_default(
-    page_project: Path, name: str, key: str, value: Any
+    page_project: Path, name: str, wrong: dict[str, Any], field: str
 ) -> None:
     path = page_project / "shell.yml"
-    shell = yaml.safe_load(path.read_text())
-    entry = next(f for f in shell["filters"] if f["name"] == name)
-    entry[key] = value
-    if name == "country":
-        entry["pick"] = "one"
+    shell = load_shell(page_project)
+    names = [entry["name"] for entry in shell["filters"]]
+    shell["filters"][names.index(name)].update(wrong)
     path.write_text(yaml.safe_dump(shell))
-    write(page_project, ["period", "country"])
-    with pytest.raises(ProjectError):
-        load_pages(page_project)
+    with pytest.raises(ProjectError) as refused:
+        load_shell(page_project)
+    assert refused.value.field == f"shell.yml:filters[{names.index(name)}]{field}"
