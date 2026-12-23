@@ -4,6 +4,7 @@ import bootSource from "../boot.ts?raw";
 import { forgetKept, KEPT_KEY } from "../api/kept-answers";
 import { OPENED_HERE_HEADER } from "../api/client";
 import {
+  EARLIER_READS_KEY,
   EARLY_READ_GLOBAL,
   EARLY_READ_FOR_MS,
   EARLY_READS_KEY,
@@ -121,6 +122,7 @@ afterEach(() => {
 it("names the storage the boot script reads as the app writes it", () => {
   for (const key of [
     EARLY_READS_KEY,
+    EARLIER_READS_KEY,
     EARLY_READ_GLOBAL,
     SHARED_FILTERS_KEY,
     SHARED_CLEARED_KEY,
@@ -243,13 +245,13 @@ it("keeps nothing of the shared filters' text with a record, and starts the read
   expect(fetches).toHaveBeenCalledTimes(1);
 });
 
-it.each([`/pages/${PATH}`, "/", "/sign-in"])(
+it.each([`/pages/${PATH}`, "/", "/catalog"])(
   "removes at %s the records kept before, which held the shared filters' text",
   async (address) => {
     vi.stubGlobal("fetch", () => Promise.resolve(stream()));
     window.history.replaceState(null, "", address);
     localStorage.setItem(
-      "mb-early-reads",
+      EARLIER_READS_KEY,
       JSON.stringify({
         [`/pages/${PATH}`]: {
           body: "{}",
@@ -260,7 +262,7 @@ it.each([`/pages/${PATH}`, "/", "/sign-in"])(
       }),
     );
     await boot();
-    expect(localStorage.getItem("mb-early-reads")).toBeNull();
+    expect(localStorage.getItem(EARLIER_READS_KEY)).toBeNull();
   },
 );
 
@@ -330,8 +332,11 @@ it("records a page's read only at its own address, keeps the latest fifty, and f
   );
   expect(addresses).toHaveLength(50);
   expect(addresses.at(-1)).toBe(`/pages/${PATH}?n=59`);
+  // A tab from before the upgrade may have written its records again.
+  localStorage.setItem(EARLIER_READS_KEY, "{}");
   forgetKept();
   expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();
+  expect(localStorage.getItem(EARLIER_READS_KEY)).toBeNull();
   // A read still landing after the tab left its account records nothing.
   record();
   expect(localStorage.getItem(EARLY_READS_KEY)).toBeNull();

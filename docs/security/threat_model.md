@@ -532,7 +532,7 @@ file and grants no read or write operation.
   tell whether they have changed since. It gives back neither the filters nor
   whose they were, but whoever reads this storage can test a guess of the whole
   against it. The boot script removes the records of earlier versions, which held
-  that text, on every load of any screen
+  that text, on every load of any of the app's screens
   (`apps/web/src/pages/early-read.test.ts`).
   An address holds row keys where a reader opened rows of a table
   (`open`, `closed`), as the api gave them to that reader: a masked key as

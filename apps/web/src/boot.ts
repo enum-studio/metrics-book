@@ -304,7 +304,7 @@ function start() {
 }
 
 try {
-  // On every screen, so they go whether or not this visit records a read.
+  // On every screen of the app, so they go whether or not this visit records a read.
   localStorage.removeItem(EARLIER_READS_KEY);
 } catch {
   // Storage blocked: nothing was recorded.

@@ -17,6 +17,11 @@ import { sharedText } from "./shared-filters";
  * The digest is there to tell whether those values changed; their text is not kept.
  */
 export const EARLY_READS_KEY = "mb-page-reads";
+/**
+ * Where records were before, with the shared filters' text and whose they were.
+ * The boot script removes them; a tab from before the upgrade can write them again.
+ */
+export const EARLIER_READS_KEY = "mb-early-reads";
 /** Where the boot script leaves the read it started. */
 export const EARLY_READ_GLOBAL = "__mbEarlyRead";
 /** The addresses kept, the most recently read last. */
@@ -154,6 +159,7 @@ export function recordEarlyRead(
 export function forgetEarlyReads(storage: Storage | undefined = localStore()) {
   forgotten = true;
   try {
+    storage?.removeItem(EARLIER_READS_KEY);
     storage?.removeItem(EARLY_READS_KEY);
   } catch {
     // Storage blocked: nothing was recorded.
