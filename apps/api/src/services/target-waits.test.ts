@@ -50,7 +50,7 @@ async function run(job: string, status: string, steps: Step[], type?: string) {
     await db.query(
       `insert into run_step(run_id,name,kind,status,started_at,wall_ms,detail)
         values ($1,$2,$3,$4,clock_timestamp(),0,$5)`,
-      [id, name, kind, state, detail ?? null],
+      [id, name, kind, state, detail ?? {}],
     );
 }
 
